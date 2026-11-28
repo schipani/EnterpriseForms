@@ -1,7 +1,8 @@
 # Phase C11 WP-0 — Notifications, task inbox, access requests and welcome
 
-**Status (2026-11-28): DESIGN APPROVED by the owner (C-204) with OD-C11-1 = A and OD-C11-2 = B; C11 Development/Test
-implementation AUTHORIZED (C-204) as one consolidated, unmerged PR.** Approval covers this design as corrected by C-204
+**Status (2026-11-28, C-207): functional implementation complete; code integrated into `main` `32b81772` (PR #91); AI technical
+review complete (Claude Code subagents, not independent human review); focused Stage B evidence recorded within its tested scope (§14.2);
+formal Development/Test acceptance pending; production readiness not approved.** Design approved C-204 (OD-C11-1 = A, OD-C11-2 = B). Approval covers this design as corrected by C-204
 (§3.1 reason codes, §9). It is not production approval, independent validation or C10 acceptance. Baseline: `main` `a929ed91` (C10 integrated at `5cc4efe3`, C-202; C10 formal Development/Test acceptance pending).
 (The file name keeps "PROPOSAL" for link stability, as for C10.)
 
@@ -579,3 +580,34 @@ Covered:
 ### 14.3 Still open
 
 Formal C11 Development/Test acceptance; Stage B execution; manual NVDA/VoiceOver (Phase C19); PRD-1 (passkey step-up, in-app Entra invitations, enrollment state on PG-004); PRD-4 timing measurement; PRD-5 RLS for the new tables; PRD-7 independent review of §5 and of the forged-request residual; Phase C16 retention and purge of both tables; C10 formal acceptance and every C10 obligation (unaffected).
+
+### 14.4 Code integration (C-207, 2026-11-28)
+
+PR #91 was squash-merged into `main` as `32b81772` under the owner's conditional authorization (C-206).
+- **Pinned head:** `021e0939`.
+- **Conditions checked before the merge:**
+  - focused Stage B 25/25 and Playwright 8/8 at the final product code `108ea19d`;
+  - all blocking findings fixed; the final AI re-review found nothing blocking;
+  - all 9 checks and CodeQL passed, with 0 open code-scanning alerts;
+  - all 10 commits GitHub-verified;
+  - A-24 verifier 17 PASS, 0 FAIL, 7 DEFERRED;
+  - C11 scope only, the shared `AuthorityCommandAwaiter` gaining only the passive submission observer (§14.1.1);
+  - no finding needing an owner decision.
+- **Final CI-equivalent run at `021e0939`:** 3,727 passed, 0 failed, 223 authorized skips; frontend 673 passed; no contract drift.
+- **After the merge:**
+  - the integrated tree is identical to `021e0939`, and the merge commit is GitHub-verified;
+  - the signed tag `archive/c11-final-head-021e0939` preserves the candidate history;
+  - post-merge `main` runs: ci 46198959886 and CodeQL Push on main 46198959661 passed; 0 open code-scanning alerts on main.
+
+**Status:** functional implementation complete; integrated; AI technical review complete; focused Stage B evidence within its tested scope; **formal Development/Test acceptance pending; production readiness not approved.**
+
+**Still open (unchanged by integration):**
+- manual NVDA and VoiceOver (Phase C19);
+- the liveness residuals of §14.1.1;
+- PRD-1 (passkey step-up, in-app Entra invitations, enrollment state on PG-004);
+- PRD-4 timing measurement;
+- PRD-5 RLS for `record_access_requests` and `user_notifications`;
+- PRD-7 independent review of §5 and of the forged-request residual;
+- Phase C16 retention and purge of both tables;
+- the stale C10 assertion in `e2e/accused-workflow.spec.ts` (pre-existing, outside C11);
+- C10 formal acceptance and every C10 obligation.
