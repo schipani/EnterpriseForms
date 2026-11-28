@@ -257,12 +257,12 @@ public sealed class AccessRequestHandlers(
         // Review C11-R5: one approval, decline or cancel of this request at a time, held across the C10 command; the row is re-read once held.
         await using var guard = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         await guard.AcquireAccessRequestLockAsync(recordAccessRequestId, wait: true, cancellationToken).ConfigureAwait(false);
-        row = await ReloadAsync(context, row, cancellationToken).ConfigureAwait(false);
+        (row, _) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: false, approverAllowed: true, cancellationToken).ConfigureAwait(false);
         var isUpdate = request.ExistingRecordShareId is not null;
         // The C10 key is scoped to this request (review C11-R4 #4): the same client key on another request never replays this approval's command.
-        var shareKey = ShareCommandKey(recordAccessRequestId, idempotencyKey);
-        var predictedShareId = request.ExistingRecordShareId ?? CreateFormDefinitionHandler.DeterministicId(shareKey, "share");
         var approvalDigest = ApprovalDigest(recordAccessRequestId, context.LocalUserId, idempotencyKey, request, expectedShareRevision);
+        var shareKey = ShareCommandKey(recordAccessRequestId, approvalDigest);
+        var predictedShareId = request.ExistingRecordShareId ?? CreateFormDefinitionHandler.DeterministicId(shareKey, "share");
         row = await ResolvePendingAsync(context, row, cancellationToken).ConfigureAwait(false);
         // Only the same approval (same key, body and target) may replay or retry a linked one (review C11-R3 #4).
         var sameApproval = row.FulfillingRecordShareId == predictedShareId && row.ApprovalUpdatesExistingShare == isUpdate && string.Equals(row.ApprovalDigestHex, approvalDigest, StringComparison.Ordinal);
@@ -294,6 +294,8 @@ public sealed class AccessRequestHandlers(
         (row, var linkCreatedHere) = await LinkAsync(context, row, predictedShareId, isUpdate, approvalDigest, null, cancellationToken).ConfigureAwait(false);
 
         CommandOutcome outcome;
+        Guid? submittedCommandId = null;
+        using var observation = AuthorityCommandAwaiter.ObserveSubmissions(id => submittedCommandId = id);
         try
         {
             if (request.ExistingRecordShareId is { } shareId)
@@ -330,13 +332,29 @@ public sealed class AccessRequestHandlers(
             await UnlinkAsync(context, row.RecordAccessRequestId, predictedShareId, approvalDigest, null, cancellationToken).ConfigureAwait(false);
             throw;
         }
-        catch (Exception ex) when (linkCreatedHere && ex is not AuthorityClientException { ErrorCode: "IDEMPOTENCY_CONFLICT" }
+        catch (Exception ex) when (submittedCommandId is null && linkCreatedHere && ex is not AuthorityClientException { ErrorCode: "IDEMPOTENCY_CONFLICT" }
             && ex is BusinessException { HttpStatusCode: >= 400 and < 500 } or AuthorityClientException { Retryable: false, HttpStatusCode: >= 400 and < 500 })
         {
-            // A definite 4xx refusal of the first submission under the link this call created (decided under the row lock, review C11-R5 #1):
-            // nothing was granted, so the link is cleared and the request stays Submitted. Never after IDEMPOTENCY_CONFLICT (it proves a command
-            // under this key exists), never on a retry over an existing link, and never on an outage or timeout (R-5).
+            // A definite 4xx refusal before any command existed under the link this call created (no command id was returned to this call; the
+            // link was created under the row lock, review C11-R5 #1 / R6 #1): nothing was granted, so the link is cleared. Never after
+            // IDEMPOTENCY_CONFLICT, never on a retry over an existing link, never after the Authority returned a command id, and never on an
+            // outage or timeout (R-5).
             await UnlinkAsync(context, row.RecordAccessRequestId, predictedShareId, approvalDigest, null, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception) when (submittedCommandId is { } committed)
+        {
+            // The command exists (for example a status poll failed after it was committed): keep the link and record the command, so its outcome
+            // is resolved by poll and no second grant or false decline can follow (review C11-R6 #1).
+            try
+            {
+                _ = await LinkAsync(context, row, predictedShareId, isUpdate, approvalDigest, committed, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (BusinessException)
+            {
+                // Already linked to this approval; nothing to add.
+            }
+
             throw;
         }
 
@@ -356,7 +374,7 @@ public sealed class AccessRequestHandlers(
         var (row, _) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: cancel, approverAllowed: !cancel, cancellationToken).ConfigureAwait(false);
         await using var guard = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         await guard.AcquireAccessRequestLockAsync(recordAccessRequestId, wait: true, cancellationToken).ConfigureAwait(false);
-        row = await ReloadAsync(context, row, cancellationToken).ConfigureAwait(false);
+        (row, _) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: cancel, approverAllowed: !cancel, cancellationToken).ConfigureAwait(false);
         if (cancel)
         {
             // Review C11-R2 #3: a request whose record the requester can no longer reach is collapsed; its cancel gets one answer before any
@@ -537,9 +555,9 @@ public sealed class AccessRequestHandlers(
 
                 return row;
             }
-            catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
+            catch (AuthorityClientException)
             {
-                // Not pollable by this caller: fall through to the details and stale-link rules.
+                // Not pollable by this caller now (not found, not bound, unavailable): the link stays; fall through to the details rule.
             }
         }
 
@@ -740,9 +758,12 @@ public sealed class AccessRequestHandlers(
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", recordAccessRequestId.ToString("D"), approverUserId.ToString("D"), idempotencyKey,
             expectedShareRevision?.ToString(CultureInfo.InvariantCulture) ?? string.Empty, System.Text.Json.JsonSerializer.Serialize(request with { ShareExpiresOn = request.ShareExpiresOn?.ToUniversalTime() })))));
 
-    /// <summary>The C10 Idempotency-Key for an approval: bound to the request, bounded in length (the C10 handlers add their own prefix).</summary>
-    internal static string ShareCommandKey(Guid recordAccessRequestId, string idempotencyKey) =>
-        "ar-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(recordAccessRequestId.ToString("N") + ":" + idempotencyKey)))[..40];
+    /// <summary>
+    /// The C10 Idempotency-Key for an approval: bound to the request and to the whole approval (its digest: approver, client key, revision and body;
+    /// review C11-R6 #2), bounded in length (the C10 handlers add their own prefix).
+    /// </summary>
+    internal static string ShareCommandKey(Guid recordAccessRequestId, string approvalDigest) =>
+        "ar-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(recordAccessRequestId.ToString("N") + ":" + approvalDigest)))[..40];
 
     internal static string SubmissionDigest(Guid formRecordId, SubmitAccessRequestRequest request)
     {

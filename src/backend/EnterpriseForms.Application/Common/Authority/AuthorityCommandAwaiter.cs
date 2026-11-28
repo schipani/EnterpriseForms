@@ -11,10 +11,31 @@ public sealed class AuthorityCommandAwaiter(IAuthorizationAuthorityClient author
 
     public IAuthorizationAuthorityClient Authority => authority;
 
+    private static readonly AsyncLocal<Action<Guid>?> SubmissionObserver = new();
+
+    /// <summary>
+    /// C11 (review C11-R6): a passive, async-flow-scoped observer of the command id the Authority returned for a submission made below this call.
+    /// It changes nothing in submission or waiting; it lets a caller tell a refusal before the command existed from a failure after it was
+    /// committed (for example a status poll that fails after the command committed). Dispose to stop observing.
+    /// </summary>
+    public static IDisposable ObserveSubmissions(Action<Guid> onSubmitted)
+    {
+        ArgumentNullException.ThrowIfNull(onSubmitted);
+        var previous = SubmissionObserver.Value;
+        SubmissionObserver.Value = onSubmitted;
+        return new ObserverScope(previous);
+    }
+
     public async Task<SecurityCommandResult> SubmitAndAwaitAsync(DelegatedUserContext user, SecurityCommandRequest request, string idempotencyKey, CancellationToken cancellationToken, TimeSpan? budget = null)
     {
         var result = await authority.SubmitSecurityCommandAsync(user, request, idempotencyKey, cancellationToken).ConfigureAwait(false);
+        SubmissionObserver.Value?.Invoke(result.CommandId);
         return await AwaitAsync(user, result, cancellationToken, budget).ConfigureAwait(false);
+    }
+
+    private sealed class ObserverScope(Action<Guid>? previous) : IDisposable
+    {
+        public void Dispose() => SubmissionObserver.Value = previous;
     }
 
     /// <param name="onPoll">C-137 (R-37) diagnostics: called once per status poll; it does not change the wait.</param>

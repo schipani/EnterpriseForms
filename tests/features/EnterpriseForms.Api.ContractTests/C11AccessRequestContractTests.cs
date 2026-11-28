@@ -191,7 +191,7 @@ public sealed class C11AccessRequestContractTests
         var payload = command.CommandPayload;
         Assert.Equal(Requester, RecipientOf(payload));
         Assert.Equal(AccessRequestStatuses.Fulfilled, approved.Request.RequestStatusName);
-        Assert.Equal(CreateFormDefinitionHandler.DeterministicId(AccessRequestHandlers.ShareCommandKey(submitted.RecordAccessRequestId, "approve-0001"), "share"), approved.RecordShareId);
+        Assert.Equal(CreateFormDefinitionHandler.DeterministicId(AccessRequestHandlers.ShareCommandKey(submitted.RecordAccessRequestId, AccessRequestHandlers.ApprovalDigest(submitted.RecordAccessRequestId, Owner, "approve-0001", new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null)), "share"), approved.RecordShareId);
         Assert.Contains(world.Audit, a => a.EventAction == AuditActions.AccessRequestFulfilled);
         Assert.Contains(world.Audit, a => a.EventAction == AuditActions.RecordAccessGranted);
         var notice = Assert.Single(world.Notifications);
@@ -352,6 +352,23 @@ public sealed class C11AccessRequestContractTests
         world.CommandRefusal = new AuthorityClientException("STEP_UP_REQUIRED", 422, false, "security command rejected: STEP_UP_REQUIRED");
         await Assert.ThrowsAsync<AuthorityClientException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
         Assert.False((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
+    }
+
+    [Fact]
+    public async Task AFailureAfterTheCommandWasSubmittedKeepsTheLinkWithItsCommand()
+    {
+        // C11-R6 #1: the submission succeeded and the status poll then failed with a 4xx; the command may still become Effective.
+        var world = new World { CommandStatus = SecurityCommandStatus.CommittedAwaitingProjection, PollRefusal = new AuthorityClientException("ACTOR_NOT_BOUND", 403, false) };
+        var submitted = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        world.ManageableBy.Add(Owner);
+        world.ManageableBy.Add(Stranger);
+        await Assert.ThrowsAsync<AuthorityClientException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
+
+        var row = Assert.Single(world.Requests);
+        Assert.Equal((AccessRequestStatuses.Submitted, true), (row.RequestStatusName, row.FulfillingRecordShareId is not null));
+        Assert.NotNull(row.FulfillingSecurityCommandId);
+        var decline = await Assert.ThrowsAsync<BusinessException>(() => world.Handlers.DeclineAsync(As(Stranger), row.RecordAccessRequestId, row.RequestRevision, Ct));
+        Assert.Equal("ACCESS_REQUEST_APPROVAL_PENDING", decline.ErrorCode);
     }
 
     [Fact]
@@ -541,7 +558,7 @@ public sealed class C11AccessRequestContractTests
             Store = Create<IBusinessStore>((method, _) => method.Name == nameof(IBusinessStore.BeginScopeAsync) ? Task.FromResult(NewScope()) : throw new NotSupportedException(method.Name));
             Authority = Create<IAuthorizationAuthorityClient>(Authorize);
             Details = Create<IShareDetailsAuthority>(Share);
-            var awaiter = new AuthorityCommandAwaiter(Authority, new JumpingClock());
+            var awaiter = new AuthorityCommandAwaiter(Authority, new AwaiterClock(this));
             Handlers = new AccessRequestHandlers(Store, Authority, Details, new CreateShareHandler(Store, Authority, awaiter, TimeProvider.System), new UpdateShareHandler(Store, Authority, awaiter, TimeProvider.System), new ClockProxy(this));
             Notices = new NotificationHandlers(Store, Details, TimeProvider.System);
             Records[Record] = Form;
@@ -565,6 +582,9 @@ public sealed class C11AccessRequestContractTests
         public StepClock Clock { get; init; } = new();
 
         public AuthorityClientException? CommandRefusal { get; set; }
+
+        /// <summary>A refusal of every status poll (after a successful submission).</summary>
+        public AuthorityClientException? PollRefusal { get; set; }
 
         public HashSet<Guid> ManageableBy { get; } = [];
 
@@ -644,6 +664,11 @@ public sealed class C11AccessRequestContractTests
                 case nameof(IAuthorizationAuthorityClient.GetSecurityCommandStatusAsync):
                 {
                     var id = (Guid)args[1]!;
+                    if (PollRefusal is { } pollRefusal)
+                    {
+                        return Task.FromException<SecurityCommandResult>(pollRefusal);
+                    }
+
                     return commandActors.GetValueOrDefault(id) == ActorOf(user)
                         ? Task.FromResult(new SecurityCommandResult(id, CommandStatus, 8, 8, "Open", null, Guid.CreateVersion7()))
                         : Task.FromException<SecurityCommandResult>(new AuthorityClientException("NOT_FOUND", 404, false));
@@ -756,6 +781,14 @@ public sealed class C11AccessRequestContractTests
     private sealed class ClockProxy(World world) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => world.Clock.GetUtcNow();
+    }
+
+    /// <summary>Jumps 30 s per read (no real waiting), except when every poll is refused: then real time, so the awaiter polls once.</summary>
+    private sealed class AwaiterClock(World world) : TimeProvider
+    {
+        private readonly JumpingClock jumping = new();
+
+        public override DateTimeOffset GetUtcNow() => world.PollRefusal is null ? jumping.GetUtcNow() : DateTimeOffset.UtcNow;
     }
 
     private sealed class JumpingClock : TimeProvider

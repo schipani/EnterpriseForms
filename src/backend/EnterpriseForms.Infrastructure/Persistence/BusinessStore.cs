@@ -979,7 +979,17 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
             var objectKey = BitConverter.ToInt32(recordAccessRequestId.ToByteArray(), 12);
             if (wait)
             {
-                await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({AccessRequestLockClass}, {objectKey})", cancellationToken).ConfigureAwait(false);
+                // Bounded wait (review C11-R6 #3): a request held longer than this is reported as busy instead of tying up pooled connections.
+                await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '20s'", cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({AccessRequestLockClass}, {objectKey})", cancellationToken).ConfigureAwait(false);
+                }
+                catch (Npgsql.PostgresException ex) when (ex.SqlState == "55P03")
+                {
+                    throw new Application.Common.BusinessException("ACCESS_REQUEST_BUSY", 409, "another decision on this access request is in progress; try again");
+                }
+
                 return true;
             }
 
