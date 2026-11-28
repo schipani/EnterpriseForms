@@ -507,6 +507,18 @@ Branch `c11/collaboration-ux` from `main` `81b63df4`, one consolidated PR (not t
 | C11-R2-7 | Should-fix | An approval retried with the same key after fulfilment was refused | Fixed: replays the fulfilled response |
 | C11-R2-8 | Nits | Audit subject of a resolved approval; foreign-key cascade; others | Fixed: `approverUserId` metadata, restrict foreign keys. Recorded, not changed: superseding an expired request writes no audit event; the "already holding the requested role" check is implemented only for owners (a partial-share holder may legitimately request the same role for more items); `UploadReady` is written at the worker's Processed state (the text says "finished processing"); the approver list loads the organization directory; parent-record owners of a child record are not in `/me/access`, so their child-record requests are submitted and collapse (C10 enumeration limitation) |
 
+A second fresh-context subagent checked the fixes (`83ba78cc..3aff721f`): nothing blocking; the corrections below were applied.
+
+| Id | Severity | Finding | Disposition |
+|---|---|---|---|
+| C11-R3-1 | Should-fix | An update linked only after its command returned: a concurrent create could be overwritten at fulfilment; a timed-out update allowed a false decline | Fixed: creates and updates are linked before the command; fulfilment only for the request's own link |
+| C11-R3-2 | Should-fix | FailedReconciliation (desired state committed, organization quarantined) unlinked the approval | Fixed: the link stays; only Rejected unlinks |
+| C11-R3-3 | Should-fix | Stale clearing of an update link without any Authority evidence could give a false decline or a second share after a long projection outage | Fixed: only a create link is cleared as stale, and only when the Authority's share details (served only while the organization gate is open) show its share does not exist; an update link ends with Rejected or the request's expiry |
+| C11-R3-4 | Should-fix | The approval replay ignored the key and body | Fixed: `approval_digest_hex` (key, If-Match revision, body); only the same approval replays or retries |
+| C11-R3-5..7 | Nits | Submit race edge cases; a link failure hiding the 202; cancel tied to the bounded `/me/access` | Fixed: same-key lookup and expired winners ignored; the 202 always reaches the caller; cancel uses the Authority discover decision |
+
+Accepted residual (Development/Test): a pending update whose originating approver never returns stays "Approval pending" until the request expires after 30 days, because the Authority lets only the originating actor poll a command.
+
 Every finding's fix has a contract test (`C11AccessRequestContractTests`), except C11-R2-4 and C11-R2-6, whose PostgreSQL behaviour (conflict handling, unique index) is exercised only by the prepared Stage B class.
 
 ### 14.2 Verification (Development/Test)

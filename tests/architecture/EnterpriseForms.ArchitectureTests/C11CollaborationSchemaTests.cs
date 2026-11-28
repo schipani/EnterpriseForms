@@ -51,7 +51,7 @@ public sealed class C11CollaborationSchemaTests
 
         var request = Model.FindEntityType(typeof(RecordAccessRequest))!;
         var requestStrings = request.GetProperties().Where(p => p.ClrType == typeof(string)).Select(p => p.GetColumnName()).Order(StringComparer.Ordinal).ToList();
-        Assert.Equal(["request_reason_code", "request_status_name", "requested_access_role", "submission_digest_hex"], requestStrings);
+        Assert.Equal(["approval_digest_hex", "request_reason_code", "request_status_name", "requested_access_role", "submission_digest_hex"], requestStrings);
         Assert.All(request.GetProperties().Where(p => p.ClrType == typeof(string)), p => Assert.NotNull(p.GetMaxLength()));
     }
 
@@ -61,7 +61,7 @@ public sealed class C11CollaborationSchemaTests
         var source = File.ReadAllText(RepositoryPaths.Combine("src", "backend", "EnterpriseForms.Infrastructure", "Persistence", "BusinessRuntimeGrants.cs"));
         Assert.Contains("\"record_access_requests\", \"user_notifications\",", source, StringComparison.Ordinal);
         Assert.Contains("[\"user_notifications\"] = [\"notification_read_on\", \"notification_dismissed_on\"]", source, StringComparison.Ordinal);
-        Assert.Contains("[\"record_access_requests\"] = [\"request_status_name\", \"request_revision\", \"request_resolved_on\", \"resolved_by_user_id\", \"fulfilling_record_share_id\", \"fulfilling_security_command_id\", \"approval_updates_existing_share\", \"approval_linked_on\"]", source, StringComparison.Ordinal);
+        Assert.Contains("[\"record_access_requests\"] = [\"request_status_name\", \"request_revision\", \"request_resolved_on\", \"resolved_by_user_id\", \"fulfilling_record_share_id\", \"fulfilling_security_command_id\", \"approval_updates_existing_share\", \"approval_linked_on\", \"approval_digest_hex\"]", source, StringComparison.Ordinal);
         Assert.DoesNotMatch(@"GRANT[^
 ""]*DELETE", source);
     }

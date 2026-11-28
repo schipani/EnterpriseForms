@@ -37,13 +37,15 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     fulfilling_security_command_id = table.Column<Guid>(type: "uuid", nullable: true),
                     approval_updates_existing_share = table.Column<bool>(type: "boolean", nullable: false),
                     approval_linked_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    approval_digest_hex = table.Column<string>(type: "character(64)", fixedLength: true, maxLength: 64, nullable: true),
                     submission_digest_hex = table.Column<string>(type: "character(64)", fixedLength: true, maxLength: 64, nullable: false)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_record_access_requests", x => x.record_access_request_id);
+                    table.CheckConstraint("ck_record_access_requests_approval_digest", "approval_digest_hex IS NULL OR approval_digest_hex ~ '^[0-9a-f]{64}$'");
                     table.CheckConstraint("ck_record_access_requests_digest", "submission_digest_hex ~ '^[0-9a-f]{64}$'");
-                    table.CheckConstraint("ck_record_access_requests_link", "(fulfilling_record_share_id IS NULL) = (approval_linked_on IS NULL) OR request_status_name <> 'Submitted'");
+                    table.CheckConstraint("ck_record_access_requests_link", "((fulfilling_record_share_id IS NULL) = (approval_linked_on IS NULL) AND (fulfilling_record_share_id IS NULL) = (approval_digest_hex IS NULL)) OR request_status_name <> 'Submitted'");
                     table.CheckConstraint("ck_record_access_requests_reason", "request_reason_code IS NULL OR request_reason_code IN ('AdditionalFieldsOrDocuments','EditingRequired','SharingRequired','AccessExpiring','DirectAccessRequired','OtherBusinessNeed')");
                     table.CheckConstraint("ck_record_access_requests_resolution", "(request_status_name = 'Submitted') = (request_resolved_on IS NULL)");
                     table.CheckConstraint("ck_record_access_requests_revision", "request_revision >= 1");

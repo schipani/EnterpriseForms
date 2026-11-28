@@ -298,12 +298,46 @@ public sealed class C11AccessRequestContractTests
         Assert.Equal((AccessRequestStatuses.Submitted, true), (viewed.RequestStatusName, viewed.ApprovalPending));
         Assert.DoesNotContain(world.Audit, a => a.EventAction == AuditActions.AccessRequestFulfilled);
 
-        // #2: after the stale window another approver's read clears the link; the request can then be declined.
+        // C11-R3 #3: an update link is never cleared as stale by another approver (the update may still become Effective); decline stays refused.
+        world.Clock.Advance(AccessRequestHandlers.StaleApprovalWindow + TimeSpan.FromMinutes(1));
+        var still = await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct);
+        Assert.True(still.ApprovalPending);
+        var decline = await Assert.ThrowsAsync<BusinessException>(() => world.Handlers.DeclineAsync(As(Stranger), submitted.RecordAccessRequestId, still.RequestRevision, Ct));
+        Assert.Equal("ACCESS_REQUEST_APPROVAL_PENDING", decline.ErrorCode);
+
+        // A Rejected command, seen by the originating approver, clears the link.
+        world.CommandStatus = SecurityCommandStatus.Rejected;
+        var cleared = await world.Handlers.GetAsync(As(Owner), submitted.RecordAccessRequestId, Ct);
+        Assert.False(cleared.ApprovalPending);
+    }
+
+    [Fact]
+    public async Task AStaleCreateLinkWhoseShareDoesNotExistIsClearedForAnotherApprover()
+    {
+        var world = new World { CommandStatus = SecurityCommandStatus.CommittedAwaitingProjection, Clock = new StepClock() };
+        var submitted = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        world.ManageableBy.Add(Owner);
+        world.ManageableBy.Add(Stranger);
+        await Assert.ThrowsAsync<PendingCommandException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
+
+        Assert.True((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
         world.Clock.Advance(AccessRequestHandlers.StaleApprovalWindow + TimeSpan.FromMinutes(1));
         var cleared = await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct);
         Assert.False(cleared.ApprovalPending);
         var declined = await world.Handlers.DeclineAsync(As(Stranger), submitted.RecordAccessRequestId, cleared.RequestRevision, Ct);
         Assert.Equal(AccessRequestStatuses.Declined, declined.RequestStatusName);
+    }
+
+    [Fact]
+    public async Task AFailedReconciliationKeepsTheApprovalLinked()
+    {
+        var world = new World { CommandStatus = SecurityCommandStatus.CommittedAwaitingProjection };
+        var submitted = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        world.ManageableBy.Add(Owner);
+        await Assert.ThrowsAsync<PendingCommandException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
+        world.CommandStatus = SecurityCommandStatus.FailedReconciliation;
+
+        Assert.True((await world.Handlers.GetAsync(As(Owner), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
     }
 
     [Fact]
@@ -320,6 +354,11 @@ public sealed class C11AccessRequestContractTests
         Assert.Equal(AccessRequestStatuses.Fulfilled, replay.Request.RequestStatusName);
         Assert.Single(world.Commands);
         Assert.Single(world.Audit, a => a.EventAction == AuditActions.AccessRequestFulfilled);
+
+        // C11-R3 #4: the same key with another body, or another key, is not a replay.
+        var otherBody = await Assert.ThrowsAsync<BusinessException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, body with { RecipientRole = "Manager" }, null, "approve-0001", Ct));
+        Assert.Equal("ACCESS_REQUEST_NOT_OPEN", otherBody.ErrorCode);
+        Assert.Single(world.Commands);
     }
 
     [Fact]
@@ -335,7 +374,7 @@ public sealed class C11AccessRequestContractTests
             RequestStatusName = AccessRequestStatuses.Submitted, RequestSubmittedOn = DateTimeOffset.UtcNow, SubmissionDigestHex = new string('0', 64),
         };
         world.Requests.Add(open);
-        world.Access[Requester] = [];
+        world.DiscoverRefusal = "denied"; // the requester can no longer discover either record
 
         var answers = new List<BusinessException>();
         foreach (var (id, revision) in new[] { (declined.RecordAccessRequestId, 1L), (declined.RecordAccessRequestId, 2L), (open.RecordAccessRequestId, 1L), (open.RecordAccessRequestId, 9L) })

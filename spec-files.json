@@ -294,8 +294,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C11_WP0_NOTIFICATIONS_ACCESS_REQUESTS_PROPOSAL.md",
-      "sha256": "68516bd7fedc9932f415214ea177bd78ca8626637102729b1e2b91f3635d53d4",
-      "bytes": 48273
+      "sha256": "c466196aa13dd61d7f7534b4ed2f01e66fc8bb9e116eef29ad0b4a4049b4090f",
+      "bytes": 49977
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",

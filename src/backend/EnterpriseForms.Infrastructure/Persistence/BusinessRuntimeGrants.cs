@@ -60,7 +60,7 @@ public static class BusinessRuntimeGrants
             "incident_status_name", "last_detected_on", "occurrence_count", "assigned_to_user_id", "resolution_explanation_text", "resolved_on", "resolved_by_user_id",
             "incident_revision", "incident_modified_on", "incident_modified_by_user_id",
         ],
-        ["record_access_requests"] = ["request_status_name", "request_revision", "request_resolved_on", "resolved_by_user_id", "fulfilling_record_share_id", "fulfilling_security_command_id", "approval_updates_existing_share", "approval_linked_on"],
+        ["record_access_requests"] = ["request_status_name", "request_revision", "request_resolved_on", "resolved_by_user_id", "fulfilling_record_share_id", "fulfilling_security_command_id", "approval_updates_existing_share", "approval_linked_on", "approval_digest_hex"],
         ["user_notifications"] = ["notification_read_on", "notification_dismissed_on"],
         ["field_definitions"] = ["field_display_name", "field_description", "field_definition_revision", "modified_on", "modified_by_user_id", "field_classification", "field_protection_mode", "protection_policy_revision", "protection_changed_on", "protection_changed_by_user_id", "protection_authority_command_id"],
     };

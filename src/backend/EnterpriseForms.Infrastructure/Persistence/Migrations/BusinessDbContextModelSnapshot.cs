@@ -3741,6 +3741,12 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("record_access_request_id");
 
+                    b.Property<string>("ApprovalDigestHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("approval_digest_hex")
+                        .IsFixedLength();
+
                     b.Property<DateTimeOffset?>("ApprovalLinkedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approval_linked_on");
@@ -3834,9 +3840,11 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("record_access_requests", null, t =>
                         {
+                            t.HasCheckConstraint("ck_record_access_requests_approval_digest", "approval_digest_hex IS NULL OR approval_digest_hex ~ '^[0-9a-f]{64}$'");
+
                             t.HasCheckConstraint("ck_record_access_requests_digest", "submission_digest_hex ~ '^[0-9a-f]{64}$'");
 
-                            t.HasCheckConstraint("ck_record_access_requests_link", "(fulfilling_record_share_id IS NULL) = (approval_linked_on IS NULL) OR request_status_name <> 'Submitted'");
+                            t.HasCheckConstraint("ck_record_access_requests_link", "((fulfilling_record_share_id IS NULL) = (approval_linked_on IS NULL) AND (fulfilling_record_share_id IS NULL) = (approval_digest_hex IS NULL)) OR request_status_name <> 'Submitted'");
 
                             t.HasCheckConstraint("ck_record_access_requests_reason", "request_reason_code IS NULL OR request_reason_code IN ('AdditionalFieldsOrDocuments','EditingRequired','SharingRequired','AccessExpiring','DirectAccessRequired','OtherBusinessNeed')");
 
