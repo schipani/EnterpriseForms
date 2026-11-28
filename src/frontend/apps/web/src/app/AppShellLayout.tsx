@@ -111,12 +111,13 @@ export function NotificationsLink() {
     <Link
       to="/app/notifications"
       className="inline-flex min-h-11 items-center gap-2 rounded-control px-3 text-base font-medium text-muted hover:bg-page hover:text-body"
-      aria-label={count === 0 ? "Notifications and tasks" : `Notifications and tasks, ${shown} unread`}
     >
+      {/* WCAG 2.5.3: the accessible name is the visible text plus "unread" for screen readers, never a different label. */}
       <span>Notifications</span>
       {count > 0 ? (
-        <span aria-hidden="true" className="rounded-full bg-primary px-2 py-0.5 text-sm font-semibold text-primary-foreground">
+        <span className="rounded-full bg-primary px-2 py-0.5 text-sm font-semibold text-primary-foreground">
           {shown}
+          <span className="sr-only"> unread</span>
         </span>
       ) : null}
     </Link>

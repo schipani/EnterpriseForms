@@ -178,11 +178,11 @@ describe("C11 notifications badge", () => {
 
   it("links to PG-009, shows no count when there is nothing unread and caps the count at 99+", () => {
     const { unmount } = render(<NotificationsLink />);
-    expect(screen.getByRole("link", { name: "Notifications and tasks" })).toHaveAttribute("href", "/app/notifications");
+    expect(screen.getByRole("link", { name: "Notifications" })).toHaveAttribute("href", "/app/notifications");
     unmount();
     unread = 120;
     render(<NotificationsLink />);
-    const link = screen.getByRole("link", { name: "Notifications and tasks, 99+ unread" });
+    const link = screen.getByRole("link", { name: "Notifications 99+ unread" });
     expect(within(link).getByText("99+")).toBeInTheDocument();
   });
 });
