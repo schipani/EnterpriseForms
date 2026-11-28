@@ -41,8 +41,6 @@ public sealed class AccessRequestHandlers(
     public const int PageSize = 25;
     private const int ApprovableScanLimit = 500;
 
-    /// <summary>A pending approval nobody can resolve may be cleared by an approver after this window (review C11-R2 #2).</summary>
-    public static readonly TimeSpan StaleApprovalWindow = TimeSpan.FromMinutes(15);
 
     public async Task<AccessRequestResponse> SubmitAsync(RequestContext context, Guid formRecordId, SubmitAccessRequestRequest request, string idempotencyKey, CancellationToken cancellationToken)
     {
@@ -241,8 +239,10 @@ public sealed class AccessRequestHandlers(
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
         var (row, _) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: false, approverAllowed: true, cancellationToken).ConfigureAwait(false);
         var isUpdate = request.ExistingRecordShareId is not null;
-        var predictedShareId = request.ExistingRecordShareId ?? CreateFormDefinitionHandler.DeterministicId(idempotencyKey, "share");
-        var approvalDigest = ApprovalDigest(idempotencyKey, request, expectedShareRevision);
+        // The C10 key is scoped to this request (review C11-R4 #4): the same client key on another request never replays this approval's command.
+        var shareKey = ShareCommandKey(recordAccessRequestId, idempotencyKey);
+        var predictedShareId = request.ExistingRecordShareId ?? CreateFormDefinitionHandler.DeterministicId(shareKey, "share");
+        var approvalDigest = ApprovalDigest(recordAccessRequestId, context.LocalUserId, idempotencyKey, request, expectedShareRevision);
         row = await ResolvePendingAsync(context, row, cancellationToken).ConfigureAwait(false);
         // Only the same approval (same key, body and target) may replay or retry a linked one (review C11-R3 #4).
         var sameApproval = row.FulfillingRecordShareId == predictedShareId && row.ApprovalUpdatesExistingShare == isUpdate && string.Equals(row.ApprovalDigestHex, approvalDigest, StringComparison.Ordinal);
@@ -269,7 +269,9 @@ public sealed class AccessRequestHandlers(
         }
 
         // Link before the command, for a create and an update alike (review C11-R3 #1): a crash, timeout or concurrent approver can then neither
-        // create a second share nor record a false decline; only the same approval can continue.
+        // create a second share nor record a false decline; only the same approval can continue. A retry over an existing link must never clear
+        // it, because the earlier attempt's command may have committed unacknowledged (review C11-R4 #2).
+        var linkCreatedHere = row.FulfillingRecordShareId is null;
         row = await LinkAsync(context, row, predictedShareId, isUpdate, approvalDigest, null, cancellationToken).ConfigureAwait(false);
 
         CommandOutcome outcome;
@@ -279,14 +281,14 @@ public sealed class AccessRequestHandlers(
             {
                 var updated = await updateShare.HandleAsync(context, row.FormRecordId, shareId, expectedShareRevision!.Value,
                     new UpdateShareRequest(request.RecipientRole, request.FieldKeys ?? [], request.ShareExpiresOn, request.NoExpiry, request.ParentRecordShareId, request.UseDevelopmentStepUp, request.Documents),
-                    idempotencyKey, cancellationToken).ConfigureAwait(false);
+                    shareKey, cancellationToken).ConfigureAwait(false);
                 outcome = updated.Command;
             }
             else
             {
                 var created = await createShare.HandleAsync(context, row.FormRecordId,
                     new CreateShareRequest(row.RequesterUserId, null, request.RecipientRole, request.FieldKeys ?? [], request.UseDevelopmentStepUp, request.ParentRecordShareId, request.ShareExpiresOn, request.Documents),
-                    idempotencyKey, cancellationToken).ConfigureAwait(false);
+                    shareKey, cancellationToken).ConfigureAwait(false);
                 outcome = created.Command;
             }
         }
@@ -303,7 +305,7 @@ public sealed class AccessRequestHandlers(
 
             throw;
         }
-        catch (Exception ex) when (ex is BusinessException { HttpStatusCode: >= 400 and < 500 } or AuthorityClientException { Retryable: false, HttpStatusCode: >= 400 and < 500 })
+        catch (Exception ex) when (linkCreatedHere && ex is BusinessException { HttpStatusCode: >= 400 and < 500 } or AuthorityClientException { Retryable: false, HttpStatusCode: >= 400 and < 500 })
         {
             // Refused by C10 or the Authority (a definite 4xx): nothing was granted; the request stays Submitted and the link is cleared. An
             // outage or timeout keeps a create's link, so only the same key can retry and no second share can be created (R-5).
@@ -474,9 +476,9 @@ public sealed class AccessRequestHandlers(
 
     /// <summary>
     /// R-5 and review C11-R2 #1/#2: resolves a linked approval. The originating approver's command poll decides Effective (fulfil) or Rejected /
-    /// FailedReconciliation (unlink). For a create, any approver may also see the created share in the Authority's details; an update is never
-    /// fulfilled that way, because the requester's existing share is Active whatever the update's outcome. A link that nobody resolved within
-    /// <see cref="StaleApprovalWindow"/> (a create whose share does not exist, or an update) is cleared, so the request cannot be stuck.
+    /// FailedReconciliation (link kept). For a create, any approver may also see the created share in the Authority's details; an update is never
+    /// fulfilled that way, because the requester's existing share is Active whatever the update's outcome. There is no time-based clearing
+    /// (review C11-R4 #1): a link whose outcome is unknown stays pending, and a linked request does not expire (C11-R4 #3).
     /// </summary>
     private async Task<RecordAccessRequest> ResolvePendingAsync(RequestContext context, RecordAccessRequest row, CancellationToken cancellationToken)
     {
@@ -511,7 +513,6 @@ public sealed class AccessRequestHandlers(
             }
         }
 
-        var shareMissing = false;
         if (!row.ApprovalUpdatesExistingShare)
         {
             try
@@ -525,18 +526,10 @@ public sealed class AccessRequestHandlers(
             }
             catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
             {
-                shareMissing = true;
+                // Not (yet) granted, or not visible to this caller: the link stays (review C11-R4 #1, no stale clearing).
             }
         }
 
-        // Only a create may be cleared as stale, and only when the Authority's share details (served only while the organization gate is open)
-        // confirm its share does not exist. An update link is cleared only by its command's Rejected status, or ends with the request's expiry
-        // (review C11-R3 #3).
-        var stale = row.ApprovalLinkedOn is { } linkedOn && linkedOn + StaleApprovalWindow <= clock.GetUtcNow();
-        if (stale && !row.ApprovalUpdatesExistingShare && shareMissing)
-        {
-            return await UnlinkAsync(context, row.RecordAccessRequestId, shareId, cancellationToken).ConfigureAwait(false) ?? row;
-        }
 
         return row;
     }
@@ -623,7 +616,10 @@ public sealed class AccessRequestHandlers(
         }
     }
 
-    internal static bool IsExpired(RecordAccessRequest row, DateTimeOffset now) => row.RequestStatusName == AccessRequestStatuses.Submitted && row.RequestSubmittedOn + RequestLifetime <= now;
+    /// <summary>An open request expires after <see cref="RequestLifetime"/>, unless an approval is linked: its outcome may still become Effective, so it
+    /// is never closed or superseded by expiry (review C11-R4 #3).</summary>
+    internal static bool IsExpired(RecordAccessRequest row, DateTimeOffset now) =>
+        row.RequestStatusName == AccessRequestStatuses.Submitted && row.FulfillingRecordShareId is null && row.RequestSubmittedOn + RequestLifetime <= now;
 
     /// <summary>
     /// Requester view (Section 5 item 6, R-7): a target outside the caller's current Authority access collapses the row; no approver identity, and the
@@ -693,8 +689,14 @@ public sealed class AccessRequestHandlers(
         return names;
     }
 
-    internal static string ApprovalDigest(string idempotencyKey, ApproveAccessRequestRequest request, long? expectedShareRevision) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(idempotencyKey + "\n" + (expectedShareRevision?.ToString(CultureInfo.InvariantCulture) ?? string.Empty) + "\n" + System.Text.Json.JsonSerializer.Serialize(request))));
+    /// <summary>The approval's identity: request, approver, client key, If-Match revision and body (expiry normalized to UTC; review C11-R4 #4, #6).</summary>
+    internal static string ApprovalDigest(Guid recordAccessRequestId, Guid approverUserId, string idempotencyKey, ApproveAccessRequestRequest request, long? expectedShareRevision) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", recordAccessRequestId.ToString("D"), approverUserId.ToString("D"), idempotencyKey,
+            expectedShareRevision?.ToString(CultureInfo.InvariantCulture) ?? string.Empty, System.Text.Json.JsonSerializer.Serialize(request with { ShareExpiresOn = request.ShareExpiresOn?.ToUniversalTime() })))));
+
+    /// <summary>The C10 Idempotency-Key for an approval: bound to the request, bounded in length (the C10 handlers add their own prefix).</summary>
+    internal static string ShareCommandKey(Guid recordAccessRequestId, string idempotencyKey) =>
+        "ar-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(recordAccessRequestId.ToString("N") + ":" + idempotencyKey)))[..40];
 
     internal static string SubmissionDigest(Guid formRecordId, SubmitAccessRequestRequest request)
     {

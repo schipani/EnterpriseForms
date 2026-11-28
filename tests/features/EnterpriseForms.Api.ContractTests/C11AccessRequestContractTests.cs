@@ -191,7 +191,7 @@ public sealed class C11AccessRequestContractTests
         var payload = command.CommandPayload;
         Assert.Equal(Requester, RecipientOf(payload));
         Assert.Equal(AccessRequestStatuses.Fulfilled, approved.Request.RequestStatusName);
-        Assert.Equal(CreateFormDefinitionHandler.DeterministicId("approve-0001", "share"), approved.RecordShareId);
+        Assert.Equal(CreateFormDefinitionHandler.DeterministicId(AccessRequestHandlers.ShareCommandKey(submitted.RecordAccessRequestId, "approve-0001"), "share"), approved.RecordShareId);
         Assert.Contains(world.Audit, a => a.EventAction == AuditActions.AccessRequestFulfilled);
         Assert.Contains(world.Audit, a => a.EventAction == AuditActions.RecordAccessGranted);
         var notice = Assert.Single(world.Notifications);
@@ -298,8 +298,8 @@ public sealed class C11AccessRequestContractTests
         Assert.Equal((AccessRequestStatuses.Submitted, true), (viewed.RequestStatusName, viewed.ApprovalPending));
         Assert.DoesNotContain(world.Audit, a => a.EventAction == AuditActions.AccessRequestFulfilled);
 
-        // C11-R3 #3: an update link is never cleared as stale by another approver (the update may still become Effective); decline stays refused.
-        world.Clock.Advance(AccessRequestHandlers.StaleApprovalWindow + TimeSpan.FromMinutes(1));
+        // C11-R3 #3 / R4 #1: an update link is never cleared by time (the update may still become Effective); decline stays refused.
+        world.Clock.Advance(TimeSpan.FromDays(31));
         var still = await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct);
         Assert.True(still.ApprovalPending);
         var decline = await Assert.ThrowsAsync<BusinessException>(() => world.Handlers.DeclineAsync(As(Stranger), submitted.RecordAccessRequestId, still.RequestRevision, Ct));
@@ -312,7 +312,7 @@ public sealed class C11AccessRequestContractTests
     }
 
     [Fact]
-    public async Task AStaleCreateLinkWhoseShareDoesNotExistIsClearedForAnotherApprover()
+    public async Task ALinkedCreateIsNeverClearedByTimeOrExpiryAndARetryRefusalKeepsIt()
     {
         var world = new World { CommandStatus = SecurityCommandStatus.CommittedAwaitingProjection, Clock = new StepClock() };
         var submitted = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
@@ -321,11 +321,34 @@ public sealed class C11AccessRequestContractTests
         await Assert.ThrowsAsync<PendingCommandException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
 
         Assert.True((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
-        world.Clock.Advance(AccessRequestHandlers.StaleApprovalWindow + TimeSpan.FromMinutes(1));
-        var cleared = await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct);
-        Assert.False(cleared.ApprovalPending);
-        var declined = await world.Handlers.DeclineAsync(As(Stranger), submitted.RecordAccessRequestId, cleared.RequestRevision, Ct);
-        Assert.Equal(AccessRequestStatuses.Declined, declined.RequestStatusName);
+        world.Clock.Advance(TimeSpan.FromDays(31)); // past the stale window and the 30-day expiry
+        var still = await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct);
+        Assert.Equal((AccessRequestStatuses.Submitted, true), (still.RequestStatusName, still.ApprovalPending));
+        var decline = await Assert.ThrowsAsync<BusinessException>(() => world.Handlers.DeclineAsync(As(Stranger), submitted.RecordAccessRequestId, still.RequestRevision, Ct));
+        Assert.Equal("ACCESS_REQUEST_APPROVAL_PENDING", decline.ErrorCode);
+
+        // The requester cannot supersede a linked request by submitting again (no second request whose approval could add a second grant).
+        var again = await Assert.ThrowsAsync<BusinessException>(() => world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000002", Ct));
+        Assert.Equal("ACCESS_REQUEST_ALREADY_OPEN", again.ErrorCode);
+
+        // The originating approver retries with the same key and the Authority now refuses it: the link is kept (its first command may have committed).
+        world.CommandRefusal = new AuthorityClientException("IDEMPOTENCY_CONFLICT", 409, false);
+        await Assert.ThrowsAsync<AuthorityClientException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
+        Assert.True((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
+    }
+
+    [Fact]
+    public async Task TheSameClientKeyOnAnotherRequestIsANewApproval()
+    {
+        var world = new World();
+        world.ManageableBy.Add(Owner);
+        var first = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        var approvedFirst = await world.Handlers.ApproveAsync(As(Owner), first.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct);
+        var second = await world.Handlers.SubmitAsync(As(Requester), Record, Valid with { RequestedAccessRole = "Manager" }, "key-00000002", Ct);
+        var approvedSecond = await world.Handlers.ApproveAsync(As(Owner), second.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct);
+
+        Assert.NotEqual(approvedFirst.RecordShareId, approvedSecond.RecordShareId);
+        Assert.Equal(2, world.Commands.Count);
     }
 
     [Fact]
@@ -523,7 +546,7 @@ public sealed class C11AccessRequestContractTests
 
         public StepClock Clock { get; init; } = new();
 
-        public AuthorityClientException? CommandRefusal { get; init; }
+        public AuthorityClientException? CommandRefusal { get; set; }
 
         public HashSet<Guid> ManageableBy { get; } = [];
 
