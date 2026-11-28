@@ -372,6 +372,23 @@ public sealed class C11AccessRequestContractTests
     }
 
     [Fact]
+    public async Task AFailureAfterAnUpdateCommandWasSubmittedKeepsTheLinkWithItsCommand()
+    {
+        // C11-R6 review #2: the same guarantee on the UpdateShare path (the observer must fire there too).
+        var world = new World { CommandStatus = SecurityCommandStatus.CommittedAwaitingProjection, PollRefusal = new AuthorityClientException("ACTOR_NOT_BOUND", 403, false) };
+        var existing = Guid.CreateVersion7();
+        world.ShareRecipients[existing] = Requester;
+        var submitted = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        world.ManageableBy.Add(Owner);
+        await Assert.ThrowsAsync<AuthorityClientException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId,
+            new ApproveAccessRequestRequest("Reader", ["first"], NoExpiry: true, ExistingRecordShareId: existing, UseDevelopmentStepUp: true), 1, "approve-0001", Ct));
+
+        var row = Assert.Single(world.Requests);
+        Assert.Equal((AccessRequestStatuses.Submitted, (Guid?)existing, true), (row.RequestStatusName, row.FulfillingRecordShareId, row.ApprovalUpdatesExistingShare));
+        Assert.NotNull(row.FulfillingSecurityCommandId);
+    }
+
+    [Fact]
     public async Task TheSameClientKeyOnAnotherRequestIsANewApproval()
     {
         var world = new World();

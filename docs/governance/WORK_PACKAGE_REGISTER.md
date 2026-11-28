@@ -246,3 +246,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** merge, C11 acceptance, Stage B, production or Azure change, capability activation, C10 acceptance, C12.
 
 **Next permitted step:** the owner's review of the C11 PR and a merge decision; separately, Stage B release-testing authorization and the C10 acceptance decision.
+
+## Direct development checkpoint 15 — 2026-11-28 (C11 focused verification, C-206)
+
+- **Focused Stage B (owner-authorized):** 25/25 at the final code `108ea19d` on a fresh isolated stack (C11AccessRequestTests 7, C11NotificationTests 4, SharingTests 2, C10ShareLifecycleTests 9, DocumentTests 3); `C11NotificationTests` was added (it was missing).
+- **Automated accessibility:** `e2e/c11-pages.spec.ts` 8/8; one WCAG 2.5.3 defect found and fixed. Manual NVDA and VoiceOver outstanding.
+- **AI re-reviews:** C11-R4…R6 blocking findings fixed; final re-review C11-R7 nothing blocking, owner condition met (WP-0 §14.1.1).
+- **Pre-existing, not C11:** stale C10 assertion in `accused-workflow.spec.ts`.
+- **Not done:** formal acceptance, production or Azure change, capability activation, C12.
