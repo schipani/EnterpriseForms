@@ -35,12 +35,15 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     resolved_by_user_id = table.Column<Guid>(type: "uuid", nullable: true),
                     fulfilling_record_share_id = table.Column<Guid>(type: "uuid", nullable: true),
                     fulfilling_security_command_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    approval_updates_existing_share = table.Column<bool>(type: "boolean", nullable: false),
+                    approval_linked_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     submission_digest_hex = table.Column<string>(type: "character(64)", fixedLength: true, maxLength: 64, nullable: false)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_record_access_requests", x => x.record_access_request_id);
                     table.CheckConstraint("ck_record_access_requests_digest", "submission_digest_hex ~ '^[0-9a-f]{64}$'");
+                    table.CheckConstraint("ck_record_access_requests_link", "(fulfilling_record_share_id IS NULL) = (approval_linked_on IS NULL) OR request_status_name <> 'Submitted'");
                     table.CheckConstraint("ck_record_access_requests_reason", "request_reason_code IS NULL OR request_reason_code IN ('AdditionalFieldsOrDocuments','EditingRequired','SharingRequired','AccessExpiring','DirectAccessRequired','OtherBusinessNeed')");
                     table.CheckConstraint("ck_record_access_requests_resolution", "(request_status_name = 'Submitted') = (request_resolved_on IS NULL)");
                     table.CheckConstraint("ck_record_access_requests_revision", "request_revision >= 1");
@@ -51,24 +54,25 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         column: x => x.form_record_id,
                         principalTable: "form_records",
                         principalColumn: "form_record_id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "fk_record_access_requests_requester",
                         column: x => x.requester_user_id,
                         principalTable: "users",
                         principalColumn: "user_id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "fk_record_access_requests_resolver",
                         column: x => x.resolved_by_user_id,
                         principalTable: "users",
-                        principalColumn: "user_id");
+                        principalColumn: "user_id",
+                        onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "fk_record_access_requests_tenant",
                         column: x => x.tenant_id,
                         principalTable: "tenants",
                         principalColumn: "tenant_id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -92,17 +96,11 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     table.CheckConstraint("ck_user_notifications_kind", "notification_kind_name IN ('ShareGranted','ShareScopeChanged','ShareRevoked','OwnershipReceived','UploadReady','UploadRejected','UploadFailed')");
                     table.CheckConstraint("ck_user_notifications_single_target", "num_nonnulls(target_form_record_id, target_upload_session_id) = 1");
                     table.ForeignKey(
-                        name: "fk_user_notifications_recipient",
-                        column: x => x.recipient_user_id,
-                        principalTable: "users",
-                        principalColumn: "user_id",
-                        onDelete: ReferentialAction.Cascade);
-                    table.ForeignKey(
                         name: "fk_user_notifications_tenant",
                         column: x => x.tenant_id,
                         principalTable: "tenants",
                         principalColumn: "tenant_id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateIndex(
@@ -141,11 +139,6 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 name: "ix_user_notifications_recipient",
                 table: "user_notifications",
                 columns: new[] { "tenant_id", "recipient_user_id", "notification_created_on" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_user_notifications_recipient_user_id",
-                table: "user_notifications",
-                column: "recipient_user_id");
 
             migrationBuilder.CreateIndex(
                 name: "uq_user_notifications_command",

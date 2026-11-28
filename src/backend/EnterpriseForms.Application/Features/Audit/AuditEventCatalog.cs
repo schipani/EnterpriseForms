@@ -357,7 +357,7 @@ public static partial class AuditEventCatalog
         Add(AuditActions.AccessRequestSubmitted, "Access requested", "A member asked for more access to a record they can discover.", [Code("requestedRole", "Requested role"), Code("reasonCode", "Reason code")]);
         Add(AuditActions.AccessRequestCancelled, "Access request cancelled", "The requester cancelled their access request.", []);
         Add(AuditActions.AccessRequestDeclined, "Access request declined", "An owner or access manager declined an access request.", []);
-        Add(AuditActions.AccessRequestFulfilled, "Access request fulfilled", "An access request was fulfilled by a share committed by the Authority.", [CommandId, Id("recordShareId", "Share")]);
+        Add(AuditActions.AccessRequestFulfilled, "Access request fulfilled", "An access request was fulfilled by a share committed by the Authority.", [CommandId, Id("recordShareId", "Share"), Id("approverUserId", "Approver")]);
 
         // Documents
         Add(AuditActions.DocumentUploadStarted, "Upload started", "An upload session was opened.", [Count("sizeBytes", "Size (bytes)"), Count("chunkCount", "Chunks")]);

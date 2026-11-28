@@ -7,7 +7,8 @@ namespace EnterpriseForms.Application.Features.Notifications;
 /// C11 WP2 (WP-0 Sections 3.2, 3.4, 4.2): the Notifications feature's public port, used by Sharing, FormRecords and Documents. A producer calls it in
 /// its own business scope, only after the outcome is known (an Effective command, a terminal upload state). It stores a kind and identifiers only
 /// and makes no authorization decision: what a recipient may see is decided again when the notification is read (WP-0 Section 4.3).
-/// Deduplication: a replay of the same command or upload adds nothing (explicit check; a unique index is the backstop).
+/// Deduplication: a replay of the same command or upload adds nothing (explicit check, then an insert that skips a conflicting row, so a race
+/// never fails the producer's commit).
 /// </summary>
 public static class NotificationWriter
 {
@@ -26,7 +27,7 @@ public static class NotificationWriter
             return;
         }
 
-        scope.AddNotification(new UserNotification
+        await scope.InsertNotificationIfAbsentAsync(new UserNotification
         {
             UserNotificationId = Guid.CreateVersion7(),
             TenantId = tenantId,
@@ -35,7 +36,7 @@ public static class NotificationWriter
             NotificationCreatedOn = now,
             TargetFormRecordId = formRecordId,
             SourceSecurityCommandId = securityCommandId,
-        });
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The uploader's notification of a terminal processing outcome of their upload session.</summary>
@@ -52,7 +53,7 @@ public static class NotificationWriter
             return;
         }
 
-        scope.AddNotification(new UserNotification
+        await scope.InsertNotificationIfAbsentAsync(new UserNotification
         {
             UserNotificationId = Guid.CreateVersion7(),
             TenantId = tenantId,
@@ -60,6 +61,6 @@ public static class NotificationWriter
             NotificationKindName = kind,
             NotificationCreatedOn = now,
             TargetUploadSessionId = uploadSessionId,
-        });
+        }, cancellationToken).ConfigureAwait(false);
     }
 }

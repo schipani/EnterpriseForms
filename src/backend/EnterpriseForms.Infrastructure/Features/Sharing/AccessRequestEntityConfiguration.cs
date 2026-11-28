@@ -25,10 +25,11 @@ public sealed class RecordAccessRequestConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(r => new { r.TenantId, r.RequesterUserId, r.FormRecordId }).IsUnique().HasFilter("request_status_name = 'Submitted'").HasDatabaseName("uq_record_access_requests_open");
         builder.HasIndex(r => new { r.TenantId, r.RequesterUserId, r.RequestSubmittedOn }).HasDatabaseName("ix_record_access_requests_requester");
         builder.HasIndex(r => new { r.TenantId, r.FormRecordId, r.RequestStatusName }).HasDatabaseName("ix_record_access_requests_record");
-        builder.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).HasConstraintName("fk_record_access_requests_tenant");
-        builder.HasOne<FormRecord>().WithMany().HasForeignKey(r => r.FormRecordId).HasConstraintName("fk_record_access_requests_record");
-        builder.HasOne<User>().WithMany().HasForeignKey(r => r.RequesterUserId).HasConstraintName("fk_record_access_requests_requester");
-        builder.HasOne<User>().WithMany().HasForeignKey(r => r.ResolvedByUserId).HasConstraintName("fk_record_access_requests_resolver");
+        // History rows: never cascade-deleted (physical purge is Phase C16 work).
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_record_access_requests_tenant");
+        builder.HasOne<FormRecord>().WithMany().HasForeignKey(r => r.FormRecordId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_record_access_requests_record");
+        builder.HasOne<User>().WithMany().HasForeignKey(r => r.RequesterUserId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_record_access_requests_requester");
+        builder.HasOne<User>().WithMany().HasForeignKey(r => r.ResolvedByUserId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_record_access_requests_resolver");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_record_access_requests_role", "requested_access_role IN ('Reader','Contributor','Manager')");
@@ -37,6 +38,7 @@ public sealed class RecordAccessRequestConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint("ck_record_access_requests_revision", "request_revision >= 1");
             t.HasCheckConstraint("ck_record_access_requests_digest", "submission_digest_hex ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("ck_record_access_requests_resolution", "(request_status_name = 'Submitted') = (request_resolved_on IS NULL)");
+            t.HasCheckConstraint("ck_record_access_requests_link", "(fulfilling_record_share_id IS NULL) = (approval_linked_on IS NULL) OR request_status_name <> 'Submitted'");
         });
     }
 }

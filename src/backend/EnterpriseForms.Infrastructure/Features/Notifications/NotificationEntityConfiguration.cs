@@ -23,8 +23,9 @@ public sealed class UserNotificationConfiguration : IEntityTypeConfiguration<Use
         builder.HasIndex(n => new { n.TenantId, n.RecipientUserId, n.NotificationKindName, n.SourceSecurityCommandId }).IsUnique().HasFilter("source_security_command_id IS NOT NULL").HasDatabaseName("uq_user_notifications_command");
         // One notification per terminal upload outcome.
         builder.HasIndex(n => new { n.TenantId, n.RecipientUserId, n.NotificationKindName, n.TargetUploadSessionId }).IsUnique().HasFilter("target_upload_session_id IS NOT NULL").HasDatabaseName("uq_user_notifications_upload");
-        builder.HasOne<Tenant>().WithMany().HasForeignKey(n => n.TenantId).HasConstraintName("fk_user_notifications_tenant");
-        builder.HasOne<User>().WithMany().HasForeignKey(n => n.RecipientUserId).HasConstraintName("fk_user_notifications_recipient");
+        // No foreign key to users on purpose (review C11-R2 #4): a share or transfer to an Authority user without a business user row must never
+        // fail the C10 projection commit because of its notification. The recipient id is an opaque Authority user id here.
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(n => n.TenantId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_user_notifications_tenant");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_user_notifications_kind", "notification_kind_name IN ('ShareGranted','ShareScopeChanged','ShareRevoked','OwnershipReceived','UploadReady','UploadRejected','UploadFailed')");

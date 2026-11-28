@@ -83,6 +83,8 @@ export function ApproveAccessRequestDialog({ request, onClose }: { request: Acce
   const api = useApi();
   const queryClient = useQueryClient();
   const formRecordId = request.formRecordId ?? "";
+  // One key for every attempt of this approval: a retry after a network failure replays it (review C11-R2 #2).
+  const [approvalKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`));
   const projection = useQuery({ queryKey: ["records", "projection", formRecordId], queryFn: ({ signal }) => api.records.projection(formRecordId, signal).then((r) => r.result), enabled: formRecordId !== "" });
   if (projection.isPending || projection.isError) {
     return (
@@ -106,7 +108,7 @@ export function ApproveAccessRequestDialog({ request, onClose }: { request: Acce
           fieldKeys: scope.fieldKeys,
           useDevelopmentStepUp: scope.useDevelopmentStepUp,
           ...(scope.documents ? { documents: scope.documents } : {}),
-        });
+        }, approvalKey);
         await queryClient.invalidateQueries({ queryKey: ["access-requests"] });
         await queryClient.invalidateQueries({ queryKey: ["shares", formRecordId] });
         return result.result;

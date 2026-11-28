@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(BusinessDbContext))]
-    [Migration("20261128201708_BusinessC11CollaborationUx")]
+    [Migration("20261128205113_BusinessC11CollaborationUx")]
     partial class BusinessC11CollaborationUx
     {
         /// <inheritdoc />
@@ -3066,8 +3066,6 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                     b.HasKey("UserNotificationId");
 
-                    b.HasIndex("RecipientUserId");
-
                     b.HasIndex("TenantId", "RecipientUserId", "NotificationCreatedOn")
                         .HasDatabaseName("ix_user_notifications_recipient");
 
@@ -3746,6 +3744,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("record_access_request_id");
 
+                    b.Property<DateTimeOffset?>("ApprovalLinkedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_linked_on");
+
+                    b.Property<bool>("ApprovalUpdatesExistingShare")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approval_updates_existing_share");
+
                     b.Property<Guid>("FormRecordId")
                         .HasColumnType("uuid")
                         .HasColumnName("form_record_id");
@@ -3832,6 +3838,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.ToTable("record_access_requests", null, t =>
                         {
                             t.HasCheckConstraint("ck_record_access_requests_digest", "submission_digest_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_record_access_requests_link", "(fulfilling_record_share_id IS NULL) = (approval_linked_on IS NULL) OR request_status_name <> 'Submitted'");
 
                             t.HasCheckConstraint("ck_record_access_requests_reason", "request_reason_code IS NULL OR request_reason_code IN ('AdditionalFieldsOrDocuments','EditingRequired','SharingRequired','AccessExpiring','DirectAccessRequired','OtherBusinessNeed')");
 
@@ -5057,17 +5065,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>
                 {
-                    b.HasOne("EnterpriseForms.Domain.Features.Identity.User", null)
-                        .WithMany()
-                        .HasForeignKey("RecipientUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_user_notifications_recipient");
-
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_user_notifications_tenant");
                 });
@@ -5233,26 +5234,27 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.FormRecords.FormRecord", null)
                         .WithMany()
                         .HasForeignKey("FormRecordId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_record_access_requests_record");
 
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("RequesterUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_record_access_requests_requester");
 
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("ResolvedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_record_access_requests_resolver");
 
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_record_access_requests_tenant");
                 });

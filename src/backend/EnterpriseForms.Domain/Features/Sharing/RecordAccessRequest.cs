@@ -38,6 +38,12 @@ public sealed class RecordAccessRequest
 
     public Guid? FulfillingSecurityCommandId { get; set; }
 
+    /// <summary>True when the linked approval updates the requester's existing share (C10 UpdateShareScope), false when it creates one.</summary>
+    public bool ApprovalUpdatesExistingShare { get; set; }
+
+    /// <summary>When the current approval link was made; a link nobody can resolve may be cleared after a bounded window (review C11-R2 #2).</summary>
+    public DateTimeOffset? ApprovalLinkedOn { get; set; }
+
     /// <summary>SHA-256 (hex) of the canonical submission, so a reused Idempotency-Key with a different body is refused.</summary>
     public string SubmissionDigestHex { get; set; } = string.Empty;
 }

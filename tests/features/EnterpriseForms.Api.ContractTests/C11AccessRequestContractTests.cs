@@ -279,6 +279,93 @@ public sealed class C11AccessRequestContractTests
         Assert.Empty(world.Notifications); // R-10: no request-outcome notification
     }
 
+    // ---- review C11-R2 corrections ----
+
+    [Fact]
+    public async Task AnUpdateApprovalIsNeverFulfilledFromTheShareDetailsAndAStaleUnresolvedLinkIsCleared()
+    {
+        // #1: the requester's existing share is Active whatever the update's outcome, so another approver's read must not fulfil the request.
+        var world = new World { CommandStatus = SecurityCommandStatus.CommittedAwaitingProjection, Clock = new StepClock() };
+        var existing = Guid.CreateVersion7();
+        world.ShareRecipients[existing] = Requester;
+        var submitted = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        world.ManageableBy.Add(Owner);
+        world.ManageableBy.Add(Stranger);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId,
+            new ApproveAccessRequestRequest("Reader", ["first"], NoExpiry: true, ExistingRecordShareId: existing, UseDevelopmentStepUp: true), 1, "approve-0001", Ct));
+        var viewed = await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct);
+        Assert.Equal((AccessRequestStatuses.Submitted, true), (viewed.RequestStatusName, viewed.ApprovalPending));
+        Assert.DoesNotContain(world.Audit, a => a.EventAction == AuditActions.AccessRequestFulfilled);
+
+        // #2: after the stale window another approver's read clears the link; the request can then be declined.
+        world.Clock.Advance(AccessRequestHandlers.StaleApprovalWindow + TimeSpan.FromMinutes(1));
+        var cleared = await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct);
+        Assert.False(cleared.ApprovalPending);
+        var declined = await world.Handlers.DeclineAsync(As(Stranger), submitted.RecordAccessRequestId, cleared.RequestRevision, Ct);
+        Assert.Equal(AccessRequestStatuses.Declined, declined.RequestStatusName);
+    }
+
+    [Fact]
+    public async Task ARetriedApprovalWithTheSameKeyReplaysTheSuccess()
+    {
+        var world = new World();
+        var submitted = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        world.ManageableBy.Add(Owner);
+        var body = new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true);
+        var first = await world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, body, null, "approve-0001", Ct);
+        var replay = await world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, body, null, "approve-0001", Ct);
+
+        Assert.Equal(first.RecordShareId, replay.RecordShareId);
+        Assert.Equal(AccessRequestStatuses.Fulfilled, replay.Request.RequestStatusName);
+        Assert.Single(world.Commands);
+        Assert.Single(world.Audit, a => a.EventAction == AuditActions.AccessRequestFulfilled);
+    }
+
+    [Fact]
+    public async Task CancellingACollapsedRequestGetsOneAnswerWhateverItsState()
+    {
+        var world = new World();
+        var declined = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        world.ManageableBy.Add(Owner);
+        await world.Handlers.DeclineAsync(As(Owner), declined.RecordAccessRequestId, 1, Ct);
+        var open = new RecordAccessRequest
+        {
+            RecordAccessRequestId = Guid.CreateVersion7(), TenantId = Organization, FormRecordId = Guid.CreateVersion7(), RequesterUserId = Requester, RequestedAccessRole = "Reader",
+            RequestStatusName = AccessRequestStatuses.Submitted, RequestSubmittedOn = DateTimeOffset.UtcNow, SubmissionDigestHex = new string('0', 64),
+        };
+        world.Requests.Add(open);
+        world.Access[Requester] = [];
+
+        var answers = new List<BusinessException>();
+        foreach (var (id, revision) in new[] { (declined.RecordAccessRequestId, 1L), (declined.RecordAccessRequestId, 2L), (open.RecordAccessRequestId, 1L), (open.RecordAccessRequestId, 9L) })
+        {
+            answers.Add(await Assert.ThrowsAsync<BusinessException>(() => world.Handlers.CancelAsync(As(Requester), id, revision, Ct)));
+        }
+
+        Assert.All(answers, e => Assert.Equal(("ACCESS_REQUEST_NOT_OPEN", 409, "this access request is no longer open"), (e.ErrorCode, e.HttpStatusCode, e.Message)));
+    }
+
+    [Fact]
+    public async Task ExpiredRequestsDoNotCrowdOutTheApprovableList()
+    {
+        var world = new World();
+        world.ManageableBy.Add(Owner);
+        world.Access[Owner] = [new(Record, "Owner", null, null, null, null, false)];
+        for (var i = 0; i < 3; i++)
+        {
+            world.Requests.Add(new RecordAccessRequest
+            {
+                RecordAccessRequestId = Guid.CreateVersion7(), TenantId = Organization, FormRecordId = Record, RequesterUserId = Guid.CreateVersion7(), RequestedAccessRole = "Reader",
+                RequestStatusName = AccessRequestStatuses.Submitted, RequestSubmittedOn = DateTimeOffset.UtcNow.AddDays(-40), SubmissionDigestHex = new string('0', 64),
+            });
+        }
+
+        await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        var page = await world.Handlers.ListApprovableAsync(As(Owner), null, Ct);
+        Assert.Equal(Requester, Assert.Single(page.Items).RequesterUserId);
+    }
+
     // ---- requester history collapse (Section 5 item 6; AC-C11-04) ----
 
     [Fact]
@@ -375,7 +462,7 @@ public sealed class C11AccessRequestContractTests
             Authority = Create<IAuthorizationAuthorityClient>(Authorize);
             Details = Create<IShareDetailsAuthority>(Share);
             var awaiter = new AuthorityCommandAwaiter(Authority, new JumpingClock());
-            Handlers = new AccessRequestHandlers(Store, Authority, Details, new CreateShareHandler(Store, Authority, awaiter, TimeProvider.System), new UpdateShareHandler(Store, Authority, awaiter, TimeProvider.System), TimeProvider.System);
+            Handlers = new AccessRequestHandlers(Store, Authority, Details, new CreateShareHandler(Store, Authority, awaiter, TimeProvider.System), new UpdateShareHandler(Store, Authority, awaiter, TimeProvider.System), new ClockProxy(this));
             Notices = new NotificationHandlers(Store, Details, TimeProvider.System);
             Records[Record] = Form;
             Access[Requester] = [new(Record, "DirectShare", Guid.CreateVersion7(), null, "Reader", null, false)];
@@ -394,6 +481,8 @@ public sealed class C11AccessRequestContractTests
         public string? DiscoverRefusal { get; set; }
 
         public SecurityCommandStatus CommandStatus { get; set; } = SecurityCommandStatus.Effective;
+
+        public StepClock Clock { get; init; } = new();
 
         public AuthorityClientException? CommandRefusal { get; init; }
 
@@ -518,7 +607,7 @@ public sealed class C11AccessRequestContractTests
                 nameof(IBusinessScope.FindOpenAccessRequestAsync) => Task.FromResult(Requests.FirstOrDefault(r => r.RequesterUserId == (Guid)args[1]! && r.FormRecordId == (Guid)args[2]! && r.RequestStatusName == AccessRequestStatuses.Submitted) is { } open ? Copy(open) : null),
                 nameof(IBusinessScope.CountAccessRequestsSubmittedSinceAsync) => Task.FromResult(Requests.Count(r => r.RequesterUserId == (Guid)args[1]! && r.RequestSubmittedOn >= (DateTimeOffset)args[2]!)),
                 nameof(IBusinessScope.GetAccessRequestsOfRequesterAsync) => Task.FromResult(Requests.Where(r => r.RequesterUserId == (Guid)args[1]!).OrderByDescending(r => r.RequestSubmittedOn).Skip((int)args[3]!).Take((int)args[4]!).Select(Copy).ToList()),
-                nameof(IBusinessScope.GetOpenAccessRequestsOfRecordsAsync) => Task.FromResult(Requests.Where(r => r.RequestStatusName == AccessRequestStatuses.Submitted && ((IReadOnlyCollection<Guid>)args[1]!).Contains(r.FormRecordId)).Select(Copy).ToList()),
+                nameof(IBusinessScope.GetOpenAccessRequestsOfRecordsAsync) => Task.FromResult(Requests.Where(r => r.RequestStatusName == AccessRequestStatuses.Submitted && r.RequestSubmittedOn >= (DateTimeOffset)args[2]! && ((IReadOnlyCollection<Guid>)args[1]!).Contains(r.FormRecordId)).Select(Copy).ToList()),
                 nameof(IBusinessScope.AddAccessRequest) => Stage(pendingRequests, (RecordAccessRequest)args[0]!),
                 nameof(IBusinessScope.EnsureTenantAndUserProjectionAsync) => Task.CompletedTask,
                 nameof(IBusinessScope.GetUsersAsync) => Task.FromResult(new List<User> { new() { UserId = Requester, TenantId = Organization, DisplayName = "Riley Requester" } }),
@@ -531,7 +620,7 @@ public sealed class C11AccessRequestContractTests
                 nameof(IBusinessScope.AddShareProjection) => Stage(Shares, (RecordShare)args[0]!),
                 nameof(IBusinessScope.AddAuditEvent) => Stage(pendingAudit, (AuditEvent)args[0]!),
                 nameof(IBusinessScope.NotificationExistsForCommandAsync) => Task.FromResult(Notifications.Concat(pendingNotices).Any(n => n.RecipientUserId == (Guid)args[1]! && n.NotificationKindName == (string)args[2]! && n.SourceSecurityCommandId == (Guid)args[3]!)),
-                nameof(IBusinessScope.AddNotification) => Stage(pendingNotices, (UserNotification)args[0]!),
+                nameof(IBusinessScope.InsertNotificationIfAbsentAsync) => StageAsync(pendingNotices, (UserNotification)args[0]!),
                 nameof(IBusinessScope.GetNotificationsAsync) => Task.FromResult(Notifications.Where(n => n.RecipientUserId == (Guid)args[1]! && n.NotificationDismissedOn == null).OrderByDescending(n => n.NotificationCreatedOn).Skip((int)args[3]!).Take((int)args[4]!).ToList()),
                 nameof(IBusinessScope.FindNotificationAsync) => Task.FromResult(Notifications.FirstOrDefault(n => n.RecipientUserId == (Guid)args[1]! && n.UserNotificationId == (Guid)args[2]!)),
                 nameof(IBusinessScope.CommitAsync) => Commit(pendingRequests, pendingAudit, pendingNotices),
@@ -546,6 +635,18 @@ public sealed class C11AccessRequestContractTests
             return null;
         }
 
+        private Task StageAsync(List<UserNotification> sink, UserNotification item)
+        {
+            // ON CONFLICT DO NOTHING: an equal row (same recipient, kind and command or upload) is skipped.
+            if (!Notifications.Concat(sink).Any(n => n.RecipientUserId == item.RecipientUserId && n.NotificationKindName == item.NotificationKindName
+                    && ((item.SourceSecurityCommandId is not null && n.SourceSecurityCommandId == item.SourceSecurityCommandId) || (item.TargetUploadSessionId is not null && n.TargetUploadSessionId == item.TargetUploadSessionId))))
+            {
+                sink.Add(item);
+            }
+
+            return Task.CompletedTask;
+        }
+
         private Task Commit(List<RecordAccessRequest> requests, List<AuditEvent> audit, List<UserNotification> notices)
         {
             Requests.AddRange(requests);
@@ -556,6 +657,21 @@ public sealed class C11AccessRequestContractTests
             notices.Clear();
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>A clock the test moves explicitly.</summary>
+    private sealed class StepClock : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        public void Advance(TimeSpan by) => now += by;
+
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class ClockProxy(World world) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => world.Clock.GetUtcNow();
     }
 
     private sealed class JumpingClock : TimeProvider

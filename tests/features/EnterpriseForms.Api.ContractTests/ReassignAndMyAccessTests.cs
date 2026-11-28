@@ -55,7 +55,7 @@ public sealed class ReassignAndMyAccessTests
             nameof(IBusinessScope.AddAuditEvent) => null,
             // C11 WP2: the transfer handler now also writes the new owner's notification.
             nameof(IBusinessScope.NotificationExistsForCommandAsync) => Task.FromResult(false),
-            nameof(IBusinessScope.AddNotification) => null,
+            nameof(IBusinessScope.InsertNotificationIfAbsentAsync) => Task.CompletedTask,
             nameof(IBusinessScope.CommitAsync) => Task.CompletedTask,
             nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
             _ => throw new NotSupportedException(m.Name),

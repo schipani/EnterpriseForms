@@ -461,13 +461,17 @@ public interface IBusinessScope : IAsyncDisposable
     /// <summary>The requester's own requests submitted on or after <paramref name="since"/>, newest first, skipping <paramref name="offset"/> rows.</summary>
     Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetAccessRequestsOfRequesterAsync(Guid tenantId, Guid requesterUserId, DateTimeOffset since, int offset, int limit, CancellationToken cancellationToken);
 
-    /// <summary>Open requests of the given records, oldest first (bounded).</summary>
-    Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetOpenAccessRequestsOfRecordsAsync(Guid tenantId, IReadOnlyCollection<Guid> formRecordIds, int limit, CancellationToken cancellationToken);
+    /// <summary>Open requests of the given records submitted on or after <paramref name="submittedSince"/> (unexpired), oldest first (bounded).</summary>
+    Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetOpenAccessRequestsOfRecordsAsync(Guid tenantId, IReadOnlyCollection<Guid> formRecordIds, DateTimeOffset submittedSince, int limit, CancellationToken cancellationToken);
 
     void AddAccessRequest(Domain.Features.Sharing.RecordAccessRequest request);
 
     // C11 WP2 (WP-0 Section 3.2): per-user notifications (no text column).
-    void AddNotification(Domain.Features.Notifications.UserNotification notification);
+    /// <summary>
+    /// Inserts the notification in this scope's transaction unless an equal one exists (<c>ON CONFLICT DO NOTHING</c>), so a concurrent or replayed
+    /// producer never fails the producer's own commit (review C11-R2 #4).
+    /// </summary>
+    Task InsertNotificationIfAbsentAsync(Domain.Features.Notifications.UserNotification notification, CancellationToken cancellationToken);
 
     /// <summary>Whether a notification of this kind already exists for the recipient and command (deduplication of idempotent replays).</summary>
     Task<bool> NotificationExistsForCommandAsync(Guid tenantId, Guid recipientUserId, string notificationKindName, Guid sourceSecurityCommandId, CancellationToken cancellationToken);

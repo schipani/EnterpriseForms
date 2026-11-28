@@ -966,14 +966,17 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
             return query.OrderByDescending(r => r.RequestSubmittedOn).ThenByDescending(r => r.RecordAccessRequestId).Skip(offset).Take(limit).ToListAsync(cancellationToken);
         }
 
-        public Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetOpenAccessRequestsOfRecordsAsync(Guid tenantId, IReadOnlyCollection<Guid> formRecordIds, int limit, CancellationToken cancellationToken) =>
+        public Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetOpenAccessRequestsOfRecordsAsync(Guid tenantId, IReadOnlyCollection<Guid> formRecordIds, DateTimeOffset submittedSince, int limit, CancellationToken cancellationToken) =>
             context.RecordAccessRequests.AsNoTracking()
-                .Where(r => r.TenantId == tenantId && r.RequestStatusName == Domain.Features.Sharing.AccessRequestStatuses.Submitted && formRecordIds.Contains(r.FormRecordId))
+                .Where(r => r.TenantId == tenantId && r.RequestStatusName == Domain.Features.Sharing.AccessRequestStatuses.Submitted && r.RequestSubmittedOn >= submittedSince && formRecordIds.Contains(r.FormRecordId))
                 .OrderBy(r => r.RequestSubmittedOn).ThenBy(r => r.RecordAccessRequestId).Take(limit).ToListAsync(cancellationToken);
 
         public void AddAccessRequest(Domain.Features.Sharing.RecordAccessRequest request) => context.RecordAccessRequests.Add(request);
 
-        public void AddNotification(Domain.Features.Notifications.UserNotification notification) => context.UserNotifications.Add(notification);
+        public async Task InsertNotificationIfAbsentAsync(Domain.Features.Notifications.UserNotification n, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO user_notifications (user_notification_id, tenant_id, recipient_user_id, notification_kind_name, notification_created_on, target_form_record_id, target_upload_session_id, source_security_command_id, notification_read_on, notification_dismissed_on)
+VALUES ({n.UserNotificationId}, {n.TenantId}, {n.RecipientUserId}, {n.NotificationKindName}, {n.NotificationCreatedOn}, {n.TargetFormRecordId}, {n.TargetUploadSessionId}, {n.SourceSecurityCommandId}, NULL, NULL)
+ON CONFLICT DO NOTHING", cancellationToken).ConfigureAwait(false);
 
         public Task<bool> NotificationExistsForCommandAsync(Guid tenantId, Guid recipientUserId, string notificationKindName, Guid sourceSecurityCommandId, CancellationToken cancellationToken) =>
             context.UserNotifications.AsNoTracking().AnyAsync(n => n.TenantId == tenantId && n.RecipientUserId == recipientUserId && n.NotificationKindName == notificationKindName && n.SourceSecurityCommandId == sourceSecurityCommandId, cancellationToken);

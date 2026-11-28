@@ -61,7 +61,7 @@ public sealed class C11CollaborationSchemaTests
         var source = File.ReadAllText(RepositoryPaths.Combine("src", "backend", "EnterpriseForms.Infrastructure", "Persistence", "BusinessRuntimeGrants.cs"));
         Assert.Contains("\"record_access_requests\", \"user_notifications\",", source, StringComparison.Ordinal);
         Assert.Contains("[\"user_notifications\"] = [\"notification_read_on\", \"notification_dismissed_on\"]", source, StringComparison.Ordinal);
-        Assert.Contains("[\"record_access_requests\"] = [\"request_status_name\", \"request_revision\", \"request_resolved_on\", \"resolved_by_user_id\", \"fulfilling_record_share_id\", \"fulfilling_security_command_id\"]", source, StringComparison.Ordinal);
+        Assert.Contains("[\"record_access_requests\"] = [\"request_status_name\", \"request_revision\", \"request_resolved_on\", \"resolved_by_user_id\", \"fulfilling_record_share_id\", \"fulfilling_security_command_id\", \"approval_updates_existing_share\", \"approval_linked_on\"]", source, StringComparison.Ordinal);
         Assert.DoesNotMatch(@"GRANT[^
 ""]*DELETE", source);
     }

@@ -41,6 +41,9 @@ public sealed class AccessRequestHandlers(
     public const int PageSize = 25;
     private const int ApprovableScanLimit = 500;
 
+    /// <summary>A pending approval nobody can resolve may be cleared by an approver after this window (review C11-R2 #2).</summary>
+    public static readonly TimeSpan StaleApprovalWindow = TimeSpan.FromMinutes(15);
+
     public async Task<AccessRequestResponse> SubmitAsync(RequestContext context, Guid formRecordId, SubmitAccessRequestRequest request, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -136,7 +139,28 @@ public sealed class AccessRequestHandlers(
         scope.AddAccessRequest(row);
         Audit.AuditRecorder.Record(scope, context, clock, Audit.AuditCategories.Access, Domain.Features.Audit.AuditActions.AccessRequestSubmitted, "access request submitted", formRecordId,
             targetEntityType: TargetType, targetEntityId: requestId, metadata: new { requestedRole = request.RequestedAccessRole, reasonCode = request.RequestReasonCode });
-        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A concurrent submission won the one-open-request index or the request id (review C11-R2 #6): replay our own key, else "already open".
+            await using var check = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+            var winner = await check.FindOpenAccessRequestAsync(context.OrganizationId, context.LocalUserId, formRecordId, cancellationToken).ConfigureAwait(false);
+            if (winner is null)
+            {
+                throw;
+            }
+
+            if (winner.RecordAccessRequestId == requestId && string.Equals(winner.SubmissionDigestHex, digest, StringComparison.Ordinal))
+            {
+                return (await ProjectForRequesterAsync(context, [winner], cancellationToken).ConfigureAwait(false)).Items[0];
+            }
+
+            throw new BusinessException("ACCESS_REQUEST_ALREADY_OPEN", 409, "you already have an open request for this record");
+        }
+
         return (await ProjectForRequesterAsync(context, [row], cancellationToken).ConfigureAwait(false)).Items[0];
     }
 
@@ -177,7 +201,7 @@ public sealed class AccessRequestHandlers(
         List<RecordAccessRequest> open;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            open = (await scope.GetOpenAccessRequestsOfRecordsAsync(context.OrganizationId, manageable, ApprovableScanLimit, cancellationToken).ConfigureAwait(false))
+            open = (await scope.GetOpenAccessRequestsOfRecordsAsync(context.OrganizationId, manageable, now - RequestLifetime, ApprovableScanLimit, cancellationToken).ConfigureAwait(false))
                 .Where(r => r.RequesterUserId != context.LocalUserId && !IsExpired(r, now)).ToList();
         }
 
@@ -197,13 +221,16 @@ public sealed class AccessRequestHandlers(
             return (await ProjectForRequesterAsync(context, [row], cancellationToken).ConfigureAwait(false)).Items[0];
         }
 
-        row = await ResolvePendingAsync(context, row, null, cancellationToken).ConfigureAwait(false);
+        row = await ResolvePendingAsync(context, row, cancellationToken).ConfigureAwait(false);
         return (await ProjectForApproverAsync(context, [row], cancellationToken).ConfigureAwait(false))[0];
     }
 
     /// <summary>
-    /// Approves through the C10 share commands. Requires <c>Submitted</c>, an unexpired request and no other pending approval (R-5). A pending command
-    /// is linked and surfaces as C10's 202; an Effective one fulfils the request and writes <c>ACCESS_REQUEST_FULFILLED</c> once.
+    /// Approves through the C10 share commands. Requires <c>Submitted</c>, an unexpired request and no other pending approval (R-5). A create is
+    /// linked to its predicted share before the command (so a crash or timeout never lets a second approval create a second share); an update is
+    /// linked only once the Authority returns its command id, and is resolved only by that command (review C11-R2 #1). A pending command is
+    /// linked and surfaces as C10's 202; an Effective one fulfils the request and writes <c>ACCESS_REQUEST_FULFILLED</c> once. A retry with the
+    /// same key after fulfilment replays the success (PB-06, review #7).
     /// </summary>
     public async Task<ApproveAccessRequestResponse> ApproveAsync(RequestContext context, Guid recordAccessRequestId, ApproveAccessRequestRequest request, long? expectedShareRevision, string idempotencyKey, CancellationToken cancellationToken)
     {
@@ -211,10 +238,18 @@ public sealed class AccessRequestHandlers(
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
         var (row, _) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: false, approverAllowed: true, cancellationToken).ConfigureAwait(false);
+        var isUpdate = request.ExistingRecordShareId is not null;
         var predictedShareId = request.ExistingRecordShareId ?? CreateFormDefinitionHandler.DeterministicId(idempotencyKey, "share");
-        row = await ResolvePendingAsync(context, row, predictedShareId, cancellationToken).ConfigureAwait(false);
+        row = await ResolvePendingAsync(context, row, cancellationToken).ConfigureAwait(false);
+        var sameApproval = row.FulfillingRecordShareId == predictedShareId && row.ApprovalUpdatesExistingShare == isUpdate;
+        if (row.RequestStatusName == AccessRequestStatuses.Fulfilled && sameApproval)
+        {
+            return new ApproveAccessRequestResponse((await ProjectForApproverAsync(context, [row], cancellationToken).ConfigureAwait(false))[0], predictedShareId,
+                new CommandOutcome(row.FulfillingSecurityCommandId ?? Guid.Empty, nameof(SecurityCommandStatus.Effective), 0, true));
+        }
+
         RequireOpen(row);
-        if (row.FulfillingRecordShareId is { } linked && linked != predictedShareId)
+        if (row.FulfillingRecordShareId is not null && !sameApproval)
         {
             throw new BusinessException("ACCESS_REQUEST_APPROVAL_PENDING", 409, "an approval of this request is still pending");
         }
@@ -228,9 +263,11 @@ public sealed class AccessRequestHandlers(
 
             await RequireRequesterShareAsync(context, row, existing, cancellationToken).ConfigureAwait(false);
         }
+        else
+        {
+            row = await LinkAsync(context, row, predictedShareId, isUpdate: false, null, cancellationToken).ConfigureAwait(false);
+        }
 
-        // Link the predicted share before the command, so a crash or a pending result never lets a second approval create a second share.
-        row = await LinkAsync(context, row, predictedShareId, null, cancellationToken).ConfigureAwait(false);
         CommandOutcome outcome;
         try
         {
@@ -251,18 +288,18 @@ public sealed class AccessRequestHandlers(
         }
         catch (PendingCommandException pending)
         {
-            await LinkAsync(context, row, predictedShareId, pending.Outcome.CommandId, cancellationToken).ConfigureAwait(false);
+            await LinkAsync(context, row, predictedShareId, isUpdate, pending.Outcome.CommandId, cancellationToken).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex) when (ex is BusinessException { HttpStatusCode: >= 400 and < 500 } or AuthorityClientException { Retryable: false, HttpStatusCode: >= 400 and < 500 })
         {
             // Refused by C10 or the Authority (a definite 4xx): nothing was granted; the request stays Submitted and the link is cleared. An
-            // outage or timeout keeps the link, so only the same key can retry and no second share can be created (R-5).
+            // outage or timeout keeps a create's link, so only the same key can retry and no second share can be created (R-5).
             await UnlinkAsync(context, row.RecordAccessRequestId, predictedShareId, cancellationToken).ConfigureAwait(false);
             throw;
         }
 
-        var fulfilled = await FulfilAsync(context, row.RecordAccessRequestId, predictedShareId, outcome.CommandId, cancellationToken).ConfigureAwait(false);
+        var fulfilled = await FulfilAsync(context, row.RecordAccessRequestId, predictedShareId, isUpdate, outcome.CommandId, cancellationToken).ConfigureAwait(false);
         return new ApproveAccessRequestResponse((await ProjectForApproverAsync(context, [fulfilled], cancellationToken).ConfigureAwait(false))[0], predictedShareId, outcome);
     }
 
@@ -276,9 +313,19 @@ public sealed class AccessRequestHandlers(
     {
         var cancel = status == AccessRequestStatuses.Cancelled;
         var (row, _) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: cancel, approverAllowed: !cancel, cancellationToken).ConfigureAwait(false);
-        if (!cancel)
+        if (cancel)
         {
-            row = await ResolvePendingAsync(context, row, null, cancellationToken).ConfigureAwait(false);
+            // Review C11-R2 #3: a request whose record the requester can no longer reach is collapsed; its cancel gets one answer before any
+            // revision or state comparison, so decline, fulfilment, revocation and a pending approval stay indistinguishable (Section 5 item 6).
+            var access = await shares.GetMyAccessAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false);
+            if (!access.Entries.Any(e => e.FormRecordId == row.FormRecordId))
+            {
+                throw new BusinessException("ACCESS_REQUEST_NOT_OPEN", 409, "this access request is no longer open");
+            }
+        }
+        else
+        {
+            row = await ResolvePendingAsync(context, row, cancellationToken).ConfigureAwait(false);
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -410,10 +457,12 @@ public sealed class AccessRequestHandlers(
     }
 
     /// <summary>
-    /// R-5: resolves a linked approval. The originating approver's command poll decides Effective or Rejected; any approver may also see the created
-    /// share Active in the Authority's details. While neither shows an outcome the request stays pending.
+    /// R-5 and review C11-R2 #1/#2: resolves a linked approval. The originating approver's command poll decides Effective (fulfil) or Rejected /
+    /// FailedReconciliation (unlink). For a create, any approver may also see the created share in the Authority's details; an update is never
+    /// fulfilled that way, because the requester's existing share is Active whatever the update's outcome. A link that nobody resolved within
+    /// <see cref="StaleApprovalWindow"/> (a create whose share does not exist, or an update) is cleared, so the request cannot be stuck.
     /// </summary>
-    private async Task<RecordAccessRequest> ResolvePendingAsync(RequestContext context, RecordAccessRequest row, Guid? retryingShareId, CancellationToken cancellationToken)
+    private async Task<RecordAccessRequest> ResolvePendingAsync(RequestContext context, RecordAccessRequest row, CancellationToken cancellationToken)
     {
         if (row.RequestStatusName != AccessRequestStatuses.Submitted || row.FulfillingRecordShareId is not { } shareId)
         {
@@ -423,67 +472,74 @@ public sealed class AccessRequestHandlers(
         var user = context.ToDelegatedUser();
         if (row.FulfillingSecurityCommandId is { } commandId && row.ResolvedByUserId == context.LocalUserId)
         {
-            SecurityCommandResult status;
             try
             {
-                status = await authority.GetSecurityCommandStatusAsync(user, commandId, cancellationToken).ConfigureAwait(false);
+                var status = await authority.GetSecurityCommandStatusAsync(user, commandId, cancellationToken).ConfigureAwait(false);
+                if (status.CommandStatus == SecurityCommandStatus.Effective)
+                {
+                    return await FulfilAsync(context, row.RecordAccessRequestId, shareId, row.ApprovalUpdatesExistingShare, commandId, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (status.CommandStatus is SecurityCommandStatus.Rejected or SecurityCommandStatus.FailedReconciliation)
+                {
+                    return await UnlinkAsync(context, row.RecordAccessRequestId, shareId, cancellationToken).ConfigureAwait(false) ?? row;
+                }
+
+                return row;
             }
             catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
             {
-                return row;
-            }
-
-            if (status.CommandStatus == SecurityCommandStatus.Effective)
-            {
-                return await FulfilAsync(context, row.RecordAccessRequestId, shareId, commandId, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (status.CommandStatus is SecurityCommandStatus.Rejected)
-            {
-                return await UnlinkAsync(context, row.RecordAccessRequestId, shareId, cancellationToken).ConfigureAwait(false) ?? row;
-            }
-
-            return row;
-        }
-
-        try
-        {
-            var details = await shares.GetShareDetailsAsync(user, context.OrganizationId, row.FormRecordId, shareId, cancellationToken).ConfigureAwait(false);
-            if (details.LifecycleState == "Active" && details.RecipientKind == "User" && details.RecipientId == row.RequesterUserId)
-            {
-                return await FulfilAsync(context, row.RecordAccessRequestId, shareId, row.FulfillingSecurityCommandId, cancellationToken).ConfigureAwait(false);
+                // Not pollable by this caller: fall through to the details and stale-link rules.
             }
         }
-        catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
+
+        var shareMissing = false;
+        if (!row.ApprovalUpdatesExistingShare)
         {
-            // A link without a command id whose share does not exist is a crashed or refused first attempt by the same key: the retry may proceed.
-            if (row.FulfillingSecurityCommandId is null && retryingShareId == shareId)
+            try
             {
-                return row;
+                var details = await shares.GetShareDetailsAsync(user, context.OrganizationId, row.FormRecordId, shareId, cancellationToken).ConfigureAwait(false);
+                if (details.RecordShareId == shareId && details.RecipientKind == "User" && details.RecipientId == row.RequesterUserId)
+                {
+                    // The share the approval created exists: its command was Effective.
+                    return await FulfilAsync(context, row.RecordAccessRequestId, shareId, false, row.FulfillingSecurityCommandId, cancellationToken).ConfigureAwait(false);
+                }
             }
+            catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
+            {
+                shareMissing = true;
+            }
+        }
+
+        var stale = row.ApprovalLinkedOn is { } linkedOn && linkedOn + StaleApprovalWindow <= clock.GetUtcNow();
+        if (stale && (row.ApprovalUpdatesExistingShare || shareMissing))
+        {
+            return await UnlinkAsync(context, row.RecordAccessRequestId, shareId, cancellationToken).ConfigureAwait(false) ?? row;
         }
 
         return row;
     }
 
-    private async Task<RecordAccessRequest> LinkAsync(RequestContext context, RecordAccessRequest row, Guid recordShareId, Guid? commandId, CancellationToken cancellationToken)
+    private async Task<RecordAccessRequest> LinkAsync(RequestContext context, RecordAccessRequest row, Guid recordShareId, bool isUpdate, Guid? commandId, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var tracked = await scope.FindAccessRequestAsync(context.OrganizationId, row.RecordAccessRequestId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
                       ?? throw new BusinessException(RequestNotFound, 404, "access request not found");
         RequireOpen(tracked);
-        if (tracked.FulfillingRecordShareId is { } existing && existing != recordShareId)
+        if (tracked.FulfillingRecordShareId is { } existing && (existing != recordShareId || tracked.ApprovalUpdatesExistingShare != isUpdate))
         {
             throw new BusinessException("ACCESS_REQUEST_APPROVAL_PENDING", 409, "an approval of this request is still pending");
         }
 
-        if (tracked.FulfillingRecordShareId == recordShareId && tracked.FulfillingSecurityCommandId == commandId)
+        if (tracked.FulfillingRecordShareId == recordShareId && (commandId is null || tracked.FulfillingSecurityCommandId == commandId))
         {
             return tracked;
         }
 
         tracked.FulfillingRecordShareId = recordShareId;
         tracked.FulfillingSecurityCommandId = commandId ?? tracked.FulfillingSecurityCommandId;
+        tracked.ApprovalUpdatesExistingShare = isUpdate;
+        tracked.ApprovalLinkedOn ??= clock.GetUtcNow();
         tracked.ResolvedByUserId = context.LocalUserId;
         tracked.RequestRevision++;
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -501,13 +557,15 @@ public sealed class AccessRequestHandlers(
 
         tracked.FulfillingRecordShareId = null;
         tracked.FulfillingSecurityCommandId = null;
+        tracked.ApprovalUpdatesExistingShare = false;
+        tracked.ApprovalLinkedOn = null;
         tracked.ResolvedByUserId = null;
         tracked.RequestRevision++;
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return tracked;
     }
 
-    private async Task<RecordAccessRequest> FulfilAsync(RequestContext context, Guid recordAccessRequestId, Guid recordShareId, Guid? commandId, CancellationToken cancellationToken)
+    private async Task<RecordAccessRequest> FulfilAsync(RequestContext context, Guid recordAccessRequestId, Guid recordShareId, bool isUpdate, Guid? commandId, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var tracked = await scope.FindAccessRequestAsync(context.OrganizationId, recordAccessRequestId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
@@ -522,10 +580,13 @@ public sealed class AccessRequestHandlers(
         tracked.ResolvedByUserId ??= context.LocalUserId;
         tracked.FulfillingRecordShareId = recordShareId;
         tracked.FulfillingSecurityCommandId = commandId ?? tracked.FulfillingSecurityCommandId;
+        tracked.ApprovalUpdatesExistingShare = isUpdate;
+        tracked.ApprovalLinkedOn ??= tracked.RequestResolvedOn;
         tracked.RequestRevision++;
-        // The grant evidence stays the C10 RECORD_ACCESS_GRANTED and the Authority journal; this links the request to that command only.
+        // The grant evidence stays the C10 RECORD_ACCESS_GRANTED and the Authority journal; this links the request to that command only. The
+        // approver is the person who submitted the approval (resolved_by), which may differ from the caller whose read resolved it.
         Audit.AuditRecorder.Record(scope, context, clock, Audit.AuditCategories.Access, Domain.Features.Audit.AuditActions.AccessRequestFulfilled, "access request fulfilled by a share", tracked.FormRecordId,
-            targetEntityType: TargetType, targetEntityId: tracked.RecordAccessRequestId, metadata: new { commandId = tracked.FulfillingSecurityCommandId, recordShareId });
+            targetEntityType: TargetType, targetEntityId: tracked.RecordAccessRequestId, metadata: new { commandId = tracked.FulfillingSecurityCommandId, recordShareId, approverUserId = tracked.ResolvedByUserId });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return tracked;
     }

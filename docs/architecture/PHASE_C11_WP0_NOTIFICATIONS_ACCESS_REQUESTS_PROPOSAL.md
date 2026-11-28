@@ -484,3 +484,35 @@ merge. Order within the branch: WP1, then WP2 (its access-request producers use 
 - record challenges (Phase C15);
 - publishing-review workflows;
 - help content (Phase C18).
+
+## 14. Implementation record (C-205, 2026-11-28; Development/Test, not merged, not accepted)
+
+Branch `c11/collaboration-ux` from `main` `81b63df4`, one consolidated PR (not to be merged without authorization). Implemented:
+
+- **WP1 access requests:** `record_access_requests` (migration `BusinessC11CollaborationUx`; column-level UPDATE on state columns, no DELETE, restrict foreign keys); the seven endpoints of §3.1 in `Api/Features/Sharing/AccessRequestEndpoints.cs`; `AccessRequestHandlers` delegating approval to the unchanged C10 `CreateShareHandler` / `UpdateShareHandler`; the four audit actions with catalog entries; PG-065 `AccessRequestsPage`, `RequestAccessDialog` on the record page, approval through the C10 share dialog with the recipient fixed.
+- **WP2 notifications and task inbox:** backend feature `Notifications` (`user_notifications`, no text or actor column, no foreign key to `users`); `NotificationWriter` port called by the C10 share, update, revoke and transfer handlers and by the document worker at Processed / Rejected / Failed; four endpoints; PG-009 `NotificationsPage` with task sections from existing endpoints; incident `assignedToMe` filter; header badge (focus and navigation refresh, no polling).
+- **WP3 welcome:** `user_ui_preferences.welcome_checklist_dismissed_on`; `GET/PUT /api/v1/me/ui-preferences/welcome` (If-Match on `PreferenceRevision`); PG-004 `WelcomePage` and the dismissible dashboard card.
+- **Cross-cutting:** OpenAPI and TypeScript client regenerated; ownership and screen matrices; §11 register rows #29, #57, #60, #61 (evidence added, no status change).
+
+### 14.1 Focused AI implementation review (one Claude Code subagent, fresh read-only context; not independent human review)
+
+| Id | Severity | Finding | Disposition |
+|---|---|---|---|
+| C11-R2-1 | Blocking | An approval that updates the requester's existing share could be marked Fulfilled from the share details (the share is Active whatever the update's outcome) | Fixed: `approval_updates_existing_share`; an update is linked only once its command id is known and resolved only by that command; the details rule applies to creates only |
+| C11-R2-2 | Should-fix | A pending link only the originating approver could resolve could strand a request for 30 days; FailedReconciliation unhandled; new key per click | Fixed: `approval_linked_on` and a 15-minute stale window after which any approver's read clears an unresolvable link (a create whose share does not exist, or an update); FailedReconciliation unlinks; the approval dialog keeps one idempotency key |
+| C11-R2-3 | Should-fix | Cancel of a collapsed request revealed its state through revision and state ordering | Fixed: one `ACCESS_REQUEST_NOT_OPEN` before any comparison when the target is outside the requester's access |
+| C11-R2-4 | Should-fix | The notification write could fail a C10 projection commit (recipient foreign key; unique-index races) | Fixed: no recipient foreign key; `INSERT … ON CONFLICT DO NOTHING` in the producer's transaction |
+| C11-R2-5 | Should-fix | Expired requests could crowd out the approvable list | Fixed: unexpired filter in SQL |
+| C11-R2-6 | Should-fix | Concurrent submits returned an unmapped store error | Fixed: replay of the caller's own key, else `ACCESS_REQUEST_ALREADY_OPEN` |
+| C11-R2-7 | Should-fix | An approval retried with the same key after fulfilment was refused | Fixed: replays the fulfilled response |
+| C11-R2-8 | Nits | Audit subject of a resolved approval; foreign-key cascade; others | Fixed: `approverUserId` metadata, restrict foreign keys. Recorded, not changed: superseding an expired request writes no audit event; the "already holding the requested role" check is implemented only for owners (a partial-share holder may legitimately request the same role for more items); `UploadReady` is written at the worker's Processed state (the text says "finished processing"); the approver list loads the organization directory; parent-record owners of a child record are not in `/me/access`, so their child-record requests are submitted and collapse (C10 enumeration limitation) |
+
+Every finding's fix has a contract test (`C11AccessRequestContractTests`), except C11-R2-4 and C11-R2-6, whose PostgreSQL behaviour (conflict handling, unique index) is exercised only by the prepared Stage B class.
+
+### 14.2 Verification (Development/Test)
+
+See the C11 PR for the exact final head and the final CI-equivalent run. Stage B `C11AccessRequestTests` and Playwright `e2e/c11-pages.spec.ts` are prepared, compile and lint, and were **not run** (C-131; Stage B needs a separate release-testing authorization).
+
+### 14.3 Still open
+
+Formal C11 Development/Test acceptance; Stage B execution; manual NVDA/VoiceOver (Phase C19); PRD-1 (passkey step-up, in-app Entra invitations, enrollment state on PG-004); PRD-4 timing measurement; PRD-5 RLS for the new tables; PRD-7 independent review of §5 and of the forged-request residual; Phase C16 retention and purge of both tables; C10 formal acceptance and every C10 obligation (unaffected).

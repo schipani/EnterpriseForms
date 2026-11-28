@@ -238,3 +238,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** C10 formal acceptance, Stage B, production or Azure change, capability activation.
 
 **Next permitted step:** merge of the corrected WP-0 (PR #90) after focused AI review, then C11 implementation on a new branch.
+
+## Direct development checkpoint 14 — 2026-11-28 (C11 implementation, C-205)
+
+- **PR #90 integrated:** squash `81b63df4` on `main` (head `c2253a3a`, signatures verified, 9/9 checks, tree identical), after a focused AI review of the authorization, non-disclosure and reason-code decisions.
+- **C11 implemented (Development/Test):** WP1–WP3 and cross-cutting tests on `c11/collaboration-ux`, one signed PR, not merged; focused AI implementation review findings fixed (WP-0 §14.1).
+- **Not done:** merge, C11 acceptance, Stage B, production or Azure change, capability activation, C10 acceptance, C12.
+
+**Next permitted step:** the owner's review of the C11 PR and a merge decision; separately, Stage B release-testing authorization and the C10 acceptance decision.
