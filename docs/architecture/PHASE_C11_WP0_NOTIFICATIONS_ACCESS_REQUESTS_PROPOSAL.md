@@ -99,6 +99,23 @@ Typical cases:
 
 The requester cannot name fields or documents they cannot read: listing hidden items would itself disclose them. The approver selects items within the approver's own delegable scope, and the Authority enforces it.
 
+#### 3.1.2 Corrections from the focused AI review (C-204; Claude Code subagent with fresh context, not independent human review)
+
+| Id | Correction |
+|---|---|
+| R-1 | Approval cannot redirect a grant: its request type has no recipient field; the update path requires the Authority's share details to name the requester as the user recipient on the same record |
+| R-2 | No self-approval: the requester's own requests are excluded from the approvable list, and approve or decline by the requester returns the request 404 |
+| R-3 | Detail, approve, decline and cancel first check that the caller is the requester or holds `ManageAccess` on the target (Authority). Any failure, and an unknown id, is one `ACCESS_REQUEST_NOT_FOUND` 404, before any `If-Match` comparison or row-dependent validation |
+| R-4 | The cap counts every request submitted in a rolling 30 days, so another person's decline or a record's removal never frees a slot the requester could observe |
+| R-5 | Pending approvals: approve requires `Submitted` and no linked command that is still pending. The handler stores the share and command ids when the command is accepted. A linked command is resolved when an approver reads the request or repeats the approval (same key, so the Authority replays it): Effective persists `Fulfilled` and writes `ACCESS_REQUEST_FULFILLED` once; Rejected clears the link and the request stays `Submitted`. Decline and cancel are refused while an approval is pending. Every terminal state is final (no "a share wins over a decline" case remains) |
+| R-6 | Idempotency is persisted only on success: the request id derives from (organization, requester, key), and the stored row carries a digest of the route's record id and the body. A refused submission stores nothing; its replay re-runs the discover check |
+| R-7 | No actor is shown to anyone without manage authority: the requester's history and every notification carry no approver, grantor or actor; the notification table has no actor column |
+| R-8 | `/me/access` is bounded; a `Truncated` enumeration makes the approvable list show an incompleteness notice, and labels outside the enumerated set read as unavailable (fails safe) |
+| R-9 | No field of a refused Authority decision (reason code, content revision) may reach a response, log, metric or branch before the 404 mapping; a test checks the response and the logs |
+| R-10 | Request-outcome notifications are removed (raised during review): a decline notification would reach a requester who had lost discover, revealing that someone acted. The requester learns outcomes from the PG-065 history (collapsed per §5 item 6) and from `ShareGranted` / `ShareScopeChanged`, which already cover approval |
+| R-11 | WP2 adds a notification write to the C10 share and transfer handlers: their contracts, authorization and commands are unchanged. An approver may grant any role C10 allows, not only the requested one |
+| R-12 | One test keeps the reason-code allowlist equal across the database CHECK, the server and the frontend |
+
 #### 3.1.1 Request reason codes (OD-C11-2 option B, C-204)
 
 PG-065 lists "request status and bounded reason text" among the page's sections. It does not require the text to be
@@ -122,20 +139,20 @@ Confidential-by-default rule for free text is not engaged and no Internal plaint
 - Because the codes contain no user content, they may appear in the audit metadata of `ACCESS_REQUEST_SUBMITTED`.
 
 **Lifecycle.** `Submitted` → `Fulfilled` | `Declined` | `Cancelled` | `Closed`.
-- `Fulfilled` means the linked share command is Effective.
+- `Fulfilled` means the linked share command is Effective (§3.1.2 R-5).
 - `Closed` covers expiry of the request and target unavailability.
 - Every terminal state is final.
 - A request expires 30 days after submission (C11-D). Expiry is evaluated when read; no background job is needed.
 - One open request per requester and record.
-- At most 20 open requests per requester and organization (C11-D).
+- At most 20 requests submitted per requester and organization in any rolling 30 days, whatever their outcome (C11-D, review R-4).
 
 **Approval reuses the C10 commands, in-process.**
-- `POST /api/v1/access-requests/{id}/approve` takes exactly the body of `CreateShareRequest`. It has one constraint: the recipient is fixed to the requester and cannot be redirected.
-- With `existingRecordShareId` (the requester's current share, which the approver may update), the endpoint instead takes the `UpdateShare` body and requires its `If-Match`.
+- `POST /api/v1/access-requests/{id}/approve` takes its own `ApproveAccessRequestRequest`: the `CreateShareRequest` scope fields without any recipient field. The handler sets the recipient to `requester_user_id` (the Authority user id) and no team (§3.1.2 R-1).
+- With `existingRecordShareId` (the requester's current share, which the approver may update), the request also carries the `UpdateShare` expiry decision and requires the share's `If-Match`. The handler first requires the Authority's share details to show a user recipient equal to the requester on the request's record (R-1).
 - The handler calls `CreateShareHandler` or `UpdateShareHandler` unchanged, under the caller's `Idempotency-Key`.
 - C10 therefore decides everything: authority to grant (owner, or a Manager naming a parent share it holds), scope bounds, depth, step-up, revision conflicts and pending handling.
 - The request stores the resulting `record_share_id` and `security_command_id`.
-- While the command is pending, the request shows "Approval pending". Its status is re-derived on read from the share's Authority lifecycle (the C10 F6 precedent), so a later Effective resolves it without a worker.
+- While the command is pending, the request shows "Approval pending" and is resolved as §3.1.2 R-5 states.
 - If the command is refused, the request stays `Submitted` and the approver sees the C10 refusal code.
 
 **Decline and cancel** are business state changes, because they change no access. They need no step-up and use
@@ -143,8 +160,8 @@ Confidential-by-default rule for free text is not engaged and no Internal plaint
 requester's own action.
 
 **Lists.**
-- *My requests:* the caller's own rows. Labels and statuses follow §5.5.
-- *Requests I may approve:* the open requests whose target is in the caller's manageable set. That set is the owned records and the records where the caller holds a Manager share, taken from the existing `/me/access` Authority enumeration. Each row is re-checked for manage authority at the Authority before display. Rows that fail are omitted, never counted.
+- *My requests:* the caller's own rows. Labels and statuses follow §5 item 6, in the list and in the detail.
+- *Requests I may approve:* the open requests whose target is in the caller's manageable set, excluding the caller's own requests (R-2). That set is the owned records and the records where the caller holds a Manager share, taken from the existing `/me/access` Authority enumeration. Each row is re-checked for manage authority at the Authority before display. Rows that fail are omitted, never counted. When the enumeration reports `Truncated`, the list says that it may be incomplete (R-8).
 
 **Endpoints** (`/api/v1`, owner `Sharing`):
 
@@ -187,7 +204,7 @@ Runtime grants: INSERT, SELECT, and column-level UPDATE on the status, revision,
 - `tenant_id`, `recipient_user_id`;
 - `notification_kind_name`, `notification_created_on`;
 - `target_form_record_id` (nullable), `target_upload_session_id` (nullable), `target_record_access_request_id` (nullable);
-- `source_security_command_id` (nullable, for deduplication), `actor_user_id` (nullable);
+- `source_security_command_id` (nullable, for deduplication); no actor column (R-7);
 - `notification_read_on`, `notification_dismissed_on`.
 
 The table holds no text column, so no value, label or filename can be stored. Runtime grants: INSERT, SELECT, and UPDATE on the read and dismissed columns only.
@@ -199,7 +216,6 @@ The table holds no text column, so no value, label or filename can be stored. Ru
 | `ShareGranted`, `ShareScopeChanged`, `ShareRevoked` | C10 share handlers, when the command returns Effective | The direct user recipient (team recipients: §8 C11-D) |
 | `OwnershipReceived` | Transfer handler, when Effective (where `RECORD_OWNERSHIP_TRANSFERRED` is written) | The new owner user |
 | `UploadReady`, `UploadRejected`, `UploadFailed` | `DocumentProcessingWorker`, at the terminal state | The uploader |
-| `AccessRequestFulfilled`, `AccessRequestDeclined`, `AccessRequestClosed` | §3.1 handlers | The requester |
 
 **Accepted limitations.**
 - A command that becomes Effective after the handler returned 202 produces no notification (the C10 F4 precedent). Notifications are convenience, not evidence; the Authority journal and the histories remain complete.
@@ -257,8 +273,8 @@ refresh. There is no periodic polling, consistent with ADR-PB-007 A1 and SD-6 (C
 - **Created only by the requester.** The submit handler takes `requester_user_id` from the session, never from the body.
 - **Exactly one terminal transition per request.**
   - Every transition is guarded by `request_revision`.
-  - A concurrent approve and decline let only one win. If the share command becomes Effective after a decline was recorded, the share stands (the Authority is authoritative) and the request shows `Fulfilled`: derivation from the linked share always wins.
-  - An approve that is pending blocks decline.
+  - A concurrent approve and decline let only one win.
+  - An approve that is pending blocks decline and cancel (R-5).
 
 ### 4.2 Notifications
 
@@ -282,14 +298,14 @@ organization, and a removed or archived record.
 
 1. **Response content and status.**
    - Submit returns the exact `RECORD_NOT_FOUND` 404 Problem Details used by the record and sharing endpoints. The body is identical except `traceId` and correlation id, and the headers are identical.
-   - The handler maps every Authority refusal to that response.
+   - The handler maps every Authority refusal to that response, and no field of the refused decision is used before the mapping (R-9).
 2. **Validation order.**
    - Only record-independent validation (role value, reason code, expiry format and bounds, idempotency key) may run before the discover check.
-   - Every record-dependent check runs after it: duplicate open request, the 20-request cap, already holding the requested role, record lifecycle, record owner.
+   - Every record-dependent check runs after it: duplicate open request, already holding the requested role, record lifecycle, record owner. The rolling cap (R-4) depends only on the requester's own submissions.
    - The duplicate and cap errors therefore never reveal a hidden record.
 3. **Idempotency.**
-   - A replay returns the stored response, including a stored 404.
-   - A key reused with a different body gets the existing record-independent payload-mismatch error.
+   - Only a successful submission is stored. A replay of a refused submission stores nothing and re-runs the discover check, so it is refused the same way while the record stays undiscoverable (R-6).
+   - A key reused with a different record or body gets `IDEMPOTENCY_KEY_REUSED` (409), decided from the caller's own earlier request, never from the new target.
    - Request ids are server-generated UUIDv7 values, never derived from the record.
 4. **Timing.**
    - The found path performs no business-side work before the discover check that the not-found path skips. The business store is not consulted for R before the Authority answers.
@@ -298,7 +314,7 @@ organization, and a removed or archived record.
 5. **Notifications.**
    - No notification is created before the discover check passes.
    - Approvers are never notified of requests for records they cannot manage, because the approvable list is Authority-filtered per row.
-   - The requester receives only outcome notifications, rendered under §4.3.
+   - The requester receives no request-outcome notification (R-10).
 6. **History and lists.**
    - The requester's own history shows a record label only while the record is currently discoverable.
    - When it is not, every state other than `Fulfilled`-with-current-access collapses to `Closed`, labelled "Unavailable item". Decline, approver withdrawal, record removal, the requester's loss of discover and request expiry are therefore indistinguishable.
@@ -351,10 +367,10 @@ organization, and a removed or archived record.
 | AC-C11-02 | **Non-disclosure:** for a nonexistent id, an undiscoverable record, another organization's record and a removed record, submit returns byte-identical Problem Details (except trace and correlation ids) and identical headers. No row, notification or audit event is created |
 | AC-C11-03 | Record-dependent errors (duplicate open request, cap, already holding the role) occur only after a successful discover check |
 | AC-C11-04 | The requester's history collapses to `Closed` / "Unavailable item" when the target becomes undiscoverable, and is indistinguishable across decline, removal, revocation and expiry |
-| AC-C11-05 | The approvable list shows only rows passing the per-row Authority manage check. A Manager sees only records within their manageable set. Counts never include omitted rows |
+| AC-C11-05 | The approvable list shows only rows passing the per-row Authority manage check, never the caller's own requests (R-2), with a notice when the enumeration is truncated (R-8). A Manager sees only records within their manageable set. Counts never include omitted rows |
 | AC-C11-06 | Approval without step-up is refused (`STEP_UP_REQUIRED`). Staging and production configurations refuse it (`PB08_STEP_UP_NOT_AVAILABLE`). A pending command shows "Approval pending" and later resolves from the share's lifecycle |
-| AC-C11-07 | A concurrent approve and decline, and stale `If-Match`, give 412/428 per PB-06. Exactly one terminal state results; a share made Effective wins over a recorded decline |
-| AC-C11-08 | Notifications are created exactly once per producer outcome (deduplicated on replay) and hold no text column. A revoked or unavailable target renders as "An item is no longer available", with no actor, form or link detail |
+| AC-C11-07 | A concurrent approve and decline, and stale `If-Match`, give 412/428 per PB-06. Exactly one terminal state results; decline and cancel are refused while an approval is pending, and a Rejected command returns the request to `Submitted` (R-5) |
+| AC-C11-08 | Notifications are created exactly once per producer outcome (deduplicated on replay) and hold no text or actor column; no request-outcome notification exists (R-10). A revoked or unavailable target renders as "An item is no longer available", with no actor, form or link detail |
 | AC-C11-09 | Notification and request endpoints return only the caller's own rows, with tenant isolation, and a cross-user id returns 404 |
 | AC-C11-10 | The task sections show only with their capability, load and refresh independently, and fail in isolation |
 | AC-C11-11 | Welcome: the checklist is capability-scoped, dismissible and revisitable; dismissal persists across devices under `PreferenceRevision`; a zero-grant member sees only positive empty states and no organization data |
@@ -365,7 +381,7 @@ organization, and a removed or archived record.
 
 - **Access requests:**
   - an open request expires after 30 days;
-  - at most 20 open requests per requester and organization;
+  - at most 20 requests submitted per requester and organization in a rolling 30 days (R-4);
   - one open request per requester and record.
 - **Notifications:**
   - a 90-day listing window and page size 25;
