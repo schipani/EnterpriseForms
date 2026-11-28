@@ -22,6 +22,9 @@ public static class BusinessRuntimeGrants
         // Security monitoring (PG-056): incident triage. Occurrence history and notes are insert-only; an incident allows only the
         // column-level UPDATE below (identity, key and first detection are never updatable; a schema-owned trigger keeps counts monotonic).
         "security_incidents", "security_incident_occurrences", "security_incident_notes",
+        // C11 (WP-0 Sections 3.1, 3.2): access requests and notifications. Insert plus the column-level UPDATE below; identity, requester,
+        // target and kind columns are never updatable by the runtime role, and nothing is deletable.
+        "record_access_requests", "user_notifications",
     ];
 
     private static readonly string[] ProjectionTables =
@@ -57,6 +60,8 @@ public static class BusinessRuntimeGrants
             "incident_status_name", "last_detected_on", "occurrence_count", "assigned_to_user_id", "resolution_explanation_text", "resolved_on", "resolved_by_user_id",
             "incident_revision", "incident_modified_on", "incident_modified_by_user_id",
         ],
+        ["record_access_requests"] = ["request_status_name", "request_revision", "request_resolved_on", "resolved_by_user_id", "fulfilling_record_share_id", "fulfilling_security_command_id"],
+        ["user_notifications"] = ["notification_read_on", "notification_dismissed_on"],
         ["field_definitions"] = ["field_display_name", "field_description", "field_definition_revision", "modified_on", "modified_by_user_id", "field_classification", "field_protection_mode", "protection_policy_revision", "protection_changed_on", "protection_changed_by_user_id", "protection_authority_command_id"],
     };
 

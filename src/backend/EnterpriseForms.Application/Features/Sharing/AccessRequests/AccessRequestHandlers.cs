@@ -1,0 +1,623 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Common.Authority;
+using EnterpriseForms.Application.Common.Persistence;
+using EnterpriseForms.Application.Features.FormDefinitions.CreateFormDefinition;
+using EnterpriseForms.Application.Features.Sharing.CreateShare;
+using EnterpriseForms.Application.Features.Sharing.UpdateShare;
+using EnterpriseForms.Contracts.Features;
+using EnterpriseForms.Domain.Features.Sharing;
+
+namespace EnterpriseForms.Application.Features.Sharing.AccessRequests;
+
+/// <summary>
+/// C11 WP1 (WP-0 Sections 3.1, 3.1.2, 5; C-204): access requests for records the requester can already discover (OD-C11-1 option A).
+/// <list type="bullet">
+/// <item>Submit performs the Authority discover decision before any record-dependent work; every refusal is the record endpoints' exact
+/// <c>RECORD_NOT_FOUND</c> 404, and no field of the refused decision is used (R-9). Nothing is stored for a refusal (R-6).</item>
+/// <item>Approval grants nothing itself: it calls the unchanged C10 <see cref="CreateShareHandler"/> or <see cref="UpdateShareHandler"/> with the
+/// recipient fixed to the requester (R-1), so C10 decides authority, scope, delegation, step-up, revisions and pending handling.</item>
+/// <item>Detail, approve, decline and cancel first check the caller is the requester (cancel, detail) or holds <c>ManageAccess</c> and is not the
+/// requester (approve, decline, detail); otherwise one <c>ACCESS_REQUEST_NOT_FOUND</c> 404 (R-2, R-3).</item>
+/// <item>A requester sees a row in full only while the target is in their current Authority access; otherwise it is collapsed (Section 5 item 6).
+/// No approver identity is ever shown to the requester (R-7).</item>
+/// </list>
+/// The rows are untrusted business state and confer nothing.
+/// </summary>
+public sealed class AccessRequestHandlers(
+    IBusinessStore store,
+    IAuthorizationAuthorityClient authority,
+    IShareDetailsAuthority shares,
+    CreateShareHandler createShare,
+    UpdateShareHandler updateShare,
+    TimeProvider clock)
+{
+    public const string RequestNotFound = "ACCESS_REQUEST_NOT_FOUND";
+    public const int MaximumSubmissionsPerWindow = 20;
+    public static readonly TimeSpan RequestLifetime = TimeSpan.FromDays(30);
+    public static readonly TimeSpan HistoryWindow = TimeSpan.FromDays(365);
+    public const int PageSize = 25;
+    private const int ApprovableScanLimit = 500;
+
+    public async Task<AccessRequestResponse> SubmitAsync(RequestContext context, Guid formRecordId, SubmitAccessRequestRequest request, string idempotencyKey, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
+
+        // Record-independent validation only (WP-0 Section 5 item 2).
+        if (request.RequestedAccessRole is not (RecipientRoleNames.Reader or RecipientRoleNames.Contributor or RecipientRoleNames.Manager))
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "requested_access_role must be Reader, Contributor or Manager");
+        }
+
+        if (request.RequestReasonCode is { } reason && !AccessRequestReasonCodes.All.Contains(reason, StringComparer.Ordinal))
+        {
+            throw new BusinessException("REQUEST_REASON_CODE_INVALID", 422, "request_reason_code must be one of the listed reason codes");
+        }
+
+        var now = clock.GetUtcNow();
+        if (request.RequestedShareExpiresOn is { } expiry && (expiry <= now.AddHours(1) || expiry > now.AddYears(5)))
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "requested_share_expires_on must be between one hour and five years from now");
+        }
+
+        var requestId = CreateFormDefinitionHandler.DeterministicId(context.OrganizationId.ToString("D") + ":" + context.LocalUserId.ToString("D") + ":" + idempotencyKey, "access-request");
+        var digest = SubmissionDigest(formRecordId, request);
+
+        // A reused key is decided from the caller's own earlier, successful request only (R-6): nothing about the new target is consulted.
+        await using (var replayScope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (await replayScope.FindAccessRequestAsync(context.OrganizationId, requestId, lockForUpdate: false, cancellationToken).ConfigureAwait(false) is { } earlier)
+            {
+                if (earlier.RequesterUserId != context.LocalUserId || !string.Equals(earlier.SubmissionDigestHex, digest, StringComparison.Ordinal))
+                {
+                    throw new BusinessException("IDEMPOTENCY_KEY_REUSED", 409, "this Idempotency-Key was already used for a different access request");
+                }
+
+                // The replay still answers only while the record is discoverable, so it never outlives the requester's access.
+                await RequireDiscoverAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
+                return (await ProjectForRequesterAsync(context, [earlier], cancellationToken).ConfigureAwait(false)).Items[0];
+            }
+        }
+
+        // The Authority discover decision; every refusal is the record endpoints' concealing 404 (Section 5 item 1).
+        await RequireDiscoverAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
+
+        // Record-dependent checks run only after a successful discover check (Section 5 item 2).
+        var access = await shares.GetMyAccessAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        if (access.Entries.Any(e => e.FormRecordId == formRecordId && e.AccessSource is "Owner" or "OwningTeam"))
+        {
+            throw new BusinessException("ACCESS_REQUEST_NOT_NEEDED", 422, "you own this record");
+        }
+
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        await scope.EnsureTenantAndUserProjectionAsync(context.OrganizationId, context.LocalUserId, context.IssuerUri, context.SubjectIdentifier, context.DisplayName, cancellationToken).ConfigureAwait(false);
+        var open = await scope.FindOpenAccessRequestAsync(context.OrganizationId, context.LocalUserId, formRecordId, cancellationToken).ConfigureAwait(false);
+        if (open is not null && !IsExpired(open, now))
+        {
+            throw new BusinessException("ACCESS_REQUEST_ALREADY_OPEN", 409, "you already have an open request for this record");
+        }
+
+        // Rolling cap over every submission, whatever its outcome (R-4): another person's action never frees a slot.
+        if (await scope.CountAccessRequestsSubmittedSinceAsync(context.OrganizationId, context.LocalUserId, now - RequestLifetime, cancellationToken).ConfigureAwait(false) >= MaximumSubmissionsPerWindow)
+        {
+            throw new BusinessException("ACCESS_REQUEST_LIMIT_REACHED", 429, "you have submitted the maximum number of access requests for the last 30 days");
+        }
+
+        if (open is not null)
+        {
+            // An expired open request is closed when it is superseded, so the one-open-request index holds.
+            var expired = await scope.FindAccessRequestAsync(context.OrganizationId, open.RecordAccessRequestId, lockForUpdate: true, cancellationToken).ConfigureAwait(false);
+            if (expired is not null && expired.RequestStatusName == AccessRequestStatuses.Submitted)
+            {
+                expired.RequestStatusName = AccessRequestStatuses.Closed;
+                expired.RequestResolvedOn = now;
+                expired.RequestRevision++;
+            }
+        }
+
+        var row = new RecordAccessRequest
+        {
+            RecordAccessRequestId = requestId,
+            TenantId = context.OrganizationId,
+            FormRecordId = formRecordId,
+            RequesterUserId = context.LocalUserId,
+            RequestedAccessRole = request.RequestedAccessRole,
+            RequestedShareExpiresOn = request.RequestedShareExpiresOn?.ToUniversalTime(),
+            RequestReasonCode = request.RequestReasonCode,
+            RequestStatusName = AccessRequestStatuses.Submitted,
+            RequestRevision = 1,
+            RequestSubmittedOn = now,
+            SubmissionDigestHex = digest,
+        };
+        scope.AddAccessRequest(row);
+        Audit.AuditRecorder.Record(scope, context, clock, Audit.AuditCategories.Access, Domain.Features.Audit.AuditActions.AccessRequestSubmitted, "access request submitted", formRecordId,
+            targetEntityType: TargetType, targetEntityId: requestId, metadata: new { requestedRole = request.RequestedAccessRole, reasonCode = request.RequestReasonCode });
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return (await ProjectForRequesterAsync(context, [row], cancellationToken).ConfigureAwait(false)).Items[0];
+    }
+
+    public const string TargetType = "record_access_request";
+
+    /// <summary>The caller's own requests (365-day window), newest first; rows whose target the caller can no longer reach are collapsed.</summary>
+    public async Task<AccessRequestPageResponse> ListMineAsync(RequestContext context, string? cursor, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var offset = ParseCursor(cursor);
+        List<RecordAccessRequest> rows;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows = await scope.GetAccessRequestsOfRequesterAsync(context.OrganizationId, context.LocalUserId, clock.GetUtcNow() - HistoryWindow, offset, PageSize + 1, cancellationToken).ConfigureAwait(false);
+        }
+
+        var page = await ProjectForRequesterAsync(context, rows.Take(PageSize).ToList(), cancellationToken).ConfigureAwait(false);
+        return page with { NextCursor = rows.Count > PageSize ? FormatCursor(offset + PageSize) : null };
+    }
+
+    /// <summary>
+    /// Open requests the caller may decide: targets in the caller's manageable set (owned, team-owned or a Manager share, from the Authority's
+    /// enumeration), never the caller's own requests (R-2), each re-checked for <c>ManageAccess</c> at the Authority; failures are omitted, never counted.
+    /// </summary>
+    public async Task<AccessRequestPageResponse> ListApprovableAsync(RequestContext context, string? cursor, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var offset = ParseCursor(cursor);
+        var user = context.ToDelegatedUser();
+        var access = await shares.GetMyAccessAsync(user, context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        var manageable = access.Entries.Where(e => e.AccessSource is "Owner" or "OwningTeam" || e.RecipientRole == RecipientRoleNames.Manager).Select(e => e.FormRecordId).Distinct().ToList();
+        if (manageable.Count == 0)
+        {
+            return new AccessRequestPageResponse([], null, access.Truncated);
+        }
+
+        var now = clock.GetUtcNow();
+        List<RecordAccessRequest> open;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            open = (await scope.GetOpenAccessRequestsOfRecordsAsync(context.OrganizationId, manageable, ApprovableScanLimit, cancellationToken).ConfigureAwait(false))
+                .Where(r => r.RequesterUserId != context.LocalUserId && !IsExpired(r, now)).ToList();
+        }
+
+        var allowed = await ManageableRecordsAsync(context, open.Select(r => r.FormRecordId).Distinct().ToList(), cancellationToken).ConfigureAwait(false);
+        var visible = open.Where(r => allowed.Contains(r.FormRecordId)).ToList();
+        var page = visible.Skip(offset).Take(PageSize).ToList();
+        var items = await ProjectForApproverAsync(context, page, cancellationToken).ConfigureAwait(false);
+        return new AccessRequestPageResponse(items, offset + PageSize < visible.Count ? FormatCursor(offset + PageSize) : null, access.Truncated || open.Count >= ApprovableScanLimit);
+    }
+
+    public async Task<AccessRequestResponse> GetAsync(RequestContext context, Guid recordAccessRequestId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var (row, asApprover) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: true, approverAllowed: true, cancellationToken).ConfigureAwait(false);
+        if (!asApprover)
+        {
+            return (await ProjectForRequesterAsync(context, [row], cancellationToken).ConfigureAwait(false)).Items[0];
+        }
+
+        row = await ResolvePendingAsync(context, row, null, cancellationToken).ConfigureAwait(false);
+        return (await ProjectForApproverAsync(context, [row], cancellationToken).ConfigureAwait(false))[0];
+    }
+
+    /// <summary>
+    /// Approves through the C10 share commands. Requires <c>Submitted</c>, an unexpired request and no other pending approval (R-5). A pending command
+    /// is linked and surfaces as C10's 202; an Effective one fulfils the request and writes <c>ACCESS_REQUEST_FULFILLED</c> once.
+    /// </summary>
+    public async Task<ApproveAccessRequestResponse> ApproveAsync(RequestContext context, Guid recordAccessRequestId, ApproveAccessRequestRequest request, long? expectedShareRevision, string idempotencyKey, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
+        var (row, _) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: false, approverAllowed: true, cancellationToken).ConfigureAwait(false);
+        var predictedShareId = request.ExistingRecordShareId ?? CreateFormDefinitionHandler.DeterministicId(idempotencyKey, "share");
+        row = await ResolvePendingAsync(context, row, predictedShareId, cancellationToken).ConfigureAwait(false);
+        RequireOpen(row);
+        if (row.FulfillingRecordShareId is { } linked && linked != predictedShareId)
+        {
+            throw new BusinessException("ACCESS_REQUEST_APPROVAL_PENDING", 409, "an approval of this request is still pending");
+        }
+
+        if (request.ExistingRecordShareId is { } existing)
+        {
+            if (expectedShareRevision is null)
+            {
+                throw new BusinessException("PRECONDITION_REQUIRED", 428, "If-Match with the current share revision ETag is required to update an existing share");
+            }
+
+            await RequireRequesterShareAsync(context, row, existing, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Link the predicted share before the command, so a crash or a pending result never lets a second approval create a second share.
+        row = await LinkAsync(context, row, predictedShareId, null, cancellationToken).ConfigureAwait(false);
+        CommandOutcome outcome;
+        try
+        {
+            if (request.ExistingRecordShareId is { } shareId)
+            {
+                var updated = await updateShare.HandleAsync(context, row.FormRecordId, shareId, expectedShareRevision!.Value,
+                    new UpdateShareRequest(request.RecipientRole, request.FieldKeys ?? [], request.ShareExpiresOn, request.NoExpiry, request.ParentRecordShareId, request.UseDevelopmentStepUp, request.Documents),
+                    idempotencyKey, cancellationToken).ConfigureAwait(false);
+                outcome = updated.Command;
+            }
+            else
+            {
+                var created = await createShare.HandleAsync(context, row.FormRecordId,
+                    new CreateShareRequest(row.RequesterUserId, null, request.RecipientRole, request.FieldKeys ?? [], request.UseDevelopmentStepUp, request.ParentRecordShareId, request.ShareExpiresOn, request.Documents),
+                    idempotencyKey, cancellationToken).ConfigureAwait(false);
+                outcome = created.Command;
+            }
+        }
+        catch (PendingCommandException pending)
+        {
+            await LinkAsync(context, row, predictedShareId, pending.Outcome.CommandId, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception ex) when (ex is BusinessException { HttpStatusCode: >= 400 and < 500 } or AuthorityClientException { Retryable: false, HttpStatusCode: >= 400 and < 500 })
+        {
+            // Refused by C10 or the Authority (a definite 4xx): nothing was granted; the request stays Submitted and the link is cleared. An
+            // outage or timeout keeps the link, so only the same key can retry and no second share can be created (R-5).
+            await UnlinkAsync(context, row.RecordAccessRequestId, predictedShareId, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
+        var fulfilled = await FulfilAsync(context, row.RecordAccessRequestId, predictedShareId, outcome.CommandId, cancellationToken).ConfigureAwait(false);
+        return new ApproveAccessRequestResponse((await ProjectForApproverAsync(context, [fulfilled], cancellationToken).ConfigureAwait(false))[0], predictedShareId, outcome);
+    }
+
+    public Task<AccessRequestResponse> DeclineAsync(RequestContext context, Guid recordAccessRequestId, long expectedRevision, CancellationToken cancellationToken) =>
+        ResolveAsync(context, recordAccessRequestId, expectedRevision, AccessRequestStatuses.Declined, cancellationToken);
+
+    public Task<AccessRequestResponse> CancelAsync(RequestContext context, Guid recordAccessRequestId, long expectedRevision, CancellationToken cancellationToken) =>
+        ResolveAsync(context, recordAccessRequestId, expectedRevision, AccessRequestStatuses.Cancelled, cancellationToken);
+
+    private async Task<AccessRequestResponse> ResolveAsync(RequestContext context, Guid recordAccessRequestId, long expectedRevision, string status, CancellationToken cancellationToken)
+    {
+        var cancel = status == AccessRequestStatuses.Cancelled;
+        var (row, _) = await RequireVisibleAsync(context, recordAccessRequestId, requesterAllowed: cancel, approverAllowed: !cancel, cancellationToken).ConfigureAwait(false);
+        if (!cancel)
+        {
+            row = await ResolvePendingAsync(context, row, null, cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var tracked = await scope.FindAccessRequestAsync(context.OrganizationId, recordAccessRequestId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
+                      ?? throw new BusinessException(RequestNotFound, 404, "access request not found");
+        if (tracked.RequestRevision != expectedRevision)
+        {
+            throw new BusinessException("PRECONDITION_FAILED", 412, "the access request changed; reload it");
+        }
+
+        RequireOpen(tracked);
+        if (tracked.FulfillingRecordShareId is not null)
+        {
+            throw new BusinessException("ACCESS_REQUEST_APPROVAL_PENDING", 409, "an approval of this request is pending; it cannot be declined or cancelled now");
+        }
+
+        var now = clock.GetUtcNow();
+        tracked.RequestStatusName = status;
+        tracked.RequestResolvedOn = now;
+        tracked.ResolvedByUserId = context.LocalUserId;
+        tracked.RequestRevision++;
+        Audit.AuditRecorder.Record(scope, context, clock, Audit.AuditCategories.Access,
+            cancel ? Domain.Features.Audit.AuditActions.AccessRequestCancelled : Domain.Features.Audit.AuditActions.AccessRequestDeclined,
+            cancel ? "access request cancelled by the requester" : "access request declined", tracked.FormRecordId, targetEntityType: TargetType, targetEntityId: tracked.RecordAccessRequestId);
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return cancel
+            ? (await ProjectForRequesterAsync(context, [tracked], cancellationToken).ConfigureAwait(false)).Items[0]
+            : (await ProjectForApproverAsync(context, [tracked], cancellationToken).ConfigureAwait(false))[0];
+    }
+
+    /// <summary>
+    /// R-3: the requester (when allowed) or a caller with <c>ManageAccess</c> on the target who is not the requester (when allowed). Every other
+    /// case, including an unknown id or another organization's id, is one 404 before any revision or row-dependent check.
+    /// </summary>
+    private async Task<(RecordAccessRequest Row, bool AsApprover)> RequireVisibleAsync(RequestContext context, Guid recordAccessRequestId, bool requesterAllowed, bool approverAllowed, CancellationToken cancellationToken)
+    {
+        RecordAccessRequest? row;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            row = await scope.FindAccessRequestAsync(context.OrganizationId, recordAccessRequestId, lockForUpdate: false, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (row is null || row.TenantId != context.OrganizationId)
+        {
+            throw new BusinessException(RequestNotFound, 404, "access request not found");
+        }
+
+        if (row.RequesterUserId == context.LocalUserId)
+        {
+            return requesterAllowed ? (row, false) : throw new BusinessException(RequestNotFound, 404, "access request not found");
+        }
+
+        if (approverAllowed && (await ManageableRecordsAsync(context, [row.FormRecordId], cancellationToken).ConfigureAwait(false)).Contains(row.FormRecordId))
+        {
+            return (row, true);
+        }
+
+        throw new BusinessException(RequestNotFound, 404, "access request not found");
+    }
+
+    private async Task RequireDiscoverAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
+    {
+        PermissionDecision decision;
+        try
+        {
+            decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(),
+                new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.FormRecord, formRecordId), ProtectedAction.Discover), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.HttpStatusCode is 403 or 404 or 423)
+        {
+            // R-9: a record-specific refusal; nothing from it is used.
+            throw new BusinessException("RECORD_NOT_FOUND", 404, "record not found");
+        }
+
+        if (!decision.Allowed)
+        {
+            throw new BusinessException("RECORD_NOT_FOUND", 404, "record not found");
+        }
+    }
+
+    /// <summary>The records among <paramref name="formRecordIds"/> on which the caller holds <c>ManageAccess</c> now (one Authority batch).</summary>
+    private async Task<HashSet<Guid>> ManageableRecordsAsync(RequestContext context, List<Guid> formRecordIds, CancellationToken cancellationToken)
+    {
+        if (formRecordIds.Count == 0)
+        {
+            return [];
+        }
+
+        IReadOnlyList<PermissionDecision> decisions;
+        try
+        {
+            decisions = await authority.CheckPermissionsBatchAsync(context.ToDelegatedUser(),
+                formRecordIds.Select(id => new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.FormRecord, id), ProtectedAction.ManageAccess)).ToList(), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.HttpStatusCode is 403 or 404 or 423)
+        {
+            return [];
+        }
+
+        var allowed = new HashSet<Guid>();
+        for (var i = 0; i < formRecordIds.Count && i < decisions.Count; i++)
+        {
+            if (decisions[i].Allowed)
+            {
+                allowed.Add(formRecordIds[i]);
+            }
+        }
+
+        return allowed;
+    }
+
+    /// <summary>R-1: an existing share may be updated only when the Authority shows it is the requester's own user share on the same record.</summary>
+    private async Task RequireRequesterShareAsync(RequestContext context, RecordAccessRequest row, Guid recordShareId, CancellationToken cancellationToken)
+    {
+        AuthorityShareDetails details;
+        try
+        {
+            details = await shares.GetShareDetailsAsync(context.ToDelegatedUser(), context.OrganizationId, row.FormRecordId, recordShareId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
+        {
+            throw new BusinessException("ACCESS_REQUEST_SHARE_MISMATCH", 422, "the share to update is not the requester's share on this record");
+        }
+
+        if (details.FormRecordId != row.FormRecordId || details.RecordShareId != recordShareId || details.RecipientKind != "User" || details.RecipientId != row.RequesterUserId)
+        {
+            throw new BusinessException("ACCESS_REQUEST_SHARE_MISMATCH", 422, "the share to update is not the requester's share on this record");
+        }
+    }
+
+    /// <summary>
+    /// R-5: resolves a linked approval. The originating approver's command poll decides Effective or Rejected; any approver may also see the created
+    /// share Active in the Authority's details. While neither shows an outcome the request stays pending.
+    /// </summary>
+    private async Task<RecordAccessRequest> ResolvePendingAsync(RequestContext context, RecordAccessRequest row, Guid? retryingShareId, CancellationToken cancellationToken)
+    {
+        if (row.RequestStatusName != AccessRequestStatuses.Submitted || row.FulfillingRecordShareId is not { } shareId)
+        {
+            return row;
+        }
+
+        var user = context.ToDelegatedUser();
+        if (row.FulfillingSecurityCommandId is { } commandId && row.ResolvedByUserId == context.LocalUserId)
+        {
+            SecurityCommandResult status;
+            try
+            {
+                status = await authority.GetSecurityCommandStatusAsync(user, commandId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
+            {
+                return row;
+            }
+
+            if (status.CommandStatus == SecurityCommandStatus.Effective)
+            {
+                return await FulfilAsync(context, row.RecordAccessRequestId, shareId, commandId, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (status.CommandStatus is SecurityCommandStatus.Rejected)
+            {
+                return await UnlinkAsync(context, row.RecordAccessRequestId, shareId, cancellationToken).ConfigureAwait(false) ?? row;
+            }
+
+            return row;
+        }
+
+        try
+        {
+            var details = await shares.GetShareDetailsAsync(user, context.OrganizationId, row.FormRecordId, shareId, cancellationToken).ConfigureAwait(false);
+            if (details.LifecycleState == "Active" && details.RecipientKind == "User" && details.RecipientId == row.RequesterUserId)
+            {
+                return await FulfilAsync(context, row.RecordAccessRequestId, shareId, row.FulfillingSecurityCommandId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
+        {
+            // A link without a command id whose share does not exist is a crashed or refused first attempt by the same key: the retry may proceed.
+            if (row.FulfillingSecurityCommandId is null && retryingShareId == shareId)
+            {
+                return row;
+            }
+        }
+
+        return row;
+    }
+
+    private async Task<RecordAccessRequest> LinkAsync(RequestContext context, RecordAccessRequest row, Guid recordShareId, Guid? commandId, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var tracked = await scope.FindAccessRequestAsync(context.OrganizationId, row.RecordAccessRequestId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
+                      ?? throw new BusinessException(RequestNotFound, 404, "access request not found");
+        RequireOpen(tracked);
+        if (tracked.FulfillingRecordShareId is { } existing && existing != recordShareId)
+        {
+            throw new BusinessException("ACCESS_REQUEST_APPROVAL_PENDING", 409, "an approval of this request is still pending");
+        }
+
+        if (tracked.FulfillingRecordShareId == recordShareId && tracked.FulfillingSecurityCommandId == commandId)
+        {
+            return tracked;
+        }
+
+        tracked.FulfillingRecordShareId = recordShareId;
+        tracked.FulfillingSecurityCommandId = commandId ?? tracked.FulfillingSecurityCommandId;
+        tracked.ResolvedByUserId = context.LocalUserId;
+        tracked.RequestRevision++;
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return tracked;
+    }
+
+    private async Task<RecordAccessRequest?> UnlinkAsync(RequestContext context, Guid recordAccessRequestId, Guid recordShareId, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var tracked = await scope.FindAccessRequestAsync(context.OrganizationId, recordAccessRequestId, lockForUpdate: true, cancellationToken).ConfigureAwait(false);
+        if (tracked is null || tracked.RequestStatusName != AccessRequestStatuses.Submitted || tracked.FulfillingRecordShareId != recordShareId)
+        {
+            return tracked;
+        }
+
+        tracked.FulfillingRecordShareId = null;
+        tracked.FulfillingSecurityCommandId = null;
+        tracked.ResolvedByUserId = null;
+        tracked.RequestRevision++;
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return tracked;
+    }
+
+    private async Task<RecordAccessRequest> FulfilAsync(RequestContext context, Guid recordAccessRequestId, Guid recordShareId, Guid? commandId, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var tracked = await scope.FindAccessRequestAsync(context.OrganizationId, recordAccessRequestId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
+                      ?? throw new BusinessException(RequestNotFound, 404, "access request not found");
+        if (tracked.RequestStatusName != AccessRequestStatuses.Submitted)
+        {
+            return tracked;
+        }
+
+        tracked.RequestStatusName = AccessRequestStatuses.Fulfilled;
+        tracked.RequestResolvedOn = clock.GetUtcNow();
+        tracked.ResolvedByUserId ??= context.LocalUserId;
+        tracked.FulfillingRecordShareId = recordShareId;
+        tracked.FulfillingSecurityCommandId = commandId ?? tracked.FulfillingSecurityCommandId;
+        tracked.RequestRevision++;
+        // The grant evidence stays the C10 RECORD_ACCESS_GRANTED and the Authority journal; this links the request to that command only.
+        Audit.AuditRecorder.Record(scope, context, clock, Audit.AuditCategories.Access, Domain.Features.Audit.AuditActions.AccessRequestFulfilled, "access request fulfilled by a share", tracked.FormRecordId,
+            targetEntityType: TargetType, targetEntityId: tracked.RecordAccessRequestId, metadata: new { commandId = tracked.FulfillingSecurityCommandId, recordShareId });
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return tracked;
+    }
+
+    private void RequireOpen(RecordAccessRequest row)
+    {
+        if (row.RequestStatusName != AccessRequestStatuses.Submitted || IsExpired(row, clock.GetUtcNow()))
+        {
+            throw new BusinessException("ACCESS_REQUEST_NOT_OPEN", 409, "this access request is no longer open");
+        }
+    }
+
+    internal static bool IsExpired(RecordAccessRequest row, DateTimeOffset now) => row.RequestStatusName == AccessRequestStatuses.Submitted && row.RequestSubmittedOn + RequestLifetime <= now;
+
+    /// <summary>
+    /// Requester view (Section 5 item 6, R-7): a target outside the caller's current Authority access collapses the row; no approver identity, and the
+    /// resolution time only while the target is available.
+    /// </summary>
+    private async Task<AccessRequestPageResponse> ProjectForRequesterAsync(RequestContext context, List<RecordAccessRequest> rows, CancellationToken cancellationToken)
+    {
+        if (rows.Count == 0)
+        {
+            return new AccessRequestPageResponse([], null, false);
+        }
+
+        var access = await shares.GetMyAccessAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        var reachable = access.Entries.Select(e => e.FormRecordId).ToHashSet();
+        var names = await FormNamesAsync(context, rows.Where(r => reachable.Contains(r.FormRecordId)).Select(r => r.FormRecordId), cancellationToken).ConfigureAwait(false);
+        var now = clock.GetUtcNow();
+        var items = rows.Select(r =>
+        {
+            if (!reachable.Contains(r.FormRecordId))
+            {
+                return new AccessRequestResponse(r.RecordAccessRequestId, false, null, null, r.RequestedAccessRole, r.RequestedShareExpiresOn, r.RequestReasonCode,
+                    AccessRequestStatuses.Closed, false, 0, r.RequestSubmittedOn, null, null, null, null);
+            }
+
+            var status = IsExpired(r, now) ? AccessRequestStatuses.Closed : r.RequestStatusName;
+            return new AccessRequestResponse(r.RecordAccessRequestId, true, r.FormRecordId, names.GetValueOrDefault(r.FormRecordId), r.RequestedAccessRole, r.RequestedShareExpiresOn, r.RequestReasonCode,
+                status, status == AccessRequestStatuses.Submitted && r.FulfillingRecordShareId is not null, r.RequestRevision, r.RequestSubmittedOn, r.RequestResolvedOn, null, null,
+                status == AccessRequestStatuses.Fulfilled ? r.FulfillingRecordShareId : null);
+        }).ToList();
+        return new AccessRequestPageResponse(items, null, access.Truncated);
+    }
+
+    private async Task<List<AccessRequestResponse>> ProjectForApproverAsync(RequestContext context, List<RecordAccessRequest> rows, CancellationToken cancellationToken)
+    {
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var names = await FormNamesAsync(context, rows.Select(r => r.FormRecordId), cancellationToken).ConfigureAwait(false);
+        Dictionary<Guid, string> people;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            people = (await scope.GetUsersAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.UserId, u => u.DisplayName);
+        }
+
+        var now = clock.GetUtcNow();
+        return rows.Select(r =>
+        {
+            var status = IsExpired(r, now) ? AccessRequestStatuses.Closed : r.RequestStatusName;
+            return new AccessRequestResponse(r.RecordAccessRequestId, true, r.FormRecordId, names.GetValueOrDefault(r.FormRecordId), r.RequestedAccessRole, r.RequestedShareExpiresOn, r.RequestReasonCode,
+                status, status == AccessRequestStatuses.Submitted && r.FulfillingRecordShareId is not null, r.RequestRevision, r.RequestSubmittedOn, r.RequestResolvedOn,
+                r.RequesterUserId, people.GetValueOrDefault(r.RequesterUserId), r.FulfillingRecordShareId);
+        }).ToList();
+    }
+
+    private async Task<Dictionary<Guid, string?>> FormNamesAsync(RequestContext context, IEnumerable<Guid> formRecordIds, CancellationToken cancellationToken)
+    {
+        var names = new Dictionary<Guid, string?>();
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var recordId in formRecordIds.Distinct())
+        {
+            var record = await scope.FindFormRecordAsync(context.OrganizationId, recordId, cancellationToken).ConfigureAwait(false);
+            names[recordId] = record is null ? null : (await scope.FindFormDefinitionAsync(context.OrganizationId, record.FormDefinitionId, cancellationToken).ConfigureAwait(false))?.FormDefinitionName;
+        }
+
+        return names;
+    }
+
+    internal static string SubmissionDigest(Guid formRecordId, SubmitAccessRequestRequest request)
+    {
+        var canonical = string.Join('\n', formRecordId.ToString("D"), request.RequestedAccessRole, request.RequestedShareExpiresOn?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) ?? string.Empty, request.RequestReasonCode ?? string.Empty);
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+    }
+
+    private static int ParseCursor(string? cursor) =>
+        string.IsNullOrEmpty(cursor) ? 0
+        : int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out var offset) && offset is >= 0 and <= 100_000 ? offset
+        : throw new BusinessException("INVALID_CURSOR", 422, "cursor is not valid");
+
+    private static string FormatCursor(int offset) => offset.ToString(CultureInfo.InvariantCulture);
+}

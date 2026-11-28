@@ -247,7 +247,7 @@ export type DashboardActivityQuery = DashboardPageQuery & { category?: string; o
 
 export type DashboardFormQuery = DashboardPageQuery & { q?: string; access?: "create" | "design"; status?: "published" | "unpublished" };
 
-export type SecurityIncidentQuery = DashboardPageQuery & { q?: string; type?: string; severity?: string; status?: string; from?: string; before?: string };
+export type SecurityIncidentQuery = DashboardPageQuery & { q?: string; type?: string; severity?: string; status?: string; from?: string; before?: string; assignedToMe?: boolean };
 
 /** C8 M4-2 audit explorer (PG-054): ids, codes and ISO dates only; `cursor` is the opaque `nextCursor` of the previous page of the same filters. */
 export type AuditExplorerQuery = {
@@ -288,6 +288,25 @@ export type SecurityCoverageDecisionResponse = S["SecurityCoverageDecisionRespon
 export type SecurityCoverageAttestationResponse = S["SecurityCoverageAttestationResponse"];
 export type AuditMetadataItemResponse = S["AuditMetadataItemResponse"];
 export type AuditWithheldMetadataResponse = S["AuditWithheldMetadataResponse"];
+export type SubmitAccessRequestRequest = S["SubmitAccessRequestRequest"];
+export type AccessRequestResponse = S["AccessRequestResponse"];
+export type AccessRequestPageResponse = S["AccessRequestPageResponse"];
+export type ApproveAccessRequestRequest = S["ApproveAccessRequestRequest"];
+export type ApproveAccessRequestResponse = S["ApproveAccessRequestResponse"];
+export type NotificationResponse = S["NotificationResponse"];
+export type NotificationPageResponse = S["NotificationPageResponse"];
+export type NotificationUnreadCountResponse = S["NotificationUnreadCountResponse"];
+export type WelcomeStateResponse = S["WelcomeStateResponse"];
+
+/** C11 (C-204, WP-0 Section 3.1.1): the closed allowlist of access-request reasons and their fixed descriptions. The API carries only the code. */
+export const ACCESS_REQUEST_REASONS = [
+  { code: "AdditionalFieldsOrDocuments", description: "I need additional fields or documents of this record" },
+  { code: "EditingRequired", description: "I need to edit this record" },
+  { code: "SharingRequired", description: "I need to share this record with others" },
+  { code: "AccessExpiring", description: "My access is expiring and I still need it" },
+  { code: "DirectAccessRequired", description: "I need direct access rather than access through a team" },
+  { code: "OtherBusinessNeed", description: "Other business need" },
+] as const;
 
 function idempotencyKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -536,6 +555,26 @@ export function createApiClient(coordinator: IRequestCoordinator) {
     preferences: {
       get: (signal?: AbortSignal) => read<UiPreferenceResponse>("preferences.get", undefined, undefined, "interactive-read", signal),
       update: (request: UpdateUiPreferenceRequest) => write<UiPreferenceResponse>("PUT", "preferences.update", undefined, request, { resourceKey: "preferences" }),
+      /** C11 WP3 (PG-004): first-use checklist state; If-Match carries the preference revision read ("0" before one exists). */
+      welcome: (signal?: AbortSignal) => read<WelcomeStateResponse>("preferences.welcome", undefined, undefined, "interactive-read", signal),
+      updateWelcome: (checklistDismissed: boolean, expectedRevision: number) => write<WelcomeStateResponse>("PUT", "preferences.updateWelcome", undefined, { checklistDismissed }, { resourceKey: "preferences", expectedRevision: String(expectedRevision) }),
+    },
+    /** C11 WP1 (PG-065): access requests. Approval grants only through the C10 share commands, with the recipient fixed to the requester. */
+    accessRequests: {
+      submit: (formRecordId: string, request: SubmitAccessRequestRequest) => write<AccessRequestResponse>("POST", "accessRequests.submit", { formRecordId }, request, { idempotent: true, resourceKey: `record:${formRecordId}:access-requests` }),
+      mine: (cursor?: string, signal?: AbortSignal) => read<AccessRequestPageResponse>("accessRequests.mine", undefined, cursor ? { cursor } : undefined, "interactive-read", signal),
+      approvable: (cursor?: string, signal?: AbortSignal) => read<AccessRequestPageResponse>("accessRequests.approvable", undefined, cursor ? { cursor } : undefined, "interactive-read", signal),
+      get: (recordAccessRequestId: string, signal?: AbortSignal) => read<AccessRequestResponse>("accessRequests.get", { recordAccessRequestId }, undefined, "interactive-read", signal),
+      approve: (recordAccessRequestId: string, request: ApproveAccessRequestRequest) => write<ApproveAccessRequestResponse>("POST", "accessRequests.approve", { recordAccessRequestId }, request, { idempotent: true, lane: "security", resourceKey: `access-request:${recordAccessRequestId}` }),
+      decline: (recordAccessRequestId: string, requestRevision: number) => write<AccessRequestResponse>("POST", "accessRequests.decline", { recordAccessRequestId }, {}, { resourceKey: `access-request:${recordAccessRequestId}`, expectedRevision: `${recordAccessRequestId}:${requestRevision}` }),
+      cancel: (recordAccessRequestId: string, requestRevision: number) => write<AccessRequestResponse>("POST", "accessRequests.cancel", { recordAccessRequestId }, {}, { resourceKey: `access-request:${recordAccessRequestId}`, expectedRevision: `${recordAccessRequestId}:${requestRevision}` }),
+    },
+    /** C11 WP2 (PG-009): the caller's own notifications (no text is stored; unavailable targets carry no detail). */
+    notifications: {
+      list: (cursor?: string, signal?: AbortSignal) => read<NotificationPageResponse>("notifications.list", undefined, cursor ? { cursor } : undefined, "interactive-read", signal),
+      unreadCount: (signal?: AbortSignal) => read<NotificationUnreadCountResponse>("notifications.unreadCount", undefined, undefined, "background-read", signal),
+      read: (userNotificationId: string) => write<void>("POST", "notifications.read", { userNotificationId }, {}, { resourceKey: `notification:${userNotificationId}`, responseKind: "none" }),
+      dismiss: (userNotificationId: string) => write<void>("POST", "notifications.dismiss", { userNotificationId }, {}, { resourceKey: `notification:${userNotificationId}`, responseKind: "none" }),
     },
     /** C8 M3: regional defaults, personal regional preferences (If-Match carries the revision read) and the typed catalog. */
     regional: {

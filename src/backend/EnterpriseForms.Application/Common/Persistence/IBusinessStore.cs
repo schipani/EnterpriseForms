@@ -56,7 +56,7 @@ public sealed record OrganizationAuditEventFilter(DateTimeOffset? OccurredFrom, 
 public sealed record AuditEventPosition(DateTimeOffset OccurredOn, long Sequence);
 
 /// <summary>Security incident filter (tenant-scoped). <c>FormRecordIds</c>, when set, restricts to incidents of those records.</summary>
-public sealed record SecurityIncidentFilter(string? IncidentTypeName, string? IncidentSeverityName, string? IncidentStatusName, DateTimeOffset? DetectedFrom, DateTimeOffset? DetectedBefore, string? IncidentIdSuffix, IReadOnlyCollection<Guid>? FormRecordIds);
+public sealed record SecurityIncidentFilter(string? IncidentTypeName, string? IncidentSeverityName, string? IncidentStatusName, DateTimeOffset? DetectedFrom, DateTimeOffset? DetectedBefore, string? IncidentIdSuffix, IReadOnlyCollection<Guid>? FormRecordIds, Guid? AssignedToUserId = null);
 
 /// <summary>A page of rows plus the total matching the filter (computed in the same transaction).</summary>
 public sealed record StorePage<T>(List<T> Items, int TotalCount);
@@ -448,6 +448,40 @@ public interface IBusinessScope : IAsyncDisposable
 
     /// <summary>The incident's notes, oldest first.</summary>
     Task<List<SecurityIncidentNote>> GetSecurityIncidentNotesAsync(Guid securityIncidentId, CancellationToken cancellationToken);
+
+    // C11 WP1 (WP-0 Section 3.1): access requests. Untrusted business state; every caller-visible use is Authority-filtered.
+    Task<Domain.Features.Sharing.RecordAccessRequest?> FindAccessRequestAsync(Guid tenantId, Guid recordAccessRequestId, bool lockForUpdate, CancellationToken cancellationToken);
+
+    /// <summary>The requester's open (Submitted) request for the record, if any.</summary>
+    Task<Domain.Features.Sharing.RecordAccessRequest?> FindOpenAccessRequestAsync(Guid tenantId, Guid requesterUserId, Guid formRecordId, CancellationToken cancellationToken);
+
+    /// <summary>Requests the requester submitted on or after <paramref name="since"/>, whatever their outcome (the rolling cap, R-4).</summary>
+    Task<int> CountAccessRequestsSubmittedSinceAsync(Guid tenantId, Guid requesterUserId, DateTimeOffset since, CancellationToken cancellationToken);
+
+    /// <summary>The requester's own requests submitted on or after <paramref name="since"/>, newest first, skipping <paramref name="offset"/> rows.</summary>
+    Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetAccessRequestsOfRequesterAsync(Guid tenantId, Guid requesterUserId, DateTimeOffset since, int offset, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Open requests of the given records, oldest first (bounded).</summary>
+    Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetOpenAccessRequestsOfRecordsAsync(Guid tenantId, IReadOnlyCollection<Guid> formRecordIds, int limit, CancellationToken cancellationToken);
+
+    void AddAccessRequest(Domain.Features.Sharing.RecordAccessRequest request);
+
+    // C11 WP2 (WP-0 Section 3.2): per-user notifications (no text column).
+    void AddNotification(Domain.Features.Notifications.UserNotification notification);
+
+    /// <summary>Whether a notification of this kind already exists for the recipient and command (deduplication of idempotent replays).</summary>
+    Task<bool> NotificationExistsForCommandAsync(Guid tenantId, Guid recipientUserId, string notificationKindName, Guid sourceSecurityCommandId, CancellationToken cancellationToken);
+
+    /// <summary>Whether a notification of this kind already exists for the recipient and upload session.</summary>
+    Task<bool> NotificationExistsForUploadAsync(Guid tenantId, Guid recipientUserId, string notificationKindName, Guid uploadSessionId, CancellationToken cancellationToken);
+
+    /// <summary>The recipient's notifications created on or after <paramref name="since"/>, not dismissed, newest first, skipping <paramref name="offset"/> rows.</summary>
+    Task<List<Domain.Features.Notifications.UserNotification>> GetNotificationsAsync(Guid tenantId, Guid recipientUserId, DateTimeOffset since, int offset, int limit, CancellationToken cancellationToken);
+
+    Task<Domain.Features.Notifications.UserNotification?> FindNotificationAsync(Guid tenantId, Guid recipientUserId, Guid userNotificationId, CancellationToken cancellationToken);
+
+    /// <summary>Unread, not dismissed notifications of the recipient since <paramref name="since"/>, counted up to <paramref name="cap"/>.</summary>
+    Task<int> CountUnreadNotificationsAsync(Guid tenantId, Guid recipientUserId, DateTimeOffset since, int cap, CancellationToken cancellationToken);
 
     Task<UserUiPreference?> FindUiPreferenceAsync(Guid userId, CancellationToken cancellationToken);
 

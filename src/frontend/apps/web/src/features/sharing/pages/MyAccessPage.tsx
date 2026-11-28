@@ -1,6 +1,6 @@
 import type { MyAccessEntryResponse } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
-import { Badge, Button, DataTable, EmptyState, LoadingBlock, PageHeader, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, buttonClass, DataTable, EmptyState, LoadingBlock, PageHeader, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorPanel } from "../../support";
@@ -28,9 +28,14 @@ export function MyAccessPage() {
         title="My access"
         lead="Records you own and records shared with you or your teams"
         actions={
-          <Button variant="secondary" busy={access.isFetching} onClick={() => void access.refetch()}>
-            Refresh
-          </Button>
+          <>
+            <Link to="/app/access-requests" className={buttonClass("secondary")}>
+              Access requests
+            </Link>
+            <Button variant="secondary" busy={access.isFetching} onClick={() => void access.refetch()}>
+              Refresh
+            </Button>
+          </>
         }
       />
       {access.isPending ? <LoadingBlock label="Loading your access" /> : null}

@@ -12,7 +12,7 @@ using EnterpriseForms.Domain.Features.SecurityOperations;
 namespace EnterpriseForms.Application.Features.SecurityOperations.Incidents;
 
 /// <summary>Validated incident-list query (dashboard section and PG-056).</summary>
-public sealed record SecurityIncidentListQuery(string? Search, string? IncidentTypeName, string? IncidentSeverityName, string? IncidentStatusName, DateTimeOffset? DetectedFrom, DateTimeOffset? DetectedBefore, int PageSize);
+public sealed record SecurityIncidentListQuery(string? Search, string? IncidentTypeName, string? IncidentSeverityName, string? IncidentStatusName, DateTimeOffset? DetectedFrom, DateTimeOffset? DetectedBefore, int PageSize, bool AssignedToMe = false);
 
 /// <summary>
 /// Security monitoring (PG-056). Every operation requires the Authority's <c>administer_security</c> on the organization
@@ -39,7 +39,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
 
     public static string ReferenceFor(Guid securityIncidentId) => "INC-" + securityIncidentId.ToString("N")[^8..].ToUpperInvariant();
 
-    public static SecurityIncidentListQuery Normalize(string? search, string? type, string? severity, string? status, DateTimeOffset? from, DateTimeOffset? before, int? pageSize)
+    public static SecurityIncidentListQuery Normalize(string? search, string? type, string? severity, string? status, DateTimeOffset? from, DateTimeOffset? before, int? pageSize, bool assignedToMe = false)
     {
         static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
             string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name);
@@ -55,7 +55,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             throw new BusinessException("INVALID_REQUEST", 422, "the end date must be after the start date");
         }
 
-        return new SecurityIncidentListQuery(text, Allowed(type, SecurityIncidentTypes.All, "incident type"), Allowed(severity, SecurityIncidentSeverities.All, "severity"), Allowed(status, SecurityIncidentStatuses.All, "status"), from, before, OffsetPageCursor.ClampPageSize(pageSize));
+        return new SecurityIncidentListQuery(text, Allowed(type, SecurityIncidentTypes.All, "incident type"), Allowed(severity, SecurityIncidentSeverities.All, "severity"), Allowed(status, SecurityIncidentStatuses.All, "status"), from, before, OffsetPageCursor.ClampPageSize(pageSize), assignedToMe);
     }
 
     public async Task<SecurityIncidentPageResponse> ListAsync(RequestContext context, SecurityIncidentListQuery query, string? continuationToken, CancellationToken cancellationToken)
@@ -63,7 +63,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(query);
         await RequireSecurityAdministratorAsync(context, cancellationToken).ConfigureAwait(false);
-        var digest = OffsetPageCursor.Digest("security-incidents", query.Search, query.IncidentTypeName, query.IncidentSeverityName, query.IncidentStatusName, query.DetectedFrom, query.DetectedBefore, query.PageSize);
+        var digest = OffsetPageCursor.Digest("security-incidents", query.Search, query.IncidentTypeName, query.IncidentSeverityName, query.IncidentStatusName, query.DetectedFrom, query.DetectedBefore, query.PageSize, query.AssignedToMe);
         var offset = OffsetPageCursor.DecodeOffset(cursors, continuationToken, context, digest);
 
         string? incidentSuffix = null;
@@ -99,7 +99,8 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             }
         }
 
-        var filter = new SecurityIncidentFilter(query.IncidentTypeName, query.IncidentSeverityName, query.IncidentStatusName, query.DetectedFrom, query.DetectedBefore, incidentSuffix, recordFilter);
+        // C11 WP2 (PG-009 task section): assignedToMe narrows to the caller's own assignments; authorization is unchanged (administer_security).
+        var filter = new SecurityIncidentFilter(query.IncidentTypeName, query.IncidentSeverityName, query.IncidentStatusName, query.DetectedFrom, query.DetectedBefore, incidentSuffix, recordFilter, query.AssignedToMe ? context.LocalUserId : null);
         var page = await QueryAsync(context, filter, offset, query.PageSize, cancellationToken).ConfigureAwait(false);
         var items = await DescribeAsync(context, page.Items, cancellationToken).ConfigureAwait(false);
         var (next, previous) = OffsetPageCursor.Links(cursors, context, digest, offset, items.Count, query.PageSize, page.TotalCount);

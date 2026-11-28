@@ -235,13 +235,30 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
   );
 }
 
-function CreateShareDialog({ formRecordId, projection, contributorWritesEnabled, onClose }: { formRecordId: string; projection: RecordProjectionResponse; contributorWritesEnabled: boolean; onClose: () => void }) {
+/** What the dialog submits; C11 approval passes its own submit with the recipient fixed to the requester (WP-0 R-1). */
+export type ShareScopeSubmission = { recipientUserId: string; role: string; fieldKeys: string[]; documents?: ReturnType<typeof toDocumentRequests>; useDevelopmentStepUp: boolean };
+
+/**
+ * PG-022 share creation. C11 (WP-0 Section 3.1) reuses it to approve an access request: `fixedRecipient` replaces the person picker and
+ * `submit` replaces the C10 create call (the approval endpoint still runs the C10 CreateShare command).
+ */
+export function CreateShareDialog({ formRecordId, projection, contributorWritesEnabled, onClose, fixedRecipient, submit, title, initialRole }: {
+  formRecordId: string;
+  projection: RecordProjectionResponse;
+  contributorWritesEnabled: boolean;
+  onClose: () => void;
+  fixedRecipient?: { userId: string; displayName: string };
+  submit?: (submission: ShareScopeSubmission) => Promise<unknown>;
+  title?: string;
+  initialRole?: string;
+}) {
   const api = useApi();
   const queryClient = useQueryClient();
-  const users = useQuery({ queryKey: ["users"], queryFn: () => api.organization.users().then((r) => r.result) });
+  const users = useQuery({ queryKey: ["users"], queryFn: () => api.organization.users().then((r) => r.result), enabled: !fixedRecipient });
   const presence = usePresence((users.data ?? []).map((user) => user.userId), !!users.data);
-  const [recipientUserId, setRecipientUserId] = useState<string | undefined>(undefined);
-  const [role, setRole] = useState("Reader");
+  const [pickedRecipient, setRecipientUserId] = useState<string | undefined>(undefined);
+  const recipientUserId = fixedRecipient?.userId ?? pickedRecipient;
+  const [role, setRole] = useState(initialRole ?? "Reader");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [documents, setDocuments] = useState<DocumentSelection>(new Map());
   // C10 (independent review F-2): creating a share is a human share command and needs the step-up.
@@ -256,9 +273,11 @@ function CreateShareDialog({ formRecordId, projection, contributorWritesEnabled,
   const viewOnly = canChange ? contributorViewOnlyReasons(projection.layoutVersion.layoutJson, projection.fields, selected) : new Map<string, string>();
   const create = useMutation({
     mutationFn: () =>
-      api.shares
-        .create(formRecordId, { recipientUserId: recipientUserId ?? null, recipientTeamId: null, recipientRole: role, fieldKeys: [...selected], useDevelopmentStepUp: stepUp, ...(documents.size > 0 ? { documents: toDocumentRequests(documents) } : {}) })
-        .then((r) => r.result),
+      submit
+        ? submit({ recipientUserId: recipientUserId ?? "", role, fieldKeys: [...selected], useDevelopmentStepUp: stepUp, ...(documents.size > 0 ? { documents: toDocumentRequests(documents) } : {}) })
+        : api.shares
+            .create(formRecordId, { recipientUserId: recipientUserId ?? null, recipientTeamId: null, recipientRole: role, fieldKeys: [...selected], useDevelopmentStepUp: stepUp, ...(documents.size > 0 ? { documents: toDocumentRequests(documents) } : {}) })
+            .then((r) => r.result),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["shares", formRecordId] });
       onClose();
@@ -278,7 +297,7 @@ function CreateShareDialog({ formRecordId, projection, contributorWritesEnabled,
     <Dialog
       open
       onOpenChange={(next) => (next ? undefined : onClose())}
-      title="Share fields of this record"
+      title={title ?? "Share fields of this record"}
       description="Choose one person, a role and the exact fields or documents. The authority commits the share; nothing outside the selection is exposed."
       locked={create.isPending}
       footer={
@@ -293,9 +312,10 @@ function CreateShareDialog({ formRecordId, projection, contributorWritesEnabled,
       }
     >
       <div className="flex flex-col gap-3">
-        {users.isPending ? <LoadingBlock label="Loading people" /> : null}
-        {users.isError ? <ErrorPanel error={users.error} onRetry={() => void users.refetch()} /> : null}
-        {users.data ? <Select label="Person" required value={recipientUserId} placeholder="Choose a person" options={users.data.map((user) => ({ value: user.userId, label: user.displayName, trailing: <PresenceIndicator state={presence[user.userId] ?? "Unknown"} /> }))} onValueChange={setRecipientUserId} /> : null}
+        {fixedRecipient ? <DescriptionList items={[{ term: "Person", detail: fixedRecipient.displayName }]} /> : null}
+        {!fixedRecipient && users.isPending ? <LoadingBlock label="Loading people" /> : null}
+        {!fixedRecipient && users.isError ? <ErrorPanel error={users.error} onRetry={() => void users.refetch()} /> : null}
+        {!fixedRecipient && users.data ? <Select label="Person" required value={recipientUserId} placeholder="Choose a person" options={users.data.map((user) => ({ value: user.userId, label: user.displayName, trailing: <PresenceIndicator state={presence[user.userId] ?? "Unknown"} /> }))} onValueChange={setRecipientUserId} /> : null}
         <Select label="Role" required value={role} options={rolesFor(contributorWritesEnabled)} onValueChange={setRole} />
         <fieldset className="flex flex-col gap-2 rounded-control border border-line p-3">
           <legend className={`px-1 ${legendClass}`}>Fields to share</legend>

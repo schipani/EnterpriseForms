@@ -49,6 +49,12 @@ public static class AuditActions
     public const string RecordAccessRevoked = "RECORD_ACCESS_REVOKED";
     public const string RecordOwnershipTransferred = "RECORD_OWNERSHIP_TRANSFERRED";
     public const string AccessDenied = "ACCESS_DENIED";
+
+    // C11 WP1 (WP-0 Section 6): access requests. Business timeline only; the grant evidence stays RECORD_ACCESS_GRANTED and the Authority journal.
+    public const string AccessRequestSubmitted = "ACCESS_REQUEST_SUBMITTED";
+    public const string AccessRequestCancelled = "ACCESS_REQUEST_CANCELLED";
+    public const string AccessRequestDeclined = "ACCESS_REQUEST_DECLINED";
+    public const string AccessRequestFulfilled = "ACCESS_REQUEST_FULFILLED";
     public const string FieldSearchApproved = "FIELD_SEARCH_APPROVED";
     public const string SecurityAdministratorAppointed = "SECURITY_ADMINISTRATOR_APPOINTED";
     public const string SecurityAdministratorRemoved = "SECURITY_ADMINISTRATOR_REMOVED";

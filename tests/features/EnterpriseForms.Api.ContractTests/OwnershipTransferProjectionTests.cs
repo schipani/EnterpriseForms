@@ -97,6 +97,9 @@ public sealed class OwnershipTransferProjectionTests
                 nameof(IBusinessScope.FindFormRecordAsync) => Task.FromResult<FormRecord?>(Record),
                 nameof(IBusinessScope.GetTargetAuditEventsAsync) => Task.FromResult(Events.Where(e => e.TargetEntityType == (string)args[1]! && e.TargetEntityId == (Guid)args[2]!).ToList()),
                 nameof(IBusinessScope.AddAuditEvent) => Add((AuditEvent)args[0]!),
+                // C11 WP2: the transfer handler now also writes the new owner's notification.
+                nameof(IBusinessScope.NotificationExistsForCommandAsync) => Task.FromResult(false),
+                nameof(IBusinessScope.AddNotification) => null,
                 nameof(IBusinessScope.CommitAsync) => Task.CompletedTask,
                 nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
                 _ => throw new NotSupportedException(m.Name),

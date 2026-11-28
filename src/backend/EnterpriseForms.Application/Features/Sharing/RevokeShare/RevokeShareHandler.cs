@@ -28,6 +28,11 @@ public sealed class RevokeShareHandler(IBusinessStore store, IAuthorizationAutho
                 share.ShareRevokedByUserId = context.LocalUserId;
                 share.ShareRevision++;
                 Audit.AuditRecorder.Record(scope, context, clock, Audit.AuditCategories.Access, Domain.Features.Audit.AuditActions.RecordAccessRevoked, "share revoked at the authority barrier", formRecordId, targetEntityType: "record_share", targetEntityId: recordShareId, metadata: new { commandId = command.CommandId });
+                if (share.RecipientUserId is { } recipient)
+                {
+                    await Notifications.NotificationWriter.RecordForCommandAsync(scope, context.OrganizationId, recipient, context.LocalUserId, Domain.Features.Notifications.NotificationKinds.ShareRevoked, formRecordId, command.CommandId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                }
+
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }

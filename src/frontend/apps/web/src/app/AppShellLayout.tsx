@@ -1,6 +1,7 @@
-import { LOGO_PATH, PresenceHeartbeat, useRuntime, useSession } from "@enterpriseforms/app-runtime";
+import { LOGO_PATH, PresenceHeartbeat, useApi, useRuntime, useSession } from "@enterpriseforms/app-runtime";
 import { Button, LoadingBlock, menuContentClass, menuItemClass, NavigationIcons, StatusMessage } from "@enterpriseforms/ui";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type PropsWithChildren } from "react";
 
@@ -65,7 +66,10 @@ export function AppShellLayout({ children }: PropsWithChildren) {
           <Link to={authenticated ? "/app/dashboard" : "/"} className="flex min-h-11 items-center gap-3 rounded-control">
             <Brand branding={branding} size="full" />
           </Link>
-          <div className="ml-auto flex min-w-0 max-w-full items-center gap-2">{authenticated ? <UserMenu /> : null}</div>
+          <div className="ml-auto flex min-w-0 max-w-full items-center gap-2">
+            {authenticated ? <NotificationsLink /> : null}
+            {authenticated ? <UserMenu /> : null}
+          </div>
         </div>
         {authenticated ? <PrimaryNav width={width} /> : null}
       </header>
@@ -83,6 +87,39 @@ export function AppShellLayout({ children }: PropsWithChildren) {
       {authenticated ? <PresenceHeartbeat /> : null}
       <SessionExpiredNotice />
     </div>
+  );
+}
+
+/**
+ * C11 WP2 (WP-0 Section 3.3): the unread-notification badge. It counts only the caller's own notifications, refreshes on window focus and after
+ * navigation, and never polls (ADR-PB-007 A1, SD-6). Above 99 it reads "99+".
+ */
+export function NotificationsLink() {
+  const api = useApi();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const unread = useQuery({
+    queryKey: ["notifications", "unread", pathname],
+    queryFn: ({ signal }) => api.notifications.unreadCount(signal).then((r) => r.result),
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+    retry: false,
+  });
+  const count = Number(unread.data?.unreadCount ?? 0);
+  const cap = Number(unread.data?.cap ?? 99);
+  const shown = count > cap ? `${cap}+` : String(count);
+  return (
+    <Link
+      to="/app/notifications"
+      className="inline-flex min-h-11 items-center gap-2 rounded-control px-3 text-base font-medium text-muted hover:bg-page hover:text-body"
+      aria-label={count === 0 ? "Notifications and tasks" : `Notifications and tasks, ${shown} unread`}
+    >
+      <span>Notifications</span>
+      {count > 0 ? (
+        <span aria-hidden="true" className="rounded-full bg-primary px-2 py-0.5 text-sm font-semibold text-primary-foreground">
+          {shown}
+        </span>
+      ) : null}
+    </Link>
   );
 }
 
@@ -186,6 +223,7 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
         </nav>
         <div className="ml-auto flex min-w-0 items-center gap-2 xl:ml-0">
           <MobileMenu items={items} />
+          <NotificationsLink />
           <div className="hidden md:block">
             <UserMenu />
           </div>

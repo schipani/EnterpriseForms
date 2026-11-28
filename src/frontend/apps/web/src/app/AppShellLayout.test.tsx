@@ -10,6 +10,8 @@ vi.mock("@enterpriseforms/app-runtime", () => ({
   LOGO_PATH: "/logo.png",
   PresenceHeartbeat: () => null,
   useRuntime: () => ({ coordinator: { clearSecurityContext: () => undefined } }),
+  // C11 WP2: the header badge asks for the caller's unread count (mocked below through useQuery).
+  useApi: () => ({ notifications: { unreadCount: () => Promise.resolve({ result: { unreadCount: unread, cap: 99 } }) } }),
   useSession: () => ({
     status: "authenticated",
     error: null,
@@ -20,14 +22,16 @@ vi.mock("@enterpriseforms/app-runtime", () => ({
     logout,
   }),
 }));
+let unread = 0;
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: { unreadCount: unread, cap: 99 } }) }));
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string }) => <a href={to} className={className}>{children}</a>,
+  Link: ({ to, children, className, "aria-label": label }: { to: string; children: React.ReactNode; className?: string; "aria-label"?: string }) => <a href={to} className={className} aria-label={label}>{children}</a>,
   Navigate: () => null,
   useNavigate: () => navigate,
   useRouterState: () => false,
 }));
 
-const { AppShellLayout } = await import("./AppShellLayout");
+const { AppShellLayout, NotificationsLink } = await import("./AppShellLayout");
 
 const frames: FrameRequestCallback[] = [];
 
@@ -164,5 +168,21 @@ describe("AppShellLayout header", () => {
     await user.click(within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("C11 notifications badge", () => {
+  afterEach(() => {
+    unread = 0;
+  });
+
+  it("links to PG-009, shows no count when there is nothing unread and caps the count at 99+", () => {
+    const { unmount } = render(<NotificationsLink />);
+    expect(screen.getByRole("link", { name: "Notifications and tasks" })).toHaveAttribute("href", "/app/notifications");
+    unmount();
+    unread = 120;
+    render(<NotificationsLink />);
+    const link = screen.getByRole("link", { name: "Notifications and tasks, 99+ unread" });
+    expect(within(link).getByText("99+")).toBeInTheDocument();
   });
 });

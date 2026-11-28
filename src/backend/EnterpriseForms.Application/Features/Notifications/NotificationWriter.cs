@@ -1,0 +1,65 @@
+using EnterpriseForms.Application.Common.Persistence;
+using EnterpriseForms.Domain.Features.Notifications;
+
+namespace EnterpriseForms.Application.Features.Notifications;
+
+/// <summary>
+/// C11 WP2 (WP-0 Sections 3.2, 3.4, 4.2): the Notifications feature's public port, used by Sharing, FormRecords and Documents. A producer calls it in
+/// its own business scope, only after the outcome is known (an Effective command, a terminal upload state). It stores a kind and identifiers only
+/// and makes no authorization decision: what a recipient may see is decided again when the notification is read (WP-0 Section 4.3).
+/// Deduplication: a replay of the same command or upload adds nothing (explicit check; a unique index is the backstop).
+/// </summary>
+public static class NotificationWriter
+{
+    /// <summary>A record notification caused by an Effective Authority command (share granted, scope changed, share revoked, ownership received).</summary>
+    public static async Task RecordForCommandAsync(IBusinessScope scope, Guid tenantId, Guid recipientUserId, Guid actingUserId, string kind, Guid formRecordId, Guid securityCommandId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (!NotificationKinds.TargetsRecord(kind))
+        {
+            throw new ArgumentException("not a record notification kind", nameof(kind));
+        }
+
+        // A person is not notified of their own action.
+        if (recipientUserId == actingUserId || await scope.NotificationExistsForCommandAsync(tenantId, recipientUserId, kind, securityCommandId, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        scope.AddNotification(new UserNotification
+        {
+            UserNotificationId = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            RecipientUserId = recipientUserId,
+            NotificationKindName = kind,
+            NotificationCreatedOn = now,
+            TargetFormRecordId = formRecordId,
+            SourceSecurityCommandId = securityCommandId,
+        });
+    }
+
+    /// <summary>The uploader's notification of a terminal processing outcome of their upload session.</summary>
+    public static async Task RecordForUploadAsync(IBusinessScope scope, Guid tenantId, Guid uploaderUserId, string kind, Guid uploadSessionId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (kind is not (NotificationKinds.UploadReady or NotificationKinds.UploadRejected or NotificationKinds.UploadFailed))
+        {
+            throw new ArgumentException("not an upload notification kind", nameof(kind));
+        }
+
+        if (await scope.NotificationExistsForUploadAsync(tenantId, uploaderUserId, kind, uploadSessionId, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        scope.AddNotification(new UserNotification
+        {
+            UserNotificationId = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            RecipientUserId = uploaderUserId,
+            NotificationKindName = kind,
+            NotificationCreatedOn = now,
+            TargetUploadSessionId = uploadSessionId,
+        });
+    }
+}

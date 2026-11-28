@@ -87,6 +87,12 @@ public sealed class CreateShareHandler(IBusinessStore store, IAuthorizationAutho
                     CanViewField = true,
                     CanEditField = request.RecipientRole != "Reader",
                 }));
+                if (request.RecipientUserId is { } recipient)
+                {
+                    // C11 WP2: an in-app notice for a direct user recipient (team recipients see the share in My access, WP-0 Section 8).
+                    await Notifications.NotificationWriter.RecordForCommandAsync(scope, context.OrganizationId, recipient, context.LocalUserId, Domain.Features.Notifications.NotificationKinds.ShareGranted, formRecordId, command.CommandId, now, cancellationToken).ConfigureAwait(false);
+                }
+
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
