@@ -1,8 +1,8 @@
 # Phase C11 WP-0 — Notifications, task inbox, access requests and welcome
 
-**Status (2026-11-28): DESIGN PROPOSED for owner approval. Implementation NOT authorized.** No C11 code, migration,
-endpoint or page may be written until the owner approves this design and separately authorizes a C11 implementation
-package. Baseline: `main` `a929ed91` (C10 integrated at `5cc4efe3`, C-202; C10 formal Development/Test acceptance pending).
+**Status (2026-11-28): DESIGN APPROVED by the owner (C-204) with OD-C11-1 = A and OD-C11-2 = B; C11 Development/Test
+implementation AUTHORIZED (C-204) as one consolidated, unmerged PR.** Approval covers this design as corrected by C-204
+(§3.1 reason codes, §9). It is not production approval, independent validation or C10 acceptance. Baseline: `main` `a929ed91` (C10 integrated at `5cc4efe3`, C-202; C10 formal Development/Test acceptance pending).
 (The file name keeps "PROPOSAL" for link stability, as for C10.)
 
 Normative sources:
@@ -83,7 +83,7 @@ endpoint, route or audit action. `docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md` lists
 ### 3.1 Access requests (PG-065, backend feature `Sharing`)
 
 **Who can request.** C11 V1 accepts requests only for a record the requester can currently discover (owner decision OD-C11-1,
-recommended option A). PG-065 requires submission "through a trusted invitation or known safe resource reference" and "an
+**decided option A**, C-204). PG-065 requires submission "through a trusted invitation or known safe resource reference" and "an
 access-request privilege". The design uses the record's existing discover permission as both: no new permission key.
 
 Typical cases:
@@ -95,9 +95,31 @@ Typical cases:
 **What is requested.** The request carries:
 - a requested role (`Reader`, `Contributor` or `Manager`);
 - an optional requested expiry;
-- an optional bounded reason (OD-C11-2).
+- an optional reason, chosen from a fixed list of reason codes (OD-C11-2 option B, C-204; §3.1.1). There is no free-text reason.
 
 The requester cannot name fields or documents they cannot read: listing hidden items would itself disclose them. The approver selects items within the approver's own delegable scope, and the Authority enforces it.
+
+#### 3.1.1 Request reason codes (OD-C11-2 option B, C-204)
+
+PG-065 lists "request status and bounded reason text" among the page's sections. It does not require the text to be
+user-entered. C-204 records the interpretation: a reason chosen from a closed, allowlisted set and shown as its fixed
+description is bounded reason text (the bound being the allowlist itself). No user-entered reason is stored, so ADR-PB-004's
+Confidential-by-default rule for free text is not engaged and no Internal plaintext exception is made.
+
+| `request_reason_code` | Fixed description (English; translation is Phase C14) |
+|---|---|
+| `AdditionalFieldsOrDocuments` | I need additional fields or documents of this record |
+| `EditingRequired` | I need to edit this record |
+| `SharingRequired` | I need to share this record with others |
+| `AccessExpiring` | My access is expiring and I still need it |
+| `DirectAccessRequired` | I need direct access rather than access through a team |
+| `OtherBusinessNeed` | Other business need |
+
+- The code is optional; absent means no reason given.
+- The server rejects any other value (record-independent validation, §5 item 2) with `REQUEST_REASON_CODE_INVALID`.
+- The descriptions are fixed frontend strings keyed by code. The API carries only the code.
+- `OtherBusinessNeed` has no accompanying text field, by design.
+- Because the codes contain no user content, they may appear in the audit metadata of `ACCESS_REQUEST_SUBMITTED`.
 
 **Lifecycle.** `Submitted` → `Fulfilled` | `Declined` | `Cancelled` | `Closed`.
 - `Fulfilled` means the linked share command is Effective.
@@ -139,7 +161,7 @@ requester's own action.
 **Table** `record_access_requests` (owner `Sharing`):
 - `record_access_request_id` uuid v7, primary key;
 - `tenant_id`, `form_record_id`, `requester_user_id`;
-- `requested_access_role`, `requested_share_expires_on` (nullable), `request_reason_text` (nullable, at most 500 characters, OD-C11-2);
+- `requested_access_role`, `requested_share_expires_on` (nullable), `request_reason_code` (nullable; CHECK against the §3.1.1 allowlist; OD-C11-2 option B);
 - `request_status_name`, `request_revision`;
 - `request_submitted_on`, `request_resolved_on`, `resolved_by_user_id`;
 - `fulfilling_record_share_id`, `fulfilling_security_command_id`.
@@ -262,7 +284,7 @@ organization, and a removed or archived record.
    - Submit returns the exact `RECORD_NOT_FOUND` 404 Problem Details used by the record and sharing endpoints. The body is identical except `traceId` and correlation id, and the headers are identical.
    - The handler maps every Authority refusal to that response.
 2. **Validation order.**
-   - Only record-independent validation (role value, reason length, expiry format and bounds, idempotency key) may run before the discover check.
+   - Only record-independent validation (role value, reason code, expiry format and bounds, idempotency key) may run before the discover check.
    - Every record-dependent check runs after it: duplicate open request, the 20-request cap, already holding the requested role, record lifecycle, record owner.
    - The duplicate and cap errors therefore never reveal a hidden record.
 3. **Idempotency.**
@@ -288,11 +310,11 @@ organization, and a removed or archived record.
 8. **Audit and logs.**
    - `ACCESS_REQUEST_SUBMITTED` is written only on success, after the discover check.
    - The requester cannot see audit events for undiscoverable records (existing audit ACL, AC-8).
-   - Reason text is withheld from the audit catalog view and from logs (OD-C11-2).
+   - No reason text exists to leak: the reason is an allowlisted code (OD-C11-2 option B), and the code carries no user content.
    - The refusal itself is not audited, which matches today's record 404 behaviour (the §4D gap, unchanged).
 9. **Cross-tenant.** The organization comes from the session. A record id from another organization fails at the Authority's tenant check with the same 404.
-10. **Approver-side disclosure.** Revealing the requester's identity and reason to the record's owner or Managers is intended. Declining reveals nothing new to the requester beyond item 6.
-11. **Option B** (not proposed for V1; OD-C11-1): a generic "request access" action on PG-060 for records the requester cannot discover. It needs a different design, because no discover check can be shown to the requester:
+10. **Approver-side disclosure.** Revealing the requester's identity and reason code to the record's owner or Managers is intended. Declining reveals nothing new to the requester beyond item 6.
+11. **OD-C11-1 option B** (rejected for V1 by C-204; not designed): a generic "request access" action on PG-060 for records the requester cannot discover. It needs a different design, because no discover check can be shown to the requester:
     - always-accepted, asynchronous routing by the Worker;
     - one status for every case until a grant;
     - closure at a fixed time;
@@ -314,7 +336,7 @@ organization, and a removed or archived record.
 - **Audit actions** (constant, catalog entry with shown and withheld fields, call site): `ACCESS_REQUEST_SUBMITTED`, `ACCESS_REQUEST_CANCELLED`, `ACCESS_REQUEST_DECLINED`, `ACCESS_REQUEST_FULFILLED`.
   - The `FULFILLED` entry carries the share's `security_command_id`. The C10 `RECORD_ACCESS_GRANTED` and the Authority journal remain the grant evidence; there is no new writer for grants (§4T).
   - Notification reads, dismissals and the welcome dismissal are not security events. The welcome dismissal is recorded as a preference change.
-- **Data minimization.** No protected values, record summaries or filenames are stored in either table. Reason text is governed by OD-C11-2. Neither table is exported, indexed for search or sent to telemetry.
+- **Data minimization.** No protected values, record summaries or filenames are stored in either table. The request reason is an allowlisted code (OD-C11-2 option B), never free text. Neither table is exported, indexed for search or sent to telemetry.
 - **Retention.**
   - Notifications are listed for 90 days. Requests are listed for 365 days.
   - Physical purge of both tables is assigned to Phase C16 retention and purge work: the runtime role gets no DELETE.
@@ -337,7 +359,7 @@ organization, and a removed or archived record.
 | AC-C11-10 | The task sections show only with their capability, load and refresh independently, and fail in isolation |
 | AC-C11-11 | Welcome: the checklist is capability-scoped, dismissible and revisitable; dismissal persists across devices under `PreferenceRevision`; a zero-grant member sees only positive empty states and no organization data |
 | AC-C11-12 | PG-004, PG-009 and PG-065 pass axe (WCAG 2.0/2.1/2.2 A and AA) with no horizontal scroll at 320, 768 and 1440 px and at 200% and 400% zoom. Manual NVDA/VoiceOver stays a Phase C19 obligation |
-| AC-C11-13 | Schema naming, runtime grants (no DELETE), audit catalog coverage, endpoint ownership, OpenAPI drift and frontend boundary tests pass. Contributor writes stay off by default |
+| AC-C11-13 | Schema naming, runtime grants (no DELETE), audit catalog coverage, endpoint ownership, OpenAPI drift and frontend boundary tests pass. Contributor writes stay off by default. A reason code outside the §3.1.1 allowlist is rejected before the discover check (C-204) |
 
 ## 8. Technical defaults (C11-D; engineering defaults, not owner decisions)
 
@@ -356,8 +378,16 @@ organization, and a removed or archived record.
 
 | Id | Question | Options | Recommendation | Implications |
 |---|---|---|---|---|
-| **OD-C11-1** | Which targets may a request name? PG-065 allows "a trusted invitation or known safe resource reference" and PG-060 a generic request "where provided"; no artifact decides whether undiscoverable targets are in scope | **A.** Only records the requester can currently discover ("request more access"), using discover as the access-request privilege. **B.** A plus a generic request from PG-060 for undiscoverable ids (§5 item 11) | **A** for C11; record B as deferred, not designed | A satisfies the PG-065 rule by reusing the Authority's concealment-safe discover decision and adds no new existence oracle. B is a separate design with asynchronous routing, uniform status, abuse limits and new residuals (timing of owner actions, owner spam); about 1–1.5 days more |
-| **OD-C11-2** | ADR-PB-004 makes new unclassified free text Confidential, encrypted by default, but PG-065 asks for "bounded reason text". Existing operational reasons (transfer reasons, incident notes, protection-migration reasons) are bounded plaintext | **A.** Bounded plaintext (≤500), classified Internal, never searched, exported or logged, withheld from the audit catalog view, with a UI warning not to enter confidential information. **B.** No free text: a fixed reason list. **C.** Application encryption with a new purpose-scoped envelope | **A** (follows the existing operational-reason precedent) | A: a plaintext reason is readable by a BusinessDb reader (the documented residual for Internal data). B: no residual, less useful. C: needs a non-record encryption purpose and AAD design, and a PRD-3 custody question (no new deployment secret without it); about 0.5–1 day more |
+| **OD-C11-1** | Which targets may a request name? PG-065 allows "a trusted invitation or known safe resource reference" and PG-060 a generic request "where provided"; no artifact decides whether undiscoverable targets are in scope | **A.** Only records the requester can currently discover ("request more access"), using discover as the access-request privilege. **B.** A plus a generic request from PG-060 for undiscoverable ids (§5 item 11) | **A** for C11; record B as deferred, not designed (**decided A**, C-204) | A satisfies the PG-065 rule by reusing the Authority's concealment-safe discover decision and adds no new existence oracle. B is a separate design with asynchronous routing, uniform status, abuse limits and new residuals (timing of owner actions, owner spam); about 1–1.5 days more |
+| **OD-C11-2** | ADR-PB-004 makes new unclassified free text Confidential, encrypted by default, but PG-065 asks for "bounded reason text". Existing operational reasons (transfer reasons, incident notes, protection-migration reasons) are bounded plaintext | **A.** Bounded plaintext (≤500), classified Internal, never searched, exported or logged, withheld from the audit catalog view, with a UI warning not to enter confidential information. **B.** No free text: a fixed reason list. **C.** Application encryption with a new purpose-scoped envelope | **A** (as proposed; superseded by the C-204 decision for **B**) | A: a plaintext reason is readable by a BusinessDb reader (the documented residual for Internal data). B: no residual, less useful. C: needs a non-record encryption purpose and AAD design, and a PRD-3 custody question (no new deployment secret without it); about 0.5–1 day more |
+
+**Dispositions (C-204, 2026-11-28):**
+- **OD-C11-1: option A approved.** Requests target only records the requester can currently discover. No generic request
+  against undiscoverable identifiers; the PG-065 non-disclosure rule stays mandatory (§5).
+- **OD-C11-2: option B approved.** Fixed, enumerated reason codes (§3.1.1). The recommendation of option A in this table is
+  superseded. No free-text reason column, no new encryption purpose and no plaintext workaround. The owner directed that
+  arbitrary user-entered text is not to be classified Internal on the strength of existing operational plaintext fields. PG-065's
+  "bounded reason text" is satisfied by the codes' fixed descriptions (interpretation recorded in C-204).
 
 All other choices in this document are engineering defaults (§8) or follow existing approved contracts.
 
@@ -368,7 +398,7 @@ merge. Order within the branch: WP1, then WP2 (its access-request producers use 
 
 | WP | Deliverables | Reuses | Changes | Depends on | Acceptance | Estimated actual time (implement + targeted tests) |
 |---|---|---|---|---|---|---|
-| **C11-WP1 Access requests** | `record_access_requests` migration and grants; seven endpoints; handlers delegating approval to `CreateShareHandler` and `UpdateShareHandler`; four audit actions with catalog entries; OpenAPI and client regeneration; PG-065 page; "Request more access" on the record page; contract tests | C10 share handlers, dialog, `/me/access` enumeration, concealment mapping, ETag/If-Match helpers | New table and endpoints only; no C10 contract change | OD-C11-1, OD-C11-2 | AC-C11-01…07, 09, 13 | 3–4.5 h |
+| **C11-WP1 Access requests** | `record_access_requests` migration and grants; seven endpoints; handlers delegating approval to `CreateShareHandler` and `UpdateShareHandler`; four audit actions with catalog entries; OpenAPI and client regeneration; PG-065 page; "Request more access" on the record page; contract tests | C10 share handlers, dialog, `/me/access` enumeration, concealment mapping, ETag/If-Match helpers | New table and endpoints only; no C10 contract change | OD-C11-1, OD-C11-2 (both decided, C-204) | AC-C11-01…07, 09, 13 | 3–4.5 h |
 | **C11-WP2 Notifications and task inbox** | `Notifications` feature (table, port, four endpoints); producers in the share, transfer, upload-worker and request handlers; PG-009 page with notification list and task sections; shell badge; incident "assigned to me" filter; ownership matrix rows | Existing approvals and incident endpoints, TanStack sections, Worker transaction | One port call per producer; one incident filter parameter | WP1 (request producers) | AC-C11-08, 09, 10, 13 | 3–4 h |
 | **C11-WP3 Welcome** | `welcome_checklist_dismissed_on` migration; PG-004 page; dashboard inline card; positive empty states; zero-grant dashboard test | Bootstrap capabilities, `permitted-forms`, preference endpoint | One column and one preference field | — | AC-C11-11 | 1–1.5 h |
 | **Cross-cutting** | Playwright and axe specs for the three pages (isolated stack); register rows; WP-0 implementation record; manifests; focused Stage B classes prepared (not run) | Existing e2e harness | — | WP1–WP3 | AC-C11-12; §11 register update | 1.5–2 h |
@@ -377,7 +407,7 @@ merge. Order within the branch: WP1, then WP2 (its access-request producers use 
 - best 7 h, expected 10 h, worst 16 h (worst case: one review-correction cycle and OpenAPI or ownership-test churn);
 - excludes CI waiting time (about 10–15 min per push);
 - excludes the eventual focused Stage B (below).
-- OD-C11-1 option B adds about 1–1.5 days; OD-C11-2 option C adds 0.5–1 day.
+- The C-204 decisions (A and B) add no time: a reason code is smaller than bounded text.
 
 ## 11. Required targeted verification
 
