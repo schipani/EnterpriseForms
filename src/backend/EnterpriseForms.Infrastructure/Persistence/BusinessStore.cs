@@ -968,10 +968,25 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
 
         public Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetOpenAccessRequestsOfRecordsAsync(Guid tenantId, IReadOnlyCollection<Guid> formRecordIds, DateTimeOffset submittedSince, int limit, CancellationToken cancellationToken) =>
             context.RecordAccessRequests.AsNoTracking()
-                .Where(r => r.TenantId == tenantId && r.RequestStatusName == Domain.Features.Sharing.AccessRequestStatuses.Submitted && r.RequestSubmittedOn >= submittedSince && formRecordIds.Contains(r.FormRecordId))
+                .Where(r => r.TenantId == tenantId && r.RequestStatusName == Domain.Features.Sharing.AccessRequestStatuses.Submitted && (r.RequestSubmittedOn >= submittedSince || r.FulfillingRecordShareId != null) && formRecordIds.Contains(r.FormRecordId))
                 .OrderBy(r => r.RequestSubmittedOn).ThenBy(r => r.RecordAccessRequestId).Take(limit).ToListAsync(cancellationToken);
 
         public void AddAccessRequest(Domain.Features.Sharing.RecordAccessRequest request) => context.RecordAccessRequests.Add(request);
+
+        public async Task<bool> AcquireAccessRequestLockAsync(Guid recordAccessRequestId, bool wait, CancellationToken cancellationToken)
+        {
+            // Two-key form: a fixed class for C11 access requests and 32 bits of the request id. A collision only serializes two requests.
+            var objectKey = BitConverter.ToInt32(recordAccessRequestId.ToByteArray(), 12);
+            if (wait)
+            {
+                await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({AccessRequestLockClass}, {objectKey})", cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+
+            return await context.Database.SqlQuery<bool>($"SELECT pg_try_advisory_xact_lock({AccessRequestLockClass}, {objectKey}) AS \"Value\"").SingleAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        private const int AccessRequestLockClass = 110_011;
 
         public async Task InsertNotificationIfAbsentAsync(Domain.Features.Notifications.UserNotification n, CancellationToken cancellationToken) =>
             await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO user_notifications (user_notification_id, tenant_id, recipient_user_id, notification_kind_name, notification_created_on, target_form_record_id, target_upload_session_id, source_security_command_id, notification_read_on, notification_dismissed_on)

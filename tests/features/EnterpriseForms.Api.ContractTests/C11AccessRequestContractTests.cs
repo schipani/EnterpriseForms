@@ -338,6 +338,23 @@ public sealed class C11AccessRequestContractTests
     }
 
     [Fact]
+    public async Task AnIdempotencyConflictOnTheFirstSubmissionKeepsTheLinkAndARejectionClearsIt()
+    {
+        // C11-R5 #1: IDEMPOTENCY_CONFLICT proves a command under the key exists, so even the call that created the link keeps it.
+        var world = new World { CommandRefusal = new AuthorityClientException("IDEMPOTENCY_CONFLICT", 409, false) };
+        var submitted = await world.Handlers.SubmitAsync(As(Requester), Record, Valid, "key-00000001", Ct);
+        world.ManageableBy.Add(Owner);
+        world.ManageableBy.Add(Stranger);
+        await Assert.ThrowsAsync<AuthorityClientException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
+        Assert.True((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
+
+        // The awaiter's Rejected outcome for this key's command clears the link, also on a retry.
+        world.CommandRefusal = new AuthorityClientException("STEP_UP_REQUIRED", 422, false, "security command rejected: STEP_UP_REQUIRED");
+        await Assert.ThrowsAsync<AuthorityClientException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
+        Assert.False((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
+    }
+
+    [Fact]
     public async Task TheSameClientKeyOnAnotherRequestIsANewApproval()
     {
         var world = new World();
@@ -349,6 +366,7 @@ public sealed class C11AccessRequestContractTests
 
         Assert.NotEqual(approvedFirst.RecordShareId, approvedSecond.RecordShareId);
         Assert.Equal(2, world.Commands.Count);
+        Assert.Equal(2, world.CommandKeys.Distinct(StringComparer.Ordinal).Count()); // the C10 key is scoped to the request
     }
 
     [Fact]
@@ -566,6 +584,8 @@ public sealed class C11AccessRequestContractTests
 
         public List<SecurityCommandRequest> Commands { get; } = [];
 
+        public List<string> CommandKeys { get; } = [];
+
         public List<string> AuthorityCalls { get; } = [];
 
         private readonly Dictionary<Guid, Guid> commandActors = [];
@@ -615,6 +635,7 @@ public sealed class C11AccessRequestContractTests
 
                     var request = (SecurityCommandRequest)args[1]!;
                     Commands.Add(request);
+                    CommandKeys.Add((string)args[2]!);
                     var id = Guid.CreateVersion7();
                     commandActors[id] = ActorOf(user);
                     return Task.FromResult(new SecurityCommandResult(id, CommandStatus, 8, 8, "Open", null, Guid.CreateVersion7()));
@@ -672,6 +693,7 @@ public sealed class C11AccessRequestContractTests
                 nameof(IBusinessScope.GetOpenAccessRequestsOfRecordsAsync) => Task.FromResult(Requests.Where(r => r.RequestStatusName == AccessRequestStatuses.Submitted && r.RequestSubmittedOn >= (DateTimeOffset)args[2]! && ((IReadOnlyCollection<Guid>)args[1]!).Contains(r.FormRecordId)).Select(Copy).ToList()),
                 nameof(IBusinessScope.AddAccessRequest) => Stage(pendingRequests, (RecordAccessRequest)args[0]!),
                 nameof(IBusinessScope.EnsureTenantAndUserProjectionAsync) => Task.CompletedTask,
+                nameof(IBusinessScope.AcquireAccessRequestLockAsync) => Task.FromResult(true),
                 nameof(IBusinessScope.GetUsersAsync) => Task.FromResult(new List<User> { new() { UserId = Requester, TenantId = Organization, DisplayName = "Riley Requester" } }),
                 nameof(IBusinessScope.FindFormRecordAsync) => Task.FromResult(Records.TryGetValue((Guid)args[1]!, out var form) ? new FormRecord { FormRecordId = (Guid)args[1]!, TenantId = Organization, FormDefinitionId = form } : null),
                 nameof(IBusinessScope.FindFormDefinitionAsync) => Task.FromResult<FormDefinition?>(new FormDefinition { FormDefinitionId = Form, TenantId = Organization, FormDefinitionName = "Inspection" }),

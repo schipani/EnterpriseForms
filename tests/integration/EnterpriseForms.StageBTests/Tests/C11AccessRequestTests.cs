@@ -237,6 +237,36 @@ public sealed class C11AccessRequestTests(StageBFixture fixture)
         Assert.Equal(status == "Fulfilled" ? 1 : 0, BusinessCount($"SELECT count(*) FROM audit_events WHERE event_action = 'ACCESS_REQUEST_FULFILLED' AND target_entity_id = '{request:D}';"));
     }
 
+    [Fact]
+    public async Task ConcurrentApprovalsWithTheSameOrDifferentKeysGrantExactlyOnce()
+    {
+        var (s, record) = await AccusedAsync("c11-concurrent-approvals");
+        await ShareAsync(s, s.Clerk, record, s.Reader, "Reader", ["given_name"]);
+
+        // The same key three times at once (a double submission): one grant, every caller sees the same share (review C11-R5, advisory lock).
+        var first = await SubmitAsync(s, s.Reader, record);
+        var request = first.Root.GetProperty("recordAccessRequestId").GetGuid();
+        var key = Key("c11-double");
+        var sameKey = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => ApproveAsync(s, s.Clerk, request, ["family_name"], key)));
+        Assert.All(sameKey, r => Assert.True(r.IsSuccess, r.Body));
+        Assert.Single(sameKey.Select(r => r.Root.GetProperty("recordShareId").GetGuid()).Distinct());
+        await s.WaitGateReadyAsync(Settle);
+        Assert.Equal("Fulfilled", RequestStatus(request));
+        Assert.Equal(1, BusinessCount($"SELECT count(*) FROM audit_events WHERE event_action = 'ACCESS_REQUEST_FULFILLED' AND target_entity_id = '{request:D}';"));
+
+        // Different keys at once on a new request: exactly one grant; the others are refused without a share.
+        var second = await SubmitAsync(s, s.Reader, record);
+        Assert.Equal(HttpStatusCode.Created, second.Status);
+        var secondRequest = second.Root.GetProperty("recordAccessRequestId").GetGuid();
+        var before = ReaderShares(record, s.Reader);
+        var differentKeys = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => ApproveAsync(s, s.Clerk, secondRequest, ["family_name"])));
+        await s.WaitGateReadyAsync(Settle);
+        Assert.Single(differentKeys, r => r.IsSuccess);
+        Assert.All(differentKeys.Where(r => !r.IsSuccess), r => Assert.Contains(r.ErrorCode, new[] { "ACCESS_REQUEST_NOT_OPEN", "ACCESS_REQUEST_APPROVAL_PENDING" }));
+        Assert.Equal(before + 1, ReaderShares(record, s.Reader));
+        Assert.Equal("Fulfilled", RequestStatus(secondRequest));
+    }
+
     // ---- requester history and cross-organization ids ----
 
     [Fact]

@@ -461,10 +461,17 @@ public interface IBusinessScope : IAsyncDisposable
     /// <summary>The requester's own requests submitted on or after <paramref name="since"/>, newest first, skipping <paramref name="offset"/> rows.</summary>
     Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetAccessRequestsOfRequesterAsync(Guid tenantId, Guid requesterUserId, DateTimeOffset since, int offset, int limit, CancellationToken cancellationToken);
 
-    /// <summary>Open requests of the given records submitted on or after <paramref name="submittedSince"/> (unexpired), oldest first (bounded).</summary>
+    /// <summary>Open requests of the given records submitted on or after <paramref name="submittedSince"/> (unexpired) or with a linked approval (which never expires), oldest first (bounded).</summary>
     Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetOpenAccessRequestsOfRecordsAsync(Guid tenantId, IReadOnlyCollection<Guid> formRecordIds, DateTimeOffset submittedSince, int limit, CancellationToken cancellationToken);
 
     void AddAccessRequest(Domain.Features.Sharing.RecordAccessRequest request);
+
+    /// <summary>
+    /// Review C11-R5: a transaction-scoped PostgreSQL advisory lock for one access request, held until this scope ends. It serializes approval,
+    /// decline and cancel of the request across the external C10 command (which runs in other transactions). With <paramref name="wait"/> false it
+    /// only tries and reports whether it was acquired.
+    /// </summary>
+    Task<bool> AcquireAccessRequestLockAsync(Guid recordAccessRequestId, bool wait, CancellationToken cancellationToken);
 
     // C11 WP2 (WP-0 Section 3.2): per-user notifications (no text column).
     /// <summary>
