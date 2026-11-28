@@ -484,3 +484,98 @@ merge. Order within the branch: WP1, then WP2 (its access-request producers use 
 - record challenges (Phase C15);
 - publishing-review workflows;
 - help content (Phase C18).
+
+## 14. Implementation record (C-205, 2026-11-28; Development/Test, not merged, not accepted)
+
+Branch `c11/collaboration-ux` from `main` `81b63df4`, one consolidated PR (not to be merged without authorization). Implemented:
+
+- **WP1 access requests:** `record_access_requests` (migration `BusinessC11CollaborationUx`; column-level UPDATE on state columns, no DELETE, restrict foreign keys); the seven endpoints of §3.1 in `Api/Features/Sharing/AccessRequestEndpoints.cs`; `AccessRequestHandlers` delegating approval to the unchanged C10 `CreateShareHandler` / `UpdateShareHandler`; the four audit actions with catalog entries; PG-065 `AccessRequestsPage`, `RequestAccessDialog` on the record page, approval through the C10 share dialog with the recipient fixed.
+- **WP2 notifications and task inbox:** backend feature `Notifications` (`user_notifications`, no text or actor column, no foreign key to `users`); `NotificationWriter` port called by the C10 share, update, revoke and transfer handlers and by the document worker at Processed / Rejected / Failed; four endpoints; PG-009 `NotificationsPage` with task sections from existing endpoints; incident `assignedToMe` filter; header badge (focus and navigation refresh, no polling).
+- **WP3 welcome:** `user_ui_preferences.welcome_checklist_dismissed_on`; `GET/PUT /api/v1/me/ui-preferences/welcome` (If-Match on `PreferenceRevision`); PG-004 `WelcomePage` and the dismissible dashboard card.
+- **Cross-cutting:** OpenAPI and TypeScript client regenerated; ownership and screen matrices; §11 register rows #29, #57, #60, #61 (evidence added, no status change).
+
+### 14.1 Focused AI implementation review (one Claude Code subagent, fresh read-only context; not independent human review)
+
+| Id | Severity | Finding | Disposition |
+|---|---|---|---|
+| C11-R2-1 | Blocking | An approval that updates the requester's existing share could be marked Fulfilled from the share details (the share is Active whatever the update's outcome) | Fixed: `approval_updates_existing_share`; an update is linked only once its command id is known and resolved only by that command; the details rule applies to creates only |
+| C11-R2-2 | Should-fix | A pending link only the originating approver could resolve could strand a request for 30 days; FailedReconciliation unhandled; new key per click | Fixed: `approval_linked_on` and a 15-minute stale window after which any approver's read clears an unresolvable link (a create whose share does not exist, or an update); FailedReconciliation unlinks; the approval dialog keeps one idempotency key |
+| C11-R2-3 | Should-fix | Cancel of a collapsed request revealed its state through revision and state ordering | Fixed: one `ACCESS_REQUEST_NOT_OPEN` before any comparison when the target is outside the requester's access |
+| C11-R2-4 | Should-fix | The notification write could fail a C10 projection commit (recipient foreign key; unique-index races) | Fixed: no recipient foreign key; `INSERT … ON CONFLICT DO NOTHING` in the producer's transaction |
+| C11-R2-5 | Should-fix | Expired requests could crowd out the approvable list | Fixed: unexpired filter in SQL |
+| C11-R2-6 | Should-fix | Concurrent submits returned an unmapped store error | Fixed: replay of the caller's own key, else `ACCESS_REQUEST_ALREADY_OPEN` |
+| C11-R2-7 | Should-fix | An approval retried with the same key after fulfilment was refused | Fixed: replays the fulfilled response |
+| C11-R2-8 | Nits | Audit subject of a resolved approval; foreign-key cascade; others | Fixed: `approverUserId` metadata, restrict foreign keys. Recorded, not changed: superseding an expired request writes no audit event; the "already holding the requested role" check is implemented only for owners (a partial-share holder may legitimately request the same role for more items); `UploadReady` is written at the worker's Processed state (the text says "finished processing"); the approver list loads the organization directory; parent-record owners of a child record are not in `/me/access`, so their child-record requests are submitted and collapse (C10 enumeration limitation) |
+
+A second fresh-context subagent checked the fixes (`83ba78cc..3aff721f`): nothing blocking; the corrections below were applied.
+
+| Id | Severity | Finding | Disposition |
+|---|---|---|---|
+| C11-R3-1 | Should-fix | An update linked only after its command returned: a concurrent create could be overwritten at fulfilment; a timed-out update allowed a false decline | Fixed: creates and updates are linked before the command; fulfilment only for the request's own link |
+| C11-R3-2 | Should-fix | FailedReconciliation (desired state committed, organization quarantined) unlinked the approval | Fixed: the link stays; only Rejected unlinks |
+| C11-R3-3 | Should-fix | Stale clearing of an update link without any Authority evidence could give a false decline or a second share after a long projection outage | Fixed: only a create link is cleared as stale, and only when the Authority's share details (served only while the organization gate is open) show its share does not exist; an update link ends with Rejected or the request's expiry |
+| C11-R3-4 | Should-fix | The approval replay ignored the key and body | Fixed: `approval_digest_hex` (key, If-Match revision, body); only the same approval replays or retries |
+| C11-R3-5..7 | Nits | Submit race edge cases; a link failure hiding the 202; cancel tied to the bounded `/me/access` | Fixed: same-key lookup and expired winners ignored; the 202 always reaches the caller; cancel uses the Authority discover decision |
+
+Superseded: the 15-minute stale-link clearing of C11-R2-2 / C11-R3-3 and the 30-day expiry of linked requests were removed by C11-R4 below.
+
+#### 14.1.1 Verification-round re-reviews (C-206; fresh-context Claude Code subagents, not independent human review)
+
+| Id | Severity | Finding | Disposition |
+|---|---|---|---|
+| C11-R4-1 | Blocking | Stale (15-minute) clearing raced an approval still in flight: duplicate grant or false Declined | Fixed: no time-based clearing at all |
+| C11-R4-2 | Blocking | A 4xx on a retry cleared a link whose earlier command may have committed | Fixed: a refusal clears only a link this call created (later narrowed by R5/R6) |
+| C11-R4-3 | Should-fix | An expired request with a pending link could be superseded or shown Closed | Fixed: a linked request never expires and cannot be superseded |
+| C11-R4-4 | Should-fix | The same client key on another request could replay that request's command | Fixed: request-scoped C10 key; the digest includes request and approver |
+| C11-R4-5..6 | Nits | Wording; digest offset normalization | Fixed |
+| C11-R5-1 | Blocking | "Link created here" was read before the lock; concurrent same-key approvals could both clear | Fixed: per-request PostgreSQL advisory lock held across the C10 command for approve, decline and cancel (reads only try it); link creation decided under the row lock; never clear on IDEMPOTENCY_CONFLICT; the awaiter's Rejected clears |
+| C11-R5-2 | Should-fix | Supersede across the 30-day boundary while linking | Fixed: expiry re-checked under the row lock |
+| C11-R5-3 | Should-fix | A stale poll could clear a newer approval's link | Fixed: unlink matches digest and command |
+| C11-R5-4..6 | Should-fix / nits | Linked rows dropped from the approvable list; fake ignored keys; details path record check | Fixed |
+| C11-R6-1 | Blocking | A status-poll 4xx after the command committed cleared the link | Fixed: a passive submission observer on `AuthorityCommandAwaiter` (no C10 behaviour change); a refusal clears only when no command id was returned to this call; a failure after submission keeps the link with its command id |
+| C11-R6-2..5 | Should-fix / nits | C10 key includes the approval digest; bounded 20 s lock wait (409 `ACCESS_REQUEST_BUSY`); visibility re-checked under the lock; poll errors non-fatal | Fixed |
+| C11-R7 (final re-review of `7eaa5d18..108ea19d`) | — | Nothing blocking; **the owner's condition is met**: no path creates a duplicate grant, a false terminal state or unauthorized access | Two should-fix items accepted as residuals (below); update-path observer test added |
+
+**Accepted residuals (liveness only; verified not to create duplicate grants, false terminal states or unauthorized access):**
+- A linked approval whose outcome cannot be polled stays "Approval pending" indefinitely; the request cannot then be declined, cancelled, superseded or expired. This covers an update link without a command id, a retry refused before submission over an existing link, and an originating approver who never returns or loses manage authority, because the Authority lets only the originating actor poll a command. An operator resolution path is not designed (C11 scope frozen).
+- After a refused update is retried with the same key and body, C10 maps the replayed Rejected command to a 412/409, and the link stays until the originating approver's next read resolves it.
+- The fix depends on the C10 handlers submitting through `AuthorityCommandAwaiter.SubmitAndAwaitAsync`; contract tests cover the create and update paths.
+- Linked rows sort first in the bounded approvable scan.
+
+Every finding's fix has a contract test (`C11AccessRequestContractTests`), except C11-R2-4 and C11-R2-6, whose PostgreSQL behaviour (conflict handling, unique index) is exercised only by the prepared Stage B class.
+
+### 14.2 Verification (Development/Test)
+
+**Focused Stage B (owner release-testing authorization, C-206).** Run on the isolated sectest stack, recreated with `down -v` from this worktree. Evidence is under `artifacts/test-runs/<run id>` (local, not committed).
+
+| Candidate | Class | Run id | Result |
+|---|---|---|---|
+| `b1509082` (fresh stack) | C11AccessRequestTests | 20261128-164612-da7a94d4 | 6/6 (superseded) |
+| `b1509082` | C11NotificationTests | 20261128-164717-6570e98e | 4/4 (superseded) |
+| `b1509082` | SharingTests, C10ShareLifecycleTests, DocumentTests | 20261128-164745-bc89c831, -164804-97af52ca, -165257-6e044dda | 2/2, 9/9, 3/3 (superseded) |
+| `aaff376f` (rebuilt) | C11AccessRequestTests, C11NotificationTests | 20261128-171359-b459c15c, -171508-8eaa1818 | 6/6, 4/4 (superseded) |
+| `7eaa5d18` (rebuilt) | C11AccessRequestTests (+ concurrent approvals), C11NotificationTests | 20261128-172343-dd29292a, -172456-4b697181 | 7/7, 4/4 (superseded) |
+| **`108ea19d` (rebuilt; final code)** | **C11AccessRequestTests** | **20261128-173201-59427525** | **7/7** |
+| **`108ea19d`** | **C11NotificationTests** | **20261128-173315-c058e296** | **4/4** |
+| **`108ea19d`** | **SharingTests / C10ShareLifecycleTests / DocumentTests** | **20261128-173344-d2f5db47 / -173402-39edc475 / -173858-764897df** | **2/2 / 9/9 / 3/3** |
+
+Covered:
+- non-disclosure across the four target classes (identical body, no row, audit or notification);
+- record-dependent validation after discover;
+- self-approval refused;
+- owner approval and Manager approval with its parent share through the real C10 commands;
+- step-up refusal;
+- the Manager's authority revoked between submission and approval;
+- idempotent approval replay;
+- concurrent submissions (different keys and the same key), concurrent approvals (the same and different keys) and approve against decline, each with exactly one consistent outcome on PostgreSQL;
+- history collapse after revocation, and cross-organization request ids;
+- notifications written once per command with a replay deduplicated (PostgreSQL `ON CONFLICT`), no text or actor column, revoked targets unavailable;
+- the real Worker writing UploadReady and UploadRejected without filenames;
+- per-user and per-organization notification ids;
+- a zero-grant member's notices and access, and the welcome state under If-Match.
+
+**Automated accessibility.** `e2e/c11-pages.spec.ts` (axe WCAG 2.0/2.1/2.2 A and AA; 320, 768, 1440 px; 200% and 400% zoom; reflow) on the same isolated stack, final run at `108ea19d`: 8/8. Its first run found a real defect: the header badge's accessible name did not contain its visible text (WCAG 2.5.3). It was fixed in `12a6b659`. Header regression specs `navigation-header`, `pb14-accessibility` and `c10-sharing-pages` passed once the Accused seed data existed. One pre-existing failure is not C11: `accused-workflow.spec.ts` asserts the empty-share text "No shares. Only the owner can see this record.", which PR #88 (C10) replaced with "No shares to display." It is a stale test assertion, recorded and not changed (outside C11 scope). **Manual NVDA and VoiceOver verification remains outstanding (Phase C19); none was performed.**
+
+### 14.3 Still open
+
+Formal C11 Development/Test acceptance; Stage B execution; manual NVDA/VoiceOver (Phase C19); PRD-1 (passkey step-up, in-app Entra invitations, enrollment state on PG-004); PRD-4 timing measurement; PRD-5 RLS for the new tables; PRD-7 independent review of §5 and of the forged-request residual; Phase C16 retention and purge of both tables; C10 formal acceptance and every C10 obligation (unaffected).

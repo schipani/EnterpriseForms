@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { RecordActivity } from "../../audit";
 import { DocumentCollection } from "../../documents";
 import { ChildRecordList } from "../../related-forms";
-import { RecordAccessPanel } from "../../sharing";
+import { RecordAccessPanel, RequestAccessDialog } from "../../sharing";
 import { ErrorPanel } from "../../support";
 import { CopyReference } from "../components/CopyReference";
 import { ViewLayoutNotice, layoutBadgeText } from "../components/VersionLayoutNotice";
@@ -31,6 +31,8 @@ export function RecordPage() {
   const projection = useQuery({ queryKey: ["records", "projection", formRecordId], queryFn: () => api.records.projection(formRecordId).then((r) => r.result) });
   const [savedNotice, setSavedNotice] = useState(false);
   const [lifecycleNotice, setLifecycleNotice] = useState<string | null>(null);
+  // C11 WP1 (PG-065): ask the owner or an access manager for more access to this discoverable record.
+  const [requestingAccess, setRequestingAccess] = useState(false);
   useEffect(() => {
     if (search.saved) {
       // Confirm once, then drop the flag from the URL so a reload does not repeat it.
@@ -88,9 +90,15 @@ export function RecordPage() {
                 <Button icon={ActionIcons.edit}>Edit shared fields</Button>
               </Link>
             ) : null}
+            {!data.permissions.canManageAccess ? (
+              <Button variant="secondary" onClick={() => setRequestingAccess(true)}>
+                Request more access
+              </Button>
+            ) : null}
           </>
         }
       />
+      {requestingAccess ? <RequestAccessDialog formRecordId={formRecordId} onClose={() => setRequestingAccess(false)} /> : null}
       {savedNotice ? (
         <div className="mb-4">
           <StatusMessage tone="success" title="Changes saved" actions={<Button size="sm" variant="ghost" onClick={() => setSavedNotice(false)}>Dismiss</Button>}>

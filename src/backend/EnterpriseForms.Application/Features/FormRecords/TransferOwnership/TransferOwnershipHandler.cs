@@ -53,6 +53,12 @@ public sealed class TransferOwnershipHandler(IBusinessStore store, IAuthorizatio
                         metadata: new { commandId = command.CommandId, reason = request.TransferReason });
                 }
 
+                if (request.NewOwnerUserId is { } newOwner)
+                {
+                    // C11 WP2: the new owner user is told once per Effective command (team owners: WP-0 Section 8).
+                    await Notifications.NotificationWriter.RecordForCommandAsync(scope, context.OrganizationId, newOwner, context.LocalUserId, Domain.Features.Notifications.NotificationKinds.OwnershipReceived, formRecordId, command.CommandId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                }
+
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }

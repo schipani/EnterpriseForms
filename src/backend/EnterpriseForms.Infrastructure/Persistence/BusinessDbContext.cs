@@ -3,6 +3,7 @@ using EnterpriseForms.Domain.Features.Documents;
 using EnterpriseForms.Domain.Features.FormDefinitions;
 using EnterpriseForms.Domain.Features.FormRecords;
 using EnterpriseForms.Domain.Features.Identity;
+using EnterpriseForms.Domain.Features.Notifications;
 using EnterpriseForms.Domain.Features.Organizations;
 using EnterpriseForms.Domain.Features.RelatedForms;
 using EnterpriseForms.Domain.Features.SecurityOperations;
@@ -104,6 +105,10 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
     public DbSet<RecordShare> RecordShares => Set<RecordShare>();
 
     public DbSet<RecordShareField> RecordShareFields => Set<RecordShareField>();
+
+    public DbSet<RecordAccessRequest> RecordAccessRequests => Set<RecordAccessRequest>();
+
+    public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
 
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 

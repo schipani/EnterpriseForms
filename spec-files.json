@@ -144,13 +144,13 @@
     },
     {
       "path": "docs/architecture/FEATURE_OWNERSHIP_MATRIX.md",
-      "sha256": "9beca18d8d9e03ab02f9e00a99bddec469c47b2081e99de0b57c2364e09be475",
-      "bytes": 20346
+      "sha256": "2d3ee3b21a58e5121a1c3903dc8388bcf9e8b006aa36bb6a63b578f958e9aeab",
+      "bytes": 21026
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "6ac028b644b3fd4601eefd6e3fdd7737a77c25955eec7d4ccc717e20673d5440",
-      "bytes": 19002
+      "sha256": "08f267d8d347034bd9b728c7c3366b1c55630f0dc152a6b6e49fc57e3c2bb2da",
+      "bytes": 19035
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -294,8 +294,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C11_WP0_NOTIFICATIONS_ACCESS_REQUESTS_PROPOSAL.md",
-      "sha256": "e8f025028fea1d7aaaefdf1614f42c3b583c00efaf0239b71130bd6f65d3c121",
-      "bytes": 43206
+      "sha256": "beddd2571b991c5c76482f1dc2b9ee533df2268fc24e108f7245a8137d215734",
+      "bytes": 56238
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -494,8 +494,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "07f22b526401e1730f44f89fe8e44ecda209a060a0a5d5ad173a94e26a1dfa91",
-      "bytes": 379084
+      "sha256": "796639d1c2cc10c9042e441f604238cbd4bb975d096bfb69955e198bb372b6ff",
+      "bytes": 381862
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -569,8 +569,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "bf0fbfe352ca99db7dc9a62942f869724399826abf5b77cedfb0724d79a83889",
-      "bytes": 44864
+      "sha256": "a05c7b4d00e352f48f39542582716d424e9a87370929dacd7f17c3e11611e29b",
+      "bytes": 46429
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",
@@ -914,8 +914,8 @@
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
-      "sha256": "f5f9d1442f17b16af7d4680c0dd74722a69ad18da6b19086d5614b6e89caf171",
-      "bytes": 67329
+      "sha256": "f0194f199bdad4bca8e5ddae146126e36651daaa0d0dc5579a2243750811e454",
+      "bytes": 69555
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.md",
@@ -1019,8 +1019,8 @@
     },
     {
       "path": "docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md",
-      "sha256": "339c7aabcb91e602613ffd112eb0e76d769a0acbc59da1e0da4db4782056cdaf",
-      "bytes": 12287
+      "sha256": "0aea31c96746b047bb55f45f7ab711fa03638107f6bc1f82487e36496f8be608",
+      "bytes": 13346
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",

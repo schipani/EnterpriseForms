@@ -7,12 +7,12 @@
 | PG-001 | `identity` | `/auth/sign-in` | `LoginPage` at `/login` (catalogue route `/auth/sign-in`); development sign-in only until PB-08 | Partial: development sign-in; Entra BFF (PB-08) not implemented |
 | PG-002 | `identity` | `See CLAUDE-DESIGN.MD §16` | To map during implementation | Not implemented |
 | PG-003 | `identity` | `/app/select-organization` | To map during implementation | Not implemented |
-| PG-004 | `support` | `/app/welcome` | To map during implementation | Not implemented |
+| PG-004 | `support` | `/app/welcome` | `WelcomePage` and the dashboard `WelcomeDashboardCard`; `GET/PUT /api/v1/me/ui-preferences/welcome` (If-Match); `C11SupportPages.test.tsx`; `e2e/c11-pages.spec.ts` prepared, not run (C11 WP3, C-205) | Implemented for Development/Testing (C11, not merged); passkey enrollment state needs PRD-1 |
 | PG-005 | `identity` | `/app/security/verify` | To map during implementation | Not implemented |
 | PG-006 | `dashboard` | `/app/dashboard` | `DashboardPage` at `/app/dashboard` (C-90) | Implemented for Development/Testing; not independently reviewed; manual NVDA/VoiceOver review outstanding; owner visual acceptance for development (C-91) |
 | PG-007 | `user-preferences` | `/app/settings/preferences` | `PreferencesPage`, `LanguagePreferencePage`, `TextSizePreferencePage` at `/app/user/regional|language|text-size` (C8 M3) | Implemented for Development/Testing; not independently reviewed; manual NVDA/VoiceOver review outstanding |
 | PG-008 | `identity` | `/app/settings/account` | To map during implementation | Not implemented |
-| PG-009 | `support` | `/app/notifications` | To map during implementation | Not implemented |
+| PG-009 | `support` | `/app/notifications` | `NotificationsPage` (notifications and task sections) and the header badge; `/api/v1/me/notifications*` (owner `Notifications`); incident `assignedToMe`; `C11AccessRequestContractTests`, `C11SupportPages.test.tsx`; `e2e/c11-pages.spec.ts` prepared, not run (C11 WP2, C-205) | Implemented for Development/Testing (C11, not merged); no publishing-review section (no workflow exists) |
 | PG-010 | `jobs` | `/app/uploads` | `UploadCenterPage` at `/app/uploads` (the file comment says PG-021: wrong id, reported separately) | Implemented for Development/Testing; not independently reviewed; manual NVDA/VoiceOver review outstanding |
 | PG-011 | `support` | `/app/help` | To map during implementation | Not implemented |
 | PG-012 | `form-catalog` | `/app/forms` | `FormsPage` at `/app/forms` (the file comment says PG-029: wrong id, reported separately); `NewFormPage` at `/app/forms/new` | Implemented for Development/Testing; not independently reviewed; manual NVDA/VoiceOver review outstanding |
@@ -68,7 +68,7 @@
 | PG-062 | `support` | `/app/unavailable` | To map during implementation | Not implemented |
 | PG-063 | `support` | `/app/conflict` | To map during implementation | Not implemented |
 | PG-064 | `organizations` | `/app/organization/setup` | To map during implementation | Not implemented |
-| PG-065 | `sharing` | `/app/access-requests` | Planned: Phase C11 (C-193) | Not implemented |
+| PG-065 | `sharing` | `/app/access-requests` | `AccessRequestsPage`, `RequestAccessDialog` on the record page, approval through the C10 share dialog; `/api/v1/form-records/{id}/access-requests`, `/api/v1/me/access-requests`, `/api/v1/access-requests/*`; `C11AccessRequestContractTests`, `C11CollaborationSchemaTests`, `C11AccessRequestPages.test.tsx`; Stage B `C11AccessRequestTests` and `e2e/c11-pages.spec.ts` prepared, not run (C11 WP1, C-205) | Implemented for Development/Testing (C11, not merged); in-app Entra invitations need PRD-1 (C8 operator onboarding stays) |
 | PG-066 | `sharing` | `/app/my-access` | Planned: Phase C10 (C-193) | Not implemented |
 | PG-067 | `organizations` | `/app/organization/security/retention` | To map during implementation | Not implemented |
 | PG-068 | `exports` | `/app/exports/new` | To map during implementation | Not implemented |

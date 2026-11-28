@@ -155,6 +155,47 @@ public sealed class BrandingHandlers(IBusinessStore store, IAuthorizationAuthori
         return ToPreference(preference, branding?.OrganizationDefaultTextScalePercent ?? 100.0m);
     }
 
+    /// <summary>C11 WP3 (PG-004): the caller's first-use checklist state (presentation only; not a security event).</summary>
+    public async Task<WelcomeStateResponse> GetWelcomeAsync(RequestContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var preference = await scope.FindUiPreferenceAsync(context.LocalUserId, cancellationToken).ConfigureAwait(false);
+        return ToWelcome(preference);
+    }
+
+    /// <summary>
+    /// C11 WP3: dismisses or restores the checklist. <paramref name="expectedRevision"/> is the preference revision from the ETag (D9-3); 0 means no
+    /// preference row exists yet. A stale revision is 412. Dismissal persists across devices.
+    /// </summary>
+    public async Task<WelcomeStateResponse> UpdateWelcomeAsync(RequestContext context, UpdateWelcomeStateRequest request, long expectedRevision, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        await scope.EnsureTenantAndUserProjectionAsync(context.OrganizationId, context.LocalUserId, context.IssuerUri, context.SubjectIdentifier, context.DisplayName, cancellationToken).ConfigureAwait(false);
+        var preference = await scope.FindUiPreferenceAsync(context.LocalUserId, cancellationToken).ConfigureAwait(false);
+        if ((preference?.PreferenceRevision ?? 0) != expectedRevision)
+        {
+            throw new BusinessException("PRECONDITION_FAILED", 412, "your preferences changed; reload them");
+        }
+
+        if (preference is null)
+        {
+            preference = new UserUiPreference { UserUiPreferenceId = Guid.CreateVersion7(), TenantId = context.OrganizationId, UserId = context.LocalUserId, PreferenceRevision = 0 };
+            scope.AddUiPreference(preference);
+        }
+
+        var now = clock.GetUtcNow();
+        preference.WelcomeChecklistDismissedOn = request.ChecklistDismissed ? preference.WelcomeChecklistDismissedOn ?? now : null;
+        preference.PreferenceRevision++;
+        preference.PreferenceModifiedOn = now;
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return ToWelcome(preference);
+    }
+
+    private static WelcomeStateResponse ToWelcome(UserUiPreference? p) => new(p?.WelcomeChecklistDismissedOn is not null, p?.WelcomeChecklistDismissedOn, p?.PreferenceRevision ?? 0);
+
     private async Task RequireOrganizationOwnerAsync(RequestContext context, CancellationToken cancellationToken)
     {
         var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ManageOrganization), cancellationToken).ConfigureAwait(false);

@@ -3016,6 +3016,74 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.ToTable("user_presences", (string)null);
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>
+                {
+                    b.Property<Guid>("UserNotificationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_notification_id");
+
+                    b.Property<DateTimeOffset>("NotificationCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notification_created_on");
+
+                    b.Property<DateTimeOffset?>("NotificationDismissedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notification_dismissed_on");
+
+                    b.Property<string>("NotificationKindName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("notification_kind_name");
+
+                    b.Property<DateTimeOffset?>("NotificationReadOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notification_read_on");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_user_id");
+
+                    b.Property<Guid?>("SourceSecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_security_command_id");
+
+                    b.Property<Guid?>("TargetFormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_form_record_id");
+
+                    b.Property<Guid?>("TargetUploadSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_upload_session_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("UserNotificationId");
+
+                    b.HasIndex("TenantId", "RecipientUserId", "NotificationCreatedOn")
+                        .HasDatabaseName("ix_user_notifications_recipient");
+
+                    b.HasIndex("TenantId", "RecipientUserId", "NotificationKindName", "SourceSecurityCommandId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_user_notifications_command")
+                        .HasFilter("source_security_command_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "RecipientUserId", "NotificationKindName", "TargetUploadSessionId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_user_notifications_upload")
+                        .HasFilter("target_upload_session_id IS NOT NULL");
+
+                    b.ToTable("user_notifications", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_notifications_kind", "notification_kind_name IN ('ShareGranted','ShareScopeChanged','ShareRevoked','OwnershipReceived','UploadReady','UploadRejected','UploadFailed')");
+
+                            t.HasCheckConstraint("ck_user_notifications_single_target", "num_nonnulls(target_form_record_id, target_upload_session_id) = 1");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.OrganizationBranding", b =>
                 {
                     b.Property<Guid>("OrganizationBrandingId")
@@ -3666,6 +3734,130 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Sharing.RecordAccessRequest", b =>
+                {
+                    b.Property<Guid>("RecordAccessRequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_access_request_id");
+
+                    b.Property<string>("ApprovalDigestHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("approval_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset?>("ApprovalLinkedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approval_linked_on");
+
+                    b.Property<bool>("ApprovalUpdatesExistingShare")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approval_updates_existing_share");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid?>("FulfillingRecordShareId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fulfilling_record_share_id");
+
+                    b.Property<Guid?>("FulfillingSecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fulfilling_security_command_id");
+
+                    b.Property<string>("RequestReasonCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("request_reason_code");
+
+                    b.Property<DateTimeOffset?>("RequestResolvedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("request_resolved_on");
+
+                    b.Property<long>("RequestRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("request_revision");
+
+                    b.Property<string>("RequestStatusName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("request_status_name");
+
+                    b.Property<DateTimeOffset>("RequestSubmittedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("request_submitted_on");
+
+                    b.Property<string>("RequestedAccessRole")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("requested_access_role");
+
+                    b.Property<DateTimeOffset?>("RequestedShareExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_share_expires_on");
+
+                    b.Property<Guid>("RequesterUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requester_user_id");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by_user_id");
+
+                    b.Property<string>("SubmissionDigestHex")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("submission_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("RecordAccessRequestId");
+
+                    b.HasIndex("FormRecordId");
+
+                    b.HasIndex("RequesterUserId");
+
+                    b.HasIndex("ResolvedByUserId");
+
+                    b.HasIndex("TenantId", "FormRecordId", "RequestStatusName")
+                        .HasDatabaseName("ix_record_access_requests_record");
+
+                    b.HasIndex("TenantId", "RequesterUserId", "FormRecordId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_access_requests_open")
+                        .HasFilter("request_status_name = 'Submitted'");
+
+                    b.HasIndex("TenantId", "RequesterUserId", "RequestSubmittedOn")
+                        .HasDatabaseName("ix_record_access_requests_requester");
+
+                    b.ToTable("record_access_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_record_access_requests_approval_digest", "approval_digest_hex IS NULL OR approval_digest_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_record_access_requests_digest", "submission_digest_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_record_access_requests_link", "((fulfilling_record_share_id IS NULL) = (approval_linked_on IS NULL) AND (fulfilling_record_share_id IS NULL) = (approval_digest_hex IS NULL)) OR request_status_name <> 'Submitted'");
+
+                            t.HasCheckConstraint("ck_record_access_requests_reason", "request_reason_code IS NULL OR request_reason_code IN ('AdditionalFieldsOrDocuments','EditingRequired','SharingRequired','AccessExpiring','DirectAccessRequired','OtherBusinessNeed')");
+
+                            t.HasCheckConstraint("ck_record_access_requests_resolution", "(request_status_name = 'Submitted') = (request_resolved_on IS NULL)");
+
+                            t.HasCheckConstraint("ck_record_access_requests_revision", "request_revision >= 1");
+
+                            t.HasCheckConstraint("ck_record_access_requests_role", "requested_access_role IN ('Reader','Contributor','Manager')");
+
+                            t.HasCheckConstraint("ck_record_access_requests_status", "request_status_name IN ('Submitted','Fulfilled','Declined','Cancelled','Closed')");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Sharing.RecordShare", b =>
                 {
                     b.Property<Guid>("RecordShareId")
@@ -4237,6 +4429,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset?>("WelcomeChecklistDismissedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("welcome_checklist_dismissed_on");
 
                     b.HasKey("UserUiPreferenceId");
 
@@ -4872,6 +5068,16 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_user_presences_user");
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_notifications_tenant");
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Organizations.OrganizationBranding", b =>
                 {
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
@@ -5026,6 +5232,36 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_security_incident_occurrences_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Sharing.RecordAccessRequest", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.FormRecords.FormRecord", null)
+                        .WithMany()
+                        .HasForeignKey("FormRecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_access_requests_record");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_access_requests_requester");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ResolvedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_record_access_requests_resolver");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_access_requests_tenant");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Sharing.RecordShare", b =>

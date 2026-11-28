@@ -194,6 +194,8 @@ public sealed class DocumentProcessingService(IBusinessStore store, IFileStorage
                     EventDescription = "document rejected by the malware scanner",
                     EventMetadataJson = System.Text.Json.JsonSerializer.Serialize(new { verdict = scan.Verdict, scanner = scan.ScannerName, signature = scan.SignatureName }),
                 });
+                // C11 WP2: the uploader's notice, in the same transaction as the terminal state (no filename is stored).
+                await Notifications.NotificationWriter.RecordForUploadAsync(scope, job.TenantId, session.OwnerUserId, Domain.Features.Notifications.NotificationKinds.UploadRejected, session.UploadSessionId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -353,6 +355,7 @@ public sealed class DocumentProcessingService(IBusinessStore store, IFileStorage
                 EventDescription = "document scanned clean and encrypted; awaiting manifest commit",
                 EventMetadataJson = System.Text.Json.JsonSerializer.Serialize(new { scanner = scan.ScannerName, versionNumber, detectedContentType = detected, plaintextSizeBytes = outcome.PlaintextSizeBytes }),
             });
+            await Notifications.NotificationWriter.RecordForUploadAsync(scope, job.TenantId, session.OwnerUserId, Domain.Features.Notifications.NotificationKinds.UploadReady, session.UploadSessionId, now, cancellationToken).ConfigureAwait(false);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -381,6 +384,10 @@ public sealed class DocumentProcessingService(IBusinessStore store, IFileStorage
             session.SessionState = sessionState;
             session.FailureReasonCode = jobState == ProcessingJobStates.Failed ? error : null;
             session.SessionModifiedOn = now;
+            if (sessionState == UploadSessionStates.Failed)
+            {
+                await Notifications.NotificationWriter.RecordForUploadAsync(scope, job.TenantId, session.OwnerUserId, Domain.Features.Notifications.NotificationKinds.UploadFailed, session.UploadSessionId, now, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);

@@ -14,8 +14,8 @@ public static class SecurityIncidentEndpoints
     {
         var group = endpoints.MapGroup(ApiVersions.V1Prefix + "/security/incidents").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
 
-        group.MapGet("/", static async Task<Ok<SecurityIncidentPageResponse>> (string? q, string? type, string? severity, string? status, DateTimeOffset? from, DateTimeOffset? before, int? pageSize, string? continuationToken, HttpContext http, SecurityIncidentHandlers handlers, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await handlers.ListAsync(BusinessAuthentication.RequireContext(http), SecurityIncidentHandlers.Normalize(q, type, severity, status, from, before, pageSize), continuationToken, cancellationToken).ConfigureAwait(false)))
+        group.MapGet("/", static async Task<Ok<SecurityIncidentPageResponse>> (string? q, string? type, string? severity, string? status, DateTimeOffset? from, DateTimeOffset? before, int? pageSize, string? continuationToken, HttpContext http, SecurityIncidentHandlers handlers, CancellationToken cancellationToken, bool assignedToMe = false) =>
+                TypedResults.Ok(await handlers.ListAsync(BusinessAuthentication.RequireContext(http), SecurityIncidentHandlers.Normalize(q, type, severity, status, from, before, pageSize, assignedToMe), continuationToken, cancellationToken).ConfigureAwait(false)))
             .WithName("ListSecurityIncidents")
             .WithSummary("A page of the organization's security incidents, most recently detected first. q is an incident reference (INC-…), a record reference (REC-…, discoverable records only) or a full identifier.");
 

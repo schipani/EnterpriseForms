@@ -11,6 +11,7 @@ using EnterpriseForms.Api.Features.Platform;
 using EnterpriseForms.Api.Features.RelatedForms;
 using EnterpriseForms.Api.Features.Search;
 using EnterpriseForms.Api.Features.SecurityOperations;
+using EnterpriseForms.Api.Features.Notifications;
 using EnterpriseForms.Api.Features.Sharing;
 using EnterpriseForms.Api.Features.Teams;
 using EnterpriseForms.Infrastructure;
@@ -141,6 +142,7 @@ public sealed class Program
         app.MapRelatedFormsEndpoints();
         app.MapDocumentEndpoints();
         app.MapSharingEndpoints();
+        app.MapNotificationEndpoints();
         app.MapTeamEndpoints();
         app.MapDashboardEndpoints();
         app.MapOrganizationEndpoints();

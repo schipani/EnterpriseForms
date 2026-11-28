@@ -17,4 +17,7 @@ public sealed class UserUiPreference
     public long PreferenceRevision { get; set; } = 1;
 
     public DateTimeOffset PreferenceModifiedOn { get; set; }
+
+    /// <summary>C11 WP3 (PG-004): when the user dismissed the first-use checklist; null while it is shown. Presentation only.</summary>
+    public DateTimeOffset? WelcomeChecklistDismissedOn { get; set; }
 }

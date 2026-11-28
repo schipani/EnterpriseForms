@@ -107,6 +107,8 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Sharing.MyAccess.MyAccessHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Sharing.MyAccess.ReassignRecordsHandler>();
         services.AddSingleton<ListSharesHandler>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Sharing.AccessRequests.AccessRequestHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Notifications.NotificationHandlers>();
         services.AddSingleton<CreateTeamHandler>();
         services.AddSingleton<ChangeTeamMembershipHandler>();
         services.AddSingleton<TeamMembershipOperationHandlers>();

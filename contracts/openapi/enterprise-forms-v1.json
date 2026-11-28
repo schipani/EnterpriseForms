@@ -3919,6 +3919,347 @@
         }
       }
     },
+    "/api/v1/form-records/{formRecordId}/access-requests": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Asks for more access to a record the caller can discover (Idempotency-Key). An undiscoverable or unknown record is the record endpoints' 404. The reason is an optional allowlisted code.",
+        "operationId": "SubmitAccessRequest",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitAccessRequestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/access-requests": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "The caller's own access requests (365 days), newest first; a request whose record the caller can no longer reach is shown collapsed as Closed.",
+        "operationId": "ListMyAccessRequests",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-requests/approvable": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Open requests on records the caller may manage (re-checked at the authority per record; never the caller's own). Incomplete is true when the authority's enumeration was truncated.",
+        "operationId": "ListApprovableAccessRequests",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-requests/{recordAccessRequestId}": {
+      "get": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "One request, for its requester or an approver with manage authority on its record (others 404).",
+        "operationId": "GetAccessRequest",
+        "parameters": [
+          {
+            "name": "recordAccessRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-requests/{recordAccessRequestId}/approve": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Grants through the C10 share commands with the recipient fixed to the requester (Idempotency-Key; If-Match with the share ETag when updating the requester's existing share). Step-up, scope, delegation and revisions are C10's; a pending command is 202 COMMAND_PENDING.",
+        "operationId": "ApproveAccessRequest",
+        "parameters": [
+          {
+            "name": "recordAccessRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveAccessRequestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveAccessRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-requests/{recordAccessRequestId}/decline": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Declines an open request (manage authority on its record, not the requester; If-Match). Grants and removes nothing.",
+        "operationId": "DeclineAccessRequest",
+        "parameters": [
+          {
+            "name": "recordAccessRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-requests/{recordAccessRequestId}/cancel": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "The requester cancels their own open request (If-Match).",
+        "operationId": "CancelAccessRequest",
+        "parameters": [
+          {
+            "name": "recordAccessRequestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "The caller's notifications of the last 90 days, newest first (25 per page). An item whose record the caller can no longer reach reads as unavailable, with no detail.",
+        "operationId": "ListMyNotifications",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Unread notifications of the caller, counted up to the cap plus one (shown as 99+).",
+        "operationId": "CountMyUnreadNotifications",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationUnreadCountResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/notifications/{userNotificationId}/read": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Marks one of the caller's notifications read (idempotent).",
+        "operationId": "MarkNotificationRead",
+        "parameters": [
+          {
+            "name": "userNotificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/me/notifications/{userNotificationId}/dismiss": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Dismisses one of the caller's notifications (idempotent); it is no longer listed.",
+        "operationId": "DismissNotification",
+        "parameters": [
+          {
+            "name": "userNotificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/teams": {
       "post": {
         "tags": [
@@ -5025,6 +5366,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UiPreferenceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/ui-preferences/welcome": {
+      "get": {
+        "tags": [
+          "UserPreferences"
+        ],
+        "summary": "Whether the caller dismissed the first-use checklist (presentation only).",
+        "operationId": "GetWelcomeState",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WelcomeStateResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "UserPreferences"
+        ],
+        "summary": "Dismisses or restores the first-use checklist. Requires If-Match with the preference ETag (412 stale, 428 missing).",
+        "operationId": "UpdateWelcomeState",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWelcomeStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WelcomeStateResponse"
                 }
               }
             }
@@ -6253,6 +6644,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "assignedToMe",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -6688,6 +7087,134 @@
   },
   "components": {
     "schemas": {
+      "AccessRequestPageResponse": {
+        "required": [
+          "items",
+          "nextCursor",
+          "incomplete"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessRequestResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomplete": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AccessRequestResponse": {
+        "required": [
+          "recordAccessRequestId",
+          "targetAvailable",
+          "formRecordId",
+          "formDefinitionName",
+          "requestedAccessRole",
+          "requestedShareExpiresOn",
+          "requestReasonCode",
+          "requestStatusName",
+          "approvalPending",
+          "requestRevision",
+          "requestSubmittedOn",
+          "requestResolvedOn",
+          "requesterUserId",
+          "requesterDisplayName",
+          "fulfillingRecordShareId"
+        ],
+        "type": "object",
+        "properties": {
+          "recordAccessRequestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetAvailable": {
+            "type": "boolean"
+          },
+          "formRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formDefinitionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedAccessRole": {
+            "type": "string"
+          },
+          "requestedShareExpiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "requestReasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestStatusName": {
+            "type": "string"
+          },
+          "approvalPending": {
+            "type": "boolean"
+          },
+          "requestRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "requestSubmittedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestResolvedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "requesterUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "requesterDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fulfillingRecordShareId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "AddFieldDefinitionRequest": {
         "required": [
           "fieldKey",
@@ -6813,6 +7340,86 @@
           "useDevelopmentStepUp": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "ApproveAccessRequestRequest": {
+        "required": [
+          "recipientRole",
+          "fieldKeys"
+        ],
+        "type": "object",
+        "properties": {
+          "recipientRole": {
+            "type": "string"
+          },
+          "fieldKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "documents": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ShareDocumentRequest"
+            }
+          },
+          "shareExpiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "noExpiry": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "parentRecordShareId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "existingRecordShareId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "useDevelopmentStepUp": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "ApproveAccessRequestResponse": {
+        "required": [
+          "request",
+          "recordShareId",
+          "command"
+        ],
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/AccessRequestResponse"
+          },
+          "recordShareId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command": {
+            "$ref": "#/components/schemas/CommandOutcome"
           }
         }
       },
@@ -11310,6 +11917,108 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "NotificationPageResponse": {
+        "required": [
+          "items",
+          "nextCursor",
+          "incomplete"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomplete": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotificationResponse": {
+        "required": [
+          "userNotificationId",
+          "notificationKindName",
+          "targetAvailable",
+          "formRecordId",
+          "formDefinitionName",
+          "uploadSessionId",
+          "notificationCreatedOn",
+          "isRead"
+        ],
+        "type": "object",
+        "properties": {
+          "userNotificationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notificationKindName": {
+            "type": "string"
+          },
+          "targetAvailable": {
+            "type": "boolean"
+          },
+          "formRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formDefinitionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "uploadSessionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "notificationCreatedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isRead": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotificationUnreadCountResponse": {
+        "required": [
+          "unreadCount",
+          "cap"
+        ],
+        "type": "object",
+        "properties": {
+          "unreadCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cap": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -16228,6 +16937,30 @@
           }
         }
       },
+      "SubmitAccessRequestRequest": {
+        "required": [
+          "requestedAccessRole"
+        ],
+        "type": "object",
+        "properties": {
+          "requestedAccessRole": {
+            "type": "string"
+          },
+          "requestedShareExpiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "requestReasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "TeamDetailResponse": {
         "required": [
           "teamId",
@@ -17269,6 +18002,17 @@
           }
         }
       },
+      "UpdateWelcomeStateRequest": {
+        "required": [
+          "checklistDismissed"
+        ],
+        "type": "object",
+        "properties": {
+          "checklistDismissed": {
+            "type": "boolean"
+          }
+        }
+      },
       "UploadActivityBucketResponse": {
         "required": [
           "bucketStartDate",
@@ -17790,6 +18534,34 @@
           }
         }
       },
+      "WelcomeStateResponse": {
+        "required": [
+          "checklistDismissed",
+          "checklistDismissedOn",
+          "preferenceRevision"
+        ],
+        "type": "object",
+        "properties": {
+          "checklistDismissed": {
+            "type": "boolean"
+          },
+          "checklistDismissedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "preferenceRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "WithdrawFieldSearchRequest": {
         "required": [
           "reason"
@@ -17830,6 +18602,9 @@
     },
     {
       "name": "Sharing"
+    },
+    {
+      "name": "Notifications"
     },
     {
       "name": "Teams"

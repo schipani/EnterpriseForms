@@ -147,6 +147,11 @@ public sealed class UpdateShareHandler(IBusinessStore store, IAuthorizationAutho
         Audit.AuditRecorder.Record(scope, context, clock, Audit.AuditCategories.Access, Domain.Features.Audit.AuditActions.RecordAccessGranted,
             "share scope updated at the authority barrier", formRecordId, targetEntityType: "record_share", targetEntityId: recordShareId,
             metadata: new { change = "scope_updated", role = request.RecipientRole, fieldKeys = request.FieldKeys, shareRevision, commandId });
+        if (share.RecipientUserId is { } recipient)
+        {
+            await Notifications.NotificationWriter.RecordForCommandAsync(scope, context.OrganizationId, recipient, context.LocalUserId, Domain.Features.Notifications.NotificationKinds.ShareScopeChanged, formRecordId, commandId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        }
+
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 }

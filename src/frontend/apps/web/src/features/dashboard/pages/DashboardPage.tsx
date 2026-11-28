@@ -2,6 +2,7 @@ import { useSession } from "@enterpriseforms/app-runtime";
 import { PageHeader, Select, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useState } from "react";
 import { SecurityMonitoringSection } from "../../security-operations";
+import { WelcomeDashboardCard } from "../../support";
 import { DashboardAnalytics, PERIOD_OPTIONS, type DashboardPeriod } from "../components/DashboardAnalytics";
 import { ActivitySection, FormsSection, RecordsSection, UploadsSection } from "../components/DashboardSections";
 
@@ -28,6 +29,7 @@ export function DashboardPage() {
         }
       />
       <div className="flex flex-col gap-6">
+        <WelcomeDashboardCard />
         <DashboardAnalytics period={period} />
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {session.hasCapability("records.discover") ? <RecordsSection /> : null}

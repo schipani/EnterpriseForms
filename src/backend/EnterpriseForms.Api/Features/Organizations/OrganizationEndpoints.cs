@@ -60,6 +60,24 @@ public static class OrganizationEndpoints
                 TypedResults.Ok(await handlers.UpdatePreferenceAsync(BusinessAuthentication.RequireContext(http), request, cancellationToken).ConfigureAwait(false)))
             .WithName("UpdateUiPreferences");
 
+        // C11 WP3 (PG-004): the first-use checklist state on the same preference row; ETag/If-Match carry its PreferenceRevision ("0" before one exists).
+        preferences.MapGet("/welcome", static async Task<Ok<WelcomeStateResponse>> (HttpContext http, BrandingHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                var response = await handlers.GetWelcomeAsync(BusinessAuthentication.RequireContext(http), cancellationToken).ConfigureAwait(false);
+                http.Response.Headers.ETag = RevisionEtag(response.PreferenceRevision);
+                return TypedResults.Ok(response);
+            })
+            .WithName("GetWelcomeState")
+            .WithSummary("Whether the caller dismissed the first-use checklist (presentation only).");
+        preferences.MapPut("/welcome", static async Task<Ok<WelcomeStateResponse>> (UpdateWelcomeStateRequest request, HttpContext http, BrandingHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                var response = await handlers.UpdateWelcomeAsync(BusinessAuthentication.RequireContext(http), request, RequireIfMatch(http), cancellationToken).ConfigureAwait(false);
+                http.Response.Headers.ETag = RevisionEtag(response.PreferenceRevision);
+                return TypedResults.Ok(response);
+            })
+            .WithName("UpdateWelcomeState")
+            .WithSummary("Dismisses or restores the first-use checklist. Requires If-Match with the preference ETag (412 stale, 428 missing).");
+
         // Phase C8 M3: regional defaults (PG-043), personal regional preferences (PG-007) and the typed regional catalog.
         var settings = endpoints.MapGroup(ApiVersions.V1Prefix + "/organization/settings").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
         settings.MapGet("/", static async Task<Ok<OrganizationSettingsResponse>> (HttpContext http, RegionalSettingsHandlers handlers, CancellationToken cancellationToken) =>

@@ -130,6 +130,8 @@ public static class SharingEndpoints
             .WithName("RevokeRecordShare")
             .WithSummary("Revokes a share via authority command; effective immediately at the authority barrier. G27: useDevelopmentStepUp (bool query, default false) for the synthetic test path only.");
 
+        // C11 WP1 (WP-0 Section 3.1): access requests.
+        AccessRequestEndpoints.MapAccessRequestEndpoints(endpoints);
         return endpoints;
     }
 }

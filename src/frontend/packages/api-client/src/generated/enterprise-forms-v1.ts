@@ -1472,6 +1472,193 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/form-records/{formRecordId}/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks for more access to a record the caller can discover (Idempotency-Key). An undiscoverable or unknown record is the record endpoints' 404. The reason is an optional allowlisted code. */
+        post: operations["SubmitAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's own access requests (365 days), newest first; a request whose record the caller can no longer reach is shown collapsed as Closed. */
+        get: operations["ListMyAccessRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/approvable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open requests on records the caller may manage (re-checked at the authority per record; never the caller's own). Incomplete is true when the authority's enumeration was truncated. */
+        get: operations["ListApprovableAccessRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/{recordAccessRequestId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One request, for its requester or an approver with manage authority on its record (others 404). */
+        get: operations["GetAccessRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/{recordAccessRequestId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grants through the C10 share commands with the recipient fixed to the requester (Idempotency-Key; If-Match with the share ETag when updating the requester's existing share). Step-up, scope, delegation and revisions are C10's; a pending command is 202 COMMAND_PENDING. */
+        post: operations["ApproveAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/{recordAccessRequestId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Declines an open request (manage authority on its record, not the requester; If-Match). Grants and removes nothing. */
+        post: operations["DeclineAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/{recordAccessRequestId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The requester cancels their own open request (If-Match). */
+        post: operations["CancelAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's notifications of the last 90 days, newest first (25 per page). An item whose record the caller can no longer reach reads as unavailable, with no detail. */
+        get: operations["ListMyNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unread notifications of the caller, counted up to the cap plus one (shown as 99+). */
+        get: operations["CountMyUnreadNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/{userNotificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marks one of the caller's notifications read (idempotent). */
+        post: operations["MarkNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/{userNotificationId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismisses one of the caller's notifications (idempotent); it is no longer listed. */
+        post: operations["DismissNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams": {
         parameters: {
             query?: never;
@@ -1820,6 +2007,24 @@ export interface paths {
         };
         get: operations["GetUiPreferences"];
         put: operations["UpdateUiPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ui-preferences/welcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the caller dismissed the first-use checklist (presentation only). */
+        get: operations["GetWelcomeState"];
+        /** Dismisses or restores the first-use checklist. Requires If-Match with the preference ETag (412 stale, 428 missing). */
+        put: operations["UpdateWelcomeState"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2410,6 +2615,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccessRequestPageResponse: {
+            items: components["schemas"]["AccessRequestResponse"][];
+            nextCursor: null | string;
+            incomplete: boolean;
+        };
+        AccessRequestResponse: {
+            /** Format: uuid */
+            recordAccessRequestId: string;
+            targetAvailable: boolean;
+            /** Format: uuid */
+            formRecordId: null | string;
+            formDefinitionName: null | string;
+            requestedAccessRole: string;
+            /** Format: date-time */
+            requestedShareExpiresOn: null | string;
+            requestReasonCode: null | string;
+            requestStatusName: string;
+            approvalPending: boolean;
+            /** Format: int64 */
+            requestRevision: number | string;
+            /** Format: date-time */
+            requestSubmittedOn: string;
+            /** Format: date-time */
+            requestResolvedOn: null | string;
+            /** Format: uuid */
+            requesterUserId: null | string;
+            requesterDisplayName: null | string;
+            /** Format: uuid */
+            fulfillingRecordShareId: null | string;
+        };
         AddFieldDefinitionRequest: {
             fieldKey: string;
             fieldDisplayName: string;
@@ -2441,6 +2676,25 @@ export interface components {
             reasonNote?: null | string;
             /** @default false */
             useDevelopmentStepUp: boolean;
+        };
+        ApproveAccessRequestRequest: {
+            recipientRole: string;
+            fieldKeys: string[];
+            documents?: null | components["schemas"]["ShareDocumentRequest"][];
+            /** Format: date-time */
+            shareExpiresOn?: null | string;
+            noExpiry?: null | boolean;
+            /** Format: uuid */
+            parentRecordShareId?: null | string;
+            /** Format: uuid */
+            existingRecordShareId?: null | string;
+            useDevelopmentStepUp?: null | boolean;
+        };
+        ApproveAccessRequestResponse: {
+            request: components["schemas"]["AccessRequestResponse"];
+            /** Format: uuid */
+            recordShareId: string;
+            command: components["schemas"]["CommandOutcome"];
         };
         ApproveFieldSearchRequest: {
             operators: null | string[];
@@ -3569,6 +3823,31 @@ export interface components {
             expiringWithinDays: number | string;
             /** Format: int64 */
             authorizationRevision: number | string;
+        };
+        NotificationPageResponse: {
+            items: components["schemas"]["NotificationResponse"][];
+            nextCursor: null | string;
+            incomplete: boolean;
+        };
+        NotificationResponse: {
+            /** Format: uuid */
+            userNotificationId: string;
+            notificationKindName: string;
+            targetAvailable: boolean;
+            /** Format: uuid */
+            formRecordId: null | string;
+            formDefinitionName: null | string;
+            /** Format: uuid */
+            uploadSessionId: null | string;
+            /** Format: date-time */
+            notificationCreatedOn: string;
+            isRead: boolean;
+        };
+        NotificationUnreadCountResponse: {
+            /** Format: int32 */
+            unreadCount: number | string;
+            /** Format: int32 */
+            cap: number | string;
         };
         NumberFormatCatalogResponse: {
             catalogVersion: string;
@@ -4779,6 +5058,12 @@ export interface components {
             /** Format: int64 */
             expectedProtectionRevision: number | string;
         };
+        SubmitAccessRequestRequest: {
+            requestedAccessRole: string;
+            /** Format: date-time */
+            requestedShareExpiresOn?: null | string;
+            requestReasonCode?: null | string;
+        };
         TeamDetailResponse: {
             /** Format: uuid */
             teamId: string;
@@ -5024,6 +5309,9 @@ export interface components {
             /** @default false */
             resetDisplayName: boolean;
         };
+        UpdateWelcomeStateRequest: {
+            checklistDismissed: boolean;
+        };
         UploadActivityBucketResponse: {
             bucketStartDate: string;
             /** Format: int32 */
@@ -5145,6 +5433,13 @@ export interface components {
             versionNumber: null | number | string;
             /** Format: int32 */
             recordCount: number | string;
+        };
+        WelcomeStateResponse: {
+            checklistDismissed: boolean;
+            /** Format: date-time */
+            checklistDismissedOn: null | string;
+            /** Format: int64 */
+            preferenceRevision: number | string;
         };
         WithdrawFieldSearchRequest: {
             reason: null | string;
@@ -7599,6 +7894,250 @@ export interface operations {
             };
         };
     };
+    SubmitAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitAccessRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestResponse"];
+                };
+            };
+        };
+    };
+    ListMyAccessRequests: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestPageResponse"];
+                };
+            };
+        };
+    };
+    ListApprovableAccessRequests: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestPageResponse"];
+                };
+            };
+        };
+    };
+    GetAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recordAccessRequestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestResponse"];
+                };
+            };
+        };
+    };
+    ApproveAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recordAccessRequestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveAccessRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApproveAccessRequestResponse"];
+                };
+            };
+        };
+    };
+    DeclineAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recordAccessRequestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestResponse"];
+                };
+            };
+        };
+    };
+    CancelAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recordAccessRequestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestResponse"];
+                };
+            };
+        };
+    };
+    ListMyNotifications: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPageResponse"];
+                };
+            };
+        };
+    };
+    CountMyUnreadNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationUnreadCountResponse"];
+                };
+            };
+        };
+    };
+    MarkNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userNotificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DismissNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userNotificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ListOrganizationTeams: {
         parameters: {
             query?: never;
@@ -8336,6 +8875,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UiPreferenceResponse"];
+                };
+            };
+        };
+    };
+    GetWelcomeState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WelcomeStateResponse"];
+                };
+            };
+        };
+    };
+    UpdateWelcomeState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWelcomeStateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WelcomeStateResponse"];
                 };
             };
         };
@@ -9296,6 +9879,7 @@ export interface operations {
                 before?: string;
                 pageSize?: number | string;
                 continuationToken?: string;
+                assignedToMe?: boolean;
             };
             header?: never;
             path?: never;

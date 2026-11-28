@@ -914,6 +914,11 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
                 query = query.Where(i => EF.Functions.Like(i.SecurityIncidentId.ToString(), suffix));
             }
 
+            if (filter.AssignedToUserId is { } assignee)
+            {
+                query = query.Where(i => i.AssignedToUserId == assignee);
+            }
+
             if (filter.FormRecordIds is { } recordIds)
             {
                 var ids = recordIds.ToList();
@@ -943,6 +948,80 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public Task<List<SecurityIncidentNote>> GetSecurityIncidentNotesAsync(Guid securityIncidentId, CancellationToken cancellationToken) =>
             context.SecurityIncidentNotes.AsNoTracking().Where(n => n.SecurityIncidentId == securityIncidentId)
                 .OrderBy(n => n.NoteCreatedOn).ThenBy(n => n.SecurityIncidentNoteId).ToListAsync(cancellationToken);
+
+        public Task<Domain.Features.Sharing.RecordAccessRequest?> FindAccessRequestAsync(Guid tenantId, Guid recordAccessRequestId, bool lockForUpdate, CancellationToken cancellationToken) =>
+            lockForUpdate
+                ? context.RecordAccessRequests.FromSqlInterpolated($"SELECT * FROM record_access_requests WHERE tenant_id = {tenantId} AND record_access_request_id = {recordAccessRequestId} FOR UPDATE").AsTracking().FirstOrDefaultAsync(cancellationToken)
+                : context.RecordAccessRequests.AsNoTracking().FirstOrDefaultAsync(r => r.TenantId == tenantId && r.RecordAccessRequestId == recordAccessRequestId, cancellationToken);
+
+        public Task<Domain.Features.Sharing.RecordAccessRequest?> FindOpenAccessRequestAsync(Guid tenantId, Guid requesterUserId, Guid formRecordId, CancellationToken cancellationToken) =>
+            context.RecordAccessRequests.AsNoTracking().FirstOrDefaultAsync(r => r.TenantId == tenantId && r.RequesterUserId == requesterUserId && r.FormRecordId == formRecordId && r.RequestStatusName == Domain.Features.Sharing.AccessRequestStatuses.Submitted, cancellationToken);
+
+        public Task<int> CountAccessRequestsSubmittedSinceAsync(Guid tenantId, Guid requesterUserId, DateTimeOffset since, CancellationToken cancellationToken) =>
+            context.RecordAccessRequests.AsNoTracking().CountAsync(r => r.TenantId == tenantId && r.RequesterUserId == requesterUserId && r.RequestSubmittedOn >= since, cancellationToken);
+
+        public Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetAccessRequestsOfRequesterAsync(Guid tenantId, Guid requesterUserId, DateTimeOffset since, int offset, int limit, CancellationToken cancellationToken)
+        {
+            var query = context.RecordAccessRequests.AsNoTracking().Where(r => r.TenantId == tenantId && r.RequesterUserId == requesterUserId && r.RequestSubmittedOn >= since);
+            return query.OrderByDescending(r => r.RequestSubmittedOn).ThenByDescending(r => r.RecordAccessRequestId).Skip(offset).Take(limit).ToListAsync(cancellationToken);
+        }
+
+        public Task<List<Domain.Features.Sharing.RecordAccessRequest>> GetOpenAccessRequestsOfRecordsAsync(Guid tenantId, IReadOnlyCollection<Guid> formRecordIds, DateTimeOffset submittedSince, int limit, CancellationToken cancellationToken) =>
+            context.RecordAccessRequests.AsNoTracking()
+                .Where(r => r.TenantId == tenantId && r.RequestStatusName == Domain.Features.Sharing.AccessRequestStatuses.Submitted && (r.RequestSubmittedOn >= submittedSince || r.FulfillingRecordShareId != null) && formRecordIds.Contains(r.FormRecordId))
+                .OrderBy(r => r.RequestSubmittedOn).ThenBy(r => r.RecordAccessRequestId).Take(limit).ToListAsync(cancellationToken);
+
+        public void AddAccessRequest(Domain.Features.Sharing.RecordAccessRequest request) => context.RecordAccessRequests.Add(request);
+
+        public async Task<bool> AcquireAccessRequestLockAsync(Guid recordAccessRequestId, bool wait, CancellationToken cancellationToken)
+        {
+            // Two-key form: a fixed class for C11 access requests and 32 bits of the request id. A collision only serializes two requests.
+            var objectKey = BitConverter.ToInt32(recordAccessRequestId.ToByteArray(), 12);
+            if (wait)
+            {
+                // Bounded wait (review C11-R6 #3): a request held longer than this is reported as busy instead of tying up pooled connections.
+                await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '20s'", cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({AccessRequestLockClass}, {objectKey})", cancellationToken).ConfigureAwait(false);
+                }
+                catch (Npgsql.PostgresException ex) when (ex.SqlState == "55P03")
+                {
+                    throw new Application.Common.BusinessException("ACCESS_REQUEST_BUSY", 409, "another decision on this access request is in progress; try again");
+                }
+
+                return true;
+            }
+
+            return await context.Database.SqlQuery<bool>($"SELECT pg_try_advisory_xact_lock({AccessRequestLockClass}, {objectKey}) AS \"Value\"").SingleAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        private const int AccessRequestLockClass = 110_011;
+
+        public async Task InsertNotificationIfAbsentAsync(Domain.Features.Notifications.UserNotification n, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO user_notifications (user_notification_id, tenant_id, recipient_user_id, notification_kind_name, notification_created_on, target_form_record_id, target_upload_session_id, source_security_command_id, notification_read_on, notification_dismissed_on)
+VALUES ({n.UserNotificationId}, {n.TenantId}, {n.RecipientUserId}, {n.NotificationKindName}, {n.NotificationCreatedOn}, {n.TargetFormRecordId}, {n.TargetUploadSessionId}, {n.SourceSecurityCommandId}, NULL, NULL)
+ON CONFLICT DO NOTHING", cancellationToken).ConfigureAwait(false);
+
+        public Task<bool> NotificationExistsForCommandAsync(Guid tenantId, Guid recipientUserId, string notificationKindName, Guid sourceSecurityCommandId, CancellationToken cancellationToken) =>
+            context.UserNotifications.AsNoTracking().AnyAsync(n => n.TenantId == tenantId && n.RecipientUserId == recipientUserId && n.NotificationKindName == notificationKindName && n.SourceSecurityCommandId == sourceSecurityCommandId, cancellationToken);
+
+        public Task<bool> NotificationExistsForUploadAsync(Guid tenantId, Guid recipientUserId, string notificationKindName, Guid uploadSessionId, CancellationToken cancellationToken) =>
+            context.UserNotifications.AsNoTracking().AnyAsync(n => n.TenantId == tenantId && n.RecipientUserId == recipientUserId && n.NotificationKindName == notificationKindName && n.TargetUploadSessionId == uploadSessionId, cancellationToken);
+
+        public Task<List<Domain.Features.Notifications.UserNotification>> GetNotificationsAsync(Guid tenantId, Guid recipientUserId, DateTimeOffset since, int offset, int limit, CancellationToken cancellationToken)
+        {
+            var query = context.UserNotifications.AsNoTracking().Where(n => n.TenantId == tenantId && n.RecipientUserId == recipientUserId && n.NotificationCreatedOn >= since && n.NotificationDismissedOn == null);
+            return query.OrderByDescending(n => n.NotificationCreatedOn).ThenByDescending(n => n.UserNotificationId).Skip(offset).Take(limit).ToListAsync(cancellationToken);
+        }
+
+        public Task<Domain.Features.Notifications.UserNotification?> FindNotificationAsync(Guid tenantId, Guid recipientUserId, Guid userNotificationId, CancellationToken cancellationToken) =>
+            context.UserNotifications.AsTracking().FirstOrDefaultAsync(n => n.TenantId == tenantId && n.RecipientUserId == recipientUserId && n.UserNotificationId == userNotificationId, cancellationToken);
+
+        public async Task<int> CountUnreadNotificationsAsync(Guid tenantId, Guid recipientUserId, DateTimeOffset since, int cap, CancellationToken cancellationToken) =>
+            await context.UserNotifications.AsNoTracking()
+                .Where(n => n.TenantId == tenantId && n.RecipientUserId == recipientUserId && n.NotificationCreatedOn >= since && n.NotificationReadOn == null && n.NotificationDismissedOn == null)
+                .Take(cap).CountAsync(cancellationToken).ConfigureAwait(false);
 
         public Task<UserUiPreference?> FindUiPreferenceAsync(Guid userId, CancellationToken cancellationToken) =>
             context.UserUiPreferences.FirstOrDefaultAsync(p => p.UserId == userId, cancellationToken);
