@@ -141,6 +141,9 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw AuthorityException.Quarantined("record content is quarantined");
         }
 
+        // Phase C13 WP1: the first content head of an import-registered record needs the importer's live import authorization.
+        await Imports.ImportContentGuard.RequireAsync(scope, state.OrganizationId, request.FormRecordId, head, reprotection is null ? bound.AuthorityUserId : null, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+
         if (request.ExpectedContentRevision != head.CommittedContentRevision || !SafeBase64(request.ExpectedManifestRootBase64).AsSpan().SequenceEqual(head.CommittedManifestRoot))
         {
             throw new AuthorityException(AuthorityErrorCodes.ContentRevisionConflict, 409, false, "expected content revision/root does not match the accepted head");
@@ -427,6 +430,20 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.ContentRevisionConflict, 409, false, "another candidate was committed first");
         }
 
+        // Phase C13 WP1: re-checked at commit, under the organization lock: a revocation or expiry after Prepare aborts the first head.
+        Domain.Features.Imports.ImportAuthorizationItem? importItem;
+        try
+        {
+            importItem = await Imports.ImportContentGuard.RequireAsync(scope, state.OrganizationId, request.FormRecordId, head, reprotection is null ? bound.AuthorityUserId : null, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityException)
+        {
+            operation.OperationStateName = ContentOperationStates.Aborted;
+            operation.OperationQuarantineReasonCode = Imports.ImportContentGuard.AbortReason;
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
         var candidateLeaves = await scope.GetCandidateLeavesAsync(operationId, cancellationToken).ConfigureAwait(false);
         var key = await scope.FindKeyRegistrationAsync(state.OrganizationId, IntegrityKeyPurposes.RowIntegrityV1, cancellationToken).ConfigureAwait(false)
                   ?? throw new AuthorityException(AuthorityErrorCodes.KeyUnavailable, 503, true, "organization integrity key unavailable");
@@ -697,6 +714,10 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
 
         operation.OperationStateName = ContentOperationStates.Committed;
         operation.OperationCommittedOn = now;
+        if (importItem is not null)
+        {
+            Imports.ImportContentGuard.RecordFirstContent(importItem, operationId, now); // the first head was committed under the import authorization
+        }
         operation.CommitAcceptanceRuleVersion = ContentAcceptanceRules.CurrentVersion; // CARV: C = V (= P, checked above and by the database)
 
         // W1 (IX-1): derive and seal the record's search index from the bytes verified above, then advance both revisions (INV-R).

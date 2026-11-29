@@ -28,10 +28,15 @@ definition form_definition {
     // team membership). Granted only by administer_security (UpdateRecordExporters, step-up, no self-grant); evaluated only by
     // the Authority export-authorization service. Read never implies it and it never implies read.
     relation record_exporter: user
+    // Phase C13 (OD-C13-2 A, C-215): explicit import permission, users only (no team subjects). Granted only by
+    // administer_security (UpdateRecordImporters, step-up, no self-grant); it confers no record creation, ownership or field
+    // permission: every imported item still needs create_record and the unchanged RegisterRecord rules.
+    relation record_importer: user
     permission design = designer
     permission create_record = form_user
     permission query_fields = field_searcher
     permission export_records = record_exporter
+    permission import_records = record_importer
 }
 
 // A share represents recipients only; scope attaches this share to specific

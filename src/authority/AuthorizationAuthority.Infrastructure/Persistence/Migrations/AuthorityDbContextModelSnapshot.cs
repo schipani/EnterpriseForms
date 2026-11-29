@@ -1601,6 +1601,269 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportAuthorization", b =>
+                {
+                    b.Property<Guid>("ImportAuthorizationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_authorization_id");
+
+                    b.Property<byte[]>("ApprovalRequestDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("approval_request_digest");
+
+                    b.Property<long>("ApprovedAuthorizationRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("approved_authorization_revision");
+
+                    b.Property<int>("ApprovedDocumentEntryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_document_entry_count");
+
+                    b.Property<string>("ApprovedFormVersionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("approved_form_versions_json");
+
+                    b.Property<int>("ApprovedItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_item_count");
+
+                    b.Property<byte[]>("ApprovedItemSetDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("approved_item_set_digest");
+
+                    b.Property<DateTimeOffset>("ApprovedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_on");
+
+                    b.Property<DateTimeOffset>("AuthorizationExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorization_expires_on");
+
+                    b.Property<string>("AuthorizationRevocationReasonCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("authorization_revocation_reason_code");
+
+                    b.Property<string>("AuthorizationRevokedByName")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("authorization_revoked_by_name");
+
+                    b.Property<DateTimeOffset?>("AuthorizationRevokedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorization_revoked_on");
+
+                    b.Property<Guid>("BoundAuthenticatedSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bound_authenticated_session_id");
+
+                    b.Property<byte[]>("BoundSessionDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("bound_session_digest");
+
+                    b.Property<byte[]>("DryRunDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("dry_run_digest");
+
+                    b.Property<DateTimeOffset?>("ExpiryExtendedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expiry_extended_on");
+
+                    b.Property<Guid>("ImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_id");
+
+                    b.Property<byte[]>("JobSeedDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("job_seed_digest");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset>("OriginalExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("original_expires_on");
+
+                    b.Property<string>("OwnerSubjectKindName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("owner_subject_kind_name");
+
+                    b.Property<Guid?>("OwnerTeamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_team_id");
+
+                    b.Property<byte[]>("PartsDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("parts_digest");
+
+                    b.Property<Guid>("RequestedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_authority_user_id");
+
+                    b.Property<Guid>("RequestedByIdentityBindingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_identity_binding_id");
+
+                    b.Property<DateTimeOffset>("SessionBoundOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("session_bound_on");
+
+                    b.Property<int>("SessionRebindCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("session_rebind_count");
+
+                    b.HasKey("ImportAuthorizationId");
+
+                    b.HasIndex("BoundAuthenticatedSessionId");
+
+                    b.HasIndex("RequestedByIdentityBindingId");
+
+                    b.HasIndex("OrganizationId", "ImportJobId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_authorization_job");
+
+                    b.HasIndex("OrganizationId", "RequestedByAuthorityUserId")
+                        .HasDatabaseName("ix_import_authorization_requester");
+
+                    b.ToTable("import_authorizations", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_import_authorization_counts", "approved_item_count BETWEEN 1 AND 2000 AND approved_document_entry_count BETWEEN 0 AND 10000 AND session_rebind_count >= 0");
+
+                            t.HasCheckConstraint("ck_import_authorization_digests", "octet_length(bound_session_digest) = 32 AND octet_length(approval_request_digest) = 32 AND octet_length(dry_run_digest) = 32 AND octet_length(parts_digest) = 32 AND octet_length(job_seed_digest) = 32 AND octet_length(approved_item_set_digest) = 32");
+
+                            t.HasCheckConstraint("ck_import_authorization_expiry", "original_expires_on > approved_on AND authorization_expires_on >= original_expires_on AND authorization_expires_on <= original_expires_on + interval '24 hours' AND (expiry_extended_on IS NULL) = (authorization_expires_on = original_expires_on)");
+
+                            t.HasCheckConstraint("ck_import_authorization_owner", "(owner_subject_kind_name = 'User' AND owner_team_id IS NULL) OR (owner_subject_kind_name = 'Team' AND owner_team_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_import_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportAuthorizationItem", b =>
+                {
+                    b.Property<Guid>("ImportAuthorizationItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_authorization_item_id");
+
+                    b.Property<Guid>("DerivedFormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("derived_form_record_id");
+
+                    b.Property<string>("DocumentEntriesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("document_entries_json");
+
+                    b.Property<int>("DocumentEntryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_entry_count");
+
+                    b.Property<DateTimeOffset?>("FirstContentCommittedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_content_committed_on");
+
+                    b.Property<Guid?>("FirstContentOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("first_content_operation_id");
+
+                    b.Property<Guid>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<Guid?>("FormRelationshipDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_relationship_definition_id");
+
+                    b.Property<Guid>("FormVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_version_id");
+
+                    b.Property<Guid>("ImportAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_authorization_id");
+
+                    b.Property<byte[]>("ItemCandidateDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("item_candidate_digest");
+
+                    b.Property<int>("ItemOrdinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("item_ordinal");
+
+                    b.Property<string>("ItemPath")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("item_path");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid?>("ParentFormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_form_record_id");
+
+                    b.Property<string>("ParentItemPath")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("parent_item_path");
+
+                    b.Property<DateTimeOffset?>("RecordRegisteredOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("record_registered_on");
+
+                    b.Property<Guid?>("RegisteredBySecurityCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registered_by_security_command_id");
+
+                    b.Property<int>("SourceRowNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_row_number");
+
+                    b.HasKey("ImportAuthorizationItemId");
+
+                    b.HasIndex("RegisteredBySecurityCommandId");
+
+                    b.HasIndex("ImportAuthorizationId", "ItemOrdinal")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_authorization_item_ordinal");
+
+                    b.HasIndex("ImportAuthorizationId", "ItemPath")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_authorization_item_path");
+
+                    b.HasIndex("OrganizationId", "DerivedFormRecordId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_authorization_item_record");
+
+                    b.ToTable("import_authorization_items", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_import_authorization_item_digest", "octet_length(item_candidate_digest) = 32");
+
+                            t.HasCheckConstraint("ck_import_authorization_item_first_content", "(first_content_operation_id IS NULL) = (first_content_committed_on IS NULL) AND (first_content_operation_id IS NULL OR registered_by_security_command_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_import_authorization_item_numbers", "item_ordinal >= 0 AND source_row_number >= 1 AND document_entry_count >= 0");
+
+                            t.HasCheckConstraint("ck_import_authorization_item_parent", "(parent_item_path IS NULL) = (parent_form_record_id IS NULL) AND (parent_item_path IS NULL) = (form_relationship_definition_id IS NULL) AND parent_form_record_id IS DISTINCT FROM derived_form_record_id");
+
+                            t.HasCheckConstraint("ck_import_authorization_item_registration", "(registered_by_security_command_id IS NULL) = (record_registered_on IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Journal.SecurityJournalEntry", b =>
                 {
                     b.Property<Guid>("SecurityJournalEntryId")
@@ -5871,6 +6134,55 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_published_form_version_command");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportAuthorization", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Sessions.AuthenticatedSession", null)
+                        .WithMany()
+                        .HasForeignKey("BoundAuthenticatedSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_authorization_session");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_authorization_org");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.IdentityBinding", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByIdentityBindingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_authorization_binding");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Imports.ImportAuthorizationItem", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Imports.ImportAuthorization", null)
+                        .WithMany()
+                        .HasForeignKey("ImportAuthorizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_authorization_item_authorization");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_authorization_item_org");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.SecurityCommands.SecurityCommand", null)
+                        .WithMany()
+                        .HasForeignKey("RegisteredBySecurityCommandId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_import_authorization_item_registered_command");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Journal.SecurityJournalEntry", b =>

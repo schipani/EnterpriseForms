@@ -604,8 +604,8 @@
     },
     {
       "path": "docs/infrastructure/STAGING_PREPARATION_INDEXED_SEARCH.md",
-      "sha256": "9a6c89655a0382a3659a6901ad46ed794dd727066ea71ff0acf0f91e1e0856ec",
-      "bytes": 26121
+      "sha256": "452504fa215b7f05dff5d2396546b2427277783e43e0fd50f2c3884e3db8d1fd",
+      "bytes": 26171
     },
     {
       "path": "docs/performance/PB09_BENCHMARK_ACCEPTANCE_MATRIX.csv",
@@ -1599,8 +1599,8 @@
     },
     {
       "path": "trust_authority/spicedb.schema.zed",
-      "sha256": "d6b29cc3c77e0399e531a1fc41c67cfc844db6621571894838933d025c03a4e2",
-      "bytes": 3165
+      "sha256": "a41a9bc5369a4d16a2a7f5dc89572ec334ff12116cf894d4d1a145d1b5162446",
+      "bytes": 3592
     },
     {
       "path": "trust_authority/trust-authority.openapi.yaml",

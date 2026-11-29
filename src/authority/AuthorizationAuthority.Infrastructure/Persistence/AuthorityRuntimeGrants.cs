@@ -31,6 +31,9 @@ public static class AuthorityRuntimeGrants
         "form_version_publications", "share_resource_metadata", "share_document_bindings",
         // Phase C12 WP1: export authorizations (revocation, rebind and the once-only publication binding are updates; never deleted by the runtime).
         "export_authorizations", "export_download_authorizations",
+        // Phase C13 WP1: import authorizations and items (revocation, rebind, the single expiry extension and the once-only registration and
+        // first-content stamps are updates, guarded by triggers; never deleted by the runtime).
+        "import_authorizations", "import_authorization_items",
     ];
 
     /// <summary>

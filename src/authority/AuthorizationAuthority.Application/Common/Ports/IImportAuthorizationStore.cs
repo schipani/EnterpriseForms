@@ -1,0 +1,36 @@
+using AuthorizationAuthority.Domain.Features.FieldSearch;
+using AuthorizationAuthority.Domain.Features.Imports;
+
+namespace AuthorizationAuthority.Application.Common.Ports;
+
+/// <summary>
+/// Phase C13 WP1 (WP-0 §3.4, §5): the Authority-held import authorizations and their approved items. Reads are tracked: a change to a
+/// returned row is written by the scope's commit. Nothing here is a security command and nothing advances an authorization revision.
+/// </summary>
+public interface IImportAuthorizationStore
+{
+    Task<ImportAuthorization?> FindAsync(Guid importAuthorizationId, CancellationToken cancellationToken);
+
+    /// <summary>The authorization of one business import job (unique per organization and job).</summary>
+    Task<ImportAuthorization?> FindByJobAsync(Guid organizationId, Guid importJobId, CancellationToken cancellationToken);
+
+    void Add(ImportAuthorization authorization);
+
+    void AddItems(IEnumerable<ImportAuthorizationItem> items);
+
+    /// <summary>The approved items in ordinal order from <paramref name="offset"/> (at most <paramref name="limit"/>).</summary>
+    Task<List<ImportAuthorizationItem>> GetItemsAsync(Guid importAuthorizationId, int offset, int limit, CancellationToken cancellationToken);
+
+    /// <summary>The approved items with the given paths (tracked; absent paths are absent).</summary>
+    Task<List<ImportAuthorizationItem>> FindItemsByPathAsync(Guid importAuthorizationId, IReadOnlyCollection<string> itemPaths, CancellationToken cancellationToken);
+
+    /// <summary>The approved items whose derived record id is one of <paramref name="formRecordIds"/> (tracked; any authorization of the organization).</summary>
+    Task<List<ImportAuthorizationItem>> FindItemsByRecordAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken);
+
+    Task<int> CountRegisteredItemsAsync(Guid importAuthorizationId, CancellationToken cancellationToken);
+
+    Task<int> CountFirstContentItemsAsync(Guid importAuthorizationId, CancellationToken cancellationToken);
+
+    /// <summary>The form's Registered publication with the highest version number (C-188 registry), or null (read-only).</summary>
+    Task<FormVersionPublication?> FindLatestRegisteredPublicationAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken);
+}

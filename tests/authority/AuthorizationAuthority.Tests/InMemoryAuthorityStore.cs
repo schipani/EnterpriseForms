@@ -3,6 +3,7 @@ using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Domain.Features.Content;
 using AuthorizationAuthority.Domain.Features.Exports;
 using AuthorizationAuthority.Domain.Features.FieldSearch;
+using AuthorizationAuthority.Domain.Features.Imports;
 using AuthorizationAuthority.Application.Features.Content;
 using AuthorizationAuthority.Domain.Features.Journal;
 using AuthorizationAuthority.Domain.Features.Keys;
@@ -176,6 +177,66 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public void AddDownloadAuthorization(ExportDownloadAuthorization downloadAuthorization) => owner.ExportDownloadAuthorizations.Add(downloadAuthorization);
     }
 
+    /// <summary>Phase C13 WP1: import authorizations and their approved items (tracked by reference; unique keys enforced on add).</summary>
+    public List<ImportAuthorization> ImportAuthorizations { get; } = [];
+
+    public List<ImportAuthorizationItem> ImportItems { get; } = [];
+
+    private InMemoryImportAuthorizationStore? imports;
+
+    public IImportAuthorizationStore ImportStore => imports ??= new InMemoryImportAuthorizationStore(this);
+
+    private sealed class InMemoryImportAuthorizationStore(InMemoryAuthorityStore owner) : IImportAuthorizationStore
+    {
+        public Task<ImportAuthorization?> FindAsync(Guid importAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportAuthorizations.FirstOrDefault(a => a.ImportAuthorizationId == importAuthorizationId));
+
+        public Task<ImportAuthorization?> FindByJobAsync(Guid organizationId, Guid importJobId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportAuthorizations.FirstOrDefault(a => a.OrganizationId == organizationId && a.ImportJobId == importJobId));
+
+        public void Add(ImportAuthorization authorization)
+        {
+            if (owner.ImportAuthorizations.Any(a => a.OrganizationId == authorization.OrganizationId && a.ImportJobId == authorization.ImportJobId))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_import_authorization_job");
+            }
+
+            owner.ImportAuthorizations.Add(authorization);
+        }
+
+        public void AddItems(IEnumerable<ImportAuthorizationItem> items)
+        {
+            foreach (var item in items)
+            {
+                if (owner.ImportItems.Any(i => i.OrganizationId == item.OrganizationId && i.DerivedFormRecordId == item.DerivedFormRecordId))
+                {
+                    throw new InvalidOperationException("duplicate key value violates unique constraint uq_import_authorization_item_record");
+                }
+
+                owner.ImportItems.Add(item);
+            }
+        }
+
+        public Task<List<ImportAuthorizationItem>> GetItemsAsync(Guid importAuthorizationId, int offset, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportItems.Where(i => i.ImportAuthorizationId == importAuthorizationId).OrderBy(i => i.ItemOrdinal).Skip(offset).Take(limit).ToList());
+
+        public Task<List<ImportAuthorizationItem>> FindItemsByPathAsync(Guid importAuthorizationId, IReadOnlyCollection<string> itemPaths, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportItems.Where(i => i.ImportAuthorizationId == importAuthorizationId && itemPaths.Contains(i.ItemPath)).ToList());
+
+        public Task<List<ImportAuthorizationItem>> FindItemsByRecordAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportItems.Where(i => i.OrganizationId == organizationId && formRecordIds.Contains(i.DerivedFormRecordId)).ToList());
+
+        public Task<int> CountRegisteredItemsAsync(Guid importAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportItems.Count(i => i.ImportAuthorizationId == importAuthorizationId && i.RegisteredBySecurityCommandId is not null));
+
+        public Task<int> CountFirstContentItemsAsync(Guid importAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ImportItems.Count(i => i.ImportAuthorizationId == importAuthorizationId && i.FirstContentOperationId is not null));
+
+        public Task<FormVersionPublication?> FindLatestRegisteredPublicationAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.Publications.Where(p => p.OrganizationId == organizationId && p.FormDefinitionId == formDefinitionId && p.PublicationStateName == FormVersionPublicationStates.Registered)
+                .OrderByDescending(p => p.FormVersionNumber).FirstOrDefault());
+    }
+
     private InMemorySearchAccessStore? searchAccess;
 
     /// <summary>C-149: number of read-write scopes opened.</summary>
@@ -296,6 +357,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public ISearchAccessStore SearchAccess => s.SearchAccess;
 
         public IExportAuthorizationStore Exports => s.ExportStore;
+
+        public IImportAuthorizationStore ImportAuthorizations => s.ImportStore;
 
         public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
 

@@ -2,6 +2,7 @@ using AuthorizationAuthority.Domain.Features.Catalogue;
 using AuthorizationAuthority.Domain.Features.Content;
 using AuthorizationAuthority.Domain.Features.Exports;
 using AuthorizationAuthority.Domain.Features.FieldSearch;
+using AuthorizationAuthority.Domain.Features.Imports;
 using AuthorizationAuthority.Domain.Features.Journal;
 using AuthorizationAuthority.Domain.Features.Keys;
 using AuthorizationAuthority.Domain.Features.Organizations;
@@ -160,6 +161,11 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
     public DbSet<ExportAuthorization> ExportAuthorizations => Set<ExportAuthorization>();
 
     public DbSet<ExportDownloadAuthorization> ExportDownloadAuthorizations => Set<ExportDownloadAuthorization>();
+
+    /// <summary>Phase C13 WP1: Authority-held import authorizations and their approved items (evidence, never security commands).</summary>
+    public DbSet<ImportAuthorization> ImportAuthorizations => Set<ImportAuthorization>();
+
+    public DbSet<ImportAuthorizationItem> ImportAuthorizationItems => Set<ImportAuthorizationItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

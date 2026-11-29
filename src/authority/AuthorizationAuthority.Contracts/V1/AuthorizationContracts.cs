@@ -129,6 +129,15 @@ public enum SecurityCommandKind
 
     /// <summary>Phase C12 (OD-C12-3 A): grants/revokes the per-form record_exporter relation (users only; administer_security, step-up, no self-grant).</summary>
     UpdateRecordExporters,
+
+    /// <summary>Phase C13 (OD-C13-2 A): grants/revokes the per-form record_importer relation (users only; administer_security, step-up, no self-grant).</summary>
+    UpdateRecordImporters,
+
+    /// <summary>
+    /// Phase C13 (OD-C13-4 B): registers up to 25 approved items of one live import authorization in one command (one authorization
+    /// revision per batch); every item is planned with the unchanged RegisterRecord rules.
+    /// </summary>
+    RegisterImportedRecords,
 }
 
 /// <summary>command_payload is validated against the exact command-specific schema in the authority; unknown fields are rejected.</summary>

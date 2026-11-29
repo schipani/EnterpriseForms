@@ -101,6 +101,8 @@ public static partial class SecurityCommandTimelineCatalog
         [nameof(SecurityCommandKind.UpdateFieldSearchers)] = Rule(Id("form_definition_id"), Principals("added_searchers", "grant_user_ids", "grant_team_ids"), Principals("removed_searchers", "revoke_user_ids", "revoke_team_ids")),
         // Phase C12 WP1: export permission (users only; the payload has no team lists, so the team source is always absent).
         [nameof(SecurityCommandKind.UpdateRecordExporters)] = Rule(Id("form_definition_id"), Principals("added_exporters", "grant_user_ids", "grant_team_ids"), Principals("removed_exporters", "revoke_user_ids", "revoke_team_ids")),
+        // Phase C13 WP1: import permission (users only; as the export permission).
+        [nameof(SecurityCommandKind.UpdateRecordImporters)] = Rule(Id("form_definition_id"), Principals("added_importers", "grant_user_ids", "grant_team_ids"), Principals("removed_importers", "revoke_user_ids", "revoke_team_ids")),
         [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id")),
         [nameof(SecurityCommandKind.CreateShare)] = Rule(Id("form_record_id"), Id("record_share_id"), Principal("recipient", "recipient_user_id", "recipient_team_id"), Code("recipient_role")),
         [nameof(SecurityCommandKind.RevokeShare)] = Rule(Id("form_record_id"), Id("record_share_id")),
@@ -114,6 +116,8 @@ public static partial class SecurityCommandTimelineCatalog
     public static IReadOnlySet<string> ExcludedCommandKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         nameof(SecurityCommandKind.RegisterRecord),
+        // Phase C13 WP1: batched record registration of an import (record-scoped, as RegisterRecord).
+        nameof(SecurityCommandKind.RegisterImportedRecords),
         nameof(SecurityCommandKind.UnlinkChildRecord),
         nameof(SecurityCommandKind.RegisterFormDefinition),
         nameof(SecurityCommandKind.RegisterPublishedFormVersion),
@@ -188,6 +192,17 @@ public static partial class SecurityCommandTimelineCatalog
         ["ExportAuthorizationRevoked"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id")),
         ["ExportRefused"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Code("export_operation"), Code("refusal_reason"), Code("scope_kind"),
             Digest("scope_digest"), Digest("record_set_digest"), Count("requested_record_count"), Count("authorization_revision"), Id("correlation_id")),
+
+        // Phase C13 WP1 (WP-0 §3.4, §3.12): import-authorization evidence. Identifiers, codes, counts, flags, digests and times only;
+        // never item paths, record ids, field values or file names.
+        ["ImportAuthorized"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Ids("form_definition_ids"), Count("item_count"), Count("root_item_count"),
+            Count("document_entry_count"), Code("owner_subject_kind"), Id("owner_team_id"), Digest("dry_run_digest"), Digest("parts_digest"), Digest("job_seed_digest"), Digest("approved_item_set_digest"),
+            Time("expires_on"), Count("authorization_revision"), Id("correlation_id")),
+        ["ImportAuthorizationRebound"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Count("session_rebind_count"), Flag("expiry_extended"), Time("expires_on"),
+            Count("authorization_revision"), Id("correlation_id")),
+        ["ImportAuthorizationRevoked"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id")),
+        ["ImportRefused"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("import_operation"), Code("refusal_reason"), Count("item_count"), Count("form_count"),
+            Count("authorization_revision"), Id("correlation_id")),
 
         ["ShareDocumentBoundaryExtended"] = Rule(Id("content_change_operation_id"), Id("form_record_id"), Id("record_share_id"), Id("share_document_binding_id"),
             Count("previous_share_revision"), Count("share_revision"), Count("previous_shared_through_version"), Count("shared_through_version"), Count("committed_content_revision"),

@@ -59,6 +59,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             ExpectedAuthorizationRevision = request.ExpectedAuthorizationRevision,
             // G27: keep untrusted step-up evidence out of rejected commands, including refusals before planning.
             CommandPayloadJson = request.CommandKind is SecurityCommandKind.CreateShare or SecurityCommandKind.UpdateShareScope or SecurityCommandKind.RevokeShare or SecurityCommandKind.TransferOwnership or SecurityCommandKind.UpdateRecordExporters
+                    or SecurityCommandKind.UpdateRecordImporters or SecurityCommandKind.RegisterImportedRecords
                 ? "{}"
                 : request.CommandPayload.GetRawText(),
             CommandReasonText = request.ChangeReason,
@@ -342,6 +343,13 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             publication.PreparedBySecurityCommandId = command.SecurityCommandId;
             publication.PreparedOn = now;
             scope.AddFormVersionPublication(publication);
+        }
+
+        // Phase C13 WP1: each registered import item records the command that registered it under its authorization (write-once).
+        foreach (var item in plan.RegisteredImportItems)
+        {
+            item.RegisteredBySecurityCommandId = command.SecurityCommandId;
+            item.RecordRegisteredOn = now;
         }
 
         foreach (var binding in plan.NewFieldFormBindings)
