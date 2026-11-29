@@ -4,7 +4,7 @@
 (asymmetric manifest signatures, §3.8.1); C12 Development/Test implementation AUTHORIZED (C-209) as one consolidated, unmerged PR.**
 **Implementation (C-210):** implemented in Development/Test on branch `c12/export-center` (one unmerged PR; §15). Not accepted;
 focused Stage B and Playwright executed under C-211 (§16); integrated into `main` as `997efaa6` (C-212, §17); outstanding-evidence reconciliation C-213 (§18: four integration-evidence
-discrepancies; C12 acceptance blocked by C12-VF1); not accepted; no production or Azure change.
+discrepancies; C12 acceptance blocked by C12-VF1); R7 corrected by DOC-MO1 (C-216, §19); not accepted; no production or Azure change.
 Proposed C-208; corrected after two focused AI design reviews (§14, §14.1). Approval covers this design as amended by C-209 (§9).
 - **Baseline:** `main` `90d3dedb` (C11 integrated at `32b81772`, C-207).
 - **Formal acceptance:** C10 and C11 Development/Test formal acceptance are both pending and are not affected by this document.
@@ -1190,3 +1190,52 @@ section records the discrepancy and the action that closes it.
 - **No security failure:** every executed case failed closed, and no contrary result exists.
 - **C12 formal acceptance:** blocked until **C12-VF1** passes. The DOC-MO1 fix is a prerequisite for C13 implementation; R5 and R6 remain staging and production evidence.
 - **Next step:** C12-VF1 and DOC-MO1 need separate owner authorization (Stage B, Playwright and shared-code changes). They are not started by this assignment.
+
+## 19. DOC-MO1 — missing committed objects (C-216; owner authorization of 2026-11-29; closes §18 R7 in Development/Test)
+
+**Defect (R7).** A committed document ciphertext version or export part that blob storage confirms missing (404 `BlobNotFound`) was
+handled like any storage error: a retryable outage (exports) or an unclassified 500 (document download). G14 (CLAUDE.md §4R item 3)
+requires missing accepted bytes to be treated as an integrity failure, never substituted.
+
+**Correction** (shared Documents and Exports code; no new quarantine mechanism, enum value or table):
+- `IFileStorageProvider.OpenReadAsync` raises `StoredObjectMissingException` (deliberately not an `IOException`) for `BlobNotFound`
+  on the committed areas (`Documents`, `Exports`). Staging reads, a missing container, timeouts, 5xx and 403 stay fail-closed
+  `IOException`s.
+- **Document download:** authorization, share scope and downloadability are evaluated first (an unauthorized caller learns nothing).
+  A confirmed missing version is refused with `423 DOCUMENT_CONTENT_MISSING` (not retryable), no other version is substituted, the
+  existing `ConfirmedIntegrityMismatch` incident is recorded (deduplicated per record) and `DOCUMENT_DOWNLOAD_FAILED` is audited. A
+  transient outage is now a classified `503 STORAGE_UNAVAILABLE` instead of a 500.
+- **Export generation:** a missing exported document version fails the job as an integrity failure (not retryable) with a
+  record-keyed incident.
+- **Export publication and download:** a missing part takes the existing tamper path (incident, invalidation, Authority revocation),
+  **unless** the job's own lifecycle explains it (no longer `Ready`/`Publishing`, expired or past its generation deadline, or a part
+  marked purged): then the answer is 410/409 or an aborted stream with no incident (AI review finding 1; the sweeper commits the
+  terminal state before it deletes, so a legitimate purge is always recognized).
+
+**Verification (Development/Test):**
+- Contract tests: `DocMo1MissingObjectTests` 9/9 (provider classification, export generation and download, transient outages, the
+  purge race); the full contract suite 1,327 passed, 12 skipped, 0 failed.
+- Focused Stage B on a fresh isolated sectest stack (real Azurite, Authority, SpiceDB, Vault Transit, PostgreSQL), run `20261129-114721-4aefb6af`:
+  `DocMo1MissingObjectStageBTests` 4/4 (a committed blob deleted through Azurite: 423, one deduplicated incident counted twice,
+  audit; transient outage 503 without an incident and success after recovery; a C10 shared document downloads, then is refused when
+  its bytes are deleted; C12 export with documents, a deleted part invalidates, a deleted document fails the job); regressions
+  `DocumentEncryptionAuditTests` 5/5, `DocumentTests` 3/3, `C10DownloadRecheckTests` 5/5, `C12ExportArtifactTests` 14/14.
+- Rerun at the final head (`ff997133`, after the review fix) on a rebuilt stack: `DocMo1MissingObjectStageBTests` 4/4 (run
+  `20261129-120537-a3cd2a10`), `C12ExportArtifactTests` 14/14 (`20261129-120735-1a544a02`), `C12ExportRevocationTests` 17/17
+  (`20261129-122045-eb675ef3`). The first run of `C12ExportRevocationTests` (`20261129-121330-a9c6e61a`) had **one failure**,
+  `NaturalShareExpiryDuringADownloadAbortsTheStreamAtTheExpiryInstant` ("no EXPORT_DOWNLOAD_FAILED audit event" read right after
+  the client saw the stream end); that path (a share-expiry recheck interruption) is not touched by DOC-MO1 and the immediate rerun
+  passed. It is recorded as a timing-sensitive assertion, not as passed on first execution.
+- Fresh-context AI review (a Claude Code subagent, not an independent human review): no blocking finding; 3 material, 9 minor.
+  Corrected: the purge race (1), an unconditional Stage B assertion, a mojibake comment and the port documentation (4).
+  Confirmed by execution: the SDK/Azurite classification (3) — the Stage B 423 assertions pass on Azurite.
+
+**Residuals (recorded, not corrected):**
+- **No Authority record quarantine.** The business API has no command to quarantine a record at the Authority, and introducing one
+  was excluded. The G14 response here is the refusal plus the integrity incident for the operator's separately approved G14
+  remediation (recovery control plane); the record's other content stays readable and the document is still listed.
+- A deletion or overwrite **after** a stream was opened (documents and parts above the 4 MiB read buffer) aborts the stream but is
+  not classified as missing bytes (unchanged behaviour).
+- A missing **container** on a committed area is a retryable outage without an incident (configuration fault vs a storage-level
+  writer cannot be told apart here).
+- The pre-existing `DOCUMENT_DOWNLOADED` audit event is written before streaming, so a refused download also leaves it.
