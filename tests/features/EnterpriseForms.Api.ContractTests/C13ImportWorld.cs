@@ -906,16 +906,16 @@ internal sealed class C13ImportWorld
             EvidenceRequests.Add(request);
             ThrowIfUnavailable();
 
-            // The real GetImportEvidence: a job id, offset >= 0, limit 1..250; the job's single authorization.
-            if (request.ImportJobId == Guid.Empty || request.Offset < 0 || request.Limit is < 1 or > 250)
-            {
-                throw Refusal("INVALID_COMMAND", 422);
-            }
-
+            // The real GetImportEvidence: the job's single authorization and its requester first, then offset >= 0 and limit 1..250.
             var authorization = Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
             if (userId is { } id && authorization.UserId != id)
             {
                 throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
+            }
+
+            if (request.Offset < 0 || request.Limit is < 1 or > 250)
+            {
+                throw Refusal("INVALID_COMMAND", 422);
             }
 
             var page = authorization.Items.Skip(request.Offset).Take(request.Limit).Select(i => new AuthorityImportItemEvidence(i.Ordinal, i.Approved.RowNumber, i.Approved.ItemPath, i.Approved.FormRecordId,

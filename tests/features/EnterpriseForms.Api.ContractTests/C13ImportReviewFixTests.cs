@@ -57,8 +57,8 @@ public sealed class C13ImportReviewFixTests
         Assert.All(requests, r => Assert.NotEqual(Guid.Empty, r.ImportJobId));
 
         // The fake refuses what the real Authority refuses (ImportAuthorizationService.GetEvidenceAsync).
-        var empty = new AuthorityImportEvidenceRequest(C13ImportWorld.Organization, Guid.Empty);
-        Assert.Equal("INVALID_COMMAND", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Authority.GetEvidenceAsWorkloadAsync(empty, Ct))).ErrorCode);
+        var badPage = new AuthorityImportEvidenceRequest(C13ImportWorld.Organization, job.ImportJobId, 0, 251);
+        Assert.Equal("INVALID_COMMAND", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Authority.GetEvidenceAsWorkloadAsync(badPage, Ct))).ErrorCode);
     }
 
     // ------------------------------------------------------------------ M1: the approved duplicate resolution and catalog drift

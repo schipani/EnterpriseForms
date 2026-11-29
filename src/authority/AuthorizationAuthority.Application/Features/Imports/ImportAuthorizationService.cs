@@ -285,11 +285,9 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
     public async Task<ImportEvidence> GetEvidenceAsync(VerifiedActor? actor, ImportEvidenceRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.ImportJobId == Guid.Empty || request.Offset < 0 || request.Limit is < 1 or > MaximumEvidencePage)
-        {
-            throw AuthorityException.Invalid($"import_job_id, offset >= 0 and limit 1..{MaximumEvidencePage}");
-        }
 
+        // The authorization and requester checks run before any caller-supplied paging value is examined (PR #99 CodeQL
+        // cs/user-controlled-bypass; the PR #88 precedent): no request value guards them.
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
@@ -302,6 +300,11 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         if (actor is not null && (await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false)).AuthorityUserId != authorization.RequestedByAuthorityUserId)
         {
             throw AuthorizationNotFound();
+        }
+
+        if (request.Offset < 0 || request.Limit is < 1 or > MaximumEvidencePage)
+        {
+            throw AuthorityException.Invalid($"offset >= 0 and limit 1..{MaximumEvidencePage}");
         }
 
         var items = await scope.ImportAuthorizations.GetItemsAsync(authorization.ImportAuthorizationId, request.Offset, request.Limit, cancellationToken).ConfigureAwait(false);

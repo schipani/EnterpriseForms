@@ -304,8 +304,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C13_WP0_IMPORT_CENTER_PROPOSAL.md",
-      "sha256": "c2f239ca02a531de96e9e98b62c169cf216a65e4681bf61baa789de198663a92",
-      "bytes": 100392
+      "sha256": "7ffa2c5101838caec61cdd3eb9d9704e31af546b68b02c0be152f41ad359973f",
+      "bytes": 100558
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",

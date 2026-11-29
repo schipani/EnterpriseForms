@@ -418,7 +418,8 @@ public sealed class ImportAuthorizationServiceTests
 
         await RefusedAsync(() => world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Other), new ImportEvidenceRequest(world.Org, approved.ImportJobId), Guid.CreateVersion7(), Ct), ImportErrorCodes.AuthorizationNotAvailable);
         await RefusedAsync(() => world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, approved.ImportJobId, 0, 251), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.InvalidCommand);
-        await RefusedAsync(() => world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, Guid.Empty), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.InvalidCommand);
+        await RefusedAsync(() => world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, Guid.Empty), Guid.CreateVersion7(), Ct), ImportErrorCodes.AuthorizationNotAvailable);
+        await RefusedAsync(() => world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Other), new ImportEvidenceRequest(world.Org, approved.ImportJobId, -1), Guid.CreateVersion7(), Ct), ImportErrorCodes.AuthorizationNotAvailable);
         await RefusedAsync(() => world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, Guid.CreateVersion7()), Guid.CreateVersion7(), Ct), ImportErrorCodes.AuthorizationNotAvailable);
     }
 }
