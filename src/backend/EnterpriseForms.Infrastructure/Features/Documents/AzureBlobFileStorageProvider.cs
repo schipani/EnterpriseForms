@@ -101,6 +101,10 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         {
             throw new IOException("blob read failed: " + ex.Status, ex);
         }
+        catch (AggregateException ex) when (IsExhaustedStorageRetry(ex))
+        {
+            throw new IOException("blob read failed after retries", ex);
+        }
     }
 
     public async Task UploadAsync(StorageArea area, string objectKey, Stream content, string contentType, CancellationToken cancellationToken)
@@ -118,6 +122,10 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         catch (RequestFailedException ex)
         {
             throw new IOException("blob upload failed: " + ex.Status, ex);
+        }
+        catch (AggregateException ex) when (IsExhaustedStorageRetry(ex))
+        {
+            throw new IOException("blob upload failed after retries", ex);
         }
     }
 
@@ -140,6 +148,10 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         catch (RequestFailedException ex)
         {
             throw new IOException("blob delete failed: " + ex.Status, ex);
+        }
+        catch (AggregateException ex) when (IsExhaustedStorageRetry(ex))
+        {
+            throw new IOException("blob delete failed after retries", ex);
         }
     }
 
@@ -181,6 +193,13 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         await exports.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cts.Token).ConfigureAwait(false);
         Volatile.Write(ref containersEnsured, 1);
     }
+
+    /// <summary>
+    /// C12 focused Stage B: when every retry fails at the transport (storage stopped, DNS gone), the SDK retry policy throws an
+    /// <see cref="AggregateException"/> of <see cref="RequestFailedException"/>s instead of one; it is the same storage outage and must surface
+    /// as the classified, retryable <see cref="IOException"/> (WP-0 §3.6), not an unclassified 500.
+    /// </summary>
+    private static bool IsExhaustedStorageRetry(AggregateException ex) => ex.Flatten().InnerExceptions.All(i => i is RequestFailedException);
 
     private CancellationTokenSource Linked(CancellationToken cancellationToken)
     {
