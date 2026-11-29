@@ -140,6 +140,7 @@ public static class BusinessInfrastructureRegistration
         exportOptions.Validate();
         services.AddSingleton(exportOptions);
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportArtifactCipher, EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportStagingCipher, EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher>(); // Phase C13 WP2
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.IExportRecordSource, EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.ExportJobHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.ExportGenerationService>();

@@ -34,6 +34,9 @@ public sealed partial class DecryptionCallSiteTests
     private const string ExportCipherPort = "EnterpriseForms.Application.Features.Exports.Ports.IExportArtifactCipher";
     private const string ExportCipher = "EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher";
     private const string ExportPartV2 = "EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ExportPartEnvelopeV2";
+    private const string ImportCipherPort = "EnterpriseForms.Application.Features.Imports.Ports.IImportStagingCipher";
+    private const string ImportCipher = "EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher";
+    private const string ImportStagingV2 = "EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ImportStagingEnvelopeV2";
 
     /// <summary>The reviewed call sites ("caller -> operation") and why each is permitted.</summary>
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.Ordinal)
@@ -106,6 +109,14 @@ public sealed partial class DecryptionCallSiteTests
             "Phase C12 export part cipher: unwraps the part attempt's seed with the export-artifact purpose of the organization, only after the stored header equals the expected identity and key reference; zeroed after the part key is derived.",
         ["EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ExportPartEnvelopeV2.DecryptAsync -> AesGcm.Decrypt"] =
             "Phase C12 export part cipher: segment AES-256-GCM with AAD = H0 || commitment || C_exp || segment || final, after the key commitment matched.",
+        ["EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher.OpenAsync -> ImportStagingEnvelopeV2.OpenAsync"] =
+            "Phase C13 import staging cipher: the only product door into the Envelope v2 import staging construction (EnvelopeV2IsolationTests); only after the identity is valid and the key reference names exactly this organization and the import-staging purpose.",
+        ["EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher.UnwrapDuplicateMacKeyAsync -> IEncryptionKeyProvider.UnwrapDataKeyAsync"] =
+            "Phase C13 duplicate ledger (WP-0 §3.9): unwraps one random 256-bit duplicate-ledger MAC key version, only under the import-duplicate-mac purpose of this organization and only for a canonical scoped reference of it (never the legacy reference); a MAC key, never user content.",
+        ["EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ImportStagingEnvelopeV2.OpenAsync -> IEncryptionKeyProvider.UnwrapDataKeyAsync"] =
+            "Phase C13 import staging cipher: unwraps the object's seed with the import-staging purpose of the organization, only after the stored header equals the expected identity (organization, job, object kind, sequence, attempt) and key reference; zeroed after the object key is derived.",
+        ["EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ImportStagingEnvelopeV2.DecryptSegments -> AesGcm.Decrypt"] =
+            "Phase C13 import staging cipher: segment AES-256-GCM with AAD = H0 || commitment || C_imp || segment || final, after the key commitment matched; plaintext is released only when every segment authenticates (zeroed otherwise).",
         ["EnterpriseForms.Infrastructure.Features.Documents.LocalDevelopmentKeyProvider.Open -> AesGcm.Decrypt"] =
             "Development/Testing keyring: AES-GCM key unwrap of a scoped or legacy wrapped DEK (refused outside Development/Testing at startup, E0-1).",
 
@@ -139,6 +150,7 @@ public sealed partial class DecryptionCallSiteTests
             (KeyPort or LocalKeys or UnavailableKeys, "UnwrapDataKeyAsync") => Short(type) + ".UnwrapDataKeyAsync",
             (FieldOpenerV2, "OpenAsync") or (DocumentCipherV2, "DecryptAsync") => Short(type) + "." + name,
             (ExportCipherPort or ExportCipher, "DecryptPartAsync") or (ExportPartV2, "DecryptAsync") => Short(type) + "." + name,
+            (ImportCipherPort or ImportCipher, "OpenAsync" or "UnwrapDuplicateMacKeyAsync") or (ImportStagingV2, "OpenAsync") => Short(type) + "." + name,
             _ when type.StartsWith("System.Security.Cryptography.", StringComparison.Ordinal) && (name.StartsWith("Decrypt", StringComparison.Ordinal) || name == "CreateDecryptor") => Short(type) + "." + name,
             _ => null,
         };

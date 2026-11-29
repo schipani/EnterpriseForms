@@ -35,7 +35,7 @@ public sealed class DocMo1MissingObjectTests
     [InlineData(StorageArea.Exports)]
     public void ABlobNotFoundOnACommittedAreaIsConfirmedMissingAndNotAnIOException(StorageArea area)
     {
-        var classified = AzureBlobFileStorageProvider.ClassifyReadFailure(area, new RequestFailedException(404, "gone", "BlobNotFound", null));
+        var classified = AzureBlobFileStorageProvider.ClassifyReadFailure(area, "documents/synthetic-object", new RequestFailedException(404, "gone", "BlobNotFound", null));
         var missing = Assert.IsType<StoredObjectMissingException>(classified);
         Assert.Equal(area, missing.Area);
         Assert.False(classified is IOException);
@@ -49,7 +49,7 @@ public sealed class DocMo1MissingObjectTests
     [InlineData(StorageArea.Documents, 403, "AuthorizationFailure")] // storage identity refused: operational, fail closed
     public void EveryOtherStorageFailureStaysAFailClosedIOException(StorageArea area, int status, string code)
     {
-        var classified = AzureBlobFileStorageProvider.ClassifyReadFailure(area, new RequestFailedException(status, "failure", code, null));
+        var classified = AzureBlobFileStorageProvider.ClassifyReadFailure(area, "uploads/synthetic-object", new RequestFailedException(status, "failure", code, null));
         Assert.IsType<IOException>(classified);
     }
 

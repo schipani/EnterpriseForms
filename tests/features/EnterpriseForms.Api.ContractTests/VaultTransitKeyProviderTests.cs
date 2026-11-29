@@ -144,7 +144,7 @@ public sealed class VaultTransitKeyProviderTests
             names.Add(vault.Requests[^1].Path);
         }
 
-        Assert.Equal(5, names.Count); // FieldValue, Document, AuditorReasonNote, IdempotencyProtection, ExportArtifact (Phase C12): five distinct Vault keys
+        Assert.Equal(7, names.Count); // FieldValue, Document, AuditorReasonNote, IdempotencyProtection, ExportArtifact (Phase C12), ImportStaging, ImportDuplicateMac (Phase C13): seven distinct Vault keys
 
         var field = await keys.WrapDataKeyAsync(Scope(OrgA, EncryptionKeyPurpose.FieldValue), Dek(), Ct);
         var document = await keys.WrapDataKeyAsync(Scope(OrgA, EncryptionKeyPurpose.Document), Dek(), Ct);

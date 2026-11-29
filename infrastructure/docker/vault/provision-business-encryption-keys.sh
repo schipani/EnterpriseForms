@@ -1,7 +1,8 @@
 #!/bin/sh
 # DEVELOPMENT/TESTING ONLY (E-2) — operator key provisioning for ONE organization (ORGANIZATION_ID, a UUID), with the root token.
-# Creates the five purpose keys the business encryption provider expects, if they do not already exist (Phase C12 added export-artifact):
-#   ef-enc-<organization, 32 lowercase hex>-{field-value,document,auditor-reason-note,idempotency-protection,export-artifact}
+# Creates the seven purpose keys the business encryption provider expects, if they do not already exist (Phase C12 added export-artifact,
+# Phase C13 import-staging and import-duplicate-mac):
+#   ef-enc-<organization, 32 lowercase hex>-{field-value,document,auditor-reason-note,idempotency-protection,export-artifact,import-staging,import-duplicate-mac}
 # each `aes256-gcm96`, non-exportable, no plaintext backup, then checks those properties. Existing keys are never changed,
 # rotated or deleted. The application itself never creates keys (its token has no `create` capability).
 set -eu
@@ -16,7 +17,7 @@ if ! echo "$ORGANIZATION_ID" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA
 fi
 
 ORG=$(echo "$ORGANIZATION_ID" | tr -d '-' | tr 'A-F' 'a-f')
-for PURPOSE in field-value document auditor-reason-note idempotency-protection export-artifact; do
+for PURPOSE in field-value document auditor-reason-note idempotency-protection export-artifact import-staging import-duplicate-mac; do
   NAME="$PREFIX-$ORG-$PURPOSE"
   if ! vault read "$MOUNT/keys/$NAME" >/dev/null 2>&1; then
     vault write "$MOUNT/keys/$NAME" type=aes256-gcm96 exportable=false allow_plaintext_backup=false >/dev/null

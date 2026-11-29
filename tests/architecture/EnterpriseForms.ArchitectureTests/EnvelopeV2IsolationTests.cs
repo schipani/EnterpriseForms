@@ -38,6 +38,18 @@ public sealed class EnvelopeV2IsolationTests
         EnvelopeV2Namespace + ".ExportPartEnvelopeV2", EnvelopeV2Namespace + ".ExportPartIdentityV2", EnvelopeV2Namespace + ".EnvelopeV2Exception", EnvelopeV2Namespace + ".EnvelopeV2FailureReason",
     };
 
+    /// <summary>
+    /// Phase C13 (WP-0 §2 invariant 8, §3.3): the third reviewed door. The import staging cipher may reference exactly the import staging
+    /// construction (<c>ImportStagingEnvelopeV2</c>, its identity and the v2 refusal), which reuses the v2 key schedule under its own magic,
+    /// purpose, domain and key label. It reaches no document, field or export envelope type.
+    /// </summary>
+    private const string ImportCipherUser = "EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher";
+
+    private static readonly HashSet<string> ImportCipherTypes = new(StringComparer.Ordinal)
+    {
+        EnvelopeV2Namespace + ".ImportStagingEnvelopeV2", EnvelopeV2Namespace + ".ImportObjectIdentityV2", EnvelopeV2Namespace + ".EnvelopeV2Exception", EnvelopeV2Namespace + ".EnvelopeV2FailureReason",
+    };
+
     /// <summary>Writer entry points and key material of the core that the product reader must never reach.</summary>
     private static readonly string[] WriterOrKeyTypes =
     [
@@ -128,6 +140,7 @@ public sealed class EnvelopeV2IsolationTests
         var gatewayUses = new SortedSet<string>(StringComparer.Ordinal);
         var coreTypes = 0;
         var exportCipherUses = 0;
+        var importCipherUses = 0;
         foreach (var path in ProductAssemblies())
         {
             using var assembly = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { ReadSymbols = false });
@@ -153,6 +166,12 @@ public sealed class EnvelopeV2IsolationTests
                         continue;
                     }
 
+                    if (Outermost(type).FullName == ImportCipherUser && ImportCipherTypes.Contains(Outermost(referenced).FullName))
+                    {
+                        importCipherUses++;
+                        continue;
+                    }
+
                     violations.Add(type.FullName + " -> " + referenced.FullName);
                 }
             }
@@ -162,6 +181,7 @@ public sealed class EnvelopeV2IsolationTests
         Assert.Empty(violations);
         Assert.Equal(ApprovedGatewayUsers.Order(StringComparer.Ordinal), gatewayUses); // both verified readers are wired (E3-M2c)
         Assert.True(exportCipherUses > 0, "the export artifact cipher door was not found"); // Phase C12
+        Assert.True(importCipherUses > 0, "the import staging cipher door was not found"); // Phase C13
     }
 
     [Fact]

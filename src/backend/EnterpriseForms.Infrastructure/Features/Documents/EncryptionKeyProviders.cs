@@ -43,7 +43,7 @@ public sealed class LocalDevelopmentKeyringOptions
     /// <summary>Optional separate keyring root (32 bytes, base64). Absent: the root is extracted from the legacy KEK (domain-separated).</summary>
     public string? RootKeyBase64 { get; set; }
 
-    /// <summary>Key versions per purpose name (FieldValue, Document, AuditorReasonNote, IdempotencyProtection), for every organization. Absent: current version 1 only.</summary>
+    /// <summary>Key versions per purpose name (FieldValue, Document, AuditorReasonNote, IdempotencyProtection, ExportArtifact, ImportStaging, ImportDuplicateMac), for every organization. Absent: current version 1 only.</summary>
     public Dictionary<string, LocalKeyVersionOptions> Purposes { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Optional per-organization tables (organization id → purpose name → versions), replacing the purpose table for that organization.</summary>

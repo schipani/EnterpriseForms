@@ -39,6 +39,9 @@ public sealed class DocumentStorageOptions
 /// </summary>
 public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
 {
+    /// <summary>Phase C13 (WP-0 §3.3): the staging-area key prefix of import source parts, reports and job seeds.</summary>
+    internal const string ImportStagingPrefix = "imports/";
+
     private readonly BlobContainerClient staging;
     private readonly BlobContainerClient documents;
     private readonly BlobContainerClient exports;
@@ -99,7 +102,7 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         }
         catch (RequestFailedException ex)
         {
-            throw ClassifyReadFailure(area, ex);
+            throw ClassifyReadFailure(area, objectKey, ex);
         }
         catch (AggregateException ex) when (IsExhaustedStorageRetry(ex))
         {
@@ -108,12 +111,15 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
     }
 
     /// <summary>
-    /// DOC-MO1: a 404 <c>BlobNotFound</c> on a committed area is confirmed missing bytes (G14 integrity), not an outage. A missing staging
-    /// object keeps the existing pre-commit handling; a missing container (a deployment or configuration fault: reads never create
-    /// containers) and every other status stay a fail-closed, retryable <see cref="IOException"/>.
+    /// DOC-MO1: a 404 <c>BlobNotFound</c> on a committed area is confirmed missing bytes (G14 integrity), not an outage. Phase C13 (WP-0 §3.8,
+    /// "Missing staged import parts"): so is a staged import object (a staging key under <see cref="ImportStagingPrefix"/>), whose parts
+    /// digest the Authority binds. Any other missing staging object keeps the existing pre-commit handling; a missing container (a
+    /// deployment or configuration fault: reads never create containers) and every other status stay a fail-closed, retryable
+    /// <see cref="IOException"/>.
     /// </summary>
-    internal static Exception ClassifyReadFailure(StorageArea area, RequestFailedException exception) =>
-        area is StorageArea.Documents or StorageArea.Exports && exception.Status == 404 && string.Equals(exception.ErrorCode, BlobErrorCode.BlobNotFound.ToString(), StringComparison.Ordinal)
+    internal static Exception ClassifyReadFailure(StorageArea area, string objectKey, RequestFailedException exception) =>
+        (area is StorageArea.Documents or StorageArea.Exports || (area == StorageArea.Staging && (objectKey ?? string.Empty).StartsWith(ImportStagingPrefix, StringComparison.Ordinal)))
+        && exception.Status == 404 && string.Equals(exception.ErrorCode, BlobErrorCode.BlobNotFound.ToString(), StringComparison.Ordinal)
             ? new StoredObjectMissingException(area, exception)
             : new IOException("blob read failed: " + exception.Status, exception);
 

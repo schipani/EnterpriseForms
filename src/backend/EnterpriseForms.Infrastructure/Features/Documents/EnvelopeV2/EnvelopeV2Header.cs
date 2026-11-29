@@ -259,6 +259,9 @@ internal sealed class EnvelopeV2KeySchedule : IDisposable
     /// <summary>Phase C12: the single-use key of one export part attempt (H0 is the export part header prefix, the context C_exp).</summary>
     public byte[] ExportPartKey(ReadOnlySpan<byte> h0, ReadOnlySpan<byte> exportContext) => Expand(EnvelopeV2Format.ExportPartLabel, h0, exportContext);
 
+    /// <summary>Phase C13: the single-use key of one staged import object (H0 is the import header prefix, the context C_imp).</summary>
+    public byte[] ImportStagingKey(ReadOnlySpan<byte> h0, ReadOnlySpan<byte> importContext) => Expand(EnvelopeV2Format.ImportStagingLabel, h0, importContext);
+
     /// <summary>Constant-time comparison of a stored commitment with the one this seed produces for <paramref name="h0"/>.</summary>
     public bool Commits(ReadOnlySpan<byte> h0, ReadOnlySpan<byte> storedCommitment)
     {
