@@ -24,7 +24,9 @@ public interface IFileStorageProvider
 
     /// <summary>
     /// Opens an object for reading. For the committed areas (<see cref="StorageArea.Documents"/>, <see cref="StorageArea.Exports"/>) a
-    /// confirmed absent object throws <see cref="StoredObjectMissingException"/> (DOC-MO1); every other failure is an <see cref="IOException"/>.
+    /// confirmed absent object throws <see cref="StoredObjectMissingException"/> (DOC-MO1); every other failure to open is an
+    /// <see cref="IOException"/>. A deletion or overwrite after the stream was opened surfaces from the stream's reads (the download
+    /// is aborted; it is not classified as missing bytes).
     /// </summary>
     Task<Stream> OpenReadAsync(StorageArea area, string objectKey, CancellationToken cancellationToken);
 

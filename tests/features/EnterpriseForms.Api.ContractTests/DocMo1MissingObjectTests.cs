@@ -14,7 +14,7 @@ using static EnterpriseForms.Api.ContractTests.C12ExportWorld;
 namespace EnterpriseForms.Api.ContractTests;
 
 /// <summary>
-/// DOC-MO1 (C12 WP-0 Â§18 R7; G14 CLAUDE.md Â§4R item 3): a committed object that storage confirms missing is an integrity failure, never a
+/// DOC-MO1 (C12 WP-0 §18 R7; G14 CLAUDE.md §4R item 3): a committed object that storage confirms missing is an integrity failure, never a
 /// retryable outage. Provider classification, export generation and export download. The document download path and the real-service
 /// behaviour (Azurite deletion, incident deduplication) are covered by the focused Stage B class <c>DocMo1MissingObjectStageBTests</c>.
 /// </summary>
@@ -124,6 +124,26 @@ public sealed class DocMo1MissingObjectTests
 
         Assert.Equal(("STORAGE_UNAVAILABLE", 503), (error.ErrorCode, error.HttpStatusCode));
         Assert.Equal(ExportJobStates.Ready, world.Store.Jobs.Single().ExportJobState);
+        Assert.DoesNotContain(world.Incidents.Observations, o => o.IncidentTypeName == SecurityIncidentTypes.ConfirmedIntegrityMismatch);
+    }
+    [Fact]
+    public async Task AnExpiryPurgeDuringTheStreamEndsTheDownloadWithoutATamperIncidentOrInvalidation()
+    {
+        // DOC-MO1 review finding 1: the sweeper commits Expired, revokes and deletes the parts after the download was admitted.
+        var world = new C12ExportWorld(records: 2, documents: true);
+        var job = await world.SubmitAsync(documents: true);
+        await world.RunToEndAsync(As(Owner), job.ExportJobId);
+        var authorization = await world.Downloads.AuthorizeAsync(As(Owner), job.ExportJobId, new CreateExportDownloadAuthorizationRequest(true), Ct);
+        var content = await world.Downloads.DownloadAsync(As(Owner), job.ExportJobId, authorization.DownloadAuthorizationId, Ct);
+
+        world.Clock.Advance(TimeSpan.FromHours(25));
+        Assert.Equal(1, (await world.Sweeper.SweepAsync(Ct)).JobsExpired);
+        Assert.DoesNotContain(world.Storage.Objects.Keys, k => k.Area == StorageArea.Exports);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => content.WriteTo(new MemoryStream(), Ct));
+
+        Assert.Equal(ExportJobStates.Expired, world.Store.Jobs.Single().ExportJobState);
+        Assert.Null(world.Store.Jobs.Single().InvalidationReasonCode);
         Assert.DoesNotContain(world.Incidents.Observations, o => o.IncidentTypeName == SecurityIncidentTypes.ConfirmedIntegrityMismatch);
     }
 }

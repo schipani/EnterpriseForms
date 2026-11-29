@@ -149,11 +149,9 @@ public sealed class DocMo1MissingObjectStageBTests(StageBFixture fixture)
         var partKey = h.BusinessScalar($"SELECT storage_object_key FROM export_job_parts WHERE export_job_id = '{healthyJob:D}' AND part_committed_on IS NOT NULL ORDER BY part_sequence_number LIMIT 1;");
         Assert.Equal(202, Probe.DeleteBlob("exports", partKey));
         var authorization = await h.SendAsync(HttpMethod.Post, $"/api/v1/exports/{healthyJob:D}/download-authorizations", s.Clerk, session, new { useDevelopmentStepUp = true });
-        if (authorization.IsSuccess)
-        {
-            var download = await h.DownloadAsync(s.Clerk, session, healthyJob, authorization.Root.GetProperty("downloadAuthorizationId").GetGuid());
-            Assert.Equal(409, download.Status);
-        }
+        Assert.True(authorization.IsSuccess, authorization.Body);
+        var download = await h.DownloadAsync(s.Clerk, session, healthyJob, authorization.Root.GetProperty("downloadAuthorizationId").GetGuid());
+        Assert.Equal(409, download.Status);
 
         Assert.Equal("Invalidated", h.State(healthyJob));
         Assert.True(h.BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{s.OrganizationId:D}' AND verification_error_code = 'EXPORT_PART_OBJECT_MISSING';") >= 1);
