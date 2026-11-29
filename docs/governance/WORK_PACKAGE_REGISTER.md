@@ -262,3 +262,17 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** formal C11 or C10 acceptance, production or Azure change, capability activation, C12.
 
 **Next permitted step:** the owner's formal C11 (and C10) Development/Test acceptance decisions; C12 WP-0 design only after a separate authorization.
+
+## Direct development checkpoint 17 — 2026-11-28 (C11 closeout integration; C12 WP-0 proposed, C-208)
+
+- **PR #92 integrated** (docs only): squash `90d3dedb` on `main`, pinned to `dd375df3`; tree identical; A-24 17/0/7 on `main`; post-merge ci 46209818860 and CodeQL 46209819017 passed.
+- **C12 WP-0 proposed:** `docs/architecture/PHASE_C12_WP0_EXPORT_CENTER_PROPOSAL.md`; corrected after one AI design review (4 blocking findings fixed); owner decisions OD-C12-1…4 open.
+- **Not done:** C12 implementation, Stage B, production or Azure change, capability activation, formal C10 or C11 acceptance, C13.
+
+**Next permitted step:** the owner's decisions on OD-C12-1…4 and C12 design approval; implementation only after a separate authorization.
+
+## Direct development checkpoint 18 — 2026-11-28 (C12 design approved, C-209)
+
+- **Owner decisions:** OD-C12-1 = A, OD-C12-2 = A, OD-C12-3 = A, OD-C12-4 = C (direction), incorporated in the WP-0 (§9, §3.4, §3.8.1).
+- **Second AI design review:** findings corrected (§14.1); no blocking finding remains.
+- **Authorized:** design integration (PR #93), then one consolidated, unmerged C12 Development/Test implementation PR, with focused Stage B prepared but not run.
