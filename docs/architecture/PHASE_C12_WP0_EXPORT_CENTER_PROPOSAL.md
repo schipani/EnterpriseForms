@@ -790,6 +790,7 @@ No blocking finding remains. No new owner decision is needed: restricting `recor
 | C12-WP2/WP3 business | `eb41ebfa`, Stage B `004bc59a` | `Exports` feature: `export_jobs`, `export_job_records`, `export_job_parts`, notification target; forward-only trigger; endpoints of §5; session-driven generation with leases; `export-artifact` part cipher (envelope v2 core, export AAD); JSON archive and CSV writers; stepwise publication and Bind; download with authentication pass, signature and statement verification and CONS-23 rechecks; Worker sweeper; notifications; audit |
 | C12-WP4 frontend | `03224acc` | PG-068, PG-026, app-shell export runner (per-job Web Lock, server lease authoritative), PG-015/PG-016 entry points, PG-009 notifications, Record exporters card, timeline kinds, ESLint boundary fixes, prepared `e2e/c12-pages.spec.ts` |
 | Review fixes | `ae2f6344`, `f4f5a6d5`, `acf06da5`, `6ee4d4ab`, `529db6de` | §15.2 |
+| CodeQL remediation | `99517cb1` | PR #94 CodeQL alerts #10 (`cs/user-controlled-bypass`: the Authority Check purpose came from the request body) and #9 (`js/incomplete-sanitization`, a test regex) fixed by code change, not dismissed (C-168 precedent): one Authority route per check purpose with a server-determined purpose and no purpose on the wire; the test matches by substring |
 
 ### 15.1 Signing reuse (OD-C12-4 C)
 
@@ -829,7 +830,7 @@ inferred from the code to fail without it. For the frontend, 23 new tests were s
 
 ### 15.3 Verification (final CI-equivalent checkpoint)
 
-On `529db6de` (Windows, Release; the same steps as `ci.yml`):
+On `529db6de` (Windows, Release; the same steps as `ci.yml`). After the CodeQL remediation `99517cb1`, the .NET gate was rerun: PASS, total 4,145, executed and passed 3,922, failed 0, authorized skips 223; `npm run check` 738 passed; no published OpenAPI drift (the internal Authority contract changed as intended). Results on `529db6de`:
 
 - solution build: 0 warnings, 0 errors; Stage A security and Stage B test projects build with 0 errors (compile only);
 - OpenAPI regenerated from compiled endpoints: no drift (`git diff --exit-code -- contracts/openapi`);
