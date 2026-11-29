@@ -6,7 +6,7 @@ using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.Documents.Documents;
 using EnterpriseForms.Application.Features.Documents.Ports;
-using EnterpriseForms.Application.Features.Exports.Artifacts;
+using EnterpriseForms.Application.Features.Exports.ArtifactFormat;
 using EnterpriseForms.Application.Features.Exports.Generation;
 using EnterpriseForms.Application.Features.Exports.Ports;
 using EnterpriseForms.Application.Features.Notifications;

@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using EnterpriseForms.Application.Features.Documents.Ports;
 using EnterpriseForms.Application.Features.Exports;
-using EnterpriseForms.Application.Features.Exports.Artifacts;
+using EnterpriseForms.Application.Features.Exports.ArtifactFormat;
 using EnterpriseForms.Application.Features.Exports.Ports;
 using EnterpriseForms.Domain.Features.Exports;
 using EnterpriseForms.Infrastructure.Features.Documents;

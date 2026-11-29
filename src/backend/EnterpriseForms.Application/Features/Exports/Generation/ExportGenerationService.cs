@@ -5,7 +5,7 @@ using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.Documents.Ports;
-using EnterpriseForms.Application.Features.Exports.Artifacts;
+using EnterpriseForms.Application.Features.Exports.ArtifactFormat;
 using EnterpriseForms.Application.Features.Exports.Ports;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
 using EnterpriseForms.Application.Features.FormRecords.Ports;

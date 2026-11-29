@@ -62,7 +62,7 @@ public sealed partial class DecryptionCallSiteTests
 
         ["EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource.OpenDocumentAsync -> IFileEncryptionService.DecryptVerifiedAsync"] =
             "Phase C12 export generation (WP-0 §3.3): only a document version of the Authority-verified, authorized projection read under the requester's own context (current versions: downloadable for partial readers; retained versions: full readers only, each from an earlier operation the Authority verified), streamed straight into the export part cipher (ciphertext-only parts, nothing on disk).",
-        ["EnterpriseForms.Application.Features.Exports.Artifacts.ExportArtifactReader.ReadAsync -> IExportArtifactCipher.DecryptPartAsync"] =
+        ["EnterpriseForms.Application.Features.Exports.ArtifactFormat.ExportArtifactReader.ReadAsync -> IExportArtifactCipher.DecryptPartAsync"] =
             "Phase C12 export artifact read-back (publication index, layout and manifest read-back; the download authentication pass and stream): only committed parts of the caller's own job, each authenticated under its identity (organization, job, sequence, attempt, final flag) and checked against its ciphertext digest; at download only after the Authority consumed a single-use download authorization of this session.",
 
         // ---- Worker, trusted internal operations (no plaintext released to a user) ----

@@ -190,7 +190,7 @@ public sealed record ExportScope(string Intent, string Format, string ScopeKind,
             throw new BusinessException("INVALID_REQUEST", 422, "presentation_iana_time_zone_id is required");
         }
 
-        _ = Artifacts.ExportJson.Zone(zone);
+        _ = ArtifactFormat.ExportJson.Zone(zone);
         return new ExportScope(intent, format, scopeKind!, formDefinitionId, scopeKind == ExportScopeKinds.RecordList ? recordIds!.ToList() : null, documents, related,
             selected?.Order().ToList(), zone);
     }

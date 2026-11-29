@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Documents.Ports;
-using EnterpriseForms.Application.Features.Exports.Artifacts;
+using EnterpriseForms.Application.Features.Exports.ArtifactFormat;
 using EnterpriseForms.Application.Features.Exports.Ports;
 using EnterpriseForms.Domain.Features.Exports;
 
