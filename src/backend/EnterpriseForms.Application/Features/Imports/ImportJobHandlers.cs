@@ -444,7 +444,33 @@ public sealed class ImportJobHandlers(
                 var parsed = ImportRowIssues.Parse(r.RowIssueCodesJson);
                 return new ImportRowIssueResponse(r.RowNumber, r.ItemPath, r.RowOutcomeCode, parsed.Codes, parsed.FieldKeys, parsed.ColumnIndexes);
             }).ToList();
-        return Summary(job, received, reports, issues);
+        return Summary(job, received, reports, issues) with { SavedMapping = SavedMapping(job) };
+    }
+
+    /// <summary>
+    /// The stored mapping as the importer saved it (structure only: no value, no header; JSON exclusions are keyed MACs and are only counted).
+    /// Null while no mapping is saved, or when the stored form cannot be read (the dry run then refuses it with IMPORT_MAPPING_INVALID).
+    /// </summary>
+    public static ImportSavedMappingResponse? SavedMapping(ImportJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        if (string.IsNullOrEmpty(job.MappingConfigurationJson))
+        {
+            return null;
+        }
+
+        ImportMappingConfiguration mapping;
+        try
+        {
+            mapping = ImportMappingConfiguration.Parse(job.MappingConfigurationJson);
+        }
+        catch (BusinessException)
+        {
+            return null;
+        }
+
+        return new ImportSavedMappingResponse(mapping.Columns, mapping.ExcludedFieldIds, mapping.ExcludedSourceKeyMacs.Count, mapping.ExcludeFieldsNotInTargetVersion, mapping.Presets,
+            mapping.OwnerSubjectKind, mapping.OwnerTeamId, mapping.DuplicateDetection);
     }
 
     public static IReadOnlyList<ImportCollisionGroup> CollisionGroups(ImportJob job) =>

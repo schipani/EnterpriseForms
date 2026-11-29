@@ -1,4 +1,4 @@
-import type { FormDefinitionDetailResponse, ImportColumnMapping, ImportParsingPresets, UpdateImportMappingRequest } from "@enterpriseforms/api-client";
+import type { FormDefinitionDetailResponse, ImportColumnMapping, ImportParsingPresets, ImportSavedMappingResponse, UpdateImportMappingRequest } from "@enterpriseforms/api-client";
 import { topLevelFieldElements, tryParseLayout } from "@enterpriseforms/form-renderer";
 
 /**
@@ -136,4 +136,37 @@ export function mappingRequest(draft: MappingDraft): UpdateImportMappingRequest 
     ownerTeamId: draft.ownerSubjectKind === "Team" ? draft.ownerTeamId : null,
     duplicateDetection: draft.duplicateDetection,
   };
+}
+
+/**
+ * Restores the CSV column choices of a saved mapping (C-218) when the importer reopens the job: the server returns the mapping's structure
+ * only (column indexes and targets, never a header), and the headers come from the file read again in this tab. The saved choices are used
+ * only when they cover exactly the columns of that file; a field that can no longer receive a CSV value (the form was published again)
+ * becomes unset, and an owner, team, share or role column is always Do not import. Returns null when the saved mapping does not fit, so
+ * the step starts from scratch as before.
+ */
+export function restoreColumnChoices(
+  saved: Pick<ImportSavedMappingResponse, "columns"> | null | undefined,
+  headers: readonly string[],
+  csvFieldKeys: ReadonlySet<string>,
+  isOwnershipHeader: (header: string) => boolean,
+): ColumnChoice[] | null {
+  const columns = saved?.columns;
+  if (!columns || columns.length !== headers.length) return null;
+  const byIndex = new Map(columns.map((column) => [Number(column.columnIndex), column]));
+  if (byIndex.size !== headers.length || headers.some((_, index) => !byIndex.has(index))) return null;
+  return headers.map((header, index): ColumnChoice => {
+    if (isOwnershipHeader(header)) return { kind: "do-not-import" };
+    const column = byIndex.get(index)!;
+    switch (column.target) {
+      case "Field":
+        return column.fieldKey && csvFieldKeys.has(column.fieldKey) ? { kind: "field", fieldKey: column.fieldKey } : { kind: "unset" };
+      case "SourceRecordKey":
+        return { kind: "source-record-key" };
+      case "DoNotImport":
+        return { kind: "do-not-import" };
+      default:
+        return { kind: "unset" };
+    }
+  });
 }

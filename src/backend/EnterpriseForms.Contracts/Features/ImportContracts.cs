@@ -96,7 +96,25 @@ public sealed record ImportJobResponse(
     bool ProcessingPausesWhenTabsClosed,
     IReadOnlyList<string> AvailableReports,
     IReadOnlyList<ImportCollisionGroupResponse> CollisionGroups,
-    IReadOnlyList<ImportRowIssueResponse> RowIssues);
+    IReadOnlyList<ImportRowIssueResponse> RowIssues,
+    ImportSavedMappingResponse? SavedMapping = null);
+
+/// <summary>
+/// The job's saved mapping, returned to the importer only (a job of another user answers 404), so PG-076 can reopen the mapping step where it
+/// was left. It is the stored structure, never source data: CSV columns by index with their target (no header text is stored or returned; the
+/// browser reads the headers from the file again), archive exclusions as target field ids, the presets, the owner choice and duplicate
+/// detection. JSON source keys that were marked Do not import are stored only as keyed MACs, so they are not returned; only their number is.
+/// Absent in the job list and while no mapping is saved.
+/// </summary>
+public sealed record ImportSavedMappingResponse(
+    IReadOnlyList<ImportColumnMapping>? Columns,
+    IReadOnlyList<Guid> ExcludedFieldIds,
+    int ExcludedSourceKeyCount,
+    bool ExcludeFieldsNotInTargetVersion,
+    ImportParsingPresets Presets,
+    string OwnerSubjectKind,
+    Guid? OwnerTeamId,
+    bool DuplicateDetection);
 
 public sealed record ImportJobPageResponse(IReadOnlyList<ImportJobResponse> Jobs, string? NextCursor);
 

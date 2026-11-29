@@ -254,6 +254,85 @@ describe("PG-076 source and mapping", () => {
     });
   });
 
+  it("reopens the mapping step with the saved mapping (C-218): column targets by index, presets and duplicate detection, headers read locally", async () => {
+    const savedMapping = {
+      columns: [
+        { columnIndex: 0, target: "DoNotImport", fieldKey: null },
+        { columnIndex: 1, target: "Field", fieldKey: "family_name" },
+        { columnIndex: 2, target: "SourceRecordKey", fieldKey: null },
+      ],
+      excludedFieldIds: [],
+      excludedSourceKeyCount: 0,
+      excludeFieldsNotInTargetVersion: false,
+      presets: { dateFormat: "dd/MM/yyyy", numberFormat: "fr-CA", timeZone: "America/Toronto" },
+      ownerSubjectKind: "User",
+      ownerTeamId: null,
+      duplicateDetection: true,
+    };
+    withJob(importJob("Uploaded", 3, { mappingConfigured: true, duplicateDetectionEnabled: true, savedMapping }));
+    runner.file.mockReturnValue(new File(["Owner,Family Name,Legacy Id\r\nx,Tremblay,L1\r\n"], "people.csv"));
+    api.imports.updateMapping.mockResolvedValue({ result: importJob("Uploaded", 4, { mappingConfigured: true, duplicateDetectionEnabled: true, savedMapping }) });
+    renderPage();
+    await userEvent.click((await screen.findAllByRole("button", { name: "Change the mapping" }))[0]!);
+    expect(await screen.findByRole("heading", { name: "2. Map the source" })).toBeInTheDocument();
+    expect(screen.getByText("The saved mapping of this import")).toBeInTheDocument();
+    const save = await screen.findByRole("button", { name: "Save mapping" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(api.imports.updateMapping).toHaveBeenCalled());
+    const [, request, revision] = api.imports.updateMapping.mock.calls[0]!;
+    expect(revision).toBe(3);
+    expect(request).toMatchObject({
+      columns: savedMapping.columns,
+      excludedSourceKeys: null,
+      presets: savedMapping.presets,
+      ownerSubjectKind: "User",
+      duplicateDetection: true,
+    });
+  });
+
+  it("does not reuse a saved CSV mapping that does not fit the file, and keeps an owner column Do not import", async () => {
+    const savedMapping = {
+      columns: [
+        { columnIndex: 0, target: "Field", fieldKey: "family_name" },
+        { columnIndex: 1, target: "Field", fieldKey: "risk_level" },
+      ],
+      excludedFieldIds: [],
+      excludedSourceKeyCount: 0,
+      excludeFieldsNotInTargetVersion: false,
+      presets: { dateFormat: "yyyy-MM-dd", numberFormat: "Invariant", timeZone: "Etc/UTC" },
+      ownerSubjectKind: "User",
+      ownerTeamId: null,
+      duplicateDetection: false,
+    };
+    withJob(importJob("Uploaded", 3, { mappingConfigured: true, savedMapping }));
+    runner.file.mockReturnValue(new File(["Owner,Family Name,risk_level\r\nx,Tremblay,high\r\n"], "people.csv"));
+    renderPage();
+    await userEvent.click((await screen.findAllByRole("button", { name: "Change the mapping" }))[0]!);
+    expect(await screen.findByRole("combobox", { name: /Column 3, .risk_level./ })).toBeInTheDocument();
+    // Two saved columns for a three-column file: the step starts from scratch, so a column is unset and the mapping cannot be saved yet.
+    expect(screen.getByRole("button", { name: "Save mapping" })).toBeDisabled();
+    expect(screen.getByText("Choose a field, Do not import or the source record key for every column.")).toBeInTheDocument();
+  });
+
+  it("a JSON import's saved mapping states how many keys must be marked Do not import again", async () => {
+    const savedMapping = {
+      columns: null,
+      excludedFieldIds: [],
+      excludedSourceKeyCount: 2,
+      excludeFieldsNotInTargetVersion: false,
+      presets: { dateFormat: "yyyy-MM-dd", numberFormat: "Invariant", timeZone: "Etc/UTC" },
+      ownerSubjectKind: "User",
+      ownerTeamId: null,
+      duplicateDetection: false,
+    };
+    withJob(importJob("Uploaded", 3, { sourceFormat: "Json", mappingConfigured: true, savedMapping }));
+    runner.file.mockReturnValue(new File(['{"format":"enterpriseforms.import.records.v1","records":[{"values":{"family_name":"a"}}]}'], "people.json"));
+    renderPage();
+    await userEvent.click((await screen.findAllByRole("button", { name: "Change the mapping" }))[0]!);
+    expect(await screen.findByText(/The 2 keys you marked Do not import are not sent back to the browser/)).toBeInTheDocument();
+  });
+
   it("runs the dry run of a saved mapping and explains a mapping refusal", async () => {
     withJob(importJob("Uploaded", 3, { mappingConfigured: true }));
     api.imports.dryRun.mockRejectedValue(refused(422, "MAPPING_INCOMPLETE"));

@@ -115,6 +115,7 @@ export type CompleteImportSourceRequest = S["CompleteImportSourceRequest"];
 export type ImportColumnMapping = S["ImportColumnMapping"];
 export type ImportParsingPresets = S["ImportParsingPresets"];
 export type UpdateImportMappingRequest = S["UpdateImportMappingRequest"];
+export type ImportSavedMappingResponse = S["ImportSavedMappingResponse"];
 export type ImportDuplicateChoice = S["ImportDuplicateChoice"];
 export type ResolveImportDuplicatesRequest = S["ResolveImportDuplicatesRequest"];
 export type ApproveImportRequest = S["ApproveImportRequest"];

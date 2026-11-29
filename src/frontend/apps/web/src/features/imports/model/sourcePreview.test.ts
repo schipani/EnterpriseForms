@@ -1,6 +1,6 @@
 import type { FormDefinitionDetailResponse } from "@enterpriseforms/api-client";
 import { describe, expect, it } from "vitest";
-import { mappingProblems, mappingRequest, targetCatalog, type MappingDraft } from "./mappingModel";
+import { mappingProblems, mappingRequest, restoreColumnChoices, targetCatalog, type MappingDraft } from "./mappingModel";
 import { discoverJsonKeys, isOwnershipHeader, parseCsvHeader, parseKeyList, readCsvHeader, suggestField } from "./sourcePreview";
 
 /**
@@ -151,5 +151,27 @@ describe("target catalog and mapping request", () => {
     expect(mappingRequest({ ...base, format: "Json", excludedSourceKeys: ["nickname"], excludeFieldsNotInTargetVersion: true })).toMatchObject({ columns: null, excludedSourceKeys: ["nickname"], excludeFieldsNotInTargetVersion: false, presets: null });
     expect(mappingRequest({ ...base, format: "JsonArchive", excludeFieldsNotInTargetVersion: true, ownerSubjectKind: "Team", ownerTeamId: "0199a2b3-c4d5-7e6f-8123-456789abc0d1" })).toMatchObject({ columns: null, excludeFieldsNotInTargetVersion: true, presets: null, ownerSubjectKind: "Team", ownerTeamId: "0199a2b3-c4d5-7e6f-8123-456789abc0d1" });
     expect(mappingProblems({ ...base, format: "Json" }, 2)).toEqual(["keys-unconfirmed"]);
+  });
+});
+
+describe("restoring a saved CSV mapping (C-218)", () => {
+  const eligible = new Set(["family_name", "risk_level"]);
+  const column = (columnIndex: number, target: string, fieldKey: string | null = null) => ({ columnIndex, target, fieldKey });
+
+  it("restores the saved targets by index; a field no longer eligible is unset and an owner column stays Do not import", () => {
+    const saved = { columns: [column(0, "Field", "family_name"), column(1, "Field", "retired_field"), column(2, "SourceRecordKey"), column(3, "Field", "risk_level")] };
+    expect(restoreColumnChoices(saved, ["Name", "Old", "Key", "owner_user_id"], eligible, isOwnershipHeader)).toEqual([
+      { kind: "field", fieldKey: "family_name" },
+      { kind: "unset" },
+      { kind: "source-record-key" },
+      { kind: "do-not-import" },
+    ]);
+  });
+
+  it("returns null when the saved mapping does not cover exactly the columns of the file, or there is none", () => {
+    expect(restoreColumnChoices({ columns: [column(0, "DoNotImport")] }, ["a", "b"], eligible, isOwnershipHeader)).toBeNull();
+    expect(restoreColumnChoices({ columns: [column(0, "DoNotImport"), column(2, "DoNotImport")] }, ["a", "b"], eligible, isOwnershipHeader)).toBeNull();
+    expect(restoreColumnChoices({ columns: null }, ["a"], eligible, isOwnershipHeader)).toBeNull();
+    expect(restoreColumnChoices(null, ["a"], eligible, isOwnershipHeader)).toBeNull();
   });
 });

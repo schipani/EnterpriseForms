@@ -220,8 +220,8 @@ Import cards on PG-026 show the state, the counts from Authority evidence and th
   the session digest and the organization.
 - **Staging.** Chunks are written to the existing staging area under `imports/`. Each part is encrypted under `import-staging`, with
   AAD binding the organization, the purpose token, the import job id, the part sequence, the attempt id and an **object kind**
-  (`SourcePart`, `Report`, `JobSeed`), so a sealed seed, a source part and a report key can never be substituted for one another
-  (review 2, m5).
+  (`SourcePart`, `DryRunReport`, `ExecutionReport`, `JobSeed`; the two report kinds are bound separately, §3.14), so a sealed
+  seed, a source part and a report of either kind can never be substituted for one another (review 2, m5).
 - **Parts digest.** At completion the business computes a **parts digest**: the sequence, attempt and ciphertext SHA-256 of every part,
   and the final count. It follows the C12 `artifactPartsDigest` pattern and is bound in the Authority at the dry run (§3.4). A missing,
   extra, truncated or other-attempt part is then detected (finding M1).
@@ -643,6 +643,36 @@ notifications for rejected documents also go to the importer.
 - **Authority `Imports`.** It owns `import_authorizations`, `import_authorization_items`, `record_importer` and
   `RegisterImportedRecords`, and enforces content `Prepare`/`Commit` for import-registered records.
 - **Frontend.** `features/imports` (PG-076 and the runner) and `features/jobs` (import cards).
+
+### 3.14 Implementation clarifications (C-218, 2026-11-29, Dev/Test, unreviewed)
+
+These record how the Development/Test implementation on `c13/import-center` resolved points that the design above left open, after a
+focused AI review of the backend (one Claude Code subagent; not an independent human review). They change no owner decision and are
+not accepted.
+
+- **Staging object kinds (review m8).** The staging AAD binds `DryRunReport` and `ExecutionReport` as separate object kinds, next to
+  `SourcePart` and `JobSeed` (§3.3), so a dry-run report cannot be served as the execution report or the reverse.
+- **Pacing (review M8).** The PB-09 default of §3.6 is implemented as 5 records per second sustained per organization, with a burst of
+  one registration batch (25 items). The reservation is taken under a per-organization advisory lock and kept in
+  `import_jobs.pacing_reserved_until`, so over any t seconds an organization commits at most 5·t + 25 imported records.
+- **Duplicates after approval (review M1).** An execution step does not recompute collision groups from the live ledger. A source record
+  key that another import committed after this approval is a per-item outcome, `IMPORT_DUPLICATE_DETECTED`, checked before registration
+  and again under the organization's import lock at commit; it is not a job failure.
+- **Catalog changes after approval (review M1).** Each step first authenticates the import's own inputs (mapping, presets, exclusions,
+  owner, approved duplicate resolution, digests) against the Authority's dry-run digest; a rewrite fails the job with an integrity
+  incident. A business catalog change after approval (a deactivated relationship, changed fields or options) that no longer reproduces
+  the approved item set makes the job `Stale`, without an integrity incident.
+- **Document resume (review M3).** Document versions resume from the Authority evidence head (committed version + 1). Upload sessions
+  only name the attachment that a deterministic key produced; any disagreement with the evidence fails closed with
+  `IMPORT_DOCUMENT_EVIDENCE_MISMATCH`.
+- **One more internal Authority route.** Besides the six operations listed in §5, the Authority exposes the read-only
+  `CheckImportPermission` (`POST /import-authorizations/permission`): `import_records` and `create_record` on the named forms, for the
+  business checks at job creation, source completion and dry run, before an approval exists. It records nothing and never advances the
+  authorization revision.
+- **Reopening a job (C-218).** `GET /imports/{id}` (and the other single-job responses) return the job's saved mapping to the importer
+  only, as structure: CSV column targets by index, archive exclusions as field ids, presets, owner and duplicate detection. No value or
+  header is stored or returned; JSON keys marked Do not import are stored only as keyed MACs and are returned as a count. Import
+  notifications carry the import job id, so PG-009 links to `/app/imports/new?job=<id>`.
 
 ## 4. Revocation and G10
 

@@ -44,9 +44,16 @@ function NotificationTarget({ item }: { item: NotificationResponse }) {
   if (item.exportJobId) {
     return <Link to="/app/jobs">Open my jobs</Link>;
   }
-  // Phase C13: the notification response carries no import job id, so the link opens PG-026, where every import has its own card.
+  // Phase C13: an import notification opens its own import in PG-076 (`?job=` reopens it at its current step; the server answers 404 for
+  // anyone but the importer). Without an id the link falls back to PG-026, where every import has its own card.
   if (IMPORT_KINDS.has(item.notificationKindName)) {
-    return <Link to="/app/jobs">Open my jobs</Link>;
+    return item.importJobId ? (
+      <Link to="/app/imports/new" search={{ job: item.importJobId }}>
+        Open the import
+      </Link>
+    ) : (
+      <Link to="/app/jobs">Open my jobs</Link>
+    );
   }
   return null;
 }

@@ -4,7 +4,7 @@ import { Badge, Button, Card, Checkbox, LoadingBlock, RadioGroup, SearchableSele
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "../../support";
-import { DATE_PRESETS, MAPPING_PROBLEM_TEXT, NUMBER_PRESETS, mappingProblems, mappingRequest, type ColumnChoice, type MappingDraft, type TargetCatalog, type TargetField } from "../model/mappingModel";
+import { DATE_PRESETS, MAPPING_PROBLEM_TEXT, NUMBER_PRESETS, mappingProblems, mappingRequest, restoreColumnChoices, type ColumnChoice, type MappingDraft, type TargetCatalog, type TargetField } from "../model/mappingModel";
 import { importErrorMessage, importFormatLabel } from "../model/importText";
 import { discoverJsonKeys, isOwnershipHeader, parseKeyList, readCsvHeader, suggestField } from "../model/sourcePreview";
 import { useImportRunner, useImportRunnerEntry } from "./ImportRunnerProvider";
@@ -16,7 +16,9 @@ const CLASSIFICATION_TONE: Record<string, "neutral" | "info" | "warning" | "dang
  * chosen file (the server never returns headers); each needs a field, Do not import, or the source record key. Owner, team, share and role
  * columns offer Do not import only. JSON sources list the root keys that are not fields of the form, each to be marked Do not import, and
  * archives can leave out values of fields that are not in the current version. Nothing is applied without the importer's choice; the
- * mapping is saved with If-Match and the dry run follows.
+ * mapping is saved with If-Match and the dry run follows. When the job already has a saved mapping (C-218), the step reopens with it: the
+ * server returns its structure only (column targets by index, presets, archive option, owner and duplicate detection), and the CSV
+ * headers are read from the file again in this tab. JSON keys marked Do not import are not returned (they could be data), only their number.
  */
 export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: ImportJobResponse; catalog: TargetCatalog; onSaved: (job: ImportJobResponse) => void; onError?: () => void }) {
   const api = useApi();
@@ -30,6 +32,9 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
   // The entry re-renders this step when a file is attached again; the file itself is read from the runner.
   void entry;
 
+  // The saved mapping as it was when the step opened; later reads of the job do not overwrite the importer's edits.
+  const [saved] = useState(() => job.savedMapping ?? null);
+  const restoredCsv = csv && saved?.columns ? saved : null;
   const [headers, setHeaders] = useState<string[] | null>(null);
   const [headerProblem, setHeaderProblem] = useState<string | null>(null);
   const [columns, setColumns] = useState<ColumnChoice[]>([]);
@@ -37,14 +42,17 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
   const [discoveryProblem, setDiscoveryProblem] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const [extraKeys, setExtraKeys] = useState("");
-  const [excludeNotInVersion, setExcludeNotInVersion] = useState(false);
-  const [dateFormat, setDateFormat] = useState<string>("yyyy-MM-dd");
-  const [numberFormat, setNumberFormat] = useState<string>("Invariant");
-  const [zoneChoice, setZoneChoice] = useState<string | null>(null);
+  const [excludeNotInVersion, setExcludeNotInVersion] = useState(format === "JsonArchive" && saved?.excludeFieldsNotInTargetVersion === true);
+  const [dateFormat, setDateFormat] = useState<string>(restoredCsv?.presets.dateFormat ?? "yyyy-MM-dd");
+  const [numberFormat, setNumberFormat] = useState<string>(restoredCsv?.presets.numberFormat ?? "Invariant");
+  const [zoneChoice, setZoneChoice] = useState<string | null>(restoredCsv?.presets.timeZone ?? null);
   const timeZone = zoneChoice ?? formatter.settings.timeZone;
   const [owner, setOwner] = useState<"User" | "Team">(job.ownerSubjectKind === "Team" ? "Team" : "User");
   const [teamId, setTeamId] = useState<string | undefined>(job.ownerTeamId ?? undefined);
   const [duplicateDetection, setDuplicateDetection] = useState(job.duplicateDetectionEnabled);
+
+  const csvFieldKeys = useMemo(() => new Set(catalog.fields.filter((field) => field.csvEligible).map((field) => field.fieldKey)), [catalog.fields]);
+  const hiddenExclusions = format === "Json" ? Number(saved?.excludedSourceKeyCount ?? 0) : 0;
 
   const zones = useQuery({ queryKey: ["catalog", "time-zones", "organization"], queryFn: ({ signal }) => api.regional.timeZones(true, signal).then((r) => r.result), staleTime: Infinity, enabled: csv });
   const teams = useQuery({ queryKey: ["teams", session.session?.organizationId ?? "none", "names"], queryFn: ({ signal }) => api.teams.names(signal).then((r) => r.result), enabled: owner === "Team" });
@@ -59,7 +67,11 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
         if (result.ok) {
           setHeaders(result.headers);
           setHeaderProblem(null);
-          setColumns((current) => (current.length === result.headers.length ? current : result.headers.map((header) => (isOwnershipHeader(header) ? { kind: "do-not-import" } : { kind: "unset" }))));
+          setColumns((current) =>
+            current.length === result.headers.length
+              ? current
+              : (restoreColumnChoices(saved, result.headers, csvFieldKeys, isOwnershipHeader) ?? result.headers.map((header) => (isOwnershipHeader(header) ? { kind: "do-not-import" } : { kind: "unset" }))),
+          );
         } else {
           setHeaders(null);
           setHeaderProblem(result.reason === "empty" ? "The file has no header row." : result.reason === "too-long" ? "The header row could not be read within the first megabyte of the file." : "The header row is not valid CSV.");
@@ -80,7 +92,7 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
     return () => {
       live = false;
     };
-  }, [file, csv, format, catalog.fieldKeys, catalog.groupKeys]);
+  }, [file, csv, format, catalog.fieldKeys, catalog.groupKeys, csvFieldKeys, saved]);
 
   const eligible = catalog.fields.filter((field) => field.csvEligible);
   const unconfirmed = (discovered ?? []).filter((key) => !confirmed.has(key)).length;
@@ -116,6 +128,14 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
   return (
     <div className="flex flex-col gap-4">
       {needsFile ? <ReselectFile job={job} purpose={csv ? "read its column headers" : "list its keys"} /> : null}
+      {saved ? (
+        <StatusMessage tone="info" title="The saved mapping of this import">
+          Your earlier choices are shown again. Check them and save the mapping; saving replaces the earlier mapping, and an earlier dry run then has to run again.
+          {hiddenExclusions > 0
+            ? ` The ${hiddenExclusions === 1 ? "key" : `${hiddenExclusions} keys`} you marked Do not import ${hiddenExclusions === 1 ? "is" : "are"} not sent back to the browser (keys could be data): mark ${hiddenExclusions === 1 ? "it" : "them"} again below.`
+            : ""}
+        </StatusMessage>
+      ) : null}
 
       {csv && headers ? (
         <Card title={`Map the ${headers.length} ${headers.length === 1 ? "column" : "columns"}`}>

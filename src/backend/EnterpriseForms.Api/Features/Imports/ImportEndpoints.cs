@@ -151,7 +151,7 @@ public static class ImportEndpoints
                 return Ok(http, await handlers.GetAsync(Context(http), importJobId, cancellationToken).ConfigureAwait(false));
             })
             .WithName("GetImport")
-            .WithSummary("One of the caller's imports (ETag \"{id}:{revision}\"): state, counts from Authority evidence, row issues (codes only) and collision groups.")
+            .WithSummary("One of the caller's imports (ETag \"{id}:{revision}\"): state, counts from Authority evidence, row issues (codes only), collision groups and the saved mapping (its structure only: columns by index, exclusions as field ids or a count, presets, owner and duplicate detection; never a value or header).")
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         imports.MapGet("/{importJobId:guid}/reports/{reportKind}", static async Task (Guid importJobId, string reportKind, HttpContext http, ImportJobHandlers handlers, CancellationToken cancellationToken) =>

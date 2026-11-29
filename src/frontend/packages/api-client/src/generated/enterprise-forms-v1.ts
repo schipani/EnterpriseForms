@@ -2994,7 +2994,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One of the caller's imports (ETag "{id}:{revision}"): state, counts from Authority evidence, row issues (codes only) and collision groups. */
+        /** One of the caller's imports (ETag "{id}:{revision}"): state, counts from Authority evidence, row issues (codes only), collision groups and the saved mapping (its structure only: columns by index, exclusions as field ids or a count, presets, owner and duplicate detection; never a value or header). */
         get: operations["GetImport"];
         put?: never;
         post?: never;
@@ -4380,6 +4380,7 @@ export interface components {
             availableReports: string[];
             collisionGroups: components["schemas"]["ImportCollisionGroupResponse"][];
             rowIssues: components["schemas"]["ImportRowIssueResponse"][];
+            savedMapping?: null | components["schemas"]["ImportSavedMappingResponse"];
         };
         ImportParsingPresets: {
             /** @default yyyy-MM-dd */
@@ -4397,6 +4398,18 @@ export interface components {
             codes: string[];
             fieldKeys: string[];
             columnIndexes: (number | string)[];
+        };
+        ImportSavedMappingResponse: {
+            columns: null | components["schemas"]["ImportColumnMapping"][];
+            excludedFieldIds: string[];
+            /** Format: int32 */
+            excludedSourceKeyCount: number | string;
+            excludeFieldsNotInTargetVersion: boolean;
+            presets: components["schemas"]["ImportParsingPresets"];
+            ownerSubjectKind: string;
+            /** Format: uuid */
+            ownerTeamId: null | string;
+            duplicateDetection: boolean;
         };
         ImportSourceChunkReceiptResponse: {
             /** Format: uuid */
@@ -4565,6 +4578,8 @@ export interface components {
             isRead: boolean;
             /** Format: uuid */
             exportJobId?: null | string;
+            /** Format: uuid */
+            importJobId?: null | string;
         };
         NotificationUnreadCountResponse: {
             /** Format: int32 */

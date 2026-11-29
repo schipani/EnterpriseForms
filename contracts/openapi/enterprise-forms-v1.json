@@ -8748,7 +8748,7 @@
         "tags": [
           "Imports"
         ],
-        "summary": "One of the caller's imports (ETag \"{id}:{revision}\"): state, counts from Authority evidence, row issues (codes only) and collision groups.",
+        "summary": "One of the caller's imports (ETag \"{id}:{revision}\"): state, counts from Authority evidence, row issues (codes only), collision groups and the saved mapping (its structure only: columns by index, exclusions as field ids or a count, presets, owner and duplicate detection; never a value or header).",
         "operationId": "GetImport",
         "parameters": [
           {
@@ -14348,6 +14348,16 @@
             "items": {
               "$ref": "#/components/schemas/ImportRowIssueResponse"
             }
+          },
+          "savedMapping": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImportSavedMappingResponse"
+              }
+            ]
           }
         }
       },
@@ -14415,6 +14425,64 @@
               ],
               "format": "int32"
             }
+          }
+        }
+      },
+      "ImportSavedMappingResponse": {
+        "required": [
+          "columns",
+          "excludedFieldIds",
+          "excludedSourceKeyCount",
+          "excludeFieldsNotInTargetVersion",
+          "presets",
+          "ownerSubjectKind",
+          "ownerTeamId",
+          "duplicateDetection"
+        ],
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ImportColumnMapping"
+            }
+          },
+          "excludedFieldIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "excludedSourceKeyCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "excludeFieldsNotInTargetVersion": {
+            "type": "boolean"
+          },
+          "presets": {
+            "$ref": "#/components/schemas/ImportParsingPresets"
+          },
+          "ownerSubjectKind": {
+            "type": "string"
+          },
+          "ownerTeamId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "duplicateDetection": {
+            "type": "boolean"
           }
         }
       },
@@ -15090,6 +15158,13 @@
             "type": "boolean"
           },
           "exportJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "importJobId": {
             "type": [
               "null",
               "string"
