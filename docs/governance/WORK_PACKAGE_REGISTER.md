@@ -254,3 +254,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **AI re-reviews:** C11-R4…R6 blocking findings fixed; final re-review C11-R7 nothing blocking, owner condition met (WP-0 §14.1.1).
 - **Pre-existing, not C11:** stale C10 assertion in `accused-workflow.spec.ts`.
 - **Not done:** formal acceptance, production or Azure change, capability activation, C12.
+
+## Direct development checkpoint 16 — 2026-11-28 (C11 integration, C-207)
+
+- **PR #91 integrated:** squash `32b81772` on `main`, pinned to `021e0939`; tree identical; signed tag `archive/c11-final-head-021e0939`; post-merge runs: ci 46198959886 and CodeQL Push on main 46198959661 passed; 0 open code-scanning alerts on main.
+- **Status:** functional implementation complete; integrated; AI technical review complete; focused Stage B evidence within its tested scope; formal acceptance pending; production not approved.
+- **Not done:** formal C11 or C10 acceptance, production or Azure change, capability activation, C12.
+
+**Next permitted step:** the owner's formal C11 (and C10) Development/Test acceptance decisions; C12 WP-0 design only after a separate authorization.
