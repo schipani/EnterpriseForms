@@ -328,3 +328,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** formal C10/C11/C12 acceptance, production or Azure change.
 
 **Next permitted step:** conditional integration of this PR; C13 document import may integrate after it.
+
+## Direct development checkpoint 26 — 2026-11-29 (C13 implemented in Development/Test; C-218)
+
+- **Done:** WP1–WP4 on `c13/import-center`; two AI implementation reviews corrected; final CI-equivalent checkpoint passed.
+- **Prepared, not run:** C13 Stage B (7 classes) and `e2e/c13-pages.spec.ts`.
+- **Not done:** PR merge, owner review or acceptance, Stage B, PostgreSQL execution of the migrations, production or Azure change.
+
+**Next permitted step:** owner review of the C13 PR and decisions on the §3.14 deviations; C13 Stage B only under release-testing authorization.

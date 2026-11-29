@@ -1041,3 +1041,85 @@ parent ownership and team membership and is reused unchanged). All were confirme
 | m5 | Minor | AAD object kinds and per-use seed labels | Object kind in the staging AAD; HKDF labels per seed use (§3.3, §3.4) |
 | m6 | Minor | Orphans cannot be removed before C16; "dry run's throughput" | Stated (§3.6) |
 | m7 | Minor | Identity mapping of imported user references | I-12: none in C13; assigned to C17 (§7) |
+
+## 16. C13 implementation (C-218; Development/Test; AI-reviewed only; not accepted; Stage B prepared, not run)
+
+One consolidated branch `c13/import-center`, based on `main` `f97e15f5` (design PR #96 and DOC-MO1 PR #97 integrated). All commits
+signed. Nothing here is production evidence, a human review or acceptance.
+
+| Work package | Commits | Content |
+|---|---|---|
+| WP1 Authority | `2a87d95d`, `6cd3d765` | `record_importer` relation and `import_records` permission; import authorizations (approve, check, rebind, revoke, evidence); batched `RegisterImportedRecords`; first-head content guard; migration `AuthorityC13ImportAuthorizations`; read-only `CheckImportPermission` (§3.14) |
+| WP2 intake and dry run | `cd74a8ca`, `e168365e`, `218831a5`, `df5c121c` | `import-staging` / `import-duplicate-mac` purposes; staging envelope; job persistence and guard triggers (migration `BusinessC13ImportJobs`); hardened CSV, JSON and same-organization archive readers (TR39 confusables, ZIP structure checks); mapping; no-write dry run |
+| WP3 execution | `df5c121c` | approval with step-up; session-driven leased steps; deterministic ids and document keys; recovery from Authority evidence; sweeper and crypto-erase; audit and three notification kinds |
+| Contracts | `5a58163e`, `19cb5f20`, `5b47c483` | OpenAPI and generated client; notification `importJobId`; saved mapping on job reads; `retryAfterMilliseconds` |
+| WP4 frontend | `e0445528`, `ce379156` | PG-076 Import Center (`/app/imports/new`), import cards on PG-026, record-importers card, notifications; PG-076 registered (it was unassigned) |
+| Review corrections | `824cedb0`, `5b47c483` | §16.2 |
+
+### 16.1 Reuse and extension
+
+Reused without a generic framework: the C12 job pattern (session-driven leased steps, advisory-lock open-job limit, sweeper, envelope v2,
+runner modelled on the export runner), the existing create-record and upload-session paths (scanning, encryption, integrity manifests,
+DOC-MO1 classification extended to the `imports/` prefix), the canonical audit catalogue, notifications and the request coordinator.
+Extended: `CandidateBuilder` (validate without sealing), `CreateFormRecordHandler.CreateImportedAsync`, the upload-manager chunk reader
+export, the record-importers card next to record exporters. Clarifications and deviations: §3.14.
+
+### 16.2 Focused AI implementation reviews (Claude Code subagents, fresh read-only context; not independent human review)
+
+| Review | Range | Result | Disposition |
+|---|---|---|---|
+| First | `f97e15f5..5ddc09d6` (WP1–WP3) | 1 blocking (evidence requests carried both identifiers; every step refused by the real Authority, masked by a lenient test fake), 8 material (false integrity incidents from the live duplicate ledger; document-phase livelock; resume not from Authority evidence; archive bytes not verified before rows; whole-version buffering; stuck jobs on per-item refusals; expired sessions reported as rejected; no pacing), 10 minor | all corrected in `824cedb0` except m7 (no rotation operation: the design requires detection across retained versions, which exists); the test fake now enforces the real Authority's validation |
+| Second | `5ddc09d6..19cb5f20` (fixes, WP4, follow-up) | 0 blocking, 3 material (a 423 in the document path did not end the job; a duplicate after a crash between the record create and the ledger write; the e2e partial job could not reach PartiallyCompleted), 7 backend and 10 frontend minor | corrected in `5b47c483`; f5 recorded as deviations (§3.14); residual: a job cancelled or expired between such a crash and its next step is not backfilled (§3.14) |
+
+### 16.3 Verification (final CI-equivalent checkpoint at `5b47c483`)
+
+- `dotnet build EnterpriseForms.All.slnx`: 0 warnings, 0 errors.
+- `scripts/ci/run_dotnet_tests.py`: 4,421 total, 4,198 executed and passed, 0 failed, 223 authorized skips (Authority 2,318; contract
+  1,533; architecture 251; integrity 73; platform console 23). C13 contract classes 206/206; Authority import tests 45/45. The
+  previously flaky `IndexedFieldSearchEngineTests` did not fail.
+- `npm run check`: lint, typecheck, build, vitest 98 files / 807 tests.
+- `validate-specifications.py --strict`: pass (76 owned pages).
+- Not executed: the migrations' trigger SQL against PostgreSQL (source-text and C# tests only), every C13 Stage B class, the Playwright
+  spec, Azure, production.
+
+### 16.4 Acceptance criteria to tests (contract classes: J `C13ImportJobTests`, A `C13ImportArchiveTests`, R `C13ImportSourceReaderTests`, C `C13ImportStagingCipherTests`, F1 `C13ImportReviewFixTests`, F2 `C13ImportSecondReviewTests`, M `C13ImportSavedMappingTests`; Authority `ImportAuthorizationServiceTests`, `RegisterImportedRecordsTests`, `RecordImportersCommandTests`, `ImportPermissionCheckTests`)
+
+| AC | Contract and unit evidence | Prepared Stage B (not run) |
+|---|---|---|
+| 01 | J dry run writes only §3.5; repeatable | DryRun `TheDryRunWritesNothingOutsideSection35` |
+| 02 | J malformed sources, limits, confusables; R | HostileInput `MalformedOrSpoofedSourcesAreRefusedWhole…`, `ASourceOverTheItemLimitIsRefusedWhole` |
+| 03 | J unknown source keys; A fields not in the target version | — |
+| 04 | J another user's or organization's job; A; R | Authorization `AnotherOrganizationsJobIsOneNotFound` |
+| 05 | J owner, team and role columns; team owner only for members | Authorization `ForgedOwnerColumnsAreIgnored…` |
+| 06 | J crash between registration and commit, after commit, refused batch; F1 per-batch attempts | ExecutionRecovery `AnAuthorityOutagePausesRetryably…` |
+| 07 | J parents before children | ExecutionRecovery `AnImportCompletesWithOneRegistrationCommandPerBatch…` |
+| 08 | J infected source; A rejected version; R | HostileInput `AnInfectedSourceIsRejectedByTheRealScanner` |
+| 09 | A round trip, replayed document steps; F1 resume from Authority evidence, hostile upload-session rewrite | ArchiveAndDocument `ASameOrganizationRoundTrip…` |
+| 10 | J explicit duplicate choice, re-upload, MAC versions; F1 ledger after approval; F2 backfill after a crash | AuditAndDuplicate `DuplicatesNeedAnExplicitChoice…` |
+| 11 | J cancellation after partial success; F1 document incompleteness | ExecutionRecovery `CancellationAtAnItemBoundary…` |
+| 12 | J repeatable dry run, step-up approval, re-pointed authorization; F1 approval recheck | DryRun `AStaleDryRunAndAnotherJobsApprovalCannotImport` |
+| 13 | J without the import permission; Authority `ImportPermissionCheckTests`, `RecordImportersCommandTests` (self-grant) | Authorization `WithoutTheImportPermission…`, `SelfGrantAndTeamSubjectsAreRefused` |
+| 14 | J revocation, registered record without content, republication, outage | ExecutionRecovery `RevocationTeamRemovalSignOutAndRepublication…` |
+| 15 | A mismatching bytes, other organization; F1 dry-run archive hashing; R | ArchiveAndDocument `AnArchiveWithATamperedEntry…`, `AnotherOrganizationsArchiveIsRefused` |
+| 16 | J preset rewrite, re-pointed authorization, rewritten outcomes; F2 layout digest rewrite, creation fingerprint, missing parent | HostileDatabase `ARewriteAfterApproval…`, `ARePointedAuthorizationId…`, `TheRuntimeRoleAndTheGuardTriggers…` |
+| 17 | J one lease per job, open-job limit; F1 pacing | ExecutionRecovery `TwoTabsShareOneLease…` |
+| 18 | J every lifecycle step audited, no values | AuditAndDuplicate `EveryLifecycleEventIsAudited…`, HostileInput `FormulaPayloadsAreNeverEchoed…` |
+| 19 | vitest (keyboard, roles, focus return, independent refresh, organization-keyed queries, pause statement) | Playwright `e2e/c13-pages.spec.ts` (axe at 320/768/1440 px and 200%/400% zoom, live states); manual NVDA/VoiceOver stays C19 |
+| 20 | J ciphertext at rest; C purpose separation; M saved mapping without source text | ArchiveAndDocument `RawStagingBlobsAreCiphertext` |
+| 21 | J deactivated options | DryRun `ADeactivatedOptionIsARowError…` |
+| 22 | J crash between registration and commit | ExecutionRecovery `AnAuthorityOutagePausesRetryably…` |
+| 23 | J mapping rewrite after approval | HostileDatabase `ARewriteAfterApproval…` |
+
+### 16.5 Stage B coverage (group `imports` in `stage-b-groups.json`; built, never run; C-131)
+
+Seven classes, 25 tests, harness `Harness/C13ImportHarness.cs`: `C13ImportDryRunTests` (3), `C13ImportAuthorizationTests` (4),
+`C13ImportExecutionRecoveryTests` (5), `C13ImportHostileInputTests` (4), `C13ImportArchiveAndDocumentTests` (4),
+`C13ImportHostileDatabaseTests` (3), `C13ImportAuditAndDuplicateTests` (2); Playwright `e2e/c13-pages.spec.ts` (7 tests). Some
+assertions name Authority tables and columns not checked against a live stack; a correction pass is expected when Stage B is
+authorized. Running them requires release-testing authorization on a fresh isolated stack.
+
+### 16.6 Outstanding (not done; not claimed)
+
+Owner review and formal acceptance; C13 focused Stage B and the Playwright run; execution of the migrations against PostgreSQL;
+manual screen-reader review (C19); the §3.14 deviations and the backfill residual for owner decision; staging/production evidence
+(PB-09 throughput of pacing, PB-10 residency, PB-12); MigrationPackage and form-definition import (C17, OD-C13-5).
