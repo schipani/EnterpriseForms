@@ -297,7 +297,6 @@ public sealed partial class ExportAuthorizationService
         var parentEdges = (await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false))
             .Where(e => e.ResourceTypeName == ResourceTypeNames.FormRecord && e.RelationshipName == "parent" && e.SubjectTypeName == ResourceTypeNames.FormRecord && e.RemovedBySecurityCommandId is null)
             .ToLookup(e => e.SubjectEntityId, e => e.ResourceEntityId);
-        var inScope = recordIds.ToHashSet();
         var completeForms = new HashSet<Guid>();
         var readableFields = new HashSet<Guid>();
         foreach (var record in failure is null ? manifest.Records : [])
@@ -335,9 +334,12 @@ public sealed partial class ExportAuthorizationService
                 completeForms.Add(record.FormDefinitionId);
             }
 
-            // (4) Child links: exactly the Authority parent edges from this record to resolved children.
-            var expectedChildren = parentEdges[record.FormRecordId].Where(inScope.Contains).ToHashSet();
-            if (record.ChildFormRecordIds.Distinct().Count() != record.ChildFormRecordIds.Count || !expectedChildren.SetEquals(record.ChildFormRecordIds))
+            // (4) Child links: exactly the Authority parent edges from this record to the children the Authority resolved for it (C12 WP2
+            // fix: a record also named explicitly in the scope is not a resolved child, and without related records there are none, as
+            // check (7) requires); every such edge must still be active.
+            var expectedChildren = resolved.Values.Where(r => r.ParentFormRecordId == record.FormRecordId).Select(r => r.FormRecordId).ToHashSet();
+            if (record.ChildFormRecordIds.Distinct().Count() != record.ChildFormRecordIds.Count || !expectedChildren.SetEquals(record.ChildFormRecordIds)
+                || !expectedChildren.All(child => parentEdges[record.FormRecordId].Contains(child)))
             {
                 failure = "CHILD_LINKS_MISMATCH";
                 break;

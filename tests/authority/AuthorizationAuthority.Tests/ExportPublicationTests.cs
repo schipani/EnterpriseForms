@@ -74,6 +74,24 @@ public sealed class ExportPublicationTests
     }
 
     [Fact]
+    public async Task AParentAndItsChildNamedExplicitlyWithoutRelatedRecordsBindWithoutChildLinks()
+    {
+        // C12 WP2 fix of check (4): the child links are the children the Authority resolved (none without related records, as check (7)
+        // requires), not every parent edge between two records that the caller named explicitly.
+        using var w = new ExportWorld();
+        var parent = w.AddRecord(w.FormA);
+        var child = w.AddRecord(w.FormB, parent: parent.FormRecordId);
+        w.AllowExport(w.FormA, w.Owner);
+        w.AllowExport(w.FormB, w.Owner);
+        var resolution = await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.ListScope(ExportResolveModes.Submit, [parent.FormRecordId, child.FormRecordId]), Guid.CreateVersion7(), Ct);
+        var manifest = w.Manifest(resolution, w.Owner);
+        Assert.All(manifest.Records, r => Assert.Empty(r.ChildFormRecordIds));
+
+        var publication = await BindAsync(w, resolution, manifest);
+        Assert.Equal(resolution.RecordSetDigestHex, ExportManifestSealV1.Parse(Convert.FromBase64String(publication.StatementBase64)).RecordSetDigest);
+    }
+
+    [Fact]
     public async Task BindIsOncePerJobIdempotentForIdenticalInputsAndRevokingForOthers()
     {
         var (w, resolution) = await SubmittedAsync();
