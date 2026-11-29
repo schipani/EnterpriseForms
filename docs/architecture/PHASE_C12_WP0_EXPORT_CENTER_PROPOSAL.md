@@ -2,6 +2,8 @@
 
 **Status (2026-11-28, C-209): DESIGN APPROVED by the owner with OD-C12-1 = A, OD-C12-2 = A, OD-C12-3 = A and OD-C12-4 = C
 (asymmetric manifest signatures, §3.8.1); C12 Development/Test implementation AUTHORIZED (C-209) as one consolidated, unmerged PR.**
+**Implementation (C-210):** implemented in Development/Test on branch `c12/export-center` (one unmerged PR; §15). Not accepted;
+focused Stage B and Playwright prepared, not run; no production or Azure change.
 Proposed C-208; corrected after two focused AI design reviews (§14, §14.1). Approval covers this design as amended by C-209 (§9).
 - **Baseline:** `main` `90d3dedb` (C11 integrated at `32b81772`, C-207).
 - **Formal acceptance:** C10 and C11 Development/Test formal acceptance are both pending and are not affected by this document.
@@ -777,3 +779,80 @@ The reviewer judged OD-C12-1…3 genuine and fairly presented, and found no unap
 | (PB-13) | — | Manifest omitted "identity mapping requirements" | Added to the manifest |
 
 No blocking finding remains. No new owner decision is needed: restricting `record_exporter` to users narrows the engineering default and stays within OD-C12-3.
+
+## 15. Implementation record (C-210; Development/Test only; not accepted)
+
+**Branch:** `c12/export-center` from `main` `d8db7021`; one consolidated implementation PR, **not merged**. All commits are signed.
+
+| Package | Commits | Content |
+|---|---|---|
+| C12-WP1 Authority | `718bf4e9`, fix `77e442d2` | `record_exporter`/`export_records`; `UpdateRecordExporters` (users only, step-up, `EXPORT_SELF_GRANT_REFUSED`); export-authorization service (Resolve, Check, Bind with checks 1–7 and ES256 signing, download authorization issue/consume, revoke, signing keys) with `export_authorizations` and download-authorization tables; journal kinds; business port; `PUT …/record-exporters`. `77e442d2` fixes a WP1 defect found during WP2: Bind check 4 now expects exactly the Authority-resolved children |
+| C12-WP2/WP3 business | `eb41ebfa`, Stage B `004bc59a` | `Exports` feature: `export_jobs`, `export_job_records`, `export_job_parts`, notification target; forward-only trigger; endpoints of §5; session-driven generation with leases; `export-artifact` part cipher (envelope v2 core, export AAD); JSON archive and CSV writers; stepwise publication and Bind; download with authentication pass, signature and statement verification and CONS-23 rechecks; Worker sweeper; notifications; audit |
+| C12-WP4 frontend | `03224acc` | PG-068, PG-026, app-shell export runner (per-job Web Lock, server lease authoritative), PG-015/PG-016 entry points, PG-009 notifications, Record exporters card, timeline kinds, ESLint boundary fixes, prepared `e2e/c12-pages.spec.ts` |
+| Review fixes | `ae2f6344`, `f4f5a6d5`, `acf06da5`, `6ee4d4ab`, `529db6de` | §15.2 |
+
+### 15.1 Signing reuse (OD-C12-4 C)
+
+The approved Authority ES256 seal providers (C-120/C-152) are reused through a separate options type and key purpose
+(`Exports:ManifestSeal`, key `export-manifest-seal-v1`, no default name), its own signer, gate and verifier, and a separate
+Vault HTTP client. Startup is refused when the export key name or a pin is shared with the search seal. Only Development and
+Testing configure a provider (local or Vault Transit); every other environment is `Unavailable`, Managed HSM included. The
+gate signs only the canonical serialization of an export statement. The synthetic Development/Test key fingerprint is recorded
+in `docs/dynamic-forms/export-manifest-seal-format.md`. No production key was provisioned; production custody stays PRD-3.
+
+### 15.2 Fresh-context AI implementation reviews (Claude Code subagents; not independent human review)
+
+**Backend and Authority review** (commits `718bf4e9`…`004bc59a`): 2 blocking, 4 material and 8 minor findings, plus one
+gap found by WP4. All were confirmed against the code and fixed in `ae2f6344`, `f4f5a6d5` and `acf06da5`:
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| R1 | Blocking | Five export output sources matched the `artifacts/` ignore rule and were in no commit | Folder renamed `ArtifactFormat/`; new CI unittest `scripts/ci/test_ignored_sources.py` fails on git-ignored sources |
+| R2 | Blocking | Retained document versions invalidated every publication | One shared retained-version derivation for publication and download; tests through the real `VerifiedExportRecordSource` |
+| R3 | Material | Values could be omitted under a "Complete" claim | Bind requires listed items to equal the readable projection (`ITEMS_INCOMPLETE`, `DOCUMENTS_INCOMPLETE`); missing field definitions fail closed |
+| R4 | Material | Refused submissions locked users out of the open-job limit | Only authorized jobs and Admitted jobs under 2 min count; step-up and session refusals fail the job at once |
+| R5 | Material | Retained fields failed "all readable fields" after generation | Classification from the latest published version containing the field; unclassifiable fields left out of the picker and refused at submission (`EXPORT_FIELD_NOT_EXPORTABLE`) |
+| R6 | Material | Long steps could outlive the lease; concurrent final steps | Lease renewal during steps; every commit conditional on lease owner and job revision |
+| R7–R14 | Minor | Selection versus documents and layouts; shortened share expiry; narrowing during generation; signature document after 24 h; gate byte binding; independent pins outside Development/Testing; unclassified 500s and preview counts; expiry hint columns | Each fixed with a test (`readable_projection_digest` → `EXPORT_SCOPE_CHANGED`; Check lowers `ScopeExpiresOn`; `PublishedRead` purpose; canonical-bytes gate; startup fingerprint requirement; classified failures; immutable hints) |
+| R15 | Gap | Record exporters could not be listed | `GET /api/v1/form-definitions/{id}/record-exporters` (Security Administrators only) and card list |
+
+**Frontend review** (commit `03224acc`): 4 material and 9 minor findings, all confirmed and fixed in `529db6de`: refused
+downloads no longer navigate the SPA (`download` attribute, no reusable link); a runner stopped by a transport timeout backs
+off instead of stopping, and a stopped job shows "Stopped in this tab" with "Continue here" rather than "Paused"; field
+choices survive option changes; "Export this record" passes the record id in history state, bound to the organization, not
+in the URL; inline signing keys; error text for all export codes; idempotency key reset on reuse; 429 limit not retried;
+live-region, alert and checkbox-description fixes; focus after Cancel and Resume; organization-bound cursors; forms error
+state; step-in-progress backoff; deeper ESLint boundary patterns and app-shell-only runner import.
+
+**Fail-without-fix evidence:** for the backend, only R2 and R6 were demonstrated by reverting the fix; the other tests are
+inferred from the code to fail without it. For the frontend, 23 new tests were shown to fail against the pre-fix sources.
+
+### 15.3 Verification (final CI-equivalent checkpoint)
+
+On `529db6de` (Windows, Release; the same steps as `ci.yml`):
+
+- solution build: 0 warnings, 0 errors; Stage A security and Stage B test projects build with 0 errors (compile only);
+- OpenAPI regenerated from compiled endpoints: no drift (`git diff --exit-code -- contracts/openapi`);
+- `run_dotnet_tests.py`: **PASS**, total 4,140, executed 3,917, passed 3,917, failed 0, authorized skips 223 (Authority 2,269 + 211 skips; Contract 1,313 + 12 skips; Architecture 239; Integrity 73; PlatformConsole 23);
+- CI Python self-tests (`test_test_results`, `test_stage_b_groups`, `test_ignored_sources`): 48 OK; no git-ignored source files;
+- `npm run check`: lint, typecheck, 91 files / 738 tests passed, build OK;
+- `validate-specifications.py --strict`: pass after manifest regeneration.
+
+Not executed: focused Stage B (`C12ExportAuthorizationTests`, `C12ExportRevocationTests`, `C12ExportArtifactTests`,
+`C12ExportHostileDatabaseTests`, `C12ExportFailureRecoveryTests`; registered in `stage-b-groups.json`; compile only) and
+Playwright `c12-pages.spec.ts` (typechecks only). Nothing ran against a real PostgreSQL, Authority, Azurite or Vault, so the
+migrations' triggers and runtime grants are tested as SQL and source text only.
+
+### 15.4 Open obligations and residuals
+
+- **Execution:** focused Stage B (release authorization, C-131); Playwright axe at 320/768/1440 px and 200%/400% zoom;
+  manual NVDA/VoiceOver (Phase C19).
+- **Production (unchanged):** PRD-3 custody of `export-manifest-seal-v1`; PRD-1 passkey step-up; PB-10 Canadian region
+  proof for the `exports` container; PB-12 publication of seal fingerprints with release evidence; the PB-13 production gate
+  stays open; `FullTenantAuthorized` and `MigrationPackage` remain with Phases C13/C17, unchanged.
+- **Residuals:** bytes already sent cannot be recalled; the download authorization id travels in the query string (§3.9);
+  an `InvalidOperationException` from the signed-schema encoder is not classified as an integrity incident (to avoid false
+  incidents on database faults); the scope expiry is lowered by any earlier-expiring share of the user (conservative); the
+  chosen time zone is validated at submission, not preview; the PG-010 Upload Center still shows raw upload codes; the lease
+  renewal and 2-minute admission window are constants.
+- **Acceptance:** C12 formal Development/Test acceptance is pending; C10 and C11 formal acceptance remain pending.
