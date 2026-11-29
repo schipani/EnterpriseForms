@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Imports.Planning;
 using EnterpriseForms.Application.Features.Imports.Ports;
@@ -24,34 +25,86 @@ public sealed record ImportPlanResult(
     public bool ReviewRequired => CollisionGroups.Any(g => g.Choice is null);
 }
 
+/// <summary>One bound form of an approval: the form, its approved version and the Authority's layout digest of that version.</summary>
+public sealed record ImportBoundFormVersion(Guid FormDefinitionId, Guid FormVersionId, string LayoutDigestHex);
+
+/// <summary>
+/// What an execution step plans against: the Authority's approved item paths and bound digests, owner and form versions (CheckImport). A
+/// step never recomputes the duplicate collisions from the live ledger (AI review M1): the approved resolution is the one the dry-run digest
+/// binds, and a collision that appears after approval is a per-item outcome at commit time.
+/// </summary>
+public sealed record ImportExecutionBinding(
+    IReadOnlySet<string> ApprovedPaths,
+    string DryRunDigestHex,
+    string ApprovedItemSetDigestHex,
+    string PartsDigestHex,
+    string JobSeedDigestHex,
+    string OwnerSubjectKind,
+    Guid? OwnerTeamId,
+    IReadOnlyList<ImportBoundFormVersion> FormVersions);
+
+/// <summary>
+/// The business catalog (form versions, layouts, fields, options, groups or relationship definitions) no longer reproduces the approval while
+/// every Authority-bound import input is authentic: the job becomes <c>Stale</c> (a new dry run and approval are needed). Not an integrity
+/// incident (AI review M1); a rewrite of the import's own inputs is.
+/// </summary>
+public sealed class ImportCatalogChangedException(string reasonCode, Exception? inner = null) : Exception("the import catalog changed: " + reasonCode, inner)
+{
+    public string ReasonCode { get; } = reasonCode;
+}
+
 /// <summary>
 /// Phase C13 WP2/WP3 (WP-0 §3.4, §3.5, §3.9, §15 B1): plans a job deterministically from its committed source parts, stored mapping and
 /// sealed seed, and computes the approved item set and the <c>DynamicForms/ImportDryRun/v1</c> digest. The dry run, the approval and every
-/// execution step call it, so a BusinessDb rewrite of the mapping, a preset, an exclusion, the owner, a parent or the form changes the
-/// recomputed digests and stops the job before anything is registered or staged. It reads only: the duplicate ledger is looked up, never
-/// written (the ledger is written on commit).
+/// execution step call it. At execution it first authenticates the import's own business-held inputs (mapping, presets, exclusions, owner,
+/// duplicate resolution, parts and seed digests) by recomputing the dry-run digest over them with the Authority's approved item set digest
+/// (a mismatch is a security failure: <c>Failed</c>, incident); only then is a difference produced by the business catalog reported as
+/// <see cref="ImportCatalogChangedException"/> (<c>Stale</c>). It reads only: the duplicate ledger is looked up at the dry run and at approval,
+/// never written (the ledger is written on commit) and never consulted by an execution step.
 /// </summary>
 public sealed class ImportPlanningService(IBusinessStore store, ImportSourceParser parser, ImportPlanner planner, ImportSourceStore sources, IImportStagingCipher cipher, ImportOptions options)
 {
     public const int MaximumTreeDepth = 8;
 
-    /// <param name="approvedPaths">
-    /// Null at the dry run and at approval: items are validated and the approvable ones form the item set. At execution: the Authority's approved
-    /// item paths; the items are not validated here (execution-time validation is per item, before batching, and its failures are per-item data
-    /// errors, review 2 M2), and the item set is exactly those paths.
+    /// <param name="execution">
+    /// Null at the dry run and at approval: items are validated and the approvable ones form the item set. At execution: the Authority's
+    /// binding; the items are not validated here (execution-time validation is per item, before batching, and its failures are per-item data
+    /// errors, review 2 M2), and the item set is exactly the approved paths.
     /// </param>
-    public async Task<ImportPlanResult> PlanAsync(ImportJob job, bool scan, IReadOnlySet<string>? approvedPaths, CancellationToken cancellationToken)
+    public async Task<ImportPlanResult> PlanAsync(ImportJob job, bool scan, ImportExecutionBinding? execution, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        var mapping = ImportMappingConfiguration.Parse(job.MappingConfigurationJson);
+        ImportMappingConfiguration mapping;
+        try
+        {
+            mapping = ImportMappingConfiguration.Parse(job.MappingConfigurationJson);
+        }
+        catch (Exception ex) when (execution is not null && ex is BusinessException or System.Text.Json.JsonException)
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false, ex);
+        }
+
+        if (execution is not null)
+        {
+            AuthenticateInputs(job, mapping, execution);
+        }
+
         List<ImportJobPart> parts;
         ImportCatalog catalog;
         List<ImportDuplicateMacKey> macKeys;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             parts = await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
-            catalog = await ImportCatalog.LoadAsync(scope, job.TenantId, job.TargetFormDefinitionId, MaximumTreeDepth, cancellationToken).ConfigureAwait(false);
-            macKeys = mapping.DuplicateDetection ? await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false) : [];
+            try
+            {
+                catalog = await ImportCatalog.LoadAsync(scope, job.TenantId, job.TargetFormDefinitionId, MaximumTreeDepth, cancellationToken).ConfigureAwait(false);
+            }
+            catch (BusinessException ex) when (execution is not null)
+            {
+                throw new ImportCatalogChangedException(ImportErrorCodes.CatalogChanged, ex);
+            }
+
+            macKeys = mapping.DuplicateDetection && execution is null ? await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false) : [];
         }
 
         var committed = parts.Where(p => p.PartContentKindName == ImportPartKinds.SourcePart && p.PartCommittedOn is not null && p.PartPurgedOn is null).ToList();
@@ -60,19 +113,60 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
             throw new ImportIntegrityException(ImportErrorCodes.PartsTampered, quarantine: false);
         }
 
+        if (execution is not null)
+        {
+            // The bound versions and layout digests (§3.6 "Expected form version"): a republication, or a business layout rewrite, is Stale.
+            foreach (var bound in execution.FormVersions)
+            {
+                if (!catalog.Forms.TryGetValue(bound.FormDefinitionId, out var current))
+                {
+                    // A child form no longer reachable through an active relationship definition (or no longer active): catalog drift.
+                    throw new ImportCatalogChangedException(ImportErrorCodes.CatalogChanged);
+                }
+
+                if (current.FormVersionId != bound.FormVersionId || current.LayoutDigestHex != bound.LayoutDigestHex)
+                {
+                    throw new ImportCatalogChangedException(AuthorityImportErrorCodes.FormVersionChanged);
+                }
+            }
+        }
+
         var parsed = await parser.ParseAsync(job, parts, scan, cancellationToken).ConfigureAwait(false);
         var seed = await sources.OpenSeedAsync(job, cancellationToken).ConfigureAwait(false);
         try
         {
-            var plan = await planner.PlanAsync(parsed, catalog, mapping, job, seed, validate: approvedPaths is null, cancellationToken).ConfigureAwait(false);
+            ImportPlan plan;
+            try
+            {
+                plan = await planner.PlanAsync(parsed, catalog, mapping, job, seed, validate: execution is null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (BusinessException ex) when (execution is not null)
+            {
+                // The inputs are authentic (above), so a mapping that no longer fits is the catalog's doing.
+                throw new ImportCatalogChangedException(ImportErrorCodes.CatalogChanged, ex);
+            }
+
             if (plan.Items.Count > options.MaximumItems)
             {
                 throw new ImportSourceException(ImportSourceErrorCodes.LimitExceeded, "the source has more items than an import may hold");
             }
 
-            var (groups, sourceDigest, sourceVersion) = await DuplicatesAsync(job, mapping, plan, parts, macKeys, cancellationToken).ConfigureAwait(false);
-            var stored = ImportJobHandlers.CollisionGroups(job);
-            groups = groups.Select(g => g with { Choice = stored.FirstOrDefault(s => s.CollisionKind == g.CollisionKind && s.RowNumbers.SequenceEqual(g.RowNumbers))?.Choice }).ToList();
+            List<ImportCollisionGroup> groups;
+            string? sourceDigest = null;
+            int? sourceVersion = null;
+            if (execution is null)
+            {
+                (groups, sourceDigest, sourceVersion) = await DuplicatesAsync(job, mapping, plan, parts, macKeys, cancellationToken).ConfigureAwait(false);
+                var stored = ImportJobHandlers.CollisionGroups(job);
+                groups = groups.Select(g => g with { Choice = stored.FirstOrDefault(s => s.CollisionKind == g.CollisionKind && s.RowNumbers.SequenceEqual(g.RowNumbers))?.Choice }).ToList();
+            }
+            else
+            {
+                // The approved resolution, authenticated by the dry-run digest above (never the live ledger: entries other jobs committed after
+                // approval, or a re-upload of the same source, would otherwise invent unchosen groups and a false integrity failure).
+                groups = ImportJobHandlers.CollisionGroups(job).ToList();
+            }
+
             foreach (var group in groups.Where(g => g.Choice == ImportDuplicateChoices.Exclude))
             {
                 foreach (var item in plan.Items.Where(i => group.RowNumbers.Contains(i.RowNumber)))
@@ -81,10 +175,11 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
                 }
             }
 
-            var approved = approvedPaths is null ? plan.Approvable.ToList() : plan.Items.Where(i => approvedPaths.Contains(i.ItemPath)).ToList();
-            if (approved.Any(i => i.CandidateDigestHex is null))
+            var approved = execution is null ? plan.Approvable.ToList() : plan.Items.Where(i => execution.ApprovedPaths.Contains(i.ItemPath)).ToList();
+            if (execution is not null && (approved.Count != execution.ApprovedPaths.Count || approved.Any(i => i.CandidateDigestHex is null)))
             {
-                throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+                // An approved item that no longer maps (a relationship definition deactivated, an option or field removed): catalog drift.
+                throw new ImportCatalogChangedException(ImportErrorCodes.CatalogChanged);
             }
 
             var lines = approved.Select((item, ordinal) => new ImportApprovedItemLineV1(ordinal, item.RowNumber, item.ItemPath, item.Parent?.ItemPath, item.FormDefinitionId, item.FormVersionId, item.FormRecordId,
@@ -95,7 +190,14 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
             if (lines.Count > 0 && !groups.Any(g => g.Choice is null))
             {
                 itemSetDigest = ImportApprovedItemSetV1.Digest(lines);
-                dryRunDigest = DryRunDigest(job, mapping, groups, forms, itemSetDigest);
+                dryRunDigest = DryRunDigest(job, mapping, groups, forms.Select(f => new ImportBoundFormVersion(f.FormDefinitionId, f.FormVersionId, f.LayoutDigestHex)).ToList(), itemSetDigest);
+            }
+
+            if (execution is not null && (itemSetDigest != execution.ApprovedItemSetDigestHex || dryRunDigest != execution.DryRunDigestHex))
+            {
+                // The import's inputs were authenticated above; a different item set comes from the business catalog (field, option or
+                // group identities). The Authority would refuse every changed item anyway; nothing is registered.
+                throw new ImportCatalogChangedException(ImportErrorCodes.CatalogChanged);
             }
 
             return new ImportPlanResult(plan, groups, lines, itemSetDigest, dryRunDigest, sourceDigest, sourceVersion, forms);
@@ -106,8 +208,35 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
         }
     }
 
+    /// <summary>
+    /// §3.5 "Use at execution" (review 2 B1, AI review M1): the import's own business-held inputs (mapping, presets, exclusions, owner choice,
+    /// duplicate resolution, source format, parts and seed digests, rule-set version) must reproduce the Authority's dry-run digest with the
+    /// Authority's approved item set digest and bound form versions, and the owner columns must be the Authority's. Any rewrite of them after
+    /// approval is a security failure (<see cref="ImportIntegrityException"/>), never a row error and never "stale".
+    /// </summary>
+    private static void AuthenticateInputs(ImportJob job, ImportMappingConfiguration mapping, ImportExecutionBinding execution)
+    {
+        string digest;
+        try
+        {
+            digest = DryRunDigest(job, mapping, ImportJobHandlers.CollisionGroups(job), execution.FormVersions, execution.ApprovedItemSetDigestHex);
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false, ex);
+        }
+
+        if (job.PartsDigestHex != execution.PartsDigestHex || job.JobSeedDigestHex != execution.JobSeedDigestHex || job.DryRunDigestHex != execution.DryRunDigestHex
+            || digest != execution.DryRunDigestHex || job.OwnerSubjectKind != execution.OwnerSubjectKind || job.OwnerTeamId != execution.OwnerTeamId
+            || mapping.OwnerSubjectKind != execution.OwnerSubjectKind || mapping.OwnerTeamId != execution.OwnerTeamId || job.DuplicateDetectionEnabled != mapping.DuplicateDetection
+            || execution.FormVersions.All(f => f.FormDefinitionId != job.TargetFormDefinitionId))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+        }
+    }
+
     /// <summary>The dry-run digest (§3.5): SHA-256 over the RFC 8785 canonical <c>DynamicForms/ImportDryRun/v1</c> structure.</summary>
-    public static string DryRunDigest(ImportJob job, ImportMappingConfiguration mapping, IReadOnlyList<ImportCollisionGroup> groups, IReadOnlyList<ImportCatalogForm> forms, string approvedItemSetDigest)
+    public static string DryRunDigest(ImportJob job, ImportMappingConfiguration mapping, IReadOnlyList<ImportCollisionGroup> groups, IReadOnlyList<ImportBoundFormVersion> forms, string approvedItemSetDigest)
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(mapping);
@@ -143,9 +272,8 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
     }
 
     /// <summary>
-    /// §3.9: collisions with the organization's ledger (entries this job wrote itself on commit never count, so the plan an execution step
-    /// recomputes equals the approved one) (every retained MAC key version), within the source, and with a re-upload of the same
-    /// keyed source digest. Read only. Groups are ordered deterministically and listed by row number; no source key is kept.
+    /// §3.9 (dry run and approval only): collisions with the organization's ledger (every retained MAC key version; entries this job wrote
+    /// itself never count), within the source, and with a re-upload of the same keyed source digest. Read only. Groups are ordered deterministically and listed by row number; no source key is kept.
     /// </summary>
     private async Task<(List<ImportCollisionGroup> Groups, string? SourceDigest, int? SourceVersion)> DuplicatesAsync(ImportJob job, ImportMappingConfiguration mapping, ImportPlan plan, IReadOnlyList<ImportJobPart> parts,
         IReadOnlyList<ImportDuplicateMacKey> macKeys, CancellationToken cancellationToken)

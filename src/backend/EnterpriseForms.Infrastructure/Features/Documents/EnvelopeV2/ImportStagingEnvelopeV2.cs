@@ -14,7 +14,7 @@ namespace EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2;
 /// <code>
 /// H0    = "EFI2" ‖ u16 2 ‖ u8 aead(1) ‖ u8 kdf(1) ‖ u8 wrap ‖ u8 flags(0) ‖ organization(16) ‖ u8 len ‖ "import-staging"
 ///         ‖ u16 len ‖ KEK reference ‖ attempt id(16)
-/// C_imp = u8 len ‖ "EnterpriseForms/ImportStaging/v1" ‖ import job(16) ‖ u8 len ‖ object kind (ASCII: SourcePart | Report | JobSeed)
+/// C_imp = u8 len ‖ "EnterpriseForms/ImportStaging/v1" ‖ import job(16) ‖ u8 len ‖ object kind (ASCII: SourcePart | DryRunReport | ExecutionReport | JobSeed)
 ///         ‖ u32 sequence ‖ attempt id(16) ‖ u32 segment size ‖ nonce prefix(8)
 /// stored object = H0 ‖ commitment(32) ‖ C_imp ‖ segments
 /// key   = HKDF-Expand(PRK, "EnterpriseForms/EnvelopeV2/ImportStaging" ‖ H0 ‖ C_imp, 32)

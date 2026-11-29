@@ -51,8 +51,10 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             due = await scope.GetImportJobsDueForSweepAsync(now, now.AddDays(-options.ArtifactRetentionDays), BatchSize, cancellationToken).ConfigureAwait(false);
         }
 
+        // §3.12 "Retention": 7 days after a job is terminal, or as soon as an abandoned job expired (24 h after creation before approval, or when
+        // the approval itself expired; AI review m6), whether or not it had been approved.
         foreach (var job in due.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn is null
-            && (j.TerminalOn <= now.AddDays(-options.ArtifactRetentionDays) || (j.AuthorityImportAuthorizationId is null && j.StateReasonCode == ImportErrorCodes.Expired))))
+            && (j.TerminalOn <= now.AddDays(-options.ArtifactRetentionDays) || j.StateReasonCode == ImportErrorCodes.Expired)))
         {
             if (await EraseAsync(job, cancellationToken).ConfigureAwait(false))
             {

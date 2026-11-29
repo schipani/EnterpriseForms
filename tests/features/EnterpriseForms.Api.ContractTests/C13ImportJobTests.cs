@@ -310,9 +310,14 @@ public sealed class C13ImportJobTests
         world.Authority.RefuseNextRegistration = "STALE_AUTHORIZATION_REVISION";
         var done = await world.RunToEndAsync(job.ImportJobId);
         Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
-        var attempts = world.Authority.Registrations.Select(r => r.Attempt).ToList();
-        Assert.Equal(attempts.Distinct().Count(), attempts.Count); // every attempt has its own key
+        var keys = world.Authority.Registrations.Select(r => r.Key).ToList();
+        Assert.Equal(keys.Distinct(StringComparer.Ordinal).Count(), keys.Count); // every attempt has its own key
         Assert.Contains(world.Authority.Registrations, r => !r.Accepted);
+
+        // AI review m3: the attempt number counts the attempts of one batch (1, then 2 after the refusal) and starts again at 1 for the next
+        // batch, so it can never pass the Authority's 1..1000 however many batches an import has.
+        Assert.Equal([1, 2, 1], world.Authority.Registrations.Select(r => r.Attempt).ToList());
+        Assert.Equal(0, world.Store.Jobs.Single().RegistrationAttemptNumber);
         Assert.Contains(world.Store.Audit, e => e.EventAction == AuditActions.ImportRetried);
         Assert.Equal(4, world.Authority.Authorizations.Single().Items.Count(i => i.FirstHeadUnderImport));
     }
@@ -640,13 +645,28 @@ public sealed class C13ImportJobTests
         Assert.NotNull(world.Authority.Authorizations.Single().RevokedOn);
         Assert.Contains(world.Store.Audit, e => e.EventAction == AuditActions.ImportExpired && e.ActorType == "Service");
 
-        world.Clock.Advance(TimeSpan.FromDays(8));
-        var erased = await world.Sweeper.SweepAsync(Ct);
-        Assert.Equal(1, erased.ErasedJobs);
+        // §3.12 (AI review m6): an abandoned approval's artifacts go 24 h after the approval, in the same sweep, not 7 days later.
+        Assert.Equal(1, swept.ErasedJobs);
         Assert.Empty(world.Storage.Objects);
         Assert.All(world.Store.Parts, p => Assert.Null(p.WrappedDataKeyBytes));
         Assert.Null(world.Store.Jobs.Single().SealedJobSeedBytes);
         Assert.Contains(world.Store.Audit, e => e.EventAction == AuditActions.ImportArtifactsErased);
+    }
+
+    [Fact]
+    public async Task TheArtifactsOfAFinishedJobAreKeptSevenDaysThenErased()
+    {
+        var world = new C13ImportWorld();
+        var done = await world.ImportCsvAsync(2);
+        Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
+        world.Clock.Advance(TimeSpan.FromDays(6));
+        Assert.Equal(0, (await world.Sweeper.SweepAsync(Ct)).ErasedJobs);
+        Assert.NotEmpty(world.Storage.Objects);
+
+        world.Clock.Advance(TimeSpan.FromDays(2));
+        Assert.Equal(1, (await world.Sweeper.SweepAsync(Ct)).ErasedJobs);
+        Assert.Empty(world.Storage.Objects);
+        Assert.Null(world.Store.Jobs.Single().SealedJobSeedBytes);
     }
 
     [Fact]

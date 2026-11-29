@@ -34,6 +34,13 @@ public sealed class ImportOptions
 
     public int LeaseSeconds { get; set; } = 120;
 
+    /// <summary>
+    /// §3.6, §8 (PB-09 pacing default): records an organization's imports register and commit per second, sustained. Reservations are made
+    /// under the organization's import lock with a burst of at most one registration batch (25 items), so over any interval of t seconds an
+    /// organization commits at most 5·t + 25 records.
+    /// </summary>
+    public int MaximumRecordsPerSecond { get; set; } = 5;
+
     /// <summary>Hours before an unapproved job is abandoned (the sweeper ends it).</summary>
     public int AbandonmentHours { get; set; } = 24;
 
@@ -60,7 +67,7 @@ public sealed class ImportOptions
     {
         if (MaximumTextSourceBytes is < 1024 or > 100L * 1024 * 1024 || MaximumArchiveBytes is < 1024 or > 2L * 1024 * 1024 * 1024 || MaximumItems is < 1 or > 2000
             || MaximumOpenJobsPerUser is < 1 or > 3 || StepItemLimit is < 1 or > 25 || StepByteLimit is < 1024 or > 64L * 1024 * 1024 || StepTimeLimitSeconds is < 1 or > 10
-            || LeaseSeconds is < 30 or > 600 || AbandonmentHours is < 1 or > 24 || ArtifactRetentionDays is < 1 or > 7 || SweepIntervalSeconds is < 5 or > 600
+            || LeaseSeconds is < 30 or > 600 || MaximumRecordsPerSecond is < 1 or > 5 || AbandonmentHours is < 1 or > 24 || ArtifactRetentionDays is < 1 or > 7 || SweepIntervalSeconds is < 5 or > 600
             || MaximumConsecutiveFailures is < 1 or > 5 || TrustedSealKeyFingerprints.Any(f => !ExportManifestSealV1.IsDigestHex(f)))
         {
             throw new InvalidOperationException("Imports: bounds outside the WP-0 §3.11/§8 defaults (never larger), or a trusted seal fingerprint that is not lower-case SHA-256 hex; refusing to start.");
@@ -97,6 +104,21 @@ public static class ImportErrorCodes
     public const string EncryptionUnavailable = "ENCRYPTION_UNAVAILABLE";
     public const string AuthorityUnavailable = "AUTHORITY_UNAVAILABLE";
     public const string Expired = "IMPORT_EXPIRED";
+
+    /// <summary>The business catalog no longer reproduces the approval (the job is Stale; AI review M1).</summary>
+    public const string CatalogChanged = "IMPORT_CATALOG_CHANGED";
+
+    /// <summary>A record or document refusal of the existing create or upload path for one item (a per-item outcome; AI review M6).</summary>
+    public const string ItemRefused = "IMPORT_ITEM_REFUSED";
+
+    /// <summary>The Authority's document evidence and the business upload sessions disagree (fail closed; AI review M3).</summary>
+    public const string DocumentEvidenceMismatch = "IMPORT_DOCUMENT_EVIDENCE_MISMATCH";
+
+    /// <summary>A document upload failed permanently in processing, was cancelled, or expired too often (the job fails; AI review M7).</summary>
+    public const string DocumentProcessingFailed = "IMPORT_DOCUMENT_PROCESSING_FAILED";
+
+    /// <summary>A record key committed by another import after this approval (a per-item outcome; never imported twice; AI review M1).</summary>
+    public const string DuplicateDetectedAtCommit = "IMPORT_DUPLICATE_DETECTED";
 
     /// <summary>Codes that pause a job retryably (outages); every other stop is final.</summary>
     public static readonly IReadOnlySet<string> Retryable = new HashSet<string>(StringComparer.Ordinal)

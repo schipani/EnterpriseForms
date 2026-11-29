@@ -35,12 +35,18 @@ public sealed class ImportSourceStore(IBusinessStore store, IImportStagingCipher
         await WriteAsync(job, ImportPartKinds.SourcePart, null, chunkNumber, ImportObjectKinds.SourcePart, plaintext, cancellationToken).ConfigureAwait(false);
 
     public async Task<ImportJobPart> WriteReportAsync(ImportJob job, string reportKind, int sequence, ReadOnlyMemory<byte> plaintext, CancellationToken cancellationToken) =>
-        await WriteAsync(job, ImportPartKinds.Report, reportKind, sequence, ImportObjectKinds.Report, plaintext, cancellationToken).ConfigureAwait(false);
+        await WriteAsync(job, ImportPartKinds.Report, reportKind, sequence, ImportObjectKinds.Report(reportKind), plaintext, cancellationToken).ConfigureAwait(false);
 
     public async Task<byte[]> ReadReportAsync(ImportJob job, ImportJobPart part, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(part);
-        return await ReadAsync(job, part, ImportObjectKinds.Report, cancellationToken).ConfigureAwait(false);
+        if (part.PartContentKindName != ImportPartKinds.Report || !ImportReportKinds.All.Contains(part.ReportKindName ?? string.Empty, StringComparer.Ordinal))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.PartsTampered, quarantine: false);
+        }
+
+        // The report kind is part of the AAD: a part row relabelled to the other kind opens under the wrong identity and is refused.
+        return await ReadAsync(job, part, ImportObjectKinds.Report(part.ReportKindName), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>A fresh random 256-bit job seed, sealed under import-staging (object kind JobSeed); the job's seed columns are set (the caller commits).</summary>

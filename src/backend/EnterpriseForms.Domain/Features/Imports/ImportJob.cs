@@ -82,8 +82,17 @@ public sealed class ImportJob
 
     public DateTimeOffset? JobLeaseExpiresOn { get; set; }
 
-    /// <summary>The attempt number of the next registration batch (part of its idempotency key, review 2 M1).</summary>
+    /// <summary>
+    /// The attempt number of the current registration batch (part of its idempotency key, review 2 M1): counted up for each refused attempt
+    /// and back to 0 when a batch is effective, so it stays within the Authority's 1..1000 (AI review m3).
+    /// </summary>
     public int RegistrationAttemptNumber { get; set; }
+
+    /// <summary>
+    /// The end of this job's latest pacing reservation (§3.6, §8: at most 5 records per second per organization; AI review M8). The
+    /// organization's horizon is the latest of these over its jobs, read under the organization's import lock.
+    /// </summary>
+    public DateTimeOffset? PacingReservedUntil { get; set; }
 
     public int ItemCount { get; set; }
 
@@ -337,8 +346,8 @@ public static class ImportJobStates
         (Created, Uploaded), (Created, Failed), (Created, Cancelled),
         (Uploaded, ScanPending), (Uploaded, Validated), (Uploaded, ReviewRequired), (Uploaded, Failed), (Uploaded, Cancelled), (Uploaded, Quarantined), (Uploaded, Stale),
         (ScanPending, Uploaded), (ScanPending, Validated), (ScanPending, ReviewRequired), (ScanPending, Failed), (ScanPending, Cancelled), (ScanPending, Quarantined),
-        (Validated, ReviewRequired), (Validated, Approved), (Validated, Uploaded), (Validated, Failed), (Validated, Cancelled), (Validated, Stale),
-        (ReviewRequired, Validated), (ReviewRequired, Uploaded), (ReviewRequired, Failed), (ReviewRequired, Cancelled), (ReviewRequired, Stale),
+        (Validated, ReviewRequired), (Validated, Approved), (Validated, Uploaded), (Validated, Failed), (Validated, Cancelled), (Validated, Quarantined), (Validated, Stale),
+        (ReviewRequired, Validated), (ReviewRequired, Uploaded), (ReviewRequired, Failed), (ReviewRequired, Cancelled), (ReviewRequired, Quarantined), (ReviewRequired, Stale),
         (Approved, Processing), (Approved, Paused), (Approved, Failed), (Approved, Cancelled), (Approved, Stale), (Approved, Quarantined),
         (Processing, Paused), (Processing, Completed), (Processing, PartiallyCompleted), (Processing, Failed), (Processing, Cancelled), (Processing, Quarantined), (Processing, Stale),
         (Paused, Processing), (Paused, Failed), (Paused, Cancelled), (Paused, Quarantined), (Paused, Stale), (Paused, Completed), (Paused, PartiallyCompleted),

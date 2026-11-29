@@ -27,7 +27,7 @@ public sealed class C13ImportArchiveTests
     private const string KeyName = "export-manifest-seal-v1";
     private static readonly CancellationToken Ct = CancellationToken.None;
 
-    private sealed class Archive : IDisposable
+    internal sealed class Archive : IDisposable
     {
         public ECDsa Key { get; } = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
@@ -40,6 +40,11 @@ public sealed class C13ImportArchiveTests
         public byte[] Version1 { get; set; } = Encoding.UTF8.GetBytes("%PDF-1.7 first version");
 
         public byte[] Version2 { get; set; } = Encoding.UTF8.GetBytes("%PDF-1.7 second version");
+
+        /// <summary>Every version of the document in order (default: <see cref="Version1"/>, <see cref="Version2"/>).</summary>
+        public List<byte[]>? Versions { get; set; }
+
+        private List<byte[]> AllVersions => Versions ?? [Version1, Version2];
 
         public Guid Requester { get; set; } = C13ImportWorld.Importer;
 
@@ -69,10 +74,7 @@ public sealed class C13ImportArchiveTests
                     new(catalog.Retired, null, "FieldValue", Guid.CreateVersion7(), "String", Element("\"retired value\""), null, null),
                 ],
                 [Child],
-                [
-                    new(Attachment, 1, catalog.Files, ExportEntryNames.Document(Attachment, 1, "report.pdf"), "application/pdf", Version1.Length, Sha(Version1), true),
-                    new(Attachment, 2, catalog.Files, ExportEntryNames.Document(Attachment, 2, "report.pdf"), "application/pdf", Version2.Length, Sha(Version2), false),
-                ]),
+                AllVersions.Select((bytes, i) => new ExportRecordDocumentV1(Attachment, i + 1, catalog.Files, ExportEntryNames.Document(Attachment, i + 1, "report.pdf"), "application/pdf", bytes.Length, Sha(bytes), i == 0)).ToList()),
                 new(1, Child, catalog.Party, catalog.PartyVersion, 1, Guid.CreateVersion7(), "Complete", "Draft", null, "America/Toronto",
                     [new(catalog.PartyName, null, "FieldValue", Guid.CreateVersion7(), "String", Element("\"a party\""), null, null)], [], []),
             };
@@ -90,7 +92,7 @@ public sealed class C13ImportArchiveTests
                 Add(ExportEntryNames.Record(record.FormRecordId), ExportJson.Serialize(record));
                 foreach (var document in record.Documents)
                 {
-                    Add(document.EntryName, document.VersionNumber == 1 ? Version1 : Version2);
+                    Add(document.EntryName, AllVersions[document.VersionNumber - 1]);
                 }
             }
 
@@ -133,7 +135,7 @@ public sealed class C13ImportArchiveTests
         public static string Sha(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
     }
 
-    private static async Task<(C13ImportWorld World, ImportJobResponse Job)> DryRunAsync(Archive archive, Func<string, byte[], byte[]>? contentEdit = null, Action<C13ImportWorld>? prepare = null)
+    internal static async Task<(C13ImportWorld World, ImportJobResponse Job)> DryRunAsync(Archive archive, Func<string, byte[], byte[]>? contentEdit = null, Action<C13ImportWorld>? prepare = null)
     {
         var world = new C13ImportWorld { SigningKeys = archive.Keys() };
         prepare?.Invoke(world);
@@ -169,7 +171,11 @@ public sealed class C13ImportArchiveTests
         Assert.Equal(archive.Version1, C13ImportWorld.FakeDocumentWriter.Bytes(sessions[0]));
         Assert.Equal(archive.Version2, C13ImportWorld.FakeDocumentWriter.Bytes(sessions[1]));
         Assert.All(sessions, s => Assert.Equal(1, s.Commits));
-        Assert.Equal(2, world.Authority.Authorizations.Single().Items.Single(i => i.Approved.ParentItemPath is null).Attachments.Count);
+
+        // The accepted head holds one leaf for the document, at version 2 (a replacement replaces the leaf, as the real evidence reports it).
+        var leaf = Assert.Single(world.Authority.Authorizations.Single().Items.Single(i => i.Approved.ParentItemPath is null).Attachments);
+        Assert.Equal(sessions[0].AttachmentId, leaf.AttachmentVersionItemId);
+        Assert.Equal(2, leaf.AttachmentVersionNumber);
         Assert.Equal(2, done.CommittedDocumentVersionCount);
     }
 
@@ -190,7 +196,7 @@ public sealed class C13ImportArchiveTests
         var done = await world.RunToEndAsync(job.ImportJobId);
         Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
         Assert.Equal(2, world.Documents.Sessions.Count);
-        Assert.Equal(2, world.Authority.Authorizations.Single().Items.Single(i => i.Approved.ParentItemPath is null).Attachments.Count);
+        Assert.Equal(2, Assert.Single(world.Authority.Authorizations.Single().Items.Single(i => i.Approved.ParentItemPath is null).Attachments).AttachmentVersionNumber);
     }
 
     [Fact]

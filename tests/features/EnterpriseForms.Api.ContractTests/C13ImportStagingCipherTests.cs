@@ -56,7 +56,8 @@ public sealed class C13ImportStagingCipherTests
     [Theory]
     [InlineData(ImportObjectKinds.SourcePart, 0)]
     [InlineData(ImportObjectKinds.SourcePart, 41)]
-    [InlineData(ImportObjectKinds.Report, 0)]
+    [InlineData(ImportObjectKinds.DryRunReport, 0)]
+    [InlineData(ImportObjectKinds.ExecutionReport, 0)]
     [InlineData(ImportObjectKinds.JobSeed, 0)]
     public async Task EveryObjectKindRoundTripsUnderTheImportStagingPurposeAndTheStoredBytesAreCiphertextOnly(string kind, int sequence)
     {
@@ -126,7 +127,7 @@ public sealed class C13ImportStagingCipherTests
         var sealedObject = await cipher.SealAsync(identity, Plaintext(3_000), Ct);
         var other = element switch
         {
-            "kind-report" => identity with { ObjectKind = ImportObjectKinds.Report },
+            "kind-report" => identity with { ObjectKind = ImportObjectKinds.DryRunReport },
             "kind-seed" => identity with { ObjectKind = ImportObjectKinds.JobSeed },
             "sequence" => identity with { Sequence = identity.Sequence + 1 },
             "attempt" => identity with { AttemptId = Guid.CreateVersion7() },

@@ -57,7 +57,9 @@ public sealed class ImportSourceParser(ImportSourceStore sources, IFileMalwareSc
                     }
 
                     var expectations = new ImportArchiveExpectations(job.TenantId, job.RequestedByUserId, options.RequireArchiveRequesterBinding, keys, options.TrustedSealKeyFingerprints);
-                    return await ArchiveImportReader.ReadAsync(bytes, expectations, limits, scan ? ScanEntryAsync : static (_, _) => Task.CompletedTask, cancellationToken).ConfigureAwait(false);
+                    // The dry run (scan) also verifies every document entry's bytes against the signed manifest (AI review M4); a step re-parses without
+                    // re-hashing gigabytes, and checks each document's bytes again before it reaches the document pipeline.
+                    return await ArchiveImportReader.ReadAsync(bytes, expectations, limits, scan ? ScanEntryAsync : static (_, _) => Task.CompletedTask, cancellationToken, verifyDocumentBytes: scan).ConfigureAwait(false);
                 }
 
             default:

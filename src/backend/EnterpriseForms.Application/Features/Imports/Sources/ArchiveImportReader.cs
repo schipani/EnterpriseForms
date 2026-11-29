@@ -37,8 +37,9 @@ public sealed record ImportArchiveExpectations(
 /// manifest bytes, its organization and (when bound) requester are the expected ones.</item>
 /// <item><b>Integrity.</b> The manifest (strict C12 parser) belongs to the statement; every other entry is listed in the manifest with an
 /// equal size (and, for JSON entries, an equal SHA-256 recomputed when read) and every listed entry exists — all before any record is
-/// produced. Document bytes are not hashed here: the executor verifies them against <see cref="ImportSourceDocumentVersion.Sha256Hex"/>
-/// when it streams them from <see cref="ImportSourceDocumentVersion.DataOffset"/>.</item>
+/// produced. With <c>verifyDocumentBytes</c> (the dry run; AI review M4, AC-C13-15) every document entry is also streamed in bounded windows
+/// and its SHA-256 compared with the signed manifest's before the source is accepted; the executor checks the bytes again when it streams
+/// them from <see cref="ImportSourceDocumentVersion.DataOffset"/>.</item>
 /// <item><b>Records.</b> Parent links come only from the signed manifest's <c>childFormRecordIds</c> (two parents, a cycle or a
 /// self-reference are refused); records are ordered roots first in manifest order, each followed by its children (preorder).</item>
 /// </list>
@@ -63,6 +64,7 @@ public static class ArchiveImportReader
     private const string LayoutsPrefix = "layouts/";
     private const string DocumentsPrefix = "documents/";
     private const string JsonSuffix = ".json";
+    private const int DocumentVerificationWindowBytes = 4 * 1024 * 1024;
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -93,7 +95,8 @@ public static class ArchiveImportReader
         ImportArchiveExpectations expected,
         ImportSourceLimits limits,
         Func<ReadOnlyMemory<byte>, CancellationToken, Task> scanJsonEntry,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool verifyDocumentBytes = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(expected);
@@ -178,6 +181,18 @@ public static class ArchiveImportReader
         if (entries.Any(e => e.Kind == EntryKind.Document && !claimedDocuments.Contains(e.Name)) || claimedDocuments.Count != manifestDocuments.Count)
         {
             throw Invalid("a document entry is not referenced by its record");
+        }
+
+        // Integrity of the document bytes (§3.10 step 2: an equal SHA-256 and size for every entry, before any row): streamed, one window held.
+        if (verifyDocumentBytes)
+        {
+            foreach (var document in result.SelectMany(r => r.Documents))
+            {
+                if (!await ImportDocumentTransfer.MatchesAsync(source, document.DataOffset, document.ByteLength, document.Sha256Hex, DocumentVerificationWindowBytes, cancellationToken).ConfigureAwait(false))
+                {
+                    throw Invalid("a document entry does not match its SHA-256 in the signed manifest", document.EntryIndex);
+                }
+            }
         }
 
         return new ImportParsedSource(ImportSourceFormats.JsonArchive, 0, [], result,

@@ -22,6 +22,9 @@ public interface IImportRecordWriter
 /// </summary>
 public interface IImportDocumentWriter
 {
+    /// <summary>The importer's session opened with this deterministic key, or null (never opens one).</summary>
+    Task<UploadSessionResponse?> FindAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken);
+
     Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken);
 
     Task AcceptChunkAsync(RequestContext context, Guid uploadSessionId, int chunkIndex, Stream content, long length, CancellationToken cancellationToken);
@@ -41,6 +44,9 @@ public sealed class ImportRecordWriter(CreateFormRecordHandler handler) : IImpor
 
 public sealed class ImportDocumentWriter(UploadSessionHandlers handlers) : IImportDocumentWriter
 {
+    public Task<UploadSessionResponse?> FindAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken) =>
+        handlers.FindByIdempotencyKeyAsync(context, idempotencyKey, cancellationToken);
+
     public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
         handlers.BeginAsync(context, request, idempotencyKey, cancellationToken);
 

@@ -75,7 +75,7 @@ internal sealed class C13ImportWorld
             : throw new NotSupportedException(m.Name)), Options);
         Planning = new ImportPlanningService(Store, parser, planner, Sources, Cipher, Options);
         Reconciler = new ImportEvidenceReconciler(Store, Authority, Sources, Clock);
-        Jobs = new ImportJobHandlers(Store, Authority, new Sessions(this), Sources, Clock, Options);
+        Jobs = new ImportJobHandlers(Store, Authority, new Sessions(this), Sources, Incidents, Clock, Options);
         DryRun = new ImportDryRunService(Store, Authority, Planning, Sources, Incidents, Clock);
         Execution = new ImportExecutionService(Store, Authority, awaiter, Planning, planner, Sources, Reconciler, Records, Documents, Cipher, Incidents, Clock, Options);
         Sweeper = new ImportSweeperService(Store, Authority, Reconciler, Sources, Clock, Options);
@@ -472,6 +472,8 @@ internal sealed class C13ImportWorld
                 {
                     nameof(IBusinessScope.EnsureTenantAndUserProjectionAsync) => Task.CompletedTask,
                     nameof(IBusinessScope.AcquireImportSubmissionLockAsync) => Task.CompletedTask,
+                    nameof(IBusinessScope.AcquireImportOrganizationLockAsync) => Task.CompletedTask,
+                    nameof(IBusinessScope.GetImportPacingHorizonAsync) => Task.FromResult(Jobs.Where(j => j.TenantId == (Guid)args[0]! && j.PacingReservedUntil > (DateTimeOffset)args[1]!).Max(j => j.PacingReservedUntil)),
                     nameof(IBusinessScope.CountOpenImportJobsAsync) => Task.FromResult(Jobs.Count(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && ImportJobStates.IsOpen(j.ImportJobState))),
                     nameof(IBusinessScope.FindImportJobByIdempotencyKeyDigestAsync) => Task.FromResult(Jobs.FirstOrDefault(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && j.IdempotencyKeyDigest == (string)args[2]!) is { } k ? Track(k) : null),
                     nameof(IBusinessScope.FindImportJobAsync) => Task.FromResult(Jobs.FirstOrDefault(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && j.ImportJobId == (Guid)args[2]!) is { } f ? Track(f) : null),
@@ -487,8 +489,11 @@ internal sealed class C13ImportWorld
                     nameof(IBusinessScope.TryAcquireImportJobLeaseAsync) => Task.FromResult(Lease((Guid)args[0]!, (string)args[1]!, (DateTimeOffset)args[2]!, (DateTimeOffset)args[3]!)),
                     nameof(IBusinessScope.RenewImportJobLeaseAsync) => Task.FromResult(Renew((Guid)args[0]!, (string)args[1]!, (DateTimeOffset)args[2]!, (DateTimeOffset)args[3]!)),
                     nameof(IBusinessScope.ReleaseImportJobLeaseAsync) => Release((Guid)args[0]!, (string)args[1]!),
+                    // The real query (BusinessStore.GetImportJobsDueForSweepAsync): open jobs past expiry, and terminal jobs due for erasure (7 days
+                    // after the end, or at once for an expired, abandoned job).
                     nameof(IBusinessScope.GetImportJobsDueForSweepAsync) => Task.FromResult(Jobs.Where(j => (!ImportJobStates.IsTerminal(j.ImportJobState) && j.ExpiresOn <= (DateTimeOffset)args[0]!)
-                            || (ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn == null && (j.TerminalOn <= (DateTimeOffset)args[1]! || (j.AuthorityImportAuthorizationId == null && j.StateReasonCode == ImportErrorCodes.Expired))))
+                            || (ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn == null && (j.TerminalOn <= (DateTimeOffset)args[1]! || j.StateReasonCode == ImportErrorCodes.Expired)))
+                        .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId)
                         .Take((int)args[2]!).Select(Track).ToList()),
                     nameof(IBusinessScope.GetImportDuplicateMacKeysAsync) => Task.FromResult(MacKeys.Where(k => k.TenantId == (Guid)args[0]!).OrderBy(k => k.DuplicateMacKeyVersion).ToList()),
                     nameof(IBusinessScope.TryAddImportDuplicateMacKeyAsync) => Task.FromResult(AddMacKey(addedMacKeys, (ImportDuplicateMacKey)args[0]!)),
@@ -622,6 +627,7 @@ internal sealed class C13ImportWorld
     {
         private readonly C13ImportWorld world;
         private readonly Dictionary<string, SecurityCommandResult> commands = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> commandDigests = new(StringComparer.Ordinal);
         private long revision = 10;
 
         public FakeAuthority(C13ImportWorld world)
@@ -648,6 +654,15 @@ internal sealed class C13ImportWorld
         public List<(string Key, int Attempt, IReadOnlyList<string> Paths, bool Accepted)> Registrations { get; } = [];
 
         public List<string> Calls { get; } = [];
+
+        /// <summary>The number of item paths of every successful CheckImport.</summary>
+        public List<int> CheckedPaths { get; } = [];
+
+        /// <summary>Every GetImportEvidence request (AI review B1: exactly one of the authorization id and the job id).</summary>
+        public List<AuthorityImportEvidenceRequest> EvidenceRequests { get; } = [];
+
+        /// <summary>Runs inside the next successful ApproveImport, before it answers (a concurrent change of the business job).</summary>
+        public Action? DuringNextApproval { get; set; }
 
         /// <summary>The next CheckImport (or the next Check of an item) answers this refusal once.</summary>
         public AuthorityClientException? FailNextCheck { get; set; }
@@ -697,7 +712,29 @@ internal sealed class C13ImportWorld
 
             public long ContentRevision { get; set; }
 
+            public bool HeadQuarantined { get; set; }
+
+            /// <summary>
+            /// The attachment leaves of the accepted head, as the real evidence reports them: one per attachment (the manifest item id is the
+            /// file attachment id) with its current version number; a replacement updates the leaf, it never adds one.
+            /// </summary>
             public List<AuthorityImportAttachmentVersion> Attachments { get; } = [];
+
+            public int VersionOf(Guid fileAttachmentId) => Attachments.FirstOrDefault(a => a.AttachmentVersionItemId == fileAttachmentId)?.AttachmentVersionNumber ?? 0;
+
+            /// <summary>Commits one version into the head: version 1 adds the attachment's leaf, a later version replaces it (exactly current + 1).</summary>
+            public void CommitAttachmentVersion(Guid fileAttachmentId, int versionNumber)
+            {
+                var current = VersionOf(fileAttachmentId);
+                if (versionNumber != current + 1)
+                {
+                    throw new BusinessException("DOCUMENT_VERSION_SUPERSEDED", 409, "another version of this document was accepted after this upload was processed; upload it again");
+                }
+
+                Attachments.RemoveAll(a => a.AttachmentVersionItemId == fileAttachmentId);
+                Attachments.Add(new AuthorityImportAttachmentVersion(fileAttachmentId, versionNumber));
+                ContentRevision++;
+            }
         }
 
         private static Guid UserOf(DelegatedUserContext user) => Guid.ParseExact(user.SubjectIdentifier["subject-".Length..], "N");
@@ -708,6 +745,12 @@ internal sealed class C13ImportWorld
         {
             Calls.Add("CheckPermission");
             ThrowIfUnavailable();
+
+            // The real CheckImportPermission: 1..50 distinct form ids.
+            if (request.FormDefinitionIds is not { Count: > 0 and <= 50 } forms || forms.Any(f => f == Guid.Empty) || forms.Distinct().Count() != forms.Count)
+            {
+                throw Refusal("INVALID_COMMAND", 422);
+            }
             return Importers.Contains(UserOf(user)) && user.OrganizationId == Organization
                 ? Task.FromResult(new AuthorityImportPermissionAnswer(true, revision, Guid.CreateVersion7()))
                 : throw Refusal(AuthorityImportErrorCodes.PermissionRequired, 403);
@@ -718,9 +761,37 @@ internal sealed class C13ImportWorld
             Calls.Add("Approve");
             ThrowIfUnavailable();
             var userId = UserOf(user);
+
+            // The real ApproveImport order (ImportAuthorizationService.ApproveAsync): request shape, session, step-up, an existing approval of the
+            // job (requester, identical inputs, live), forms (permission then version), owner, record ids unregistered and unreserved.
+            var digest = RequireApprovalShape(request);
+            RequireSession(request.SessionDigestBase64);
             if (request.StepUpEvidence is null)
             {
                 throw Refusal("STEP_UP_REQUIRED", 403);
+            }
+
+            var existing = Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId);
+            if (existing is not null)
+            {
+                if (existing.UserId != userId)
+                {
+                    throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
+                }
+
+                if (ApprovalDigest(existing.Request, existing.ItemSetDigest) != ApprovalDigest(request, digest))
+                {
+                    throw Refusal(AuthorityImportErrorCodes.AuthorizationConflict, 409);
+                }
+
+                RequireLive(existing);
+                return Task.FromResult(Result(existing, []));
+            }
+
+            if (DuringNextApproval is { } during)
+            {
+                DuringNextApproval = null;
+                during();
             }
 
             if (!Importers.Contains(userId))
@@ -729,21 +800,12 @@ internal sealed class C13ImportWorld
             }
 
             RequireForms(request.FormVersions);
-            if (request.OwnerSubjectKind == ImportOwnerSubjectKinds.Team && (request.OwnerTeamId != Team || !TeamMembers.Contains(userId)))
+            RequireOwner(userId, request.OwnerSubjectKind, request.OwnerTeamId);
+            if (request.Items.Any(i => Authorizations.Any(a => a.Items.Any(x => x.Approved.FormRecordId == i.FormRecordId))))
             {
-                throw Refusal(AuthorityImportErrorCodes.OwnerNotAvailable, 422);
+                throw Refusal(AuthorityImportErrorCodes.RecordIdUnavailable, 409);
             }
 
-            var existing = Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId);
-            if (existing is not null)
-            {
-                return existing.UserId == userId && existing.Request.DryRunDigestHex == request.DryRunDigestHex
-                    ? Task.FromResult(Result(existing, []))
-                    : throw Refusal(AuthorityImportErrorCodes.AuthorizationConflict, 409);
-            }
-
-            var digest = ImportApprovedItemSetV1.Digest(request.Items.Select((i, n) => new ImportApprovedItemLineV1(n, i.RowNumber, i.ItemPath, i.ParentItemPath, i.FormDefinitionId, i.FormVersionId, i.FormRecordId,
-                i.FormRelationshipDefinitionId, i.ItemCandidateDigestHex, i.DocumentEntries.Select(d => new ImportApprovedDocumentLineV1(d.AttachmentOrdinal, d.DocumentVersionNumber, d.FileFieldDefinitionId, d.ManifestSha256Hex, d.DocumentSizeBytes)).ToList())));
             var authorization = new Authorization
             {
                 Id = Guid.CreateVersion7(), JobId = request.ImportJobId, UserId = userId, Session = request.SessionDigestBase64, Request = request, ItemSetDigest = digest,
@@ -764,37 +826,40 @@ internal sealed class C13ImportWorld
                 throw fail;
             }
 
+            // The real CheckImport: item paths (at most 100, structural, distinct), own authorization, live session, live authorization, the
+            // bound session, then the current forms, permissions and owner.
+            var paths = request.ItemPaths ?? [];
+            if (paths.Count > 100 || paths.Any(p => !ImportApprovedItemSetV1.IsItemPath(p)) || paths.Distinct(StringComparer.Ordinal).Count() != paths.Count)
+            {
+                throw Refusal("INVALID_COMMAND", 422);
+            }
+
             var authorization = Own(user, importAuthorizationId);
+            RequireSession(request.SessionDigestBase64);
             RequireLive(authorization);
             if (authorization.Session != request.SessionDigestBase64)
             {
                 throw Refusal(AuthorityImportErrorCodes.ResumeRequired, 409);
             }
 
-            if (!Importers.Contains(authorization.UserId))
-            {
-                throw Refusal(AuthorityImportErrorCodes.PermissionRequired, 403);
-            }
-
-            RequireForms(authorization.Request.FormVersions, approving: false);
-            if (authorization.Request.OwnerSubjectKind == ImportOwnerSubjectKinds.Team && !TeamMembers.Contains(authorization.UserId))
-            {
-                throw Refusal(AuthorityImportErrorCodes.OwnerNotAvailable, 422);
-            }
-
-            return Task.FromResult(Result(authorization, request.ItemPaths ?? []));
+            RequireCurrent(authorization);
+            CheckedPaths.Add(paths.Count);
+            return Task.FromResult(Result(authorization, paths));
         }
 
         public Task<AuthorityImportAuthorization> RebindAsync(DelegatedUserContext user, Guid importAuthorizationId, AuthorityRebindImportRequest request, CancellationToken cancellationToken)
         {
             Calls.Add("Rebind");
+            ThrowIfUnavailable();
+            var authorization = Own(user, importAuthorizationId);
+            RequireSession(request.SessionDigestBase64);
             if (request.StepUpEvidence is null)
             {
                 throw Refusal("STEP_UP_REQUIRED", 403);
             }
 
-            var authorization = Own(user, importAuthorizationId);
             RequireLive(authorization);
+            RequireCurrent(authorization);
             authorization.Session = request.SessionDigestBase64;
             if (authorization.Rebinds++ == 0)
             {
@@ -811,9 +876,9 @@ internal sealed class C13ImportWorld
         private Task<AuthorityImportRevocation> Revoke(Guid? userId, AuthorityRevokeImportRequest request)
         {
             Calls.Add("Revoke");
-            if ((request.ImportAuthorizationId is null) == (request.ImportJobId is null))
+            if ((request.ImportAuthorizationId is null) == (request.ImportJobId is null) || !ReasonCode().IsMatch(request.ReasonCode ?? string.Empty))
             {
-                throw Refusal("INVALID_REQUEST", 422);
+                throw Refusal("INVALID_COMMAND", 422);
             }
 
             var authorization = Authorizations.FirstOrDefault(a => a.Id == request.ImportAuthorizationId || a.JobId == request.ImportJobId) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
@@ -825,7 +890,7 @@ internal sealed class C13ImportWorld
             var already = authorization.RevokedOn is not null;
             authorization.RevokedOn ??= world.Clock.GetUtcNow();
             authorization.RevocationReason ??= request.ReasonCode;
-            return Task.FromResult(new AuthorityImportRevocation(authorization.Id, authorization.JobId, authorization.RevokedOn.Value, authorization.RevocationReason, already, Guid.CreateVersion7()));
+            return Task.FromResult(new AuthorityImportRevocation(authorization.Id, authorization.JobId, authorization.RevokedOn.Value, authorization.RevocationReason!, already, Guid.CreateVersion7()));
         }
 
         public Task<AuthorityImportEvidence> GetEvidenceAsync(DelegatedUserContext user, AuthorityImportEvidenceRequest request, CancellationToken cancellationToken) => Evidence(UserOf(user), request);
@@ -835,15 +900,25 @@ internal sealed class C13ImportWorld
         private Task<AuthorityImportEvidence> Evidence(Guid? userId, AuthorityImportEvidenceRequest request)
         {
             Calls.Add("Evidence");
+            EvidenceRequests.Add(request);
             ThrowIfUnavailable();
-            var authorization = Authorizations.FirstOrDefault(a => a.Id == request.ImportAuthorizationId || (request.ImportAuthorizationId is null && a.JobId == request.ImportJobId)) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
+
+            // The real GetImportEvidence: exactly one of the authorization id and the job id, offset >= 0, limit 1..250.
+            if ((request.ImportAuthorizationId is null) == (request.ImportJobId is null) || request.Offset < 0 || request.Limit is < 1 or > 250)
+            {
+                throw Refusal("INVALID_COMMAND", 422);
+            }
+
+            var authorization = (request.ImportAuthorizationId is { } byId
+                ? Authorizations.FirstOrDefault(a => a.Id == byId)
+                : Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId)) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
             if (userId is { } id && authorization.UserId != id)
             {
                 throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
             }
 
             var page = authorization.Items.Skip(request.Offset).Take(request.Limit).Select(i => new AuthorityImportItemEvidence(i.Ordinal, i.Approved.RowNumber, i.Approved.ItemPath, i.Approved.FormRecordId,
-                i.RegisteredBy is not null, i.RegisteredBy, i.ContentRevision, null, i.FirstHeadUnderImport, null, false, i.Attachments.ToList())).ToList();
+                i.RegisteredBy is not null, i.RegisteredBy, i.ContentRevision, null, i.FirstHeadUnderImport, null, i.HeadQuarantined, i.Attachments.OrderBy(a => a.AttachmentVersionItemId).ToList())).ToList();
             var next = request.Offset + page.Count < authorization.Items.Count ? request.Offset + page.Count : (int?)null;
             return Task.FromResult(new AuthorityImportEvidence(authorization.Id, authorization.JobId, authorization.UserId, authorization.ExpiresOn, authorization.RevokedOn, authorization.RevocationReason,
                 authorization.Items.Count, authorization.Items.Count(i => i.RegisteredBy is not null), authorization.Items.Count(i => i.FirstHeadUnderImport), page, next, revision, 0, Guid.CreateVersion7()));
@@ -861,19 +936,29 @@ internal sealed class C13ImportWorld
                 throw new NotSupportedException("the import feature submits RegisterImportedRecords only");
             }
 
+            // The real SubmitSecurityCommand: an Idempotency-Key of 8..128 characters; a replay returns the stored result (a refusal is
+            // replayed too) unless the request differs (409 IDEMPOTENCY_CONFLICT); a stale expected revision is a rejected command.
+            if (key.Length is < 8 or > 128)
+            {
+                throw Refusal("INVALID_COMMAND", 422);
+            }
+
+            var requestDigest = request.CommandKind + "|" + request.ExpectedAuthorizationRevision + "|" + request.CommandPayload.GetRawText();
             if (commands.TryGetValue(key, out var replay))
             {
-                return replay;
+                return commandDigests[key] == requestDigest ? replay : throw Refusal("IDEMPOTENCY_CONFLICT", 409);
             }
 
             var payload = request.CommandPayload;
             var authorizationId = payload.GetProperty("import_authorization_id").GetGuid();
             var attempt = payload.GetProperty("attempt_number").GetInt32();
-            var paths = payload.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("item_path").GetString()!).ToList();
+            var items = payload.GetProperty("items").EnumerateArray().ToList();
+            var paths = items.Select(i => i.GetProperty("item_path").GetString() ?? string.Empty).ToList();
             SecurityCommandResult Rejected(string code)
             {
                 var rejected = new SecurityCommandResult(Guid.CreateVersion7(), SecurityCommandStatus.Rejected, revision, revision, "Open", code, Guid.CreateVersion7());
                 commands[key] = rejected;
+                commandDigests[key] = requestDigest;
                 Registrations.Add((key, attempt, paths, false));
                 return rejected;
             }
@@ -884,38 +969,74 @@ internal sealed class C13ImportWorld
                 return Rejected(refusal);
             }
 
-            var authorization = Authorizations.FirstOrDefault(a => a.Id == authorizationId);
-            if (authorization is null || authorization.UserId != UserOf(user) || authorization.RevokedOn is not null || authorization.ExpiresOn <= world.Clock.GetUtcNow()
-                || authorization.Session != payload.GetProperty("session_digest_base64").GetString() || !Importers.Contains(authorization.UserId))
+            if (request.ExpectedAuthorizationRevision != revision)
             {
-                return Rejected(AuthorityImportErrorCodes.AuthorizationRevoked);
+                return Rejected("STALE_AUTHORIZATION_REVISION");
             }
 
-            var items = payload.GetProperty("items").EnumerateArray().ToList();
-            if (items.Count is < 1 or > 25)
+            // The real RegisterImportedRecords planner (CommandPlanner.RecordImporters): the batch shape (attempt 1..1000, 1..25 distinct
+            // structural paths and record ids), the authorization (own, bound live session, live), every item approved, the batch forms'
+            // versions, permissions and owner, then per item the approved digest, record, form, version, relationship, parent and owner team.
+            if (attempt is < 1 or > 1000 || items.Count is < 1 or > 25 || paths.Any(p => !ImportApprovedItemSetV1.IsItemPath(p)) || paths.Distinct(StringComparer.Ordinal).Count() != paths.Count
+                || items.Select(i => i.GetProperty("form_record_id").GetGuid()).Distinct().Count() != items.Count)
             {
                 return Rejected(AuthorityImportErrorCodes.BatchInvalid);
             }
 
+            var authorization = Authorizations.FirstOrDefault(a => a.Id == authorizationId);
+            if (authorization is null || authorization.UserId != UserOf(user))
+            {
+                return Rejected(AuthorityImportErrorCodes.AuthorizationNotAvailable);
+            }
+
+            try
+            {
+                RequireSession(payload.GetProperty("session_digest_base64").GetString() ?? string.Empty);
+                RequireLive(authorization);
+                if (authorization.Session != payload.GetProperty("session_digest_base64").GetString())
+                {
+                    return Rejected(AuthorityImportErrorCodes.ResumeRequired);
+                }
+
+                var approvedItems = paths.Select(p => authorization.Items.FirstOrDefault(i => i.Approved.ItemPath == p)).ToList();
+                if (approvedItems.Any(i => i is null))
+                {
+                    return Rejected(AuthorityImportErrorCodes.ItemNotApproved);
+                }
+
+                var batchForms = approvedItems.Select(i => i!.Approved.FormDefinitionId).ToHashSet();
+                if (!Importers.Contains(authorization.UserId))
+                {
+                    return Rejected(AuthorityImportErrorCodes.PermissionRequired);
+                }
+
+                RequireForms(authorization.Request.FormVersions.Where(f => batchForms.Contains(f.FormDefinitionId)).ToList(), approving: false);
+                RequireOwner(authorization.UserId, authorization.Request.OwnerSubjectKind, authorization.Request.OwnerTeamId);
+            }
+            catch (AuthorityClientException refused)
+            {
+                return Rejected(refused.ErrorCode);
+            }
+
+            var rootTeam = authorization.Request.OwnerSubjectKind == ImportOwnerSubjectKinds.Team ? authorization.Request.OwnerTeamId : null;
             var planned = new List<Item>();
             foreach (var presented in items)
             {
                 var path = presented.GetProperty("item_path").GetString();
-                var item = authorization.Items.FirstOrDefault(i => i.Approved.ItemPath == path);
-                if (item is null)
-                {
-                    return Rejected(AuthorityImportErrorCodes.ItemNotApproved);
-                }
-
+                var item = authorization.Items.Single(i => i.Approved.ItemPath == path);
                 var parent = presented.GetProperty("parent_form_record_id");
+                var relationship = presented.GetProperty("form_relationship_definition_id");
+                var ownerTeam = presented.GetProperty("owner_team_id");
                 var expectedParent = item.Approved.ParentItemPath is { } parentPath ? authorization.Items.Single(i => i.Approved.ItemPath == parentPath) : null;
                 if (presented.GetProperty("item_candidate_digest_hex").GetString() != item.Approved.ItemCandidateDigestHex || presented.GetProperty("form_record_id").GetGuid() != item.Approved.FormRecordId
-                    || presented.GetProperty("form_version_id").GetGuid() != item.Approved.FormVersionId || presented.GetProperty("form_definition_id").GetGuid() != item.Approved.FormDefinitionId)
+                    || presented.GetProperty("form_version_id").GetGuid() != item.Approved.FormVersionId || presented.GetProperty("form_definition_id").GetGuid() != item.Approved.FormDefinitionId
+                    || OptionalGuid(relationship) != item.Approved.FormRelationshipDefinitionId || OptionalGuid(parent) != expectedParent?.Approved.FormRecordId
+                    || OptionalGuid(ownerTeam) != (expectedParent is null ? rootTeam : null))
                 {
                     return Rejected(AuthorityImportErrorCodes.ItemNotApproved);
                 }
 
-                if (expectedParent is not null && (parent.ValueKind == JsonValueKind.Null || parent.GetGuid() != expectedParent.Approved.FormRecordId || expectedParent.RegisteredBy is null))
+                if (expectedParent is not null && expectedParent.RegisteredBy is null)
                 {
                     return Rejected(AuthorityImportErrorCodes.ParentNotRegistered);
                 }
@@ -930,9 +1051,12 @@ internal sealed class C13ImportWorld
             }
 
             commands[key] = result;
+            commandDigests[key] = requestDigest;
             Registrations.Add((key, attempt, paths, true));
             return result;
         }
+
+        private static Guid? OptionalGuid(JsonElement element) => element.ValueKind == JsonValueKind.Null ? null : element.GetGuid();
 
         /// <summary>The content guard (Prepare/Commit of a record registered under an import without a first head).</summary>
         public void CommitFirstHead(Guid actor, Guid formRecordId)
@@ -975,9 +1099,147 @@ internal sealed class C13ImportWorld
 
             if (authorization.ExpiresOn <= world.Clock.GetUtcNow())
             {
-                throw Refusal(AuthorityImportErrorCodes.Expired, 409);
+                throw Refusal(AuthorityImportErrorCodes.Expired, 410);
             }
         }
+
+        /// <summary>The real ImportRules.RequireSessionAsync: the presented session must be live (an ended session is 401 IMPORT_SESSION_INVALID).</summary>
+        private void RequireSession(string sessionDigestBase64)
+        {
+            if (string.IsNullOrEmpty(sessionDigestBase64) || world.InvalidSessions.Contains(sessionDigestBase64))
+            {
+                throw Refusal(AuthorityImportErrorCodes.SessionInvalid, 401);
+            }
+        }
+
+        /// <summary>The real RequireCurrentAsync (Check and Rebind): forms (permission, then version and layout digest), then the owner.</summary>
+        private void RequireCurrent(Authorization authorization)
+        {
+            if (!Importers.Contains(authorization.UserId))
+            {
+                throw Refusal(AuthorityImportErrorCodes.PermissionRequired, 403);
+            }
+
+            RequireForms(authorization.Request.FormVersions, approving: false);
+            RequireOwner(authorization.UserId, authorization.Request.OwnerSubjectKind, authorization.Request.OwnerTeamId);
+        }
+
+        /// <summary>The real ImportRules.RequireOwnerAsync: the importer, or an active team of which the importer is a member (403).</summary>
+        private void RequireOwner(Guid userId, string ownerSubjectKind, Guid? ownerTeamId)
+        {
+            if (ownerSubjectKind == ImportOwnerSubjectKinds.User && ownerTeamId is null)
+            {
+                return;
+            }
+
+            if (ownerSubjectKind == ImportOwnerSubjectKinds.Team && ownerTeamId is { } team)
+            {
+                if (team != Team || !TeamMembers.Contains(userId))
+                {
+                    throw Refusal(AuthorityImportErrorCodes.OwnerNotAvailable, 403);
+                }
+
+                return;
+            }
+
+            throw Refusal(AuthorityImportErrorCodes.ApprovalInvalid, 422);
+        }
+
+        /// <summary>The real ApproveImport request normalization (422 IMPORT_APPROVAL_INVALID); returns the approved item set digest.</summary>
+        private static string RequireApprovalShape(AuthorityApproveImportRequest request)
+        {
+            static AuthorityClientException Invalid() => Refusal(AuthorityImportErrorCodes.ApprovalInvalid, 422);
+            if (request.ImportJobId == Guid.Empty || !ImportApprovedItemSetV1.IsDigestHex(request.DryRunDigestHex) || !ImportApprovedItemSetV1.IsDigestHex(request.PartsDigestHex)
+                || !ImportApprovedItemSetV1.IsDigestHex(request.JobSeedDigestHex))
+            {
+                throw Invalid();
+            }
+
+            if (request.OwnerSubjectKind is not (ImportOwnerSubjectKinds.User or ImportOwnerSubjectKinds.Team) || (request.OwnerSubjectKind == ImportOwnerSubjectKinds.Team) != (request.OwnerTeamId is { } team && team != Guid.Empty))
+            {
+                throw Invalid();
+            }
+
+            var versions = request.FormVersions;
+            if (versions is not { Count: > 0 } || versions.Any(v => v.FormDefinitionId == Guid.Empty || v.FormVersionId == Guid.Empty || !ImportApprovedItemSetV1.IsDigestHex(v.LayoutDigestHex))
+                || versions.Select(v => v.FormDefinitionId).Distinct().Count() != versions.Count)
+            {
+                throw Invalid();
+            }
+
+            var items = request.Items;
+            if (items is not { Count: > 0 } || items.Count > 2000)
+            {
+                throw Invalid();
+            }
+
+            var forms = versions.ToDictionary(v => v.FormDefinitionId);
+            var byPath = new Dictionary<string, AuthorityImportApprovedItem>(StringComparer.Ordinal);
+            foreach (var item in items)
+            {
+                if (item.RowNumber < 1 || !ImportApprovedItemSetV1.IsItemPath(item.ItemPath) || (item.ParentItemPath is not null && !ImportApprovedItemSetV1.IsItemPath(item.ParentItemPath))
+                    || item.FormRecordId == Guid.Empty || !ImportApprovedItemSetV1.IsDigestHex(item.ItemCandidateDigestHex) || !byPath.TryAdd(item.ItemPath, item)
+                    || !forms.TryGetValue(item.FormDefinitionId, out var version) || version.FormVersionId != item.FormVersionId
+                    || (item.ParentItemPath is null) != (item.FormRelationshipDefinitionId is null) || item.FormRelationshipDefinitionId == Guid.Empty)
+                {
+                    throw Invalid();
+                }
+
+                var previous = (Ordinal: -1, Version: 0);
+                var fields = new Dictionary<int, Guid>();
+                foreach (var entry in item.DocumentEntries)
+                {
+                    if (entry.AttachmentOrdinal < 0 || entry.DocumentVersionNumber < 1 || entry.FileFieldDefinitionId == Guid.Empty || !ImportApprovedItemSetV1.IsDigestHex(entry.ManifestSha256Hex)
+                        || entry.DocumentSizeBytes < 1 || entry.DocumentSizeBytes > Application.Features.Documents.UploadSessions.UploadLimits.MaxSizeBytes
+                        || entry.AttachmentOrdinal < previous.Ordinal || (entry.AttachmentOrdinal == previous.Ordinal && entry.DocumentVersionNumber <= previous.Version)
+                        || (fields.TryGetValue(entry.AttachmentOrdinal, out var field) && field != entry.FileFieldDefinitionId))
+                    {
+                        throw Invalid();
+                    }
+
+                    fields[entry.AttachmentOrdinal] = entry.FileFieldDefinitionId;
+                    previous = (entry.AttachmentOrdinal, entry.DocumentVersionNumber);
+                }
+
+                if (fields.Count > 100)
+                {
+                    throw Invalid();
+                }
+            }
+
+            if (items.Select(i => i.FormRecordId).Distinct().Count() != items.Count || versions.Any(v => items.All(i => i.FormDefinitionId != v.FormDefinitionId)) || items.Sum(i => i.DocumentEntries.Count) > 10_000)
+            {
+                throw Invalid();
+            }
+
+            foreach (var item in items)
+            {
+                var depth = 0;
+                var current = item;
+                var seen = new HashSet<string>(StringComparer.Ordinal) { item.ItemPath };
+                while (current.ParentItemPath is { } parent)
+                {
+                    if (!byPath.TryGetValue(parent, out var parentItem) || !seen.Add(parent) || ++depth > 8)
+                    {
+                        throw Invalid();
+                    }
+
+                    current = parentItem;
+                }
+            }
+
+            return ImportApprovedItemSetV1.Digest(items.Select((i, n) => new ImportApprovedItemLineV1(n, i.RowNumber, i.ItemPath, i.ParentItemPath, i.FormDefinitionId, i.FormVersionId, i.FormRecordId,
+                i.FormRelationshipDefinitionId, i.ItemCandidateDigestHex, i.DocumentEntries.Select(d => new ImportApprovedDocumentLineV1(d.AttachmentOrdinal, d.DocumentVersionNumber, d.FileFieldDefinitionId, d.ManifestSha256Hex, d.DocumentSizeBytes)).ToList())));
+        }
+
+        /// <summary>The inputs an identical approval replay must repeat (the real ApprovalRequestDigest; session and step-up excluded).</summary>
+        private static string ApprovalDigest(AuthorityApproveImportRequest r, string itemSetDigest) =>
+            string.Join('|', r.OrganizationId, r.ImportJobId, r.DryRunDigestHex, r.PartsDigestHex, r.JobSeedDigestHex, r.OwnerSubjectKind, r.OwnerTeamId,
+                string.Join(',', r.FormVersions.OrderBy(f => f.FormDefinitionId).Select(f => f.FormDefinitionId + ":" + f.FormVersionId + ":" + f.LayoutDigestHex)), itemSetDigest);
+
+        private static readonly System.Text.RegularExpressions.Regex ReasonCodePattern = new("^[A-Z][A-Z0-9_]{0,63}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        private static System.Text.RegularExpressions.Regex ReasonCode() => ReasonCodePattern;
 
         private void RequireForms(IReadOnlyList<AuthorityImportFormVersion> forms, bool approving = true)
         {
@@ -1022,9 +1284,17 @@ internal sealed class C13ImportWorld
         /// <summary>Thrown once after the content head is recorded (a crash after the content commit, before the business notices).</summary>
         public Exception? CrashAfterNext { get; set; }
 
+        /// <summary>The create path's own refusal of a creation (for example RECORD_NOT_EDITABLE for a child of a parent submitted meanwhile).</summary>
+        public Func<ImportedRecordCreation, BusinessException?>? Refuse { get; set; }
+
         public Task<FormRecordResponse> CreateAsync(RequestContext context, ImportedRecordCreation creation, CancellationToken cancellationToken)
         {
             Attempts.Add(creation.IdempotencyKey);
+            if (Refuse?.Invoke(creation) is { } refusal)
+            {
+                throw refusal;
+            }
+
             var current = world.Catalog.Definitions.Single(d => d.FormDefinitionId == creation.FormDefinitionId).CurrentFormVersionId;
             if (current != creation.ExpectedFormVersionId)
             {
@@ -1073,29 +1343,71 @@ internal sealed class C13ImportWorld
 
             public Dictionary<int, byte[]> Chunks { get; } = [];
 
-            public Guid AttachmentId { get; set; }
+            /// <summary>The produced attachment (null until the Worker processed it; the replaced one for a later version).</summary>
+            public Guid? AttachmentId { get; set; }
+
+            public int? VersionNumber { get; set; }
+
+            public DateTimeOffset ExpiresOn { get; set; }
 
             public int Commits { get; set; }
         }
 
         public List<Session> Sessions { get; } = [];
 
+        /// <summary>Every Begin call (a replay included).</summary>
+        public int BeginCalls { get; private set; }
+
+        /// <summary>Every lookup by idempotency key.</summary>
+        public int FindCalls { get; private set; }
+
+        /// <summary>The next Begin that would open a new session throws this (a business refusal, as the real BeginAsync checks).</summary>
+        public BusinessException? RefuseNextBegin { get; set; }
+
+        /// <summary>The Worker leaves the next processed session in this state instead of Processed (Failed: a permanent processing failure).</summary>
+        public string? NextProcessingOutcome { get; set; }
+
         /// <summary>A document whose bytes contain this marker is rejected by the fake scanner (EICAR stand-in).</summary>
         public const string MalwareMarker = "EICAR-STANDARD-ANTIVIRUS-TEST-FILE";
 
+        public Task<UploadSessionResponse?> FindAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken)
+        {
+            FindCalls++;
+            var existing = Sessions.FirstOrDefault(s => s.Key == idempotencyKey);
+            return Task.FromResult(existing is null ? null : Response(existing));
+        }
+
         public Task<UploadSessionResponse> BeginAsync(RequestContext context, BeginUploadRequest request, string idempotencyKey, CancellationToken cancellationToken)
         {
+            BeginCalls++;
             var existing = Sessions.FirstOrDefault(s => s.Key == idempotencyKey);
             if (existing is null)
             {
-                // The existing BeginAsync checks: Edit on a committed record (the importer's own), the field's policy (type, size, count).
+                if (RefuseNextBegin is { } refusal)
+                {
+                    RefuseNextBegin = null;
+                    throw refusal;
+                }
+
+                // The existing BeginAsync checks: Edit on a committed record (the importer's own), the attachment to replace in the verified
+                // accepted head, the field's policy (type, size, count).
                 var (_, item) = world.Authority.Find(request.FormRecordId);
                 if (!item.FirstHeadUnderImport)
                 {
                     throw new BusinessException("NOT_FOUND", 404, "record not found");
                 }
 
-                existing = new Session { Id = Guid.CreateVersion7(), Key = idempotencyKey, Request = request, AttachmentId = request.ReplacesFileAttachmentId ?? Guid.CreateVersion7() };
+                if (request.ReplacesFileAttachmentId is { } replaces && item.VersionOf(replaces) == 0)
+                {
+                    throw new BusinessException("NOT_FOUND", 404, "attachment to replace is not part of the accepted record content");
+                }
+
+                if (request.ReplacesFileAttachmentId is null && item.Attachments.Count >= 3)
+                {
+                    throw new BusinessException("FILE_COUNT_EXCEEDED", 422, "this field accepts at most 3 documents");
+                }
+
+                existing = new Session { Id = Guid.CreateVersion7(), Key = idempotencyKey, Request = request, ExpiresOn = world.Clock.GetUtcNow().AddHours(24) };
                 Sessions.Add(existing);
             }
 
@@ -1105,17 +1417,38 @@ internal sealed class C13ImportWorld
         public Task AcceptChunkAsync(RequestContext context, Guid uploadSessionId, int chunkIndex, Stream content, long length, CancellationToken cancellationToken)
         {
             var session = Sessions.Single(s => s.Id == uploadSessionId);
+            if (session.State != UploadSessionStates.Open || chunkIndex < 0 || (long)chunkIndex * ChunkBytes >= session.Request.SizeBytes)
+            {
+                throw new BusinessException("UPLOAD_CHUNK_INVALID", 409, "the chunk is outside the session");
+            }
+
             using var buffer = new MemoryStream();
             content.CopyTo(buffer);
+            if (buffer.Length != length || buffer.Length != Math.Min(ChunkBytes, session.Request.SizeBytes - ((long)chunkIndex * ChunkBytes)))
+            {
+                throw new BusinessException("UPLOAD_CHUNK_INVALID", 422, "the chunk length is wrong");
+            }
+
             session.Chunks[chunkIndex] = buffer.ToArray();
+            MaximumChunkBytes = Math.Max(MaximumChunkBytes, buffer.Length);
             return Task.CompletedTask;
         }
+
+        public const int ChunkBytes = 4 * 1024 * 1024;
+
+        /// <summary>The largest chunk ever received (bounded by the chunk size).</summary>
+        public long MaximumChunkBytes { get; private set; }
 
         public Task<UploadSessionResponse> CompleteAsync(RequestContext context, Guid uploadSessionId, CancellationToken cancellationToken)
         {
             var session = Sessions.Single(s => s.Id == uploadSessionId);
             if (session.State == UploadSessionStates.Open)
             {
+                if (session.Chunks.Count != (int)Math.Ceiling(session.Request.SizeBytes / (double)ChunkBytes))
+                {
+                    throw new BusinessException("UPLOAD_INCOMPLETE", 409, "not every chunk has been received");
+                }
+
                 session.State = UploadSessionStates.Processing;
             }
 
@@ -1124,21 +1457,31 @@ internal sealed class C13ImportWorld
 
         public Task<UploadSessionResponse> GetAsync(RequestContext context, Guid uploadSessionId, CancellationToken cancellationToken) => Task.FromResult(Response(Sessions.Single(s => s.Id == uploadSessionId)));
 
+        /// <summary>The real user-context commit: the processed version must be exactly the next version of the verified accepted one.</summary>
         public Task<UploadSessionResponse> CommitAsync(RequestContext context, Guid uploadSessionId, string idempotencyKey, CancellationToken cancellationToken)
         {
             var session = Sessions.Single(s => s.Id == uploadSessionId);
-            if (session.State == UploadSessionStates.Processed)
+            if (session.State == UploadSessionStates.Committed)
             {
-                session.State = UploadSessionStates.Committed;
-                session.Commits++;
-                var (_, item) = world.Authority.Find(session.Request.FormRecordId);
-                item.Attachments.Add(new AuthorityImportAttachmentVersion(Guid.CreateVersion7(), item.Attachments.Count(a => true) + 1));
+                return Task.FromResult(Response(session));
             }
 
+            if (session.State != UploadSessionStates.Processed || session.AttachmentId is not { } attachment || session.VersionNumber is not { } version)
+            {
+                throw new BusinessException("UPLOAD_NOT_PROCESSED", 409, "document is still being processed (scan/encryption) or was rejected");
+            }
+
+            var (_, item) = world.Authority.Find(session.Request.FormRecordId);
+            item.CommitAttachmentVersion(attachment, version);
+            session.State = UploadSessionStates.Committed;
+            session.Commits++;
             return Task.FromResult(Response(session));
         }
 
-        /// <summary>The Worker: scans and encrypts every completed session (malware or a scanner outage as configured).</summary>
+        /// <summary>
+        /// The Worker: scans and encrypts every completed session (malware or a scanner outage as configured). Like the real worker, a new
+        /// document gets a fresh random attachment id and version 1; a replacement gets the replaced attachment and its accepted version + 1.
+        /// </summary>
         public void ProcessPending()
         {
             if (world.Scanner.Unavailable)
@@ -1148,16 +1491,33 @@ internal sealed class C13ImportWorld
 
             foreach (var session in Sessions.Where(s => s.State == UploadSessionStates.Processing))
             {
+                if (NextProcessingOutcome is { } outcome)
+                {
+                    NextProcessingOutcome = null;
+                    session.State = outcome;
+                    continue;
+                }
+
                 var bytes = session.Chunks.OrderBy(c => c.Key).SelectMany(c => c.Value).ToArray();
-                session.State = Contains(bytes, MalwareMarker) ? UploadSessionStates.Rejected : UploadSessionStates.Processed;
+                if (Contains(bytes, MalwareMarker))
+                {
+                    session.State = UploadSessionStates.Rejected;
+                    continue;
+                }
+
+                var (_, item) = world.Authority.Find(session.Request.FormRecordId);
+                session.AttachmentId = session.Request.ReplacesFileAttachmentId ?? Guid.CreateVersion7();
+                session.VersionNumber = session.Request.ReplacesFileAttachmentId is { } replaces ? item.VersionOf(replaces) + 1 : 1;
+                session.State = UploadSessionStates.Processed;
             }
         }
 
         public static byte[] Bytes(Session session) => session.Chunks.OrderBy(c => c.Key).SelectMany(c => c.Value).ToArray();
 
         private static UploadSessionResponse Response(Session s) =>
-            new(s.Id, s.Request.FormRecordId, s.Request.FieldDefinitionId, s.Request.OriginalFileName, s.Request.SizeBytes, 4 * 1024 * 1024, (int)Math.Ceiling(s.Request.SizeBytes / (4.0 * 1024 * 1024)),
-                s.Chunks.Keys.Order().ToList(), s.Chunks.Values.Sum(c => (long)c.Length), s.State, null, s.State, DateTimeOffset.UtcNow.AddHours(24), s.State is UploadSessionStates.Committed or UploadSessionStates.Processed ? s.AttachmentId : null, null, null);
+            new(s.Id, s.Request.FormRecordId, s.Request.FieldDefinitionId, s.Request.OriginalFileName, s.Request.SizeBytes, ChunkBytes, (int)Math.Ceiling(s.Request.SizeBytes / (double)ChunkBytes),
+                s.Chunks.Keys.Order().ToList(), s.Chunks.Values.Sum(c => (long)c.Length), s.State, null, s.State, s.ExpiresOn,
+                s.State is UploadSessionStates.Committed or UploadSessionStates.Processed ? s.AttachmentId : null, s.State is UploadSessionStates.Committed or UploadSessionStates.Processed ? s.VersionNumber : null, null);
     }
 
     internal sealed class FakeScanner : IFileMalwareScanner

@@ -1121,12 +1121,32 @@ WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner} AND 
 
         // ---- Imports (Phase C13 WP2/WP3) ----
         private const int ImportSubmissionLockClass = 0x0C13_0001;
+        private const int ImportOrganizationLockClass = 0x0C13_0002;
 
         private static readonly string[] TerminalImportJobStates =
         [
             Domain.Features.Imports.ImportJobStates.Completed, Domain.Features.Imports.ImportJobStates.PartiallyCompleted, Domain.Features.Imports.ImportJobStates.Failed,
             Domain.Features.Imports.ImportJobStates.Cancelled, Domain.Features.Imports.ImportJobStates.Quarantined, Domain.Features.Imports.ImportJobStates.Stale,
         ];
+
+        public async Task AcquireImportOrganizationLockAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            // A class of its own: the organization's import pacing and duplicate-guarded commits (a hash collision only serializes two organizations).
+            var key = BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(tenantId.ToByteArray()), 0);
+            await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '20s'", cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ImportOrganizationLockClass}, {key})", cancellationToken).ConfigureAwait(false);
+            }
+            catch (Npgsql.PostgresException ex) when (ex.SqlState == "55P03")
+            {
+                throw new Application.Common.BusinessException("IMPORT_BUSY", 409, "another import step of this organization is in progress; try again");
+            }
+        }
+
+        public async Task<DateTimeOffset?> GetImportPacingHorizonAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken) =>
+            await context.ImportJobs.AsNoTracking().Where(j => j.TenantId == tenantId && j.PacingReservedUntil > now)
+                .MaxAsync(j => j.PacingReservedUntil, cancellationToken).ConfigureAwait(false);
 
         public async Task AcquireImportSubmissionLockAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken)
         {
@@ -1191,7 +1211,8 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
         public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsDueForSweepAsync(DateTimeOffset now, DateTimeOffset erasableTerminalBefore, int limit, CancellationToken cancellationToken) =>
             context.ImportJobs.AsTracking()
                 .Where(j => (!TerminalImportJobStates.Contains(j.ImportJobState) && j.ExpiresOn <= now)
-                            || (TerminalImportJobStates.Contains(j.ImportJobState) && j.TerminalOn <= erasableTerminalBefore && j.ArtifactsErasedOn == null))
+                            || (TerminalImportJobStates.Contains(j.ImportJobState) && j.ArtifactsErasedOn == null
+                                && (j.TerminalOn <= erasableTerminalBefore || j.StateReasonCode == Application.Features.Imports.ImportErrorCodes.Expired)))
                 .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
 
         public Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken) =>

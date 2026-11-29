@@ -84,7 +84,7 @@ public static class BusinessRuntimeGrants
             "target_form_version_id", "import_source_format", "import_job_state", "import_job_revision", "source_keyed_digest_hex", "source_digest_mac_key_version", "source_byte_length",
             "received_part_count", "parts_digest_hex", "mapping_configuration_json", "dry_run_digest_hex", "validator_rule_set_version", "sealed_job_seed_bytes", "job_seed_wrapped_key_bytes",
             "job_seed_key_reference", "job_seed_attempt_id", "job_seed_digest_hex", "authority_import_authorization_id", "owner_subject_kind", "owner_team_id", "duplicate_detection_enabled",
-            "duplicate_resolution_json", "job_lease_owner_text", "job_lease_expires_on", "registration_attempt_number", "item_count", "valid_item_count", "error_item_count", "excluded_item_count",
+            "duplicate_resolution_json", "job_lease_owner_text", "job_lease_expires_on", "registration_attempt_number", "pacing_reserved_until", "item_count", "valid_item_count", "error_item_count", "excluded_item_count",
             "document_entry_count", "committed_item_count", "registered_only_item_count", "not_started_item_count", "rejected_document_count", "committed_document_version_count", "last_error_code",
             "state_reason_code", "consecutive_failure_count", "dry_run_completed_on", "approved_on", "expires_on", "terminal_on", "artifacts_erased_on", "job_modified_on",
         ],

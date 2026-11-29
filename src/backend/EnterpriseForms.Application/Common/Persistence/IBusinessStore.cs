@@ -557,6 +557,15 @@ public interface IBusinessScope : IAsyncDisposable
     /// <summary>Transaction-scoped advisory lock of (organization, user) for imports: serializes the per-user open-job limit (WP-0 §3.6).</summary>
     Task AcquireImportSubmissionLockAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Transaction-scoped advisory lock of the organization for imports: serializes the organization's pacing reservations (WP-0 §3.6, §8) and
+    /// the duplicate-ledger check and write around a duplicate-detected commit (§3.9).
+    /// </summary>
+    Task AcquireImportOrganizationLockAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>The latest pacing reservation end over the organization's import jobs that is after <paramref name="now"/>, or null.</summary>
+    Task<DateTimeOffset?> GetImportPacingHorizonAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>The user's non-terminal import jobs.</summary>
     Task<int> CountOpenImportJobsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
 

@@ -3663,6 +3663,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("owner_team_id");
 
+                    b.Property<DateTimeOffset?>("PacingReservedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pacing_reserved_until");
+
                     b.Property<string>("PartsDigestHex")
                         .HasMaxLength(64)
                         .HasColumnType("character(64)")

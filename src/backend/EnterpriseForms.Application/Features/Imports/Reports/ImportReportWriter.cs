@@ -8,7 +8,14 @@ using EnterpriseForms.Domain.Features.Imports;
 namespace EnterpriseForms.Application.Features.Imports.Reports;
 
 /// <summary>One row issue as stored on <c>import_job_rows.row_issue_codes_json</c> and written to reports (codes, target field keys, column indexes).</summary>
-public sealed record ImportRowIssues(IReadOnlyList<string> Codes, IReadOnlyList<string> FieldKeys, IReadOnlyList<int> ColumnIndexes, IReadOnlyList<int>? RejectedAttachmentOrdinals = null)
+/// <param name="RejectedAttachmentOrdinals">Documents whose version was rejected by scanning (malware, type): never visible, chain stopped.</param>
+/// <param name="StoppedAttachmentOrdinals">Documents whose chain stopped because the existing upload path refused a version (AI review M6).</param>
+/// <param name="DocumentsSettled">
+/// A scheduling hint: every document of the item was committed or stopped when the evidence total was <see cref="ImportJobRow.CommittedDocumentVersionCount"/>
+/// (a step skips the item while the Authority evidence still shows that total; outcomes always come from the evidence).
+/// </param>
+public sealed record ImportRowIssues(IReadOnlyList<string> Codes, IReadOnlyList<string> FieldKeys, IReadOnlyList<int> ColumnIndexes, IReadOnlyList<int>? RejectedAttachmentOrdinals = null,
+    IReadOnlyList<int>? StoppedAttachmentOrdinals = null, bool DocumentsSettled = false)
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
@@ -22,7 +29,9 @@ public sealed record ImportRowIssues(IReadOnlyList<string> Codes, IReadOnlyList<
     public static ImportRowIssues Parse(string? json) =>
         string.IsNullOrEmpty(json) ? new ImportRowIssues([], [], []) : JsonSerializer.Deserialize<ImportRowIssues>(json, Options) ?? new ImportRowIssues([], [], []);
 
-    public string? Serialize() => Codes.Count == 0 && FieldKeys.Count == 0 && ColumnIndexes.Count == 0 && (RejectedAttachmentOrdinals?.Count ?? 0) == 0 ? null : JsonSerializer.Serialize(this, Options);
+    public string? Serialize() => Codes.Count == 0 && FieldKeys.Count == 0 && ColumnIndexes.Count == 0 && (RejectedAttachmentOrdinals?.Count ?? 0) == 0 && (StoppedAttachmentOrdinals?.Count ?? 0) == 0 && !DocumentsSettled
+        ? null
+        : JsonSerializer.Serialize(this, Options);
 }
 
 /// <summary>

@@ -21,6 +21,12 @@ namespace EnterpriseForms.Application.Features.Imports.Execution;
 /// </summary>
 public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthorizationAuthority authority, ImportSourceStore sources, TimeProvider clock)
 {
+    /// <summary>Report code: the item's accepted head holds fewer document versions than were approved for it (rejected, stopped or not reached).</summary>
+    public const string DocumentVersionsNotImported = "DOCUMENT_VERSIONS_NOT_IMPORTED";
+
+    /// <summary>Report and reason code: the Authority quarantined the imported record's content head.</summary>
+    public const string ContentHeadQuarantined = "CONTENT_HEAD_QUARANTINED";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Every evidence page of the job's authorization, as the user (or, for the sweeper, as the business workload).</summary>
@@ -31,7 +37,11 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         int? offset = 0;
         while (offset is { } next)
         {
-            var request = new AuthorityImportEvidenceRequest(job.TenantId, job.AuthorityImportAuthorizationId, job.ImportJobId, next, 250);
+            // The Authority requires exactly one of the authorization id and the job id (AI review B1): the bound authorization when the
+            // job has one, the job id only before approval. The page's job id is compared below either way.
+            var request = job.AuthorityImportAuthorizationId is { } authorizationId
+                ? new AuthorityImportEvidenceRequest(job.TenantId, authorizationId, null, next, 250)
+                : new AuthorityImportEvidenceRequest(job.TenantId, null, job.ImportJobId, next, 250);
             var page = context is null
                 ? await authority.GetEvidenceAsWorkloadAsync(request, cancellationToken).ConfigureAwait(false)
                 : await authority.GetEvidenceAsync(context.ToDelegatedUser(), request, cancellationToken).ConfigureAwait(false);
@@ -74,9 +84,17 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
 
     /// <summary>
     /// Applies the evidence to the job's rows and counts, writes the encrypted execution report and moves the job to <paramref name="terminalState"/>
-    /// (Completed is downgraded to PartiallyCompleted when any item or document did not make it). Notifies the importer and audits.
+    /// (Completed is downgraded to PartiallyCompleted when any item or document did not make it, and becomes Quarantined when the Authority
+    /// quarantined the content head of an imported record). Notifies the importer and audits.
+    /// <para>
+    /// Documents (AI review m4): an item's committed document versions are the version numbers of the attachment leaves in its accepted head
+    /// (Authority evidence), at most the versions approved for it. <paramref name="expectedDocuments"/> holds the approved version count of every
+    /// item from the step's verified plan (its document entries are bound in the Authority's approved item set); without it (cancellation,
+    /// stop, sweeper) the rows' counts are used, which only label the report, since such a job never ends Completed.
+    /// </para>
     /// </summary>
-    public async Task FinalizeAsync(RequestContext? context, Guid importJobId, Guid tenantId, Guid requesterUserId, IReadOnlyList<AuthorityImportItemEvidence> evidence, string terminalState, string? reasonCode, CancellationToken cancellationToken)
+    public async Task FinalizeAsync(RequestContext? context, Guid importJobId, Guid tenantId, Guid requesterUserId, IReadOnlyList<AuthorityImportItemEvidence> evidence, string terminalState, string? reasonCode, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, int>? expectedDocuments = null)
     {
         ImportJob? job;
         List<ImportJobRow> rows;
@@ -92,16 +110,49 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         }
 
         var byPath = evidence.ToDictionary(e => e.ItemPath, StringComparer.Ordinal);
+        var documentsMissing = 0;
+        var quarantinedHeads = 0;
+        var committedDocuments = 0;
         foreach (var row in rows.Where(r => r.RowOutcomeCode is not (ImportRowOutcomes.Invalid or ImportRowOutcomes.Excluded)))
         {
-            row.RowOutcomeCode = OutcomeOf(byPath.GetValueOrDefault(row.ItemPath), row.RowOutcomeCode);
+            var item = byPath.GetValueOrDefault(row.ItemPath);
+            row.RowOutcomeCode = OutcomeOf(item, row.RowOutcomeCode);
+            var issues = ImportRowIssues.Parse(row.RowIssueCodesJson);
+            var codes = issues.Codes.ToList();
+            if (item is { FirstContentCommittedUnderImport: true })
+            {
+                var expected = expectedDocuments?.GetValueOrDefault(row.ItemPath) ?? row.DocumentEntryCount;
+                var versions = Math.Min(item.AttachmentVersions.Sum(a => a.AttachmentVersionNumber), expected);
+                row.CommittedDocumentVersionCount = versions;
+                committedDocuments += versions;
+                if (versions < expected)
+                {
+                    documentsMissing += expected - versions;
+                    codes.Add(DocumentVersionsNotImported);
+                }
+            }
+
+            if (item is { ContentHeadQuarantined: true })
+            {
+                quarantinedHeads++;
+                codes.Add(ContentHeadQuarantined);
+            }
+
+            row.RowIssueCodesJson = (issues with { Codes = codes.Distinct(StringComparer.Ordinal).ToList() }).Serialize();
         }
 
         var committed = rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.Committed);
         var rejectedDocuments = rows.Sum(r => ImportRowIssues.Parse(r.RowIssueCodesJson).RejectedAttachmentOrdinals?.Count ?? 0);
         var incomplete = rows.Any(r => r.RowOutcomeCode is ImportRowOutcomes.DataError or ImportRowOutcomes.RegisteredNotCommitted or ImportRowOutcomes.NotStarted or ImportRowOutcomes.ChangedOutsideImport)
-            || rejectedDocuments > 0;
+            || rejectedDocuments > 0 || documentsMissing > 0;
         var to = terminalState == ImportJobStates.Completed && incomplete ? ImportJobStates.PartiallyCompleted : terminalState;
+        if (quarantinedHeads > 0 && to is ImportJobStates.Completed or ImportJobStates.PartiallyCompleted)
+        {
+            // The Authority holds an imported record's content head in quarantine (an integrity incident on that record): the import does not
+            // claim success for it; the report names the rows (CONTENT_HEAD_QUARANTINED).
+            to = ImportJobStates.Quarantined;
+            reasonCode ??= ContentHeadQuarantined;
+        }
         var report = ImportReportWriter.Write(rows);
         int reportSequence;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
@@ -135,13 +186,20 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
                     stored.RowOutcomeCode = updated.RowOutcomeCode;
                     stored.RowModifiedOn = now;
                 }
+
+                if (stored.RowIssueCodesJson != updated.RowIssueCodesJson || stored.CommittedDocumentVersionCount != updated.CommittedDocumentVersionCount)
+                {
+                    stored.RowIssueCodesJson = updated.RowIssueCodesJson;
+                    stored.CommittedDocumentVersionCount = updated.CommittedDocumentVersionCount;
+                    stored.RowModifiedOn = now;
+                }
             }
 
             tracked.CommittedItemCount = committed;
             tracked.RegisteredOnlyItemCount = rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.RegisteredNotCommitted);
             tracked.NotStartedItemCount = rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.NotStarted);
             tracked.RejectedDocumentCount = rejectedDocuments;
-            tracked.CommittedDocumentVersionCount = evidence.Sum(e => e.AttachmentVersions.Count);
+            tracked.CommittedDocumentVersionCount = committedDocuments;
             if (reasonCode is not null)
             {
                 tracked.LastErrorCode = reasonCode;

@@ -12,9 +12,11 @@ using EnterpriseForms.Application.Features.Imports.Ports;
 using EnterpriseForms.Application.Features.Imports.Reports;
 using EnterpriseForms.Application.Features.Imports.Sources;
 using EnterpriseForms.Application.Features.Imports.Staging;
+using EnterpriseForms.Application.Features.SecurityOperations.Incidents;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Imports;
+using EnterpriseForms.Domain.Features.SecurityOperations;
 
 namespace EnterpriseForms.Application.Features.Imports;
 
@@ -44,10 +46,14 @@ public sealed class ImportJobHandlers(
     IImportAuthorizationAuthority imports,
     IBrowserSessionStateAuthority sessions,
     ImportSourceStore sources,
+    ISecurityIncidentRecorder incidents,
     TimeProvider clock,
     ImportOptions options)
 {
     public const int PageSize = 25;
+
+    /// <summary>The report's stored ciphertext is missing or does not authenticate (DOC-MO1 semantics; never a 500 and never a substituted report).</summary>
+    public const string ReportIntegrityFailedCode = "IMPORT_REPORT_INTEGRITY_FAILED";
 
     public const int ResponseIssueLimit = 100;
 
@@ -354,6 +360,20 @@ public sealed class ImportJobHandlers(
         {
             throw new BusinessException(ImportErrorCodes.StorageUnavailable, 503, "storage is unavailable; try again");
         }
+        catch (ImportIntegrityException ex)
+        {
+            // AI review m5 (DOC-MO1): a report blob that storage confirms missing, or one that fails its digest or authentication, releases
+            // nothing; the integrity incident is recorded and the answer is a classified 423, not a 500.
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, null, "ImportReportDownload", ex.ReasonCode), CancellationToken.None).ConfigureAwait(false);
+            await using (var failed = await store.BeginScopeAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                AuditRecorder.Record(failed, context, clock, AuditCategories.Record, AuditActions.ImportReportDownloaded, "import report not released: its stored content failed integrity verification",
+                    formDefinitionId: job.TargetFormDefinitionId, targetEntityType: "ImportJob", targetEntityId: importJobId, metadata: new { importJobId, reportKind = kind }, outcome: "Failed");
+                await failed.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            throw new BusinessException(ReportIntegrityFailedCode, 423, "the stored report failed integrity verification; nothing was released and the problem was reported");
+        }
 
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -416,7 +436,9 @@ public sealed class ImportJobHandlers(
         var rows = await scope.GetImportJobRowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
         var received = parts.Where(p => p.PartContentKindName == ImportPartKinds.SourcePart && p.PartCommittedOn is not null && p.PartPurgedOn is null).Select(p => p.PartSequenceNumber).Distinct().Order().ToList();
         var reports = parts.Where(p => p.PartContentKindName == ImportPartKinds.Report && p.PartCommittedOn is not null && p.PartPurgedOn is null).Select(p => p.ReportKindName!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        var issues = rows.Where(r => r.RowOutcomeCode != ImportRowOutcomes.Valid && r.RowOutcomeCode != ImportRowOutcomes.Committed || r.RowIssueCodesJson is not null).Take(ResponseIssueLimit)
+        var issues = rows.Where(r => r.RowOutcomeCode != ImportRowOutcomes.Valid && r.RowOutcomeCode != ImportRowOutcomes.Committed
+                || (r.RowIssueCodesJson is not null && (ImportRowIssues.Parse(r.RowIssueCodesJson) is var hinted) && (hinted.Codes.Count > 0 || hinted.FieldKeys.Count > 0 || hinted.ColumnIndexes.Count > 0)))
+            .Take(ResponseIssueLimit)
             .Select(r =>
             {
                 var parsed = ImportRowIssues.Parse(r.RowIssueCodesJson);

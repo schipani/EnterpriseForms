@@ -73,12 +73,21 @@ public static class ImportDigests
         return "import-item:" + Base64Url(HMACSHA256.HashData(seed, message));
     }
 
-    public static string DocumentKey(byte[] seed, Guid importJobId, string itemPath, int attachmentOrdinal, int versionNumber)
+    /// <summary>
+    /// The deterministic Begin and Commit key of one document version (§3.8, review 2 M3). <paramref name="attempt"/> 0 is the design's key;
+    /// a later attempt (after the previous attempt's upload session expired, AI review M7) appends the attempt number, so it never equals an
+    /// earlier attempt's key (the two high bytes of a small attempt number are 0, where the shorter message holds the item path length, which
+    /// is never 0).
+    /// </summary>
+    public static string DocumentKey(byte[] seed, Guid importJobId, string itemPath, int attachmentOrdinal, int versionNumber, int attempt = 0)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(attempt);
         var key = Derive(seed, DocumentLabel);
         try
         {
-            var message = Message(DocumentLabel, importJobId, itemPath, attachmentOrdinal, versionNumber);
+            var message = attempt == 0
+                ? Message(DocumentLabel, importJobId, itemPath, attachmentOrdinal, versionNumber)
+                : Message(DocumentLabel, importJobId, itemPath, attachmentOrdinal, versionNumber, attempt);
             return "import-doc:" + Base64Url(HMACSHA256.HashData(key, message));
         }
         finally

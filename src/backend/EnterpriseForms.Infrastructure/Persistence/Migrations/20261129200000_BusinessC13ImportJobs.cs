@@ -72,8 +72,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     ('Created','Uploaded'), ('Created','Failed'), ('Created','Cancelled'),
                     ('Uploaded','ScanPending'), ('Uploaded','Validated'), ('Uploaded','ReviewRequired'), ('Uploaded','Failed'), ('Uploaded','Cancelled'), ('Uploaded','Quarantined'), ('Uploaded','Stale'),
                     ('ScanPending','Uploaded'), ('ScanPending','Validated'), ('ScanPending','ReviewRequired'), ('ScanPending','Failed'), ('ScanPending','Cancelled'), ('ScanPending','Quarantined'),
-                    ('Validated','ReviewRequired'), ('Validated','Approved'), ('Validated','Uploaded'), ('Validated','Failed'), ('Validated','Cancelled'), ('Validated','Stale'),
-                    ('ReviewRequired','Validated'), ('ReviewRequired','Uploaded'), ('ReviewRequired','Failed'), ('ReviewRequired','Cancelled'), ('ReviewRequired','Stale'),
+                    ('Validated','ReviewRequired'), ('Validated','Approved'), ('Validated','Uploaded'), ('Validated','Failed'), ('Validated','Cancelled'), ('Validated','Quarantined'), ('Validated','Stale'),
+                    ('ReviewRequired','Validated'), ('ReviewRequired','Uploaded'), ('ReviewRequired','Failed'), ('ReviewRequired','Cancelled'), ('ReviewRequired','Quarantined'), ('ReviewRequired','Stale'),
                     ('Approved','Processing'), ('Approved','Paused'), ('Approved','Failed'), ('Approved','Cancelled'), ('Approved','Stale'), ('Approved','Quarantined'),
                     ('Processing','Paused'), ('Processing','Completed'), ('Processing','PartiallyCompleted'), ('Processing','Failed'), ('Processing','Cancelled'), ('Processing','Quarantined'), ('Processing','Stale'),
                     ('Paused','Processing'), ('Paused','Failed'), ('Paused','Cancelled'), ('Paused','Quarantined'), ('Paused','Stale'), ('Paused','Completed'), ('Paused','PartiallyCompleted')) THEN
@@ -226,6 +226,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     job_lease_owner_text = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
                     job_lease_expires_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     registration_attempt_number = table.Column<int>(type: "integer", nullable: false),
+                    pacing_reserved_until = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     item_count = table.Column<int>(type: "integer", nullable: false),
                     valid_item_count = table.Column<int>(type: "integer", nullable: false),
                     error_item_count = table.Column<int>(type: "integer", nullable: false),

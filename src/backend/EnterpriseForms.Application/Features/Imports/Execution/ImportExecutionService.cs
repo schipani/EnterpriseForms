@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using EnterpriseForms.Application.Common;
@@ -28,12 +27,13 @@ namespace EnterpriseForms.Application.Features.Imports.Execution;
 /// interactively; there is no bulk SQL and no Worker decision for a user.
 /// <para>
 /// A step: (1) takes the job's 120 s lease; (2) <c>CheckImport</c> (live, own, bound session, permissions on every form, versions and layout
-/// digests, owner team) and the re-pointing check; (3) plans again from the source parts, mapping and sealed seed and recomputes the dry-run,
-/// approved item set and item candidate digests, which must equal the Authority's (a mismatch is a security failure: <c>Failed</c>, incident);
-/// (4) reads the Authority evidence; (5) commits the content of registered items, imports the next document versions in order, then
-/// validates, registers just in time (one batch of at most 25 items of which the parents are committed) and commits the next items. Each content
-/// commit and each document Begin and Commit is preceded by <c>CheckImport</c>. Security failures end the job; per-item data errors and rejected
-/// documents are the only partial outcomes. Nothing is rolled back.
+/// digests, owner team) and the re-pointing check; (3) reads the Authority evidence and plans again from the source parts, mapping and sealed
+/// seed under the Authority's binding: the import's own inputs must reproduce the Authority's dry-run digest (a mismatch is a security failure:
+/// <c>Failed</c>, incident), and a business catalog that no longer reproduces the approved item set makes the job <c>Stale</c>; (4) commits
+/// the content of registered items, imports the next document versions in order from the Authority's evidence head, then validates, paces,
+/// registers just in time (one batch of at most 25 items of which the parents are committed) and commits the next items. Each content commit
+/// and each document Begin and Commit is preceded by <c>CheckImport</c>. Security failures end the job; per-item data errors, per-item
+/// refusals of the existing create and upload paths and rejected documents are the only partial outcomes. Nothing is rolled back.
 /// </para>
 /// </summary>
 public sealed class ImportExecutionService(
@@ -51,6 +51,12 @@ public sealed class ImportExecutionService(
     TimeProvider clock,
     ImportOptions options)
 {
+    /// <summary>Upload attempts of one document version (a new attempt only after the previous attempt's session expired; AI review M7).</summary>
+    public const int MaximumDocumentAttempts = 5;
+
+    /// <summary>The largest registration batch (OD-C13-4 B), which is also the pacing burst.</summary>
+    public const int MaximumBatchItems = 25;
+
     private static readonly JsonSerializerOptions PayloadOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     // ------------------------------------------------------------------ approval
@@ -58,7 +64,8 @@ public sealed class ImportExecutionService(
     /// <summary>
     /// Approve (step-up, If-Match): plans again with the current catalog (the result must reproduce the dry-run digest, otherwise the dry run is
     /// stale), then <c>ApproveImport</c> binds the dry-run digest, parts digest, form versions with their layout digests, owner, seed digest and
-    /// the approved item set to this job, user and session. An identical replay returns the same authorization.
+    /// the approved item set to this job, user and session. An identical replay returns the same authorization. The final write rechecks the
+    /// job (AI review m2): a dry run, mapping or duplicate choice that changed meanwhile never receives the approval.
     /// </summary>
     public async Task<ImportJobResponse> ApproveAsync(RequestContext context, Guid importJobId, ApproveImportRequest request, string? ifMatch, CancellationToken cancellationToken)
     {
@@ -90,7 +97,7 @@ public sealed class ImportExecutionService(
         ImportPlanResult plan;
         try
         {
-            plan = await planning.PlanAsync(job, scan: false, approvedPaths: null, cancellationToken).ConfigureAwait(false);
+            plan = await planning.PlanAsync(job, scan: false, execution: null, cancellationToken).ConfigureAwait(false);
         }
         catch (ImportIntegrityException ex)
         {
@@ -99,12 +106,12 @@ public sealed class ImportExecutionService(
         }
         catch (Exception ex) when (ex is ImportSourceException or BusinessException)
         {
-            throw new BusinessException("IMPORT_DRY_RUN_STALE", 409, "the dry run no longer matches the source, mapping or form; run it again");
+            throw DryRunStale();
         }
 
         if (plan.DryRunDigestHex is null || plan.DryRunDigestHex != job.DryRunDigestHex || plan.ApprovedItemSetDigestHex is null)
         {
-            throw new BusinessException("IMPORT_DRY_RUN_STALE", 409, "the dry run no longer matches the source, mapping or form; run it again");
+            throw DryRunStale();
         }
 
         var mapping = ImportMappingConfiguration.Parse(job.MappingConfigurationJson);
@@ -134,24 +141,57 @@ public sealed class ImportExecutionService(
             throw new BusinessException("AUTHORITY_RESPONSE_INVALID", 502, "the Authority's import authorization did not match the approval");
         }
 
+        var stale = false;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             var tracked = await scope.FindImportJobAsync(context.OrganizationId, context.LocalUserId, importJobId, cancellationToken).ConfigureAwait(false) ?? throw ImportErrorCodes.JobNotFound();
             if (tracked.AuthorityImportAuthorizationId is null)
             {
-                var now = clock.GetUtcNow();
-                tracked.AuthorityImportAuthorizationId = authorization.ImportAuthorizationId;
-                tracked.ApprovedOn = authorization.ApprovedOn;
-                tracked.ExpiresOn = authorization.ExpiresOn;
-                ImportJobLifecycle.Move(tracked, ImportJobStates.Approved, now);
-                reconciler.Record(scope, context, tracked, AuditActions.ImportApproved, "import approved with step-up; the Authority bound the approved item set",
-                    new { importJobId, importAuthorizationId = authorization.ImportAuthorizationId, approvedItemCount = authorization.ApprovedItemCount, dryRunDigest = authorization.DryRunDigestHex });
-                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                if (tracked.ImportJobState != ImportJobStates.Validated || tracked.DryRunDigestHex != authorization.DryRunDigestHex || tracked.PartsDigestHex != authorization.PartsDigestHex
+                    || tracked.JobSeedDigestHex != authorization.JobSeedDigestHex)
+                {
+                    // A dry run, mapping or duplicate choice changed while the Authority approved: the approval binds inputs the job no longer
+                    // has, and the Authority admits one approval per job, so the job can never run. It ends Stale (a new job is needed).
+                    stale = true;
+                }
+                else if (tracked.ImportJobRevision != job.ImportJobRevision)
+                {
+                    // Something else touched the job but its bound inputs are the approved ones: approving again replays the identical
+                    // Authority approval and binds it.
+                    throw new BusinessException(ImportErrorCodes.StepConflict, 409, "the import changed while it was being approved; approve it again");
+                }
+                else
+                {
+                    var now = clock.GetUtcNow();
+                    tracked.AuthorityImportAuthorizationId = authorization.ImportAuthorizationId;
+                    tracked.ApprovedOn = authorization.ApprovedOn;
+                    tracked.ExpiresOn = authorization.ExpiresOn;
+                    ImportJobLifecycle.Move(tracked, ImportJobStates.Approved, now);
+                    reconciler.Record(scope, context, tracked, AuditActions.ImportApproved, "import approved with step-up; the Authority bound the approved item set",
+                        new { importJobId, importAuthorizationId = authorization.ImportAuthorizationId, approvedItemCount = authorization.ApprovedItemCount, dryRunDigest = authorization.DryRunDigestHex });
+                    await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
+        }
+
+        if (stale)
+        {
+            try
+            {
+                await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, authorization.ImportAuthorizationId, null, "DRY_RUN_STALE"), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+            {
+                // The Authority's expiry bounds an unbound approval regardless; nothing can be registered under it without this job's binding.
+            }
+
+            await MoveAsync(context, importJobId, ImportJobStates.Stale, "IMPORT_DRY_RUN_STALE", AuditActions.ImportStale, CancellationToken.None).ConfigureAwait(false);
+            throw DryRunStale();
         }
 
         return await ResponseAsync(context, importJobId, cancellationToken).ConfigureAwait(false);
     }
+
 
     /// <summary>Rebind (step-up): the approval follows the importer to this session after a new sign-in (items, digests unchanged; one bounded extension).</summary>
     public async Task<ImportJobResponse> RebindAsync(RequestContext context, Guid importJobId, RebindImportRequest request, CancellationToken cancellationToken)
@@ -230,6 +270,7 @@ public sealed class ImportExecutionService(
         return await ResponseAsync(context, importJobId, cancellationToken).ConfigureAwait(false);
     }
 
+
     // ------------------------------------------------------------------ advance
 
     public async Task<ImportJobResponse> AdvanceAsync(RequestContext context, Guid importJobId, AdvanceImportRequest request, CancellationToken cancellationToken)
@@ -270,6 +311,7 @@ public sealed class ImportExecutionService(
             }
 
             await StepAsync(context, job, session, lease, cancellationToken).ConfigureAwait(false);
+            await ResetFailuresAsync(context, importJobId, lease, cancellationToken).ConfigureAwait(false);
         }
         catch (ImportIntegrityException ex)
         {
@@ -310,23 +352,21 @@ public sealed class ImportExecutionService(
         var check = await CheckAsync(context, job, session, [], cancellationToken).ConfigureAwait(false);
         var evidence = await reconciler.EvidenceAsync(context, job, cancellationToken).ConfigureAwait(false);
         var approvedPaths = evidence.Select(e => e.ItemPath).ToHashSet(StringComparer.Ordinal);
-        var plan = await planning.PlanAsync(job, scan: false, approvedPaths, cancellationToken).ConfigureAwait(false);
 
-        // §3.5 "Use at execution" (review 2 B1): the recomputed dry-run and item set digests must equal the Authority-bound ones and the
-        // business copies; a BusinessDb rewrite of the mapping, a preset, an exclusion, the owner, a parent or the form lands here.
-        if (plan.DryRunDigestHex is null || plan.DryRunDigestHex != check.DryRunDigestHex || plan.DryRunDigestHex != job.DryRunDigestHex
-            || plan.ApprovedItemSetDigestHex != check.ApprovedItemSetDigestHex || job.PartsDigestHex != check.PartsDigestHex || job.JobSeedDigestHex != check.JobSeedDigestHex)
+        // §3.5 "Use at execution" (review 2 B1; AI review M1): the import's own inputs must reproduce the Authority-bound digests (else Failed,
+        // incident); a business catalog that no longer reproduces the approved item set is Stale; the live duplicate ledger is not consulted.
+        ImportPlanResult plan;
+        try
         {
-            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+            plan = await planning.PlanAsync(job, scan: false, new ImportExecutionBinding(approvedPaths, check.DryRunDigestHex, check.ApprovedItemSetDigestHex, check.PartsDigestHex, check.JobSeedDigestHex,
+                check.OwnerSubjectKind, check.OwnerTeamId, check.FormVersions.Select(f => new ImportBoundFormVersion(f.FormDefinitionId, f.FormVersionId, f.LayoutDigestHex)).ToList()), cancellationToken).ConfigureAwait(false);
         }
-
-        foreach (var bound in check.FormVersions)
+        catch (ImportCatalogChangedException ex)
         {
-            if (!plan.Plan.Catalog.Forms.TryGetValue(bound.FormDefinitionId, out var current) || current.FormVersionId != bound.FormVersionId || current.LayoutDigestHex != bound.LayoutDigestHex)
-            {
-                await StopAsync(context, job, ImportJobStates.Stale, AuthorityImportErrorCodes.FormVersionChanged, cancellationToken).ConfigureAwait(false);
-                throw new BusinessException(AuthorityImportErrorCodes.FormVersionChanged, 409, "the form was published again since the import was approved; a new dry run and approval are needed");
-            }
+            await StopAsync(context, job, ImportJobStates.Stale, ex.ReasonCode, cancellationToken).ConfigureAwait(false);
+            throw new BusinessException(ex.ReasonCode, 409, ex.ReasonCode == AuthorityImportErrorCodes.FormVersionChanged
+                ? "the form was published again since the import was approved; a new dry run and approval are needed"
+                : "the form's fields, options or related lists changed since the import was approved; a new dry run and approval are needed");
         }
 
         if (job.ImportJobState is ImportJobStates.Approved or ImportJobStates.Paused)
@@ -336,15 +376,14 @@ public sealed class ImportExecutionService(
             {
                 j.LastErrorCode = null;
                 j.StateReasonCode = null;
-                j.ConsecutiveFailureCount = 0;
                 ImportJobLifecycle.Move(j, ImportJobStates.Processing, clock.GetUtcNow());
             }, resumed ? (AuditActions.ImportResumed, (object)new { importJobId = job.ImportJobId, idempotencyKeyDigest = job.IdempotencyKeyDigest }) : null, cancellationToken).ConfigureAwait(false);
         }
 
         var items = plan.Plan.Items.Where(i => approvedPaths.Contains(i.ItemPath)).ToDictionary(i => i.ItemPath, StringComparer.Ordinal);
         var byPath = evidence.ToDictionary(e => e.ItemPath, StringComparer.Ordinal);
-        var rows = await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
-        var dataErrors = rows.Where(r => r.RowOutcomeCode == ImportRowOutcomes.DataError).Select(r => r.ItemPath).ToHashSet(StringComparer.Ordinal);
+        var rows = (await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ItemPath, StringComparer.Ordinal);
+        var dataErrors = rows.Values.Where(r => r.RowOutcomeCode == ImportRowOutcomes.DataError).Select(r => r.ItemPath).ToHashSet(StringComparer.Ordinal);
         var budget = options.StepItemLimit;
         var seed = await sources.OpenSeedAsync(job, cancellationToken).ConfigureAwait(false);
         try
@@ -372,16 +411,17 @@ public sealed class ImportExecutionService(
                 budget--;
             }
 
-            // (b) Documents of committed items, version by version (a version waiting for the Worker ends the step).
+            // (b) Documents of committed items, version by version from the Authority's evidence head (a version waiting for the Worker ends
+            // the step). An item whose documents all settled at the evidence total it still shows costs no call (AI review M2).
             var documentBytes = 0L;
-            foreach (var item in items.Values.Where(i => i.Documents.Count > 0 && byPath.GetValueOrDefault(i.ItemPath)?.FirstContentCommittedUnderImport == true).OrderBy(i => i.Ordinal))
+            foreach (var item in items.Values.Where(i => i.Documents.Count > 0 && byPath.GetValueOrDefault(i.ItemPath) is { FirstContentCommittedUnderImport: true, ContentHeadQuarantined: false }).OrderBy(i => i.Ordinal))
             {
                 if (Elapsed() || documentBytes >= options.StepByteLimit)
                 {
                     return;
                 }
 
-                var outcome = await DocumentsAsync(context, job, session, item, seed, lease, cancellationToken).ConfigureAwait(false);
+                var outcome = await DocumentsAsync(context, job, session, item, byPath[item.ItemPath], rows[item.ItemPath], seed, lease, cancellationToken).ConfigureAwait(false);
                 documentBytes += outcome.Bytes;
                 if (outcome.Waiting)
                 {
@@ -389,7 +429,7 @@ public sealed class ImportExecutionService(
                 }
             }
 
-            // (c) The next items whose parent is committed: validate, register just in time (one batch), commit.
+            // (c) The next items whose parent is committed: validate, pace, register just in time (one batch), commit.
             var eligible = items.Values
                 .Where(i => byPath.GetValueOrDefault(i.ItemPath) is { Registered: false } && !dataErrors.Contains(i.ItemPath)
                     && (i.Parent is null || byPath.GetValueOrDefault(i.Parent.ItemPath)?.FirstContentCommittedUnderImport == true))
@@ -403,50 +443,76 @@ public sealed class ImportExecutionService(
                 dataErrors.Add(blocked.ItemPath);
             }
 
-            var batch = new List<ImportPlannedItem>();
-            foreach (var item in eligible.Where(i => !dataErrors.Contains(i.ItemPath)))
+            var candidates = eligible.Where(i => !dataErrors.Contains(i.ItemPath)).ToList();
+            if (candidates.Count > 0)
             {
-                if (batch.Count >= Math.Min(budget, 25))
+                // §3.6/§8 pacing (AI review M8): the organization's budget, reserved under its import lock; none left means this step does
+                // less and the runner continues with the next one.
+                var allowed = await PaceAsync(context, job, lease, Math.Min(Math.Min(budget, MaximumBatchItems), candidates.Count), cancellationToken).ConfigureAwait(false);
+                var batch = new List<ImportPlannedItem>();
+                foreach (var item in candidates)
                 {
-                    break;
-                }
-
-                // Review 2 M2: execution-time validation runs before the item enters a batch; a failure (for example an option deactivated
-                // after the dry run) is a per-item data error, never registered.
-                await planner.ValidateAsync(item, plan.Plan.Catalog.Forms[item.FormDefinitionId], job, cancellationToken).ConfigureAwait(false);
-                if (!item.IsValid)
-                {
-                    await DataErrorAsync(job, item, item.Issues, cancellationToken).ConfigureAwait(false);
-                    dataErrors.Add(item.ItemPath);
-                    continue;
-                }
-
-                batch.Add(item);
-            }
-
-            if (batch.Count > 0)
-            {
-                await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
-                var registration = await RegisterAsync(context, job, authorizationId, session, batch, lease, cancellationToken).ConfigureAwait(false);
-                foreach (var item in batch)
-                {
-                    if (Elapsed() && item != batch[0])
+                    if (batch.Count >= allowed)
                     {
-                        return; // registered items are committed first by the next step
+                        break;
                     }
 
-                    await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
-                    var registered = new AuthorityImportItemEvidence(0, item.RowNumber, item.ItemPath, item.FormRecordId, true, registration.CommandId, 0, null, false, null, false, []);
-                    if (!await CommitItemAsync(context, job, session, item, registered, lease, cancellationToken, registration).ConfigureAwait(false))
+                    // Review 2 M2: execution-time validation runs before the item enters a batch; a failure (for example an option deactivated
+                    // after the dry run) is a per-item data error, never registered.
+                    await planner.ValidateAsync(item, plan.Plan.Catalog.Forms[item.FormDefinitionId], job, cancellationToken).ConfigureAwait(false);
+                    if (!item.IsValid)
                     {
+                        await DataErrorAsync(job, item, item.Issues, cancellationToken).ConfigureAwait(false);
                         dataErrors.Add(item.ItemPath);
+                        continue;
+                    }
+
+                    // AI review M1: a record key another import committed after this approval is not registered (the commit checks again
+                    // under the organization's import lock, which closes the race between two imports).
+                    if (job.DuplicateDetectionEnabled && item.SourceRecordKey is { Length: > 0 })
+                    {
+                        bool collides;
+                        await using (var probe = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+                        {
+                            collides = await CollidesAsync(probe, job, item, cancellationToken).ConfigureAwait(false);
+                        }
+
+                        if (collides)
+                        {
+                            await DataErrorAsync(job, item, [new ImportIssue(ImportErrorCodes.DuplicateDetectedAtCommit)], cancellationToken).ConfigureAwait(false);
+                            dataErrors.Add(item.ItemPath);
+                            continue;
+                        }
+                    }
+
+                    batch.Add(item);
+                }
+
+                if (batch.Count > 0)
+                {
+                    await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
+                    var registration = await RegisterAsync(context, job, authorizationId, session, batch, lease, cancellationToken).ConfigureAwait(false);
+                    foreach (var item in batch)
+                    {
+                        if (Elapsed() && item != batch[0])
+                        {
+                            return; // registered items are committed first by the next step
+                        }
+
+                        await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
+                        var registered = new AuthorityImportItemEvidence(0, item.RowNumber, item.ItemPath, item.FormRecordId, true, registration.CommandId, 0, null, false, null, false, []);
+                        if (!await CommitItemAsync(context, job, session, item, registered, lease, cancellationToken, registration).ConfigureAwait(false))
+                        {
+                            dataErrors.Add(item.ItemPath);
+                        }
                     }
                 }
 
                 return;
             }
 
-            // Nothing left to register or commit, and every document settled: the job ends, from Authority evidence.
+            // Nothing left to register or commit, and every document settled: the job ends, from Authority evidence (the document counts each
+            // committed item must hold come from the verified plan, whose document entries are bound in the Authority's approved item set).
             if (eligible.Count == 0)
             {
                 var final = await reconciler.EvidenceAsync(context, job, cancellationToken).ConfigureAwait(false);
@@ -455,7 +521,8 @@ public sealed class ImportExecutionService(
                     return; // a registration without a head, or an item still waiting for its parent: the next step continues
                 }
 
-                await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, final, ImportJobStates.Completed, null, cancellationToken).ConfigureAwait(false);
+                await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, final, ImportJobStates.Completed, null, cancellationToken,
+                    items.Values.ToDictionary(i => i.ItemPath, i => i.Documents.Count, StringComparer.Ordinal)).ConfigureAwait(false);
                 await RevokeQuietlyAsync(context, job, "COMPLETED", cancellationToken).ConfigureAwait(false);
             }
         }
@@ -463,6 +530,56 @@ public sealed class ImportExecutionService(
         {
             CryptographicOperations.ZeroMemory(seed);
         }
+    }
+
+    /// <summary>
+    /// §3.6/§8 (AI review M8): reserves up to <paramref name="desired"/> records of the organization's import budget (at most
+    /// <see cref="ImportOptions.MaximumRecordsPerSecond"/> sustained, a burst of one batch) under the organization's import lock, against the
+    /// latest reservation of any of its jobs; returns how many this step may register and commit (0: none now).
+    /// </summary>
+    private async Task<int> PaceAsync(RequestContext context, ImportJob job, ImportStepLease lease, int desired, CancellationToken cancellationToken)
+    {
+        if (desired <= 0)
+        {
+            return 0;
+        }
+
+        var rate = (double)options.MaximumRecordsPerSecond;
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
+        var now = clock.GetUtcNow();
+        var horizon = await scope.GetImportPacingHorizonAsync(job.TenantId, now, cancellationToken).ConfigureAwait(false);
+        var start = horizon is { } busy && busy > now ? busy : now;
+        var room = now + TimeSpan.FromSeconds(MaximumBatchItems / rate) - start;
+        var allowed = Math.Min(desired, (int)Math.Floor((room.TotalSeconds * rate) + 1e-9));
+        if (allowed <= 0)
+        {
+            return 0; // nothing staged: the scope ends without a commit and the lock is released
+        }
+
+        var tracked = await scope.FindImportJobAsync(context.OrganizationId, context.LocalUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
+        lease.Require(tracked);
+        tracked!.PacingReservedUntil = start + TimeSpan.FromSeconds(allowed / rate);
+        ImportJobLifecycle.Touch(tracked, now);
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        lease.Committed(tracked);
+        return allowed;
+    }
+
+    /// <summary>A successful step clears the consecutive-failure count, so only outages in a row fail a job (never a reset on resume alone).</summary>
+    private async Task ResetFailuresAsync(RequestContext context, Guid importJobId, ImportStepLease lease, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var tracked = await scope.FindImportJobAsync(context.OrganizationId, context.LocalUserId, importJobId, cancellationToken).ConfigureAwait(false);
+        if (tracked is null || ImportJobStates.IsTerminal(tracked.ImportJobState) || tracked.ConsecutiveFailureCount == 0)
+        {
+            return;
+        }
+
+        tracked.ConsecutiveFailureCount = 0;
+        ImportJobLifecycle.Touch(tracked, clock.GetUtcNow());
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        lease.Committed(tracked);
     }
 
     /// <summary>CheckImport for the step or for one item; refusals stop or pause the job (never a row error); the returned job id must be this job's.</summary>
@@ -520,7 +637,8 @@ public sealed class ImportExecutionService(
     /// <summary>
     /// One RegisterImportedRecords batch (OD-C13-4 B). The attempt number is persisted before the submission (review 2 M1): a refused
     /// attempt (stale revision, Authority not ready) is retried with the next number, and idempotency across attempts and crashes comes from
-    /// the Authority rule that an item already registered under the same authorization succeeds again.
+    /// the Authority rule that an item already registered under the same authorization succeeds again. The number counts the attempts of the
+    /// current batch and is reset when a batch is effective (AI review m3), so it stays far inside the Authority's 1..1000.
     /// </summary>
     private async Task<(Guid CommandId, long AuthorizationRevision)> RegisterAsync(RequestContext context, ImportJob job, Guid authorizationId, string session, IReadOnlyList<ImportPlannedItem> batch, ImportStepLease lease, CancellationToken cancellationToken)
     {
@@ -531,6 +649,11 @@ public sealed class ImportExecutionService(
         {
             var updated = await MutateAsync(context, job.ImportJobId, lease, j => { j.RegistrationAttemptNumber++; ImportJobLifecycle.Touch(j, clock.GetUtcNow()); }, null, cancellationToken).ConfigureAwait(false);
             var attempt = updated.RegistrationAttemptNumber;
+            if (attempt > 1000)
+            {
+                throw await PauseAsync(context, job, "AUTHORITY_NOT_READY", cancellationToken).ConfigureAwait(false);
+            }
+
             var key = ImportDigests.BatchIdempotencyKey(authorizationId, tuples, attempt);
             if (attempt > 1)
             {
@@ -545,6 +668,7 @@ public sealed class ImportExecutionService(
                     new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), revision.AuthorizationRevision, payload, "import records"), key, cancellationToken).ConfigureAwait(false);
                 if (command.CommandStatus == SecurityCommandStatus.Effective)
                 {
+                    await MutateAsync(context, job.ImportJobId, lease, j => { j.RegistrationAttemptNumber = 0; ImportJobLifecycle.Touch(j, clock.GetUtcNow()); }, null, cancellationToken).ConfigureAwait(false);
                     return (command.CommandId, command.AuthorizationRevision);
                 }
 
@@ -574,8 +698,11 @@ public sealed class ImportExecutionService(
 
     /// <summary>
     /// The atomic unit (OD-C13-3 A): one record content revision through the existing create or create-child path. CheckImport precedes it and
-    /// the presented candidate digest must be the approved one. A validation failure of the create path is a per-item data error (the record
-    /// stays an empty registration, RegisteredNotCommitted); every Authority refusal is a job stop.
+    /// the presented candidate digest must be the approved one. With duplicate detection, the organization's ledger is checked and written under
+    /// the organization's import lock around the commit (AI review M1), so a record key another import committed after this approval is a
+    /// per-item outcome, never a second record. A refusal of the create path for this item (validation, a parent that is no longer editable,
+    /// a cardinality or a permission of the item; AI review M6) is a per-item data error with the path's code: the record stays an empty
+    /// registration (RegisteredNotCommitted) and the job goes on. An outage pauses, an integrity refusal and every Authority refusal stop the job.
     /// </summary>
     private async Task<bool> CommitItemAsync(RequestContext context, ImportJob job, string session, ImportPlannedItem item, AuthorityImportItemEvidence evidence, ImportStepLease lease, CancellationToken cancellationToken,
         (Guid CommandId, long AuthorizationRevision)? registration = null)
@@ -588,99 +715,352 @@ public sealed class ImportExecutionService(
             throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
         }
 
-        var commandId = registration?.CommandId ?? evidence.RegisteredBySecurityCommandId ?? Guid.Empty;
+        IBusinessScope? guard = null;
         try
         {
-            await records.CreateAsync(context, new ImportedRecordCreation(job.ImportJobId, item.FormDefinitionId, item.FormVersionId, item.Values, item.GroupRequests(),
-                item.Parent is null && job.OwnerSubjectKind == ImportOwnerSubjectKinds.Team ? job.OwnerTeamId : null, item.Parent?.FormRecordId, item.Relationship?.FormRelationshipDefinitionId,
-                commandId, registration?.AuthorizationRevision ?? check.AuthorizationRevision, item.IdempotencyKey), cancellationToken).ConfigureAwait(false);
+            if (job.DuplicateDetectionEnabled && item.SourceRecordKey is { Length: > 0 })
+            {
+                guard = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+                await guard.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
+                if (await CollidesAsync(guard, job, item, cancellationToken).ConfigureAwait(false))
+                {
+                    await DataErrorAsync(job, item, [new ImportIssue(ImportErrorCodes.DuplicateDetectedAtCommit)], cancellationToken).ConfigureAwait(false);
+                    return false;
+                }
+            }
+
+            var commandId = registration?.CommandId ?? evidence.RegisteredBySecurityCommandId ?? Guid.Empty;
+            try
+            {
+                await records.CreateAsync(context, new ImportedRecordCreation(job.ImportJobId, item.FormDefinitionId, item.FormVersionId, item.Values, item.GroupRequests(),
+                    item.Parent is null && job.OwnerSubjectKind == ImportOwnerSubjectKinds.Team ? job.OwnerTeamId : null, item.Parent?.FormRecordId, item.Relationship?.FormRelationshipDefinitionId,
+                    commandId, registration?.AuthorizationRevision ?? check.AuthorizationRevision, item.IdempotencyKey), cancellationToken).ConfigureAwait(false);
+            }
+            catch (BusinessException ex) when (ex.ErrorCode == AuthorityImportErrorCodes.FormVersionChanged)
+            {
+                await StopAsync(context, job, ImportJobStates.Stale, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
+                throw;
+            }
+            catch (BusinessException ex) when (ex.HttpStatusCode >= 500)
+            {
+                throw await PauseAsync(context, job, RetryableCode(ex.ErrorCode), cancellationToken).ConfigureAwait(false);
+            }
+            catch (BusinessException ex) when (ex.HttpStatusCode == 423)
+            {
+                // The create path's own integrity verification failed (it recorded its incident): the job stops, nothing further is created.
+                await StopAsync(context, job, ImportJobStates.Failed, CodeOf(ex.ErrorCode), cancellationToken).ConfigureAwait(false);
+                throw;
+            }
+            catch (BusinessException ex)
+            {
+                await DataErrorAsync(job, item, [new ImportIssue(CodeOf(ex.ErrorCode))], cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+            catch (AuthorityClientException ex)
+            {
+                throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
+            }
+
+            await UpdateRowAsync(job.ImportJobId, item.ItemPath, r => r.RowOutcomeCode = ImportRowOutcomes.Committed, cancellationToken).ConfigureAwait(false);
+            await LedgerAsync(job, item, guard, cancellationToken).ConfigureAwait(false);
         }
-        catch (BusinessException ex) when (ex.ErrorCode == AuthorityImportErrorCodes.FormVersionChanged)
+        finally
         {
-            await StopAsync(context, job, ImportJobStates.Stale, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
-            throw;
-        }
-        catch (BusinessException ex) when (ex.HttpStatusCode == 422)
-        {
-            await DataErrorAsync(job, item, [new ImportIssue(ex.ErrorCode)], cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-        catch (AuthorityClientException ex)
-        {
-            throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
+            if (guard is not null)
+            {
+                await guard.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
-        await LedgerAsync(job, item, cancellationToken).ConfigureAwait(false);
         await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
     /// <summary>
-    /// §3.8: the item's documents, attachment by attachment, versions strictly in order, through the existing upload sessions under the
-    /// importer's context with seed-derived deterministic Begin and Commit keys (a replayed Begin returns the same session; a replayed Commit
-    /// is idempotent). The bytes are verified against the signed manifest SHA-256 and size while they stream. A rejected version stops its
-    /// chain (DocumentChainStopped) and is reported, never visible.
+    /// A record key collision that appeared after approval (AI review M1): an entry of another import for the same form and key under any
+    /// retained MAC key version. Entries that were already there at approval are the ones the importer chose to import anyway (an
+    /// ImportAsNew ledger group of this row), so only those are accepted; for any other row every entry of another import is a collision.
     /// </summary>
-    private async Task<(bool Waiting, long Bytes)> DocumentsAsync(RequestContext context, ImportJob job, string session, ImportPlannedItem item, byte[] seed, ImportStepLease lease, CancellationToken cancellationToken)
+    private async Task<bool> CollidesAsync(IBusinessScope scope, ImportJob job, ImportPlannedItem item, CancellationToken cancellationToken)
     {
-        long bytes = 0;
-        var rows = await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
-        var row = rows.Single(r => r.ItemPath == item.ItemPath);
+        var macKeys = await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
+        if (macKeys.Count == 0)
+        {
+            return false;
+        }
+
+        var macs = new List<(int, string)>();
+        foreach (var macKey in macKeys)
+        {
+            var key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, macKey.MacKeyReference, macKey.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                macs.Add((macKey.DuplicateMacKeyVersion, ImportDigests.RecordKeyMac(key, item.FormDefinitionId, item.SourceRecordKey!)));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key);
+            }
+        }
+
+        var others = (await scope.FindImportDuplicateKeysAsync(job.TenantId, item.FormDefinitionId, ImportDuplicateKeyKinds.RecordKey, macs, cancellationToken).ConfigureAwait(false))
+            .Where(k => k.ImportJobId != job.ImportJobId).ToList();
+        if (others.Count == 0)
+        {
+            return false;
+        }
+
+        var acceptedAtApproval = ImportJobHandlers.CollisionGroups(job).Any(g => g.CollisionKind == ImportCollisionKinds.Ledger && g.Choice == ImportDuplicateChoices.ImportAsNew && g.RowNumbers.Contains(item.RowNumber));
+        return !acceptedAtApproval || others.Any(k => job.ApprovedOn is not { } approvedOn || k.DuplicateKeyCreatedOn >= approvedOn);
+    }
+
+    // ------------------------------------------------------------------ documents (§3.8)
+
+    private enum VersionOutcome
+    {
+        Committed,
+        Waiting,
+        ChainStopped,
+    }
+
+    /// <summary>
+    /// §3.8 (AI review M2, M3, M7): the item's documents, attachment by attachment, versions strictly in order, through the existing upload
+    /// sessions under the importer's context with seed-derived deterministic Begin and Commit keys. Where each document stands comes from the
+    /// <b>Authority's evidence head</b> (one leaf per attachment with its committed version): a document resumes at its committed version + 1
+    /// and is never added twice. Business upload sessions only name the attachment a deterministic key produced; any disagreement with the
+    /// evidence (a committed session the head does not hold, a head leaf no session of this import accounts for, a session of another record,
+    /// field, attachment or version) is an integrity failure, so a deleted or rewritten upload_sessions row can neither duplicate nor misdirect
+    /// a version. Settled documents cost no call; CheckImport precedes every new Begin and every Commit only.
+    /// </summary>
+    private async Task<(bool Waiting, long Bytes)> DocumentsAsync(RequestContext context, ImportJob job, string session, ImportPlannedItem item, AuthorityImportItemEvidence evidence, ImportJobRow row, byte[] seed,
+        ImportStepLease lease, CancellationToken cancellationToken)
+    {
         var issues = ImportRowIssues.Parse(row.RowIssueCodesJson);
+        var head = evidence.AttachmentVersions.GroupBy(a => a.AttachmentVersionItemId).ToDictionary(g => g.Key, g => g.Max(a => a.AttachmentVersionNumber));
+        if (issues.DocumentsSettled && row.CommittedDocumentVersionCount == head.Values.Sum())
+        {
+            return (false, 0);
+        }
+
         var rejected = (issues.RejectedAttachmentOrdinals ?? []).ToHashSet();
-        var committedVersions = 0;
+        var stopped = (issues.StoppedAttachmentOrdinals ?? []).ToHashSet();
+        var mapped = new Dictionary<Guid, int>();
+        long bytes = 0;
         foreach (var attachment in item.Documents.GroupBy(d => d.AttachmentOrdinal).OrderBy(g => g.Key))
         {
-            if (rejected.Contains(attachment.Key))
+            var versions = attachment.OrderBy(d => d.VersionNumber).ToList();
+            var ordinal = attachment.Key;
+
+            // The attachment this import's version-1 key produced (business hint), accepted only when the Authority's head holds it.
+            var (first, _) = await FindSessionAsync(context, seed, job, item, versions[0], cancellationToken).ConfigureAwait(false);
+            Guid? attachmentId = null;
+            if (first is not null)
+            {
+                RequireSessionOf(first, item, versions[0]);
+                if (first.FileAttachmentId is { } produced && head.ContainsKey(produced))
+                {
+                    if (!mapped.TryAdd(produced, ordinal))
+                    {
+                        throw EvidenceMismatch();
+                    }
+
+                    attachmentId = produced;
+                }
+                else if (first.SessionState == UploadSessionStates.Committed)
+                {
+                    throw EvidenceMismatch(); // committed by business record, absent from the Authority's head
+                }
+            }
+
+            if (rejected.Contains(ordinal) || stopped.Contains(ordinal))
             {
                 continue;
             }
 
-            Guid? attachmentId = null;
-            foreach (var version in attachment.OrderBy(d => d.VersionNumber))
+            var committedVersion = attachmentId is { } known ? head[known] : 0;
+            if (committedVersion > versions.Count)
             {
-                var key = ImportDigests.DocumentKey(seed, job.ImportJobId, item.ItemPath, version.AttachmentOrdinal, version.VersionNumber);
-                await CheckAsync(context, job, session, [item.ItemPath], cancellationToken).ConfigureAwait(false);
-                var upload = await documents.BeginAsync(context, new BeginUploadRequest(item.FormRecordId, version.FileFieldDefinitionId, version.FileName, version.DeclaredContentType, version.ByteLength,
-                    version.VersionNumber == 1 ? null : attachmentId, item.FormVersionId), key, cancellationToken).ConfigureAwait(false);
-                if (upload.SessionState == UploadSessionStates.Committed)
+                throw EvidenceMismatch();
+            }
+
+            if (committedVersion == 0 && head.Keys.Any(k => !mapped.ContainsKey(k)))
+            {
+                // A new document is started only when every attachment the head holds is accounted for by an earlier document of this item.
+                throw EvidenceMismatch();
+            }
+
+            for (var next = committedVersion + 1; next <= versions.Count; next++)
+            {
+                var (outcome, produced, sent) = await VersionAsync(context, job, session, item, versions[next - 1], attachmentId, head, mapped, seed, lease, cancellationToken).ConfigureAwait(false);
+                bytes += sent;
+                if (outcome == VersionOutcome.Waiting)
                 {
-                    attachmentId = upload.FileAttachmentId;
-                    committedVersions++;
-                    continue;
+                    return (true, bytes);
                 }
 
-                if (upload.SessionState == UploadSessionStates.Open)
+                if (outcome == VersionOutcome.ChainStopped)
                 {
-                    bytes += await StreamAsync(context, job, upload, version, lease, cancellationToken).ConfigureAwait(false);
-                    upload = await documents.CompleteAsync(context, upload.UploadSessionId, cancellationToken).ConfigureAwait(false);
+                    break;
                 }
 
-                if (upload.SessionState is UploadSessionStates.Completed or UploadSessionStates.Processing)
-                {
-                    return (true, bytes); // the Worker scans and encrypts; the next step continues
-                }
-
-                if (upload.SessionState == UploadSessionStates.Processed)
-                {
-                    await CheckAsync(context, job, session, [item.ItemPath], cancellationToken).ConfigureAwait(false);
-                    upload = await documents.CommitAsync(context, upload.UploadSessionId, key, cancellationToken).ConfigureAwait(false);
-                    attachmentId = upload.FileAttachmentId;
-                    committedVersions++;
-                    continue;
-                }
-
-                // Rejected (malware, type), failed or expired: never visible; the later versions of this document are not imported.
-                rejected.Add(attachment.Key);
-                await RejectedDocumentAsync(context, job, item, rejected, cancellationToken).ConfigureAwait(false);
-                break;
+                attachmentId = produced;
+                mapped[produced] = ordinal;
+                head[produced] = next;
             }
         }
 
-        await UpdateRowAsync(job.ImportJobId, item.ItemPath, r => r.CommittedDocumentVersionCount = committedVersions, cancellationToken).ConfigureAwait(false);
+        if (head.Keys.Any(k => !mapped.ContainsKey(k)))
+        {
+            throw EvidenceMismatch(); // the head holds an attachment no document of this import produced
+        }
+
+        var total = head.Values.Sum();
+        await UpdateRowAsync(job.ImportJobId, item.ItemPath, r =>
+        {
+            r.CommittedDocumentVersionCount = total;
+            r.RowIssueCodesJson = (ImportRowIssues.Parse(r.RowIssueCodesJson) with { DocumentsSettled = true }).Serialize();
+        }, cancellationToken).ConfigureAwait(false);
         return (false, bytes);
     }
 
+    /// <summary>One document version: Begin (or the session its deterministic key already opened), the bytes, the Worker, the commit.</summary>
+    private async Task<(VersionOutcome Outcome, Guid Attachment, long Bytes)> VersionAsync(RequestContext context, ImportJob job, string session, ImportPlannedItem item, ImportPlannedDocument version, Guid? attachmentId,
+        Dictionary<Guid, int> head, Dictionary<Guid, int> mapped, byte[] seed, ImportStepLease lease, CancellationToken cancellationToken)
+    {
+        if (version.VersionNumber > 1 && attachmentId is null)
+        {
+            throw EvidenceMismatch();
+        }
+
+        var (upload, attempt) = await FindSessionAsync(context, seed, job, item, version, cancellationToken).ConfigureAwait(false);
+        if (attempt > MaximumDocumentAttempts)
+        {
+            throw await DocumentFailureAsync(context, job, cancellationToken).ConfigureAwait(false);
+        }
+
+        var key = ImportDigests.DocumentKey(seed, job.ImportJobId, item.ItemPath, version.AttachmentOrdinal, version.VersionNumber, attempt);
+        long bytes = 0;
+        if (upload is null)
+        {
+            await CheckAsync(context, job, session, [item.ItemPath], cancellationToken).ConfigureAwait(false);
+            try
+            {
+                upload = await documents.BeginAsync(context, new BeginUploadRequest(item.FormRecordId, version.FileFieldDefinitionId, version.FileName, version.DeclaredContentType, version.ByteLength,
+                    version.VersionNumber == 1 ? null : attachmentId, item.FormVersionId), key, cancellationToken).ConfigureAwait(false);
+            }
+            catch (BusinessException ex) when (ex.HttpStatusCode is >= 400 and < 500 && ex.HttpStatusCode != 401)
+            {
+                // The existing Begin checks refused this version for this record (no longer editable, the Edit check, a policy, MaxFiles):
+                // the document's chain stops with that code (AI review M6).
+                await StoppedDocumentAsync(job, item, version.AttachmentOrdinal, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
+                return (VersionOutcome.ChainStopped, Guid.Empty, 0);
+            }
+            catch (BusinessException ex) when (ex.HttpStatusCode >= 500)
+            {
+                throw await PauseAsync(context, job, CodeOf(ex.ErrorCode), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        RequireSessionOf(upload, item, version);
+        try
+        {
+            if (upload.SessionState == UploadSessionStates.Open)
+            {
+                bytes = await StreamAsync(context, job, upload, version, lease, cancellationToken).ConfigureAwait(false);
+                upload = await documents.CompleteAsync(context, upload.UploadSessionId, cancellationToken).ConfigureAwait(false);
+            }
+
+            switch (upload.SessionState)
+            {
+                case UploadSessionStates.Completed or UploadSessionStates.Processing:
+                    return (VersionOutcome.Waiting, Guid.Empty, bytes); // the Worker scans and encrypts; the next step continues
+
+                case UploadSessionStates.Processed:
+                    {
+                        // The processed version must be exactly this document's next version (a rewritten session is never committed).
+                        var produced = upload.FileAttachmentId ?? throw EvidenceMismatch();
+                        if (upload.VersionNumber != version.VersionNumber || (version.VersionNumber == 1 ? head.ContainsKey(produced) || mapped.ContainsKey(produced) : produced != attachmentId))
+                        {
+                            throw EvidenceMismatch();
+                        }
+
+                        await CheckAsync(context, job, session, [item.ItemPath], cancellationToken).ConfigureAwait(false);
+                        upload = await documents.CommitAsync(context, upload.UploadSessionId, key, cancellationToken).ConfigureAwait(false);
+                        if (upload.FileAttachmentId != produced)
+                        {
+                            throw EvidenceMismatch();
+                        }
+
+                        return (VersionOutcome.Committed, produced, bytes);
+                    }
+
+                case UploadSessionStates.Committed:
+                    // Committed by business record, but the Authority's head (read at the start of this step) does not hold this version.
+                    throw EvidenceMismatch();
+
+                case UploadSessionStates.Rejected:
+                    // Malware or a type the content sniffing refused: never visible; the later versions of this document are not imported.
+                    await RejectedDocumentAsync(context, job, item, version.AttachmentOrdinal, cancellationToken).ConfigureAwait(false);
+                    return (VersionOutcome.ChainStopped, Guid.Empty, bytes);
+
+                default:
+                    // Failed (a permanent processing error after the Worker's retries) or Cancelled: never a partial success (§3.8); the job
+                    // fails and the report comes from the Authority evidence.
+                    throw await DocumentFailureAsync(context, job, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (BusinessException ex) when (ex.ErrorCode is "UPLOAD_SESSION_NOT_OPEN" or "UPLOAD_SESSION_EXPIRED" or "UPLOAD_NOT_PROCESSED")
+        {
+            // The session moved on meanwhile (the Worker, or the document sweeper expiring it): the next step reads its state again and, for
+            // an expired session, begins the version again under the next attempt's key.
+            return (VersionOutcome.Waiting, Guid.Empty, bytes);
+        }
+        catch (BusinessException ex) when (ex.HttpStatusCode is >= 400 and < 500 && ex.HttpStatusCode != 401 && ex.ErrorCode is not (ImportErrorCodes.StepConflict or "INTEGRITY_VERIFICATION_FAILED") && !IsJobStop(ex))
+        {
+            // The existing upload path refused this version for this record (no longer editable, a version accepted meanwhile, a policy):
+            // the document's chain stops with that code; the record stays committed without it (AI review M6).
+            await StoppedDocumentAsync(job, item, version.AttachmentOrdinal, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
+            return (VersionOutcome.ChainStopped, Guid.Empty, bytes);
+        }
+        catch (BusinessException ex) when (ex.HttpStatusCode >= 500 && !IsJobStop(ex))
+        {
+            throw await PauseAsync(context, job, CodeOf(ex.ErrorCode), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The session a deterministic key opened for this version: the first attempt whose session has not expired (an expired session is begun
+    /// again under the next attempt's key, AI review M7), or null with the attempt number to begin under.
+    /// </summary>
+    private async Task<(UploadSessionResponse? Session, int Attempt)> FindSessionAsync(RequestContext context, byte[] seed, ImportJob job, ImportPlannedItem item, ImportPlannedDocument version, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt <= MaximumDocumentAttempts; attempt++)
+        {
+            var found = await documents.FindAsync(context, ImportDigests.DocumentKey(seed, job.ImportJobId, item.ItemPath, version.AttachmentOrdinal, version.VersionNumber, attempt), cancellationToken).ConfigureAwait(false);
+            var expired = found is not null && (found.SessionState == UploadSessionStates.Expired || (found.SessionState == UploadSessionStates.Open && found.SessionExpiresOn <= clock.GetUtcNow()));
+            if (!expired)
+            {
+                return (found, attempt);
+            }
+        }
+
+        return (null, MaximumDocumentAttempts + 1);
+    }
+
+    /// <summary>A session found under one of this item's keys must be of this record, field and size (a rewritten row is never used).</summary>
+    private static void RequireSessionOf(UploadSessionResponse upload, ImportPlannedItem item, ImportPlannedDocument version)
+    {
+        if (upload.FormRecordId != item.FormRecordId || upload.FieldDefinitionId != version.FileFieldDefinitionId || upload.DeclaredSizeBytes != version.ByteLength)
+        {
+            throw EvidenceMismatch();
+        }
+    }
+
+    /// <summary>
+    /// §3.8 step 1 and §3.10 (AI review M5): two bounded passes over the archive entry, one upload chunk held at a time. The first verifies the
+    /// bytes against the signed manifest's SHA-256 before any chunk reaches the document pipeline; the second sends the chunks the session does
+    /// not hold yet and hashes every chunk again, so the upload is completed only when the bytes sent are the verified ones.
+    /// </summary>
     private async Task<long> StreamAsync(RequestContext context, ImportJob job, UploadSessionResponse upload, ImportPlannedDocument version, ImportStepLease lease, CancellationToken cancellationToken)
     {
         List<ImportJobPart> parts;
@@ -689,42 +1069,34 @@ public sealed class ImportExecutionService(
             parts = (await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).Where(p => p.PartContentKindName == ImportPartKinds.SourcePart && p.PartCommittedOn is not null && p.PartPurgedOn is null).ToList();
         }
 
-        var bytes = sources.Open(job, parts);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var received = upload.ReceivedChunkIndexes.ToHashSet();
-        var chunks = new List<(int Index, byte[] Data)>();
-        for (long offset = 0, index = 0; offset < version.ByteLength; offset += upload.ChunkSizeBytes, index++)
-        {
-            await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
-            var length = Math.Min(upload.ChunkSizeBytes, version.ByteLength - offset);
-            await using var chunk = await bytes.OpenAsync(version.DataOffset + offset, length, cancellationToken).ConfigureAwait(false);
-            var data = new byte[length];
-            await chunk.ReadExactlyAsync(data, cancellationToken).ConfigureAwait(false);
-            hash.AppendData(data);
-            chunks.Add(((int)index, data));
-        }
-
-        // The entry's bytes must be the signed manifest's (SHA-256 and size) before any chunk reaches the document pipeline.
-        if (Convert.ToHexStringLower(hash.GetHashAndReset()) != version.Sha256Hex)
+        var source = sources.Open(job, parts);
+        await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
+        if (!await ImportDocumentTransfer.MatchesAsync(source, version.DataOffset, version.ByteLength, version.Sha256Hex, upload.ChunkSizeBytes, cancellationToken).ConfigureAwait(false))
         {
             throw new ImportIntegrityException(ImportErrorCodes.DocumentTampered, quarantine: false);
         }
 
-        foreach (var (index, data) in chunks.Where(c => !received.Contains(c.Index)))
+        var sent = await ImportDocumentTransfer.SendAsync(source, version.DataOffset, version.ByteLength, upload.ChunkSizeBytes, upload.ReceivedChunkIndexes.ToHashSet(),
+            async (index, window) =>
+            {
+                using var content = new MemoryStream(window.ToArray(), writable: false);
+                await documents.AcceptChunkAsync(context, upload.UploadSessionId, index, content, window.Length, cancellationToken).ConfigureAwait(false);
+            },
+            () => lease.HeartbeatAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(sent, version.Sha256Hex, StringComparison.Ordinal))
         {
-            using var content = new MemoryStream(data, writable: false);
-            await documents.AcceptChunkAsync(context, upload.UploadSessionId, index, content, data.Length, cancellationToken).ConfigureAwait(false);
+            throw new ImportIntegrityException(ImportErrorCodes.DocumentTampered, quarantine: false);
         }
 
         return version.ByteLength;
     }
 
-    private async Task RejectedDocumentAsync(RequestContext context, ImportJob job, ImportPlannedItem item, HashSet<int> rejected, CancellationToken cancellationToken)
+    private async Task RejectedDocumentAsync(RequestContext context, ImportJob job, ImportPlannedItem item, int ordinal, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var row = (await scope.GetImportJobRowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).Single(r => r.ItemPath == item.ItemPath);
         var issues = ImportRowIssues.Parse(row.RowIssueCodesJson);
-        if ((issues.RejectedAttachmentOrdinals ?? []).Count == rejected.Count)
+        if ((issues.RejectedAttachmentOrdinals ?? []).Contains(ordinal))
         {
             return;
         }
@@ -732,7 +1104,8 @@ public sealed class ImportExecutionService(
         row.RowIssueCodesJson = (issues with
         {
             Codes = issues.Codes.Union(["DocumentRejected", "DocumentChainStopped"], StringComparer.Ordinal).ToList(),
-            RejectedAttachmentOrdinals = rejected.Order().ToList(),
+            RejectedAttachmentOrdinals = (issues.RejectedAttachmentOrdinals ?? []).Append(ordinal).Order().ToList(),
+            DocumentsSettled = false,
         }).Serialize();
         row.RowModifiedOn = clock.GetUtcNow();
         reconciler.Record(scope, context, job, AuditActions.ImportDocumentRejected, "an imported document version was rejected and is never visible",
@@ -740,65 +1113,107 @@ public sealed class ImportExecutionService(
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>§3.9: the ledger is written only on commit (record key MAC under the current organization key version; the source digest once).</summary>
-    private async Task LedgerAsync(ImportJob job, ImportPlannedItem item, CancellationToken cancellationToken)
+    /// <summary>A document chain stopped by a refusal of the existing upload path (AI review M6): reported with that code, never visible.</summary>
+    private async Task StoppedDocumentAsync(ImportJob job, ImportPlannedItem item, int ordinal, string code, CancellationToken cancellationToken) =>
+        await UpdateRowAsync(job.ImportJobId, item.ItemPath, r =>
+        {
+            var issues = ImportRowIssues.Parse(r.RowIssueCodesJson);
+            r.RowIssueCodesJson = (issues with
+            {
+                Codes = issues.Codes.Union(["DocumentChainStopped", CodeOf(code)], StringComparer.Ordinal).ToList(),
+                StoppedAttachmentOrdinals = (issues.StoppedAttachmentOrdinals ?? []).Append(ordinal).Distinct().Order().ToList(),
+                DocumentsSettled = false,
+            }).Serialize();
+        }, cancellationToken).ConfigureAwait(false);
+
+    private async Task<Exception> DocumentFailureAsync(RequestContext context, ImportJob job, CancellationToken cancellationToken)
     {
-        await UpdateRowAsync(job.ImportJobId, item.ItemPath, r => r.RowOutcomeCode = ImportRowOutcomes.Committed, cancellationToken).ConfigureAwait(false);
+        await StopAsync(context, job, ImportJobStates.Failed, ImportErrorCodes.DocumentProcessingFailed, cancellationToken).ConfigureAwait(false);
+        return new BusinessException(ImportErrorCodes.DocumentProcessingFailed, 409, "a document of the import could not be processed; the import stopped and reports what was committed");
+    }
+
+    private static ImportIntegrityException EvidenceMismatch() => new(ImportErrorCodes.DocumentEvidenceMismatch, quarantine: false);
+
+    /// <summary>Exceptions a job stop or pause already produced (they pass through the per-version refusal handling unchanged).</summary>
+    private static bool IsJobStop(BusinessException ex) => ex.ErrorCode is ImportErrorCodes.DocumentProcessingFailed or AuthorityImportErrorCodes.ResumeRequired or AuthorityImportErrorCodes.SessionInvalid
+        or AuthorityImportErrorCodes.FormVersionChanged or AuthorityImportErrorCodes.AuthorizationRevoked or AuthorityImportErrorCodes.Expired or AuthorityImportErrorCodes.PermissionRequired
+        or AuthorityImportErrorCodes.OwnerNotAvailable or AuthorityImportErrorCodes.AuthorizationNotAvailable || ImportErrorCodes.IsRetryable(ex.ErrorCode);
+
+    /// <summary>A code as the job and report columns hold them (upper-case letters, digits and underscores); anything else is reported generically.</summary>
+    private static string CodeOf(string? code) =>
+        code is { Length: > 0 and <= 64 } && code.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_') ? code : ImportErrorCodes.ItemRefused;
+
+    private static string RetryableCode(string? code) => CodeOf(code) is var known && known != ImportErrorCodes.ItemRefused ? known : ImportErrorCodes.StorageUnavailable;
+
+    /// <summary>§3.9: the ledger is written only on commit (record key MAC under the current organization key version; the source digest once).</summary>
+    private async Task LedgerAsync(ImportJob job, ImportPlannedItem item, IBusinessScope? guard, CancellationToken cancellationToken)
+    {
         if (!job.DuplicateDetectionEnabled)
         {
             return;
         }
 
-        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var keys = await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
-        ImportDuplicateMacKey current;
-        if (keys.Count == 0)
+        IBusinessScope? owned = null;
+        var scope = guard ?? (owned = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false));
+        try
         {
-            var macKey = RandomNumberGenerator.GetBytes(32);
+            var keys = await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
+            ImportDuplicateMacKey current;
+            if (keys.Count == 0)
+            {
+                var macKey = RandomNumberGenerator.GetBytes(32);
+                try
+                {
+                    var wrapped = await cipher.WrapDuplicateMacKeyAsync(job.TenantId, macKey, cancellationToken).ConfigureAwait(false);
+                    current = new ImportDuplicateMacKey { ImportDuplicateMacKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, DuplicateMacKeyVersion = 1, WrappedMacKeyBytes = wrapped.WrappedKeyBytes, MacKeyReference = wrapped.KeyReference, MacKeyCreatedOn = clock.GetUtcNow() };
+                    if (!await scope.TryAddImportDuplicateMacKeyAsync(current, cancellationToken).ConfigureAwait(false))
+                    {
+                        current = (await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false)).OrderByDescending(k => k.DuplicateMacKeyVersion).First();
+                    }
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(macKey);
+                }
+            }
+            else
+            {
+                current = keys.OrderByDescending(k => k.DuplicateMacKeyVersion).First();
+            }
+
+            var key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, current.MacKeyReference, current.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
             try
             {
-                var wrapped = await cipher.WrapDuplicateMacKeyAsync(job.TenantId, macKey, cancellationToken).ConfigureAwait(false);
-                current = new ImportDuplicateMacKey { ImportDuplicateMacKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, DuplicateMacKeyVersion = 1, WrappedMacKeyBytes = wrapped.WrappedKeyBytes, MacKeyReference = wrapped.KeyReference, MacKeyCreatedOn = clock.GetUtcNow() };
-                if (!await scope.TryAddImportDuplicateMacKeyAsync(current, cancellationToken).ConfigureAwait(false))
+                if (item.SourceRecordKey is { Length: > 0 } sourceKey)
                 {
-                    current = (await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false)).OrderByDescending(k => k.DuplicateMacKeyVersion).First();
+                    await scope.AddImportDuplicateKeyIfAbsentAsync(new ImportDuplicateKey
+                    {
+                        ImportDuplicateKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, TargetFormDefinitionId = item.FormDefinitionId, DuplicateKeyKindName = ImportDuplicateKeyKinds.RecordKey,
+                        DuplicateMacKeyVersion = current.DuplicateMacKeyVersion, SourceKeyMacHex = ImportDigests.RecordKeyMac(key, item.FormDefinitionId, sourceKey), ImportJobId = job.ImportJobId,
+                        FormRecordId = item.FormRecordId, DuplicateKeyCreatedOn = clock.GetUtcNow(),
+                    }, cancellationToken).ConfigureAwait(false);
                 }
+
+                List<ImportJobPart> parts = await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
+                await scope.AddImportDuplicateKeyIfAbsentAsync(new ImportDuplicateKey
+                {
+                    ImportDuplicateKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, TargetFormDefinitionId = job.TargetFormDefinitionId, DuplicateKeyKindName = ImportDuplicateKeyKinds.SourceDigest,
+                    DuplicateMacKeyVersion = current.DuplicateMacKeyVersion, SourceKeyMacHex = await planning.SourceDigestAsync(job, parts, key, cancellationToken).ConfigureAwait(false), ImportJobId = job.ImportJobId,
+                    DuplicateKeyCreatedOn = clock.GetUtcNow(),
+                }, cancellationToken).ConfigureAwait(false);
+                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(macKey);
+                CryptographicOperations.ZeroMemory(key);
             }
-        }
-        else
-        {
-            current = keys.OrderByDescending(k => k.DuplicateMacKeyVersion).First();
-        }
-
-        var key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, current.MacKeyReference, current.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (item.SourceRecordKey is { Length: > 0 } sourceKey)
-            {
-                await scope.AddImportDuplicateKeyIfAbsentAsync(new ImportDuplicateKey
-                {
-                    ImportDuplicateKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, TargetFormDefinitionId = item.FormDefinitionId, DuplicateKeyKindName = ImportDuplicateKeyKinds.RecordKey,
-                    DuplicateMacKeyVersion = current.DuplicateMacKeyVersion, SourceKeyMacHex = ImportDigests.RecordKeyMac(key, item.FormDefinitionId, sourceKey), ImportJobId = job.ImportJobId,
-                    FormRecordId = item.FormRecordId, DuplicateKeyCreatedOn = clock.GetUtcNow(),
-                }, cancellationToken).ConfigureAwait(false);
-            }
-
-            List<ImportJobPart> parts = await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
-            await scope.AddImportDuplicateKeyIfAbsentAsync(new ImportDuplicateKey
-            {
-                ImportDuplicateKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, TargetFormDefinitionId = job.TargetFormDefinitionId, DuplicateKeyKindName = ImportDuplicateKeyKinds.SourceDigest,
-                DuplicateMacKeyVersion = current.DuplicateMacKeyVersion, SourceKeyMacHex = await planning.SourceDigestAsync(job, parts, key, cancellationToken).ConfigureAwait(false), ImportJobId = job.ImportJobId,
-                DuplicateKeyCreatedOn = clock.GetUtcNow(),
-            }, cancellationToken).ConfigureAwait(false);
-            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(key);
+            if (owned is not null)
+            {
+                await owned.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -949,10 +1364,13 @@ public sealed class ImportExecutionService(
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The Authority accepts upper-case reason codes; anything else is reported as STOPPED.</summary>
-    private static string RevocationReason(string code) => code.Length is > 0 and <= 64 && code.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_') ? code : "STOPPED";
+    /// <summary>The Authority accepts upper-case reason codes (^[A-Z][A-Z0-9_]{0,63}$); anything else is reported as STOPPED.</summary>
+    private static string RevocationReason(string code) =>
+        code.Length is > 0 and <= 64 && code[0] is >= 'A' and <= 'Z' && code.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_') ? code : "STOPPED";
 
     private static BusinessException IntegrityFailure() => new("INTEGRITY_VERIFICATION_FAILED", 423, "the import failed a security or integrity verification and stopped; nothing further is created");
+
+    private static BusinessException DryRunStale() => new("IMPORT_DRY_RUN_STALE", 409, "the dry run no longer matches the source, mapping or form; run it again");
 
     private async Task<ImportJob> LoadAsync(RequestContext context, Guid importJobId, CancellationToken cancellationToken)
     {

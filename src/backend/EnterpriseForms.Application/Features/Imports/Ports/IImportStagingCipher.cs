@@ -1,13 +1,25 @@
 namespace EnterpriseForms.Application.Features.Imports.Ports;
 
-/// <summary>The object kinds of the import staging AAD (WP-0 §3.3, review 2 m5): a sealed seed, a source part and a report never substitute.</summary>
+/// <summary>
+/// The object kinds of the import staging AAD (WP-0 §3.3, review 2 m5): a sealed seed, a source part and a report never substitute, and the
+/// report kind is bound too (AI review m8), so a dry-run report and an execution report cannot be swapped by relabelling their part rows.
+/// </summary>
 public static class ImportObjectKinds
 {
     public const string SourcePart = "SourcePart";
-    public const string Report = "Report";
+    public const string DryRunReport = "DryRunReport";
+    public const string ExecutionReport = "ExecutionReport";
     public const string JobSeed = "JobSeed";
 
-    public static readonly IReadOnlyList<string> All = [SourcePart, Report, JobSeed];
+    public static readonly IReadOnlyList<string> All = [SourcePart, DryRunReport, ExecutionReport, JobSeed];
+
+    /// <summary>The AAD object kind of a report of <paramref name="reportKind"/> (<c>ImportReportKinds</c>).</summary>
+    public static string Report(string? reportKind) => reportKind switch
+    {
+        "DryRun" => DryRunReport,
+        "Execution" => ExecutionReport,
+        _ => throw new ArgumentOutOfRangeException(nameof(reportKind), "unknown import report kind"),
+    };
 }
 
 /// <summary>
