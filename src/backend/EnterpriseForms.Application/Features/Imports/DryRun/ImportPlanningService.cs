@@ -124,9 +124,17 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
                     throw new ImportCatalogChangedException(ImportErrorCodes.CatalogChanged);
                 }
 
-                if (current.FormVersionId != bound.FormVersionId || current.LayoutDigestHex != bound.LayoutDigestHex)
+                if (current.FormVersionId != bound.FormVersionId)
                 {
                     throw new ImportCatalogChangedException(AuthorityImportErrorCodes.FormVersionChanged);
+                }
+
+                if (current.LayoutDigestHex != bound.LayoutDigestHex)
+                {
+                    // Second AI review B4: the same published version with another layout. Published versions are immutable and the bound
+                    // digest is the Authority's own record of that publication, so this is a rewrite of the business layout: an integrity
+                    // failure (Failed, incident), never Stale.
+                    throw new ImportIntegrityException(ImportErrorCodes.LayoutTampered, quarantine: false);
                 }
             }
         }

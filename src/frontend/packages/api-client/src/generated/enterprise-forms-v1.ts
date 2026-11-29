@@ -4381,6 +4381,8 @@ export interface components {
             collisionGroups: components["schemas"]["ImportCollisionGroupResponse"][];
             rowIssues: components["schemas"]["ImportRowIssueResponse"][];
             savedMapping?: null | components["schemas"]["ImportSavedMappingResponse"];
+            /** Format: int32 */
+            retryAfterMilliseconds?: null | number | string;
         };
         ImportParsingPresets: {
             /** @default yyyy-MM-dd */

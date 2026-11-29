@@ -7,7 +7,7 @@ const RunnerContext = createContext<ImportRunner | null>(null);
 /**
  * App-shell host of the import runner (WP-0 §3.2, §3.6; OD-C13-1 A), as the C12 export runner host: one runner per tab, created once and
  * never on navigation, so the source transfer and processing continue while the importer moves around the application. It works only for
- * the signed-in organization: sign-out, session end and a tenant switch reset it (every loop and transfer stops, every job and file is
+ * the signed-in person and organization: sign-out, session end, a tenant switch and another person's sign-in reset it (every loop and transfer stops, every job and file is
  * forgotten; PB-08), and the coordinator cancels the queued request at the same moment.
  */
 export function ImportRunnerProvider({ children, runner: provided }: { children: ReactNode; runner?: ImportRunner }) {
@@ -22,13 +22,15 @@ export function ImportRunnerProvider({ children, runner: provided }: { children:
   const contextKey = useRef("");
   contextKey.current = `${session.status}:${organizationId ?? ""}:${session.session?.userId ?? ""}:${sessionGeneration.current.generation}`;
   const [runner] = useState(() => provided ?? new ImportRunner(api.imports, { contextKey: () => contextKey.current }));
+  // Another person signing in within the same organization resets the runner as a tenant switch does (second AI review f10).
+  const userId = session.status === "authenticated" ? (session.session?.userId ?? null) : null;
   useEffect(() => {
     if (organizationId) {
-      void runner.start(organizationId);
+      void runner.start(organizationId, userId);
     } else {
       runner.reset();
     }
-  }, [organizationId, runner]);
+  }, [organizationId, userId, runner]);
   useEffect(() => () => runner.reset(), [runner]);
   return <RunnerContext.Provider value={runner}>{children}</RunnerContext.Provider>;
 }

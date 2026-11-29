@@ -63,6 +63,12 @@ export function importFormatLabel(format: string | null | undefined): string {
   }
 }
 
+/** The title of an import ("CSV import"); "Import" while the source format is not known yet (never "Import import"). */
+export function importTitle(format: string | null | undefined): string {
+  const label = importFormatLabel(format);
+  return label === "Import" ? "Import" : `${label} import`;
+}
+
 export const IMPORT_REPORT_LABELS: Record<string, string> = {
   DryRun: "Dry-run report (CSV)",
   Execution: "Import report (CSV)",
@@ -104,6 +110,10 @@ const STOP_TEXT: Record<string, string> = {
   IMPORT_PARTS_TAMPERED: "The stored source failed verification, so the import stopped. The incident was recorded.",
   IMPORT_PART_MISSING: "Part of the stored source is missing, so the import stopped. The incident was recorded.",
   IMPORT_SEED_TAMPERED: "The import's sealed data failed verification, so it stopped. The incident was recorded.",
+  IMPORT_LAYOUT_TAMPERED: "The form's published layout no longer matches what was approved, so the import stopped. The incident was recorded.",
+  IMPORT_CREATION_FINGERPRINT_MISMATCH: "A record of the import no longer matches what was approved, so the import stopped. The incident was recorded.",
+  IMPORT_PARENT_MISSING: "A record this import created can no longer be found, so the import stopped. The incident was recorded.",
+  IMPORT_DOCUMENT_EVIDENCE_MISMATCH: "A document of the import did not match the authorization service's evidence, so the import stopped. The incident was recorded.",
   IMPORT_SOURCE_MALFORMED: "The file is not a valid CSV, JSON records or EnterpriseForms archive file, so it was refused.",
   IMPORT_FORMAT_UNSUPPORTED: "This file format cannot be imported. Use CSV, the EnterpriseForms JSON records format, or an EnterpriseForms archive.",
   IMPORT_CSV_SHAPE_UNSUPPORTED: "A CSV file can hold top-level fields only: no repeating sections, related records or documents.",

@@ -3,7 +3,7 @@ import { OperationError, presentError, useApi, useSession } from "@enterprisefor
 import { Button, Card, Dialog, LoadingBlock, PageHeader, ProgressBar, Select, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ErrorPanel } from "../../support";
 import { ImportMappingStep } from "../components/ImportMappingStep";
 import { DryRunSummary, ImportReportLinks, ImportReviewStep, RowIssuesTable } from "../components/ImportReviewStep";
@@ -11,9 +11,15 @@ import { ExecutionCounts, ImportRunStep } from "../components/ImportRunStep";
 import { useImportRunner, useImportRunnerEntry } from "../components/ImportRunnerProvider";
 import { importKeys } from "../model/importKeys";
 import { isExecutableImport, isTerminalImport, newerImport } from "../model/importRunner";
-import { IMPORT_PAUSE_STATEMENT, importCodeText, importErrorMessage, importFormatLabel, importStateLabel, importStep, importStopText, type ImportStep } from "../model/importText";
+import { IMPORT_PAUSE_STATEMENT, importCodeText, importErrorMessage, importFormatLabel, importStateLabel, importStep, importStopText, importTitle, type ImportStep } from "../model/importText";
 import { targetCatalog } from "../model/mappingModel";
 import { formatBytesShort } from "../model/units";
+
+/**
+ * Set by Start the import just before the page opens the new job: the start step (and the control that was pressed) is replaced by the
+ * job's view, so its step heading takes the focus once it mounts instead of the focus falling to the document body.
+ */
+let focusJobHeadingOnMount = false;
 
 function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -93,6 +99,7 @@ function StartImport({ preselectedForm }: { preselectedForm: string | undefined 
     onSuccess: (job) => {
       submission.current = null;
       if (file) runner?.upload(job, file);
+      focusJobHeadingOnMount = true;
       void navigate({ to: "/app/imports/new", search: { job: job.importJobId }, replace: true });
     },
     onError: (error) => {
@@ -219,6 +226,15 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
     if (previous.current !== null && previous.current !== shown) headingRef.current?.focus();
     previous.current = shown;
   }, [shown]);
+  // Right after Start the import (the start step and its button are gone), the heading takes the focus once it is rendered.
+  const hasJob = job !== null;
+  useEffect(() => {
+    if (hasJob && focusJobHeadingOnMount && headingRef.current) {
+      focusJobHeadingOnMount = false;
+      headingRef.current.focus();
+    }
+  }, [hasJob]);
+  const refresh = () => void query.refetch();
 
   const [confirmCancel, setConfirmCancel] = useState(false);
   const focusHeadingOnClose = useRef(false);
@@ -229,6 +245,8 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
       focusHeadingOnClose.current = true;
       setConfirmCancel(false);
     },
+    // A refusal (409 the import moved on, 412 a stale revision) says the import was refreshed: read it again.
+    onError: refresh,
   });
 
   if (query.isPending && !job) {
@@ -275,7 +293,7 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
           {importFormatLabel(job.sourceFormat)} · {importStateLabel(job.importJobState)} · into {form.data?.summary.formDefinitionName ?? "the chosen form"}
         </p>
 
-        {shown === "source" ? <SourceProgress job={job} /> : null}
+        {shown === "source" ? <SourceProgress job={job} headingRef={headingRef} /> : null}
         {(shown === "mapping" || shown === "dry-run") && form.isError ? <ErrorPanel error={form.error} onRetry={() => void form.refetch()} /> : null}
         {(shown === "mapping" || shown === "dry-run") && form.isPending ? <LoadingBlock label="Loading the form's fields" /> : null}
         {shown === "mapping" && catalog ? (
@@ -286,10 +304,10 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
               store(next);
               setEditingMapping(false);
             }}
-            onError={() => void query.refetch()}
+            onError={refresh}
           />
         ) : null}
-        {shown === "dry-run" ? <DryRunCard job={job} onChanged={store} onChangeMapping={() => setEditingMapping(true)} /> : null}
+        {shown === "dry-run" ? <DryRunCard job={job} onChanged={store} onError={refresh} onChangeMapping={() => setEditingMapping(true)} /> : null}
         {shown === "review" ? (
           <ImportReviewStep
             job={job}
@@ -299,9 +317,10 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
               runner?.track(next);
             }}
             onChangeMapping={() => setEditingMapping(true)}
+            onError={refresh}
           />
         ) : null}
-        {shown === "run" ? <ImportRunStep job={job} entry={entry} onChanged={store} /> : null}
+        {shown === "run" ? <ImportRunStep job={job} entry={entry} onChanged={store} onError={refresh} headingRef={headingRef} /> : null}
         {shown === "done" ? <ImportOutcome job={job} /> : null}
       </div>
 
@@ -333,7 +352,7 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
           </StatusMessage>
         ) : (
           <p className="text-sm">
-            {importFormatLabel(job.sourceFormat)} import, {importStateLabel(job.importJobState).toLowerCase()}.
+            {importTitle(job.sourceFormat)}, {importStateLabel(job.importJobState).toLowerCase()}.
           </p>
         )}
       </Dialog>
@@ -341,16 +360,26 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
   );
 }
 
-/** Step 1 while the source is sent (WP-0 §3.3): progress from the tab's runner, retry after a failure, or the file chosen again after a reload. */
-function SourceProgress({ job }: { job: ImportJobResponse }) {
+/**
+ * Step 1 while the source is sent (WP-0 §3.3): progress from the tab's runner, retry after a failure, or the file chosen again after a
+ * reload. A file chosen again is refused when it cannot be the one being sent (fewer chunks than the server already holds); the server
+ * keeps no file name or digest of a source still being sent, so that is the only check before the dry run (WP-0 §3.14).
+ */
+function SourceProgress({ job, headingRef }: { job: ImportJobResponse; headingRef: RefObject<HTMLHeadingElement | null> }) {
   const runner = useImportRunner();
   const entry = useImportRunnerEntry(job.importJobId);
   const transfer = entry?.transfer ?? null;
   const input = useRef<HTMLInputElement>(null);
+  const [wrongFile, setWrongFile] = useState(false);
   if (!transfer) {
     return (
       <Card title="The file is not being sent from this tab">
         <p className="text-sm">The file stays in the tab that chose it. Choose exactly the same file again to continue; parts already received are not sent twice.</p>
+        {wrongFile ? (
+          <StatusMessage tone="danger" title="That is not the file being sent">
+            The file you chose is smaller than what has already been received for this import. Choose exactly the same file again.
+          </StatusMessage>
+        ) : null}
         <div>
           <Button variant="secondary" onClick={() => input.current?.click()}>
             Choose the file again
@@ -363,7 +392,7 @@ function SourceProgress({ job }: { job: ImportJobResponse }) {
             onChange={(event) => {
               const chosen = event.target.files?.[0];
               event.target.value = "";
-              if (chosen) runner?.upload(job, chosen);
+              if (chosen && runner) setWrongFile(!runner.upload(job, chosen));
             }}
           />
         </div>
@@ -382,7 +411,14 @@ function SourceProgress({ job }: { job: ImportJobResponse }) {
           tone="danger"
           title="The file could not be sent"
           actions={
-            <Button size="sm" onClick={() => runner?.retryUpload(job.importJobId)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                // The message and this button are replaced by the progress, so the step heading takes the focus.
+                runner?.retryUpload(job.importJobId);
+                headingRef.current?.focus();
+              }}
+            >
               Try again
             </Button>
           }
@@ -395,10 +431,10 @@ function SourceProgress({ job }: { job: ImportJobResponse }) {
 }
 
 /** Step 3 (WP-0 §3.5): the no-write dry run of the saved mapping. A scanner outage keeps the file and asks to run it again. */
-function DryRunCard({ job, onChanged, onChangeMapping }: { job: ImportJobResponse; onChanged: (job: ImportJobResponse) => void; onChangeMapping: () => void }) {
+function DryRunCard({ job, onChanged, onError, onChangeMapping }: { job: ImportJobResponse; onChanged: (job: ImportJobResponse) => void; onError: () => void; onChangeMapping: () => void }) {
   const api = useApi();
   const errorRef = useRef<HTMLDivElement>(null);
-  const run = useMutation({ mutationFn: () => api.imports.dryRun(job.importJobId).then((r) => r.result), onSuccess: onChanged });
+  const run = useMutation({ mutationFn: () => api.imports.dryRun(job.importJobId).then((r) => r.result), onSuccess: onChanged, onError });
   useEffect(() => {
     if (run.isError) errorRef.current?.focus();
   }, [run.isError, run.failureCount]);

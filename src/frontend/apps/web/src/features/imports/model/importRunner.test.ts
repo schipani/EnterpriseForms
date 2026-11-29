@@ -1,7 +1,7 @@
 import type { ImportJobResponse } from "@enterpriseforms/api-client";
 import { OperationError } from "@enterpriseforms/app-runtime";
 import { describe, expect, it, vi } from "vitest";
-import { IMPORT_CHUNK_BYTES, ImportRunner, backoffSeconds, classifyAdvanceFailure, type ImportRunnerApi, type LockManagerLike } from "./importRunner";
+import { IMPORT_CHUNK_BYTES, ImportRunner, backoffSeconds, classifyAdvanceFailure, type ImportRunnerApi, type ImportRunnerOptions, type LockManagerLike } from "./importRunner";
 
 /**
  * Phase C13 import runner (WP-0 §3.3, §3.6; OD-C13-1 A): the source transfer in acknowledged 1-based 4 MiB chunks that skips what the
@@ -58,7 +58,7 @@ function importJob(state: string, revision: number, overrides: Partial<ImportJob
 
 const failure = (status: number, errorCode: string, retryable = false) => new OperationError({ type: "failed", operationId: "op", status, errorCode, retryable });
 
-function harness(extra: Partial<ImportRunnerApi> = {}, locks: LockManagerLike | null = null) {
+function harness(extra: Partial<ImportRunnerApi> = {}, locks: LockManagerLike | null = null, options: Partial<ImportRunnerOptions> = {}) {
   const waits: number[] = [];
   const api: ImportRunnerApi = {
     mine: vi.fn(async () => ({ result: { jobs: [], nextCursor: null } })),
@@ -78,6 +78,7 @@ function harness(extra: Partial<ImportRunnerApi> = {}, locks: LockManagerLike | 
       waits.push(ms);
       await Promise.resolve();
     },
+    ...options,
   });
   return { api, runner, waits };
 }
@@ -307,5 +308,68 @@ describe("import advance loop", () => {
     runner.track(importJob("Approved", 5));
     await flush();
     expect(names).toEqual([`enterpriseforms-import:${ORG}:${JOB}`]);
+  });
+});
+
+describe("second AI review (B6, f6, f10)", () => {
+  it("waits for the server's pacing hint after a step the organization's budget held back, at most 10 s", async () => {
+    const answers = [importJob("Processing", 6, { retryAfterMilliseconds: 1200 }), importJob("Processing", 7, { retryAfterMilliseconds: 60_000 }), importJob("Processing", 8), importJob("Completed", 9)];
+    let call = 0;
+    const { runner, waits } = harness({ advance: vi.fn(async () => ({ result: answers[call++]! })) }, null, { stepPauseMs: 200 });
+    await runner.start(ORG);
+    runner.track(importJob("Processing", 5));
+    await flush(80);
+    expect(waits).toEqual([1200, 10_000, 200]);
+    expect(runner.entry(JOB)?.phase).toBe("finished");
+  });
+
+  it("backs off while revision conflicts follow one another, and starts again from the step pause after a success", async () => {
+    const answers: (ImportJobResponse | OperationError)[] = [failure(409, "IMPORT_STEP_CONFLICT"), failure(409, "IMPORT_STEP_CONFLICT"), failure(409, "IMPORT_STEP_CONFLICT"), importJob("Processing", 9), failure(409, "IMPORT_STEP_CONFLICT"), importJob("Completed", 10)];
+    let call = 0;
+    const { api, runner, waits } = harness(
+      {
+        advance: vi.fn(async () => {
+          const answer = answers[call++]!;
+          if (answer instanceof OperationError) throw answer;
+          return { result: answer };
+        }),
+      },
+      null,
+      { stepPauseMs: 200 },
+    );
+    await runner.start(ORG);
+    runner.track(importJob("Processing", 5));
+    await flush(120);
+    expect(waits).toEqual([200, 400, 800, 200, 200]);
+    expect(api.get).toHaveBeenCalledTimes(4);
+    expect(runner.entry(JOB)?.phase).toBe("finished");
+  });
+
+  it("refuses a file chosen again that has fewer chunks than the server already holds", async () => {
+    const { api, runner } = harness({ get: vi.fn(async () => ({ result: importJob("Created", 3, { receivedChunkNumbers: [1, 2, 3] }) })) });
+    await runner.start(ORG);
+    const job = importJob("Created", 3, { receivedChunkNumbers: [1, 2, 3] });
+    expect(runner.upload(job, fileOf(IMPORT_CHUNK_BYTES + 1))).toBe(false);
+    await flush();
+    expect(runner.entry(JOB)).toBeUndefined();
+    expect(runner.file(JOB)).toBeUndefined();
+    expect(api.sourceChunk).not.toHaveBeenCalled();
+    expect(runner.upload(job, fileOf(2 * IMPORT_CHUNK_BYTES + 1))).toBe(true);
+    expect(runner.file(JOB)?.size).toBe(2 * IMPORT_CHUNK_BYTES + 1);
+  });
+
+  it("another person signing in within the same organization resets the runner", async () => {
+    const { runner } = harness({ advance: vi.fn(() => new Promise<{ result: ImportJobResponse }>(() => undefined)) });
+    await runner.start(ORG, "user-a");
+    runner.track(importJob("Processing", 5));
+    runner.upload(importJob("Created", 1, { importJobId: "0199a2b3-c4d5-7e6f-8123-456789abc003" }), fileOf(3));
+    await flush();
+    expect(runner.snapshot().size).toBe(2);
+    await runner.start(ORG, "user-a");
+    expect(runner.snapshot().size).toBe(2); // the same person: nothing is reset
+    await runner.start(ORG, "user-b");
+    expect(runner.snapshot().size).toBe(0);
+    expect(runner.file("0199a2b3-c4d5-7e6f-8123-456789abc003")).toBeUndefined();
+    expect(runner.scope).toBe(ORG);
   });
 });

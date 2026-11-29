@@ -1,7 +1,7 @@
 import type { ImportJobResponse } from "@enterpriseforms/api-client";
 import { Button, Card, Checkbox, Dialog, ProgressBar, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { ImportRunnerEntry } from "../model/importRunner";
 import { IMPORT_PAUSE_STATEMENT, importErrorMessage, importRunnerStopText } from "../model/importText";
 import { useImportRunner } from "./ImportRunnerProvider";
@@ -33,9 +33,23 @@ export function ExecutionCounts({ job }: { job: ImportJobResponse }) {
 /**
  * PG-076 steps 6 and 7 (WP-0 §3.2, §3.6; OD-C13-1 A): progress from Authority evidence, the plain statement that processing pauses when
  * every tab is closed, Pause and Continue here (this tab only), Resume here (rebind with step-up) when the approval belongs to another
- * session, and the backoff notice while an outage pauses the job. Cancel is the page's (it returns focus to the step heading).
+ * session, and the backoff notice while an outage pauses the job. Cancel is the page's (it returns focus to the step heading). Pause,
+ * Continue here and a successful Resume here replace the control that was used, so focus moves to `headingRef` (the step heading); a
+ * refused Resume here calls `onError` so the page reads the job again.
  */
-export function ImportRunStep({ job, entry, onChanged }: { job: ImportJobResponse; entry: ImportRunnerEntry | undefined; onChanged: (job: ImportJobResponse) => void }) {
+export function ImportRunStep({
+  job,
+  entry,
+  onChanged,
+  onError,
+  headingRef,
+}: {
+  job: ImportJobResponse;
+  entry: ImportRunnerEntry | undefined;
+  onChanged: (job: ImportJobResponse) => void;
+  onError?: () => void;
+  headingRef?: RefObject<HTMLElement | null>;
+}) {
   const formatter = useFormatter();
   const runner = useImportRunner();
   const id = job.importJobId;
@@ -46,14 +60,26 @@ export function ImportRunStep({ job, entry, onChanged }: { job: ImportJobRespons
   const resumeRequired = entry?.phase === "resume-required";
   const [resumeOpen, setResumeOpen] = useState(false);
   const [stepUp, setStepUp] = useState(false);
+  const focusHeadingOnClose = useRef(false);
+  const focusHeading = () => headingRef?.current?.focus();
   const resume = useMutation({
     mutationFn: () => runner!.resumeHere(id, stepUp),
     onSuccess: (next) => {
       onChanged(next);
+      focusHeadingOnClose.current = true;
       setResumeOpen(false);
       setStepUp(false);
     },
+    onError: () => onError?.(),
   });
+  const pauseHere = () => {
+    runner?.pauseHere(id);
+    focusHeading();
+  };
+  const continueHere = () => {
+    runner?.continueHere(id);
+    focusHeading();
+  };
   return (
     <Card title="Import progress">
       <StatusMessage announce={false} tone="info" title="Keep a tab open">
@@ -84,7 +110,7 @@ export function ImportRunStep({ job, entry, onChanged }: { job: ImportJobRespons
           tone="warning"
           title="Stopped in this tab"
           actions={
-            <Button size="sm" onClick={() => runner?.continueHere(id)}>
+            <Button size="sm" onClick={continueHere}>
               Continue here
             </Button>
           }
@@ -97,7 +123,7 @@ export function ImportRunStep({ job, entry, onChanged }: { job: ImportJobRespons
           tone="info"
           title="Paused in this tab"
           actions={
-            <Button size="sm" onClick={() => runner?.continueHere(id)}>
+            <Button size="sm" onClick={continueHere}>
               Continue here
             </Button>
           }
@@ -108,7 +134,7 @@ export function ImportRunStep({ job, entry, onChanged }: { job: ImportJobRespons
       {!entry && !resumeRequired ? <p className="text-sm text-muted">This tab is not importing this job yet.</p> : null}
       {active ? (
         <div>
-          <Button size="sm" variant="secondary" onClick={() => runner?.pauseHere(id)}>
+          <Button size="sm" variant="secondary" onClick={pauseHere}>
             Pause
           </Button>
         </div>
@@ -123,6 +149,11 @@ export function ImportRunStep({ job, entry, onChanged }: { job: ImportJobRespons
           }
         }}
         title="Resume this import here?"
+        returnFocusTo={() => {
+          if (!focusHeadingOnClose.current) return null;
+          focusHeadingOnClose.current = false;
+          return headingRef?.current ?? null;
+        }}
         description="The approval moves to this session; the session that approved it can no longer continue it. The records, the mapping and the dry run stay exactly as approved."
         locked={resume.isPending}
         footer={

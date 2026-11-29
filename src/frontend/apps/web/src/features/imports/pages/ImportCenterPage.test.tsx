@@ -103,7 +103,7 @@ const api = {
   regional: { timeZones: vi.fn(async () => ({ result: { catalogVersion: "1", organizationCountryCode: "CA", timeZones: [{ ianaTimeZoneId: "America/Toronto", timeZoneDisplayName: "Toronto", countryCodes: ["CA"], timeZoneSortOrder: 1, contextPriority: 1 }] } })) },
   teams: { names: vi.fn(async () => ({ result: [] })) },
 };
-const runner = { upload: vi.fn(), retryUpload: vi.fn(), track: vi.fn(), observe: vi.fn(), pauseHere: vi.fn(), continueHere: vi.fn(), resumeHere: vi.fn(), attachFile: vi.fn(), file: vi.fn() };
+const runner = { upload: vi.fn(() => true), retryUpload: vi.fn(), track: vi.fn(), observe: vi.fn(), pauseHere: vi.fn(), continueHere: vi.fn(), resumeHere: vi.fn(), attachFile: vi.fn(), file: vi.fn() };
 let entry: Record<string, unknown> | undefined;
 const navigate = vi.fn();
 let search: Record<string, string> = {};
@@ -152,6 +152,7 @@ beforeEach(() => {
   search = {};
   entry = undefined;
   runner.file.mockReturnValue(undefined);
+  runner.upload.mockReturnValue(true);
   api.forms.get.mockResolvedValue({ result: detail });
   api.forms.list.mockResolvedValue({
     result: [
@@ -424,5 +425,102 @@ describe("PG-076 review, approval and run", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(screen.getByRole("heading", { name: "Import finished" })).toHaveFocus());
     expect(screen.getByText("The import was cancelled")).toBeInTheDocument();
+  });
+});
+
+describe("PG-076 second AI review (f1, f2, f3, f6)", () => {
+  it("after Start the import, the job's step heading takes the focus (the start step and its button are gone)", async () => {
+    api.imports.create.mockResolvedValue({ result: importJob("Created", 1) });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <ImportCenterPage />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    await userEvent.click(await screen.findByRole("combobox", { name: "Target form" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Inspection" }));
+    await userEvent.upload(screen.getByLabelText("Choose the file to import"), new File(["family_name\n"], "people.csv"));
+    await userEvent.click(screen.getByRole("button", { name: "Start the import" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    withJob(importJob("Created", 1));
+    entry = { importJobId: JOB, job: null, phase: "idle", transfer: { phase: "transferring", sentBytes: 0, totalBytes: 12, localFileName: "people.csv", errorCode: null } };
+    rerender(tree());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "1. Sending the file" })).toHaveFocus());
+  });
+
+  it("Try again after a failed transfer moves the focus to the step heading", async () => {
+    withJob(importJob("Created", 1));
+    entry = { importJobId: JOB, job: null, phase: "idle", transfer: { phase: "failed", sentBytes: 10, totalBytes: 40, localFileName: "people.csv", errorCode: "STORAGE_UNAVAILABLE" } };
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(runner.retryUpload).toHaveBeenCalledWith(JOB);
+    expect(screen.getByRole("heading", { name: "1. Sending the file" })).toHaveFocus();
+  });
+
+  it("a file chosen again that cannot be the one being sent is refused with a sentence", async () => {
+    withJob(importJob("Created", 1, { receivedChunkNumbers: [1, 2] }));
+    runner.upload.mockReturnValue(false);
+    renderPage();
+    await screen.findByRole("heading", { name: "1. Sending the file" });
+    await userEvent.upload(screen.getByLabelText("Choose the same file again"), new File(["x"], "other.csv"));
+    expect(runner.upload).toHaveBeenCalled();
+    expect(await screen.findByText("That is not the file being sent")).toBeInTheDocument();
+  });
+
+  it("Pause and Continue here in the run step move the focus to the step heading", async () => {
+    withJob(importJob("Processing", 9, { approvedOn: "2026-11-29T10:06:00Z", committedItemCount: 1 }));
+    entry = { importJobId: JOB, job: null, phase: "advancing", consecutiveFailures: 0, nextAttemptAt: null, lastErrorCode: null, transfer: null };
+    const { unmount } = renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    expect(screen.getByRole("heading", { name: "5. Importing" })).toHaveFocus();
+    unmount();
+    entry = { importJobId: JOB, job: null, phase: "paused-here", consecutiveFailures: 0, nextAttemptAt: null, lastErrorCode: null, transfer: null };
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Continue here" }));
+    expect(runner.continueHere).toHaveBeenCalledWith(JOB);
+    expect(screen.getByRole("heading", { name: "5. Importing" })).toHaveFocus();
+  });
+
+  it("a successful Resume here returns the focus to the step heading", async () => {
+    withJob(importJob("Paused", 9, { approvedOn: "2026-11-29T10:06:00Z" }));
+    entry = { importJobId: JOB, job: null, phase: "resume-required", consecutiveFailures: 0, nextAttemptAt: null, lastErrorCode: "IMPORT_RESUME_REQUIRED", transfer: null };
+    runner.resumeHere.mockResolvedValue(importJob("Processing", 10, { approvedOn: "2026-11-29T10:06:00Z" }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Resume here" }));
+    const dialog = await screen.findByRole("dialog", { name: "Resume this import here?" });
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Resume here" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "5. Importing" })).toHaveFocus());
+  });
+
+  it("a refused approval (412) or duplicate save, and a refused cancel, read the import again as their sentences say", async () => {
+    withJob(importJob("Validated", 7, { dryRunCompletedOn: "2026-11-29T10:05:00Z" }));
+    api.imports.approve.mockRejectedValue(refused(412, "PRECONDITION_FAILED"));
+    api.imports.cancel.mockRejectedValue(refused(409, "IMPORT_STATE_INVALID"));
+    renderPage();
+    await screen.findByRole("heading", { name: "4. Review and approve" });
+    const reads = () => api.imports.get.mock.calls.length;
+    const initial = reads();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve and start the import" }));
+    expect(await screen.findByText(/It has been refreshed; try again/)).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBeGreaterThan(initial));
+    const afterApprove = reads();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel import" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cancel this import?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel import" }));
+    expect(await within(dialog).findByText(/It has been refreshed/)).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBeGreaterThan(afterApprove));
+  });
+
+  it("the cancel dialog of an import whose format is not known yet says Import, not Import import", async () => {
+    withJob(importJob("Created", 1, { sourceFormat: null }));
+    renderPage();
+    await screen.findByRole("heading", { name: "1. Sending the file" });
+    await userEvent.click(screen.getByRole("button", { name: "Cancel import" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cancel this import?" });
+    expect(within(dialog).getByText(/^Import, waiting for the file\.$/)).toBeInTheDocument();
   });
 });

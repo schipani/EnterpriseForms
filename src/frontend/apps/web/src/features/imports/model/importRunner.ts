@@ -72,9 +72,16 @@ export interface ImportRunnerOptions {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Web Locks (`navigator.locks`) by default; `null` disables cross-tab coordination (the server lease still decides). */
   locks?: LockManagerLike | null;
-  /** Pause between successful steps (each step is itself bounded by the server: 25 items, 64 MiB or 10 s). */
+  /**
+   * Pause between successful steps (each step is itself bounded by the server: 25 items, 64 MiB or 10 s). A step the organization's pacing
+   * budget held back answers `retryAfterMilliseconds`; the runner then waits that long (at most `maxPacingPauseMs`) instead.
+   */
   stepPauseMs?: number;
-  /** First pause when another step holds the server lease (409 IMPORT_STEP_IN_PROGRESS); doubles up to `maxBusyPauseMs`. */
+  maxPacingPauseMs?: number;
+  /**
+   * First pause when another step holds the server lease (409 IMPORT_STEP_IN_PROGRESS); doubles up to `maxBusyPauseMs`. A revision conflict
+   * (409 IMPORT_STEP_CONFLICT) re-reads the job after `stepPauseMs`, doubling up to `maxBusyPauseMs` while conflicts follow one another.
+   */
   busyPauseMs?: number;
   maxBusyPauseMs?: number;
   /** The coordinator's current context (organization and session generation) as an opaque key; see the C12 export runner. */
@@ -181,12 +188,14 @@ export class ImportRunner {
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly locks: LockManagerLike | null;
   private readonly stepPauseMs: number;
+  private readonly maxPacingPauseMs: number;
   private readonly busyPauseMs: number;
   private readonly maxBusyPauseMs: number;
   private readonly contextKey: () => string | null;
   private readonly maxDiscoveryPages: number;
   private readonly readChunk: (blob: Blob) => Promise<ArrayBuffer>;
   private organizationId: string | null = null;
+  private userId: string | null = null;
   private generation = 0;
 
   constructor(
@@ -197,6 +206,7 @@ export class ImportRunner {
     this.sleep = options.sleep ?? defaultSleep;
     this.locks = options.locks === undefined ? defaultLocks() : options.locks;
     this.stepPauseMs = options.stepPauseMs ?? 200;
+    this.maxPacingPauseMs = options.maxPacingPauseMs ?? 10_000;
     this.busyPauseMs = options.busyPauseMs ?? 2000;
     this.maxBusyPauseMs = options.maxBusyPauseMs ?? 30_000;
     this.contextKey = options.contextKey ?? (() => this.organizationId);
@@ -210,15 +220,17 @@ export class ImportRunner {
   }
 
   /**
-   * Starts for the signed-in organization and finds the person's approved imports. A different organization resets first (tenant switch,
-   * PB-08): nothing of the previous organization's jobs, files or transfers is kept or advanced.
+   * Starts for the signed-in person in their organization and finds their approved imports. A different organization or a different person
+   * in the same organization resets first (tenant switch or another sign-in, PB-08): nothing of the previous context's jobs, files or
+   * transfers is kept or advanced.
    */
-  async start(organizationId: string): Promise<void> {
-    if (this.organizationId === organizationId) {
+  async start(organizationId: string, userId: string | null = null): Promise<void> {
+    if (this.organizationId === organizationId && this.userId === userId) {
       return;
     }
     this.reset();
     this.organizationId = organizationId;
+    this.userId = userId;
     const generation = this.generation;
     const oldest = this.now() - 49 * 3600_000; // an approval lasts 24 hours plus one 24-hour rebind; older open jobs expire on the server.
     let cursor: string | undefined;
@@ -255,6 +267,7 @@ export class ImportRunner {
     this.entries.clear();
     this.files.clear();
     this.organizationId = null;
+    this.userId = null;
     this.emit();
   }
 
@@ -298,10 +311,17 @@ export class ImportRunner {
   /**
    * Sends the source of a Created job (WP-0 §3.3): every chunk the server has not acknowledged yet, then `source/complete`. Moving around
    * the application never stops it; closing the tab does, and a later `upload` with the same file resumes from the acknowledged chunks.
+   * Returns false (nothing is sent) for another organization's job, or for a file chosen again that cannot be this job's source because it
+   * has fewer chunks than the server already acknowledged. The server keeps no file name or digest of a source that is still being sent,
+   * so a different file of a compatible size is caught only by `source/complete` (total size) and the dry run (WP-0 §3.14).
    */
-  upload(job: ImportJobResponse, file: File): void {
+  upload(job: ImportJobResponse, file: File): boolean {
     if (this.organizationId === null || job.organizationId !== this.organizationId) {
-      return;
+      return false;
+    }
+    const chunkCount = Math.max(1, Math.ceil(file.size / IMPORT_CHUNK_BYTES));
+    if (job.receivedChunkNumbers.some((n) => Number(n) > chunkCount)) {
+      return false;
     }
     const id = job.importJobId;
     this.files.set(id, file);
@@ -309,7 +329,7 @@ export class ImportRunner {
     this.entries.set(id, { ...current, job: newerImport(current.job, job), transfer: { phase: "transferring", sentBytes: 0, totalBytes: file.size, localFileName: file.name, errorCode: null } });
     this.emit();
     if (this.transfers.has(id)) {
-      return;
+      return true;
     }
     const controller = new AbortController();
     this.transfers.set(id, controller);
@@ -318,6 +338,7 @@ export class ImportRunner {
         this.transfers.delete(id);
       }
     });
+    return true;
   }
 
   /** Sends the remaining chunks again after a failed transfer (the server keeps every acknowledged chunk). */
@@ -498,6 +519,7 @@ export class ImportRunner {
     const alive = () => !signal.aborted && generation === this.generation;
     let failures = 0;
     let busy = 0;
+    let conflicts = 0;
     while (alive()) {
       this.patch(importJobId, { phase: "advancing", nextAttemptAt: null });
       const context = this.contextKey();
@@ -506,16 +528,20 @@ export class ImportRunner {
         if (!alive()) return;
         failures = 0;
         busy = 0;
+        conflicts = 0;
         this.patch(importJobId, { job: newerImport(this.entries.get(importJobId)?.job, result), consecutiveFailures: 0, lastErrorCode: null });
         if (!isExecutableImport(result)) {
           this.patch(importJobId, { phase: isTerminalImport(result) ? "finished" : "stopped" });
           return;
         }
-        await this.sleep(this.stepPauseMs, signal);
+        // The organization's pacing budget held this step back: wait until the server says the next step can register records.
+        const paced = Number(result.retryAfterMilliseconds ?? 0);
+        await this.sleep(Number.isFinite(paced) && paced > 0 ? Math.min(this.maxPacingPauseMs, Math.max(this.stepPauseMs, paced)) : this.stepPauseMs, signal);
       } catch (error) {
         if (!alive()) return;
         const { outcome, code } = classifyAdvanceFailure(error, { interrupted: !signal.aborted && this.contextKey() === context });
         if (outcome !== "busy") busy = 0;
+        if (outcome !== "conflict") conflicts = 0;
         switch (outcome) {
           case "resume":
             this.patch(importJobId, { phase: "resume-required", lastErrorCode: code, nextAttemptAt: null });
@@ -531,10 +557,14 @@ export class ImportRunner {
             await this.sleep(pause, signal);
             break;
           }
-          case "conflict":
+          case "conflict": {
+            // Bounded: conflicts in a row back off (200 ms doubling to at most 30 s) instead of re-reading every 200 ms indefinitely.
             if (!(await this.reread(importJobId, signal, alive))) return;
-            await this.sleep(this.stepPauseMs, signal);
+            const pause = Math.min(this.maxBusyPauseMs, this.stepPauseMs * 2 ** conflicts);
+            conflicts += 1;
+            await this.sleep(pause, signal);
             break;
+          }
           case "transient": {
             const delay = backoffSeconds(failures) * 1000;
             failures += 1;

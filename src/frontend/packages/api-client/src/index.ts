@@ -671,8 +671,11 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       /** If-Match carries the ETag read last (412 when stale). A changed mapping invalidates an earlier dry run. */
       updateMapping: (importJobId: string, request: UpdateImportMappingRequest, importJobRevision: number | string) =>
         write<ImportJobResponse>("PUT", "imports.updateMapping", { importJobId }, request, { resourceKey: `import:${importJobId}`, expectedRevision: `${importJobId}:${importJobRevision}` }),
-      /** The no-write dry run (it scans and validates the whole source, so it may take a while). */
-      dryRun: (importJobId: string) => coordinator.execute<ImportJobResponse>({ lane: "interactive-write", method: "POST", endpointKey: "imports.dryRun", pathParams: { importJobId }, resourceKey: `import:${importJobId}`, timeoutMilliseconds: 300_000 }),
+      /**
+       * The no-write dry run. The server answers 202 only when the whole source is scanned and validated, so the request can take minutes:
+       * it runs on the file-transfer lane, as the export and import steps do, and never holds one of the two interactive-write slots.
+       */
+      dryRun: (importJobId: string) => coordinator.execute<ImportJobResponse>({ lane: "file-transfer", method: "POST", endpointKey: "imports.dryRun", pathParams: { importJobId }, resourceKey: `import:${importJobId}`, timeoutMilliseconds: 300_000 }),
       resolveDuplicates: (importJobId: string, request: ResolveImportDuplicatesRequest) => write<ImportJobResponse>("POST", "imports.resolveDuplicates", { importJobId }, request, { resourceKey: `import:${importJobId}` }),
       /** Step-up; If-Match carries the ETag read last. */
       approve: (importJobId: string, request: ApproveImportRequest, importJobRevision: number | string) =>

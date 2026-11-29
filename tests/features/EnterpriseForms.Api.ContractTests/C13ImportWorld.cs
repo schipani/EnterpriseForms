@@ -77,7 +77,7 @@ internal sealed class C13ImportWorld
         Reconciler = new ImportEvidenceReconciler(Store, Authority, Sources, Clock);
         Jobs = new ImportJobHandlers(Store, Authority, new Sessions(this), Sources, Incidents, Clock, Options);
         DryRun = new ImportDryRunService(Store, Authority, Planning, Sources, Incidents, Clock);
-        Execution = new ImportExecutionService(Store, Authority, awaiter, Planning, planner, Sources, Reconciler, Records, Documents, Cipher, Incidents, Clock, Options);
+        Execution = new ImportExecutionService(Store, Authority, awaiter, Planning, planner, Sources, Reconciler, Records, Documents, new MacKeyOutageCipher(this, Cipher), Incidents, Clock, Options);
         Sweeper = new ImportSweeperService(Store, Authority, Reconciler, Sources, Clock, Options);
     }
 
@@ -122,6 +122,9 @@ internal sealed class C13ImportWorld
     public AuthorityExportSigningKeys? SigningKeys { get; set; }
 
     public HashSet<string> InvalidSessions { get; } = [];
+
+    /// <summary>While this returns true, the execution's duplicate-ledger MAC key can be neither wrapped nor unwrapped (a key service outage).</summary>
+    public Func<bool>? MacKeyUnavailable { get; set; }
 
     public static RequestContext As(Guid user, string? session = SessionA, Guid? organization = null) =>
         new(organization ?? Organization, user, "https://issuer.invalid", "subject-" + user.ToString("N"), "Person", "assertion-" + user.ToString("N"), Guid.CreateVersion7()) { SessionDigestBase64 = session };
@@ -1364,6 +1367,12 @@ internal sealed class C13ImportWorld
         /// <summary>The next Begin that would open a new session throws this (a business refusal, as the real BeginAsync checks).</summary>
         public BusinessException? RefuseNextBegin { get; set; }
 
+        /// <summary>A refusal of a chunk, Complete or Commit (by operation name: "Chunk", "Complete", "Commit"), as the real handlers can refuse.</summary>
+        public Func<string, BusinessException?>? RefuseOperation { get; set; }
+
+        /// <summary>The chunk size the upload sessions report (null: the pipeline's 4 MiB); a rewritten upload_sessions row (second AI review B5).</summary>
+        public int? ReportedChunkBytes { get; set; }
+
         /// <summary>The Worker leaves the next processed session in this state instead of Processed (Failed: a permanent processing failure).</summary>
         public string? NextProcessingOutcome { get; set; }
 
@@ -1416,6 +1425,11 @@ internal sealed class C13ImportWorld
 
         public Task AcceptChunkAsync(RequestContext context, Guid uploadSessionId, int chunkIndex, Stream content, long length, CancellationToken cancellationToken)
         {
+            if (RefuseOperation?.Invoke("Chunk") is { } chunkRefusal)
+            {
+                throw chunkRefusal;
+            }
+
             var session = Sessions.Single(s => s.Id == uploadSessionId);
             if (session.State != UploadSessionStates.Open || chunkIndex < 0 || (long)chunkIndex * ChunkBytes >= session.Request.SizeBytes)
             {
@@ -1441,6 +1455,11 @@ internal sealed class C13ImportWorld
 
         public Task<UploadSessionResponse> CompleteAsync(RequestContext context, Guid uploadSessionId, CancellationToken cancellationToken)
         {
+            if (RefuseOperation?.Invoke("Complete") is { } completeRefusal)
+            {
+                throw completeRefusal;
+            }
+
             var session = Sessions.Single(s => s.Id == uploadSessionId);
             if (session.State == UploadSessionStates.Open)
             {
@@ -1460,6 +1479,11 @@ internal sealed class C13ImportWorld
         /// <summary>The real user-context commit: the processed version must be exactly the next version of the verified accepted one.</summary>
         public Task<UploadSessionResponse> CommitAsync(RequestContext context, Guid uploadSessionId, string idempotencyKey, CancellationToken cancellationToken)
         {
+            if (RefuseOperation?.Invoke("Commit") is { } commitRefusal)
+            {
+                throw commitRefusal;
+            }
+
             var session = Sessions.Single(s => s.Id == uploadSessionId);
             if (session.State == UploadSessionStates.Committed)
             {
@@ -1514,10 +1538,25 @@ internal sealed class C13ImportWorld
 
         public static byte[] Bytes(Session session) => session.Chunks.OrderBy(c => c.Key).SelectMany(c => c.Value).ToArray();
 
-        private static UploadSessionResponse Response(Session s) =>
-            new(s.Id, s.Request.FormRecordId, s.Request.FieldDefinitionId, s.Request.OriginalFileName, s.Request.SizeBytes, ChunkBytes, (int)Math.Ceiling(s.Request.SizeBytes / (double)ChunkBytes),
+        private UploadSessionResponse Response(Session s) =>
+            new(s.Id, s.Request.FormRecordId, s.Request.FieldDefinitionId, s.Request.OriginalFileName, s.Request.SizeBytes, ReportedChunkBytes ?? ChunkBytes, (int)Math.Ceiling(s.Request.SizeBytes / (double)ChunkBytes),
                 s.Chunks.Keys.Order().ToList(), s.Chunks.Values.Sum(c => (long)c.Length), s.State, null, s.State, s.ExpiresOn,
                 s.State is UploadSessionStates.Committed or UploadSessionStates.Processed ? s.AttachmentId : null, s.State is UploadSessionStates.Committed or UploadSessionStates.Processed ? s.VersionNumber : null, null);
+    }
+
+    /// <summary>The execution's staging cipher with a switchable outage of the duplicate-ledger MAC key operations (second AI review B2).</summary>
+    private sealed class MacKeyOutageCipher(C13ImportWorld world, IImportStagingCipher inner) : IImportStagingCipher
+    {
+        public Task<ImportSealedObject> SealAsync(ImportObjectIdentity identity, ReadOnlyMemory<byte> plaintext, CancellationToken cancellationToken) => inner.SealAsync(identity, plaintext, cancellationToken);
+
+        public Task<byte[]> OpenAsync(ImportObjectIdentity identity, ReadOnlyMemory<byte> ciphertext, string encryptionKeyReference, byte[] wrappedDataKey, CancellationToken cancellationToken) =>
+            inner.OpenAsync(identity, ciphertext, encryptionKeyReference, wrappedDataKey, cancellationToken);
+
+        public Task<ImportWrappedMacKey> WrapDuplicateMacKeyAsync(Guid organizationId, byte[] macKey, CancellationToken cancellationToken) =>
+            world.MacKeyUnavailable?.Invoke() == true ? throw new EncryptionUnavailableException("the key service is unavailable") : inner.WrapDuplicateMacKeyAsync(organizationId, macKey, cancellationToken);
+
+        public Task<byte[]> UnwrapDuplicateMacKeyAsync(Guid organizationId, string keyReference, byte[] wrappedKeyBytes, CancellationToken cancellationToken) =>
+            world.MacKeyUnavailable?.Invoke() == true ? throw new EncryptionUnavailableException("the key service is unavailable") : inner.UnwrapDuplicateMacKeyAsync(organizationId, keyReference, wrappedKeyBytes, cancellationToken);
     }
 
     internal sealed class FakeScanner : IFileMalwareScanner

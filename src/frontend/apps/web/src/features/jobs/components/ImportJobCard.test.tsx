@@ -1,4 +1,5 @@
 import type { ImportJobResponse } from "@enterpriseforms/api-client";
+import { OperationError } from "@enterpriseforms/app-runtime";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -177,5 +178,38 @@ describe("PG-026 import card", () => {
     expect(runner.observe).toHaveBeenCalledWith(expect.objectContaining({ importJobState: "Cancelled" }));
     await waitFor(() => expect(screen.getByText("CSV import", { selector: "span" })).toHaveFocus());
     expect(screen.getByText(/You cancelled the import/)).toBeInTheDocument();
+  });
+});
+
+describe("PG-026 import card (second AI review f1, f2, f3)", () => {
+  it("Pause and Continue here move the focus to the card heading instead of dropping it", async () => {
+    entry = { phase: "advancing", job: null, consecutiveFailures: 0, nextAttemptAt: null, lastErrorCode: null, transfer: null };
+    const { unmount } = renderCard(importJob("Processing", 5));
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(runner.pauseHere).toHaveBeenCalledWith(JOB);
+    expect(screen.getByText("CSV import")).toHaveFocus();
+    unmount();
+    entry = { phase: "paused-here", job: null, consecutiveFailures: 0, nextAttemptAt: null, lastErrorCode: null, transfer: null };
+    renderCard(importJob("Processing", 5));
+    await userEvent.click(screen.getByRole("button", { name: "Continue here" }));
+    expect(runner.continueHere).toHaveBeenCalledWith(JOB);
+    expect(screen.getByText("CSV import")).toHaveFocus();
+  });
+
+  it("a refused cancel (409, the import moved on) reads the card's import again, as its sentence says", async () => {
+    api.imports.cancel.mockRejectedValue(new OperationError({ type: "failed", operationId: "op", status: 409, errorCode: "IMPORT_STATE_INVALID", retryable: false }));
+    renderCard(importJob("Validated", 3));
+    const before = api.imports.get.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Cancel import" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cancel this import?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel import" }));
+    expect(await within(dialog).findByText(/It has been refreshed/)).toBeInTheDocument();
+    await waitFor(() => expect(api.imports.get.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it("an import whose source format is not known yet is titled Import, not Import import", () => {
+    renderCard(importJob("Created", 1, { sourceFormat: null, mappingConfigured: false, dryRunCompletedOn: null }));
+    expect(screen.getByRole("article", { name: /^Import, created/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Import import/)).toBeNull();
   });
 });

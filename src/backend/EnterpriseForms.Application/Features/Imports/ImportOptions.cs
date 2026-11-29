@@ -117,6 +117,15 @@ public static class ImportErrorCodes
     /// <summary>A document upload failed permanently in processing, was cancelled, or expired too often (the job fails; AI review M7).</summary>
     public const string DocumentProcessingFailed = "IMPORT_DOCUMENT_PROCESSING_FAILED";
 
+    /// <summary>The sealed creation fingerprint of an item no longer matches its deterministic, digest-bound request (a rewrite; second AI review B3).</summary>
+    public const string CreationFingerprintMismatch = "IMPORT_CREATION_FINGERPRINT_MISMATCH";
+
+    /// <summary>The create-child path cannot find a parent the Authority's evidence shows this import committed (second AI review B3).</summary>
+    public const string ParentMissing = "IMPORT_PARENT_MISSING";
+
+    /// <summary>A bound form version's business layout no longer has the Authority's layout digest: published versions are immutable (B4).</summary>
+    public const string LayoutTampered = "IMPORT_LAYOUT_TAMPERED";
+
     /// <summary>A record key committed by another import after this approval (a per-item outcome; never imported twice; AI review M1).</summary>
     public const string DuplicateDetectedAtCommit = "IMPORT_DUPLICATE_DETECTED";
 

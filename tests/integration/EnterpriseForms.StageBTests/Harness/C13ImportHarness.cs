@@ -113,7 +113,9 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
                 return advanced;
             }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(250));
+            // A step the organization's pacing budget held back did nothing and says when the next one can register (second AI review B6).
+            var wait = advanced.IsSuccess && advanced.Root.TryGetProperty("retryAfterMilliseconds", out var hint) && hint.ValueKind == System.Text.Json.JsonValueKind.Number ? hint.GetInt32() : 0;
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(wait, 250, 10_000)));
         }
 
         return last;

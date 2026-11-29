@@ -60,6 +60,10 @@ public sealed record ImportRowIssueResponse(int RowNumber, string ItemPath, stri
 /// <summary>A duplicate collision group: its ordinal, kind (<c>Ledger</c>, <c>WithinSource</c>, <c>SourceReupload</c>), the rows by number and the recorded choice.</summary>
 public sealed record ImportCollisionGroupResponse(int CollisionGroup, string CollisionKind, IReadOnlyList<int> RowNumbers, string? Choice);
 
+/// <summary>
+/// An import job as its requester sees it. <c>RetryAfterMilliseconds</c> is set only on an advance answer that did no work because the organization's import pacing budget is spent
+/// (WP-0 §3.6, §8; second AI review B6): the runner waits that long before the next step. Absent everywhere else.
+/// </summary>
 public sealed record ImportJobResponse(
     Guid ImportJobId,
     Guid OrganizationId,
@@ -97,7 +101,8 @@ public sealed record ImportJobResponse(
     IReadOnlyList<string> AvailableReports,
     IReadOnlyList<ImportCollisionGroupResponse> CollisionGroups,
     IReadOnlyList<ImportRowIssueResponse> RowIssues,
-    ImportSavedMappingResponse? SavedMapping = null);
+    ImportSavedMappingResponse? SavedMapping = null,
+    int? RetryAfterMilliseconds = null);
 
 /// <summary>
 /// The job's saved mapping, returned to the importer only (a job of another user answers 404), so PG-076 can reopen the mapping step where it

@@ -136,11 +136,26 @@ test.describe("Phase C13 import pages (automated accessibility, live states)", (
     const created = await designer.post("/api/v1/form-definitions/designer", { formDefinitionName: name, formDefinitionDescription: `synthetic C13 ${run}`, formUserUserIds: [clerkId, ownerId, readerId], formUserTeamIds: [] });
     formId = (created["summary"] as Json)["formDefinitionId"] as string;
     const subject = (await designer.post(`/api/v1/form-definitions/${formId}/fields`, { fieldKey: "subject_line", fieldDisplayName: "Subject", fieldDescription: "", fieldDataType: "String", options: null, groupDefinitionId: null }))["fieldDefinitionId"] as string;
+    // An optional dropdown: deactivating one of its options after an approval produces an execution-time data error (the PartiallyCompleted import).
+    const status = await designer.post(`/api/v1/form-definitions/${formId}/fields`, { fieldKey: "case_status", fieldDisplayName: "Status", fieldDescription: "", fieldDataType: "Option", options: [{ optionKey: "open", optionDisplayText: "Open" }, { optionKey: "closed", optionDisplayText: "Closed" }], groupDefinitionId: null });
+    const statusId = status["fieldDefinitionId"] as string;
+    const statusOptions = status["options"] as Array<{ fieldOptionId: string; optionKey: string; optionDisplayText: string }>;
     const detail = await designer.get(`/api/v1/form-definitions/${formId}`);
     const draft = detail["draft"] as Json | null;
-    const sections = [{ sectionKey: "main", title: "Main", gridColumns: 4, elements: [{ kind: "field", fieldDefinitionId: subject, control: "text", label: "Subject", required: true, layout: { columnSpan: 4, startOnNewRow: false }, validation: {} }] }];
+    const sections = [
+      {
+        sectionKey: "main",
+        title: "Main",
+        gridColumns: 4,
+        elements: [
+          { kind: "field", fieldDefinitionId: subject, control: "text", label: "Subject", required: true, layout: { columnSpan: 4, startOnNewRow: false }, validation: {} },
+          { kind: "field", fieldDefinitionId: statusId, control: "select", label: "Status", required: false, layout: { columnSpan: 4, startOnNewRow: false }, validation: {}, optionsSnapshot: statusOptions.map((o, index) => ({ fieldOptionId: o.fieldOptionId, label: o.optionDisplayText, sortOrder: index + 1 })) },
+        ],
+      },
+    ];
     const saved = await designer.put(`/api/v1/form-definitions/${formId}/draft`, { expectedDraftRevision: draft ? Number(draft["draftRevision"]) : 0, layoutJson: JSON.stringify({ layoutSchemaVersion: 2, title: name, sections }) });
     await designer.post(`/api/v1/form-definitions/${formId}/publish`, { expectedDraftRevision: Number(saved["draftRevision"]), expectedCurrentVersionNumber: 0, changeReason: "C13 accessibility e2e" });
+    const closed = statusOptions.find((o) => o.optionKey === "closed")!;
     await signOut(page);
 
     await signIn(page, "security");
@@ -155,21 +170,37 @@ test.describe("Phase C13 import pages (automated accessibility, live states)", (
     const clerk = await apiAs(page);
     const completed = await createWithSource(clerk, formId, csv(["subject_line", `C13 completed ${run} a`, `C13 completed ${run} b`]));
     jobs["completed"] = (await runToEnd(page, clerk, await approve(clerk, await mapAndDryRun(clerk, completed, ["subject_line"]))))["importJobId"] as string;
-    // The second row has no subject (a required field): a data error, so the import ends PartiallyCompleted.
-    const partial = await createWithSource(clerk, formId, csv(["subject_line,note", `C13 partial ${run} a,x`, ",y", `C13 partial ${run} c,z`]));
-    const partialEnd = await runToEnd(page, clerk, await approve(clerk, await mapAndDryRun(clerk, partial, ["subject_line", "DoNotImport"])));
+    // Every row passes the dry run; after the approval the designer deactivates "closed" through the real API, so at execution the second
+    // row is a per-item data error and the import ends PartiallyCompleted (an empty required value would instead be refused by the dry run
+    // and never run, so the import would end Completed).
+    const partial = await createWithSource(clerk, formId, csv(["subject_line,case_status,note", `C13 partial ${run} a,open,x`, `C13 partial ${run} b,closed,y`, `C13 partial ${run} c,open,z`]));
+    const partialDryRun = await mapAndDryRun(clerk, partial, ["subject_line", "case_status", "DoNotImport"]);
+    expect(partialDryRun["importJobState"]).toBe("Validated");
+    expect(Number(partialDryRun["validItemCount"])).toBe(3);
+    const partialId = (await approve(clerk, partialDryRun))["importJobId"] as string;
+    await signOut(page);
+    await signIn(page, "designer");
+    await (await apiAs(page)).put(`/api/v1/form-definitions/${formId}/fields/${statusId}/options`, { changes: [{ fieldOptionId: closed.fieldOptionId, optionKey: "closed", optionDisplayText: "Closed", optionSortOrder: 2, isActive: false }] });
+    await signOut(page);
+    await signIn(page, "clerk");
+    const clerkAgain = await apiAs(page);
+    // A new sign-in is a new session: the approval follows the importer only through Resume here (rebind with step-up).
+    const rebound = await clerkAgain.post(`/api/v1/imports/${partialId}/rebind`, { useDevelopmentStepUp: true });
+    const partialEnd = await runToEnd(page, clerkAgain, rebound);
     expect(partialEnd["importJobState"]).toBe("PartiallyCompleted");
+    expect(Number(partialEnd["committedItemCount"])).toBe(2);
     jobs["partial"] = partialEnd["importJobId"] as string;
-    const failed = await createWithSource(clerk, formId, Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe]), false);
+    const failed = await createWithSource(clerkAgain, formId, Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe]), false);
     expect(failed["importJobState"]).toBe("Failed");
     jobs["failed"] = failed["importJobId"] as string;
-    const cancelled = await createWithSource(clerk, formId, csv(["subject_line", `C13 cancelled ${run}`]));
-    jobs["cancelled"] = (await clerk.post(`/api/v1/imports/${String(cancelled["importJobId"])}/cancel`, {}))["importJobId"] as string;
-    jobs["draft"] = (await createWithSource(clerk, formId, csv(["subject_line", "owner", `C13 draft ${run}`])))["importJobId"] as string;
-    const validated = await mapAndDryRun(clerk, await createWithSource(clerk, formId, csv(["subject_line", `C13 validated ${run}`])), ["subject_line"]);
+    const cancelled = await createWithSource(clerkAgain, formId, csv(["subject_line", `C13 cancelled ${run}`]));
+    jobs["cancelled"] = (await clerkAgain.post(`/api/v1/imports/${String(cancelled["importJobId"])}/cancel`, {}))["importJobId"] as string;
+    // Two columns, so the mapping step has an owner column to offer only as Do not import (ownership is never taken from the file).
+    jobs["draft"] = (await createWithSource(clerkAgain, formId, csv(["subject_line,owner", `C13 draft ${run},avery.owner`])))["importJobId"] as string;
+    const validated = await mapAndDryRun(clerkAgain, await createWithSource(clerkAgain, formId, csv(["subject_line", `C13 validated ${run}`])), ["subject_line"]);
     expect(validated["importJobState"]).toBe("Validated");
     jobs["validated"] = validated["importJobId"] as string;
-    const review = await mapAndDryRun(clerk, await createWithSource(clerk, formId, csv(["subject_line,source_key", `C13 review ${run} a,K1`, `C13 review ${run} b,K1`])), ["subject_line", "SourceRecordKey"], true);
+    const review = await mapAndDryRun(clerkAgain, await createWithSource(clerkAgain, formId, csv(["subject_line,source_key", `C13 review ${run} a,K1`, `C13 review ${run} b,K1`])), ["subject_line", "SourceRecordKey"], true);
     expect(review["importJobState"]).toBe("ReviewRequired");
     jobs["review"] = review["importJobId"] as string;
     await signOut(page);
@@ -185,10 +216,11 @@ test.describe("Phase C13 import pages (automated accessibility, live states)", (
   });
 
   const job = (key: string) => () => `/app/imports/new?job=${jobs[key]}`;
-  const pages: { name: string; persona: Persona; path: () => string; ready: RegExp; pauseStatement?: boolean }[] = [
+  // `readyHeading`: the ready text is a step heading whose words the always-rendered step list also holds, so the heading role is required.
+  const pages: { name: string; persona: Persona; path: () => string; ready: RegExp; readyHeading?: boolean; pauseStatement?: boolean }[] = [
     { name: "PG-076 start", persona: "clerk", path: () => "/app/imports/new", ready: /1\. Choose the target form and the file/, pauseStatement: true },
     { name: "PG-076 Draft", persona: "clerk", path: job("draft"), ready: /2\. Map the source/ },
-    { name: "PG-076 DryRunReady", persona: "clerk", path: job("validated"), ready: /4\. Review and approve/, pauseStatement: true },
+    { name: "PG-076 DryRunReady", persona: "clerk", path: job("validated"), ready: /^4\. Review and approve$/, readyHeading: true, pauseStatement: true },
     { name: "PG-076 ReviewRequired", persona: "clerk", path: job("review"), ready: /Possible duplicates/, pauseStatement: true },
     { name: "PG-076 Paused (approved in another session)", persona: "owner", path: job("paused"), ready: /Approved in another session|5\. Importing/, pauseStatement: true },
     { name: "PG-076 PartiallyCompleted", persona: "clerk", path: job("partial"), ready: /The import partially completed/ },
@@ -207,7 +239,7 @@ test.describe("Phase C13 import pages (automated accessibility, live states)", (
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await page.goto(target.path());
         await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-        await expect(page.getByText(target.ready).first()).toBeVisible();
+        await expect(target.readyHeading ? page.getByRole("heading", { level: 2, name: target.ready }) : page.getByText(target.ready).first()).toBeVisible();
         if (target.pauseStatement) {
           await expect(page.getByText(PAUSE_STATEMENT).first()).toBeVisible();
         }

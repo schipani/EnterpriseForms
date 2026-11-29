@@ -22,6 +22,9 @@ public interface IImportRecordWriter
 /// </summary>
 public interface IImportDocumentWriter
 {
+    /// <summary>The upload pipeline's fixed chunk size; an upload session reporting another one is not trusted (second AI review B5).</summary>
+    public const int ChunkSizeBytes = UploadLimits.ChunkSizeBytes;
+
     /// <summary>The importer's session opened with this deterministic key, or null (never opens one).</summary>
     Task<UploadSessionResponse?> FindAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken);
 

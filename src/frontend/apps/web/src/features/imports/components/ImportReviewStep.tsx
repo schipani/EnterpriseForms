@@ -84,9 +84,22 @@ export function RowIssuesTable({ issues, total }: { issues: ImportRowIssueRespon
 /**
  * PG-076 steps 4 and 5 (WP-0 §3.2, §3.5, §3.9; OD-C13-7 A): the dry-run summary and per-row issues, the explicit choice for every possible
  * duplicate (never a silent merge), and the approval with step-up. The approval binds the exact source, mapping, dry run, form version,
- * owner and approved records at the Authority; afterwards the tab's runner starts the import.
+ * owner and approved records at the Authority; afterwards the tab's runner starts the import. A refused save or approval calls `onError`
+ * so the page reads the job again (the refusal sentences for 409/412 say the import was refreshed).
  */
-export function ImportReviewStep({ job, onChanged, onApproved, onChangeMapping }: { job: ImportJobResponse; onChanged: (job: ImportJobResponse) => void; onApproved: (job: ImportJobResponse) => void; onChangeMapping: () => void }) {
+export function ImportReviewStep({
+  job,
+  onChanged,
+  onApproved,
+  onChangeMapping,
+  onError,
+}: {
+  job: ImportJobResponse;
+  onChanged: (job: ImportJobResponse) => void;
+  onApproved: (job: ImportJobResponse) => void;
+  onChangeMapping: () => void;
+  onError?: () => void;
+}) {
   const api = useApi();
   const [choices, setChoices] = useState<Record<string, string>>(() => Object.fromEntries(job.collisionGroups.filter((group) => group.choice).map((group) => [String(group.collisionGroup), group.choice!])));
   const [stepUp, setStepUp] = useState(false);
@@ -94,6 +107,7 @@ export function ImportReviewStep({ job, onChanged, onApproved, onChangeMapping }
   const resolve = useMutation({
     mutationFn: () => api.imports.resolveDuplicates(job.importJobId, { choices: job.collisionGroups.map((group) => ({ collisionGroup: group.collisionGroup, choice: choices[String(group.collisionGroup)]! })) }).then((r) => r.result),
     onSuccess: onChanged,
+    onError: () => onError?.(),
   });
   const approve = useMutation({
     mutationFn: () => api.imports.approve(job.importJobId, { useDevelopmentStepUp: stepUp }, job.importJobRevision).then((r) => r.result),
@@ -101,6 +115,7 @@ export function ImportReviewStep({ job, onChanged, onApproved, onChangeMapping }
       setStepUp(false);
       onApproved(next);
     },
+    onError: () => onError?.(),
   });
   const failure = approve.isError ? approve.error : resolve.isError ? resolve.error : null;
   useEffect(() => {

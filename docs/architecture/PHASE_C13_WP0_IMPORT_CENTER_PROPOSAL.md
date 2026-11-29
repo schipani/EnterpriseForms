@@ -674,6 +674,37 @@ not accepted.
   header is stored or returned; JSON keys marked Do not import are stored only as keyed MACs and are returned as a count. Import
   notifications carry the import job id, so PG-009 links to `/app/imports/new?job=<id>`.
 
+Second focused AI review (one Claude Code subagent, 2026-11-29; not an independent human review; Dev/Test, unreviewed):
+
+- **Integrity refusals of the existing paths (B1, B3, B4, B5).** A 423 from the document path (Begin, a chunk, Complete or Commit; the
+  verified record reader recorded its incident) stops the job `Failed`, as a 423 of the create path already did; it is never a stopped
+  document chain. A creation `IDEMPOTENCY_CONFLICT` on the deterministic, digest-bound request (`IMPORT_CREATION_FINGERPRINT_MISMATCH`), a
+  create-child `NOT_FOUND` for a parent that the Authority's evidence shows this import committed (`IMPORT_PARENT_MISSING`), the same
+  bound form version id with another layout digest (`IMPORT_LAYOUT_TAMPERED`; published versions are immutable, a new version id stays
+  `Stale`) and an upload session reporting another chunk size than the pipeline's 4 MiB (`IMPORT_DOCUMENT_EVIDENCE_MISMATCH`) are integrity
+  failures with an incident.
+- **Duplicate ledger backfill (B2).** The record's commit at the Authority precedes its ledger entry, so a crash or a ledger failure in
+  between (for example the duplicate-ledger MAC key not unwrappable) leaves a committed record without an entry. Each step, before it
+  commits anything, and the job's completion write the entry for every record the Authority's evidence shows committed by the import
+  whose record key MAC is in no retained key version of the ledger (an entry of another import for the same key suffices); an
+  unavailable MAC key pauses the step. Residual: a job that is cancelled, stopped or expired by the sweeper between such a crash and its
+  next step is not backfilled (those paths do not re-plan the source), so a later import of that record key is not flagged.
+- **Pacing hint (B6).** An advance of a `Processing` job whose next work is registering records, while the organization's pacing budget
+  has room for none, does nothing (no lease, CheckImport, evidence read or re-plan) and answers the job with the new optional response
+  field `retryAfterMilliseconds` (OpenAPI and generated client regenerated); the runner waits that long (at most 10 s). The decision uses
+  the job's rows as scheduling hints only.
+- **Frontend deviations recorded, not changed (f5).** The PG-076 form list offers forms the person can create records in
+  (`canCreateRecord`); no API exposes the import permission per form, so a form without `import_records` is refused when the job is
+  created (`IMPORT_PERMISSION_REQUIRED`). The owner picker lists all teams of the organization because no "my teams" endpoint exists; the
+  Authority refuses a team the importer is not a member of. No endpoint was added for either.
+- **A file chosen again for a job still receiving its source (f6).** The server records neither a file name nor a digest of a source that
+  is still being sent, and `sourceBytes` is set only at `source/complete`. The tab refuses a file that has fewer 4 MiB chunks than the
+  server already acknowledged; a different file of a compatible size is caught only by `source/complete` (the total size) and the dry
+  run. After `source/complete` a re-chosen file must have exactly `sourceBytes`.
+- **Dry run lane (f7).** The dry-run request is answered (202) only when the whole source is scanned and validated, so the client waits
+  for it (timeout 300 s); it runs on the file-transfer lane, as the export and import steps do, and does not hold one of the two
+  interactive-write slots.
+
 ## 4. Revocation and G10
 
 These events are checked before every step, content commit and document Begin/Commit, and the Authority also enforces them:

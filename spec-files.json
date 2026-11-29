@@ -304,8 +304,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C13_WP0_IMPORT_CENTER_PROPOSAL.md",
-      "sha256": "9f753100a998bce4087492e3db3037ba56a86d53fb64c8ad88deaf36d9ccc175",
-      "bytes": 87115
+      "sha256": "79020d6a281d3798e0dc38cfbce7918fd07bfcaf6ecabbba78cee58e310f318e",
+      "bytes": 90591
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -1039,8 +1039,8 @@
     },
     {
       "path": "docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md",
-      "sha256": "4c732470eb980335947025846ee3c53c7c1c25b6b603ee6291ec5758b04e60ca",
-      "bytes": 16509
+      "sha256": "3fa37458e7b5df5e5be1a72fba56265175c5dfdcc37d7101dc2cf6bd655706d7",
+      "bytes": 16647
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",

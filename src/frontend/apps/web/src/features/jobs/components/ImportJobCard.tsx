@@ -11,12 +11,12 @@ import {
   IMPORT_PAUSE_STATEMENT,
   ImportReportLinks,
   importErrorMessage,
-  importFormatLabel,
   importKeys,
   importRunnerStopText,
   importStateLabel,
   importStateTone,
   importStopText,
+  importTitle,
   isExecutableImport,
   isTerminalImport,
   newerImport,
@@ -66,6 +66,7 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
   };
 
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // A refusal (409 the state moved on, 412 a stale revision) says the card was refreshed, so it is read again (as the mapping step does).
   const cancel = useMutation({
     mutationFn: () => api.imports.cancel(id).then((r) => r.result),
     onSuccess: (next) => {
@@ -73,6 +74,7 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
       focusHeadingOnClose.current = true;
       setConfirmCancel(false);
     },
+    onError: () => void query.refetch(),
   });
   const [resumeOpen, setResumeOpen] = useState(false);
   const [resumeStepUp, setResumeStepUp] = useState(false);
@@ -84,7 +86,17 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
       setResumeOpen(false);
       setResumeStepUp(false);
     },
+    onError: () => void query.refetch(),
   });
+  // Pause and Continue here replace the control that was pressed, so focus moves to the card heading instead of falling to the page.
+  const pauseHere = () => {
+    runner?.pauseHere(id);
+    headingRef.current?.focus();
+  };
+  const continueHere = () => {
+    runner?.continueHere(id);
+    headingRef.current?.focus();
+  };
 
   const executable = isExecutableImport(job);
   const terminal = isTerminalImport(job);
@@ -93,7 +105,7 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
   const pausedHere = executable && entry?.phase === "paused-here";
   const resumeRequired = executable && entry?.phase === "resume-required";
   const paused = executable && !runnerActive && !stoppedHere && !pausedHere;
-  const title = `${importFormatLabel(job.sourceFormat)} import`;
+  const title = importTitle(job.sourceFormat);
   const created = formatter.instant(job.createdOn);
   const reason = job.stateReasonCode ?? job.lastErrorCode;
 
@@ -149,7 +161,7 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
               tone="warning"
               title="Stopped in this tab"
               actions={
-                <Button size="sm" onClick={() => runner?.continueHere(id)}>
+                <Button size="sm" onClick={continueHere}>
                   Continue here
                 </Button>
               }
@@ -162,7 +174,7 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
               tone="info"
               title="Paused in this tab"
               actions={
-                <Button size="sm" onClick={() => runner?.continueHere(id)}>
+                <Button size="sm" onClick={continueHere}>
                   Continue here
                 </Button>
               }
@@ -187,7 +199,7 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
           ) : null}
           {runnerActive ? (
             <div>
-              <Button size="sm" variant="secondary" onClick={() => runner?.pauseHere(id)}>
+              <Button size="sm" variant="secondary" onClick={pauseHere}>
                 Pause
               </Button>
             </div>

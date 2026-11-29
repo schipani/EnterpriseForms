@@ -48,14 +48,25 @@ public sealed record ImportMappingConfiguration(
             throw new BusinessException(ImportErrorCodes.MappingRequired, 409, "the import has no mapping yet");
         }
 
+        ImportMappingConfiguration? parsed;
         try
         {
-            return JsonSerializer.Deserialize<ImportMappingConfiguration>(json, Options) ?? throw new BusinessException(ImportErrorCodes.MappingInvalid, 409, "the stored mapping is not readable");
+            parsed = JsonSerializer.Deserialize<ImportMappingConfiguration>(json, Options);
         }
         catch (JsonException)
         {
             throw new BusinessException(ImportErrorCodes.MappingInvalid, 409, "the stored mapping is not readable");
         }
+
+        // Second AI review B7: a stored form with a missing or null member (System.Text.Json leaves it null despite the non-nullable
+        // declaration) is unreadable, never a NullReferenceException later.
+        if (parsed is null || parsed.ExcludedSourceKeyMacs is null || parsed.ExcludedSourceKeyMacs.Any(m => m is null) || parsed.ExcludedFieldIds is null || parsed.Presets is null
+            || parsed.OwnerSubjectKind is null || (parsed.Columns is { } columns && columns.Any(c => c is null)))
+        {
+            throw new BusinessException(ImportErrorCodes.MappingInvalid, 409, "the stored mapping is not readable");
+        }
+
+        return parsed;
     }
 
     public string Serialize() => JsonSerializer.Serialize(this, Options);
