@@ -101,7 +101,11 @@ public sealed record ImportSourceValue(string SourceKey, ImportSourceValueKind K
 /// <summary>One repeating-group entry in source order. JSON: <see cref="GroupKey"/> is the group key; archive: null (the group follows from the field) and <see cref="OccurrenceKey"/> is the source occurrence id.</summary>
 public sealed record ImportSourceGroupEntry(string? GroupKey, string OccurrenceKey, IReadOnlyList<ImportSourceValue> Values);
 
-/// <summary>One document version of an archive record, verified against the signed manifest (SHA-256 and size; the declared type is never trusted).</summary>
+/// <summary>
+/// One document version of an archive record, verified against the signed manifest (SHA-256 and size). <see cref="FileName"/> (the entry
+/// name's last segment, already sanitized by the export) is customer data passed only to the document pipeline as the original file name;
+/// <see cref="DeclaredContentType"/> is passed as the declared type, which the Worker's content sniffing decides (never trusted).
+/// </summary>
 public sealed record ImportSourceDocumentVersion(
     Guid SourceFileAttachmentId,
     int VersionNumber,
@@ -109,7 +113,9 @@ public sealed record ImportSourceDocumentVersion(
     int EntryIndex,
     string Sha256Hex,
     long ByteLength,
-    long DataOffset);
+    long DataOffset,
+    string FileName = "document",
+    string DeclaredContentType = "application/octet-stream");
 
 /// <summary>
 /// One source record (root or child). <see cref="RowNumber"/> is 1-based in source order (CSV: data row; JSON and archive: record order,

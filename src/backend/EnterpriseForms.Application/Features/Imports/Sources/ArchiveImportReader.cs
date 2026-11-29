@@ -748,7 +748,8 @@ public static class ArchiveImportReader
                 throw Limit("a document version exceeds the maximum document size", rowNumber);
             }
 
-            documents.Add(new ImportSourceDocumentVersion(document.FileAttachmentId, document.VersionNumber, document.FieldDefinitionId, zip.Index, document.Sha256, document.ByteLength, zip.DataOffset));
+            documents.Add(new ImportSourceDocumentVersion(document.FileAttachmentId, document.VersionNumber, document.FieldDefinitionId, zip.Index, document.Sha256, document.ByteLength, zip.DataOffset,
+                document.EntryName[expectedName.Length..], document.ContentType));
         }
 
         var manifestReferences = listed.Documents.Select(d => (d.FileAttachmentId, d.VersionNumber)).ToHashSet();

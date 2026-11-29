@@ -170,7 +170,8 @@ public static class CandidateBuilder
         CancellationToken cancellationToken,
         RecordWriteOrigin origin = RecordWriteOrigin.User,
         bool creating = false,
-        GroupInput? groups = null)
+        GroupInput? groups = null,
+        bool protectRows = true)
     {
         ArgumentNullException.ThrowIfNull(encryption);
         ArgumentNullException.ThrowIfNull(currentValues);
@@ -427,6 +428,14 @@ public static class CandidateBuilder
             {
                 throw new BusinessException("VALIDATION_FAILED", 422, "required fields missing: " + string.Join(", ", missing)) { FieldKeys = missing };
             }
+        }
+
+        // Phase C13 (WP-0 §3.5): the import dry run's side-effect-free validation entry runs every rule above and stops here: the typed
+        // plaintext rows are returned unsealed (no key operation) for the item candidate digest and are never written. Every write path
+        // keeps protectRows = true, so protection cannot be skipped by a client.
+        if (!protectRows)
+        {
+            return new ApplyResult(top.Rows.Concat(scopes.SelectMany(s => s.Result.Rows)).ToList(), cleared, occurrenceRows, groupChanges);
         }
 
         // Protection is applied to every surviving row, in order, after validation (so it cannot be skipped by a client).

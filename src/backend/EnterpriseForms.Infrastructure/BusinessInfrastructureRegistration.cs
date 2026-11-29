@@ -147,6 +147,23 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Download.ExportDownloadHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Sweeping.ExportSweeperService>();
 
+        // Phase C13 WP2/WP3: personal import jobs (feature Imports). Bounds are validated at startup (WP-0 §3.11, §8, PB-09).
+        var importOptions = configuration.GetSection(EnterpriseForms.Application.Features.Imports.ImportOptions.SectionName).Get<EnterpriseForms.Application.Features.Imports.ImportOptions>() ?? new EnterpriseForms.Application.Features.Imports.ImportOptions();
+        importOptions.Validate();
+        services.AddSingleton(importOptions);
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Staging.ImportSourceStore>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Planning.ImportPlanner>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.DryRun.ImportSourceParser>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.DryRun.ImportPlanningService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.DryRun.ImportDryRunService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Execution.ImportEvidenceReconciler>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportRecordWriter, EnterpriseForms.Application.Features.Imports.Ports.ImportRecordWriter>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportDocumentWriter, EnterpriseForms.Application.Features.Imports.Ports.ImportDocumentWriter>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.ImportJobHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.ImportSweeperService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.RecordImporters.RecordImportersHandlers>();
+
         AddDocumentProviders(services, configuration);
         return services;
     }

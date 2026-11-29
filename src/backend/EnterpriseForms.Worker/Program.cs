@@ -29,6 +29,7 @@ public sealed class Program
         builder.Services.AddHostedService<DocumentProcessingWorker>();
         // Phase C12 WP3: the export sweeper (service identity, row-driven: expiry, revoke on expiry, purge with key erasure).
         builder.Services.AddHostedService<EnterpriseForms.Worker.Features.Exports.ExportSweeperWorker>();
+        builder.Services.AddHostedService<EnterpriseForms.Worker.Features.Imports.ImportSweeperWorker>();
         builder.Services.AddHostedService<EnterpriseForms.Worker.Features.FormDesigner.FieldProtectionMigrationWorker>();
         // Phase C7 M4 (OD-1): the field-protection verifier credential and the reconciliation that uses it exist in this host only.
         builder.Services.AddProtectionVerifier(builder.Configuration);

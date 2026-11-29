@@ -65,6 +65,14 @@ public sealed partial class DecryptionCallSiteTests
 
         ["EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource.OpenDocumentAsync -> IFileEncryptionService.DecryptVerifiedAsync"] =
             "Phase C12 export generation (WP-0 §3.3): only a document version of the Authority-verified, authorized projection read under the requester's own context (current versions: downloadable for partial readers; retained versions: full readers only, each from an earlier operation the Authority verified), streamed straight into the export part cipher (ciphertext-only parts, nothing on disk).",
+        ["EnterpriseForms.Application.Features.Imports.Staging.ImportSourceStore.ReadAsync -> IImportStagingCipher.OpenAsync"] =
+            "Phase C13 import staging read-back (WP-0 §3.3, §3.12): only a committed source part or report of the caller's own job (or the sweeper's erase path never decrypts), its ciphertext SHA-256 checked against the part row first, authenticated under its identity (organization, job, object kind, sequence, attempt); plaintext only in memory, never logged or written to disk.",
+        ["EnterpriseForms.Application.Features.Imports.Staging.ImportSourceStore.OpenSeedAsync -> IImportStagingCipher.OpenAsync"] =
+            "Phase C13 job seed (WP-0 §3.6 deterministic identity): the job's own sealed seed (object kind JobSeed), its ciphertext digest checked first; used in process to derive item keys and digests and zeroed after use; never released.",
+        ["EnterpriseForms.Application.Features.Imports.DryRun.ImportPlanningService.DuplicatesAsync -> IImportStagingCipher.UnwrapDuplicateMacKeyAsync"] =
+            "Phase C13 duplicate detection (WP-0 §3.9): the organization's duplicate-ledger MAC key versions (import-duplicate-mac purpose, random keys, never a wrap key), unwrapped in memory to compute keyed MACs of source record keys and the source digest; zeroed after use; no user content is decrypted.",
+        ["EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService.LedgerAsync -> IImportStagingCipher.UnwrapDuplicateMacKeyAsync"] =
+            "Phase C13 duplicate ledger write on commit (WP-0 §3.9): the organization's current duplicate-ledger MAC key, unwrapped in memory to store the keyed MAC of a committed item's source key and of the source; zeroed after use.",
         ["EnterpriseForms.Application.Features.Exports.ArtifactFormat.ExportArtifactReader.ReadAsync -> IExportArtifactCipher.DecryptPartAsync"] =
             "Phase C12 export artifact read-back (publication index, layout and manifest read-back; the download authentication pass and stream): only committed parts of the caller's own job, each authenticated under its identity (organization, job, sequence, attempt, final flag) and checked against its ciphertext digest; at download only after the Authority consumed a single-use download authorization of this session.",
 
