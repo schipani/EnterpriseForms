@@ -109,6 +109,7 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       ],
       "PB-14 accused layout",
     );
+    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
 
     await signIn(page, "clerk");
@@ -120,6 +121,7 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       const projection = await clerk.get(`/api/v1/form-records/${recordId}/projection`);
       expect(Number((projection["record"] as Json)["contentRevision"])).toBeGreaterThan(0);
     }).toPass({ timeout: 60_000 });
+    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
   });
 
@@ -173,6 +175,9 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await expect(page.getByRole("heading", { level: 1, name: "Upload Center" })).toBeVisible();
       await scan(page, `${viewport.id} uploads @${viewport.name}`);
     }
+    // C12-VF1 finding F1: at the 320x256 (400% zoom) viewport the account menu has no scroll, so "Sign out" lies outside the viewport;
+    // that reflow defect is recorded for a separate correction. This test's subject is the scans above: sign out at a desktop size.
+    await page.setViewportSize({ width: 1440, height: 900 });
     await signOut(page);
   });
 
@@ -187,6 +192,7 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await expect(page.getByRole("heading", { name: "Component gallery" })).toBeVisible();
       await scan(page, `${viewport.id} gallery @${viewport.name}`);
     }
+    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
   });
 
@@ -250,6 +256,7 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await page.keyboard.press("Escape");
       await expect(add).toBeHidden();
     }
+    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
   });
 
@@ -297,6 +304,7 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
     expect(recordUrl).toContain("/app/records/");
+    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
 
     // Designer: dialog traps focus and closes on Escape, returning focus to the opener.

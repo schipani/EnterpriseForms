@@ -408,7 +408,10 @@ test.describe("Phase C12 export pages (automated accessibility)", () => {
     // Confirm: the export is cancelled and, its Cancel control being gone, focus moves to the card's heading.
     await page.setViewportSize({ width: 1440, height: 900 });
     await openLiveJobs(page);
-    const card = page.getByRole("article", { name: cardName, exact: true });
+    // Several cards can share the accessible name (same kind, created in the same minute): mark this card's node and follow it.
+    await page.getByRole("article", { name: cardName, exact: true }).filter({ has: page.getByRole("button", { name: "Cancel export" }) }).filter({ hasText: "a whole form" }).first()
+      .evaluate((element) => element.setAttribute("data-e2e-cancel-target", "true"));
+    const card = page.locator('article[data-e2e-cancel-target="true"]');
     await card.getByRole("button", { name: "Cancel export" }).focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Cancel this export?" });
@@ -416,13 +419,17 @@ test.describe("Phase C12 export pages (automated accessibility)", () => {
     await expect(dialog).toBeHidden();
     await expect(card.getByText("The export was cancelled")).toBeVisible();
     await expect(card.getByText("Cancelled", { exact: true })).toBeVisible();
-    await expect(card.getByRole("heading", { level: 2 }).locator('[tabindex="-1"]')).toBeFocused();
+    // Several cards can share the accessible name (same kind, created in the same minute): check that focus is on this card's heading.
+    await expect.poll(() => page.evaluate(() => {
+      const active = document.activeElement;
+      return active?.getAttribute("tabindex") === "-1" && active.closest("h2") !== null && (active.closest("article")?.textContent ?? "").includes("The export was cancelled");
+    })).toBe(true);
     await expect(card.getByRole("button", { name: "Cancel export" })).toHaveCount(0);
 
     for (const viewport of VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/app/jobs");
-      const cancelled = page.getByRole("article", { name: cardName, exact: true });
+      const cancelled = page.getByRole("article", { name: cardName, exact: true }).filter({ hasText: "The export was cancelled" }).first();
       await expect(cancelled.getByText("The export was cancelled")).toBeVisible();
       await expect(cancelled.getByText("Its encrypted file is deleted.")).toBeVisible();
       await page.waitForLoadState("networkidle");

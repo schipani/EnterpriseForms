@@ -57,8 +57,10 @@ public sealed class C12VerificationFollowUpTests(StageBFixture fixture)
         string publishedOn, signature;
         try
         {
+            // Publication can take more than one step (the manifest part is written and committed by one step, the bind runs in a later
+            // one): keep advancing until the Authority has bound the publication; the trigger then holds the step that binds.
             var publish = h.AdvanceAsync(s.Clerk, session, job);
-            var by = DateTimeOffset.UtcNow.AddSeconds(120);
+            var by = DateTimeOffset.UtcNow.AddSeconds(180);
             do
             {
                 publishedOn = Authority($"SELECT coalesce(published_on::text, '') FROM export_authorizations WHERE export_job_id = '{job:D}';");
@@ -67,11 +69,25 @@ public sealed class C12VerificationFollowUpTests(StageBFixture fixture)
                     break;
                 }
 
+                if (publish.IsCompleted)
+                {
+                    var step = await publish;
+                    Assert.True(step.IsSuccess, step.Body);
+                    Assert.Equal("Publishing", step.Root.GetProperty("exportJobState").GetString());
+                    publish = h.AdvanceAsync(s.Clerk, session, job);
+                }
+
                 await Task.Delay(TimeSpan.FromMilliseconds(250), TestContext.Current.CancellationToken);
             }
             while (DateTimeOffset.UtcNow < by);
 
-            Assert.True(publishedOn.Length > 0, "the Authority never bound the publication");
+            if (publishedOn.Length == 0)
+            {
+                var early = publish.IsCompleted ? (await publish).Status + " " + (await publish).Body : "advance still running";
+                Assert.Fail("the Authority never bound the publication; advance: " + early + "; business state " + h.State(job)
+                    + "; sleeping " + fixture.Stack.AttackerSql("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';").Trim()
+                    + "; parts " + h.BusinessScalar($"SELECT count(*) || '/' || count(part_committed_on) FROM export_job_parts WHERE export_job_id = '{job:D}';"));
+            }
             // The business transition is held in the trigger (pg_sleep), not committed.
             var held = DateTimeOffset.UtcNow.AddSeconds(30);
             while (fixture.Stack.AttackerSql("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';").Trim() == "0" && DateTimeOffset.UtcNow < held)
