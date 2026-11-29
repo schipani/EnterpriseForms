@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "6476a2bfef2aa2c1718147f66fef44890a55197fd242bdafbb3ea977df289f53",
-      "bytes": 19436
+      "sha256": "19f423de9bc0f02689ebed0aa40af9fa31e969c8ae927e90f553c325edd77bdd",
+      "bytes": 19526
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -299,8 +299,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C12_WP0_EXPORT_CENTER_PROPOSAL.md",
-      "sha256": "faa3be1a7db86e1d89df728b5456c03859079d17f77506ff83ea4d6a83e134d7",
-      "bytes": 101068
+      "sha256": "fe0d95923f79fbf9986fa90fa2229137ce1b30642957aa081a329eb5d5a3226f",
+      "bytes": 103201
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -499,8 +499,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "3ab553f256aeac88cab058ca49d7e50b02c16762a1c1ad9be7ad17aa24fcd668",
-      "bytes": 389788
+      "sha256": "699fd1ee5c14146f6a314c9abce4061c7ca429cb22fc08a334821202f9456bbb",
+      "bytes": 390794
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -579,8 +579,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "b4943583ead98c240dc57445db47e30184ef8630cf15fbca6ac99a5222033657",
-      "bytes": 49796
+      "sha256": "0f0d34d61917077179474196911922fad58c87036fe0be70c56eb2da31a26808",
+      "bytes": 50503
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",
@@ -924,8 +924,8 @@
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
-      "sha256": "c2f6316454bf893c7db30534ce192d35888cebf72c157df234e3ecd35591297d",
-      "bytes": 71844
+      "sha256": "b64def5ed97393a98b22d7da68a73e951c8cee51b393822424094be281d88891",
+      "bytes": 71823
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.md",
@@ -1029,8 +1029,8 @@
     },
     {
       "path": "docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md",
-      "sha256": "d0b872d24ed123c22c2b34764f89412bc192539275a5df339b2a2d7591c140e7",
-      "bytes": 14901
+      "sha256": "7bd073f823035426283c9d0393dc061676e9e1ff4b37a6b9888efae1b8db19e2",
+      "bytes": 14989
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",

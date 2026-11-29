@@ -3,7 +3,7 @@
 **Status (2026-11-28, C-209): DESIGN APPROVED by the owner with OD-C12-1 = A, OD-C12-2 = A, OD-C12-3 = A and OD-C12-4 = C
 (asymmetric manifest signatures, §3.8.1); C12 Development/Test implementation AUTHORIZED (C-209) as one consolidated, unmerged PR.**
 **Implementation (C-210):** implemented in Development/Test on branch `c12/export-center` (one unmerged PR; §15). Not accepted;
-focused Stage B and Playwright executed under C-211 (§16); not accepted; no production or Azure change.
+focused Stage B and Playwright executed under C-211 (§16); integrated into `main` as `997efaa6` (C-212, §17); not accepted; no production or Azure change.
 Proposed C-208; corrected after two focused AI design reviews (§14, §14.1). Approval covers this design as amended by C-209 (§9).
 - **Baseline:** `main` `90d3dedb` (C11 integrated at `32b81772`, C-207).
 - **Formal acceptance:** C10 and C11 Development/Test formal acceptance are both pending and are not affected by this document.
@@ -1118,3 +1118,38 @@ Superseded: the C-210 checkpoint of §15.3 (at `529db6de`) and every intermediat
 - Manual NVDA and VoiceOver (C19).
 - Every §15.4 production obligation unchanged: PRD-1, PRD-3, PRD-4, PRD-5, PRD-7, PB-10, PB-12, the PB-13 gate and export
   types, and C16 retention.
+
+## 17. Integration record (C-212, under C-211; not acceptance)
+
+PR #94 was squash-merged into `main` as `997efaa6`, pinned to the verified head `00d0b1be`, after every C-211 condition was
+checked:
+
+| Condition | Evidence |
+|---|---|
+| Focused Stage B passes with real services | §16.2: 66/66 C12, 47/47 regression; real Authority, SpiceDB, Vault Transit, Azurite and PostgreSQL |
+| Authorization, encryption and database enforcement verified | §16.5, §16.6 |
+| G10, and signed-manifest integrity and completeness | §16.4, §16.6 |
+| Accessibility (automated) | §16.8: `c12-pages.spec.ts` 6/6; manual review outstanding (C19), not claimed |
+| No unresolved blocking defect; material corrections AI-reviewed | §16.3, §16.9 |
+| Hosted CI and CodeQL at the head | ci 46250272880, level3-script 46250272883, CodeQL 46250269833 passed; 0 open code-scanning alerts on the PR |
+| Signatures | all 19 PR commits GitHub-verified; squash commit GitHub-verified |
+| A-24 | `main` verifier: 17 PASS, 0 FAIL, 7 DEFERRED |
+| Only C12 scope; no finding needing an owner decision | §16.1, §16.9 |
+
+**After the merge:**
+- The integrated tree is identical to the head tree (`e9fe231f`).
+- The signed archive tag is `archive/c12-final-head-00d0b1be`.
+- Post-merge runs: ci 46251331910 and CodeQL Push on main 46251331543 passed; 0 open code-scanning alerts on main.
+
+**C12 status:** Functional implementation complete. Code integrated into main. Independent AI technical review complete. Focused Stage B evidence recorded within its tested scope. Formal acceptance pending. Production readiness not approved.
+
+**Obligations preserved:**
+- C10 and C11 formal acceptance, and their obligations.
+- PRD-1, PRD-3, PRD-4, PRD-5 and PRD-7.
+- PB-10, including the §16.7 staging log review, and PB-12.
+- PB-13: the production gate, and the `FullTenantAuthorized` and `MigrationPackage` export types (C13/C17).
+- C16 retention.
+- Manual NVDA and VoiceOver review (C19).
+- The §16.9 follow-ups and the three stale pre-C12 Playwright specs (§16.8).
+
+No requirement is marked complete by this record.
