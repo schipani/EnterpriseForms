@@ -140,6 +140,29 @@ public sealed class C12ReviewFixTests
         Assert.Equal(ExportRecordFailures.ContentChanged, (await world.RecordSource.VerifyAsync(As(Owner), expectations, Ct))[plain.FormRecordId]);
     }
 
+    [Fact]
+    public async Task ABatchRecordUnavailableIsAnAuthorizationChangeWithoutAnIncidentAndAwaitingArchiveIsTransient()
+    {
+        // C-211 focused Stage B (run 20261129-031608-6be68ab9): a share revoked between generation and publication made the batch answer
+        // RECORD_UNAVAILABLE, which failed the job as an integrity failure and recorded a false security incident.
+        var (world, fixture) = VerifiedWorld();
+        var plain = fixture.AddRecord(attachment: false);
+        var expectations = new List<ExportRecordExpectation> { ExportRecordExpectations.For(plain.FormRecordId, plain.Head.OperationId, true, [], []) };
+        plain.BatchFailure = "RECORD_UNAVAILABLE";
+        Assert.Equal(ExportRecordFailures.AuthorizationChanged, (await world.RecordSource.VerifyAsync(As(Owner), expectations, Ct))[plain.FormRecordId]);
+        Assert.Empty(world.Incidents.Observations);
+
+        plain.BatchFailure = "AWAITING_ARCHIVE";
+        var transient = await Assert.ThrowsAsync<ExportRecordException>(() => world.RecordSource.VerifyAsync(As(Owner), expectations, Ct));
+        Assert.Equal(ExportRecordFailures.Transient, transient.Failure);
+        Assert.Empty(world.Incidents.Observations);
+
+        // Anything else from the batch is still integrity evidence, with an incident.
+        plain.BatchFailure = "MANIFEST_MISMATCH";
+        Assert.Equal(ExportRecordFailures.Integrity, (await world.RecordSource.VerifyAsync(As(Owner), expectations, Ct))[plain.FormRecordId]);
+        Assert.Contains(world.Incidents.Observations, o => o.VerificationErrorCode == "MANIFEST_MISMATCH");
+    }
+
     // ---------------------------------------------------------------- finding 3 and 13 (generation)
 
     [Fact]

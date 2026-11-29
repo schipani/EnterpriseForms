@@ -37,6 +37,9 @@ internal sealed class C12VerifiedSourceFixture
         public HashSet<Guid> Downloadable { get; } = [];
 
         public (Guid OperationId, long Revision) Head => Operations[^1];
+
+        /// <summary>C-211: when set, batch verification answers this failure code for the record (e.g. RECORD_UNAVAILABLE, AWAITING_ARCHIVE).</summary>
+        public string? BatchFailure { get; set; }
     }
 
     public Dictionary<Guid, Record> Records { get; } = [];
@@ -180,7 +183,9 @@ internal sealed class C12VerifiedSourceFixture
                 var results = request.Records.Select(item =>
                 {
                     var record = Records[item.FormRecordId];
-                    return item.ExpectedCommittedOperationId != record.Head.OperationId
+                    return record.BatchFailure is { } failure
+                        ? new BatchVerificationResult(item.FormRecordId, false, failure, 0, null, false, [])
+                        : item.ExpectedCommittedOperationId != record.Head.OperationId
                         ? new BatchVerificationResult(item.FormRecordId, false, "HEAD_CHANGED", record.Head.Revision, record.Head.OperationId, false, [])
                         : new BatchVerificationResult(item.FormRecordId, true, null, record.Head.Revision, record.Head.OperationId, record.Complete, Granted(record, item.ObservedItems));
                 }).ToList();
