@@ -26,6 +26,9 @@ public sealed class DocumentStorageOptions
 
     public string DocumentsContainerName { get; set; } = "documents";
 
+    /// <summary>Phase C12: export artifact parts (ciphertext only).</summary>
+    public string ExportsContainerName { get; set; } = "exports";
+
     public int TimeoutSeconds { get; set; } = 60;
 }
 
@@ -38,6 +41,7 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
 {
     private readonly BlobContainerClient staging;
     private readonly BlobContainerClient documents;
+    private readonly BlobContainerClient exports;
     private readonly TimeSpan timeout;
     private int containersEnsured;
 
@@ -53,6 +57,7 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         var service = new BlobServiceClient(new Uri(value.BlobServiceUri), new StorageSharedKeyCredential(value.AccountName, value.AccountKey));
         staging = service.GetBlobContainerClient(value.StagingContainerName);
         documents = service.GetBlobContainerClient(value.DocumentsContainerName);
+        exports = service.GetBlobContainerClient(value.ExportsContainerName);
         timeout = TimeSpan.FromSeconds(Math.Max(5, value.TimeoutSeconds));
     }
 
@@ -96,6 +101,10 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         {
             throw new IOException("blob read failed: " + ex.Status, ex);
         }
+        catch (AggregateException ex) when (IsExhaustedStorageRetry(ex))
+        {
+            throw new IOException("blob read failed after retries", ex);
+        }
     }
 
     public async Task UploadAsync(StorageArea area, string objectKey, Stream content, string contentType, CancellationToken cancellationToken)
@@ -113,6 +122,10 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         catch (RequestFailedException ex)
         {
             throw new IOException("blob upload failed: " + ex.Status, ex);
+        }
+        catch (AggregateException ex) when (IsExhaustedStorageRetry(ex))
+        {
+            throw new IOException("blob upload failed after retries", ex);
         }
     }
 
@@ -136,6 +149,10 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         {
             throw new IOException("blob delete failed: " + ex.Status, ex);
         }
+        catch (AggregateException ex) when (IsExhaustedStorageRetry(ex))
+        {
+            throw new IOException("blob delete failed after retries", ex);
+        }
     }
 
     public async Task<(bool Ready, string Detail)> ProbeAsync(CancellationToken cancellationToken)
@@ -155,7 +172,13 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         }
     }
 
-    private BlobContainerClient Container(StorageArea area) => area == StorageArea.Staging ? staging : documents;
+    private BlobContainerClient Container(StorageArea area) => area switch
+    {
+        StorageArea.Staging => staging,
+        StorageArea.Documents => documents,
+        StorageArea.Exports => exports,
+        _ => throw new ArgumentOutOfRangeException(nameof(area)),
+    };
 
     private async Task EnsureContainersAsync(CancellationToken cancellationToken)
     {
@@ -167,8 +190,16 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         using var cts = Linked(cancellationToken);
         await staging.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cts.Token).ConfigureAwait(false);
         await documents.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cts.Token).ConfigureAwait(false);
+        await exports.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cts.Token).ConfigureAwait(false);
         Volatile.Write(ref containersEnsured, 1);
     }
+
+    /// <summary>
+    /// C12 focused Stage B: when every retry fails at the transport (storage stopped, DNS gone), the SDK retry policy throws an
+    /// <see cref="AggregateException"/> of <see cref="RequestFailedException"/>s instead of one; it is the same storage outage and must surface
+    /// as the classified, retryable <see cref="IOException"/> (WP-0 §3.6), not an unclassified 500.
+    /// </summary>
+    private static bool IsExhaustedStorageRetry(AggregateException ex) => ex.Flatten().InnerExceptions.All(i => i is RequestFailedException);
 
     private CancellationTokenSource Linked(CancellationToken cancellationToken)
     {

@@ -276,3 +276,20 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Owner decisions:** OD-C12-1 = A, OD-C12-2 = A, OD-C12-3 = A, OD-C12-4 = C (direction), incorporated in the WP-0 (§9, §3.4, §3.8.1).
 - **Second AI design review:** findings corrected (§14.1); no blocking finding remains.
 - **Authorized:** design integration (PR #93), then one consolidated, unmerged C12 Development/Test implementation PR, with focused Stage B prepared but not run.
+
+## Direct development checkpoint 19 — 2026-11-29 (C12 implemented in Development/Test, C-210)
+
+- **Integrated:** design PR #93 (squash `d8db7021`); post-merge CI passed.
+- **Implemented (unmerged PR):** C12-WP1…WP4 and the review fixes on `c12/export-center` (WP-0 §15).
+- **AI implementation reviews:** all blocking, material and minor findings fixed (§15.2); not independent human review.
+- **Not done:** Stage B and Playwright execution, production or Azure change, production key provisioning, capability activation, formal C10/C11/C12 acceptance, C13.
+
+**Next permitted step:** the owner's review of the C12 implementation PR; merge and Stage B only under separate authorization.
+
+## Direct development checkpoint 20 — 2026-11-29 (C12 focused verification, C-211)
+
+- **Executed (owner release-testing authorization):** focused C12 Stage B on a fresh isolated stack (66/66 C12, 47/47 regression), real database enforcement, G10 cutoff observations, Playwright `c12-pages.spec.ts` 6/6 (WP-0 §16).
+- **Fixed:** two product defects (V1, V2) and test defects; AI re-review found nothing blocking (not independent human review).
+- **Not done:** manual NVDA/VoiceOver, production or Azure change, production key provisioning, capability activation, formal C10/C11/C12 acceptance, C13.
+
+**Next permitted step:** the conditional integration of PR #94 under C-211.

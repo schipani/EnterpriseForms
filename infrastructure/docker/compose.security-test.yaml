@@ -136,6 +136,16 @@ services:
       SearchIndex__Seal__PinnedKeys__0__KeyName: search-entry-seal-v1
       SearchIndex__Seal__PinnedKeys__0__KeyVersion: "1"
       SearchIndex__Seal__PinnedKeys__0__SubjectPublicKeyInfoBase64: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDyv2JNCpxP55l+tjRMiii0DX2tgMttFQEyRSAtrujr1YgUC943B5upJ66ksIKwecL6AFoEQSwXOXbl2osaQEjQ==
+      # Phase C12 WP1 (WP-0 §3.8.1, C12-DR2-4/5): the export manifest seal, a SEPARATE purpose and key: the SYNTHETIC export-manifest-seal-v1
+      # test key (docs/dynamic-forms/export-manifest-seal-format.md, SHA-256 fingerprint 307bb915...8951), imported non-exportable into Vault
+      # Transit by vault-export-seal-init and pinned here; its own section, signer, Vault HTTP client and pins (startup refuses a key or pin
+      # shared with the search seal). Development/Testing only; every other environment composes the Unavailable signer (PRD-3).
+      Exports__ManifestSeal__Provider: VaultTransit
+      Exports__ManifestSeal__SigningKeyName: export-manifest-seal-v1
+      Exports__ManifestSeal__SigningKeyVersion: "1"
+      Exports__ManifestSeal__PinnedKeys__0__KeyName: export-manifest-seal-v1
+      Exports__ManifestSeal__PinnedKeys__0__KeyVersion: "1"
+      Exports__ManifestSeal__PinnedKeys__0__SubjectPublicKeyInfoBase64: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAED5OYsxU12CEOkczjU5IZcMP72e59tt2dLL67OSJe4wVbjClm0dAfNLHZJ1fwKSm+g2BRb1SCplHM0f9Lp96ipA==
       # IX-3: the Tier 1 query path (Testing only), on its own SELECT-only reader credential (never the runtime one). A test may
       # recreate the authority with a shorter snapshot lifetime (default 300 s) to exercise expiry.
       SearchIndex__Query__QueryEnabled: "true"
@@ -150,6 +160,8 @@ services:
     restart: unless-stopped          # SEC-P09: the process terminates at the armed crash point and is restarted here
     depends_on:
       vault-search-seal-init:
+        condition: service_completed_successfully
+      vault-export-seal-init:
         condition: service_completed_successfully
       # SEC-BL-01 WP-5a.1: the disposable archive is provisioned before the Authority starts.
       archive-provision:
@@ -235,6 +247,29 @@ services:
         condition: service_completed_successfully
     networks: [authority-net]
     restart: "no"
+  vault-export-seal-init:
+    # Phase C12 WP1 (Testing only): imports the SYNTHETIC export-manifest-seal-v1 test key (published with its fingerprint in
+    # docs/dynamic-forms/export-manifest-seal-format.md, never a production key) into Vault Transit as a non-exportable ecdsa-p256 key,
+    # beside search-entry-seal-v1 and distinct from it. An existing key is left untouched. Production custody is PRD-3.
+    image: hashicorp/vault:1.20.4
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        if vault read transit/keys/export-manifest-seal-v1 >/dev/null 2>&1; then echo "export seal key present"; exit 0; fi
+        printf '%s' "$$EXPORT_SEAL_TEST_KEY" > /tmp/export-seal-key.b64
+        vault transit import transit/keys/export-manifest-seal-v1 @/tmp/export-seal-key.b64 type=ecdsa-p256 exportable=false allow_plaintext_backup=false >/dev/null
+        rm -f /tmp/export-seal-key.b64
+        echo "export seal test key imported"
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?set in .env}
+      EXPORT_SEAL_TEST_KEY: MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg3Lr8ZVrDYgGJMLAv/BPH6BpDBRr5vepVk8o806CurcuhRANCAAQPk5izFTXYIQ6RzONTkhlww/vZ7n223Z0svrs5Il7jBVuMKWbR0B80sdknV/ApKb6DYFFvVIKmUczR/0un3qKk
+    depends_on:
+      vault-transit-init:
+        condition: service_completed_successfully
+    networks: [authority-net]
+    restart: "no"
   platform-console:
     # C8 M2 Stage 3: the separately deployed Platform Console BFF (Testing). Its own credentials (mirrored by TestIdentity), the three
     # synthetic console operators registered by the real-stack harness, and Vault Transit signing with each operator's own key.
@@ -296,6 +331,8 @@ services:
       # G23: both API instances decrypt the same session cookies (one key ring); session validity is decided by the Authority.
       DataProtection__KeyRingDirectory: /keyring
       # Phase C7 M3: verified field-value search execution (fail-closed gate; refused at startup outside Development/Testing).
+      # Phase C12: the business host also pins the synthetic export-manifest-seal-v1 key by fingerprint (docs/dynamic-forms/export-manifest-seal-format.md section 4).
+      Exports__TrustedSealKeyFingerprints__0: 307bb915216427f207a69568146914bfb54f907417b9d991835bfc857a1f8951
       FieldSearch__ExecutionEnabled: "true"
       # IX-4 (C-133): the Authority's indexed engine answers searches made with a browser session (or, Testing only, a bearer caller
       # naming its Authority session with X-Testing-Session-Digest); the complete V1 path answers when the index cannot (IX-D8) and

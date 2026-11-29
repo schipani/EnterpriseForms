@@ -1,7 +1,7 @@
 export { RequestCoordinator, type IRequestCoordinator } from "./coordinator";
 export { OperationExecutor, type FetchLike } from "./executor";
 export { LaneScheduler } from "./scheduler";
-export { ENDPOINTS, DOWNLOAD_PATH, LOGO_PATH, buildUrl, resolvePath, type EndpointKey } from "./endpoints";
+export { ENDPOINTS, DOWNLOAD_PATH, EXPORT_CONTENT_PATH, EXPORT_MANIFEST_SIGNATURE_PATH, EXPORT_SIGNING_KEYS_PATH, LOGO_PATH, buildUrl, resolvePath, type EndpointKey } from "./endpoints";
 export {
   DEFAULT_LANE_BUDGETS,
   OperationError,

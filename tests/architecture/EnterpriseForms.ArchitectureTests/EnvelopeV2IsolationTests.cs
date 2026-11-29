@@ -26,6 +26,18 @@ public sealed class EnvelopeV2IsolationTests
         "EnterpriseForms.Infrastructure.Features.Documents.AesGcmFileEncryptionService",
     };
 
+    /// <summary>
+    /// Phase C12 (WP-0 §3.7): the second reviewed door. The export artifact cipher may reference exactly the export part construction
+    /// (<c>ExportPartEnvelopeV2</c>, its encryptor, its identity and the v2 refusal), which reuses the v2 key schedule under its own domain.
+    /// It reaches no document or field envelope type.
+    /// </summary>
+    private const string ExportCipherUser = "EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher";
+
+    private static readonly HashSet<string> ExportCipherTypes = new(StringComparer.Ordinal)
+    {
+        EnvelopeV2Namespace + ".ExportPartEnvelopeV2", EnvelopeV2Namespace + ".ExportPartIdentityV2", EnvelopeV2Namespace + ".EnvelopeV2Exception", EnvelopeV2Namespace + ".EnvelopeV2FailureReason",
+    };
+
     /// <summary>Writer entry points and key material of the core that the product reader must never reach.</summary>
     private static readonly string[] WriterOrKeyTypes =
     [
@@ -115,6 +127,7 @@ public sealed class EnvelopeV2IsolationTests
         var violations = new SortedSet<string>(StringComparer.Ordinal);
         var gatewayUses = new SortedSet<string>(StringComparer.Ordinal);
         var coreTypes = 0;
+        var exportCipherUses = 0;
         foreach (var path in ProductAssemblies())
         {
             using var assembly = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { ReadSymbols = false });
@@ -134,6 +147,12 @@ public sealed class EnvelopeV2IsolationTests
                         continue;
                     }
 
+                    if (Outermost(type).FullName == ExportCipherUser && ExportCipherTypes.Contains(Outermost(referenced).FullName))
+                    {
+                        exportCipherUses++;
+                        continue;
+                    }
+
                     violations.Add(type.FullName + " -> " + referenced.FullName);
                 }
             }
@@ -142,6 +161,7 @@ public sealed class EnvelopeV2IsolationTests
         Assert.True(coreTypes >= 10, "the Envelope v2 core was not found in the scanned assemblies");
         Assert.Empty(violations);
         Assert.Equal(ApprovedGatewayUsers.Order(StringComparer.Ordinal), gatewayUses); // both verified readers are wired (E3-M2c)
+        Assert.True(exportCipherUses > 0, "the export artifact cipher door was not found"); // Phase C12
     }
 
     [Fact]

@@ -2440,6 +2440,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/form-definitions/{formDefinitionId}/record-exporters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The users who currently hold the form's record_exporter relation (export permission, PG-068), as the Authority holds them (users only). Security administrators (administer_security) only; 403 for everyone else; one 404 for an absent or foreign form. Read-only: no security command and no authorization-revision change. */
+        get: operations["GetRecordExporters"];
+        /** Grants or revokes the form's record_exporter relation (export permission, PG-068) for users only. Security administrators (administer_security) only, with step-up (useDevelopmentStepUp: the synthetic Development/Testing path; elsewhere refused with PB08_STEP_UP_NOT_AVAILABLE until PB-08). The Authority refuses a grant to the caller (403 EXPORT_SELF_GRANT_REFUSED). Export never implies read, and read, form access, record ownership and design access never imply export. */
+        put: operations["UpdateRecordExporters"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organization/search-approvals": {
         parameters: {
             query?: never;
@@ -2611,6 +2629,193 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolves the complete scope at the Authority (requires export_records on every form; one 404 EXPORT_SCOPE_NOT_AVAILABLE for any inaccessible id) and verifies the items of every record, not their values: record and document counts, the field picker with Authority-held classification badges and whether the bounds hold. Creates no job, decrypts nothing, needs no step-up. CSV: one form only (422 otherwise). */
+        post: operations["PreviewExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submits an export of the caller's authorized projection (Idempotency-Key required; step-up: useDevelopmentStepUp is the synthetic Development/Testing path, PB08_STEP_UP_NOT_AVAILABLE elsewhere). 202 with Location; generation advances only through the caller's own requests (POST /exports/{id}/advance). At most 3 open exports per user (429 EXPORT_LIMIT_REACHED). A refused scope creates no job. */
+        post: operations["CreateExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{exportJobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the caller's exports (ETag "{id}:{revision}"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND. */
+        get: operations["GetExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{exportJobId}/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Runs one bounded step (at most 25 records, 64 MiB or 10 s; publication: 50 records per step) under the caller's own authorization. 409 EXPORT_RESUME_REQUIRED from a session other than the job's binding (resumeInThisSession with step-up rebinds it); 409 EXPORT_STEP_IN_PROGRESS while another step holds the lease; 503 (retryable) on a transient outage; 409 EXPORT_INVALIDATED when access, scope or content changed. */
+        post: operations["AdvanceExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{exportJobId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancels an export that is in progress or Ready (If-Match required). The Authority revokes its authorization at once; the artifact is purged by the sweeper. */
+        post: operations["CancelExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{exportJobId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Continues a Failed export with a retryable failure code from its last committed part (If-Match required). */
+        post: operations["RetryExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{exportJobId}/download-authorizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issues a single-use Authority download authorization (5 minutes, bound to this session) for a Ready export. Step-up (useDevelopmentStepUp: the synthetic Development/Testing path). 410 EXPORT_EXPIRED; 409 EXPORT_NOT_READY or EXPORT_INVALIDATED. */
+        post: operations["AuthorizeExportDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{exportJobId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browser-native download of a Ready export with a download authorization of this session (consumed once). Before the first byte every part, entry, the manifest, its Authority digest and ES256 signature and every exported record are verified; while streaming, the session, the Authority, the job and scopeExpiresOn are re-checked at most every 5 s. A server-generated file name (export-{yyyyMMdd-HHmm}-{8 hex}.zip or .lossy.csv), attachment disposition, nosniff, no-store. */
+        get: operations["DownloadExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{exportJobId}/manifest-signature": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** manifest.signature.json of a Ready export, assembled from the Authority-held statement and ES256 signature (CSV exports: verify contentSha256 against the downloaded file). From another session than the job's binding, pass the consumed downloadAuthorizationId. */
+        get: operations["GetExportManifestSignature"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/signing-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Authority's pinned export manifest seal keys: name, version, SubjectPublicKeyInfo, SHA-256 fingerprint and validity window (applied to publishedOn). Fingerprints are also published with release evidence (PB-12). */
+        get: operations["GetExportSigningKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/export-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's own exports, newest first (keyset, 25 per page). */
+        get: operations["ListMyExportJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2661,6 +2866,12 @@ export interface components {
         };
         AddSecurityIncidentNoteRequest: {
             investigationNote: string;
+        };
+        AdvanceExportRequest: {
+            /** @default false */
+            resumeInThisSession: boolean;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
         };
         AppointSecurityAdministratorRequest: {
             /** Format: uuid */
@@ -2912,6 +3123,24 @@ export interface components {
                 [key: string]: string;
             };
             groups?: null | components["schemas"]["RecordGroupValuesRequest"][];
+        };
+        CreateExportDownloadAuthorizationRequest: {
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
+        CreateExportRequest: {
+            exportIntent: string;
+            exportFormat: string;
+            scopeKind: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            formRecordIds: null | string[];
+            documentsIncluded: boolean;
+            relatedRecordsIncluded: boolean;
+            selectedFieldDefinitionIds: null | string[];
+            presentationIanaTimeZoneId: string;
+            /** @default false */
+            useDevelopmentStepUp: boolean;
         };
         CreateFieldOptionRequest: {
             optionKey: string;
@@ -3178,6 +3407,151 @@ export interface components {
             changeReason: string;
             /** Format: int64 */
             expectedProtectionRevision: number | string;
+        };
+        ExportDownloadAuthorizationResponse: {
+            /** Format: uuid */
+            downloadAuthorizationId: string;
+            /** Format: date-time */
+            expiresOn: string;
+        };
+        ExportJobPageResponse: {
+            items: components["schemas"]["ExportJobResponse"][];
+            nextCursor: null | string;
+        };
+        ExportJobResponse: {
+            /** Format: uuid */
+            exportJobId: string;
+            /** Format: uuid */
+            organizationId: string;
+            exportIntent: string;
+            exportFormat: string;
+            scopeKind: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            documentsIncluded: boolean;
+            relatedRecordsIncluded: boolean;
+            presentationIanaTimeZoneId: string;
+            exportJobState: string;
+            /** Format: int64 */
+            jobRevision: number | string;
+            /** Format: int32 */
+            totalRecordCount: number | string;
+            /** Format: int32 */
+            processedRecordCount: number | string;
+            /** Format: int32 */
+            publishedRecordCount: number | string;
+            /** Format: int32 */
+            committedPartCount: number | string;
+            /** Format: int32 */
+            exportedDocumentCount: number | string;
+            /** Format: int64 */
+            artifactPlaintextBytes: number | string;
+            manifestSha256: null | string;
+            lastErrorCode: null | string;
+            retryable: boolean;
+            invalidationReasonCode: null | string;
+            /** Format: date-time */
+            createdOn: string;
+            /** Format: date-time */
+            generationDeadlineOn: null | string;
+            /** Format: date-time */
+            scopeExpiresOn: null | string;
+            /** Format: date-time */
+            readyOn: null | string;
+            /** Format: date-time */
+            expiresOn: null | string;
+            /** Format: date-time */
+            terminalOn: null | string;
+            lossy: boolean;
+        };
+        ExportManifestSignatureDocument: {
+            statementBase64: string;
+            statement: components["schemas"]["ExportManifestStatementCopy"];
+            statementCopyIsAuthoritative: boolean;
+            algorithm: string;
+            signingKeyName: string;
+            /** Format: int32 */
+            signingKeyVersion: number | string;
+            signatureBase64: string;
+        };
+        ExportManifestStatementCopy: {
+            domain: string;
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            exportJobId: string;
+            /** Format: uuid */
+            exportAuthorizationId: string;
+            /** Format: uuid */
+            requestedByUserId: string;
+            recordSetDigest: string;
+            manifestSha256: string;
+            contentSha256: null | string;
+            artifactPartsDigest: string;
+            intent: string;
+            format: string;
+            /** Format: date-time */
+            publishedOn: string;
+        };
+        ExportPreviewField: {
+            /** Format: uuid */
+            fieldDefinitionId: string;
+            /** Format: uuid */
+            formDefinitionId: string;
+            fieldLabel: string;
+            fieldDataType: string;
+            fieldClassification: string;
+            /** Format: int32 */
+            recordCount: number | string;
+        };
+        ExportPreviewResponse: {
+            /** Format: int32 */
+            recordCount: number | string;
+            /** Format: int32 */
+            documentCount: number | string;
+            /** Format: int64 */
+            documentTotalBytes: number | string;
+            fields: components["schemas"]["ExportPreviewField"][];
+            documentClassifications: string[];
+            formDefinitionIds: string[];
+            boundsHold: boolean;
+            /** Format: int32 */
+            maximumRecords: number | string;
+            /** Format: int32 */
+            maximumDocuments: number | string;
+            /** Format: int64 */
+            maximumArtifactBytes: number | string;
+            lossy: boolean;
+        };
+        ExportScopeRequest: {
+            exportIntent: string;
+            exportFormat: string;
+            scopeKind: string;
+            /** Format: uuid */
+            formDefinitionId: null | string;
+            formRecordIds: null | string[];
+            documentsIncluded: boolean;
+            relatedRecordsIncluded: boolean;
+            selectedFieldDefinitionIds: null | string[];
+            presentationIanaTimeZoneId: string;
+        };
+        ExportSigningKeyResponse: {
+            keyName: string;
+            /** Format: int32 */
+            keyVersion: number | string;
+            subjectPublicKeyInfoBase64: string;
+            sha256Fingerprint: string;
+            /** Format: date-time */
+            notBefore: null | string;
+            /** Format: date-time */
+            notAfter: null | string;
+            currentSigningKey: boolean;
+        };
+        ExportSigningKeysResponse: {
+            algorithm: string;
+            domain: string;
+            signingAvailable: boolean;
+            keys: components["schemas"]["ExportSigningKeyResponse"][];
         };
         FieldDefinitionResponse: {
             /** Format: uuid */
@@ -3842,6 +4216,8 @@ export interface components {
             /** Format: date-time */
             notificationCreatedOn: string;
             isRead: boolean;
+            /** Format: uuid */
+            exportJobId?: null | string;
         };
         NotificationUnreadCountResponse: {
             /** Format: int32 */
@@ -4214,6 +4590,11 @@ export interface components {
             formRecordId: string;
             events: components["schemas"]["AuditEventResponse"][];
             trustNote: string;
+        };
+        RecordExportersResponse: {
+            /** Format: uuid */
+            formDefinitionId: string;
+            exporters: components["schemas"]["FormAccessSubjectResponse"][];
         };
         RecordGroupResponse: {
             /** Format: uuid */
@@ -5251,6 +5632,12 @@ export interface components {
             defaultLanguageCode: string;
             defaultDateFormatPresetKey: string;
             defaultNumberFormatPresetKey: string;
+        };
+        UpdateRecordExportersRequest: {
+            grantUserIds: null | string[];
+            revokeUserIds: null | string[];
+            /** @default false */
+            useDevelopmentStepUp: boolean;
         };
         UpdateSecurityIncidentRequest: {
             /** Format: int64 */
@@ -9788,6 +10175,88 @@ export interface operations {
             };
         };
     };
+    GetRecordExporters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordExportersResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateRecordExporters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRecordExportersRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     GetSearchApprovalAdministration: {
         parameters: {
             query?: never;
@@ -10096,6 +10565,530 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecurityOverviewSectionResponse"];
+                };
+            };
+        };
+    };
+    PreviewExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportScopeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportPreviewResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdvanceExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceExportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RetryExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AuthorizeExportDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateExportDownloadAuthorizationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportDownloadAuthorizationResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DownloadExport: {
+        parameters: {
+            query: {
+                downloadAuthorizationId: string;
+            };
+            header?: never;
+            path: {
+                exportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetExportManifestSignature: {
+        parameters: {
+            query?: {
+                downloadAuthorizationId?: string;
+            };
+            header?: never;
+            path: {
+                exportJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportManifestSignatureDocument"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetExportSigningKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportSigningKeysResponse"];
+                };
+            };
+        };
+    };
+    ListMyExportJobs: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportJobPageResponse"];
                 };
             };
         };

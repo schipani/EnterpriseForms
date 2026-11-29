@@ -101,6 +101,7 @@ public sealed partial class SearchIndexBoundaryTests
             [
                 "AuthorizationAuthority.Api/Composition/SearchIndexComposition.cs",
                 "AuthorizationAuthority.Application/Common/Ports/ISearchSealSigner.cs",
+                "AuthorizationAuthority.Application/Features/Exports/ExportManifestSeal.cs", // Phase C12 WP1: wraps a provider instance of its own, reached only through ExportManifestSigningGate (ExportAuthorizationBoundaryTests)
                 "AuthorizationAuthority.Application/Features/SearchIndex/SearchSealVerifier.cs",
                 "AuthorizationAuthority.Infrastructure/Signing/ManagedHsmSearchSealSigner.cs", // IX-7: the Managed HSM provider (an implementation)
                 "AuthorizationAuthority.Infrastructure/Signing/SearchSealSigners.cs",

@@ -1,9 +1,10 @@
-import { presentError, useApi } from "@enterpriseforms/app-runtime";
+import { presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import type { FieldSearchRequest, FieldSearchResponse, RecordListItemResponse, RecordListQuery, RecordListResponse } from "@enterpriseforms/api-client";
 import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, EmptyState, helpTextClass, LoadingBlock, OverflowMenu, PageHeader, RowActions, Select, StatusMessage, TextInput, type DataTableColumn, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
+import { MAXIMUM_EXPORT_RECORD_IDS, exportScopeState } from "../../exports";
 import { AdvancedFieldSearch, presentSearchFailure, resultBasisCopy, toFieldSearchRequest, type ConditionDraft, type SearchFailure } from "../../search";
 import { ErrorPanel } from "../../support";
 import { formatDateTime, parseLookupInput, recordStatusLabel, referenceFor, RECORD_STATUSES, SORT_CHOICES, sortChoiceFor, type RecordsSearch } from "../components/recordList";
@@ -18,6 +19,7 @@ const RESTART_CODES = new Set(["LIST_CHANGED", "CURSOR_INVALID", "CURSOR_SCOPE_M
  */
 export function RecordsPage() {
   const api = useApi();
+  const session = useSession();
   const navigate = useNavigate();
   const search = useSearch({ from: "/app/records" });
   const [cursor, setCursor] = useState<string | undefined>(undefined);
@@ -70,6 +72,34 @@ export function RecordsPage() {
     mutationFn: (cursor: string) => api.search.page({ cursor }).then((r) => r.result),
     onSuccess: (result) => setFieldSearch((current) => (current ? { result, request: current.request } : current)),
     onError: (error) => setFieldSearch((current) => (current ? { failure: presentSearchFailure(error), request: current.request } : current)),
+  });
+  // Phase C12 (PG-015 "initiate authorized export"): the verified result ids go to PG-068 in navigation state (never in the address).
+  // A result on one page is used as shown; a longer one is collected again page by page (at most 500 ids, the export bound).
+  const exportResults = useMutation({
+    mutationFn: async (state: { result: FieldSearchResponse; request: FieldSearchRequest }) => {
+      if (Number(state.result.totalCount) === state.result.items.length) {
+        return state.result.items.map((item) => item.formRecordId);
+      }
+      const ids = new Set<string>();
+      let page = (await api.search.fieldSearch({ ...state.request, pageSize: 100 })).result;
+      for (;;) {
+        page.items.forEach((item) => ids.add(item.formRecordId));
+        if (ids.size > MAXIMUM_EXPORT_RECORD_IDS) {
+          throw new Error("TOO_MANY_RESULTS");
+        }
+        if (!page.continuationToken) {
+          return [...ids];
+        }
+        page = (await api.search.page({ cursor: page.continuationToken })).result;
+      }
+    },
+    // The handoff names this organization; PG-068 ignores it in any other one (review finding 13).
+    onSuccess: (formRecordIds) => {
+      const organizationId = session.session?.organizationId;
+      if (organizationId) {
+        void navigate({ to: "/app/exports/new", state: exportScopeState(organizationId, formRecordIds, "search") });
+      }
+    },
   });
   const fieldSearchAvailable = Boolean(search.form) && capabilities.data?.fieldValueSearchAvailable === true;
   const startFieldSearch = (conditions: ConditionDraft[]) => {
@@ -239,6 +269,9 @@ export function RecordsPage() {
             onRetry={() => runFieldSearch.mutate(fieldSearch.request)}
             onPage={(cursor) => pageFieldSearch.mutate(cursor)}
             onClear={() => setFieldSearch(null)}
+            onExport={fieldSearch.result ? () => exportResults.mutate({ result: fieldSearch.result!, request: fieldSearch.request }) : undefined}
+            exporting={exportResults.isPending}
+            exportError={exportResults.isError ? (exportResults.error instanceof Error && exportResults.error.message === "TOO_MANY_RESULTS" ? `An export holds at most ${MAXIMUM_EXPORT_RECORD_IDS} records. Narrow the search to export its results.` : presentError(exportResults.error).detail) : null}
           />
         ) : (
           <>
@@ -319,7 +352,25 @@ export function RecordsPage() {
  * a failure is explained and is never presented as "no records match". IX-4: an indexed result (resultBasis
  * AuthorityAcceptedContent) is never described as verified; its scope statement says what was checked (design §6.2, §6.6).
  */
-function FieldSearchResults({ state, busy, onRetry, onPage, onClear }: { state: { result?: FieldSearchResponse; failure?: SearchFailure }; busy: boolean; onRetry: () => void; onPage: (cursor: string) => void; onClear: () => void }) {
+function FieldSearchResults({
+  state,
+  busy,
+  onRetry,
+  onPage,
+  onClear,
+  onExport,
+  exporting = false,
+  exportError = null,
+}: {
+  state: { result?: FieldSearchResponse; failure?: SearchFailure };
+  busy: boolean;
+  onRetry: () => void;
+  onPage: (cursor: string) => void;
+  onClear: () => void;
+  onExport?: (() => void) | undefined;
+  exporting?: boolean;
+  exportError?: string | null;
+}) {
   useFormatter();
   const clear = (
     <Button variant="secondary" size="sm" icon={ActionIcons.reset} onClick={onClear}>
@@ -356,8 +407,23 @@ function FieldSearchResults({ state, busy, onRetry, onPage, onClear }: { state: 
         <p className="text-sm text-muted" data-result-basis={result.resultBasis ?? "VerifiedScan"}>
           {result.scopeStatement}
         </p>
-        {clear}
+        <div className="flex flex-wrap gap-2">
+          {onExport && total > 0 ? (
+            <Button variant="secondary" size="sm" busy={exporting} disabled={total > MAXIMUM_EXPORT_RECORD_IDS || exporting} onClick={onExport}>
+              Export results
+            </Button>
+          ) : null}
+          {clear}
+        </div>
       </div>
+      {onExport && total > MAXIMUM_EXPORT_RECORD_IDS ? <p className="mb-2 text-sm text-muted">An export holds at most {MAXIMUM_EXPORT_RECORD_IDS} records; narrow the search to export its results.</p> : null}
+      {exportError ? (
+        <div className="mb-2">
+          <StatusMessage tone="danger" title="The results could not be prepared for export">
+            {exportError}
+          </StatusMessage>
+        </div>
+      ) : null}
       {total === 0 ? (
         <EmptyState title="No records match these conditions">{resultBasisCopy(result.resultBasis).emptyMessage}</EmptyState>
       ) : (

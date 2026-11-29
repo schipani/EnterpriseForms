@@ -78,6 +78,9 @@ public enum SecurityCommandKind
 
     /// <summary>C-188 BF-1: resolve the pending publication (Registered from the Authority's staged manifest, or Abandoned when never committed).</summary>
     ResolveFormVersionPublication,
+
+    /// <summary>Phase C12 WP1 (OD-C12-3 A): grants/revokes the per-form record_exporter relation (users only; administer_security, step-up, no self-grant).</summary>
+    UpdateRecordExporters,
 }
 
 public enum SecurityCommandStatus
@@ -276,6 +279,16 @@ public sealed record FieldSearchAdministrationQuery(Guid OrganizationId);
 public sealed record AuthorityFieldSearchAdministrationForm(Guid FormDefinitionId, string? FormTitle, int RegisteredFormVersionNumber, DateTimeOffset RegisteredOn, int FieldCount, int EligibleFieldCount, int ActiveApprovalCount, int InvalidatedApprovalCount, int RetainedApprovalCount = 0);
 
 public sealed record AuthorityFieldSearchAdministration(bool PlaintextSearchPermitted, bool ApprovalOperational, string ApprovalUnavailableReason, IReadOnlyList<AuthorityFieldSearchAdministrationForm> Forms, long AuthorizationRevision, Guid CorrelationId);
+
+public sealed record RecordExportersQuery(Guid OrganizationId, Guid FormDefinitionId);
+
+public sealed record AuthorityRecordExporters(Guid FormDefinitionId, IReadOnlyList<Guid> UserIds, long AuthorizationRevision, Guid CorrelationId);
+
+/// <summary>C12 review finding 15: the Authority's list of a form's record exporters (security administrators only; narrow port of the Search feature).</summary>
+public interface IRecordExportersAuthority
+{
+    Task<AuthorityRecordExporters> GetRecordExportersAsync(DelegatedUserContext user, RecordExportersQuery query, CancellationToken cancellationToken);
+}
 
 /// <summary>Phase C7 M2/M3: the Authority's field search capabilities, administration listing and execution evidence (narrow port; only the Search feature uses it).</summary>
 public interface IFieldSearchPolicyAuthority

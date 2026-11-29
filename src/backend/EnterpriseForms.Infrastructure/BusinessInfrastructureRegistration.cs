@@ -53,8 +53,10 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<IAuthorizationAuthorityClient>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IBrowserSessionStateAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IFieldSearchPolicyAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
+        services.AddSingleton<IRecordExportersAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C12 review finding 15
         services.AddSingleton<ISearchIndexAdministrationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-2 rebuild
         services.AddSingleton<IIndexedSearchAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-3 indexed query (Shadow)
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C12 WP1
         services.AddSingleton<IIndexedRecordListAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-6 indexed My Records
         services.AddSingleton<ISecurityAdministratorAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IAuditAccessAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-2 (AC-8.3)
@@ -131,6 +133,17 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<DocumentHandlers>();
         services.AddSingleton<DocumentProcessingService>();
         services.AddSingleton<EnterpriseForms.Application.Features.FormDesigner.ProtectionMigration.FieldProtectionMigrationService>();
+
+        // Phase C12 WP2/WP3: personal export jobs (feature Exports). Bounds are validated at startup (WP-0 §8, PB-09).
+        var exportOptions = configuration.GetSection(EnterpriseForms.Application.Features.Exports.ExportOptions.SectionName).Get<EnterpriseForms.Application.Features.Exports.ExportOptions>() ?? new EnterpriseForms.Application.Features.Exports.ExportOptions();
+        exportOptions.Validate();
+        services.AddSingleton(exportOptions);
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportArtifactCipher, EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.IExportRecordSource, EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.ExportJobHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.ExportGenerationService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Download.ExportDownloadHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Sweeping.ExportSweeperService>();
 
         AddDocumentProviders(services, configuration);
         return services;

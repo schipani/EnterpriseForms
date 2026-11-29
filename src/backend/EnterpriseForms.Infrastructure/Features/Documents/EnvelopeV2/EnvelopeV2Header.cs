@@ -256,6 +256,9 @@ internal sealed class EnvelopeV2KeySchedule : IDisposable
 
     public byte[] DocumentKey(ReadOnlySpan<byte> h0, ReadOnlySpan<byte> documentContext) => Expand(EnvelopeV2Format.DocumentLabel, h0, documentContext);
 
+    /// <summary>Phase C12: the single-use key of one export part attempt (H0 is the export part header prefix, the context C_exp).</summary>
+    public byte[] ExportPartKey(ReadOnlySpan<byte> h0, ReadOnlySpan<byte> exportContext) => Expand(EnvelopeV2Format.ExportPartLabel, h0, exportContext);
+
     /// <summary>Constant-time comparison of a stored commitment with the one this seed produces for <paramref name="h0"/>.</summary>
     public bool Commits(ReadOnlySpan<byte> h0, ReadOnlySpan<byte> storedCommitment)
     {

@@ -18,7 +18,7 @@ namespace AuthorizationAuthority.Application.Features.SearchAccess;
 public static class SearchAccessSchemaCoupling
 {
     /// <summary>SHA-256 (lower-case hex) of the <c>authority.schema.zed</c> this derivation mirrors (LF line endings).</summary>
-    public const string MirroredSchemaSha256Hex = "4ee4e26a5a81d369df2a310c526aba5c64e8710be32a3975445943ad7aae4c85";
+    public const string MirroredSchemaSha256Hex = "ca6a4efa45e6bc819497801ad4223433f06915c507d4fdc945221b90f6ed89b2";
 
     public static byte[] MirroredSchemaDigest { get; } = Convert.FromHexString(MirroredSchemaSha256Hex);
 

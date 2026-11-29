@@ -121,8 +121,8 @@ public sealed class KeyProviderInterfaceV2Tests
             wrapped[purpose] = await keys.WrapDataKeyAsync(Scope(OrgA, purpose), dek, (byte[])nonce.Clone(), Ct);
         }
 
-        Assert.Equal(4, wrapped.Values.Select(w => w.KeyReference).Distinct().Count());
-        Assert.Equal(4, wrapped.Values.Select(w => Convert.ToHexString(w.WrappedKeyBytes)).Distinct().Count()); // distinct keys per purpose
+        Assert.Equal(5, wrapped.Values.Select(w => w.KeyReference).Distinct().Count());
+        Assert.Equal(5, wrapped.Values.Select(w => Convert.ToHexString(w.WrappedKeyBytes)).Distinct().Count()); // distinct keys per purpose
         foreach (var (purpose, key) in wrapped)
         {
             foreach (var other in EncryptionKeyPurpose.All.Where(p => p != purpose))
@@ -140,7 +140,7 @@ public sealed class KeyProviderInterfaceV2Tests
     public async Task PurposesAreAClosedStronglyTypedSetAndServicesRefuseForeignPurposes()
     {
         Assert.Empty(typeof(EncryptionKeyPurpose).GetConstructors(BindingFlags.Public | BindingFlags.Instance));
-        Assert.Equal(["AuditorReasonNote", "Document", "FieldValue", "IdempotencyProtection"], EncryptionKeyPurpose.All.Select(p => p.Name).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["AuditorReasonNote", "Document", "ExportArtifact", "FieldValue", "IdempotencyProtection"], EncryptionKeyPurpose.All.Select(p => p.Name).Order(StringComparer.Ordinal).ToArray());
 
         var fields = new AesGcmFieldEncryptionService(Keys());
         var context = new FieldEncryptionContext(OrgA, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), "String");

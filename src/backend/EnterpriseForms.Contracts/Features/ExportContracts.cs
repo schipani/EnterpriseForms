@@ -1,0 +1,131 @@
+namespace EnterpriseForms.Contracts.Features;
+
+// Phase C12 WP2/WP3 (docs/architecture/PHASE_C12_WP0_EXPORT_CENTER_PROPOSAL.md §3.2, §3.5, §3.6, §3.8.1, §3.9, §5): Export Center wire
+// contracts. An export is never a search: a scope is a form or an explicit record list, never a value predicate (ADR-PB-004).
+
+/// <summary>
+/// The scope and options of an export. <c>ScopeKind</c> <c>Form</c> needs <c>FormDefinitionId</c>; <c>RecordList</c> needs 1..500
+/// <c>FormRecordIds</c>. <c>SelectedFieldDefinitionIds</c> null means "all readable fields". <c>PresentationIanaTimeZoneId</c> is the IANA
+/// zone of date-time values (offset-bearing ISO 8601), chosen by the client (default: the caller's effective zone).
+/// </summary>
+public sealed record ExportScopeRequest(
+    string ExportIntent,
+    string ExportFormat,
+    string ScopeKind,
+    Guid? FormDefinitionId,
+    IReadOnlyList<Guid>? FormRecordIds,
+    bool DocumentsIncluded,
+    bool RelatedRecordsIncluded,
+    IReadOnlyList<Guid>? SelectedFieldDefinitionIds,
+    string PresentationIanaTimeZoneId);
+
+/// <summary>Submission (<c>POST /exports</c>): the scope plus the synthetic Development/Testing step-up flag (PB-08 elsewhere).</summary>
+public sealed record CreateExportRequest(
+    string ExportIntent,
+    string ExportFormat,
+    string ScopeKind,
+    Guid? FormDefinitionId,
+    IReadOnlyList<Guid>? FormRecordIds,
+    bool DocumentsIncluded,
+    bool RelatedRecordsIncluded,
+    IReadOnlyList<Guid>? SelectedFieldDefinitionIds,
+    string PresentationIanaTimeZoneId,
+    bool UseDevelopmentStepUp = false);
+
+/// <summary>A field of the picker: readable in at least one in-scope record, with its classification badge (Authority-held).</summary>
+public sealed record ExportPreviewField(Guid FieldDefinitionId, Guid FormDefinitionId, string FieldLabel, string FieldDataType, string FieldClassification, int RecordCount);
+
+/// <summary>
+/// Preview (no job, nothing decrypted): counts, the field picker and the document classification badges of the caller's own projection.
+/// Document counts cover the current versions the caller can read (retained versions of full readers are added at generation).
+/// </summary>
+public sealed record ExportPreviewResponse(
+    int RecordCount,
+    int DocumentCount,
+    long DocumentTotalBytes,
+    IReadOnlyList<ExportPreviewField> Fields,
+    IReadOnlyList<string> DocumentClassifications,
+    IReadOnlyList<Guid> FormDefinitionIds,
+    bool BoundsHold,
+    int MaximumRecords,
+    int MaximumDocuments,
+    long MaximumArtifactBytes,
+    bool Lossy);
+
+/// <summary>
+/// One export job of the caller. Progress totals are the caller's own authorized set. <c>Paused</c> is not stored: the page shows it when
+/// no session advances the job. <c>ManifestSha256</c> and <c>OrganizationId</c> are shown beside the signing-key fingerprint (§3.8.1).
+/// </summary>
+public sealed record ExportJobResponse(
+    Guid ExportJobId,
+    Guid OrganizationId,
+    string ExportIntent,
+    string ExportFormat,
+    string ScopeKind,
+    Guid? FormDefinitionId,
+    bool DocumentsIncluded,
+    bool RelatedRecordsIncluded,
+    string PresentationIanaTimeZoneId,
+    string ExportJobState,
+    long JobRevision,
+    int TotalRecordCount,
+    int ProcessedRecordCount,
+    int PublishedRecordCount,
+    int CommittedPartCount,
+    int ExportedDocumentCount,
+    long ArtifactPlaintextBytes,
+    string? ManifestSha256,
+    string? LastErrorCode,
+    bool Retryable,
+    string? InvalidationReasonCode,
+    DateTimeOffset CreatedOn,
+    DateTimeOffset? GenerationDeadlineOn,
+    DateTimeOffset? ScopeExpiresOn,
+    DateTimeOffset? ReadyOn,
+    DateTimeOffset? ExpiresOn,
+    DateTimeOffset? TerminalOn,
+    bool Lossy);
+
+public sealed record ExportJobPageResponse(IReadOnlyList<ExportJobResponse> Items, string? NextCursor);
+
+/// <summary>
+/// One advance step (the app-shell runner, file-transfer lane). <c>ResumeInThisSession</c> rebinds the job to this session at the
+/// Authority (step-up); without it, a step from a session other than the current binding is 409 <c>EXPORT_RESUME_REQUIRED</c>.
+/// </summary>
+public sealed record AdvanceExportRequest(bool ResumeInThisSession = false, bool UseDevelopmentStepUp = false);
+
+/// <summary>A single-use Authority download authorization (5 minutes, bound to this session) for <c>GET /exports/{id}/content</c>.</summary>
+public sealed record CreateExportDownloadAuthorizationRequest(bool UseDevelopmentStepUp = false);
+
+public sealed record ExportDownloadAuthorizationResponse(Guid DownloadAuthorizationId, DateTimeOffset ExpiresOn);
+
+/// <summary>
+/// <c>manifest.signature.json</c> (§3.8.1): assembled from the Authority-held statement and signature. Only <c>StatementBase64</c> is
+/// signed; <c>Statement</c> is a parsed copy marked non-authoritative. Key name and version equal the statement's.
+/// </summary>
+public sealed record ExportManifestSignatureDocument(
+    string StatementBase64,
+    ExportManifestStatementCopy Statement,
+    bool StatementCopyIsAuthoritative,
+    string Algorithm,
+    string SigningKeyName,
+    int SigningKeyVersion,
+    string SignatureBase64);
+
+public sealed record ExportManifestStatementCopy(
+    string Domain,
+    Guid OrganizationId,
+    Guid ExportJobId,
+    Guid ExportAuthorizationId,
+    Guid RequestedByUserId,
+    string RecordSetDigest,
+    string ManifestSha256,
+    string? ContentSha256,
+    string ArtifactPartsDigest,
+    string Intent,
+    string Format,
+    DateTimeOffset PublishedOn);
+
+public sealed record ExportSigningKeyResponse(string KeyName, int KeyVersion, string SubjectPublicKeyInfoBase64, string Sha256Fingerprint, DateTimeOffset? NotBefore, DateTimeOffset? NotAfter, bool CurrentSigningKey);
+
+public sealed record ExportSigningKeysResponse(string Algorithm, string Domain, bool SigningAvailable, IReadOnlyList<ExportSigningKeyResponse> Keys);

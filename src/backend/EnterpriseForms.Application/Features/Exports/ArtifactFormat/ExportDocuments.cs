@@ -1,0 +1,205 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using EnterpriseForms.Integrity.Exports;
+
+namespace EnterpriseForms.Application.Features.Exports.ArtifactFormat;
+
+/// <summary>One exported value of <c>records/{id}.json</c> (invariant; option ids with the published label).</summary>
+public sealed record ExportRecordValueV1(
+    Guid FieldDefinitionId,
+    Guid? FormRecordGroupId,
+    string ItemKind,
+    Guid ItemId,
+    string FieldDataType,
+    JsonElement Value,
+    Guid? FieldOptionId,
+    string? OptionLabel);
+
+/// <summary>An exported document version of a record entry.</summary>
+public sealed record ExportRecordDocumentV1(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string EntryName, string ContentType, long ByteLength, string Sha256, bool RetainedVersion);
+
+/// <summary>
+/// <c>records/{formRecordId}.json</c> (WP-0 §3.1): the record header, form version, content revision and committed operation, the authorized
+/// typed values keyed by field and group occurrence, option ids with the published labels, the authorized child links and the exported
+/// document versions. A partial projection carries no lifecycle status and no repeating-section values.
+/// </summary>
+public sealed record ExportRecordEntryV1(
+    int SchemaVersion,
+    Guid FormRecordId,
+    Guid FormDefinitionId,
+    Guid FormVersionId,
+    long ContentRevision,
+    Guid CommittedOperationId,
+    string Projection,
+    string? RecordStatus,
+    DateTimeOffset? SubmittedOn,
+    string DateTimeTimeZone,
+    IReadOnlyList<ExportRecordValueV1> Values,
+    IReadOnlyList<Guid> ChildFormRecordIds,
+    IReadOnlyList<ExportRecordDocumentV1> Documents);
+
+/// <summary>A field label as the record's layout shows it (designer metadata, never a value).</summary>
+public sealed record ExportIndexFieldLabelV1(Guid FieldDefinitionId, string FieldLabel);
+
+/// <summary>What one processed record contributes to the manifest and layouts (kept encrypted inside the artifact, never delivered).</summary>
+public sealed record ExportIndexRecordV1(
+    Guid FormRecordId,
+    Guid FormDefinitionId,
+    Guid FormVersionId,
+    long ContentRevision,
+    Guid CommittedOperationId,
+    bool CompleteProjection,
+    string? MerkleRoot,
+    long? LeafCount,
+    IReadOnlyList<ExportManifestItemV1> Items,
+    IReadOnlyList<ExportManifestDocumentV1> Documents,
+    IReadOnlyList<Guid> DocumentFieldIds,
+    IReadOnlyList<Guid> ChildFormRecordIds,
+    IReadOnlyList<ExportManifestEntryV1> Entries,
+    IReadOnlyList<ExportIndexFieldLabelV1> FieldLabels);
+
+/// <summary>The step index entry (<c>_index/{n}.json</c>) of one advance step.</summary>
+public sealed record ExportStepIndexV1(int SchemaVersion, IReadOnlyList<ExportIndexRecordV1> Records);
+
+public static class ExportJson
+{
+    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = false,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+
+    public static byte[] Serialize<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, Options);
+
+    public static T Parse<T>(ReadOnlySpan<byte> utf8)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(utf8, Options) ?? throw new ExportArtifactFormatException("ENTRY_UNREADABLE");
+        }
+        catch (JsonException)
+        {
+            throw new ExportArtifactFormatException("ENTRY_UNREADABLE");
+        }
+    }
+
+    /// <summary>The JSON value of an invariant wire string of the given field data type (numbers stay numbers, never strings).</summary>
+    public static JsonElement TypedValue(string fieldDataType, string invariant, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(invariant);
+        ArgumentNullException.ThrowIfNull(zone);
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            switch (fieldDataType)
+            {
+                case "Integer" when long.TryParse(invariant, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer):
+                    writer.WriteNumberValue(integer);
+                    break;
+                case "Decimal" when decimal.TryParse(invariant, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number):
+                    writer.WriteRawValue(number.ToString(CultureInfo.InvariantCulture), skipInputValidation: false);
+                    break;
+                case "Boolean" when invariant is "true" or "false":
+                    writer.WriteBooleanValue(invariant == "true");
+                    break;
+                case "DateTime":
+                    writer.WriteStringValue(DateTimeIn(invariant, zone));
+                    break;
+                default:
+                    writer.WriteStringValue(invariant);
+                    break;
+            }
+        }
+
+        return JsonDocument.Parse(buffer.ToArray()).RootElement.Clone();
+    }
+
+    /// <summary>An invariant UTC instant as offset-bearing ISO 8601 in <paramref name="zone"/> (I-2). Anything else is returned unchanged.</summary>
+    public static string DateTimeIn(string invariantUtc, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        if (!DateTimeOffset.TryParse(invariantUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instant))
+        {
+            return invariantUtc;
+        }
+
+        var local = TimeZoneInfo.ConvertTime(instant, zone);
+        return local.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The IANA zone, or a refusal (never a silent substitution).</summary>
+    public static TimeZoneInfo Zone(string ianaTimeZoneId)
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(ianaTimeZoneId);
+        }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        {
+            throw new Common.BusinessException("INVALID_REQUEST", 422, "presentation_iana_time_zone_id is not a known IANA time zone");
+        }
+    }
+}
+
+/// <summary>
+/// The lossy CSV (WP-0 §3.1, I-3) rendered from the archive's record entries: one form, one row per record, one column per included field,
+/// no documents, related records or repeating-section values. Headers: record id, form version, content revision, then each field's label
+/// (date-time headers name the time zone). Deterministic, so publication and download compute the same <c>contentSha256</c>.
+/// </summary>
+public sealed class ExportCsvRenderer
+{
+    private readonly IReadOnlyList<ExportManifestFieldV1> fields;
+    private readonly string timeZone;
+
+    public ExportCsvRenderer(IReadOnlyList<ExportManifestFieldV1> fields, string timeZone)
+    {
+        this.fields = fields ?? throw new ArgumentNullException(nameof(fields));
+        this.timeZone = timeZone;
+    }
+
+    public byte[] Header()
+    {
+        var cells = new List<string> { ExportCsv.StringCell("formRecordId"), ExportCsv.StringCell("formVersionId"), ExportCsv.StringCell("contentRevision") };
+        cells.AddRange(fields.Select(f => ExportCsv.StringCell(f.FieldDataType == "DateTime" ? f.FieldLabel + " [" + timeZone + "]" : f.FieldLabel)));
+        return [.. ExportCsv.ByteOrderMark, .. Encoding.UTF8.GetBytes(ExportCsv.Row(cells))];
+    }
+
+    public byte[] Row(ExportRecordEntryV1 record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var cells = new List<string>
+        {
+            ExportCsv.TypedCell(record.FormRecordId.ToString("D")),
+            ExportCsv.TypedCell(record.FormVersionId.ToString("D")),
+            ExportCsv.TypedCell(record.ContentRevision.ToString(CultureInfo.InvariantCulture)),
+        };
+        foreach (var field in fields)
+        {
+            var values = record.Values.Where(v => v.FieldDefinitionId == field.FieldDefinitionId && v.FormRecordGroupId is null).ToList();
+            if (field.FieldDataType == "Option")
+            {
+                cells.Add(ExportCsv.StringCell(string.Join("; ", values.Select(v => v.OptionLabel ?? string.Empty))));
+            }
+            else if (field.FieldDataType == "String")
+            {
+                cells.Add(ExportCsv.StringCell(values.Count == 0 ? string.Empty : values[0].Value.GetString()));
+            }
+            else
+            {
+                cells.Add(ExportCsv.TypedCell(values.Count == 0 ? string.Empty : values[0].Value.ValueKind switch
+                {
+                    JsonValueKind.String => values[0].Value.GetString(),
+                    JsonValueKind.True => "true",
+                    JsonValueKind.False => "false",
+                    _ => values[0].Value.GetRawText(),
+                }));
+            }
+        }
+
+        return Encoding.UTF8.GetBytes(ExportCsv.Row(cells));
+    }
+}

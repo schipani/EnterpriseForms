@@ -58,7 +58,7 @@ public sealed class SecurityCommandService(IAuthorityStore store, IFaultInjector
             CommandRequestDigest = requestDigest,
             ExpectedAuthorizationRevision = request.ExpectedAuthorizationRevision,
             // G27: keep untrusted step-up evidence out of rejected commands, including refusals before planning.
-            CommandPayloadJson = request.CommandKind is SecurityCommandKind.CreateShare or SecurityCommandKind.UpdateShareScope or SecurityCommandKind.RevokeShare or SecurityCommandKind.TransferOwnership
+            CommandPayloadJson = request.CommandKind is SecurityCommandKind.CreateShare or SecurityCommandKind.UpdateShareScope or SecurityCommandKind.RevokeShare or SecurityCommandKind.TransferOwnership or SecurityCommandKind.UpdateRecordExporters
                 ? "{}"
                 : request.CommandPayload.GetRawText(),
             CommandReasonText = request.ChangeReason,

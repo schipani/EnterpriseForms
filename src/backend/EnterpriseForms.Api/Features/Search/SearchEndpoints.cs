@@ -102,6 +102,28 @@ public static class SearchEndpoints
             .WithName("UpdateFieldSearchers")
             .WithSummary("Grants or revokes the form's field_searcher relation (query permission for its approved fields) for users or teams. Security administrators only. Form access, record ownership and design access never imply it.");
 
+        // C12 review finding 15: the form's current record exporters (Authority desired state, users only), for the "Record exporters" card.
+        designer.MapGet("/record-exporters", static async Task<Ok<RecordExportersResponse>> (Guid formDefinitionId, HttpContext http, FieldSearchPolicyHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await handlers.GetRecordExportersAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetRecordExporters")
+            .WithSummary("The users who currently hold the form's record_exporter relation (export permission, PG-068), as the Authority holds them (users only). Security administrators (administer_security) only; 403 for everyone else; one 404 for an absent or foreign form. Read-only: no security command and no authorization-revision change.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Phase C12 WP1 (OD-C12-3 A): the form's export permission, beside field search access (feature Search, "Record exporters" card).
+        designer.MapPut("/record-exporters", static async Task<NoContent> (Guid formDefinitionId, UpdateRecordExportersRequest request, HttpContext http, FieldSearchPolicyHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                await handlers.UpdateRecordExportersAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, request, cancellationToken).ConfigureAwait(false);
+                return TypedResults.NoContent();
+            })
+            .WithName("UpdateRecordExporters")
+            .WithSummary("Grants or revokes the form's record_exporter relation (export permission, PG-068) for users only. Security administrators (administer_security) only, with step-up (useDevelopmentStepUp: the synthetic Development/Testing path; elsewhere refused with PB08_STEP_UP_NOT_AVAILABLE until PB-08). The Authority refuses a grant to the caller (403 EXPORT_SELF_GRANT_REFUSED). Export never implies read, and read, form access, record ownership and design access never imply export.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
     }
 }

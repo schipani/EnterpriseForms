@@ -144,13 +144,13 @@
     },
     {
       "path": "docs/architecture/FEATURE_OWNERSHIP_MATRIX.md",
-      "sha256": "2d3ee3b21a58e5121a1c3903dc8388bcf9e8b006aa36bb6a63b578f958e9aeab",
-      "bytes": 21026
+      "sha256": "16e86b1a96793ad91dcc02821336c67577cda296a396f7b905869db0f6ae2630",
+      "bytes": 22585
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "1f6d0b26fbe6de0cff1b2aab8e159112596c72b0608ce76bc39c42349639da71",
-      "bytes": 19382
+      "sha256": "6476a2bfef2aa2c1718147f66fef44890a55197fd242bdafbb3ea977df289f53",
+      "bytes": 19436
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -299,8 +299,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C12_WP0_EXPORT_CENTER_PROPOSAL.md",
-      "sha256": "140f11f1433854cd669024ad42c00a09b592ca1626c371bfd0d4bdb457028b1f",
-      "bytes": 74853
+      "sha256": "faa3be1a7db86e1d89df728b5456c03859079d17f77506ff83ea4d6a83e134d7",
+      "bytes": 101068
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -499,8 +499,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "97c53608936d725f6e8034e5c28f561e70ff839953158cde297e70db16f7580c",
-      "bytes": 386646
+      "sha256": "3ab553f256aeac88cab058ca49d7e50b02c16762a1c1ad9be7ad17aa24fcd668",
+      "bytes": 389788
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -543,6 +543,11 @@
       "bytes": 31568
     },
     {
+      "path": "docs/dynamic-forms/export-manifest-seal-format.md",
+      "sha256": "16382f2c64c0b108ef6948023bc2c0c6faa1c3ba7ad8f2d8c1e774e554f546b0",
+      "bytes": 11677
+    },
+    {
       "path": "docs/dynamic-forms/row-integrity-format.md",
       "sha256": "bfac466c0ba2442a5e92752ff14632ee75d40156968554bf72216671543b5044",
       "bytes": 18477
@@ -574,8 +579,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "3789dfc8a2ade482f3b049ef7a2dba0c68e84aaec24d5678d1ec47c213dac513",
-      "bytes": 48426
+      "sha256": "b4943583ead98c240dc57445db47e30184ef8630cf15fbca6ac99a5222033657",
+      "bytes": 49796
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",
@@ -594,8 +599,8 @@
     },
     {
       "path": "docs/infrastructure/STAGING_PREPARATION_INDEXED_SEARCH.md",
-      "sha256": "5af226049739dbc7c29304d79e5b2a2829e760372c9870469562661a1a50cf1e",
-      "bytes": 26013
+      "sha256": "9a6c89655a0382a3659a6901ad46ed794dd727066ea71ff0acf0f91e1e0856ec",
+      "bytes": 26121
     },
     {
       "path": "docs/performance/PB09_BENCHMARK_ACCEPTANCE_MATRIX.csv",
@@ -919,8 +924,8 @@
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
-      "sha256": "f0194f199bdad4bca8e5ddae146126e36651daaa0d0dc5579a2243750811e454",
-      "bytes": 69555
+      "sha256": "c2f6316454bf893c7db30534ce192d35888cebf72c157df234e3ecd35591297d",
+      "bytes": 71844
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.md",
@@ -1024,8 +1029,8 @@
     },
     {
       "path": "docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md",
-      "sha256": "1412583cb9dbcaea1ce6eb2b498f5fafc3d7ff88e6ba11dd9df37781c50f8119",
-      "bytes": 13501
+      "sha256": "d0b872d24ed123c22c2b34764f89412bc192539275a5df339b2a2d7591c140e7",
+      "bytes": 14901
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",
@@ -1121,6 +1126,11 @@
       "path": "scripts/ci/summarize_trx.py",
       "sha256": "4930175f3aeddcfe285e6d1c53d43cfa487a50dd6702e5c852ca5b299cde4265",
       "bytes": 1750
+    },
+    {
+      "path": "scripts/ci/test_ignored_sources.py",
+      "sha256": "ad44d885151abae639965df7aba7d601c0ed4566116d21fa31ba291d3c17d568",
+      "bytes": 3068
     },
     {
       "path": "scripts/ci/test_stage_b_groups.py",
@@ -1584,8 +1594,8 @@
     },
     {
       "path": "trust_authority/spicedb.schema.zed",
-      "sha256": "bc1fc8022af81133f7f28a3648fef683fc777fac7b5d163eff360da3535b11f2",
-      "bytes": 2725
+      "sha256": "d6b29cc3c77e0399e531a1fc41c67cfc844db6621571894838933d025c03a4e2",
+      "bytes": 3165
     },
     {
       "path": "trust_authority/trust-authority.openapi.yaml",

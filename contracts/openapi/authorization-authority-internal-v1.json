@@ -1519,6 +1519,392 @@
         }
       }
     },
+    "/internal/v1/export-authorizations/resolve": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Resolves an export scope from Authority facts only (registry record-to-form binding, discover, desired-state parent edges, accepted heads): discoverability of the whole set first (one non-enumerating 404 EXPORT_SCOPE_NOT_AVAILABLE), then bounds (422 EXPORT_SCOPE_TOO_LARGE), then export_records on every form incl. child forms (403 EXPORT_PERMISSION_REQUIRED). Preview persists nothing; Submit (step-up) creates the authorization (journal ExportAuthorized); Resume (step-up) requires an unchanged scope and record set and rebinds the authorization to the calling session. Never advances the authorization revision.",
+        "operationId": "ResolveExportScope",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportScopeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportScopeResolution"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/check/generation": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Generation step check: the caller's own authorization, live session equal to the generation binding, not revoked, before the generation deadline and scopeExpiresOn, and export_records on every form. Records nothing.",
+        "operationId": "CheckExportGenerationAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportAuthorizationCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAuthorizationCheckResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/check/publication": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Publication step check: as the generation check (session binding, generation deadline, scopeExpiresOn, export_records on every form). Records nothing.",
+        "operationId": "CheckExportPublicationAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportAuthorizationCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAuthorizationCheckResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/check/download": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Download re-check: the caller's own published export, live session equal to the consumed download authorization's session, not revoked, before the artifact expiry and scopeExpiresOn, and export_records on every form. Records nothing.",
+        "operationId": "CheckExportDownloadAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportDownloadCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAuthorizationCheckResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/check/published-read": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Published-read check (signature document): the requester's own published export from any live session of theirs, not revoked, before the artifact expiry, and export_records on every form. Records nothing.",
+        "operationId": "CheckExportPublishedReadAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportAuthorizationCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAuthorizationCheckResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/publication": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Receives the exact manifest.json bytes and the committed part list, computes the manifest digest, checks the manifest against Authority facts (record set, heads, Merkle roots for complete projections only, exact child links, readable and downloadable item identities, retained versions, classifications, conventions) and then signs the canonical statement (ES256, export manifest seal key). Once per job: an identical retry returns the stored statement and signature; other inputs refuse and revoke (409). A claim the Authority cannot confirm: 422 EXPORT_MANIFEST_REJECTED and revocation. Journal ExportPublished.",
+        "operationId": "BindExportPublication",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindExportPublicationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPublication"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/download-authorizations": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Step-up; a published, unexpired export of the caller with export_records still held: a single-use download authorization bound to the calling session (5 minutes). Journal ExportDownloadAuthorized.",
+        "operationId": "IssueExportDownloadAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueExportDownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDownloadAuthorizationIssued"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/download-authorizations/{exportDownloadAuthorizationId}/consume": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Consumes the download authorization once (unused, unexpired, same session, this export) and returns the Authority-held publication (digests, part list, statement, signature) the server verifies before the first byte. Journal ExportDownloadStarted.",
+        "operationId": "ConsumeExportDownloadAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exportDownloadAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumeExportDownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDownloadAdmission"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/revoke": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Revoke-only (cancel, invalidate, expiry), by authorization or job id: the requester (user assertion) or the business workload alone. Idempotent; journal ExportAuthorizationRevoked.",
+        "operationId": "RevokeExportAuthorization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeExportAuthorizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAuthorizationRevocation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/signing-keys": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "The pinned export manifest seal keys from Authority configuration (never a database): name, version, SubjectPublicKeyInfo, SHA-256 fingerprint and validity window. Recipients trust fingerprints obtained from release evidence and operator documentation.",
+        "operationId": "GetExportSigningKeys",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSigningKeys"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/operator/organizations": {
       "post": {
         "tags": [
@@ -3274,6 +3660,37 @@
         }
       }
     },
+    "/internal/v1/record-exporters": {
+      "post": {
+        "tags": [
+          "FieldSearch"
+        ],
+        "summary": "Phase C12 (review finding 15): the users holding the form's record_exporter relation (desired state; users only). administer_security only (403); one 404 for an absent, foreign or inactive form. Read-only: no security command, no revision change.",
+        "operationId": "GetRecordExporters",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordExportersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordExportersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/security-administrators": {
       "post": {
         "tags": [
@@ -3850,6 +4267,39 @@
           }
         }
       },
+      "BindExportPublicationRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64",
+          "manifest_base64",
+          "parts"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "manifest_base64": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportArtifactPart"
+            }
+          },
+          "content_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "BootstrapIdentity": {
         "required": [
           "authority_user_id",
@@ -4097,6 +4547,22 @@
             "items": {
               "$ref": "#/components/schemas/StagedContentItem"
             }
+          }
+        }
+      },
+      "ConsumeExportDownloadRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
           }
         }
       },
@@ -4435,6 +4901,635 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ExportArtifactPart": {
+        "required": [
+          "part_sequence",
+          "part_attempt_id",
+          "ciphertext_sha256_hex"
+        ],
+        "type": "object",
+        "properties": {
+          "part_sequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "part_attempt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ciphertext_sha256_hex": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportAuthorizationCheckRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportAuthorizationCheckResult": {
+        "required": [
+          "export_authorization_id",
+          "export_job_id",
+          "record_set_digest_hex",
+          "scope_expires_on",
+          "generation_deadline_on",
+          "artifact_expires_on",
+          "authorization_revision",
+          "publication",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "export_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "export_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "record_set_digest_hex": {
+            "type": "string"
+          },
+          "scope_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "generation_deadline_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "artifact_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "publication": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExportPublication"
+              }
+            ]
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportAuthorizationRevocation": {
+        "required": [
+          "export_authorization_id",
+          "export_job_id",
+          "revoked_on",
+          "reason_code",
+          "already_revoked",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "export_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "export_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revoked_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "already_revoked": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportDownloadAdmission": {
+        "required": [
+          "export_download_authorization_id",
+          "export_authorization_id",
+          "export_job_id",
+          "consumed_on",
+          "scope_expires_on",
+          "authorization_revision",
+          "publication",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "export_download_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "export_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "export_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "consumed_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scope_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "publication": {
+            "$ref": "#/components/schemas/ExportPublication"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportDownloadAuthorizationIssued": {
+        "required": [
+          "export_download_authorization_id",
+          "export_authorization_id",
+          "expires_on",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "export_download_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "export_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportDownloadCheckRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64",
+          "export_download_authorization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "export_download_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportFieldClassification": {
+        "required": [
+          "form_definition_id",
+          "field_definition_id",
+          "field_data_type",
+          "field_classification",
+          "protection_mode"
+        ],
+        "type": "object",
+        "properties": {
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "field_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "field_data_type": {
+            "type": "string"
+          },
+          "field_classification": {
+            "type": "string"
+          },
+          "protection_mode": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportPublication": {
+        "required": [
+          "manifest_sha256_hex",
+          "record_set_digest_hex",
+          "artifact_parts_digest_hex",
+          "content_sha256_hex",
+          "parts",
+          "statement_base64",
+          "signature_base64",
+          "algorithm",
+          "signing_key_name",
+          "signing_key_version",
+          "published_on",
+          "artifact_expires_on"
+        ],
+        "type": "object",
+        "properties": {
+          "manifest_sha256_hex": {
+            "type": "string"
+          },
+          "record_set_digest_hex": {
+            "type": "string"
+          },
+          "artifact_parts_digest_hex": {
+            "type": "string"
+          },
+          "content_sha256_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportArtifactPart"
+            }
+          },
+          "statement_base64": {
+            "type": "string"
+          },
+          "signature_base64": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "signing_key_name": {
+            "type": "string"
+          },
+          "signing_key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "published_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "artifact_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ExportResolvedRecord": {
+        "required": [
+          "form_record_id",
+          "form_definition_id",
+          "committed_operation_id",
+          "committed_content_revision",
+          "parent_form_record_id"
+        ],
+        "type": "object",
+        "properties": {
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committed_operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committed_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "parent_form_record_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportScopeRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64",
+          "mode",
+          "export_job_id",
+          "export_intent",
+          "export_format",
+          "scope_kind",
+          "form_definition_id",
+          "form_record_ids",
+          "related_records_included",
+          "documents_included",
+          "selected_field_definition_ids",
+          "presentation_iana_time_zone_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "export_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "export_intent": {
+            "type": "string"
+          },
+          "export_format": {
+            "type": "string"
+          },
+          "scope_kind": {
+            "type": "string"
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "form_record_ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "related_records_included": {
+            "type": "boolean"
+          },
+          "documents_included": {
+            "type": "boolean"
+          },
+          "selected_field_definition_ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "presentation_iana_time_zone_id": {
+            "type": "string"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExportScopeResolution": {
+        "required": [
+          "mode",
+          "export_authorization_id",
+          "export_job_id",
+          "records",
+          "form_definition_ids",
+          "fields",
+          "scope_digest_hex",
+          "record_set_digest_hex",
+          "scope_expires_on",
+          "generation_deadline_on",
+          "authorization_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "export_authorization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "export_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportResolvedRecord"
+            }
+          },
+          "form_definition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportFieldClassification"
+            }
+          },
+          "scope_digest_hex": {
+            "type": "string"
+          },
+          "record_set_digest_hex": {
+            "type": "string"
+          },
+          "scope_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "generation_deadline_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportSigningKey": {
+        "required": [
+          "key_name",
+          "key_version",
+          "subject_public_key_info_base64",
+          "sha256_fingerprint_hex",
+          "not_before",
+          "not_after",
+          "current_signing_key"
+        ],
+        "type": "object",
+        "properties": {
+          "key_name": {
+            "type": "string"
+          },
+          "key_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "subject_public_key_info_base64": {
+            "type": "string"
+          },
+          "sha256_fingerprint_hex": {
+            "type": "string"
+          },
+          "not_before": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "not_after": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "current_signing_key": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportSigningKeys": {
+        "required": [
+          "algorithm",
+          "domain",
+          "signing_available",
+          "keys"
+        ],
+        "type": "object",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "signing_available": {
+            "type": "boolean"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportSigningKey"
+            }
           }
         }
       },
@@ -5446,6 +6541,28 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "IssueExportDownloadRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -10854,6 +11971,57 @@
           }
         }
       },
+      "RecordExportersRequest": {
+        "required": [
+          "organization_id",
+          "form_definition_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RecordExportersResponse": {
+        "required": [
+          "form_definition_id",
+          "user_ids",
+          "authorization_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "RecordSecurityChange": {
         "required": [
           "change_kind",
@@ -11044,6 +12212,38 @@
           "resource_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "RevokeExportAuthorizationRequest": {
+        "required": [
+          "organization_id",
+          "export_authorization_id",
+          "export_job_id",
+          "reason_code"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "export_authorization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "export_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reason_code": {
+            "type": "string"
           }
         }
       },
@@ -12242,7 +13442,8 @@
           "CancelOrganizationMembershipRequest",
           "ReplaceOrganizationMembershipRequest",
           "PrepareFormVersionPublication",
-          "ResolveFormVersionPublication"
+          "ResolveFormVersionPublication",
+          "UpdateRecordExporters"
         ]
       },
       "SecurityCommandOutcome": {
@@ -13956,6 +15157,9 @@
     },
     {
       "name": "Content"
+    },
+    {
+      "name": "Exports"
     },
     {
       "name": "Operator"

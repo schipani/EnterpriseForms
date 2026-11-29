@@ -90,6 +90,22 @@ export type FieldSearchStatusResponse = S["FieldSearchStatusResponse"];
 export type ApproveFieldSearchRequest = S["ApproveFieldSearchRequest"];
 export type WithdrawFieldSearchRequest = S["WithdrawFieldSearchRequest"];
 export type UpdateFieldSearchersRequest = S["UpdateFieldSearchersRequest"];
+export type UpdateRecordExportersRequest = S["UpdateRecordExportersRequest"];
+export type RecordExportersResponse = S["RecordExportersResponse"];
+/** Phase C12 (WP-0 §3.2–§3.9): personal export jobs. Codes are the server's (AuthorizedProjection only; JsonArchive or Csv; Form or RecordList). */
+export type ExportScopeRequest = S["ExportScopeRequest"];
+export type CreateExportRequest = S["CreateExportRequest"];
+export type ExportPreviewResponse = S["ExportPreviewResponse"];
+export type ExportPreviewField = S["ExportPreviewField"];
+export type ExportJobResponse = S["ExportJobResponse"];
+export type ExportJobPageResponse = S["ExportJobPageResponse"];
+export type AdvanceExportRequest = S["AdvanceExportRequest"];
+export type ExportDownloadAuthorizationResponse = S["ExportDownloadAuthorizationResponse"];
+export type ExportManifestSignatureDocument = S["ExportManifestSignatureDocument"];
+export type ExportSigningKeysResponse = S["ExportSigningKeysResponse"];
+export type ExportSigningKeyResponse = S["ExportSigningKeyResponse"];
+export type ExportFormat = "JsonArchive" | "Csv";
+export type ExportScopeKind = "Form" | "RecordList";
 export type FieldSearchAdministrationResponse = S["FieldSearchAdministrationResponse"];
 export type FieldSearchAdministrationFormResponse = S["FieldSearchAdministrationFormResponse"];
 export type SecurityAdministratorsResponse = S["SecurityAdministratorsResponse"];
@@ -388,6 +404,9 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       approveFieldSearch: (formDefinitionId: string, fieldDefinitionId: string, request: ApproveFieldSearchRequest) => write<FieldSearchConfigurationResponse>("POST", "forms.approveFieldSearch", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       withdrawFieldSearch: (formDefinitionId: string, fieldDefinitionId: string, request: WithdrawFieldSearchRequest) => write<FieldSearchConfigurationResponse>("POST", "forms.withdrawFieldSearch", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       updateFieldSearchers: (formDefinitionId: string, request: UpdateFieldSearchersRequest) => write<void>("PUT", "forms.updateFieldSearchers", { formDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
+      /** Phase C12 (OD-C12-3): grants or revokes record_exporter for users only (Security Administrators, step-up; self-grant refused by the Authority). */
+      recordExporters: (formDefinitionId: string, signal?: AbortSignal) => read<RecordExportersResponse>("forms.recordExporters", { formDefinitionId }, undefined, "interactive-read", signal),
+      updateRecordExporters: (formDefinitionId: string, request: UpdateRecordExportersRequest) => write<void>("PUT", "forms.updateRecordExporters", { formDefinitionId }, request, { lane: "security", resourceKey: `form:${formDefinitionId}`, responseKind: "none" }),
       downgradeProtection: (formDefinitionId: string, fieldDefinitionId: string, request: DowngradeFieldProtectionRequest) => write<FieldProtectionResponse>("POST", "forms.downgradeProtection", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       cancelProtectionDowngrade: (formDefinitionId: string, fieldDefinitionId: string, request: CancelFieldProtectionDowngradeRequest) => write<FieldProtectionResponse>("POST", "forms.cancelProtectionDowngrade", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       access: (formDefinitionId: string, signal?: AbortSignal) => read<FormAccessResponse>("forms.access", { formDefinitionId }, undefined, "interactive-read", signal),
@@ -576,6 +595,36 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       unreadCount: (signal?: AbortSignal) => read<NotificationUnreadCountResponse>("notifications.unreadCount", undefined, undefined, "background-read", signal),
       read: (userNotificationId: string) => write<void>("POST", "notifications.read", { userNotificationId }, {}, { resourceKey: `notification:${userNotificationId}`, responseKind: "none" }),
       dismiss: (userNotificationId: string) => write<void>("POST", "notifications.dismiss", { userNotificationId }, {}, { resourceKey: `notification:${userNotificationId}`, responseKind: "none" }),
+    },
+    /**
+     * Phase C12 (WP-0 §3.2–§3.9; PG-068, PG-026): personal export jobs. Every scope, permission, step-up, session binding and download
+     * decision is the Authority's. The artifact itself is never read here: it downloads browser-natively from EXPORT_CONTENT_PATH.
+     */
+    exports: {
+      /** Counts, the field picker with classifications and whether the bounds hold. Changes nothing (no job, no step-up, nothing decrypted). */
+      preview: (request: ExportScopeRequest) => write<ExportPreviewResponse>("POST", "exports.preview", undefined, request, { lane: "interactive-read" }),
+      /** Submission with step-up. Pass the same idempotencyKey for every attempt of one submission, so a retry reaches the same job. */
+      create: (request: CreateExportRequest, idempotencyKey: string) => write<ExportJobResponse>("POST", "exports.create", undefined, request, { idempotent: true, idempotencyKey, lane: "interactive-write", resourceKey: "exports" }),
+      /** The caller's own exports, newest first (keyset). */
+      mine: (cursor?: string, signal?: AbortSignal) => read<ExportJobPageResponse>("exports.mine", undefined, cursor ? { cursor } : undefined, "interactive-read", signal),
+      /** One of the caller's exports; the ETag is "{exportJobId}:{jobRevision}". */
+      get: (exportJobId: string, signal?: AbortSignal, lane: OperationLane = "interactive-read") => read<ExportJobResponse>("exports.get", { exportJobId }, undefined, lane, signal),
+      /**
+       * One bounded generation or publication step on the file-transfer lane (WP-0 §3.5). Not idempotency-keyed and never retried by the
+       * coordinator: the export runner owns backoff, and the server lease serializes competing steps.
+       */
+      advance: (exportJobId: string, request: AdvanceExportRequest, signal?: AbortSignal) =>
+        coordinator.execute<ExportJobResponse>({ lane: "file-transfer", method: "POST", endpointKey: "exports.advance", pathParams: { exportJobId }, payload: request, timeoutMilliseconds: 120_000 }, signal),
+      /** If-Match carries the ETag "{exportJobId}:{jobRevision}" read last (412 when stale). */
+      cancel: (exportJobId: string, jobRevision: number | string) => write<ExportJobResponse>("POST", "exports.cancel", { exportJobId }, undefined, { resourceKey: `export:${exportJobId}`, expectedRevision: `${exportJobId}:${jobRevision}` }),
+      retry: (exportJobId: string, jobRevision: number | string) => write<ExportJobResponse>("POST", "exports.retry", { exportJobId }, undefined, { resourceKey: `export:${exportJobId}`, expectedRevision: `${exportJobId}:${jobRevision}` }),
+      /** A single-use Authority download authorization (five minutes, this session) with step-up. */
+      authorizeDownload: (exportJobId: string, useDevelopmentStepUp: boolean) => write<ExportDownloadAuthorizationResponse>("POST", "exports.authorizeDownload", { exportJobId }, { useDevelopmentStepUp }, { lane: "security", resourceKey: `export:${exportJobId}` }),
+      /** manifest.signature.json of a Ready export, assembled from the Authority-held statement and signature. */
+      manifestSignature: (exportJobId: string, downloadAuthorizationId?: string, signal?: AbortSignal) =>
+        read<ExportManifestSignatureDocument>("exports.manifestSignature", { exportJobId }, downloadAuthorizationId ? { downloadAuthorizationId } : undefined, "interactive-read", signal),
+      /** The Authority's pinned export manifest seal keys. */
+      signingKeys: (signal?: AbortSignal) => read<ExportSigningKeysResponse>("exports.signingKeys", undefined, undefined, "background-read", signal),
     },
     /** C8 M3: regional defaults, personal regional preferences (If-Match carries the revision read) and the typed catalog. */
     regional: {

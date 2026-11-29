@@ -29,6 +29,8 @@ public static class AuthorityRuntimeGrants
         "organization_onboarding_requests", "organization_onboarding_owners", "organization_onboarding_approvals",
         "organization_owner_recovery_cases", "organization_owner_recovery_subjects", "organization_owner_recovery_approvals", "organization_recovered_owner_probations",
         "form_version_publications", "share_resource_metadata", "share_document_bindings",
+        // Phase C12 WP1: export authorizations (revocation, rebind and the once-only publication binding are updates; never deleted by the runtime).
+        "export_authorizations", "export_download_authorizations",
     ];
 
     /// <summary>

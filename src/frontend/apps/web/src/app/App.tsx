@@ -3,6 +3,7 @@ import CoordinatorWorker from "@enterpriseforms/work-queue/worker?worker";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { useState } from "react";
+import { ExportRunnerProvider } from "../features/exports/runner";
 import { FormattingSync } from "./FormattingSync";
 import { createAppRouter } from "./router";
 
@@ -29,7 +30,10 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <SessionProvider>
           <FormattingSync />
-          <RouterProvider router={router} />
+          {/* Phase C12: the tab's export runner lives beside the router, so navigation never stops an export (WP-0 §3.5). */}
+          <ExportRunnerProvider>
+            <RouterProvider router={router} />
+          </ExportRunnerProvider>
         </SessionProvider>
       </QueryClientProvider>
     </RuntimeProvider>

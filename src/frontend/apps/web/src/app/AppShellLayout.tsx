@@ -264,6 +264,9 @@ function MobileMenu({ items }: { items: Array<{ to: string; label: string }> }) 
               <DropdownMenu.Item className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: "/app/user/regional" })}>
                 Preferences
               </DropdownMenu.Item>
+              <DropdownMenu.Item className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: "/app/jobs" })}>
+                My jobs
+              </DropdownMenu.Item>
             </div>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -306,6 +309,10 @@ function UserMenu() {
           </DropdownMenu.Item>
           <DropdownMenu.Item className={menuItemClass} onSelect={() => void navigate({ to: "/app/user/regional" })}>
             Preferences
+          </DropdownMenu.Item>
+          {/* Phase C12: PG-026, the person's own exports and uploads. */}
+          <DropdownMenu.Item className={menuItemClass} onSelect={() => void navigate({ to: "/app/jobs" })}>
+            My jobs
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 h-px bg-line" />
           <DropdownMenu.Item className={menuItemClass} onSelect={signOut}>

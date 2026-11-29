@@ -75,6 +75,22 @@ public static class AuditActions
     public const string UserProfileUpdated = "USER_PROFILE_UPDATED";
     public const string FieldSearchWithdrawn = "FIELD_SEARCH_WITHDRAWN";
     public const string FieldSearchersChanged = "FIELD_SEARCHERS_CHANGED";
+
+    /// <summary>Phase C12 WP1: who may export the form's records changed (counts only; the Authority command is the evidence).</summary>
+    public const string RecordExportersChanged = "RECORD_EXPORTERS_CHANGED";
+
+    // Phase C12 WP2/WP3 (WP-0 §3.10): export jobs. Identifiers, counts, codes and digests only (no values, file names or predicates).
+    public const string ExportRequested = "EXPORT_REQUESTED";
+    public const string ExportRefused = "EXPORT_REFUSED";
+    public const string ExportRecordIncluded = "EXPORT_RECORD_INCLUDED";
+    public const string ExportGenerated = "EXPORT_GENERATED";
+    public const string ExportInvalidated = "EXPORT_INVALIDATED";
+    public const string ExportCancelled = "EXPORT_CANCELLED";
+    public const string ExportFailed = "EXPORT_FAILED";
+    public const string ExportDownloadStarted = "EXPORT_DOWNLOAD_STARTED";
+    public const string ExportDownloaded = "EXPORT_DOWNLOADED";
+    public const string ExportDownloadFailed = "EXPORT_DOWNLOAD_FAILED";
+    public const string ExportExpired = "EXPORT_EXPIRED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";
 

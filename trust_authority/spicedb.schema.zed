@@ -24,9 +24,14 @@ definition form_definition {
     relation form_user: user | team#participant
     // Phase C7 M2 (OD-4): explicit query permission for the form's AC-6-approved fields; no other relation implies it.
     relation field_searcher: user | team#participant
+    // Phase C12 (OD-C12-3 A, C-209): explicit export permission, users only (no team subjects: an Organization Owner can change
+    // team membership). Granted only by administer_security (UpdateRecordExporters, step-up, no self-grant); evaluated only by
+    // the Authority export-authorization service. Read never implies it and it never implies read.
+    relation record_exporter: user
     permission design = designer
     permission create_record = form_user
     permission query_fields = field_searcher
+    permission export_records = record_exporter
 }
 
 // A share represents recipients only; scope attaches this share to specific

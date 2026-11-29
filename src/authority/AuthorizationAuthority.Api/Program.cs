@@ -153,6 +153,9 @@ public sealed class Program
         builder.Services.AddSingleton(catalogueOptions);
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Catalogue.SearchCatalogueService>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Catalogue.ProtectionReconciliationService>();
+        // Phase C12 WP1: the export-authorization service (no security command, no revision change) and its separate manifest seal
+        // (Exports:ManifestSeal; LocalDevelopment/VaultTransit in Development/Testing only, Unavailable elsewhere; startup refuses a shared key).
+        builder.Services.AddExportAuthorization(builder.Configuration, builder.Environment);
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());
         // SEC-BL-01 WP-5a.1: refuse to start before the work loop when D+ would have no durable finding store (Development/Testing).
@@ -239,6 +242,7 @@ public sealed class Program
         AuthorizationAuthority.Api.Features.SecurityOverview.SecurityOverviewEndpoints.MapSecurityOverviewEndpoints(app); // C8 M4-4
         app.MapContentEndpoints();
         app.MapCatalogueEndpoints();
+        AuthorizationAuthority.Api.Features.Exports.ExportAuthorizationEndpoints.MapExportAuthorizationEndpoints(app); // Phase C12 WP1
         app.MapOperatorEndpoints();
         AuthorizationAuthority.Api.Features.PlatformOperators.PlatformEndpoints.MapPlatformEndpoints(app);
         AuthorizationAuthority.Api.Features.PlatformOperators.OrganizationOnboardingEndpoints.MapOrganizationOnboardingEndpoints(app);

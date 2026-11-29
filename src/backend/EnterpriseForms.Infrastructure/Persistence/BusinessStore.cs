@@ -999,8 +999,8 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         private const int AccessRequestLockClass = 110_011;
 
         public async Task InsertNotificationIfAbsentAsync(Domain.Features.Notifications.UserNotification n, CancellationToken cancellationToken) =>
-            await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO user_notifications (user_notification_id, tenant_id, recipient_user_id, notification_kind_name, notification_created_on, target_form_record_id, target_upload_session_id, source_security_command_id, notification_read_on, notification_dismissed_on)
-VALUES ({n.UserNotificationId}, {n.TenantId}, {n.RecipientUserId}, {n.NotificationKindName}, {n.NotificationCreatedOn}, {n.TargetFormRecordId}, {n.TargetUploadSessionId}, {n.SourceSecurityCommandId}, NULL, NULL)
+            await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO user_notifications (user_notification_id, tenant_id, recipient_user_id, notification_kind_name, notification_created_on, target_form_record_id, target_upload_session_id, target_export_job_id, source_security_command_id, notification_read_on, notification_dismissed_on)
+VALUES ({n.UserNotificationId}, {n.TenantId}, {n.RecipientUserId}, {n.NotificationKindName}, {n.NotificationCreatedOn}, {n.TargetFormRecordId}, {n.TargetUploadSessionId}, {n.TargetExportJobId}, {n.SourceSecurityCommandId}, NULL, NULL)
 ON CONFLICT DO NOTHING", cancellationToken).ConfigureAwait(false);
 
         public Task<bool> NotificationExistsForCommandAsync(Guid tenantId, Guid recipientUserId, string notificationKindName, Guid sourceSecurityCommandId, CancellationToken cancellationToken) =>
@@ -1040,6 +1040,84 @@ ON CONFLICT DO NOTHING", cancellationToken).ConfigureAwait(false);
 
         /// <summary>Escapes LIKE wildcards so user text is matched literally (escape character backslash).</summary>
         private static string LikeEscape(string text) => text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+
+        // ---- Exports (Phase C12 WP2/WP3) ----
+        private const int ExportSubmissionLockClass = 0x0C12_0001;
+
+        public async Task AcquireExportSubmissionLockAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken)
+        {
+            // Two-key form: a fixed class for C12 submissions and 32 bits of (organization, user). A collision only serializes two users.
+            var key = BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData([.. tenantId.ToByteArray(), .. userId.ToByteArray()]), 0);
+            await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '20s'", cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ExportSubmissionLockClass}, {key})", cancellationToken).ConfigureAwait(false);
+            }
+            catch (Npgsql.PostgresException ex) when (ex.SqlState == "55P03")
+            {
+                throw new Application.Common.BusinessException("EXPORT_BUSY", 409, "another export submission of this user is in progress; try again");
+            }
+        }
+
+        public Task<int> CountOpenExportJobsAsync(Guid tenantId, Guid userId, DateTimeOffset admittedSince, CancellationToken cancellationToken) =>
+            context.ExportJobs.AsNoTracking().CountAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId
+                && (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Admitted || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Generating || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Publishing)
+                && (j.AuthorityExportAuthorizationId != null || j.CreatedOn >= admittedSince), cancellationToken);
+
+        public Task<Domain.Features.Exports.ExportJob?> FindExportJobByIdempotencyKeyAsync(Guid tenantId, Guid userId, string idempotencyKey, CancellationToken cancellationToken) =>
+            context.ExportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.IdempotencyKeyText == idempotencyKey, cancellationToken);
+
+        public Task<Domain.Features.Exports.ExportJob?> FindExportJobAsync(Guid tenantId, Guid userId, Guid exportJobId, CancellationToken cancellationToken) =>
+            context.ExportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.ExportJobId == exportJobId, cancellationToken);
+
+        public Task<List<Domain.Features.Exports.ExportJob>> GetExportJobsOfRequesterAsync(Guid tenantId, Guid userId, DateTimeOffset? beforeCreatedOn, Guid? beforeExportJobId, int limit, CancellationToken cancellationToken)
+        {
+            var query = context.ExportJobs.AsNoTracking().Where(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.AuthorityExportAuthorizationId != null);
+            if (beforeCreatedOn is { } created && beforeExportJobId is { } id)
+            {
+                query = query.Where(j => j.CreatedOn < created || (j.CreatedOn == created && j.ExportJobId.CompareTo(id) < 0));
+            }
+
+            return query.OrderByDescending(j => j.CreatedOn).ThenByDescending(j => j.ExportJobId).Take(limit).ToListAsync(cancellationToken);
+        }
+
+        public void AddExportJob(Domain.Features.Exports.ExportJob job) => context.ExportJobs.Add(job);
+
+        public void AddExportJobRecords(IEnumerable<Domain.Features.Exports.ExportJobRecord> records) => context.ExportJobRecords.AddRange(records);
+
+        public Task<List<Domain.Features.Exports.ExportJobRecord>> GetExportJobRecordsAsync(Guid exportJobId, CancellationToken cancellationToken) =>
+            context.ExportJobRecords.AsTracking().Where(r => r.ExportJobId == exportJobId).OrderBy(r => r.RecordSequenceNumber).ToListAsync(cancellationToken);
+
+        public void AddExportJobPart(Domain.Features.Exports.ExportJobPart part) => context.ExportJobParts.Add(part);
+
+        public Task<List<Domain.Features.Exports.ExportJobPart>> GetExportJobPartsAsync(Guid exportJobId, CancellationToken cancellationToken) =>
+            context.ExportJobParts.AsTracking().Where(p => p.ExportJobId == exportJobId).OrderBy(p => p.PartSequenceNumber).ThenBy(p => p.PartCreatedOn).ToListAsync(cancellationToken);
+
+        public async Task<bool> TryAcquireExportJobLeaseAsync(Guid exportJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($@"UPDATE export_jobs SET job_lease_owner_text = {leaseOwner}, job_lease_expires_on = {leaseExpiresOn}
+WHERE export_job_id = {exportJobId} AND (job_lease_owner_text IS NULL OR job_lease_expires_on IS NULL OR job_lease_expires_on <= {now} OR job_lease_owner_text = {leaseOwner})", cancellationToken).ConfigureAwait(false) == 1;
+
+        public async Task<bool> RenewExportJobLeaseAsync(Guid exportJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($@"UPDATE export_jobs SET job_lease_expires_on = {leaseExpiresOn}
+WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner} AND job_lease_expires_on > {now}", cancellationToken).ConfigureAwait(false) == 1;
+
+        public async Task ReleaseExportJobLeaseAsync(Guid exportJobId, string leaseOwner, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($"UPDATE export_jobs SET job_lease_owner_text = NULL, job_lease_expires_on = NULL WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner}", cancellationToken).ConfigureAwait(false);
+
+        public Task<List<Domain.Features.Exports.ExportJob>> GetExportJobsDueForSweepAsync(DateTimeOffset now, DateTimeOffset staleSubmissionBefore, int limit, CancellationToken cancellationToken) =>
+            context.ExportJobs.AsTracking()
+                .Where(j => (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Ready && j.ExpiresOn <= now)
+                            || ((j.ExportJobState == Domain.Features.Exports.ExportJobStates.Generating || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Publishing || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Admitted) && j.GenerationDeadlineOn <= now)
+                            || (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Admitted && j.AuthorityExportAuthorizationId == null && j.CreatedOn <= staleSubmissionBefore))
+                .OrderBy(j => j.CreatedOn).Take(limit).ToListAsync(cancellationToken);
+
+        public Task<List<Domain.Features.Exports.ExportJobPart>> GetExportPartsDueForPurgeAsync(DateTimeOffset now, DateTimeOffset uncommittedBefore, IReadOnlyCollection<string> retryableErrorCodes, int limit, CancellationToken cancellationToken) =>
+            context.ExportJobParts.AsTracking()
+                .Where(p => p.PartPurgedOn == null && ((p.PartCommittedOn == null && p.PartCreatedOn <= uncommittedBefore)
+                    || context.ExportJobs.Any(j => j.ExportJobId == p.ExportJobId
+                        && (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Cancelled || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Invalidated || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Expired
+                            || (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Failed && (j.GenerationDeadlineOn <= now || j.LastErrorCode == null || !retryableErrorCodes.Contains(j.LastErrorCode)))))))
+                .OrderBy(p => p.PartCreatedOn).Take(limit).ToListAsync(cancellationToken);
 
         public async Task CommitAsync(CancellationToken cancellationToken)
         {

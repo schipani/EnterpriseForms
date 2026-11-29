@@ -131,21 +131,7 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
     /// are not part of any share (C-17). FD-01: explicit column positions are removed as well, so the remaining elements
     /// reflow in source order and no empty cell can mark where an unauthorized field would have been.
     /// </summary>
-    public static FormLayout AuthorizedLayout(FormLayout layout, IReadOnlySet<Guid> authorizedFieldIds, IReadOnlySet<Guid> authorizedDocumentFieldIds)
-    {
-        var sections = layout.Sections
-            .Where(section => section.Repeat is null)
-            .Select(section => section with
-            {
-                Elements = section.Elements.Where(e => e.Kind switch
-                {
-                    LayoutElementKinds.Field => e.FieldDefinitionId is { } id && authorizedFieldIds.Contains(id),
-                    LayoutElementKinds.DocumentCollection => e.FieldDefinitionId is { } id && authorizedDocumentFieldIds.Contains(id),
-                    _ => false,
-                }).Select(e => e with { VisibleWhen = null, RequiredWhen = null, ClearWhenHidden = false, OptionFilter = null, Layout = e.Layout with { ColumnStart = null } }).ToList(),
-            })
-            .Where(section => section.Elements.Count > 0)
-            .ToList();
-        return layout with { Sections = sections };
-    }
+    /// <summary>Phase C12: delegates to the FormRecords public port <see cref="Ports.AuthorizedRecordLayout"/> (the single implementation).</summary>
+    public static FormLayout AuthorizedLayout(FormLayout layout, IReadOnlySet<Guid> authorizedFieldIds, IReadOnlySet<Guid> authorizedDocumentFieldIds) =>
+        Ports.AuthorizedRecordLayout.Project(layout, authorizedFieldIds, authorizedDocumentFieldIds);
 }

@@ -146,7 +146,7 @@ describe("AppShellLayout header", () => {
     const user = userEvent.setup();
     await user.click(within(compactBar()).getByRole("button", { name: "Main menu" }));
     const items = (await screen.findAllByRole("menuitem")).map((i) => i.textContent);
-    expect(items).toEqual(["Dashboard", "Forms", "Uploads", "My activity", "Organization", "Security home", "Security incidents", "My Profile", "Preferences"]); // C8 M4-4: Security home for either role
+    expect(items).toEqual(["Dashboard", "Forms", "Uploads", "My activity", "Organization", "Security home", "Security incidents", "My Profile", "Preferences", "My jobs"]); // C8 M4-4: Security home for either role
     expect(items).not.toContain("My Records"); // records.discover is not held
     await user.click(screen.getByRole("menuitem", { name: "Organization" }));
     expect(navigate).toHaveBeenCalledWith({ to: "/app/organization" });
@@ -165,6 +165,10 @@ describe("AppShellLayout header", () => {
     await user.click(within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Preferences" }));
     expect(navigate).toHaveBeenLastCalledWith({ to: "/app/user/regional" });
+    // Phase C12: PG-026 (the person's exports and uploads) is in the account menu.
+    await user.click(within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "My jobs" }));
+    expect(navigate).toHaveBeenLastCalledWith({ to: "/app/jobs" });
     await user.click(within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     expect(logout).toHaveBeenCalledTimes(1);

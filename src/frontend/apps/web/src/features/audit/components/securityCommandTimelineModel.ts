@@ -33,6 +33,8 @@ export const TIMELINE_COMMAND_KINDS = [
   "ApproveFieldSearch",
   "WithdrawFieldSearch",
   "UpdateFieldSearchers",
+  // Phase C12 (OD-C12-3): the per-form Record exporters relation (users only, step-up, no self-grant).
+  "UpdateRecordExporters",
   "TransferOwnership",
   "CreateShare",
   "RevokeShare",
@@ -65,6 +67,14 @@ export const TIMELINE_AUDIT_KINDS = [
   "PlatformMembershipRequestViewed",
   "PlatformOwnerRecoveryCaseViewed",
   "PlatformOwnerRecoveryMembersViewed",
+  // Phase C12 (WP-0 §3.4, §3.10): export-authorization evidence journalled by the Authority (no security command, no revision change).
+  "ExportAuthorized",
+  "ExportAuthorizationRebound",
+  "ExportPublished",
+  "ExportDownloadAuthorized",
+  "ExportDownloadStarted",
+  "ExportAuthorizationRevoked",
+  "ExportRefused",
 ] as const;
 
 export const TIMELINE_STATES = [

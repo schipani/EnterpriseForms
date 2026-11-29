@@ -6,6 +6,7 @@ import { useState } from "react";
 import { OrganizationLayout } from "../../organizations";
 import { ErrorPanel } from "../../support";
 import { FieldSearchersCard } from "../components/FieldSearchersCard";
+import { RecordExportersCard } from "../components/RecordExportersCard";
 import { FieldSearchSection, NO_LONGER_IN_THE_FORM, fieldSearchKey } from "../components/FieldSearchSection";
 
 export const searchApprovalsKey = ["organization", "search-approvals"];
@@ -113,6 +114,7 @@ function FormApprovals({ form, onClose }: { form: FieldSearchAdministrationFormR
           ))
         : null}
       <FieldSearchersCard formDefinitionId={form.formDefinitionId} people={users.data ?? []} teams={access.data?.availableTeams ?? []} />
+      <RecordExportersCard formDefinitionId={form.formDefinitionId} people={users.data ?? []} />
     </section>
   );
 }

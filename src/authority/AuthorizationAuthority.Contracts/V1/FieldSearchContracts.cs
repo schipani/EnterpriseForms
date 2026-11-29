@@ -61,6 +61,19 @@ public sealed record WithdrawFieldSearchPayload(Guid FormDefinitionId, Guid Fiel
 /// <summary>OD-4: grants or revokes the per-form <c>field_searcher</c> relation (query permission). Grants nothing else.</summary>
 public sealed record UpdateFieldSearchersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> GrantTeamIds, IReadOnlyList<Guid> RevokeUserIds, IReadOnlyList<Guid> RevokeTeamIds);
 
+/// <summary>
+/// Phase C12 (OD-C12-3 A, C-209): grants or revokes the per-form <c>record_exporter</c> relation (export permission). Users only: a payload
+/// naming teams is refused as an unknown member. Requires administer_security and step-up; a subject equal to the actor is refused
+/// (<c>EXPORT_SELF_GRANT_REFUSED</c>). <c>StepUpEvidence</c> is stripped from the journaled payload. Grants nothing else.
+/// </summary>
+/// <summary>C12 review finding 15: the users holding a form's <c>record_exporter</c> relation (desired state), for security administrators only.</summary>
+public sealed record RecordExportersRequest(Guid OrganizationId, Guid FormDefinitionId);
+
+/// <summary>Users only (C12 grants no team subjects); read behind the gate at one authorization revision; no revision change.</summary>
+public sealed record RecordExportersResponse(Guid FormDefinitionId, IReadOnlyList<Guid> UserIds, long AuthorizationRevision, Guid CorrelationId);
+
+public sealed record UpdateRecordExportersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> RevokeUserIds, string? StepUpEvidence = null);
+
 public sealed record FieldSearchCapabilitiesRequest(Guid OrganizationId, Guid FormDefinitionId);
 
 /// <summary>An option the approval froze (id and label at approval time).</summary>

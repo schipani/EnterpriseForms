@@ -92,6 +92,9 @@ internal static class EnvelopeV2Format
 
     public static ReadOnlySpan<byte> DocumentLabel => "DynamicForms/EnvelopeV2/Document"u8;
 
+    /// <summary>Phase C12: the export part key label (a separate derivation; document keys and vectors are unchanged).</summary>
+    public static ReadOnlySpan<byte> ExportPartLabel => "EnterpriseForms/EnvelopeV2/ExportPart"u8;
+
     /// <summary>Strict UTF-8: invalid input throws instead of being replaced.</summary>
     public static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 

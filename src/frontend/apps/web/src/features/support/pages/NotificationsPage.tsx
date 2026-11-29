@@ -15,6 +15,9 @@ export const NOTIFICATION_TEXT: Record<string, string> = {
   UploadReady: "Your upload finished processing",
   UploadRejected: "Your upload was rejected",
   UploadFailed: "Your upload could not be processed",
+  // Phase C12 (WP-0 §3.9, I-4): no scope, form or record name is stored with an export notification.
+  ExportReady: "Your export is ready",
+  ExportInvalidated: "Your export is no longer available",
   Unavailable: "An item is no longer available",
 };
 
@@ -31,6 +34,9 @@ function NotificationTarget({ item }: { item: NotificationResponse }) {
   }
   if (item.uploadSessionId) {
     return <Link to="/app/uploads">Open uploads</Link>;
+  }
+  if (item.exportJobId) {
+    return <Link to="/app/jobs">Open my jobs</Link>;
   }
   return null;
 }

@@ -190,13 +190,14 @@ public sealed class InNetworkDownload
 
     private InNetworkDownload(ComposeStack stack) => this.stack = stack;
 
-    public static InNetworkDownload Start(ComposeStack stack, string path, string token, long? pauseAfterBytes, double? secondsPer64KiB)
+    public static InNetworkDownload Start(ComposeStack stack, string path, string token, long? pauseAfterBytes, double? secondsPer64KiB, IReadOnlyList<string>? extraHeaders = null)
     {
         var download = new InNetworkDownload(stack);
         var id = download.id;
+        var headers = string.Concat((extraHeaders ?? []).Select(h => $" --header \"{h}\""));
         var script = $$"""
             rm -f /tmp/r-{{id}} /tmp/p-{{id}}
-            wget -q -O - --header "Authorization: Bearer {{token}}" "http://api:8080{{path}}" 2>/dev/null | {
+            wget -q -O - --header "Authorization: Bearer {{token}}"{{headers}} "http://api:8080{{path}}" 2>/dev/null | {
               total=0
               while n=$(dd bs=65536 count=1 2>/dev/null | wc -c) && [ "$n" -gt 0 ]; do
                 total=$((total + n)); echo $total > /tmp/p-{{id}}

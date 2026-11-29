@@ -327,6 +327,30 @@ public static partial class AuditEventCatalog
         Add(AuditActions.FieldSearchWithdrawn, "Field search withdrawn", "A plaintext value search approval was withdrawn for a field.", [], [Reason]);
         Add(AuditActions.FieldSearchersChanged, "Field search access changed", "Who may search the form's fields changed.",
             [Count("grantUsers", "Users granted"), Count("grantTeams", "Teams granted"), Count("revokeUsers", "Users revoked"), Count("revokeTeams", "Teams revoked")]);
+        Add(AuditActions.RecordExportersChanged, "Record export permission changed", "Who may export the form's records changed (users only; committed by the Authority).",
+            [Count("grantUsers", "Users granted"), Count("revokeUsers", "Users revoked"), CommandId]);
+
+        // Exports (Phase C12 WP2/WP3, WP-0 §3.10): ids, counts, codes and digests; never values, file names or predicates.
+        Add(AuditActions.ExportRequested, "Export requested", "An export of the caller's authorized projection was authorized by the Authority and queued.",
+            [Id("exportJobId", "Export job"), Code("exportFormat", "Format"), Code("scopeKind", "Scope kind"), Count("recordCount", "Records"), Id("scopeDigest", "Scope digest"), Id("recordSetDigest", "Record-set digest")]);
+        Add(AuditActions.ExportRefused, "Export refused", "An export request was refused (one non-enumerating answer to the requester).",
+            [Code("reasonCode", "Reason code"), Code("exportFormat", "Format"), Code("scopeKind", "Scope kind"), Id("requestDigest", "Request digest"), Count("requestedFormRecordIds", "Requested records")]);
+        Add(AuditActions.ExportRecordIncluded, "Record included in export", "A verified record was written into an export artifact.",
+            [Id("exportJobId", "Export job"), Count("attachmentVersionIds", "Document versions"), ContentRevision, OperationId]);
+        Add(AuditActions.ExportGenerated, "Export generated", "An export was published: the Authority bound and signed its manifest.",
+            [Id("exportJobId", "Export job"), Count("recordCount", "Records"), Count("documentCount", "Documents"), Count("partCount", "Parts"), Id("manifestSha256", "Manifest SHA-256")]);
+        Add(AuditActions.ExportInvalidated, "Export invalidated", "An export was invalidated (access, scope or content changed, or the artifact failed verification).",
+            [Id("exportJobId", "Export job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ExportCancelled, "Export cancelled", "The requester cancelled an export; the Authority revoked its authorization.", [Id("exportJobId", "Export job")]);
+        Add(AuditActions.ExportFailed, "Export failed", "An export failed.", [Id("exportJobId", "Export job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ExportDownloadStarted, "Export download started", "An authorized export download passed every verification and started streaming.",
+            [Id("exportJobId", "Export job"), Id("downloadAuthorizationId", "Download authorization"), Id("manifestSha256", "Manifest SHA-256")]);
+        Add(AuditActions.ExportDownloaded, "Export download completed", "The server finished streaming an export download (not proof that the client saved it).",
+            [Id("exportJobId", "Export job"), Id("downloadAuthorizationId", "Download authorization")]);
+        Add(AuditActions.ExportDownloadFailed, "Export download stopped", "An export download was refused or stopped by a re-check or a verification failure.",
+            [Id("exportJobId", "Export job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ExportExpired, "Export expired", "An export reached its expiry or generation deadline; its authorization was revoked and its parts are purged.",
+            [Id("exportJobId", "Export job"), Code("reasonCode", "Reason code")]);
         Add(AuditActions.FormAccessGranted, "Form access granted", "A user or team may now create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
         Add(AuditActions.FormAccessRevoked, "Form access revoked", "A user or team may no longer create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
 

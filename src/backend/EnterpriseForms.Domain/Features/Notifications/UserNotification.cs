@@ -22,6 +22,9 @@ public sealed class UserNotification
 
     public Guid? TargetUploadSessionId { get; set; }
 
+    /// <summary>Phase C12 WP3 (I-4): the export job of an <see cref="NotificationKinds.ExportReady"/> or <see cref="NotificationKinds.ExportInvalidated"/> notification.</summary>
+    public Guid? TargetExportJobId { get; set; }
+
     /// <summary>The Authority command whose Effective outcome produced the notification (deduplication of idempotent replays).</summary>
     public Guid? SourceSecurityCommandId { get; set; }
 
@@ -40,8 +43,17 @@ public static class NotificationKinds
     public const string UploadRejected = "UploadRejected";
     public const string UploadFailed = "UploadFailed";
 
+    /// <summary>Phase C12 WP3 (I-4): the requester's export is ready (no scope, form or record names are stored).</summary>
+    public const string ExportReady = "ExportReady";
+
+    /// <summary>Phase C12 WP3 (I-4): the requester's export is no longer available (invalidated).</summary>
+    public const string ExportInvalidated = "ExportInvalidated";
+
     public static readonly IReadOnlyList<string> All =
-        [ShareGranted, ShareScopeChanged, ShareRevoked, OwnershipReceived, UploadReady, UploadRejected, UploadFailed];
+        [ShareGranted, ShareScopeChanged, ShareRevoked, OwnershipReceived, UploadReady, UploadRejected, UploadFailed, ExportReady, ExportInvalidated];
+
+    /// <summary>Kinds whose target is an export job of the recipient.</summary>
+    public static bool TargetsExportJob(string kind) => kind is ExportReady or ExportInvalidated;
 
     /// <summary>Kinds whose target is a record (shown with a label only while the record is in the caller's current access).</summary>
     public static bool TargetsRecord(string kind) => kind is ShareGranted or ShareScopeChanged or ShareRevoked or OwnershipReceived;
