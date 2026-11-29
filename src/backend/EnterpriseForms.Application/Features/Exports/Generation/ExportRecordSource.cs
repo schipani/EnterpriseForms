@@ -112,6 +112,21 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
     private const int BatchSize = 50;
     private const int MaximumHistoryEntries = 1000;
 
+    /// <summary>The batch verification's code for a record whose content checkpoint awaits its archive receipt (transient).</summary>
+    private const string BatchAwaitingArchive = "AWAITING_ARCHIVE";
+
+    /// <summary>
+    /// C12 focused Stage B (C-211): batch verification failures that are a race or an access change, never integrity evidence. The batch
+    /// answers <c>RECORD_UNAVAILABLE</c> when the caller can no longer discover or read the record (a revoked or expired share, a removed
+    /// team member, a deleted record), exactly where per-record verification answers 403/404; that is an authorization change, not an incident.
+    /// </summary>
+    private static string? BatchNonIntegrityFailure(string? failureReasonCode) => failureReasonCode switch
+    {
+        "HEAD_CHANGED" => ExportRecordFailures.ContentChanged,
+        "RECORD_UNAVAILABLE" => ExportRecordFailures.AuthorizationChanged,
+        _ => null,
+    };
+
     public async Task<ExportRecordContent> ReadAsync(RequestContext context, ExportRecordRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -222,9 +237,15 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
                 var result = response.Results.FirstOrDefault(r => r.FormRecordId == record.FormRecordId);
                 if (result is null || !result.Verified)
                 {
-                    if (result?.FailureReasonCode == "HEAD_CHANGED")
+                    if (result?.FailureReasonCode == BatchAwaitingArchive)
                     {
-                        failures[record.FormRecordId] = ExportRecordFailures.ContentChanged;
+                        // The record's latest content checkpoint awaits its archive receipt: transient, the step is retried (no incident).
+                        throw new ExportRecordException(ExportRecordFailures.Transient, "AUTHORITY_NOT_READY", record.FormRecordId);
+                    }
+
+                    if (BatchNonIntegrityFailure(result?.FailureReasonCode) is { } changed)
+                    {
+                        failures[record.FormRecordId] = changed;
                         continue;
                     }
 
@@ -336,7 +357,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             {
                 if (!result.Verified)
                 {
-                    if (result.FailureReasonCode == "HEAD_CHANGED")
+                    if (result.FailureReasonCode == BatchAwaitingArchive || BatchNonIntegrityFailure(result.FailureReasonCode) is not null)
                     {
                         throw new BusinessException("AUTHORIZATION_STATE_CHANGED", 503, "a record changed while the export was previewed; try again");
                     }
