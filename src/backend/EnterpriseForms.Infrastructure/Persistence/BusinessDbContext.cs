@@ -116,6 +116,16 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
 
     public DbSet<Domain.Features.Exports.ExportJobPart> ExportJobParts => Set<Domain.Features.Exports.ExportJobPart>();
 
+    public DbSet<Domain.Features.Imports.ImportJob> ImportJobs => Set<Domain.Features.Imports.ImportJob>();
+
+    public DbSet<Domain.Features.Imports.ImportJobPart> ImportJobParts => Set<Domain.Features.Imports.ImportJobPart>();
+
+    public DbSet<Domain.Features.Imports.ImportJobRow> ImportJobRows => Set<Domain.Features.Imports.ImportJobRow>();
+
+    public DbSet<Domain.Features.Imports.ImportDuplicateKey> ImportDuplicateKeys => Set<Domain.Features.Imports.ImportDuplicateKey>();
+
+    public DbSet<Domain.Features.Imports.ImportDuplicateMacKey> ImportDuplicateMacKeys => Set<Domain.Features.Imports.ImportDuplicateMacKey>();
+
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     public DbSet<OrganizationBranding> OrganizationBrandings => Set<OrganizationBranding>();

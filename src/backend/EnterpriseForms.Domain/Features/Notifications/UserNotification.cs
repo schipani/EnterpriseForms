@@ -25,6 +25,9 @@ public sealed class UserNotification
     /// <summary>Phase C12 WP3 (I-4): the export job of an <see cref="NotificationKinds.ExportReady"/> or <see cref="NotificationKinds.ExportInvalidated"/> notification.</summary>
     public Guid? TargetExportJobId { get; set; }
 
+    /// <summary>Phase C13 WP3 (WP-0 §3.12): the import job of an <see cref="NotificationKinds.ImportReviewRequired"/>, <see cref="NotificationKinds.ImportCompleted"/> or <see cref="NotificationKinds.ImportFailed"/> notification (the importer only).</summary>
+    public Guid? TargetImportJobId { get; set; }
+
     /// <summary>The Authority command whose Effective outcome produced the notification (deduplication of idempotent replays).</summary>
     public Guid? SourceSecurityCommandId { get; set; }
 
@@ -49,8 +52,20 @@ public static class NotificationKinds
     /// <summary>Phase C12 WP3 (I-4): the requester's export is no longer available (invalidated).</summary>
     public const string ExportInvalidated = "ExportInvalidated";
 
+    /// <summary>Phase C13 WP3 (WP-0 §3.12): the importer's dry run found duplicate collisions that need an explicit choice.</summary>
+    public const string ImportReviewRequired = "ImportReviewRequired";
+
+    /// <summary>Phase C13 WP3: the importer's job ended Completed or PartiallyCompleted (counts come from Authority evidence).</summary>
+    public const string ImportCompleted = "ImportCompleted";
+
+    /// <summary>Phase C13 WP3: the importer's job ended Failed, Quarantined or Stale.</summary>
+    public const string ImportFailed = "ImportFailed";
+
     public static readonly IReadOnlyList<string> All =
-        [ShareGranted, ShareScopeChanged, ShareRevoked, OwnershipReceived, UploadReady, UploadRejected, UploadFailed, ExportReady, ExportInvalidated];
+        [ShareGranted, ShareScopeChanged, ShareRevoked, OwnershipReceived, UploadReady, UploadRejected, UploadFailed, ExportReady, ExportInvalidated, ImportReviewRequired, ImportCompleted, ImportFailed];
+
+    /// <summary>Kinds whose target is an import job of the recipient.</summary>
+    public static bool TargetsImportJob(string kind) => kind is ImportReviewRequired or ImportCompleted or ImportFailed;
 
     /// <summary>Kinds whose target is an export job of the recipient.</summary>
     public static bool TargetsExportJob(string kind) => kind is ExportReady or ExportInvalidated;

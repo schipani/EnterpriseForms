@@ -3403,6 +3403,603 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.ToTable("user_presences", (string)null);
                 });
 
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportDuplicateKey", b =>
+                {
+                    b.Property<Guid>("ImportDuplicateKeyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_duplicate_key_id");
+
+                    b.Property<DateTimeOffset>("DuplicateKeyCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("duplicate_key_created_on");
+
+                    b.Property<string>("DuplicateKeyKindName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("duplicate_key_kind_name");
+
+                    b.Property<int>("DuplicateMacKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("duplicate_mac_key_version");
+
+                    b.Property<Guid?>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("ImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_id");
+
+                    b.Property<string>("SourceKeyMacHex")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("source_key_mac_hex")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("TargetFormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_form_definition_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("ImportDuplicateKeyId");
+
+                    b.HasIndex("ImportJobId")
+                        .HasDatabaseName("ix_import_duplicate_keys_job");
+
+                    b.HasIndex("TargetFormDefinitionId");
+
+                    b.HasIndex("TenantId", "TargetFormDefinitionId", "DuplicateKeyKindName", "DuplicateMacKeyVersion", "SourceKeyMacHex")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_duplicate_keys_mac");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "TargetFormDefinitionId", "DuplicateKeyKindName", "DuplicateMacKeyVersion", "SourceKeyMacHex"), false);
+
+                    b.ToTable("import_duplicate_keys", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_import_duplicate_keys_kind", "duplicate_key_kind_name IN ('RecordKey','SourceDigest')");
+
+                            t.HasCheckConstraint("ck_import_duplicate_keys_mac", "duplicate_mac_key_version >= 1 AND source_key_mac_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_import_duplicate_keys_record", "(duplicate_key_kind_name = 'RecordKey') = (form_record_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportDuplicateMacKey", b =>
+                {
+                    b.Property<Guid>("ImportDuplicateMacKeyId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_duplicate_mac_key_id");
+
+                    b.Property<int>("DuplicateMacKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("duplicate_mac_key_version");
+
+                    b.Property<DateTimeOffset>("MacKeyCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("mac_key_created_on");
+
+                    b.Property<string>("MacKeyReference")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("mac_key_reference");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<byte[]>("WrappedMacKeyBytes")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("wrapped_mac_key_bytes");
+
+                    b.HasKey("ImportDuplicateMacKeyId");
+
+                    b.HasIndex("TenantId", "DuplicateMacKeyVersion")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_duplicate_mac_keys_version");
+
+                    b.ToTable("import_duplicate_mac_keys", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_import_duplicate_mac_keys_version", "duplicate_mac_key_version >= 1 AND octet_length(wrapped_mac_key_bytes) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportJob", b =>
+                {
+                    b.Property<Guid>("ImportJobId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_id");
+
+                    b.Property<DateTimeOffset?>("ApprovedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_on");
+
+                    b.Property<DateTimeOffset?>("ArtifactsErasedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("artifacts_erased_on");
+
+                    b.Property<Guid?>("AuthorityImportAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_import_authorization_id");
+
+                    b.Property<int>("CommittedDocumentVersionCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("committed_document_version_count");
+
+                    b.Property<int>("CommittedItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("committed_item_count");
+
+                    b.Property<int>("ConsecutiveFailureCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("consecutive_failure_count");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on");
+
+                    b.Property<int>("DocumentEntryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_entry_count");
+
+                    b.Property<DateTimeOffset?>("DryRunCompletedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dry_run_completed_on");
+
+                    b.Property<string>("DryRunDigestHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("dry_run_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<bool>("DuplicateDetectionEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("duplicate_detection_enabled");
+
+                    b.Property<string>("DuplicateResolutionJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("duplicate_resolution_json");
+
+                    b.Property<int>("ErrorItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("error_item_count");
+
+                    b.Property<int>("ExcludedItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("excluded_item_count");
+
+                    b.Property<DateTimeOffset?>("ExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_on");
+
+                    b.Property<string>("IdempotencyKeyDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("idempotency_key_digest")
+                        .IsFixedLength();
+
+                    b.Property<long>("ImportJobRevision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("import_job_revision");
+
+                    b.Property<string>("ImportJobState")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("import_job_state");
+
+                    b.Property<string>("ImportSourceFormat")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("import_source_format");
+
+                    b.Property<int>("ItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("item_count");
+
+                    b.Property<DateTimeOffset?>("JobLeaseExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("job_lease_expires_on");
+
+                    b.Property<string>("JobLeaseOwnerText")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("job_lease_owner_text");
+
+                    b.Property<DateTimeOffset>("JobModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("job_modified_on");
+
+                    b.Property<Guid?>("JobSeedAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_seed_attempt_id");
+
+                    b.Property<string>("JobSeedDigestHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("job_seed_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<string>("JobSeedKeyReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("job_seed_key_reference");
+
+                    b.Property<byte[]>("JobSeedWrappedKeyBytes")
+                        .HasColumnType("bytea")
+                        .HasColumnName("job_seed_wrapped_key_bytes");
+
+                    b.Property<string>("LastErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_error_code");
+
+                    b.Property<string>("MappingConfigurationJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("mapping_configuration_json");
+
+                    b.Property<int>("NotStartedItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("not_started_item_count");
+
+                    b.Property<string>("OwnerSubjectKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("owner_subject_kind");
+
+                    b.Property<Guid?>("OwnerTeamId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_team_id");
+
+                    b.Property<string>("PartsDigestHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("parts_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<int>("ReceivedPartCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("received_part_count");
+
+                    b.Property<int>("RegisteredOnlyItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("registered_only_item_count");
+
+                    b.Property<int>("RegistrationAttemptNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("registration_attempt_number");
+
+                    b.Property<int>("RejectedDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("rejected_document_count");
+
+                    b.Property<string>("RequestDigestHex")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("request_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<byte[]>("SealedJobSeedBytes")
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_job_seed_bytes");
+
+                    b.Property<long>("SourceByteLength")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_byte_length");
+
+                    b.Property<int?>("SourceDigestMacKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_digest_mac_key_version");
+
+                    b.Property<string>("SourceKeyedDigestHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("source_keyed_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<string>("StateReasonCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("state_reason_code");
+
+                    b.Property<Guid>("TargetFormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_form_definition_id");
+
+                    b.Property<Guid?>("TargetFormVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_form_version_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("TerminalOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("terminal_on");
+
+                    b.Property<int>("ValidItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("valid_item_count");
+
+                    b.Property<int>("ValidatorRuleSetVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("validator_rule_set_version");
+
+                    b.HasKey("ImportJobId");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("TargetFormDefinitionId");
+
+                    b.HasIndex("TargetFormVersionId");
+
+                    b.HasIndex("TerminalOn")
+                        .HasDatabaseName("ix_import_jobs_erasure")
+                        .HasFilter("terminal_on IS NOT NULL AND artifacts_erased_on IS NULL");
+
+                    b.HasIndex("ImportJobState", "ExpiresOn")
+                        .HasDatabaseName("ix_import_jobs_state");
+
+                    b.HasIndex("TenantId", "RequestedByUserId", "IdempotencyKeyDigest")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_jobs_idempotency");
+
+                    b.HasIndex("TenantId", "RequestedByUserId", "CreatedOn", "ImportJobId")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("ix_import_jobs_requester");
+
+                    b.ToTable("import_jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_import_jobs_approval", "(authority_import_authorization_id IS NULL OR (dry_run_digest_hex IS NOT NULL AND parts_digest_hex IS NOT NULL AND mapping_configuration_json IS NOT NULL AND job_seed_digest_hex IS NOT NULL AND target_form_version_id IS NOT NULL AND approved_on IS NOT NULL)) AND (import_job_state NOT IN ('Approved','Processing','Paused','Completed','PartiallyCompleted') OR authority_import_authorization_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_import_jobs_codes", "(last_error_code IS NULL OR last_error_code ~ '^[A-Z0-9_]{1,64}$') AND (state_reason_code IS NULL OR state_reason_code ~ '^[A-Z0-9_]{1,64}$')");
+
+                            t.HasCheckConstraint("ck_import_jobs_counts", "import_job_revision >= 1 AND source_byte_length >= 0 AND received_part_count >= 0 AND validator_rule_set_version >= 0 AND registration_attempt_number >= 0 AND item_count >= 0 AND valid_item_count >= 0 AND error_item_count >= 0 AND excluded_item_count >= 0 AND document_entry_count >= 0 AND committed_item_count >= 0 AND registered_only_item_count >= 0 AND not_started_item_count >= 0 AND rejected_document_count >= 0 AND committed_document_version_count >= 0 AND consecutive_failure_count >= 0");
+
+                            t.HasCheckConstraint("ck_import_jobs_digests", "idempotency_key_digest ~ '^[0-9a-f]{64}$' AND request_digest_hex ~ '^[0-9a-f]{64}$' AND (source_keyed_digest_hex IS NULL OR source_keyed_digest_hex ~ '^[0-9a-f]{64}$') AND (parts_digest_hex IS NULL OR parts_digest_hex ~ '^[0-9a-f]{64}$') AND (dry_run_digest_hex IS NULL OR dry_run_digest_hex ~ '^[0-9a-f]{64}$') AND (job_seed_digest_hex IS NULL OR job_seed_digest_hex ~ '^[0-9a-f]{64}$')");
+
+                            t.HasCheckConstraint("ck_import_jobs_erased", "artifacts_erased_on IS NULL OR (terminal_on IS NOT NULL AND sealed_job_seed_bytes IS NULL)");
+
+                            t.HasCheckConstraint("ck_import_jobs_format", "import_source_format IS NULL OR import_source_format IN ('Csv','Json','JsonArchive')");
+
+                            t.HasCheckConstraint("ck_import_jobs_owner", "(owner_subject_kind = 'User' AND owner_team_id IS NULL) OR (owner_subject_kind = 'Team' AND owner_team_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_import_jobs_seed", "(sealed_job_seed_bytes IS NULL) = (job_seed_wrapped_key_bytes IS NULL) AND (sealed_job_seed_bytes IS NULL OR job_seed_key_reference IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_import_jobs_source_digest", "(source_keyed_digest_hex IS NULL) = (source_digest_mac_key_version IS NULL) AND (source_digest_mac_key_version IS NULL OR source_digest_mac_key_version >= 1)");
+
+                            t.HasCheckConstraint("ck_import_jobs_state", "import_job_state IN ('Created','Uploaded','ScanPending','Validated','ReviewRequired','Approved','Processing','Paused','Completed','PartiallyCompleted','Failed','Cancelled','Quarantined','Stale')");
+
+                            t.HasCheckConstraint("ck_import_jobs_terminal", "(import_job_state IN ('Completed','PartiallyCompleted','Failed','Cancelled','Quarantined','Stale')) = (terminal_on IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportJobPart", b =>
+                {
+                    b.Property<Guid>("ImportJobPartId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_part_id");
+
+                    b.Property<long>("CiphertextByteLength")
+                        .HasColumnType("bigint")
+                        .HasColumnName("ciphertext_byte_length");
+
+                    b.Property<string>("CiphertextSha256Hex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("ciphertext_sha256_hex")
+                        .IsFixedLength();
+
+                    b.Property<string>("EncryptionKeyReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("encryption_key_reference");
+
+                    b.Property<Guid>("ImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_id");
+
+                    b.Property<Guid>("PartAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_attempt_id");
+
+                    b.Property<DateTimeOffset?>("PartCommittedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("part_committed_on");
+
+                    b.Property<string>("PartContentKindName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("part_content_kind_name");
+
+                    b.Property<DateTimeOffset>("PartCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("part_created_on");
+
+                    b.Property<DateTimeOffset?>("PartPurgedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("part_purged_on");
+
+                    b.Property<int>("PartSequenceNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("part_sequence_number");
+
+                    b.Property<long>("PlaintextByteLength")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plaintext_byte_length");
+
+                    b.Property<string>("ReportKindName")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("report_kind_name");
+
+                    b.Property<string>("StorageObjectKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("storage_object_key");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<byte[]>("WrappedDataKeyBytes")
+                        .HasColumnType("bytea")
+                        .HasColumnName("wrapped_data_key_bytes");
+
+                    b.HasKey("ImportJobPartId");
+
+                    b.HasIndex("PartAttemptId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_job_parts_attempt");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("ImportJobId", "PartSequenceNumber")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_job_parts_committed_source")
+                        .HasFilter("part_content_kind_name = 'SourcePart' AND part_committed_on IS NOT NULL");
+
+                    b.HasIndex("PartPurgedOn", "PartCommittedOn", "PartCreatedOn")
+                        .HasDatabaseName("ix_import_job_parts_sweep");
+
+                    b.HasIndex("ImportJobId", "PartContentKindName", "PartSequenceNumber", "PartCreatedOn")
+                        .HasDatabaseName("ix_import_job_parts_job");
+
+                    b.ToTable("import_job_parts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_import_job_parts_committed", "part_committed_on IS NULL OR (ciphertext_sha256_hex IS NOT NULL AND encryption_key_reference IS NOT NULL AND (wrapped_data_key_bytes IS NOT NULL OR part_purged_on IS NOT NULL))");
+
+                            t.HasCheckConstraint("ck_import_job_parts_digests", "ciphertext_sha256_hex IS NULL OR ciphertext_sha256_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_import_job_parts_kind", "part_content_kind_name IN ('SourcePart','Report')");
+
+                            t.HasCheckConstraint("ck_import_job_parts_purged", "part_purged_on IS NULL OR wrapped_data_key_bytes IS NULL");
+
+                            t.HasCheckConstraint("ck_import_job_parts_report_kind", "(part_content_kind_name = 'Report') = (report_kind_name IS NOT NULL) AND (report_kind_name IS NULL OR report_kind_name IN ('DryRun','Execution'))");
+
+                            t.HasCheckConstraint("ck_import_job_parts_sequence", "part_sequence_number >= 1 AND ciphertext_byte_length >= 0 AND plaintext_byte_length >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportJobRow", b =>
+                {
+                    b.Property<Guid>("ImportJobRowId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_row_id");
+
+                    b.Property<int>("CommittedDocumentVersionCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("committed_document_version_count");
+
+                    b.Property<Guid?>("CreatedFormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_form_record_id");
+
+                    b.Property<int>("DocumentEntryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_entry_count");
+
+                    b.Property<Guid>("ImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_job_id");
+
+                    b.Property<string>("ItemCandidateDigestHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("item_candidate_digest_hex")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("ItemFormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_form_definition_id");
+
+                    b.Property<int>("ItemOrdinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("item_ordinal");
+
+                    b.Property<string>("ItemPath")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("item_path");
+
+                    b.Property<string>("ParentItemPath")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("parent_item_path");
+
+                    b.Property<string>("RowIssueCodesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("row_issue_codes_json");
+
+                    b.Property<DateTimeOffset>("RowModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("row_modified_on");
+
+                    b.Property<int>("RowNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("row_number");
+
+                    b.Property<string>("RowOutcomeCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("row_outcome_code");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("ImportJobRowId");
+
+                    b.HasIndex("ItemFormDefinitionId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("ImportJobId", "ItemOrdinal")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_job_rows_ordinal");
+
+                    b.HasIndex("ImportJobId", "ItemPath")
+                        .IsUnique()
+                        .HasDatabaseName("uq_import_job_rows_path");
+
+                    b.ToTable("import_job_rows", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_import_job_rows_committed", "row_outcome_code <> 'Committed' OR created_form_record_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_import_job_rows_digest", "item_candidate_digest_hex IS NULL OR item_candidate_digest_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_import_job_rows_numbers", "item_ordinal >= 0 AND row_number >= 1 AND document_entry_count >= 0 AND committed_document_version_count >= 0");
+
+                            t.HasCheckConstraint("ck_import_job_rows_outcome", "row_outcome_code IN ('Valid','Invalid','Excluded','Committed','RegisteredNotCommitted','NotStarted','DataError','ChangedOutsideImport')");
+
+                            t.HasCheckConstraint("ck_import_job_rows_parent", "parent_item_path IS DISTINCT FROM item_path");
+                        });
+                });
+
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>
                 {
                     b.Property<Guid>("UserNotificationId")
@@ -3444,6 +4041,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("target_form_record_id");
 
+                    b.Property<Guid?>("TargetImportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_import_job_id");
+
                     b.Property<Guid?>("TargetUploadSessionId")
                         .HasColumnType("uuid")
                         .HasColumnName("target_upload_session_id");
@@ -3467,6 +4068,11 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("uq_user_notifications_export")
                         .HasFilter("target_export_job_id IS NOT NULL");
 
+                    b.HasIndex("TenantId", "RecipientUserId", "NotificationKindName", "TargetImportJobId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_user_notifications_import")
+                        .HasFilter("target_import_job_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "RecipientUserId", "NotificationKindName", "TargetUploadSessionId")
                         .IsUnique()
                         .HasDatabaseName("uq_user_notifications_upload")
@@ -3476,9 +4082,11 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_user_notifications_export_target", "(notification_kind_name IN ('ExportReady','ExportInvalidated')) = (target_export_job_id IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_user_notifications_kind", "notification_kind_name IN ('ShareGranted','ShareScopeChanged','ShareRevoked','OwnershipReceived','UploadReady','UploadRejected','UploadFailed','ExportReady','ExportInvalidated')");
+                            t.HasCheckConstraint("ck_user_notifications_import_target", "(notification_kind_name IN ('ImportReviewRequired','ImportCompleted','ImportFailed')) = (target_import_job_id IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_user_notifications_single_target", "num_nonnulls(target_form_record_id, target_upload_session_id, target_export_job_id) = 1");
+                            t.HasCheckConstraint("ck_user_notifications_kind", "notification_kind_name IN ('ShareGranted','ShareScopeChanged','ShareRevoked','OwnershipReceived','UploadReady','UploadRejected','UploadFailed','ExportReady','ExportInvalidated','ImportReviewRequired','ImportCompleted','ImportFailed')");
+
+                            t.HasCheckConstraint("ck_user_notifications_single_target", "num_nonnulls(target_form_record_id, target_upload_session_id, target_export_job_id, target_import_job_id) = 1");
                         });
                 });
 
@@ -5521,6 +6129,111 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_presences_user");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportDuplicateKey", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Imports.ImportJob", null)
+                        .WithMany()
+                        .HasForeignKey("ImportJobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_duplicate_keys_job");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("TargetFormDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_duplicate_keys_form");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_duplicate_keys_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportDuplicateMacKey", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_duplicate_mac_keys_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportJob", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_jobs_requester");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("TargetFormDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_jobs_form");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TargetFormVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_import_jobs_form_version");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_jobs_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportJobPart", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Imports.ImportJob", null)
+                        .WithMany()
+                        .HasForeignKey("ImportJobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_job_parts_job");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_job_parts_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.Imports.ImportJobRow", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Imports.ImportJob", null)
+                        .WithMany()
+                        .HasForeignKey("ImportJobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_job_rows_job");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("ItemFormDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_job_rows_form");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_import_job_rows_tenant");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.Notifications.UserNotification", b =>
