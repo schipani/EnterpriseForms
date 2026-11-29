@@ -293,3 +293,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** manual NVDA/VoiceOver, production or Azure change, production key provisioning, capability activation, formal C10/C11/C12 acceptance, C13.
 
 **Next permitted step:** the conditional integration of PR #94 under C-211.
+
+## Direct development checkpoint 21 — 2026-11-29 (C12 integrated, C-212)
+
+- **Integrated:** PR #94 (squash `997efaa6`, pinned `00d0b1be`; tree identical; archive tag `archive/c12-final-head-00d0b1be`).
+- **Status:** functional implementation complete; code integrated; AI technical review complete; focused Stage B evidence recorded within its tested scope; formal acceptance pending; production readiness not approved.
+- **Not done:** formal C10/C11/C12 acceptance, manual NVDA/VoiceOver, production or Azure change, production key provisioning, C13 design or implementation.
+
+**Next permitted step:** the owner's review of this closeout PR and of C12; C13 WP-0 design only under a separate assignment.
