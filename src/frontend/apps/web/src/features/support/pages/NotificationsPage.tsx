@@ -18,8 +18,14 @@ export const NOTIFICATION_TEXT: Record<string, string> = {
   // Phase C12 (WP-0 §3.9, I-4): no scope, form or record name is stored with an export notification.
   ExportReady: "Your export is ready",
   ExportInvalidated: "Your export is no longer available",
+  // Phase C13 (WP-0 §3.12): the importer only; no form, file or value is stored with an import notification.
+  ImportReviewRequired: "Your import needs your review",
+  ImportCompleted: "Your import finished",
+  ImportFailed: "Your import stopped",
   Unavailable: "An item is no longer available",
 };
+
+const IMPORT_KINDS = new Set(["ImportReviewRequired", "ImportCompleted", "ImportFailed"]);
 
 function NotificationTarget({ item }: { item: NotificationResponse }) {
   if (!item.targetAvailable) {
@@ -36,6 +42,10 @@ function NotificationTarget({ item }: { item: NotificationResponse }) {
     return <Link to="/app/uploads">Open uploads</Link>;
   }
   if (item.exportJobId) {
+    return <Link to="/app/jobs">Open my jobs</Link>;
+  }
+  // Phase C13: the notification response carries no import job id, so the link opens PG-026, where every import has its own card.
+  if (IMPORT_KINDS.has(item.notificationKindName)) {
     return <Link to="/app/jobs">Open my jobs</Link>;
   }
   return null;

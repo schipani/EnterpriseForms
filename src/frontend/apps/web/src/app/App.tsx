@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { useState } from "react";
 import { ExportRunnerProvider } from "../features/exports/runner";
+import { ImportRunnerProvider } from "../features/imports/runner";
 import { FormattingSync } from "./FormattingSync";
 import { createAppRouter } from "./router";
 
@@ -30,9 +31,12 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <SessionProvider>
           <FormattingSync />
-          {/* Phase C12: the tab's export runner lives beside the router, so navigation never stops an export (WP-0 §3.5). */}
+          {/* Phase C12: the tab's export runner lives beside the router, so navigation never stops an export (WP-0 §3.5). Phase C13: so does
+              the import runner, so navigation never stops a source transfer or an import (WP-0 §3.2, §3.6). */}
           <ExportRunnerProvider>
-            <RouterProvider router={router} />
+            <ImportRunnerProvider>
+              <RouterProvider router={router} />
+            </ImportRunnerProvider>
           </ExportRunnerProvider>
         </SessionProvider>
       </QueryClientProvider>

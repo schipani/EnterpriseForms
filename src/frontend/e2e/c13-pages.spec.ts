@@ -1,0 +1,288 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import { signIn, signOut, type Persona } from "./support";
+
+/**
+ * Phase C13 focused Stage B (WP-0 §6 AC-C13-19, §12; PB-14), PREPARED, NOT RUN (C13-WP4): automated axe checks (WCAG 2.0/2.1/2.2 A and AA)
+ * of PG-076 (Import Center) and the PG-026 import cards through the real application, API and Authority, in live states, at 320, 768 and
+ * 1440 px and at 640 px and 320 px for a 1280 px window zoomed to 200% and 400%; no horizontal scrolling; the statement that processing pauses
+ * when every tab is closed; keyboard operation; per-card refresh (one card re-reads only its own import); and focus returning to the card
+ * heading after cancel.
+ *
+ * Live states (server state in brackets): Draft [Uploaded], DryRunReady [Validated], ReviewRequired, Running [Approved/Processing, advanced
+ * by the browser's own tab], Paused [approved in another session: Resume here], PartiallyCompleted, Completed, Failed [a refused source]
+ * and Cancelled. The open-job limit is 3 per user (WP-0 §3.6), so the open states are spread over three importers: the clerk holds Draft,
+ * DryRunReady and ReviewRequired; the owner holds the Paused import; the reader runs a 400-row import that the 5 records/s pacing keeps
+ * running for over a minute. The security administrator grants `record_importer` (step-up); the designer makes the three importers form
+ * users (create_record). Manual NVDA and VoiceOver review remains a Phase C19 obligation.
+ */
+const run = Date.now().toString(36);
+
+const VIEWPORTS = [
+  { name: "320-mobile", width: 320, height: 900 },
+  { name: "768-tablet", width: 768, height: 1000 },
+  { name: "1440-desktop", width: 1440, height: 900 },
+  { name: "1280-zoom200", width: 640, height: 900 },
+  { name: "1280-zoom400", width: 320, height: 450 },
+];
+
+const PAUSE_STATEMENT = /pauses when every tab is closed and resumes from the last committed record/;
+const CHUNK_BYTES = 4 * 1024 * 1024;
+
+type Json = Record<string, unknown>;
+
+async function ok(response: APIResponse): Promise<Json> {
+  expect(response.ok(), `${response.url()} → ${response.status()}: ${await response.text()}`).toBe(true);
+  return response.status() === 204 ? {} : ((await response.json()) as Json);
+}
+
+async function apiAs(page: Page) {
+  const session = (await (await page.request.get("/api/v1/session")).json()) as { csrfToken: string };
+  const headers = (key?: string, extra: Record<string, string> = {}) => ({ "X-CSRF-Token": session.csrfToken, "Idempotency-Key": key ?? `e2e-c13-${run}-${Math.random().toString(36).slice(2)}`, ...extra });
+  return {
+    get: async (path: string) => ok(await page.request.get(path)),
+    post: async (path: string, data: unknown, extra: Record<string, string> = {}) => ok(await page.request.post(path, { data, headers: headers(undefined, extra) })),
+    put: async (path: string, data: unknown, extra: Record<string, string> = {}) => ok(await page.request.put(path, { data, headers: headers(undefined, extra) })),
+    raw: {
+      post: (path: string, data: unknown, extra: Record<string, string> = {}) => page.request.post(path, { data, headers: headers(undefined, extra) }),
+      putBytes: (path: string, bytes: Buffer) => page.request.put(path, { data: bytes, headers: headers(undefined, { "Content-Type": "application/octet-stream" }) }),
+    },
+  };
+}
+
+type Api = Awaited<ReturnType<typeof apiAs>>;
+
+async function userId(api: Api, displayName: RegExp): Promise<string> {
+  const users = (await api.get("/api/v1/users")) as unknown as Array<{ userId: string; displayName: string }>;
+  const user = users.find((candidate) => displayName.test(candidate.displayName));
+  expect(user, `directory user ${displayName}`).toBeTruthy();
+  return user!.userId;
+}
+
+async function axeScan(page: Page, label: string) {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).disableRules(["region"]).analyze();
+  expect(results.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join("; ")}`)).toEqual([]);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow, `${label}: horizontal scrolling`).toBeLessThanOrEqual(1);
+}
+
+const ifMatch = (job: Json) => ({ "If-Match": `"${String(job["importJobId"])}:${String(job["importJobRevision"])}"` });
+
+/** Creates an import and sends `content` in 1-based 4 MiB chunks; returns the job after `source/complete` (or the refusal's job). */
+async function createWithSource(api: Api, formId: string, content: Buffer, expectComplete = true): Promise<Json> {
+  const created = await api.post("/api/v1/imports", { targetFormDefinitionId: formId });
+  const id = created["importJobId"] as string;
+  const chunks = Math.max(1, Math.ceil(content.length / CHUNK_BYTES));
+  for (let n = 1; n <= chunks; n++) {
+    await ok(await api.raw.putBytes(`/api/v1/imports/${id}/source/chunks/${n}`, content.subarray((n - 1) * CHUNK_BYTES, n * CHUNK_BYTES)));
+  }
+  const completed = await api.raw.post(`/api/v1/imports/${id}/source/complete`, { chunkCount: chunks, sourceBytes: content.length });
+  if (expectComplete) {
+    return (await ok(completed)) as Json;
+  }
+  expect(completed.ok(), "a refused source").toBe(false);
+  return api.get(`/api/v1/imports/${id}`);
+}
+
+/** Maps every CSV column by index to the given targets (field keys, "DoNotImport" or "SourceRecordKey") and runs the dry run. */
+async function mapAndDryRun(api: Api, job: Json, targets: string[], duplicateDetection = false): Promise<Json> {
+  const id = job["importJobId"] as string;
+  const columns = targets.map((target, columnIndex) => (target === "DoNotImport" || target === "SourceRecordKey" ? { columnIndex, target, fieldKey: null } : { columnIndex, target: "Field", fieldKey: target }));
+  const mapped = await api.put(`/api/v1/imports/${id}/mapping`, { columns, excludedSourceKeys: null, excludeFieldsNotInTargetVersion: false, presets: { dateFormat: "yyyy-MM-dd", numberFormat: "Invariant", timeZone: "America/Toronto" }, ownerSubjectKind: "User", ownerTeamId: null, duplicateDetection }, ifMatch(job));
+  let dryRun: Json = {};
+  await expect(async () => {
+    dryRun = await api.post(`/api/v1/imports/${id}/dry-run`, {});
+  }).toPass({ timeout: 60_000 });
+  expect(mapped["mappingConfigured"]).toBe(true);
+  return dryRun;
+}
+
+async function approve(api: Api, job: Json): Promise<Json> {
+  return api.post(`/api/v1/imports/${String(job["importJobId"])}/approve`, { useDevelopmentStepUp: true }, ifMatch(job));
+}
+
+/** Advances an approved import from this session until it ends (retrying a busy lease or a paused outage). */
+async function runToEnd(page: Page, api: Api, job: Json): Promise<Json> {
+  const id = job["importJobId"] as string;
+  for (let attempt = 0; attempt < 600; attempt++) {
+    const response = await api.raw.post(`/api/v1/imports/${id}/advance`, {});
+    if (response.ok()) {
+      const next = (await response.json()) as Json;
+      if (!["Approved", "Processing", "Paused"].includes(next["importJobState"] as string)) return next;
+    } else if (![409, 503].includes(response.status())) {
+      return api.get(`/api/v1/imports/${id}`);
+    }
+    await page.waitForTimeout(500);
+  }
+  throw new Error("the import did not end");
+}
+
+const csv = (lines: string[]) => Buffer.from(`${lines.join("\r\n")}\r\n`, "utf8");
+
+test.describe.configure({ mode: "serial" });
+
+test.describe("Phase C13 import pages (automated accessibility, live states)", () => {
+  let formId = "";
+  const jobs: Record<string, string> = {};
+
+  test("setup: a published form, import permission for three importers and imports in every live state", async ({ page }) => {
+    test.setTimeout(600_000);
+    await signIn(page, "designer");
+    const designer = await apiAs(page);
+    const clerkId = await userId(designer, /Casey Clerk/);
+    const ownerId = await userId(designer, /Avery Owner/);
+    const readerId = await userId(designer, /Riley Reader/);
+    const name = `C13 pages ${run}`;
+    const created = await designer.post("/api/v1/form-definitions/designer", { formDefinitionName: name, formDefinitionDescription: `synthetic C13 ${run}`, formUserUserIds: [clerkId, ownerId, readerId], formUserTeamIds: [] });
+    formId = (created["summary"] as Json)["formDefinitionId"] as string;
+    const subject = (await designer.post(`/api/v1/form-definitions/${formId}/fields`, { fieldKey: "subject_line", fieldDisplayName: "Subject", fieldDescription: "", fieldDataType: "String", options: null, groupDefinitionId: null }))["fieldDefinitionId"] as string;
+    const detail = await designer.get(`/api/v1/form-definitions/${formId}`);
+    const draft = detail["draft"] as Json | null;
+    const sections = [{ sectionKey: "main", title: "Main", gridColumns: 4, elements: [{ kind: "field", fieldDefinitionId: subject, control: "text", label: "Subject", required: true, layout: { columnSpan: 4, startOnNewRow: false }, validation: {} }] }];
+    const saved = await designer.put(`/api/v1/form-definitions/${formId}/draft`, { expectedDraftRevision: draft ? Number(draft["draftRevision"]) : 0, layoutJson: JSON.stringify({ layoutSchemaVersion: 2, title: name, sections }) });
+    await designer.post(`/api/v1/form-definitions/${formId}/publish`, { expectedDraftRevision: Number(saved["draftRevision"]), expectedCurrentVersionNumber: 0, changeReason: "C13 accessibility e2e" });
+    await signOut(page);
+
+    await signIn(page, "security");
+    const security = await apiAs(page);
+    await expect(async () => {
+      await security.put(`/api/v1/form-definitions/${formId}/record-importers`, { grantUserIds: [clerkId, ownerId, readerId], revokeUserIds: [], useDevelopmentStepUp: true });
+    }).toPass({ timeout: 60_000 });
+    await signOut(page);
+
+    // The clerk: the four terminal states first (they do not count against the open-job limit), then Draft, DryRunReady and ReviewRequired.
+    await signIn(page, "clerk");
+    const clerk = await apiAs(page);
+    const completed = await createWithSource(clerk, formId, csv(["subject_line", `C13 completed ${run} a`, `C13 completed ${run} b`]));
+    jobs["completed"] = (await runToEnd(page, clerk, await approve(clerk, await mapAndDryRun(clerk, completed, ["subject_line"]))))["importJobId"] as string;
+    // The second row has no subject (a required field): a data error, so the import ends PartiallyCompleted.
+    const partial = await createWithSource(clerk, formId, csv(["subject_line,note", `C13 partial ${run} a,x`, ",y", `C13 partial ${run} c,z`]));
+    const partialEnd = await runToEnd(page, clerk, await approve(clerk, await mapAndDryRun(clerk, partial, ["subject_line", "DoNotImport"])));
+    expect(partialEnd["importJobState"]).toBe("PartiallyCompleted");
+    jobs["partial"] = partialEnd["importJobId"] as string;
+    const failed = await createWithSource(clerk, formId, Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe]), false);
+    expect(failed["importJobState"]).toBe("Failed");
+    jobs["failed"] = failed["importJobId"] as string;
+    const cancelled = await createWithSource(clerk, formId, csv(["subject_line", `C13 cancelled ${run}`]));
+    jobs["cancelled"] = (await clerk.post(`/api/v1/imports/${String(cancelled["importJobId"])}/cancel`, {}))["importJobId"] as string;
+    jobs["draft"] = (await createWithSource(clerk, formId, csv(["subject_line", "owner", `C13 draft ${run}`])))["importJobId"] as string;
+    const validated = await mapAndDryRun(clerk, await createWithSource(clerk, formId, csv(["subject_line", `C13 validated ${run}`])), ["subject_line"]);
+    expect(validated["importJobState"]).toBe("Validated");
+    jobs["validated"] = validated["importJobId"] as string;
+    const review = await mapAndDryRun(clerk, await createWithSource(clerk, formId, csv(["subject_line,source_key", `C13 review ${run} a,K1`, `C13 review ${run} b,K1`])), ["subject_line", "SourceRecordKey"], true);
+    expect(review["importJobState"]).toBe("ReviewRequired");
+    jobs["review"] = review["importJobId"] as string;
+    await signOut(page);
+
+    // The owner approves in this session and signs out: the next session sees the import paused, bound to another session (Resume here).
+    await signIn(page, "owner");
+    const owner = await apiAs(page);
+    jobs["paused"] = (await approve(owner, await mapAndDryRun(owner, await createWithSource(owner, formId, csv(["subject_line", `C13 paused ${run}`])), ["subject_line"])))["importJobId"] as string;
+    await signOut(page);
+    for (const key of ["completed", "partial", "failed", "cancelled", "draft", "validated", "review", "paused"]) {
+      expect(jobs[key], key).toBeTruthy();
+    }
+  });
+
+  const job = (key: string) => () => `/app/imports/new?job=${jobs[key]}`;
+  const pages: { name: string; persona: Persona; path: () => string; ready: RegExp; pauseStatement?: boolean }[] = [
+    { name: "PG-076 start", persona: "clerk", path: () => "/app/imports/new", ready: /1\. Choose the target form and the file/, pauseStatement: true },
+    { name: "PG-076 Draft", persona: "clerk", path: job("draft"), ready: /2\. Map the source/ },
+    { name: "PG-076 DryRunReady", persona: "clerk", path: job("validated"), ready: /4\. Review and approve/, pauseStatement: true },
+    { name: "PG-076 ReviewRequired", persona: "clerk", path: job("review"), ready: /Possible duplicates/, pauseStatement: true },
+    { name: "PG-076 Paused (approved in another session)", persona: "owner", path: job("paused"), ready: /Approved in another session|5\. Importing/, pauseStatement: true },
+    { name: "PG-076 PartiallyCompleted", persona: "clerk", path: job("partial"), ready: /The import partially completed/ },
+    { name: "PG-076 Completed", persona: "clerk", path: job("completed"), ready: /The import completed/ },
+    { name: "PG-076 Failed", persona: "clerk", path: job("failed"), ready: /The import failed/ },
+    { name: "PG-076 Cancelled", persona: "clerk", path: job("cancelled"), ready: /The import was cancelled/ },
+    { name: "PG-026 import cards (clerk)", persona: "clerk", path: () => "/app/jobs", ready: /CSV import/, pauseStatement: true },
+    { name: "PG-026 import card (owner, paused)", persona: "owner", path: () => "/app/jobs", ready: /CSV import/, pauseStatement: true },
+  ];
+
+  for (const target of pages) {
+    test(`${target.name} has no automated accessibility violations at every width and zoom`, async ({ page }) => {
+      test.setTimeout(240_000);
+      await signIn(page, target.persona);
+      for (const viewport of VIEWPORTS) {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        await page.goto(target.path());
+        await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+        await expect(page.getByText(target.ready).first()).toBeVisible();
+        if (target.pauseStatement) {
+          await expect(page.getByText(PAUSE_STATEMENT).first()).toBeVisible();
+        }
+        await page.waitForLoadState("networkidle");
+        await axeScan(page, `${target.name} @ ${viewport.name}`);
+      }
+      await signOut(page);
+    });
+  }
+
+  test("Running: an approved 400-row import advances in this tab; PG-076 and its PG-026 card pass axe while it runs", async ({ page }) => {
+    test.setTimeout(300_000);
+    await signIn(page, "reader");
+    const reader = await apiAs(page);
+    const rows = Array.from({ length: 400 }, (_, index) => `C13 running ${run} ${index + 1}`);
+    const running = await approve(reader, await mapAndDryRun(reader, await createWithSource(reader, formId, csv(["subject_line", ...rows])), ["subject_line"]));
+    const id = running["importJobId"] as string;
+    for (const viewport of VIEWPORTS) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto(`/app/imports/new?job=${id}`);
+      await expect(page.getByText(/5\. Importing|Import finished/).first()).toBeVisible();
+      await expect(page.getByText(PAUSE_STATEMENT).first().or(page.getByText(/The import completed/))).toBeVisible();
+      await axeScan(page, `PG-076 Running @ ${viewport.name}`);
+      await page.goto("/app/jobs");
+      await expect(page.getByRole("article", { name: /CSV import/ }).first()).toBeVisible();
+      await axeScan(page, `PG-026 Running @ ${viewport.name}`);
+    }
+    await signOut(page);
+  });
+
+  test("PG-076 is operable with the keyboard: the approval needs the step-up checkbox", async ({ page }) => {
+    await signIn(page, "clerk");
+    await page.goto(`/app/imports/new?job=${jobs["validated"]}`);
+    const approveButton = page.getByRole("button", { name: "Approve and start the import" });
+    await expect(approveButton).toBeDisabled();
+    const stepUp = page.getByRole("checkbox", { name: "Confirm with the development-only step-up" });
+    await stepUp.focus();
+    await page.keyboard.press("Space");
+    await expect(stepUp).toBeChecked();
+    await expect(approveButton).toBeEnabled();
+    await page.keyboard.press("Space");
+    await expect(stepUp).not.toBeChecked();
+    await signOut(page);
+  });
+
+  test("PG-026 refreshes one import card on its own", async ({ page }) => {
+    await signIn(page, "clerk");
+    await page.goto("/app/jobs");
+    const card = page.getByRole("article", { name: /CSV import/ }).filter({ hasText: "Dry run complete" }).first();
+    await expect(card).toBeVisible();
+    const refresh = card.getByRole("button", { name: /^Refresh CSV import/ });
+    await refresh.focus();
+    await expect(refresh).toBeFocused();
+    const own = page.waitForRequest((request) => request.method() === "GET" && request.url().endsWith(`/api/v1/imports/${jobs["validated"]}`));
+    await page.keyboard.press("Enter");
+    await own;
+    await expect(page.getByRole("heading", { level: 1, name: "My jobs" })).toBeVisible();
+    await signOut(page);
+  });
+
+  test("cancel returns focus to the card heading on PG-026 and to the step heading on PG-076", async ({ page }) => {
+    await signIn(page, "clerk");
+    await page.goto("/app/jobs");
+    const card = page.getByRole("article", { name: /CSV import/ }).filter({ hasText: "Ready to map" }).first();
+    await card.getByRole("button", { name: "Cancel import" }).click();
+    const dialog = page.getByRole("dialog", { name: "Cancel this import?" });
+    await dialog.getByRole("button", { name: "Cancel import" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator(":focus")).toHaveText("CSV import");
+    await expect(page.getByText(/You cancelled the import/).first()).toBeVisible();
+
+    await page.goto(`/app/imports/new?job=${jobs["review"]}`);
+    await page.getByRole("button", { name: "Cancel import" }).click();
+    await page.getByRole("dialog", { name: "Cancel this import?" }).getByRole("button", { name: "Cancel import" }).click();
+    await expect(page.getByRole("heading", { level: 2, name: "Import finished" })).toBeFocused();
+    await signOut(page);
+  });
+});

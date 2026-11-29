@@ -1,5 +1,6 @@
 import { Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, type RouterHistory } from "@tanstack/react-router";
 import { parseNewExportSearch } from "../features/exports/routeSearch";
+import { parseImportCenterSearch } from "../features/imports/routeSearch";
 import { parseRecordsSearch, parseRecordTabSearch } from "../features/form-records/routeSearch";
 import { AppShellLayout, AuthenticatedLayout, LandingRedirect } from "./AppShellLayout";
 
@@ -51,6 +52,8 @@ const newChildRoute = createRoute({ getParentRoute: () => appRoute, path: "/reco
 const uploadsRoute = createRoute({ getParentRoute: () => appRoute, path: "/uploads", component: lazyRouteComponent(() => import("../features/jobs"), "UploadCenterPage") });
 // Phase C12 (WP-0 §5 "Pages"): PG-068 authorized export builder (exports) and PG-026 personal exports and jobs (jobs).
 const newExportRoute = createRoute({ getParentRoute: () => appRoute, path: "/exports/new", component: lazyRouteComponent(() => import("../features/exports"), "NewExportPage"), validateSearch: parseNewExportSearch });
+// Phase C13 (WP-0 §3.2, OD-C13-6 A): PG-076 Import Center (imports); import cards on PG-026 (jobs).
+const importCenterRoute = createRoute({ getParentRoute: () => appRoute, path: "/imports/new", component: lazyRouteComponent(() => import("../features/imports"), "ImportCenterPage"), validateSearch: parseImportCenterSearch });
 const jobsRoute = createRoute({ getParentRoute: () => appRoute, path: "/jobs", component: lazyRouteComponent(() => import("../features/jobs"), "JobsPage") });
 const activityRoute = createRoute({ getParentRoute: () => appRoute, path: "/activity", component: lazyRouteComponent(() => import("../features/audit"), "MyActivityPage") });
 const brandingRoute = createRoute({ getParentRoute: () => appRoute, path: "/organization/branding", component: lazyRouteComponent(() => import("../features/organizations"), "BrandingPage") });
@@ -106,7 +109,7 @@ const noPermissionRoute = createRoute({ getParentRoute: () => appRoute, path: "/
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
-  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, designerRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, memberReassignRoute, newChildRoute, uploadsRoute, jobsRoute, newExportRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
+  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, designerRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, memberReassignRoute, newChildRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {

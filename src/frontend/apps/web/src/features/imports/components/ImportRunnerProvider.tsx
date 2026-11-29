@@ -1,0 +1,47 @@
+import { useRuntime, useSession } from "@enterpriseforms/app-runtime";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ImportRunner, type ImportRunnerEntry } from "../model/importRunner";
+
+const RunnerContext = createContext<ImportRunner | null>(null);
+
+/**
+ * App-shell host of the import runner (WP-0 §3.2, §3.6; OD-C13-1 A), as the C12 export runner host: one runner per tab, created once and
+ * never on navigation, so the source transfer and processing continue while the importer moves around the application. It works only for
+ * the signed-in organization: sign-out, session end and a tenant switch reset it (every loop and transfer stops, every job and file is
+ * forgotten; PB-08), and the coordinator cancels the queued request at the same moment.
+ */
+export function ImportRunnerProvider({ children, runner: provided }: { children: ReactNode; runner?: ImportRunner }) {
+  const { api } = useRuntime();
+  const session = useSession();
+  const organizationId = session.status === "authenticated" ? (session.session?.organizationId ?? null) : null;
+  const sessionGeneration = useRef({ csrfToken: null as string | null, generation: 0 });
+  const csrfToken = session.session?.csrfToken ?? null;
+  if (sessionGeneration.current.csrfToken !== csrfToken) {
+    sessionGeneration.current = { csrfToken, generation: sessionGeneration.current.generation + 1 };
+  }
+  const contextKey = useRef("");
+  contextKey.current = `${session.status}:${organizationId ?? ""}:${session.session?.userId ?? ""}:${sessionGeneration.current.generation}`;
+  const [runner] = useState(() => provided ?? new ImportRunner(api.imports, { contextKey: () => contextKey.current }));
+  useEffect(() => {
+    if (organizationId) {
+      void runner.start(organizationId);
+    } else {
+      runner.reset();
+    }
+  }, [organizationId, runner]);
+  useEffect(() => () => runner.reset(), [runner]);
+  return <RunnerContext.Provider value={runner}>{children}</RunnerContext.Provider>;
+}
+
+/** The tab's import runner, or null outside the app shell (tests of isolated components). */
+export function useImportRunner(): ImportRunner | null {
+  return useContext(RunnerContext);
+}
+
+/** One job's runner entry; it re-renders only when that job's entry changes. */
+export function useImportRunnerEntry(importJobId: string | null | undefined): ImportRunnerEntry | undefined {
+  const runner = useImportRunner();
+  const subscribe = useCallback((notify: () => void) => (runner ? runner.subscribe(() => notify()) : () => undefined), [runner]);
+  const get = useCallback(() => (importJobId ? runner?.entry(importJobId) : undefined), [runner, importJobId]);
+  return useSyncExternalStore(subscribe, get, get);
+}

@@ -106,6 +106,26 @@ export type ExportSigningKeysResponse = S["ExportSigningKeysResponse"];
 export type ExportSigningKeyResponse = S["ExportSigningKeyResponse"];
 export type ExportFormat = "JsonArchive" | "Csv";
 export type ExportScopeKind = "Form" | "RecordList";
+/** Phase C13 (WP-0 §3.2–§3.12): personal import jobs. Every permission, approval binding, registration and evidence decision is the Authority's. */
+export type CreateImportRequest = S["CreateImportRequest"];
+export type ImportJobResponse = S["ImportJobResponse"];
+export type ImportJobPageResponse = S["ImportJobPageResponse"];
+export type ImportSourceChunkReceiptResponse = S["ImportSourceChunkReceiptResponse"];
+export type CompleteImportSourceRequest = S["CompleteImportSourceRequest"];
+export type ImportColumnMapping = S["ImportColumnMapping"];
+export type ImportParsingPresets = S["ImportParsingPresets"];
+export type UpdateImportMappingRequest = S["UpdateImportMappingRequest"];
+export type ImportDuplicateChoice = S["ImportDuplicateChoice"];
+export type ResolveImportDuplicatesRequest = S["ResolveImportDuplicatesRequest"];
+export type ApproveImportRequest = S["ApproveImportRequest"];
+export type RebindImportRequest = S["RebindImportRequest"];
+export type ImportRowIssueResponse = S["ImportRowIssueResponse"];
+export type ImportCollisionGroupResponse = S["ImportCollisionGroupResponse"];
+export type RecordImportersResponse = S["RecordImportersResponse"];
+export type UpdateRecordImportersRequest = S["UpdateRecordImportersRequest"];
+/** Server codes (WP-0 §3.1, §3.12). */
+export type ImportSourceFormat = "Csv" | "Json" | "JsonArchive";
+export type ImportReportKind = "DryRun" | "Execution";
 export type FieldSearchAdministrationResponse = S["FieldSearchAdministrationResponse"];
 export type FieldSearchAdministrationFormResponse = S["FieldSearchAdministrationFormResponse"];
 export type SecurityAdministratorsResponse = S["SecurityAdministratorsResponse"];
@@ -407,6 +427,9 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       /** Phase C12 (OD-C12-3): grants or revokes record_exporter for users only (Security Administrators, step-up; self-grant refused by the Authority). */
       recordExporters: (formDefinitionId: string, signal?: AbortSignal) => read<RecordExportersResponse>("forms.recordExporters", { formDefinitionId }, undefined, "interactive-read", signal),
       updateRecordExporters: (formDefinitionId: string, request: UpdateRecordExportersRequest) => write<void>("PUT", "forms.updateRecordExporters", { formDefinitionId }, request, { lane: "security", resourceKey: `form:${formDefinitionId}`, responseKind: "none" }),
+      /** Phase C13 (OD-C13-2 A): grants or revokes record_importer for users only (Security Administrators, step-up; self-grant refused by the Authority). */
+      recordImporters: (formDefinitionId: string, signal?: AbortSignal) => read<RecordImportersResponse>("forms.recordImporters", { formDefinitionId }, undefined, "interactive-read", signal),
+      updateRecordImporters: (formDefinitionId: string, request: UpdateRecordImportersRequest) => write<void>("PUT", "forms.updateRecordImporters", { formDefinitionId }, request, { lane: "security", resourceKey: `form:${formDefinitionId}`, responseKind: "none" }),
       downgradeProtection: (formDefinitionId: string, fieldDefinitionId: string, request: DowngradeFieldProtectionRequest) => write<FieldProtectionResponse>("POST", "forms.downgradeProtection", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       cancelProtectionDowngrade: (formDefinitionId: string, fieldDefinitionId: string, request: CancelFieldProtectionDowngradeRequest) => write<FieldProtectionResponse>("POST", "forms.cancelProtectionDowngrade", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       access: (formDefinitionId: string, signal?: AbortSignal) => read<FormAccessResponse>("forms.access", { formDefinitionId }, undefined, "interactive-read", signal),
@@ -556,6 +579,8 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       requestMembership: (request: CreateMembershipRequestRequest) => write<MemberCommandResponse>("POST", "organization.requestMembership", undefined, request, { idempotent: true, lane: "security", resourceKey: "organization:members" }),
     },
     teams: {
+      /** The organization's team names (a projection that confers nothing; any member). Phase C13 uses it for the import owner choice. */
+      names: (signal?: AbortSignal) => read<DirectoryTeamResponse[]>("teams.names", undefined, undefined, "interactive-read", signal),
       /** Phase C8 M1 (PG-048): directory with member counts; owners and Security Administrators only. */
       directory: (signal?: AbortSignal) => read<TeamDirectoryResponse>("teams.directory", undefined, undefined, "interactive-read", signal),
       get: (teamId: string, signal?: AbortSignal) => read<TeamDetailResponse>("teams.get", { teamId }, undefined, "interactive-read", signal),
@@ -625,6 +650,42 @@ export function createApiClient(coordinator: IRequestCoordinator) {
         read<ExportManifestSignatureDocument>("exports.manifestSignature", { exportJobId }, downloadAuthorizationId ? { downloadAuthorizationId } : undefined, "interactive-read", signal),
       /** The Authority's pinned export manifest seal keys. */
       signingKeys: (signal?: AbortSignal) => read<ExportSigningKeysResponse>("exports.signingKeys", undefined, undefined, "background-read", signal),
+    },
+    /**
+     * Phase C13 (WP-0 §3.2–§3.12; PG-076, PG-026): personal import jobs. Every permission, approval, registration and evidence decision is
+     * the Authority's; the source travels in acknowledged 4 MiB chunks on the file-transfer lane (the upload-manager transport) and reports
+     * download browser-natively from IMPORT_REPORT_PATH. Processing advances only through the importer's own `advance` requests.
+     */
+    imports: {
+      /** Pass the same idempotencyKey for every attempt of one submission, so a retry reaches the same job. */
+      create: (request: CreateImportRequest, idempotencyKey: string) => write<ImportJobResponse>("POST", "imports.create", undefined, request, { idempotent: true, idempotencyKey, lane: "interactive-write", resourceKey: "imports" }),
+      /** The caller's own imports, newest first (keyset). */
+      mine: (cursor?: string, signal?: AbortSignal) => read<ImportJobPageResponse>("imports.mine", undefined, cursor ? { cursor } : undefined, "interactive-read", signal),
+      /** One of the caller's imports; the ETag is "{importJobId}:{importJobRevision}". */
+      get: (importJobId: string, signal?: AbortSignal, lane: OperationLane = "interactive-read") => read<ImportJobResponse>("imports.get", { importJobId }, undefined, lane, signal),
+      /** One acknowledged source chunk (1-based; 4 MiB except the last). A chunk already received is acknowledged again, never replaced. */
+      sourceChunk: (importJobId: string, chunkNumber: number, bytes: ArrayBuffer, signal?: AbortSignal) =>
+        coordinator.execute<ImportSourceChunkReceiptResponse>({ lane: "file-transfer", method: "PUT", endpointKey: "imports.sourceChunk", pathParams: { importJobId, chunkNumber: String(chunkNumber) }, binaryPayload: bytes, idempotencyKey: `${importJobId}:${chunkNumber}`, timeoutMilliseconds: 300_000 }, signal),
+      completeSource: (importJobId: string, request: CompleteImportSourceRequest) => write<ImportJobResponse>("POST", "imports.completeSource", { importJobId }, request, { lane: "file-transfer", resourceKey: `import:${importJobId}` }),
+      /** If-Match carries the ETag read last (412 when stale). A changed mapping invalidates an earlier dry run. */
+      updateMapping: (importJobId: string, request: UpdateImportMappingRequest, importJobRevision: number | string) =>
+        write<ImportJobResponse>("PUT", "imports.updateMapping", { importJobId }, request, { resourceKey: `import:${importJobId}`, expectedRevision: `${importJobId}:${importJobRevision}` }),
+      /** The no-write dry run (it scans and validates the whole source, so it may take a while). */
+      dryRun: (importJobId: string) => coordinator.execute<ImportJobResponse>({ lane: "interactive-write", method: "POST", endpointKey: "imports.dryRun", pathParams: { importJobId }, resourceKey: `import:${importJobId}`, timeoutMilliseconds: 300_000 }),
+      resolveDuplicates: (importJobId: string, request: ResolveImportDuplicatesRequest) => write<ImportJobResponse>("POST", "imports.resolveDuplicates", { importJobId }, request, { resourceKey: `import:${importJobId}` }),
+      /** Step-up; If-Match carries the ETag read last. */
+      approve: (importJobId: string, request: ApproveImportRequest, importJobRevision: number | string) =>
+        write<ImportJobResponse>("POST", "imports.approve", { importJobId }, request, { lane: "security", resourceKey: `import:${importJobId}`, expectedRevision: `${importJobId}:${importJobRevision}` }),
+      /** "Resume here": rebinds the approval to this session after a new sign-in (step-up). */
+      rebind: (importJobId: string, request: RebindImportRequest) => write<ImportJobResponse>("POST", "imports.rebind", { importJobId }, request, { lane: "security", resourceKey: `import:${importJobId}` }),
+      /**
+       * One bounded execution step on the file-transfer lane (WP-0 §3.6). Not idempotency-keyed and never retried by the coordinator: the
+       * import runner owns backoff, and the server lease serializes competing steps.
+       */
+      advance: (importJobId: string, signal?: AbortSignal) =>
+        coordinator.execute<ImportJobResponse>({ lane: "file-transfer", method: "POST", endpointKey: "imports.advance", pathParams: { importJobId }, payload: {}, timeoutMilliseconds: 120_000 }, signal),
+      /** Cancels at the next item boundary; nothing is rolled back. */
+      cancel: (importJobId: string) => write<ImportJobResponse>("POST", "imports.cancel", { importJobId }, undefined, { resourceKey: `import:${importJobId}` }),
     },
     /** C8 M3: regional defaults, personal regional preferences (If-Match carries the revision read) and the typed catalog. */
     regional: {
