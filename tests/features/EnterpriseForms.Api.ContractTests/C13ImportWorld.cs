@@ -661,7 +661,7 @@ internal sealed class C13ImportWorld
         /// <summary>The number of item paths of every successful CheckImport.</summary>
         public List<int> CheckedPaths { get; } = [];
 
-        /// <summary>Every GetImportEvidence request (AI review B1: exactly one of the authorization id and the job id).</summary>
+        /// <summary>Every GetImportEvidence request (by job only; AI review B1, PR #99 CodeQL).</summary>
         public List<AuthorityImportEvidenceRequest> EvidenceRequests { get; } = [];
 
         /// <summary>Runs inside the next successful ApproveImport, before it answers (a concurrent change of the business job).</summary>
@@ -906,15 +906,13 @@ internal sealed class C13ImportWorld
             EvidenceRequests.Add(request);
             ThrowIfUnavailable();
 
-            // The real GetImportEvidence: exactly one of the authorization id and the job id, offset >= 0, limit 1..250.
-            if ((request.ImportAuthorizationId is null) == (request.ImportJobId is null) || request.Offset < 0 || request.Limit is < 1 or > 250)
+            // The real GetImportEvidence: a job id, offset >= 0, limit 1..250; the job's single authorization.
+            if (request.ImportJobId == Guid.Empty || request.Offset < 0 || request.Limit is < 1 or > 250)
             {
                 throw Refusal("INVALID_COMMAND", 422);
             }
 
-            var authorization = (request.ImportAuthorizationId is { } byId
-                ? Authorizations.FirstOrDefault(a => a.Id == byId)
-                : Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId)) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
+            var authorization = Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
             if (userId is { } id && authorization.UserId != id)
             {
                 throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);

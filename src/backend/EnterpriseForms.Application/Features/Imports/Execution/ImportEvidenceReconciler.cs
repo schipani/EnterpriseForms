@@ -37,11 +37,9 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         int? offset = 0;
         while (offset is { } next)
         {
-            // The Authority requires exactly one of the authorization id and the job id (AI review B1): the bound authorization when the
-            // job has one, the job id only before approval. The page's job id is compared below either way.
-            var request = job.AuthorityImportAuthorizationId is { } authorizationId
-                ? new AuthorityImportEvidenceRequest(job.TenantId, authorizationId, null, next, 250)
-                : new AuthorityImportEvidenceRequest(job.TenantId, null, job.ImportJobId, next, 250);
+            // Evidence is always asked for by job (AI review B1; PR #99 CodeQL): the Authority finds the job's single authorization, and the
+            // returned job and authorization ids are compared with the bound ones below.
+            var request = new AuthorityImportEvidenceRequest(job.TenantId, job.ImportJobId, next, 250);
             var page = context is null
                 ? await authority.GetEvidenceAsWorkloadAsync(request, cancellationToken).ConfigureAwait(false)
                 : await authority.GetEvidenceAsync(context.ToDelegatedUser(), request, cancellationToken).ConfigureAwait(false);

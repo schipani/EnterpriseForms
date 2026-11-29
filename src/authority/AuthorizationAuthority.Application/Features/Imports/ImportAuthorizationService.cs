@@ -285,17 +285,15 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
     public async Task<ImportEvidence> GetEvidenceAsync(VerifiedActor? actor, ImportEvidenceRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if ((request.ImportAuthorizationId is null) == (request.ImportJobId is null) || request.Offset < 0 || request.Limit is < 1 or > MaximumEvidencePage)
+        if (request.ImportJobId == Guid.Empty || request.Offset < 0 || request.Limit is < 1 or > MaximumEvidencePage)
         {
-            throw AuthorityException.Invalid($"exactly one of import_authorization_id and import_job_id, offset >= 0 and limit 1..{MaximumEvidencePage}");
+            throw AuthorityException.Invalid($"import_job_id, offset >= 0 and limit 1..{MaximumEvidencePage}");
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
-        var authorization = request.ImportAuthorizationId is { } id
-            ? await scope.ImportAuthorizations.FindAsync(id, cancellationToken).ConfigureAwait(false)
-            : await scope.ImportAuthorizations.FindByJobAsync(state.OrganizationId, request.ImportJobId!.Value, cancellationToken).ConfigureAwait(false);
+        var authorization = await scope.ImportAuthorizations.FindByJobAsync(state.OrganizationId, request.ImportJobId, cancellationToken).ConfigureAwait(false);
         if (authorization is null || authorization.OrganizationId != state.OrganizationId)
         {
             throw AuthorizationNotFound();

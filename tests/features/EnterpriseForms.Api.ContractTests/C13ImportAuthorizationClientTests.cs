@@ -79,9 +79,9 @@ public sealed class C13ImportAuthorizationClientTests
         await client.RebindAsync(user, authorization, new AuthorityRebindImportRequest(Organization, session, "synthetic-development-step-up"), Ct);
         await client.RevokeAsync(user, new AuthorityRevokeImportRequest(Organization, authorization, null, "CANCELLED"), Ct);
         await client.RevokeAsWorkloadAsync(new AuthorityRevokeImportRequest(Organization, null, job, "EXPIRED"), Ct);
-        var read = await client.GetEvidenceAsync(user, new AuthorityImportEvidenceRequest(Organization, authorization, null), Ct);
+        var read = await client.GetEvidenceAsync(user, new AuthorityImportEvidenceRequest(Organization, job), Ct);
         Assert.Equal((2L, true, 2), (read.Items[0].CommittedContentRevision, read.Items[0].FirstContentCommittedUnderImport, read.Items[0].AttachmentVersions[0].AttachmentVersionNumber));
-        await client.GetEvidenceAsWorkloadAsync(new AuthorityImportEvidenceRequest(Organization, null, job, 0, 100), Ct);
+        await client.GetEvidenceAsWorkloadAsync(new AuthorityImportEvidenceRequest(Organization, job, 0, 100), Ct);
         Assert.Equal([Importer], (await client.GetRecordImportersAsync(user, new RecordImportersQuery(Organization, form), Ct)).UserIds);
 
         var prefix = "/internal/v1/import-authorizations";

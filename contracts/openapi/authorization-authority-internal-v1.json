@@ -6864,7 +6864,6 @@
       "ImportEvidenceRequest": {
         "required": [
           "organization_id",
-          "import_authorization_id",
           "import_job_id"
         ],
         "type": "object",
@@ -6873,18 +6872,8 @@
             "type": "string",
             "format": "uuid"
           },
-          "import_authorization_id": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
           "import_job_id": {
-            "type": [
-              "null",
-              "string"
-            ],
+            "type": "string",
             "format": "uuid"
           },
           "offset": {

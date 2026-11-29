@@ -384,7 +384,7 @@ public sealed class ImportAuthorizationServiceTests
     public async Task EvidenceComesFromAuthorityTablesOnly()
     {
         var approved = await world.ApproveAsync(world.Approval(Enumerable.Range(1, 3).Select(i => world.Root(i, "r/" + i)).ToList()));
-        var evidence = await world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Importer), new ImportEvidenceRequest(world.Org, approved.ImportAuthorizationId, null), Guid.CreateVersion7(), Ct);
+        var evidence = await world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Importer), new ImportEvidenceRequest(world.Org, approved.ImportJobId), Guid.CreateVersion7(), Ct);
         Assert.Equal((3, 0, 0, (int?)null), (evidence.ApprovedItemCount, evidence.RegisteredItemCount, evidence.FirstContentCommittedItemCount, evidence.NextOffset));
         Assert.All(evidence.Items, i => Assert.Equal((false, 0L, (Guid?)null, false), (i.Registered, i.CommittedContentRevision, i.CommittedOperationId, i.FirstContentCommittedUnderImport)));
 
@@ -408,15 +408,17 @@ public sealed class ImportAuthorizationServiceTests
         world.Store.ManifestLeaves.Add(new RecordManifestLeaf { RecordManifestLeafId = Guid.CreateVersion7(), RecordManifestCommitId = commit, ManifestItemKindCode = (byte)ManifestItemKind.Attachment, ManifestItemId = attachment, AttachmentVersionNumber = 2 });
         world.Store.ManifestLeaves.Add(new RecordManifestLeaf { RecordManifestLeafId = Guid.CreateVersion7(), RecordManifestCommitId = commit, ManifestItemKindCode = (byte)ManifestItemKind.RecordHeader, ManifestItemId = items[0].DerivedFormRecordId });
 
-        var page = await world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, null, approved.ImportJobId, 0, 2), Guid.CreateVersion7(), Ct);
+        var page = await world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, approved.ImportJobId, 0, 2), Guid.CreateVersion7(), Ct);
         Assert.Equal((2, 1, (int?)2), (page.RegisteredItemCount, page.FirstContentCommittedItemCount, page.NextOffset));
         Assert.Equal((true, 2L, true, operation), (page.Items[0].Registered, page.Items[0].CommittedContentRevision, page.Items[0].FirstContentCommittedUnderImport, page.Items[0].FirstContentOperationId.GetValueOrDefault()));
         Assert.Equal(new ImportAttachmentVersionEvidence(attachment, 2), Assert.Single(page.Items[0].AttachmentVersions));
         Assert.Equal((true, 0L, false), (page.Items[1].Registered, page.Items[1].CommittedContentRevision, page.Items[1].FirstContentCommittedUnderImport));
-        var rest = await world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, null, approved.ImportJobId, 2, 2), Guid.CreateVersion7(), Ct);
+        var rest = await world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, approved.ImportJobId, 2, 2), Guid.CreateVersion7(), Ct);
         Assert.Equal(("r/3", false, (int?)null), (Assert.Single(rest.Items).ItemPath, rest.Items[0].Registered, rest.NextOffset));
 
-        await RefusedAsync(() => world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Other), new ImportEvidenceRequest(world.Org, approved.ImportAuthorizationId, null), Guid.CreateVersion7(), Ct), ImportErrorCodes.AuthorizationNotAvailable);
-        await RefusedAsync(() => world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, approved.ImportAuthorizationId, null, 0, 251), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.InvalidCommand);
+        await RefusedAsync(() => world.Service.GetEvidenceAsync(ImportWorld.Actor(world.Other), new ImportEvidenceRequest(world.Org, approved.ImportJobId), Guid.CreateVersion7(), Ct), ImportErrorCodes.AuthorizationNotAvailable);
+        await RefusedAsync(() => world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, approved.ImportJobId, 0, 251), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.InvalidCommand);
+        await RefusedAsync(() => world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, Guid.Empty), Guid.CreateVersion7(), Ct), AuthorityErrorCodes.InvalidCommand);
+        await RefusedAsync(() => world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, Guid.CreateVersion7()), Guid.CreateVersion7(), Ct), ImportErrorCodes.AuthorizationNotAvailable);
     }
 }

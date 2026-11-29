@@ -35,10 +35,10 @@ public sealed class C13ImportReviewFixTests
         return (world, job);
     }
 
-    // ------------------------------------------------------------------ B1: one evidence identifier
+    // ------------------------------------------------------------------ B1: evidence by job
 
     [Fact]
-    public async Task B1EvidenceIsAskedForWithExactlyOneIdentifierAtEveryStepCancellationAndExpiry()
+    public async Task B1EvidenceIsAskedForByJobAtEveryStepCancellationAndExpiry()
     {
         var (world, job) = await ApprovedCsvAsync(3, new ImportOptions { StepItemLimit = 1 });
         await AdvanceAsync(world, job.ImportJobId);
@@ -54,11 +54,11 @@ public sealed class C13ImportReviewFixTests
 
         var requests = world.Authority.EvidenceRequests.Concat(expiring.Authority.EvidenceRequests).ToList();
         Assert.NotEmpty(requests);
-        Assert.All(requests, r => Assert.True((r.ImportAuthorizationId is null) != (r.ImportJobId is null)));
+        Assert.All(requests, r => Assert.NotEqual(Guid.Empty, r.ImportJobId));
 
         // The fake refuses what the real Authority refuses (ImportAuthorizationService.GetEvidenceAsync).
-        var both = new AuthorityImportEvidenceRequest(C13ImportWorld.Organization, world.Authority.Authorizations.Single().Id, job.ImportJobId);
-        Assert.Equal("INVALID_COMMAND", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Authority.GetEvidenceAsWorkloadAsync(both, Ct))).ErrorCode);
+        var empty = new AuthorityImportEvidenceRequest(C13ImportWorld.Organization, Guid.Empty);
+        Assert.Equal("INVALID_COMMAND", (await Assert.ThrowsAsync<AuthorityClientException>(() => world.Authority.GetEvidenceAsWorkloadAsync(empty, Ct))).ErrorCode);
     }
 
     // ------------------------------------------------------------------ M1: the approved duplicate resolution and catalog drift

@@ -1055,6 +1055,7 @@ signed. Nothing here is production evidence, a human review or acceptance.
 | Contracts | `5a58163e`, `19cb5f20`, `5b47c483` | OpenAPI and generated client; notification `importJobId`; saved mapping on job reads; `retryAfterMilliseconds` |
 | WP4 frontend | `e0445528`, `ce379156` | PG-076 Import Center (`/app/imports/new`), import cards on PG-026, record-importers card, notifications; PG-076 registered (it was unassigned) |
 | Review corrections | `824cedb0`, `5b47c483` | §16.2 |
+| CodeQL remediation | this commit | PR #99 hosted CodeQL `cs/user-controlled-bypass` (high) at `ImportAuthorizationService.GetEvidenceAsync`: a request value selected the lookup (authorization id or job id). Fixed by code change, not dismissed (C-168 precedent): evidence is always found by job (one authorization per job, unique on organization and job); the business compares the returned authorization id with the bound one; private contract `ImportEvidenceRequest` loses `import_authorization_id`. Gate rerun: .NET 4,198/4,198, vitest 807, strict validation |
 
 ### 16.1 Reuse and extension
 

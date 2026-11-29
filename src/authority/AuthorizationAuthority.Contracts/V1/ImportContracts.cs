@@ -124,8 +124,12 @@ public sealed record RevokeImportRequest(Guid OrganizationId, Guid? ImportAuthor
 
 public sealed record ImportAuthorizationRevocation(Guid ImportAuthorizationId, Guid ImportJobId, DateTimeOffset RevokedOn, string ReasonCode, bool AlreadyRevoked, Guid CorrelationId);
 
-/// <summary>GetImportEvidence: approved items in ordinal order from <c>Offset</c> (at most <c>Limit</c> ≤ 250 per page).</summary>
-public sealed record ImportEvidenceRequest(Guid OrganizationId, Guid? ImportAuthorizationId, Guid? ImportJobId, int Offset = 0, int Limit = 250);
+/// <summary>
+/// GetImportEvidence: approved items in ordinal order from <c>Offset</c> (at most <c>Limit</c> ≤ 250 per page). The authorization is always
+/// found by its job (one authorization per job, unique on organization and job): no caller-supplied value selects the lookup (PR #99 CodeQL
+/// <c>cs/user-controlled-bypass</c>, C-168 precedent). The caller compares the returned authorization id with the one it bound.
+/// </summary>
+public sealed record ImportEvidenceRequest(Guid OrganizationId, Guid ImportJobId, int Offset = 0, int Limit = 250);
 
 /// <summary>An attachment version in the record's accepted head (the attachment version row's item id and its version number).</summary>
 public sealed record ImportAttachmentVersionEvidence(Guid AttachmentVersionItemId, int AttachmentVersionNumber);

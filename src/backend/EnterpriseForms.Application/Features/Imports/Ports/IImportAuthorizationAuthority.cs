@@ -112,7 +112,8 @@ public sealed record AuthorityRevokeImportRequest(Guid OrganizationId, Guid? Imp
 
 public sealed record AuthorityImportRevocation(Guid ImportAuthorizationId, Guid ImportJobId, DateTimeOffset RevokedOn, string ReasonCode, bool AlreadyRevoked, Guid CorrelationId);
 
-public sealed record AuthorityImportEvidenceRequest(Guid OrganizationId, Guid? ImportAuthorizationId, Guid? ImportJobId, int Offset = 0, int Limit = 250);
+/// <summary>GetImportEvidence by job only (one authorization per job); the caller compares the returned authorization id with the bound one.</summary>
+public sealed record AuthorityImportEvidenceRequest(Guid OrganizationId, Guid ImportJobId, int Offset = 0, int Limit = 250);
 
 public sealed record AuthorityImportAttachmentVersion(Guid AttachmentVersionItemId, int AttachmentVersionNumber);
 
