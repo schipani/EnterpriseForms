@@ -301,3 +301,13 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** formal C10/C11/C12 acceptance, manual NVDA/VoiceOver, production or Azure change, production key provisioning, C13 design or implementation.
 
 **Next permitted step:** the owner's review of this closeout PR and of C12; C13 WP-0 design only under a separate assignment.
+
+## Direct development checkpoint 22 — 2026-11-29 (C12 closeout integrated, reconciliation, C13 WP-0 proposed; C-213, C-214)
+
+- **Integrated:** docs-only PR #95 (squash `6c0f6615`, pinned `012aaefc`).
+- **Cleaned up:** the disposable C12 sectest stack (logs and evidence preserved).
+- **Reconciled:** C12 WP-0 §18, with four integration-evidence discrepancies (R1–R4) and follow-up checkpoints C12-VF1 and DOC-MO1 (not authorized, not started).
+- **Proposed:** the C13 WP-0 (`docs/architecture/PHASE_C13_WP0_IMPORT_CENTER_PROPOSAL.md`), with OD-C13-1…9 open; AI design review corrected (1 blocking, 12 material, 9 minor).
+- **Not done:** C13 implementation, Stage B, formal C10/C11/C12 acceptance, production or Azure change, C14.
+
+**Next permitted step:** the owner's decisions on OD-C13-1…9, and authorization of C12-VF1, DOC-MO1 and OPT-4G1.

@@ -3,7 +3,8 @@
 **Status (2026-11-28, C-209): DESIGN APPROVED by the owner with OD-C12-1 = A, OD-C12-2 = A, OD-C12-3 = A and OD-C12-4 = C
 (asymmetric manifest signatures, §3.8.1); C12 Development/Test implementation AUTHORIZED (C-209) as one consolidated, unmerged PR.**
 **Implementation (C-210):** implemented in Development/Test on branch `c12/export-center` (one unmerged PR; §15). Not accepted;
-focused Stage B and Playwright executed under C-211 (§16); integrated into `main` as `997efaa6` (C-212, §17); not accepted; no production or Azure change.
+focused Stage B and Playwright executed under C-211 (§16); integrated into `main` as `997efaa6` (C-212, §17); outstanding-evidence reconciliation C-213 (§18: four integration-evidence
+discrepancies; C12 acceptance blocked by C12-VF1); not accepted; no production or Azure change.
 Proposed C-208; corrected after two focused AI design reviews (§14, §14.1). Approval covers this design as amended by C-209 (§9).
 - **Baseline:** `main` `90d3dedb` (C11 integrated at `32b81772`, C-207).
 - **Formal acceptance:** C10 and C11 Development/Test formal acceptance are both pending and are not affected by this document.
@@ -1153,3 +1154,39 @@ checked:
 - The §16.9 follow-ups and the three stale pre-C12 Playwright specs (§16.8).
 
 No requirement is marked complete by this record.
+
+## 18. Outstanding-evidence reconciliation (C-213; 2026-11-29; does not rewrite §16 or §17)
+
+This section reconciles the items left open by the focused verification (§16.6, §16.8, §16.9, §16.11). It classifies each
+item against:
+- the mandatory Stage B list of §12;
+- the owner's verification list of C-211, §2 and §5;
+- the conditions of the conditional merge (§17).
+
+The historical records in §16 and §17 stand as written. Where an item shows that a condition was met only in part, this
+section records the discrepancy and the action that closes it.
+
+**Categories:**
+- **D:** confirmed product defect.
+- **M:** mandatory Development/Test verification that is missing or only partly executed. It is **not passed**.
+- **L:** accepted limitation of the approved design.
+- **S:** staging-only evidence requirement.
+- **P:** production prerequisite.
+
+| # | Item | Category | Against the merge conditions | Closure criterion | Owner (milestone) |
+|---|---|---|---|---|---|
+| R1 | Crash between the Authority manifest bind and the job becoming `Ready` | **M** (part of the mandatory §12 item "crash during publication"; only the crash before the bind was executed) | **Discrepancy.** §17 recorded "Focused Stage B passes", but one mandatory sub-case was not executed | A Stage B test that stops the business API after the Authority `BindPublication` commits and before the business `Ready` transition. A rerun must give exactly one publication whose manifest equals the Authority digest, with no second Bind and no `PUBLICATION_CONFLICT` invalidation. Passing run id recorded | C12 verification follow-up checkpoint **C12-VF1** (needs owner authorization: Stage B and test-only changes) |
+| R2 | Wrong-purpose key: re-wrapping a part's data key under another purpose's Vault key was not done | **M**, partly executed. The mandatory §12 "wrong-purpose key" was exercised by substituting a document-purpose wrapped key and key reference, and another job's key; both were refused. The variant where the key is wrapped under another purpose's key with a reference that matches was not executed | **Discrepancy (minor):** recorded as partial in §16.6 | A Stage B test that wraps a part's data key under the `document` (or `search-seal`) Transit key and rewrites its reference. Download and publication refuse it before the first byte, and an incident is recorded | **C12-VF1** |
+| R3 | Tenant switch during an active download | **M**. The owner's §2 list asked for "session changes" during download. Sign-out and use from another session were executed; an organization switch (PB-08: a switch cancels queued work and invalidates scoped grants) was not | **Discrepancy (minor):** the session-change category was only partly covered | A Stage B test in which a member of two organizations switches organization mid-stream. The stream aborts within one recheck interval (`SESSION_INVALID` or equivalent), and a new download authorization for the first organization's job is refused from the new context | **C12-VF1** |
+| R4 | Live-state axe for export status, cancellation and failure | **M** (owner §5: "status, cancellation and failure presentation"). Covered by vitest only | **Discrepancy:** §17 recorded "Accessibility (automated) passes" on the executed spec, which did not include those states | `c12-pages.spec.ts` extended with live `Generating`/`Paused`, `Cancelled`, `Failed` and `Invalidated` cards and the cancellation dialog. axe passes at the five widths and zooms, and focus returns after cancel. Executed on a disposable stack | **C12-VF1** (Playwright on a disposable stack) |
+| R5 | About 7–11 MB reached the client after revocation (socket buffers in transit; the server stopped within one recheck interval) | **L** (the approved design: delivered bytes cannot be recalled, WP-0 §3.9 and §15.4) + **S** | Consistent: no condition promised recall | Measure through web nginx and Azure ingress with production-like buffers. Record bytes after the action against the PB-09 target. If the owner later wants a smaller window, that is a design change (send-buffer or chunk pacing), not a defect | PRD-4 / PB-09 (staging) |
+| R6 | Query-string logging of the download authorization id at the ingress and in Container Apps | **S** + **P**. Dev/Test facts: `nginx.web.conf` has no `access_log` override, so the stock nginx image's default format, which records the request line with its query string, applies. This is inferred from configuration, not observed: the sectest stack has no web container. The API logs saved from the C-211 stack contain no identifier values; the 32 matches are the parameter name in stack traces. The id is single-use, session-bound and consumed before the first byte, so a logged value cannot be replayed (§16.7) | Consistent (§16.7 disposition) | Staging review of ingress and Container Apps access-log content and retention under PB-10. Before production, either access logs omit the query string for `/api/v1/exports/*/content` or the retention is approved | PB-10 / PRD-4 (staging), production gate |
+| R7 | A missing committed document or export-part blob (404) is treated as a retryable outage instead of a G14 missing-object quarantine | **D**: pre-existing, shared Documents code (C10/C11), found by the C-211 AI review. Fails closed; nothing is released | Not a C12 merge condition (pre-existing, outside the diff), but a confirmed defect against G14 §4R | Map `BlobNotFound` on committed reads (Documents and Exports) to a distinct missing-object result → integrity incident and record/export quarantine, not retry. Contract tests, plus a Stage B test that deletes a committed blob | Narrow defect checkpoint **DOC-MO1** (reopens shared Documents code: needs owner authorization). **Must land before C13 implementation relies on the document pipeline** (C13 WP-0 dependency) |
+| R8 | Three older browser specs fail: `records-workspace` (share created without the step-up C10 made mandatory), `accused-workflow` (waits for text C10 removed), `pb14-accessibility` (needs an Accused record; exceeds its budget in the gallery) | **M** (regression coverage). These are test defects, not product defects; they date from C10. They left the PG-015 "Export results" entry point without a passing browser test | **Discrepancy (minor):** owner §5 "entry-point regressions" was met for PG-009/PG-016, not for PG-015 | The three specs corrected (test-only), and their seeding made self-contained. They pass on a disposable stack, with the PG-015 "Export results" path exercised | **C12-VF1** (test-only) |
+| R9 | Manual NVDA and VoiceOver | **M** under PB-14 for a broad UI rollout; explicitly outstanding in C-211 (not a merge condition) | Consistent | Manual screen-reader review of PG-068 and PG-026 (with C10/C11 pages) recorded by a human reviewer. No AI substitute | Phase C19 (existing) |
+
+**Summary:**
+- **Discrepancies:** four items were mandatory verification that §17's merge table recorded as met but that were executed only in part (R1, R2, R3, R4). R8 is a minor regression-coverage gap. None of them is described here as passed.
+- **No security failure:** every executed case failed closed, and no contrary result exists.
+- **C12 formal acceptance:** blocked until **C12-VF1** passes. The DOC-MO1 fix is a prerequisite for C13 implementation; R5 and R6 remain staging and production evidence.
+- **Next step:** C12-VF1 and DOC-MO1 need separate owner authorization (Stage B, Playwright and shared-code changes). They are not started by this assignment.
