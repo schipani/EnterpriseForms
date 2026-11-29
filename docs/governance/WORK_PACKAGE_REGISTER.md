@@ -311,3 +311,12 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** C13 implementation, Stage B, formal C10/C11/C12 acceptance, production or Azure change, C14.
 
 **Next permitted step:** the owner's decisions on OD-C13-1…9, and authorization of C12-VF1, DOC-MO1 and OPT-4G1.
+
+## Direct development checkpoint 23 — 2026-11-29 (C13 design approved and finalized; C-215)
+
+- **Decided:** OD-C13-1…9 (A, A, A, B, A, A, A, A, A), with the owner's conditions recorded in C13 WP-0 §9.1.
+- **Prerequisites:** DOC-MO1 corrected in its own PR; OPT-4G1 closed (no write-path defect; §4G organization policies are C14 scope); C12-VF1 in its own PR (§9.2).
+- **Reviewed:** second focused AI design review (1 blocking, 6 material, 7 minor; all corrected, WP-0 §15). Not an independent human review.
+- **Not done:** C13 implementation (authorized in one consolidated PR, not to be merged), formal C10/C11/C12/C13 acceptance, production or Azure change, C14.
+
+**Next permitted step:** integrate this design PR (#96); implement C13 Development/Test.

@@ -1,8 +1,10 @@
 # Phase C13 WP-0 — Import Center
 
-**Status (2026-11-29, C-214): PROPOSED, NOT APPROVED.**
-- The design is not authorized for implementation; owner decisions OD-C13-1…9 are open (§9).
-- It was corrected after one focused fresh-context AI design review (§14).
+**Status (2026-11-29, C-215): APPROVED DESIGN; owner decisions OD-C13-1…9 taken (§9.1); not implemented.**
+- Proposed under C-214. The owner chose OD-C13-1 A, 2 A, 3 A, 4 B, 5 A, 6 A, 7 A, 8 A and 9 A and authorized Development/Test
+  implementation in one consolidated PR (C-215). §9.2 records the prerequisite dispositions (DOC-MO1, OPT-4G1).
+- It was corrected after one focused fresh-context AI design review (§14), and after a second focused review of the amended
+  design (§15). Neither is an independent human review.
 - **Baseline:** `main` `6c0f6615` (C12 integrated at `997efaa6`, C-212; closeout C-212 docs at `6c0f6615`).
 - **Formal acceptance:** C10, C11 and C12 Development/Test formal acceptance are pending and are not affected by this document.
   C12 acceptance is additionally blocked by C12-VF1 (C12 WP-0 §18).
@@ -20,7 +22,7 @@ Normative sources:
   - §4A (uploads, scanning, fail closed);
   - §4B (creator ownership, team owner only if authorized);
   - §4C, §4T.3 (Confidential by default; no plaintext downgrade);
-  - §4G (disabled options are rejected in imports);
+  - §4G (organization-disabled options are rejected in imports — unmet until Phase C14 delivers the policies; §9.2);
   - §4M/§4N (the Authority is authoritative, BusinessDb is untrusted, staged candidates are invisible until the CAS);
   - §4S (child records; one active parent; no cycles);
   - §11 #10 and #15 (per-record atomicity).
@@ -48,7 +50,8 @@ Normative sources:
   remediation, large migration campaigns (ADR:52, deferred);
 - production key custody (PRD-3).
 
-`MigrationPackage` and form-definition import are decided in OD-C13-5.
+`MigrationPackage`, form-definition and selected-historical-version import, and record histories move to **Phase C17** (OD-C13-5 A;
+§9.1). They stay PB-13 production-gate obligations (ADR-PB-013 line 16, STD line 21) and are recorded in the C17 roadmap row.
 
 ## 1. Baseline on `6c0f6615` (read-only assessment)
 
@@ -92,8 +95,9 @@ Normative sources:
       rules have at most depth 4 and 25 nodes.
 11. **Step-up** (PB-08 synthetic marker in Dev/Test only) is required for sharing, ownership, exporter grants and export
     authorization, but **not** for `RegisterRecord` or content writes.
-12. **`ORGANIZATION_OPTION_DISABLED` reflects `FieldOption.IsActive`.** Enforcement of §4G organization catalog policies in the record
-    write path was not found (OPT-4G1, §9 note).
+12. **`ORGANIZATION_OPTION_DISABLED` reflects `FieldOption.IsActive`** (designer deactivation). The OPT-4G1 investigation (§9.2)
+    found no organization option-policy store: §4G organization availability is an unimplemented, owner-deferred feature (D8-9,
+    roadmap C14), not a write-path defect. Designer deactivation is enforced on every record create path C13 reuses.
 13. **The C12 archive is not a reusable import schema** (review finding B1).
     - It holds one `records/{formRecordId}.json` per record (`ExportDocuments.cs`:24–41).
     - Values are keyed by `FieldDefinitionId`, `FieldOptionId` and `ItemId`, with no field or option keys (`ExportDocuments.cs`:10–18).
@@ -153,7 +157,7 @@ Normative sources:
    - They are never trusted as permissions, owners, target ids or policies.
 3. **A no-write dry run** (§3.5).
 4. **No validation weaker than interactive creation.**
-   - Typed values, required fields, rules, dependent options, disabled options (including §4G organization policies), repeating-group
+   - Typed values, required fields, rules, dependent options, designer-deactivated options (§4G organization policies are not implemented yet; §9.2), repeating-group
      bounds and the classification floor all apply.
    - Values are stored under the target field's current policy.
 5. **Per-record atomicity** (§11 #10, #15). A security, integrity or Authority failure is never reported as partial success (STD:37).
@@ -193,13 +197,18 @@ No other format is accepted: no XLSX, no deflated or nested archives. The format
      suggested, but never auto-applied.
    - JSON uses `fieldKey` and `optionKey`.
    - An archive uses the same organization's ids.
-   - Unknown keys are listed as not imported, by index, never echoed.
+   - Nothing is discarded silently (OD-C13-8). Every source column or key is either mapped or explicitly marked **Do not import**
+     by the user; a source key holding data that is neither is refused at dry run (`MAPPING_INCOMPLETE`). Archive values for a field
+     that is not in the target version are a row error `FIELD_NOT_IN_TARGET_VERSION` unless the user explicitly excludes fields not in
+     the current version. Every exclusion is listed in the report by index (never echoed) and is part of the dry-run digest.
    - The owner choice: myself, or one of my teams.
    - An optional "source record key" column for duplicate detection.
    - Parsing presets: date and number formats and an IANA zone. Ambiguous values are rejected.
 4. **Dry run:** a validation summary and per-row issues.
 5. **Review and approve** with step-up (OD-C13-7).
-6. **Progress:** per-batch counts, Pause, Cancel and Resume-here.
+6. **Run.** The page and the PG-026 card state plainly that processing runs while one of the importer's tabs is open, **pauses when
+   every tab is closed**, and resumes from the last committed item (OD-C13-1).
+7. **Progress:** per-batch counts, Pause, Cancel and Resume-here.
 
 Import cards on PG-026 show the state, the counts from Authority evidence and the report downloads. Each card refreshes on its own.
 
@@ -210,7 +219,9 @@ Import cards on PG-026 show the state, the counts from Authority evidence and th
 - **Upload.** The source is uploaded through an `Imports`-owned PB-07 session: 4 MiB acknowledged chunks, resumable, bound to the user,
   the session digest and the organization.
 - **Staging.** Chunks are written to the existing staging area under `imports/`. Each part is encrypted under `import-staging`, with
-  AAD binding the organization, the purpose token, the import job id, the part sequence and the attempt id.
+  AAD binding the organization, the purpose token, the import job id, the part sequence, the attempt id and an **object kind**
+  (`SourcePart`, `Report`, `JobSeed`), so a sealed seed, a source part and a report key can never be substituted for one another
+  (review 2, m5).
 - **Parts digest.** At completion the business computes a **parts digest**: the sequence, attempt and ciphertext SHA-256 of every part,
   and the final count. It follows the C12 `artifactPartsDigest` pattern and is bound in the Authority at the dry run (§3.4). A missing,
   extra, truncated or other-attempt part is then detected (finding M1).
@@ -219,8 +230,9 @@ Import cards on PG-026 show the state, the counts from Authority evidence and th
   - An archive is not scanned whole (finding M7). Each document entry goes through the document pipeline's own scan, and each JSON or
     manifest entry is scanned on its own before parsing.
   - A scanner that is unavailable pauses the job as `ScanPending`, fail-closed and retryable. It is never a partial success.
-- **Keyed digests.** BusinessDb stores only keyed digests of plaintext, computed with the job seed (§3.6), never an unkeyed SHA-256
-  of Confidential plaintext (finding m5).
+- **Keyed digests.** BusinessDb stores only keyed digests of plaintext, never an unkeyed SHA-256 of Confidential plaintext (finding
+  m5). Per-job digests use keys derived from the job seed (§3.6), each under its own label. The **source re-upload digest**, which must
+  match across jobs, uses the organization's `import-duplicate-mac` key (§3.9), not the job seed (review 2, M5).
 
 ### 3.4 Authorization and the Authority-held approval
 
@@ -243,7 +255,16 @@ Import cards on PG-026 show the state, the counts from Authority evidence and th
   - the digest of the sealed **job seed** (§3.6);
   - an expiry of 24 h;
   - the **approved item set** `import_authorization_items`. Each item holds the row number, the item path, the parent item path, the
-    target form, the row-content digest and the derived record id. The set holds at most 2,000 items.
+    target form and form version, the derived record id, the **item candidate digest** (below) and its ordered document entries
+    (target file field id, manifest SHA-256, size, version number). The set holds at most 2,000 items.
+
+  **Item candidate digest** (review 2, B1). `HMAC-SHA-256(K_item, canonical mapped candidate)`, where `K_item` is derived from the
+  sealed job seed with the label `DynamicForms/ImportItemDigest/v1` (HKDF-SHA-256; each seed use has its own label, m5). The canonical
+  mapped candidate is the RFC 8785 serialization of what will be written, after mapping and parsing presets: organization id, import
+  job id, item path, parent item path, target form id and form version id, owner subject, every target `FieldDefinitionId` with its
+  typed canonical value (the `RowHmac/v1` typed encodings: UTF-8 NFC strings, invariant decimals, ISO dates, UTC instants, option ids),
+  the repeating-group entries in order, and the document entries. A change to the mapping, a preset, an exclusion, the owner, the
+  parent or the form therefore changes the digest of every affected item.
 
   The approval is journaled through the AuditJournal executions. It is not a security command, so it causes no revision change.
 - **`CheckImport`.** It verifies that the authorization exists, is unrevoked and unexpired, and belongs to the caller's user. It
@@ -259,13 +280,21 @@ Import cards on PG-026 show the state, the counts from Authority evidence and th
 - **`GetImportEvidence`.** For each approved item, the Authority reports registered or not and its content head or none, from its own
   tables (finding M9).
 
-**Authority-side enforcement during execution** (finding M4).
-- `RegisterImportedRecords` (§3.6) accepts only items of the approved set, each at most once.
+**Authority-side enforcement during execution** (finding M4; review 2, B1).
+- `RegisterImportedRecords` (§3.6) checks, for the batch: the authorization is live (unrevoked, unexpired), belongs to the actor and
+  its bound session, `import_records` and `create_record` still hold on every form of the batch, and each form's latest published
+  version and `LayoutDigest` are unchanged. For each item: it is in the approved set and registered at most once; the presented item
+  candidate digest equals the approved one; the record id is the approved derived id; the form and form version are the approved
+  ones; the owner is the bound owner subject (or, for a child, the parent's inherited ownership); the parent is the approved parent
+  item's record, already registered under the same authorization.
 - An item already registered **under the same authorization** returns idempotent success (finding M6). Anything else is refused.
 - A record registered under an import authorization records that authorization. Until its first content head exists, the Authority
-  refuses that record's content `Prepare` and `Commit` unless the authorization is live. So a revoked import cannot commit content that
-  was registered before the revocation.
-- Document Begin and Commit for an imported record call `CheckImport` from the business side as well.
+  refuses that record's content `Prepare` and `Commit` unless the authorization is live **and the actor is the importer** (review 2,
+  m1), and it records on that first head the authorization it was committed under. So a revoked import cannot commit content that was
+  registered before the revocation.
+- Document versions are committed after the first head under the importer's ordinary Edit permission, which the Authority checks as
+  for any upload; the import-specific check there is the business-side `CheckImport` before each document Begin and Commit. This is
+  not an escalation (the importer holds Edit on its own records), but it is not Authority-enforced import binding (AC-C13-14).
 
 **Hostile BusinessDb.** A rewrite of any of these is detected by the Authority-held binding and stops the job without creating
 anything extra (AC-C13-16):
@@ -297,7 +326,8 @@ anything extra (AC-C13-16):
 **Validation.** Each row goes through a new **error-collecting, side-effect-free validation entry** over `CandidateBuilder` and
 `FieldValueCodec`. It is the same code, but collects every error instead of stopping at the first throw. It checks:
 - every interactive rule;
-- §4G organization option policies (see OPT-4G1, §9 note);
+- option validity as the shared validator enforces it today: designer-deactivated options are row errors; §4G organization
+  availability policies do not exist yet (OPT-4G1, §9.2; C14 acceptance must include the import path);
 - the document field policies (type allowlist, sizes, counts, `UploadLimits`);
 - the classification floor, with source classification claims ignored;
 - tree consistency (§3.7).
@@ -316,14 +346,23 @@ canonical JSON and contains:
 - the digest of the sealed job seed;
 - the approved item set digest, from the sorted item tuples.
 
-**Use at execution (finding M1).** The digest is not recomputed from a re-validation. At each step the business:
-1. reads only the parts it needs, and verifies them against the parts digest;
-2. recomputes each item's content digest;
-3. registers only items whose tuple is in the approved set, which the Authority enforces.
+**Use at execution (finding M1; review 2, B1).** At each step the business:
+1. recomputes the dry-run digest from the stored mapping, presets, exclusions, owner choice and form versions and compares it with the
+   digest `CheckImport` returns; a mismatch is a security failure (`Failed`, incident), never a row error;
+2. reads only the parts it needs, and verifies them against the parts digest;
+3. rebuilds each item's mapped candidate and recomputes its **item candidate digest**; the Authority refuses registration of an item
+   whose digest differs (§3.4), and the business refuses to stage content whose candidate digest differs from the approved one
+   returned by `CheckImport`, before any `Prepare`;
+4. registers only approved items, which the Authority enforces with the checks of §3.4.
 
-Execution-time validation, of the same rules, is still performed on each item through the normal create path. A failure there, such as
-an option disabled after the dry run, is a **per-item data error**: the item is not created, the job can end at best as
-`PartiallyCompleted`, and the bound digests are not affected.
+A BusinessDb rewrite of the mapping (for example a flipped date preset, or a "Do not import" column mapped onto a field) therefore
+changes the recomputed digests and stops the job before any record is registered or any content is staged.
+
+Execution-time validation, of the same rules, runs on each item **before it is placed in a registration batch** (review 2, M2), as
+interactive creation validates before `RegisterRecord`. A failure there, such as an option deactivated after the dry run, is a
+**per-item data error**: the item is not registered and not created, the job can end at best as `PartiallyCompleted`, and the bound
+digests are not affected. A change that lands between that validation and the content commit (a race, as in interactive creation)
+leaves a registered record without content, reported as `RegisteredNotCommitted` (below).
 
 A change to the source, mapping, owner, form version or layout, or an expired or revoked approval, needs a new dry run and a new
 approval.
@@ -352,10 +391,12 @@ ends it needs `RebindImportSession` with step-up. The Worker only sweeps and sca
 - Each item is planned with the unchanged `RegisterRecord` rules.
 - A batch is **just-in-time** (finding M5): it contains only items whose content will be committed in the same step, which is one level
   of the tree at a time.
-- A batch is atomic. Its idempotency key is the hash of the authorization id and the sorted item tuples. Items already registered under
-  the same authorization are idempotent, so replay after a crash cannot fail a batch whose composition changed.
+- A batch is atomic. Its idempotency key is the hash of the authorization id, the sorted item tuples **and an attempt number**
+  (review 2, M1): the Authority stores refused commands under their key and replays the refusal, so a `STALE_AUTHORIZATION_REVISION`
+  or `AUTHORITY_NOT_READY` refusal is retried with the next attempt number, as the share handlers do. Idempotency across attempts and
+  crashes comes from the Authority rule that an item already registered under the same authorization succeeds again.
 
-Content commits still advance the content-integrity revision, so the dry run's throughput is bounded, and the PB-09 pacing default
+Content commits still advance the content-integrity revision, so execution throughput is bounded, and the PB-09 pacing default
 (finding m3) is at most 5 records per second per organization.
 
 **Deterministic identity (finding M3).**
@@ -390,11 +431,15 @@ content head. Just-in-time batches keep this to at most one batch. Such a record
 - uses a child-cardinality slot when it is a child.
 
 It is resumed within the approval window, or after `RebindImportSession`, with the same deterministic id. After revocation or expiry it
-stays an empty registration. The report lists it as `RegisteredNotCommitted`. Authority-side abandonment of such registrations is
-Phase C16 (§13). Stage B shows this visibility explicitly.
+stays an empty registration. The report lists it as `RegisteredNotCommitted`. Users cannot remove it before Phase C16: lifecycle
+actions need content `Prepare`/`Commit`, which the guard refuses, and a child's cardinality slot stays consumed (review 2, m6).
+Authority-side abandonment of such registrations is Phase C16 (§13). Stage B shows this visibility explicitly.
 
 **Evidence-derived results (finding M9).** Before any terminal state, and for every report, the business calls `GetImportEvidence`. It
-derives the committed, registered-only and not-started lists from the Authority. BusinessDb row outcomes are display hints only.
+derives the committed, registered-only and not-started lists from the Authority. An item counts as committed only when the Authority
+recorded that its first content head was committed **under this import authorization** by the importer (the guard records it; review
+2, m1); a head committed otherwise is reported `ChangedOutsideImport`. Data-error (`Failed` row) outcomes are business-derived from
+validation and are labelled as such; BusinessDb row outcomes are otherwise display hints only (review 2, m3).
 
 ### 3.7 Ownership and relationships
 
@@ -435,6 +480,16 @@ Documents come only from an archive. For each imported document version, in vers
    It writes the bytes to the existing staging area and enqueues the existing `DocumentProcessingJob` (finding M8).
 3. **Scan, quarantine and encrypt.** The Worker scans, quarantines and encrypts under `document`. The importer's session commits a
    `Ready` version through the existing user-context commit. Each later version uses the existing replace path.
+   - **Deterministic identity** (review 2, M3): the Begin and Commit idempotency keys are
+     `HMAC-SHA-256(K_doc, importJobId ‖ itemPath ‖ attachment ordinal ‖ version number)`, with `K_doc` derived from the seed under
+     `DynamicForms/ImportDocument/v1`, so a replayed Begin returns the same upload session and a replayed Commit is idempotent.
+   - **Bound entries:** each document entry (target file field, manifest SHA-256, size, version number, order) is part of the item
+     candidate digest and of the approved item (§3.4).
+   - **Evidence and resume:** `GetImportEvidence` reports, for each approved item, the attachment versions in its accepted content head.
+     Resume continues a document at the committed version count plus one; it never re-adds a version that the head already holds.
+   - **Version chain:** versions are imported strictly in order. If a version is rejected (malware, type), the later versions of that
+     document are not imported (`DocumentChainStopped`), because a replacement needs its accepted predecessor and order fidelity would
+     be lost; a rejected first version skips the whole document.
 4. **Rejected documents.** A `Rejected` document, whether malware or a type mismatch, is never visible. It is reported as
    `DocumentRejected` and recorded as `IMPORT_DOCUMENT_REJECTED`. The record stays committed without that version, and the job can end
    at best as `PartiallyCompleted`. The importer also receives the existing `UploadRejected` notification.
@@ -442,13 +497,18 @@ Documents come only from an archive. For each imported document version, in vers
 A scanner outage pauses the job and is never a partial success. The archive's encryption metadata is ignored. Plaintext exists only in
 memory and in the existing quarantine path.
 
+**Missing staged import parts** (review 2, m2): a source part that storage confirms missing (DOC-MO1's `StoredObjectMissingException`
+semantics, applied to the `imports/` prefix) is an integrity failure (`Quarantined`, incident); a transient storage outage pauses the
+job retryably. A part that is present but fails its digest is tamper evidence (`Failed`, incident).
+
 ### 3.9 Duplicate detection (where explicitly configured)
 
 Duplicate detection is optional for each job. It needs an explicit source record key: a CSV column, a JSON record key, or the archive's
 record id.
 
 **Ledger.** The organization keeps a duplicate ledger `(target form, MAC key version, keyed MAC of the source key)` for committed import
-items.
+items, and a keyed digest of each committed source (re-upload detection, §3.3). The MAC key versions are stored sealed in a new table
+`import_duplicate_mac_keys` (random 256-bit key per version, wrapped under `import-duplicate-mac`; §5).
 - It uses a separate organization-scoped MAC key, sealed under the new purpose **`import-duplicate-mac`**. The key is versioned, and
   each entry stores its key version.
 - Lookups check every retained version (finding M3).
@@ -461,6 +521,16 @@ items.
 - No field-value or fuzzy matching is used (ADR-PB-004, ADR:11).
 
 ### 3.10 Signed archives (same organization; OD-C13-9)
+
+**Fidelity of an archive re-import** (review 2, M4).
+- Records are created as `Draft` through the existing create path; the source status and `SubmittedOn` are not reproduced. This is
+  interpretation I-10 (§7): PB13-14's round trip is met for values, groups, child lists and document versions only; status and
+  historical-version fidelity are part of the C17 migration scope.
+- The manifest names a child's parent but not the relationship list. A child is placed only when exactly one active relationship
+  definition links the parent form to the child form; otherwise the row error `AMBIGUOUS_RELATIONSHIP` refuses it (never a guess).
+- **Requester binding** (interpretation I-11, review 2, m4): an archive is importable only by the user who requested its export (the
+  signed statement's requester). Another member of the organization who holds the file cannot launder it into records that they own.
+  The owner may relax this.
 
 The checks are independent; none implies the next.
 
@@ -566,7 +636,8 @@ notifications for rejected documents also go to the importer.
 
 ### 3.13 Feature ownership
 
-- **Backend `Imports` (new).** It owns `import_jobs`, `import_job_parts`, `import_job_rows` and `import_duplicate_keys`. It calls
+- **Backend `Imports` (new).** It owns `import_jobs`, `import_job_parts`, `import_job_rows`, `import_duplicate_keys` and
+  `import_duplicate_mac_keys`. It calls
   `FormRecords` (create and create child, with an expected version), `Documents` (held-bytes Begin/Accept/Complete and commit) and
   `Notifications` through their public ports.
 - **Authority `Imports`.** It owns `import_authorizations`, `import_authorization_items`, `record_importer` and
@@ -578,7 +649,7 @@ notifications for rejected documents also go to the importer.
 These events are checked before every step, content commit and document Begin/Commit, and the Authority also enforces them:
 - a revoked `import_records` or `create_record`;
 - a removed team membership (team owner);
-- a session end, sign-out or organization switch;
+- a session end or sign-out (organization switching does not exist yet, MO-2; when it does, it ends the session);
 - an expired authorization;
 - an Authority outage.
 
@@ -596,12 +667,15 @@ Content already committed stays committed and is reported; nothing partial becom
 - `import_job_parts`.
 - `import_job_rows`, with `row_number`, `item_path`, `row_outcome_code` and `created_form_record_id`; display hints.
 - `import_duplicate_keys`, with `duplicate_mac_key_version` and `source_key_mac_hex`.
+- `import_duplicate_mac_keys` (review 2, M5): one row per organization and key version, with `duplicate_mac_key_version`,
+  `wrapped_mac_key_bytes`, `mac_key_reference` (the `import-duplicate-mac` wrap reference) and `mac_key_created_on`; the MAC key is
+  random, never derived from a wrap key.
 - A guard trigger. The runtime role has no DELETE.
 
 **AuthorityDb:**
 - `import_authorizations` (write-once digests, layout digests, owner subject, seed digest and expiry; revocation is final);
-- `import_authorization_items`;
-- the `import_authorization_id` on a record registration;
+- `import_authorization_items` (with the item candidate digest and the ordered document entries);
+- the `import_authorization_id` on a record registration, and the authorization under which its first content head was committed;
 - the `record_importer` relation (the SpiceDB schema pin is updated).
 
 **Key purposes:** `import-staging` and `import-duplicate-mac`. Each needs its Vault provisioning, its pinned-purpose tests and the
@@ -646,19 +720,20 @@ startup distinctness guard.
 | AC-C13-06 | A crash after a batch, between registration and content commit, or during a batch resumes without a duplicate. A replayed batch with a different composition succeeds idempotently | 06 |
 | AC-C13-07 | A valid tree is preserved, and the parent commits before its children. Cycles, double parents and unrelated forms are refused | 07 |
 | AC-C13-08 | Archive and source content is scanned. A malware document is never visible. A bomb or traversal entry is refused. A document over the scanner or upload limit is refused | 08 |
-| AC-C13-09 | Documents are encrypted under `document` and all versions are committed in order in the record manifest; download only through authorized download | 09, 14 |
+| AC-C13-09 | Documents are encrypted under `document` and all versions are committed in order in the record manifest, with deterministic Begin/Commit keys and resume from Authority evidence (no duplicate version after a crash); a rejected version stops its chain; download only through authorized download. Records are created as `Draft` (I-10); PB13-14 is met for values, groups, child lists and document versions only | 09, 14 |
 | AC-C13-10 | A duplicate collision needs an explicit, recorded choice; no silent merge. MAC key rotation keeps detection | 10 |
 | AC-C13-11 | Cancellation after partial success gives an accurate committed, registered-only and not-started report from Authority evidence; no rollback is claimed | 11 |
 | AC-C13-12 | A stale dry run, or an expired, revoked or other-job approval, cannot import. Only approved items, at most once, are registered | 01, 05, 06 |
 | AC-C13-13 | Without `import_records`, or without `create_record` on the target or a child form, an import is refused at creation, dry run and approval. Self-grant is refused | 05 |
-| AC-C13-14 | Revocation, team removal, session end, organization switch, republication or an Authority outage stops the job before the next item, including a content commit already registered | G10 |
+| AC-C13-14 | Revocation, team removal, session end, republication or an Authority outage stops the job before the next item, including a first content commit of a record already registered (Authority guard). Later document versions are stopped by the business-side `CheckImport` and the ordinary Edit check (§3.4). Organization switching does not exist yet (MO-2); when it does, it ends the session | G10 |
 | AC-C13-15 | An unknown key, another organization's statement, a substituted manifest, a missing, extra or reordered entry, or tampered bytes are refused before any row. A valid signature confers nothing | 14 |
 | AC-C13-16 | Hostile BusinessDb rewrites (§3.4) stop the job and create nothing extra. Terminal states come from Authority evidence | 05, 11 |
 | AC-C13-17 | One lease per job, concurrent jobs and the open-job limit all hold | 06 |
 | AC-C13-18 | Audit events and reports carry no values or file names. Cells are neutralized. Every retry, resume, duplicate choice, expiry and erase is audited | 02, 27 |
-| AC-C13-19 | PG-076 and the import cards pass axe at 320/768/1440 px and 200%/400% zoom, in live states, with keyboard operation, independent refresh and no stale cross-tenant data | 27 |
+| AC-C13-19 | PG-076 and the import cards pass axe at 320/768/1440 px and 200%/400% zoom, in live states, with keyboard operation, independent refresh and no stale cross-tenant data; the page and card show the statement that processing pauses when every tab is closed (OD-C13-1) | 27 |
 | AC-C13-20 | Report downloads are importer-only, `no-store`, and session and permission rechecked. Staging and reports are ciphertext at rest under `import-staging`. No import content appears in logs | 27 |
-| AC-C13-21 | §4G organization option policies are enforced at dry run and at execution (OPT-4G1) | 01 |
+| AC-C13-21 | Option values are validated by the shared record validator at dry run and at execution: an inactive (designer-deactivated) option is a row error `ORGANIZATION_OPTION_DISABLED`, never imported, never remapped. §4G organization availability policies do not exist yet (OPT-4G1, §9.2); when C14 adds them, the same validator hook (`FieldValueCodec.ValidateOption`) applies to imports | 01 |
+| AC-C13-23 | A BusinessDb rewrite of the mapping, a preset, an exclusion, the owner choice, a parent or the target form after approval stops the job before any registration or staging (recomputed dry-run and item candidate digests; Authority digest check) | 05, 11 |
 | AC-C13-22 | Orphan registrations after a crash are visible exactly as §3.6 states and resume to the same ids after a rebind | 06 |
 
 ## 7. Interpretations recorded (not owner decisions; the owner may overrule)
@@ -668,6 +743,11 @@ startup distinctness guard.
 - **I-4.** Relationships are built only within one source.
 - **I-5.** Ownership is chosen per job.
 - **I-9.** The C12 job pattern is copied, not extracted into a shared kernel, to avoid changing integrated C12 code.
+- **I-10.** Imported records are created as `Draft`; source status is not reproduced (§3.10).
+- **I-11.** A signed archive is importable only by its export requester (§3.10).
+- **I-12.** ADR-PB-013's "imported user references must be mapped to trusted identities": C13 maps no user reference — every owner,
+  team, share and role column can only be ignored (§3.7). Trusted identity mapping of user references is assigned to the C17 migration
+  scope (review 2, m7).
 
 The target-version selection, document-version fidelity and cross-organization archives were interpretations in the first draft. They
 are now owner decisions OD-C13-8 and OD-C13-9 (finding M11).
@@ -699,12 +779,40 @@ are now owner decisions OD-C13-8 and OD-C13-9 (finding M11).
 | OD-C13-8 | STD:9 "choose target form/version" and ADR:16 "selected published form versions"; PB13-09 and PB13-14 mention document versions | **A:** current published version only; all document versions imported in order. **B:** A plus import into a chosen historical published version (a new create path with the historical layout). **C:** current version and latest document version only | **A** | B creates records under an old layout, which interacts with Historical/Latest/Hybrid behaviour; it needs its own validation design. C loses version history (PB13-14 round trip not met) | B adds about 90 min; C saves about 30 min |
 | OD-C13-9 | Cross-organization archive re-import (C12 WP-0: "needs an explicit identity mapping") | **A:** same organization only in C13. **B:** extend the C12 manifest with field and option keys and add a mapping UI (a change to integrated C12) | **A** | B makes another organization's archive importable, which needs key mapping and a cross-organization trust review | B adds about 150 min plus a C12 change |
 
-**Authorizations needed outside this design (not C13 decisions):**
-- **DOC-MO1** (C12 WP-0 §18 R7): a missing staged or committed blob must quarantine, not retry. It is a prerequisite for C13 document
-  import.
-- **OPT-4G1**: if WP2 confirms that §4G organization option policies are not enforced in the shared record write path, it is a
-  pre-existing defect. It affects interactive creation too. It must be fixed in the shared validator before C13 can satisfy §4G for
-  imports, and fixing it touches C4 and C8 code. C13 must not ship with weaker option enforcement.
+**Authorizations needed outside this design (not C13 decisions):** DOC-MO1 and OPT-4G1, both authorized on 2026-11-29 (C-215);
+their dispositions are in §9.2.
+
+### 9.1 Owner decisions (C-215, 2026-11-29) and their binding conditions
+
+| Id | Decision | Conditions the owner attached, and where the design meets them |
+|---|---|---|
+| OD-C13-1 | **A** session-driven | No Worker impersonation and no Authority on-behalf-of mechanism. Server-side leases, concurrency limits, session binding, cancellation and authorization rechecks per step (§3.6). PG-076 and the import cards state plainly that **processing pauses when every tab of the importer is closed** and resumes from the last committed item (§3.2, AC-C13-19) |
+| OD-C13-2 | **A** per-form `record_importer` | Enforced by the Authority (§3.4). Granted by Security Administrators with step-up, to users only; direct and indirect (team) self-grant refused. The permission confers **no** ownership, record creation or field permission: every item still needs `create_record` and the existing `RegisterRecord` rules, and every value goes through the unchanged field validation and the importer's own scope |
+| OD-C13-3 | **A** per-record atomicity, deterministic resume | Parents commit before children (§3.6, §3.7). Duplicates are prevented by the Authority approved set and deterministic idempotency keys at every boundary; committed/failed/pending/cancelled counts come from Authority evidence (`GetImportEvidence`); no rollback is claimed for committed records. Security failures end the job (`Failed`) and are never row errors. **Conflict check:** no stronger binding consistency requirement conflicts. CLAUDE.md §11 #15 requires a record save to commit or roll back completely, which per-record atomicity is; §4S requires an accepted parent link to be revision-bound and fail closed on partial commit, which the create-child path already is; PB-13 STD:37 allows per-item partial results. No requirement asks for a multi-record atomic tree |
+| OD-C13-4 | **B** batched `RegisterImportedRecords` | Bounded (at most 25 items) and just in time. Each item keeps the unchanged ownership and relationship rules; approved-set enforcement, revocation, idempotency per authorization and audit are as §3.4/§3.6. The batch advances the authorization revision **once per batch** because it is one security command that changes the resource registry; no revision change that security correctness needs is suppressed (content commits still advance the content-integrity revision). Orphan registrations are handled as §3.6 states (AC-C13-22) |
+| OD-C13-5 | **A** defer to C17 | Verified against the authoritative sources: ADR-PB-013 line 16 ("Support importing form definitions/selected published form versions, records…"; "a simple record-only CSV is acceptable as the first deliverable") and STD line 21 (`MigrationPackage` intent) bind the **first production release** (the PB-13 production gate), not C13. No binding milestone assignment puts them in C13; only the C12 WP-0 §13 dependency list did. Deferred to C17: the `MigrationPackage` intent and format, form-definition and selected-historical-version import, record-history import, and cross-organization migration. They are recorded in the roadmap C17 row and §13 and remain PB-13 production-gate obligations; nothing is removed |
+| OD-C13-6 | **A** PG-076, `imports` | PG-076 verified unassigned (catalog, ownership matrix and route registry; PG-071 stays reserved). Catalog, ownership-matrix and architecture-test rows ship with the implementation through the established screen-catalog process; import cards on PG-026 |
+| OD-C13-7 | **A** importer approves with step-up | For ordinary authorized record imports. The approval binds the exact source (parts digest), mapping and dry-run digest, target form versions with their Authority `LayoutDigest`, approved item set, requester, owner choice and organization (§3.4). Authorization and mutable state are rechecked at execution. No existing dual-approval rule applies to imports today; if an organization policy or later decision requires dual control, it overrides this default |
+| OD-C13-8 | **A** current version; all document versions in order | Records are created in the form's current published version; document versions import in their order (§3.8). No historical form-version fidelity is claimed; historical-version import is part of the C17 migration scope. Incompatible mappings (an unmapped required field, a value with no target field, a type the field cannot hold) are refused at dry run, never silently dropped |
+| OD-C13-9 | **A** same organization only | A valid archive signature establishes authenticity only; it confers no import permission, ownership, relationship or current authorization (§3.10). Cross-organization migration stays a separately governed C17 capability |
+
+### 9.2 Prerequisite dispositions (2026-11-29)
+
+- **DOC-MO1** (C12 WP-0 §18 R7). Corrected under its own authorization in a separate signed PR: a confirmed missing committed object
+  (Azure `BlobNotFound` on a document version or export part) is now an integrity failure — refused, never substituted, with the
+  existing deduplicated integrity incident; a transient outage stays retryable. **C13 document import is not integrated before
+  DOC-MO1 is integrated** (§13).
+- **OPT-4G1.** Investigated (read-only trace of every record write path). **No write-path defect for the suspected gap:** §4G
+  organization option-availability policies have no store, catalog or API in the product; they are an unimplemented feature that
+  the owner deferred (C8 decision D8-9, C-78; roadmap Phase C14). Designer option deactivation (`FieldOption.IsActive`) is enforced on
+  create, child create, owner update, submit and restore, so the C13 import, which reuses the create path, inherits it. The
+  investigation also found narrower items **outside** the suspected gap, recorded for the owner and not corrected under OPT-4G1:
+  - off-layout fields (and sections no longer in the layout) are revalidated on update, so a deactivated option held by a field the
+    user cannot see blocks every update, submit and restore of that record, against §4G scenario 5 (`CandidateBuilder.Carry`);
+  - the shared contributor path does not block an unchanged deactivated value in its editable scope when another field changes;
+  - the error carries the field key but not the historical option id;
+  - a possible decrypt-direction protection-migration stall on a deactivated option (not verified).
+  None of them affects C13 import correctness (a create carries no stored values).
 
 ## 10. Implementation work packages (one consolidated implementation PR)
 
@@ -737,7 +845,7 @@ calibrated on C12: 322 min for a smaller scope, where the estimate was 408. DOC-
   - stale dry runs after a change to the source, mapping, owner, form version or layout;
   - expired, revoked and other-job approvals;
   - a cloned job id;
-  - §4G at the dry run.
+  - designer-deactivated options at the dry run and at execution (§4G organization policies: C14).
 - **`C13ImportAuthorizationTests`:**
   - no `import_records`, or no `create_record` on the target or a child form, at creation, dry run and approval;
   - an Organization Owner or Designer without grants;
@@ -799,8 +907,9 @@ calibrated on C12: 322 min for a smaller scope, where the estimate was 408. DOC-
 
 ## 13. Production and later-milestone dependencies (unchanged by C13)
 
-**Prerequisites for implementation:**
-- DOC-MO1 and OPT-4G1 (§9), each authorized separately.
+**Prerequisites (§9.2):**
+- DOC-MO1: integrated before C13 document import is integrated.
+- OPT-4G1: closed for the suspected gap (no defect; §4G organization policies are C14 scope).
 
 **Production and later milestones:**
 - **PRD-3:** custody of `import-staging` and `import-duplicate-mac`, and cross-installation seal trust.
@@ -810,7 +919,9 @@ calibrated on C12: 322 min for a smaller scope, where the estimate was 408. DOC-
 - **PB-12:** evidence.
 - **The PB-13 production gate:** stays open (C17, PB13-28).
 - **C16:** retention of job metadata and the duplicate ledger, and Authority-side abandonment of registrations that were never committed.
-- **C17:** `MigrationPackage`, `FullTenantAuthorized` and form-definition import (if OD-C13-5 A).
+- **C17** (OD-C13-5 A): `MigrationPackage`, `FullTenantAuthorized`, form-definition and selected-historical-version import, record
+  histories, cross-organization migration. PB-13 production-gate obligations (ADR-PB-013 line 16, STD line 21).
+- **C14:** §4G organization option availability policies (D8-9); imports then use the same validator hook.
 - **C19:** manual NVDA and VoiceOver review.
 
 **Residuals (pre-existing):**
@@ -845,4 +956,27 @@ All findings were confirmed and corrected in this version:
 | M12 | Material | Missing audit events | Catalog extended (§3.12, AC-C13-18) |
 | m1–m9 | Minor | Who may start; resume after a session; churn rationale; seal adapter wording; unkeyed source digest; TR39 data and header echo; relationship-definition residual; field-id matching; missing ACs and Stage B cases | §3.3, §3.4 (rebind), §3.6 (pacing rationale), §3.10, §3.3 (keyed digests), §3.11, §3.7, §3.1, §6 and §12 |
 
-No second review was run; the owner may request one before approval.
+A second focused review of the amended design followed (§15).
+
+## 15. Second focused AI design review (C-215; one Claude Code subagent, fresh read-only context; not independent human review)
+
+The review checked the design amended for the owner decisions against the code at `6c0f6615`. It found 1 blocking, 6 material and
+7 minor findings and no authorization bypass or ownership escalation path (the `RegisterRecord` planner checks `CanCreateRecord`,
+parent ownership and team membership and is reused unchanged). All were confirmed and corrected:
+
+| # | Severity | Finding | Correction |
+|---|---|---|---|
+| B1 | Blocking | The mapping, presets, exclusions, owner, parent and form were not bound at execution: the dry-run digest was not recomputed and the "row-content digest" was undefined, so a BusinessDb rewrite of the mapping would store values against what was approved | Item candidate digest defined (keyed, over the canonical mapped candidate); dry-run and item digests recomputed every step; the batch command checks digest, record id, form, owner and parent, plus its own liveness and permission checks (§3.4, §3.5, AC-C13-23) |
+| M1 | Material | A fixed batch idempotency key replays an Authority refusal forever | Attempt number in the key; idempotency from "already registered under this authorization" (§3.6) |
+| M2 | Material | Batching registered items before validating them | Validation before batching; failures never registered (§3.5) |
+| M3 | Material | Documents had no deterministic identity, Authority evidence or chain rule | Seed-derived Begin/Commit keys, bound document entries, evidence of committed versions, resume rule, chain stop on rejection (§3.8, AC-C13-09) |
+| M4 | Material | Archive fidelity overstated (status lost; ambiguous relationship lists) | Draft creation stated (I-10), PB13-14 partly met, `AMBIGUOUS_RELATIONSHIP` row error (§3.10) |
+| M5 | Material | Re-upload detection keyed with a per-job seed cannot match across jobs | Organization `import-duplicate-mac` key and its sealed key table (§3.3, §3.9, §5) |
+| M6 | Material | §4G still claimed as enforced in three places | Reworded; the CLAUDE.md §4G import obligation is unmet until C14 (§2, §3.5, §12) |
+| m1 | Minor | Guard actor and evidence attribution; document commits not Authority-bound | Guard requires the importer and records the authorization on the first head; `ChangedOutsideImport`; AC-C13-14 states the business-side document check (§3.4, §3.6) |
+| m2 | Minor | Missing staged import parts; DOC-MO1 only on its branch | Integrity vs transient handling (§3.8); DOC-MO1 integrates before C13 document import (§9.2, §13) |
+| m3 | Minor | Pause statement untested; step numbering; data-error counts | AC-C13-19; numbering; business-derived data-error outcomes labelled (§3.6) |
+| m4 | Minor | Another member could re-import a colleague's archive and own the copies | Requester binding, interpretation I-11 (§3.10) |
+| m5 | Minor | AAD object kinds and per-use seed labels | Object kind in the staging AAD; HKDF labels per seed use (§3.3, §3.4) |
+| m6 | Minor | Orphans cannot be removed before C16; "dry run's throughput" | Stated (§3.6) |
+| m7 | Minor | Identity mapping of imported user references | I-12: none in C13; assigned to C17 (§7) |
