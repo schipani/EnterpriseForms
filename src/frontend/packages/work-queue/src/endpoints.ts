@@ -179,6 +179,18 @@ export const ENDPOINTS = {
   "teams.membershipOperationByKey": { method: "GET", path: "/api/v1/teams/{teamId}/membership-operations/by-key/{clientKey}" },
   "teams.recheckMembershipOperation": { method: "POST", path: "/api/v1/teams/{teamId}/membership-operations/{operationId}/recheck" },
   "teams.reviewMembershipOperation": { method: "POST", path: "/api/v1/teams/{teamId}/membership-operations/{operationId}/review" },
+  // Phase C12 (WP-0 §3.2, §3.5, §3.6, §3.8.1, §3.9, §5): personal export jobs (PG-068, PG-026) and the Record exporters relation.
+  "exports.preview": { method: "POST", path: "/api/v1/exports/preview" },
+  "exports.create": { method: "POST", path: "/api/v1/exports" },
+  "exports.get": { method: "GET", path: "/api/v1/exports/{exportJobId}" },
+  "exports.advance": { method: "POST", path: "/api/v1/exports/{exportJobId}/advance" },
+  "exports.cancel": { method: "POST", path: "/api/v1/exports/{exportJobId}/cancel" },
+  "exports.retry": { method: "POST", path: "/api/v1/exports/{exportJobId}/retry" },
+  "exports.authorizeDownload": { method: "POST", path: "/api/v1/exports/{exportJobId}/download-authorizations" },
+  "exports.manifestSignature": { method: "GET", path: "/api/v1/exports/{exportJobId}/manifest-signature" },
+  "exports.signingKeys": { method: "GET", path: "/api/v1/exports/signing-keys" },
+  "exports.mine": { method: "GET", path: "/api/v1/me/export-jobs" },
+  "forms.updateRecordExporters": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/record-exporters" },
 } as const satisfies Record<string, { method: HttpMethod; path: string }>;
 
 export type EndpointKey = keyof typeof ENDPOINTS;
@@ -186,6 +198,15 @@ export type EndpointKey = keyof typeof ENDPOINTS;
 /** Browser-native download route (outside the worker: the browser streams it to disk, CLAUDE-DESIGN §6.3). */
 export const DOWNLOAD_PATH = "/api/v1/form-records/{formRecordId}/documents/{fileAttachmentId}/download";
 export const LOGO_PATH = "/api/v1/organization/branding/logo";
+/**
+ * Phase C12 (WP-0 §3.9): browser-native export download, outside the coordinator, so the browser streams the plaintext to disk and
+ * no script ever holds it. Append `?downloadAuthorizationId=` (single use, five minutes, bound to this session).
+ */
+export const EXPORT_CONTENT_PATH = "/api/v1/exports/{exportJobId}/content";
+/** Phase C12 (WP-0 §3.8.1): manifest.signature.json of a Ready export (CSV exports carry no signature inside the file). */
+export const EXPORT_MANIFEST_SIGNATURE_PATH = "/api/v1/exports/{exportJobId}/manifest-signature";
+/** Phase C12 (WP-0 §3.8.1): the Authority's pinned export manifest seal keys (fingerprints are also published with release evidence). */
+export const EXPORT_SIGNING_KEYS_PATH = "/api/v1/exports/signing-keys";
 
 export function resolvePath(template: string, params: Record<string, string> | undefined): string {
   return template.replace(/\{(\w+)\}/g, (_match, name: string) => {

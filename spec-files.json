@@ -144,8 +144,8 @@
     },
     {
       "path": "docs/architecture/FEATURE_OWNERSHIP_MATRIX.md",
-      "sha256": "1a760e8e9465412635390afd99fd6f027e0e9f6795068386125c365e88497029",
-      "bytes": 21665
+      "sha256": "16e86b1a96793ad91dcc02821336c67577cda296a396f7b905869db0f6ae2630",
+      "bytes": 22585
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
@@ -924,8 +924,8 @@
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
-      "sha256": "f0194f199bdad4bca8e5ddae146126e36651daaa0d0dc5579a2243750811e454",
-      "bytes": 69555
+      "sha256": "f1a072b58a61e966c39abca4028dd9ea6dbe845ac50494ba6682b96ba46b173d",
+      "bytes": 71660
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.md",
@@ -1029,8 +1029,8 @@
     },
     {
       "path": "docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md",
-      "sha256": "1412583cb9dbcaea1ce6eb2b498f5fafc3d7ff88e6ba11dd9df37781c50f8119",
-      "bytes": 13501
+      "sha256": "92cd80e7f7924edab86e65cf2e7817d394e6a2e947ef658afd08a68fb71423b6",
+      "bytes": 14807
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",

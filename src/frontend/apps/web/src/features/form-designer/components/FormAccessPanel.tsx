@@ -3,7 +3,7 @@ import { useApi } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Card, DataTable, Dialog, LoadingBlock, Select, StatusMessage, TextInput } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { FieldSearchersCard } from "../../search";
+import { FieldSearchersCard, RecordExportersCard } from "../../search";
 import { ErrorPanel } from "../../support";
 
 /**
@@ -44,6 +44,7 @@ export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitio
       <div className="flex flex-col gap-4">
         <StatusMessage tone="info" title="Form permissions">Only designers of this form and organization administrators can see or change who may create records.</StatusMessage>
         <FieldSearchersCard formDefinitionId={formDefinitionId} people={users.data ?? []} teams={access.data?.availableTeams ?? []} />
+        <RecordExportersCard formDefinitionId={formDefinitionId} people={users.data ?? []} />
       </div>
     );
   }
@@ -109,6 +110,7 @@ export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitio
         />
       </Card>
       <FieldSearchersCard formDefinitionId={formDefinitionId} people={users.data ?? []} teams={data.availableTeams} />
+      <RecordExportersCard formDefinitionId={formDefinitionId} people={users.data ?? []} />
 
       <Dialog
         open={grantOpen}

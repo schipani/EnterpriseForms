@@ -1,4 +1,4 @@
-import { useApi } from "@enterpriseforms/app-runtime";
+import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import type { RecordProjectionResponse } from "@enterpriseforms/api-client";
 import { FormRenderer, type DocumentElement, type FormLayout, type RelatedElement } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Card, DescriptionList, LoadingBlock, PageHeader, StatusMessage, Tabs, useFormatter } from "@enterpriseforms/ui";
@@ -28,6 +28,7 @@ export function RecordPage() {
   const search = useSearch({ from: "/app/records/$formRecordId" });
   const navigate = useNavigate();
   const api = useApi();
+  const session = useSession();
   const projection = useQuery({ queryKey: ["records", "projection", formRecordId], queryFn: () => api.records.projection(formRecordId).then((r) => r.result) });
   const [savedNotice, setSavedNotice] = useState(false);
   const [lifecycleNotice, setLifecycleNotice] = useState<string | null>(null);
@@ -88,6 +89,12 @@ export function RecordPage() {
             ) : !data.permissions.isCompleteProjection && data.permissions.canEditSharedFields && contentEditable ? (
               <Link to="/app/records/$formRecordId/edit" params={{ formRecordId }}>
                 <Button icon={ActionIcons.edit}>Edit shared fields</Button>
+              </Link>
+            ) : null}
+            {/* Phase C12 (PG-016 entry point): the server decides whether this record can be exported (export_records and read). */}
+            {session.hasCapability("records.discover") ? (
+              <Link to="/app/exports/new" search={{ record: formRecordId }}>
+                <Button variant="secondary">Export this record</Button>
               </Link>
             ) : null}
             {!data.permissions.canManageAccess ? (

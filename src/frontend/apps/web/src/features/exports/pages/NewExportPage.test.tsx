@@ -1,0 +1,170 @@
+import { OperationError } from "@enterpriseforms/app-runtime";
+import { getActiveFormatter } from "@enterpriseforms/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Phase C12 PG-068 (WP-0 §3.2, §5; AC-C12-13): the preview renders counts and classification badges, CSV disables documents and related
+ * records, every refusal is one fixed sentence (a single answer for an unavailable scope), and one submission keeps one Idempotency-Key
+ * across retries while a changed request gets a new one.
+ */
+
+const ORG = "0199a2b3-c4d5-7e6f-8123-456789abc000";
+const FORM = "0199a2b3-c4d5-7e6f-8123-456789abcf00";
+const R1 = "0199a2b3-c4d5-7e6f-8123-456789abc101";
+const R2 = "0199a2b3-c4d5-7e6f-8123-456789abc102";
+const F1 = "0199a2b3-c4d5-7e6f-8123-456789abcd01";
+const F2 = "0199a2b3-c4d5-7e6f-8123-456789abcd02";
+
+const preview = {
+  recordCount: 2,
+  documentCount: 3,
+  documentTotalBytes: 2048,
+  fields: [
+    { fieldDefinitionId: F1, formDefinitionId: FORM, fieldLabel: "Given name", fieldDataType: "String", fieldClassification: "Confidential", recordCount: 2 },
+    { fieldDefinitionId: F2, formDefinitionId: FORM, fieldLabel: "Case number", fieldDataType: "Integer", fieldClassification: "Internal", recordCount: 1 },
+  ],
+  documentClassifications: ["Restricted"],
+  formDefinitionIds: [FORM],
+  boundsHold: true,
+  maximumRecords: 500,
+  maximumDocuments: 1000,
+  maximumArtifactBytes: 2147483648,
+  lossy: false,
+};
+
+const api = {
+  exports: { preview: vi.fn(), create: vi.fn() },
+  forms: { list: vi.fn(async () => ({ result: [{ formDefinitionId: FORM, formDefinitionName: "Inspection" }] })) },
+  regional: { timeZones: vi.fn(async () => ({ result: { catalogVersion: "1", organizationCountryCode: "CA", timeZones: [{ ianaTimeZoneId: "America/Toronto", timeZoneDisplayName: "Toronto", countryCodes: ["CA"], timeZoneSortOrder: 1, contextPriority: 1 }] } })) },
+};
+const navigate = vi.fn();
+let routerState: Record<string, unknown> = {};
+let search: Record<string, string> = {};
+
+vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
+  useApi: () => api,
+  useSession: () => ({ status: "authenticated", session: { organizationId: ORG }, hasCapability: () => true }),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+  useNavigate: () => navigate,
+  useSearch: () => search,
+  useRouterState: ({ select }: { select: (state: { location: { state: Record<string, unknown> } }) => unknown }) => select({ location: { state: routerState } }),
+}));
+
+const { NewExportPage } = await import("./NewExportPage");
+
+function renderPage() {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <NewExportPage />
+    </QueryClientProvider>,
+  );
+}
+
+const refused = (status: number, code: string) => new OperationError({ type: "failed", operationId: "op", status, errorCode: code, retryable: status === 503, problem: { title: code, detail: "server detail" } });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  routerState = { exportScope: { scopeKind: "RecordList", formRecordIds: [R1, R2], source: "search" } };
+  search = {};
+  api.exports.preview.mockResolvedValue({ result: preview });
+});
+
+describe("PG-068 New export", () => {
+  it("previews the selected records in the effective time zone: counts, every readable field with its type and classification, and document classifications", async () => {
+    renderPage();
+    expect(await screen.findByText("Given name")).toBeInTheDocument();
+    expect(api.exports.preview).toHaveBeenCalledWith(expect.objectContaining({ exportIntent: "AuthorizedProjection", scopeKind: "RecordList", formRecordIds: [R1, R2], formDefinitionId: null, selectedFieldDefinitionIds: null, presentationIanaTimeZoneId: getActiveFormatter().settings.timeZone }));
+    expect(screen.getByText("The 2 records of your search results.")).toBeInTheDocument();
+    const fields = screen.getByRole("list", { name: "Readable fields" });
+    expect(within(fields).getByText("Confidential")).toBeInTheDocument();
+    expect(within(fields).getByText("Internal")).toBeInTheDocument();
+    expect(within(fields).getByText("String")).toBeInTheDocument();
+    expect(screen.getByText("Restricted")).toBeInTheDocument();
+    expect(screen.getByText(/This export includes 2 records and 3 documents/)).toBeInTheDocument();
+    expect(screen.getByText(/A downloaded file is not encrypted on your device/)).toBeInTheDocument();
+    expect(screen.getByText(/expires 24 hours after it is ready/)).toBeInTheDocument();
+    expect(screen.getByText(/If any included record changes before you download/)).toBeInTheDocument();
+  });
+
+  it("a form scope from the query previews the form", async () => {
+    routerState = {};
+    search = { form: FORM };
+    renderPage();
+    await screen.findByText("Given name");
+    expect(api.exports.preview).toHaveBeenCalledWith(expect.objectContaining({ scopeKind: "Form", formDefinitionId: FORM, formRecordIds: null }));
+  });
+
+  it("CSV disables documents and related records, says it is lossy and sends neither", async () => {
+    renderPage();
+    await screen.findByText("Given name");
+    await userEvent.click(screen.getByRole("radio", { name: /CSV \(lossy\)/ }));
+    expect(screen.getByRole("checkbox", { name: "Include documents" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Include related records" })).toBeDisabled();
+    expect(screen.getByText(/CSV is lossy/)).toBeInTheDocument();
+    await waitFor(() => expect(api.exports.preview).toHaveBeenLastCalledWith(expect.objectContaining({ exportFormat: "Csv", documentsIncluded: false, relatedRecordsIncluded: false })));
+  });
+
+  it.each([
+    [404, "EXPORT_SCOPE_NOT_AVAILABLE", "One or more of the selected records are not available to you. Nothing was exported."],
+    [403, "EXPORT_PERMISSION_REQUIRED", "You need export permission on every form in this selection"],
+    [422, "EXPORT_SCOPE_TOO_LARGE", "larger than an export allows"],
+    [422, "EXPORT_FORMAT_NOT_AVAILABLE", "CSV exports one form only"],
+  ])("maps a %s %s preview refusal to its fixed sentence", async (status, code, text) => {
+    api.exports.preview.mockRejectedValue(refused(status, code));
+    renderPage();
+    expect(await screen.findByText(new RegExp(text.replace(/[.()]/g, "\\$&")))).toBeInTheDocument();
+    expect(screen.queryByText("server detail")).toBeNull();
+    expect(screen.getByRole("button", { name: "Create export" })).toBeDisabled();
+  });
+
+  it("submits with step-up, keeps the Idempotency-Key across a retry of the same submission and navigates to My jobs", async () => {
+    api.exports.create.mockRejectedValueOnce(refused(503, "AUTHORIZATION_STATE_CHANGED")).mockResolvedValueOnce({ result: { exportJobId: "job-1", organizationId: ORG, exportJobState: "Admitted", jobRevision: 1 } });
+    renderPage();
+    await screen.findByText("Given name");
+    const create = screen.getByRole("button", { name: "Create export" });
+    expect(create).toBeDisabled(); // no step-up yet
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    await userEvent.click(create);
+    expect(await screen.findByText("Access changed while this was being checked. Try again.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create export" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/app/jobs", state: { createdExportJobId: "job-1" } }));
+    const [first, second] = api.exports.create.mock.calls;
+    expect(first![0]).toEqual(expect.objectContaining({ useDevelopmentStepUp: true, selectedFieldDefinitionIds: null, formRecordIds: [R1, R2] }));
+    expect(second![1]).toBe(first![1]);
+    expect(typeof first![1]).toBe("string");
+  });
+
+  it("a changed submission gets a new Idempotency-Key; explicit fields are sent sorted", async () => {
+    api.exports.create.mockRejectedValue(refused(429, "EXPORT_LIMIT_REACHED"));
+    renderPage();
+    await screen.findByText("Given name");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create export" }));
+    expect(await screen.findByText(/You already have 3 exports in progress/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Choose fields" }));
+    expect(screen.getByRole("button", { name: "Create export" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Case number" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Given name" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create export" }));
+    await waitFor(() => expect(api.exports.create).toHaveBeenCalledTimes(2));
+    const [first, second] = api.exports.create.mock.calls;
+    expect(second![0].selectedFieldDefinitionIds).toEqual([F1, F2]);
+    expect(second![1]).not.toBe(first![1]);
+  });
+
+  it("refuses to submit when the bounds do not hold", async () => {
+    api.exports.preview.mockResolvedValue({ result: { ...preview, boundsHold: false } });
+    renderPage();
+    expect(await screen.findByText("This export is too large")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    expect(screen.getByRole("button", { name: "Create export" })).toBeDisabled();
+  });
+});
