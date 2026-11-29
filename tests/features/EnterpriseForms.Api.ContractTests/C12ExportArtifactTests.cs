@@ -389,4 +389,33 @@ public sealed class C12ExportArtifactTests
         Assert.Throws<InvalidOperationException>(() => new ExportOptions { StepRecordLimit = 26 }.Validate());
         Assert.Throws<InvalidOperationException>(() => new ExportOptions { TrustedSealKeyFingerprints = ["NOT-HEX"] }.Validate());
     }
+
+    /// <summary>C12 review finding 12: outside Development/Testing the business host needs its own trusted seal fingerprints to start.</summary>
+    [Theory]
+    [InlineData("Staging")]
+    [InlineData("Production")]
+    [InlineData("")]
+    public void OutsideDevelopmentAndTestingTheTrustedSealFingerprintsAreRequired(string environment)
+    {
+        var refused = Assert.Throws<InvalidOperationException>(() => new ExportOptions().ValidateEnvironment(environment));
+        Assert.Contains("TrustedSealKeyFingerprints", refused.Message, StringComparison.Ordinal);
+        new ExportOptions { TrustedSealKeyFingerprints = [new string('0', 64)] }.ValidateEnvironment(environment);
+        new ExportOptions().ValidateEnvironment("Development");
+        new ExportOptions().ValidateEnvironment("Testing");
+
+        // The API applies the rule at startup (outside OpenAPI document generation).
+        var program = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "backend", "EnterpriseForms.Api", "Program.cs"));
+        Assert.Contains("Exports.ExportOptions()).ValidateEnvironment(builder.Environment.EnvironmentName);", program, StringComparison.Ordinal);
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "EnterpriseForms.All.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("repository root not found");
+    }
 }

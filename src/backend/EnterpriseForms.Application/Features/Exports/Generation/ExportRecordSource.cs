@@ -42,7 +42,27 @@ public sealed record ExportRecordContent(
 /// <summary>What publication and download re-verify per record: the exported operation, projection kind, item identities and document versions.</summary>
 public sealed record ExportRecordExpectation(Guid FormRecordId, Guid CommittedOperationId, bool CompleteProjection, IReadOnlyList<(string ItemKind, Guid ItemId)> Items, IReadOnlyList<(Guid FileAttachmentId, int VersionNumber, bool Retained)> Documents);
 
-/// <summary>Preview facts: per field the number of records where it is readable, and the readable current documents (count and bytes).</summary>
+/// <summary>
+/// C12 review finding 2: the one derivation of re-verification expectations, used by publication (from the step index) and by download
+/// (from the authenticated manifest). A document version below the highest exported version of the same attachment is a retained version
+/// (full readers only; the current version is always exported with it), so it is re-admitted as a historic version, never compared with
+/// the current one.
+/// </summary>
+public static class ExportRecordExpectations
+{
+    public static ExportRecordExpectation For(Guid formRecordId, Guid committedOperationId, bool completeProjection, IReadOnlyList<(string ItemKind, Guid ItemId)> items,
+        IEnumerable<(Guid FileAttachmentId, int VersionNumber)> documents)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(documents);
+        var listed = documents.ToList();
+        var current = listed.GroupBy(d => d.FileAttachmentId).ToDictionary(g => g.Key, g => g.Max(d => d.VersionNumber));
+        return new ExportRecordExpectation(formRecordId, committedOperationId, completeProjection, items,
+            listed.Select(d => (d.FileAttachmentId, d.VersionNumber, d.VersionNumber < current[d.FileAttachmentId])).ToList());
+    }
+}
+
+/// <summary>Preview facts: per field the number of records where it is readable, and the downloadable current documents (count and bytes).</summary>
 public sealed record ExportPreviewFacts(IReadOnlyDictionary<Guid, int> ReadableFieldRecordCounts, int DocumentCount, long DocumentBytes);
 
 public static class ExportRecordFailures
@@ -77,7 +97,7 @@ public interface IExportRecordSource
     /// <summary>Re-verifies records at their exported operations; returns one failure code per record that no longer holds (empty when all hold).</summary>
     Task<IReadOnlyDictionary<Guid, string>> VerifyAsync(RequestContext context, IReadOnlyList<ExportRecordExpectation> records, CancellationToken cancellationToken);
 
-    Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, CancellationToken cancellationToken);
+    Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, IReadOnlySet<Guid>? selectedFieldDefinitionIds, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -100,6 +120,16 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         if (verified.Verification.CommittedOperationId != request.ExpectedCommittedOperationId)
         {
             throw new ExportRecordException(ExportRecordFailures.ContentChanged, "HEAD_CHANGED", request.FormRecordId);
+        }
+
+        // C12 review finding 3: a verified, released value (or document) whose field definition row is missing is never skipped silently
+        // (an export claiming the projection would omit it): integrity failure, security incident.
+        var definedFields = verified.Fields.Select(f => f.FieldDefinitionId).ToHashSet();
+        if (verified.AuthorizedValues.Any(v => (verified.IsComplete || v.FormRecordGroupId is null) && !definedFields.Contains(v.FieldDefinitionId))
+            || (request.DocumentsIncluded && verified.AuthorizedAttachments.Any(a => !definedFields.Contains(a.FieldDefinitionId))))
+        {
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, request.FormRecordId, ExportIncidentSources.Generation, "EXPORT_FIELD_DEFINITION_MISSING", verified.Verification.CommittedContentRevision), cancellationToken).ConfigureAwait(false);
+            throw new ExportRecordException(ExportRecordFailures.Integrity, "FIELD_DEFINITION_MISSING", request.FormRecordId);
         }
 
         var responses = await verified.ToValueResponsesAsync(cancellationToken).ConfigureAwait(false);
@@ -127,7 +157,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             values.Add(new ExportValue(kind, response.FieldValueItemId, response.FieldDefinitionId, response.FormRecordGroupId, response.FieldDataType, response.StringValue, optionId, label));
         }
 
-        var documents = request.DocumentsIncluded ? await DocumentsAsync(context, verified, cancellationToken).ConfigureAwait(false) : [];
+        var documents = request.DocumentsIncluded ? await DocumentsAsync(context, verified, request.SelectedFieldDefinitionIds, cancellationToken).ConfigureAwait(false) : [];
         var labels = new Dictionary<Guid, string>();
         foreach (var field in verified.Fields)
         {
@@ -150,7 +180,17 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(document);
         await using var ciphertext = await storage.OpenReadAsync(StorageArea.Documents, document.StorageObjectKey, cancellationToken).ConfigureAwait(false);
-        await encryption.DecryptVerifiedAsync(ciphertext, sink, document.Envelope, new FileEncryptionContext(context.OrganizationId, document.FormRecordId, document.FileAttachmentId, document.VersionNumber), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await encryption.DecryptVerifiedAsync(ciphertext, sink, document.Envelope, new FileEncryptionContext(context.OrganizationId, document.FormRecordId, document.FileAttachmentId, document.VersionNumber), cancellationToken).ConfigureAwait(false);
+        }
+        catch (System.Security.Cryptography.CryptographicException ex)
+        {
+            // C12 review finding 13: stored document ciphertext that does not authenticate (or an envelope refused before any key use) is
+            // tampering, never a 500: the job fails as an integrity failure and a security incident is recorded.
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, document.FormRecordId, ExportIncidentSources.Generation, "EXPORT_DOCUMENT_DECRYPTION_FAILED"), CancellationToken.None).ConfigureAwait(false);
+            throw new ExportRecordException(ExportRecordFailures.Integrity, "DOCUMENT_DECRYPTION_FAILED", document.FormRecordId, ex);
+        }
     }
 
     public async Task<IReadOnlyDictionary<Guid, string>> VerifyAsync(RequestContext context, IReadOnlyList<ExportRecordExpectation> records, CancellationToken cancellationToken)
@@ -163,7 +203,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             var items = new List<BatchVerificationItem>();
             foreach (var record in batch)
             {
-                var staged = await stager.ReadStagedAsync(record.FormRecordId, record.CommittedOperationId, cancellationToken).ConfigureAwait(false);
+                var staged = await ReadStagedAsync(context, record.FormRecordId, record.CommittedOperationId, ExportIncidentSources.Publication, cancellationToken).ConfigureAwait(false);
                 items.Add(new BatchVerificationItem(record.FormRecordId, record.CommittedOperationId, staged.Items));
             }
 
@@ -264,7 +304,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         return failures;
     }
 
-    public async Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, CancellationToken cancellationToken)
+    public async Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, IReadOnlySet<Guid>? selectedFieldDefinitionIds, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(records);
@@ -277,8 +317,8 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             var items = new List<BatchVerificationItem>();
             foreach (var (id, operation) in batch)
             {
-                var staged = await stager.ReadStagedAsync(id, operation, cancellationToken).ConfigureAwait(false);
-                snapshots[id] = new StagedSnapshotView(staged.Rows);
+                var staged = await ReadStagedAsync(context, id, operation, ExportIncidentSources.Preview, cancellationToken).ConfigureAwait(false);
+                snapshots[id] = new StagedSnapshotView(staged.Rows, staged.Items);
                 items.Add(new BatchVerificationItem(id, operation, staged.Items));
             }
 
@@ -319,7 +359,16 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
 
                 if (documentsIncluded)
                 {
-                    foreach (var attachment in rows.OfType<FileAttachmentVersion>().Where(Readable))
+                    // C12 review finding 13: counts and bytes of the documents that would be exported — downloadable ones only (the batch
+                    // result carries no downloadable items, so a partial reader's record is verified individually) of selected file fields.
+                    var attachments = rows.OfType<FileAttachmentVersion>().Where(a => selectedFieldDefinitionIds is null || selectedFieldDefinitionIds.Contains(a.FieldDefinitionId)).ToList();
+                    if (!result.IsCompleteProjection && attachments.Count > 0)
+                    {
+                        var downloadable = await DownloadableAsync(context, result.FormRecordId, result.CommittedOperationId, snapshots[result.FormRecordId].Items, cancellationToken).ConfigureAwait(false);
+                        attachments = attachments.Where(a => downloadable.Contains(a.FileAttachmentId)).ToList();
+                    }
+
+                    foreach (var attachment in attachments)
                     {
                         documentCount++;
                         documentBytes += attachment.PlaintextSizeBytes;
@@ -331,7 +380,45 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         return new ExportPreviewFacts(counts, documentCount, documentBytes);
     }
 
-    private sealed record StagedSnapshotView(IReadOnlyList<ISignedContentRow> Rows);
+    private sealed record StagedSnapshotView(IReadOnlyList<ISignedContentRow> Rows, IReadOnlyList<StagedContentItem> Items);
+
+    /// <summary>The downloadable attachments of a partial reader's record at the previewed operation (per-record verification).</summary>
+    private async Task<HashSet<Guid>> DownloadableAsync(RequestContext context, Guid formRecordId, Guid? committedOperationId, IReadOnlyList<StagedContentItem> items, CancellationToken cancellationToken)
+    {
+        VerifyRecordProjectionResult verification;
+        try
+        {
+            verification = await authority.VerifyRecordProjectionAsync(context.ToDelegatedUser(), new VerifyRecordProjectionRequest(context.OrganizationId, formRecordId, ProtectedAction.Read, items), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw Classify(ex, formRecordId);
+        }
+
+        if (!verification.Verified || verification.CommittedOperationId != committedOperationId)
+        {
+            throw new BusinessException("AUTHORIZATION_STATE_CHANGED", 503, "a record changed while the export was previewed; try again");
+        }
+
+        return (verification.DownloadableItems ?? []).Where(i => i.ItemKind == ManifestItemKind.Attachment).Select(i => i.ItemId).ToHashSet();
+    }
+
+    /// <summary>
+    /// C12 review finding 13: staged rows that cannot be read or canonically encoded (an unregistered row type or schema version, a
+    /// malformed value) are an integrity failure with a security incident, never an unclassified 500.
+    /// </summary>
+    private async Task<RecordCandidateStager.StagedSnapshot> ReadStagedAsync(RequestContext context, Guid formRecordId, Guid operationId, string source, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await stager.ReadStagedAsync(formRecordId, operationId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is EnterpriseForms.Integrity.IntegrityFormatException or ArgumentOutOfRangeException)
+        {
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, formRecordId, source, "EXPORT_STAGED_ROWS_UNREADABLE"), CancellationToken.None).ConfigureAwait(false);
+            throw new ExportRecordException(ExportRecordFailures.Integrity, "STAGED_ROWS_UNREADABLE", formRecordId, ex);
+        }
+    }
 
     private static bool ItemsHeld(ExportRecordExpectation record, IReadOnlyList<VerifiedProjectionItem>? readable)
     {
@@ -357,6 +444,12 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         {
             throw Classify(ex, formRecordId);
         }
+        catch (Exception ex) when (ex is EnterpriseForms.Integrity.IntegrityFormatException or ArgumentOutOfRangeException)
+        {
+            // C12 review finding 13: the verified reader could not read or encode the staged rows.
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, formRecordId, ExportIncidentSources.Generation, "EXPORT_STAGED_ROWS_UNREADABLE"), CancellationToken.None).ConfigureAwait(false);
+            throw new ExportRecordException(ExportRecordFailures.Integrity, "STAGED_ROWS_UNREADABLE", formRecordId, ex);
+        }
     }
 
     private static ExportRecordException Classify(AuthorityClientException ex, Guid? formRecordId) =>
@@ -364,12 +457,16 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
         : ex.Retryable || ex.HttpStatusCode >= 500 || ex.HttpStatusCode == 409 ? new ExportRecordException(ExportRecordFailures.Transient, ex.ErrorCode, formRecordId, ex)
         : new ExportRecordException(ExportRecordFailures.AuthorizationChanged, ex.ErrorCode, formRecordId, ex);
 
-    /// <summary>Current released versions (partial readers: downloadable ones only, D-3) and, for full readers, every retained version.</summary>
-    private async Task<List<ExportDocumentVersion>> DocumentsAsync(RequestContext context, VerifiedRecord verified, CancellationToken cancellationToken)
+    /// <summary>
+    /// Current released versions (partial readers: downloadable ones only, D-3) and, for full readers, every retained version — of the
+    /// selected file fields only (C12 review finding 7: a document is exported when its file field is selected, or for "all readable fields").
+    /// </summary>
+    private async Task<List<ExportDocumentVersion>> DocumentsAsync(RequestContext context, VerifiedRecord verified, IReadOnlySet<Guid>? selection, CancellationToken cancellationToken)
     {
         var result = new List<ExportDocumentVersion>();
         var current = verified.AuthorizedAttachments
             .Where(a => verified.IsComplete || verified.Verification.DownloadableItems?.Any(i => i.ItemKind == ManifestItemKind.Attachment && i.ItemId == a.FileAttachmentId) == true)
+            .Where(a => selection is null || selection.Contains(a.FieldDefinitionId))
             .ToList();
         foreach (var attachment in current)
         {
@@ -404,7 +501,7 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
                     throw new ExportRecordException(ExportRecordFailures.Integrity, "HISTORY_TOO_LONG", verified.Header.FormRecordId);
                 }
 
-                var snapshot = await stager.ReadStagedAsync(verified.Header.FormRecordId, entry.CommittedOperationId, cancellationToken).ConfigureAwait(false);
+                var snapshot = await ReadStagedAsync(context, verified.Header.FormRecordId, entry.CommittedOperationId, ExportIncidentSources.Generation, cancellationToken).ConfigureAwait(false);
                 var added = snapshot.Rows.OfType<FileAttachmentVersion>()
                     .Where(v => currentVersions.TryGetValue(v.FileAttachmentId, out var latest) && v.VersionNumber < latest && !collected.Contains((v.FileAttachmentId, v.VersionNumber)))
                     .ToList();

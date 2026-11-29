@@ -14,9 +14,11 @@ namespace EnterpriseForms.Application.Features.Exports.Generation;
 /// then is the ciphertext uploaded. A document larger than the remaining budget continues as chunks in the next part attempt. Nothing is
 /// committed here: the step commits all its parts with its progress, and an uncommitted attempt is deleted by the sweeper using its row.
 /// </summary>
-public sealed class ExportStepWriter(IBusinessStore store, IExportArtifactCipher cipher, IFileStorageProvider storage, TimeProvider clock, ExportJob job, int firstSequence, long partBudget) : IAsyncDisposable
+public sealed class ExportStepWriter(IBusinessStore store, IExportArtifactCipher cipher, IFileStorageProvider storage, TimeProvider clock, ExportJob job, int firstSequence, long partBudget,
+    Func<CancellationToken, Task>? heartbeat = null) : IAsyncDisposable
 {
     private readonly long budget = partBudget;
+    private readonly Func<CancellationToken, Task>? heartbeat = heartbeat;
     private readonly List<ExportJobPart> written = [];
     private IExportPartEncryptor? encryptor;
     private ExportFrameWriter? frames;
@@ -79,6 +81,12 @@ public sealed class ExportStepWriter(IBusinessStore store, IExportArtifactCipher
         encryptor = null;
         frames = null;
         pendingRow = null;
+
+        // C12 review finding 6: the step still holds its lease before anything more is uploaded.
+        if (heartbeat is not null)
+        {
+            await heartbeat(cancellationToken).ConfigureAwait(false);
+        }
 
         // DR-10: the pending attempt row exists before the object does, so the sweeper can always find and delete an uncommitted upload.
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
@@ -197,6 +205,12 @@ public sealed class ExportStepWriter(IBusinessStore store, IExportArtifactCipher
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            if (owner.heartbeat is not null)
+            {
+                // C12 review finding 6: a single large document streams within one step; the lease is renewed while it does.
+                await owner.heartbeat(cancellationToken).ConfigureAwait(false);
+            }
+
             while (buffer.Length > 0)
             {
                 if (remaining == 0)

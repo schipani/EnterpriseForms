@@ -91,6 +91,7 @@ export type ApproveFieldSearchRequest = S["ApproveFieldSearchRequest"];
 export type WithdrawFieldSearchRequest = S["WithdrawFieldSearchRequest"];
 export type UpdateFieldSearchersRequest = S["UpdateFieldSearchersRequest"];
 export type UpdateRecordExportersRequest = S["UpdateRecordExportersRequest"];
+export type RecordExportersResponse = S["RecordExportersResponse"];
 /** Phase C12 (WP-0 §3.2–§3.9): personal export jobs. Codes are the server's (AuthorizedProjection only; JsonArchive or Csv; Form or RecordList). */
 export type ExportScopeRequest = S["ExportScopeRequest"];
 export type CreateExportRequest = S["CreateExportRequest"];
@@ -404,6 +405,7 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       withdrawFieldSearch: (formDefinitionId: string, fieldDefinitionId: string, request: WithdrawFieldSearchRequest) => write<FieldSearchConfigurationResponse>("POST", "forms.withdrawFieldSearch", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       updateFieldSearchers: (formDefinitionId: string, request: UpdateFieldSearchersRequest) => write<void>("PUT", "forms.updateFieldSearchers", { formDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       /** Phase C12 (OD-C12-3): grants or revokes record_exporter for users only (Security Administrators, step-up; self-grant refused by the Authority). */
+      recordExporters: (formDefinitionId: string, signal?: AbortSignal) => read<RecordExportersResponse>("forms.recordExporters", { formDefinitionId }, undefined, "interactive-read", signal),
       updateRecordExporters: (formDefinitionId: string, request: UpdateRecordExportersRequest) => write<void>("PUT", "forms.updateRecordExporters", { formDefinitionId }, request, { lane: "security", resourceKey: `form:${formDefinitionId}`, responseKind: "none" }),
       downgradeProtection: (formDefinitionId: string, fieldDefinitionId: string, request: DowngradeFieldProtectionRequest) => write<FieldProtectionResponse>("POST", "forms.downgradeProtection", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),
       cancelProtectionDowngrade: (formDefinitionId: string, fieldDefinitionId: string, request: CancelFieldProtectionDowngradeRequest) => write<FieldProtectionResponse>("POST", "forms.cancelProtectionDowngrade", { formDefinitionId, fieldDefinitionId }, request, { resourceKey: `form:${formDefinitionId}` }),

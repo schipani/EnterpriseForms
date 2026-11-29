@@ -112,6 +112,49 @@ public sealed class C12ExportAuthorizationClientTests
         Assert.Empty(audit);
     }
 
+    /// <summary>C12 review finding 15: the current exporters come from the Authority (users only), with display names from the directory; 403 and one 404.</summary>
+    [Fact]
+    public async Task RecordExportersAreListedFromTheAuthorityForSecurityAdministratorsOnly()
+    {
+        var exporter = Guid.CreateVersion7();
+        var unknown = Guid.CreateVersion7();
+        Func<RecordExportersQuery, AuthorityRecordExporters> answer = q => new AuthorityRecordExporters(q.FormDefinitionId, [exporter, unknown], 12, Guid.CreateVersion7());
+        var queries = new List<RecordExportersQuery>();
+        var exporters = Create<IRecordExportersAuthority>((method, args) =>
+        {
+            queries.Add((RecordExportersQuery)args[1]!);
+            return Task.FromResult(answer((RecordExportersQuery)args[1]!));
+        });
+        var store = Create<IBusinessStore>((method, _) => method.Name == nameof(IBusinessStore.BeginScopeAsync)
+            ? Task.FromResult(Create<IBusinessScope>((m, _) => m.Name switch
+            {
+                nameof(IBusinessScope.GetUsersAsync) => Task.FromResult(new List<Domain.Features.Identity.User> { new() { UserId = exporter, TenantId = Organization, DisplayName = "Erin Exporter" } }),
+                nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
+                _ => throw new NotSupportedException(m.Name),
+            }))
+            : throw new NotSupportedException(method.Name));
+        var authority = Create<IAuthorizationAuthorityClient>((method, _) => throw new NotSupportedException(method.Name));
+        var handlers = new FieldSearchPolicyHandlers(store, authority, Create<IFieldSearchPolicyAuthority>((method, _) => throw new NotSupportedException(method.Name)),
+            new AuthorityCommandAwaiter(authority, TimeProvider.System), TimeProvider.System, exporters);
+
+        var listed = await handlers.GetRecordExportersAsync(Context, Form, Ct);
+        Assert.Equal(Form, listed.FormDefinitionId);
+        Assert.Equal([("User", exporter, "Erin Exporter"), ("User", unknown, unknown.ToString("D"))], listed.Exporters.Select(e => (e.SubjectKind, e.SubjectId, e.DisplayName)));
+        Assert.Equal(new RecordExportersQuery(Organization, Form), queries.Single());
+
+        answer = _ => throw new AuthorityClientException("FORBIDDEN", 403, false);
+        Assert.Equal(403, (await Assert.ThrowsAsync<BusinessException>(() => handlers.GetRecordExportersAsync(Context, Form, Ct))).HttpStatusCode);
+        answer = _ => throw new AuthorityClientException("NOT_FOUND", 404, false);
+        Assert.Equal(("NOT_FOUND", 404), await Assert.ThrowsAsync<BusinessException>(() => handlers.GetRecordExportersAsync(Context, Guid.CreateVersion7(), Ct)) is { } missing ? (missing.ErrorCode, missing.HttpStatusCode) : default);
+
+        // The HTTP adapter calls the private route with the user's assertion.
+        var handler = new Recorder(_ => $$"""{"form_definition_id":"{{Form}}","user_ids":["{{exporter}}"],"authorization_revision":12,"correlation_id":"{{Guid.CreateVersion7()}}"}""");
+        var client = Client(handler);
+        Assert.IsAssignableFrom<IRecordExportersAuthority>(client);
+        Assert.Equal([exporter], (await client.GetRecordExportersAsync(Context.ToDelegatedUser(), new RecordExportersQuery(Organization, Form), Ct)).UserIds);
+        Assert.Equal((HttpMethod.Post, "/internal/v1/record-exporters", true), handler.Requests.Select(r => (r.Method, r.Path, r.Assertion)).Single());
+    }
+
     // ---- the HTTP adapter ----
 
     private const string WorkloadKey = "d29ya2xvYWQtZGV2LW9ubHktc2hhcmVkLWtleS0wMDAwMDAwMDAwMA==";

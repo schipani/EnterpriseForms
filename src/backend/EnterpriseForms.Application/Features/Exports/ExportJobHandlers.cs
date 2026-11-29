@@ -23,6 +23,9 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
 {
     public const int PageSize = 25;
 
+    /// <summary>How long an Admitted submission without an Authority authorization counts toward the open-job limit (C12 review finding 4).</summary>
+    public static readonly TimeSpan AdmissionWindow = TimeSpan.FromMinutes(2);
+
     /// <summary>
     /// Preview (no job, no step-up, nothing decrypted): the Authority resolves the complete scope (one non-enumerating refusal), then the
     /// items of every record are verified (not their values) to build the field picker with Authority-held classification badges.
@@ -42,7 +45,8 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
             throw ExportErrorCodes.Map(ex);
         }
 
-        var facts = await source.PreviewAsync(context, resolution.Records.Select(r => (r.FormRecordId, r.CommittedOperationId)).ToList(), scope.DocumentsIncluded, cancellationToken).ConfigureAwait(false);
+        var facts = await source.PreviewAsync(context, resolution.Records.Select(r => (r.FormRecordId, r.CommittedOperationId)).ToList(), scope.DocumentsIncluded,
+            scope.SelectedFieldDefinitionIds?.ToHashSet(), cancellationToken).ConfigureAwait(false);
         var labels = await LabelsAsync(context, resolution.FormDefinitionIds, cancellationToken).ConfigureAwait(false);
         var classified = resolution.Fields.GroupBy(f => f.FieldDefinitionId).ToDictionary(g => g.Key, g => g.First());
         var fields = facts.ReadableFieldRecordCounts
@@ -87,7 +91,9 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
             }
             else
             {
-                if (await business.CountOpenExportJobsAsync(context.OrganizationId, context.LocalUserId, cancellationToken).ConfigureAwait(false) >= options.MaximumOpenJobsPerUser)
+                // C12 review finding 4: the limit counts jobs that hold an Authority authorization, plus submissions still being admitted
+                // (at most AdmissionWindow old); a submission left without an authorization by an outage never locks the user out.
+                if (await business.CountOpenExportJobsAsync(context.OrganizationId, context.LocalUserId, clock.GetUtcNow() - AdmissionWindow, cancellationToken).ConfigureAwait(false) >= options.MaximumOpenJobsPerUser)
                 {
                     throw new BusinessException(ExportErrorCodes.LimitReached, 429, "you already have the maximum number of exports in progress");
                 }
@@ -139,9 +145,17 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
             await RefuseAsync(context, job.ExportJobId, scope, digest, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
             throw;
         }
+        catch (AuthorityClientException ex) when (ExportErrorCodes.FinalSubmissionRefusals.Contains(ex.ErrorCode))
+        {
+            // C12 review finding 4: a missing or unavailable step-up, or an invalid session, ends this submission at once (Failed; a replay of
+            // the same key gets the same answer); the user submits again (a new key) once step-up or the session is available.
+            await RefuseAsync(context, job.ExportJobId, scope, digest, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
         catch (AuthorityClientException ex)
         {
-            // Step-up, session or a transient outage: the job stays Admitted without an authorization, so the same key can try again.
+            // A transient outage: the job stays Admitted without an authorization, so the same key can try again (it stops counting toward
+            // the open-job limit after AdmissionWindow, and the sweeper ends it).
             throw ExportErrorCodes.Map(ex);
         }
 

@@ -24,6 +24,7 @@ public static class AuthorityExportCheckPurposes
     public const string Generation = "Generation";
     public const string Publication = "Publication";
     public const string Download = "Download";
+    public const string PublishedRead = "PublishedRead";
 }
 
 /// <summary>The Authority's export error codes (WP-0 §5); the business maps them unchanged.</summary>
@@ -46,6 +47,7 @@ public static class AuthorityExportErrorCodes
     public const string DownloadAuthorizationInvalid = "EXPORT_DOWNLOAD_AUTHORIZATION_INVALID";
     public const string SessionInvalid = "EXPORT_SESSION_INVALID";
     public const string SealUnavailable = "EXPORT_MANIFEST_SEAL_UNAVAILABLE";
+    public const string FieldNotExportable = "EXPORT_FIELD_NOT_EXPORTABLE";
 }
 
 public sealed record AuthorityExportScopeRequest(

@@ -134,7 +134,26 @@ public sealed class ExportDownloadHandlers(
 
         // Full re-verification of the manifest's records and document versions at their exported operations (DR-2, §3.9 step 3.6).
         var expectations = Expectations(verified.Manifest);
-        var failures = await source.VerifyAsync(context, expectations, cancellationToken).ConfigureAwait(false);
+        IReadOnlyDictionary<Guid, string> failures;
+        try
+        {
+            failures = await source.VerifyAsync(context, expectations, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ExportRecordException ex) when (ex.Failure == ExportRecordFailures.Transient)
+        {
+            // C12 review finding 13: the download authorization is already consumed; a transient outage is a classified, retryable answer
+            // (the user requests a new download authorization), never an unclassified 500.
+            await AuditFailureAsync(context, exportJobId, "AUTHORITY_UNAVAILABLE", cancellationToken).ConfigureAwait(false);
+            throw new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the export could not be verified right now; request a new download and try again");
+        }
+        catch (ExportRecordException ex)
+        {
+            // An integrity failure raised by the verification itself (unreadable staged rows): the export is invalidated (incident recorded).
+            await InvalidateAsync(context, job, ExportInvalidationReasons.ContentChanged, cancellationToken).ConfigureAwait(false);
+            await AuditFailureAsync(context, exportJobId, ex.DetailCode, cancellationToken).ConfigureAwait(false);
+            throw new BusinessException(ExportErrorCodes.Invalidated, 409, "a record of the export changed or is no longer available to you; the export was invalidated");
+        }
+
         if (failures.Count > 0)
         {
             await InvalidateAsync(context, job, failures.Values.Contains(ExportRecordFailures.Integrity) ? ExportInvalidationReasons.ContentChanged : failures.Values.First(), cancellationToken).ConfigureAwait(false);
@@ -200,7 +219,11 @@ public sealed class ExportDownloadHandlers(
         });
     }
 
-    /// <summary>The Authority-held statement and signature as <c>manifest.signature.json</c> (CSV: shown on PG-026 and downloaded beside the file).</summary>
+    /// <summary>
+    /// The Authority-held statement and signature as <c>manifest.signature.json</c> (CSV: shown on PG-026 and downloaded beside the file).
+    /// Without a download authorization the Authority's published-read check applies (C12 review finding 10): the requester, any live
+    /// session, until the artifact expiry — not the generation binding or deadline.
+    /// </summary>
     public async Task<ExportManifestSignatureDocument> ManifestSignatureAsync(RequestContext context, Guid exportJobId, Guid? downloadAuthorizationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -212,7 +235,7 @@ public sealed class ExportDownloadHandlers(
             check = await authority.CheckAsync(context.ToDelegatedUser(), job.AuthorityExportAuthorizationId!.Value,
                 downloadAuthorizationId is { } id
                     ? new AuthorityExportCheckRequest(context.OrganizationId, session, AuthorityExportCheckPurposes.Download, id)
-                    : new AuthorityExportCheckRequest(context.OrganizationId, session, AuthorityExportCheckPurposes.Publication), cancellationToken).ConfigureAwait(false);
+                    : new AuthorityExportCheckRequest(context.OrganizationId, session, AuthorityExportCheckPurposes.PublishedRead), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex)
         {
@@ -451,7 +474,8 @@ public sealed class ExportDownloadHandlers(
     {
         public long AuthorizationRevision { get; set; } = authorizationRevision;
 
-        public DateTimeOffset? ScopeExpiresOn { get; } = scopeExpiresOn;
+        /// <summary>The earliest scope expiry seen (C12 review finding 8: every Authority Check may report an earlier one; it never moves later).</summary>
+        public DateTimeOffset? ScopeExpiresOn { get; set; } = scopeExpiresOn;
 
         public IReadOnlyList<ExportRecordExpectation> Expectations { get; } = expectations;
     }
@@ -477,6 +501,16 @@ public sealed class ExportDownloadHandlers(
             if (check.ExportJobId != admitted.ExportJobId || check.RecordSetDigestHex != admitted.RecordSetDigestHex)
             {
                 throw new DocumentStreamInterruptedException("AUTHORIZATION_CHANGED");
+            }
+
+            if (check.ScopeExpiresOn is { } reported && (state.ScopeExpiresOn is null || reported < state.ScopeExpiresOn))
+            {
+                state.ScopeExpiresOn = reported;
+            }
+
+            if (state.ScopeExpiresOn is { } shortened && now >= shortened)
+            {
+                throw new DocumentStreamInterruptedException("SCOPE_EXPIRED");
             }
 
             ExportJob? job;
@@ -513,16 +547,9 @@ public sealed class ExportDownloadHandlers(
         }
     }
 
-    internal static IReadOnlyList<ExportRecordExpectation> Expectations(ExportManifestV1 manifest)
-    {
-        var documents = manifest.Documents.ToLookup(d => d.FormRecordId);
-        return manifest.Records.Select(r =>
-        {
-            var current = r.Documents.GroupBy(d => d.FileAttachmentId).ToDictionary(g => g.Key, g => g.Max(d => d.VersionNumber));
-            return new ExportRecordExpectation(r.FormRecordId, r.CommittedOperationId, r.MerkleRoot is not null, r.Items.Select(i => (i.ItemKind, i.ItemId)).ToList(),
-                r.Documents.Select(d => (d.FileAttachmentId, d.VersionNumber, d.VersionNumber < current[d.FileAttachmentId])).ToList());
-        }).ToList();
-    }
+    internal static IReadOnlyList<ExportRecordExpectation> Expectations(ExportManifestV1 manifest) =>
+        manifest.Records.Select(r => ExportRecordExpectations.For(r.FormRecordId, r.CommittedOperationId, r.MerkleRoot is not null, r.Items.Select(i => (i.ItemKind, i.ItemId)).ToList(),
+            r.Documents.Select(d => (d.FileAttachmentId, d.VersionNumber)))).ToList();
 
     // ---- Outcomes ----
 

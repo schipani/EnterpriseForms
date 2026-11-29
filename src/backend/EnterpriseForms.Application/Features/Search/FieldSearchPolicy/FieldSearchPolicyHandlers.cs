@@ -15,7 +15,8 @@ namespace EnterpriseForms.Application.Features.Search.FieldSearchPolicy;
 /// Authority's configuration view. It never reads searchability from business rows, and it has no approve-anything path:
 /// without the Authority's step-up gate every approval is refused there (OD-7).
 /// </summary>
-public sealed class FieldSearchPolicyHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, IFieldSearchPolicyAuthority policy, AuthorityCommandAwaiter awaiter, TimeProvider clock)
+public sealed class FieldSearchPolicyHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, IFieldSearchPolicyAuthority policy, AuthorityCommandAwaiter awaiter, TimeProvider clock,
+    IRecordExportersAuthority? exporters = null)
 {
     public const string SyntheticStepUpMarker = "synthetic-development-step-up";
 
@@ -123,6 +124,42 @@ public sealed class FieldSearchPolicyHandlers(IBusinessStore store, IAuthorizati
         var payload = HumanCommandPayload.Serialize(new { form_definition_id = formDefinitionId, grant_user_ids = grant, revoke_user_ids = revoke }, request.UseDevelopmentStepUp);
         var command = await SubmitAsync(context, SecurityCommandKind.UpdateRecordExporters, formDefinitionId, payload, "update record export permission", $"record-exporters:{formDefinitionId:N}:{Guid.CreateVersion7():N}", cancellationToken).ConfigureAwait(false);
         await AuditAsync(context, AuditActions.RecordExportersChanged, "record export permission of a form changed", formDefinitionId, null, new { grantUsers = grant.Count, revokeUsers = revoke.Count, commandId = command.CommandId }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// C12 review finding 15: the form's current record exporters as the Authority holds them (users only). Security administrators only
+    /// (403); one 404 for an absent or foreign form. Display names come from the local directory; who holds the permission does not.
+    /// </summary>
+    public async Task<RecordExportersResponse> GetRecordExportersAsync(RequestContext context, Guid formDefinitionId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (exporters is null)
+        {
+            throw new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the record exporter list is not available");
+        }
+
+        AuthorityRecordExporters answer;
+        try
+        {
+            answer = await exporters.GetRecordExportersAsync(context.ToDelegatedUser(), new RecordExportersQuery(context.OrganizationId, formDefinitionId), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.HttpStatusCode == 403)
+        {
+            throw new BusinessException("FORBIDDEN", 403, "record exporters are administered by security administrators");
+        }
+        catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
+        {
+            throw new BusinessException("NOT_FOUND", 404, "form definition not found");
+        }
+
+        if (answer.FormDefinitionId != formDefinitionId)
+        {
+            throw new BusinessException("AUTHORITY_RESPONSE_INVALID", 502, "the Authority's record exporter list did not match the request");
+        }
+
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var users = (await scope.GetUsersAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.UserId, u => u.DisplayName);
+        return new RecordExportersResponse(formDefinitionId, answer.UserIds.Select(id => new FormAccessSubjectResponse("User", id, users.GetValueOrDefault(id) ?? id.ToString("D"))).ToList());
     }
 
     private async Task<SecurityCommandResult> SubmitAsync(RequestContext context, SecurityCommandKind kind, Guid formDefinitionId, JsonElement payload, string reason, string idempotencyKey, CancellationToken cancellationToken)

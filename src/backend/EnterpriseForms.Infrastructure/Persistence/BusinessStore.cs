@@ -1059,9 +1059,10 @@ ON CONFLICT DO NOTHING", cancellationToken).ConfigureAwait(false);
             }
         }
 
-        public Task<int> CountOpenExportJobsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
+        public Task<int> CountOpenExportJobsAsync(Guid tenantId, Guid userId, DateTimeOffset admittedSince, CancellationToken cancellationToken) =>
             context.ExportJobs.AsNoTracking().CountAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId
-                && (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Admitted || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Generating || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Publishing), cancellationToken);
+                && (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Admitted || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Generating || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Publishing)
+                && (j.AuthorityExportAuthorizationId != null || j.CreatedOn >= admittedSince), cancellationToken);
 
         public Task<Domain.Features.Exports.ExportJob?> FindExportJobByIdempotencyKeyAsync(Guid tenantId, Guid userId, string idempotencyKey, CancellationToken cancellationToken) =>
             context.ExportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.IdempotencyKeyText == idempotencyKey, cancellationToken);
@@ -1095,6 +1096,10 @@ ON CONFLICT DO NOTHING", cancellationToken).ConfigureAwait(false);
         public async Task<bool> TryAcquireExportJobLeaseAsync(Guid exportJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken) =>
             await context.Database.ExecuteSqlInterpolatedAsync($@"UPDATE export_jobs SET job_lease_owner_text = {leaseOwner}, job_lease_expires_on = {leaseExpiresOn}
 WHERE export_job_id = {exportJobId} AND (job_lease_owner_text IS NULL OR job_lease_expires_on IS NULL OR job_lease_expires_on <= {now} OR job_lease_owner_text = {leaseOwner})", cancellationToken).ConfigureAwait(false) == 1;
+
+        public async Task<bool> RenewExportJobLeaseAsync(Guid exportJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($@"UPDATE export_jobs SET job_lease_expires_on = {leaseExpiresOn}
+WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner} AND job_lease_expires_on > {now}", cancellationToken).ConfigureAwait(false) == 1;
 
         public async Task ReleaseExportJobLeaseAsync(Guid exportJobId, string leaseOwner, CancellationToken cancellationToken) =>
             await context.Database.ExecuteSqlInterpolatedAsync($"UPDATE export_jobs SET job_lease_owner_text = NULL, job_lease_expires_on = NULL WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner}", cancellationToken).ConfigureAwait(false);

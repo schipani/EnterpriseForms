@@ -81,6 +81,13 @@ public sealed class Program
         // IX-6 (IX-D12): My Records engine (configuration RecordList; Indexed is refused outside Development/Testing at startup).
         var recordList = builder.Configuration.GetSection(EnterpriseForms.Application.Features.FormRecords.ListRecords.RecordListOptions.SectionName).Get<EnterpriseForms.Application.Features.FormRecords.ListRecords.RecordListOptions>() ?? new EnterpriseForms.Application.Features.FormRecords.ListRecords.RecordListOptions();
         recordList.Validate(builder.Environment.EnvironmentName);
+        // C12 review finding 12: outside Development/Testing the API refuses to start without its own trusted export seal fingerprints.
+        if (!Composition.HostExecutionMode.IsOpenApiDocumentGeneration)
+        {
+            (builder.Configuration.GetSection(EnterpriseForms.Application.Features.Exports.ExportOptions.SectionName).Get<EnterpriseForms.Application.Features.Exports.ExportOptions>()
+             ?? new EnterpriseForms.Application.Features.Exports.ExportOptions()).ValidateEnvironment(builder.Environment.EnvironmentName);
+        }
+
         builder.Services.AddSingleton(recordList);
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.ListRecords.IRecordListEngineObserver, EnterpriseForms.Api.Features.FormRecords.RecordListEngineLogging>();
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.ListRecords.RecordListIndexedEngine>();

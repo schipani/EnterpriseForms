@@ -68,5 +68,9 @@ public sealed class C12ExportHostileDatabaseTests(StageBFixture fixture)
         Assert.Contains("EXPORT_JOB_IDENTITY_IMMUTABLE", identity, StringComparison.Ordinal);
         var backwards = h.Fixture.Stack.AttackerSql($"UPDATE export_jobs SET export_job_state = 'Ready', ready_on = now(), expires_on = now(), manifest_sha256_hex = repeat('0', 64) WHERE export_job_id = '{job:D}';", throwOnError: false);
         Assert.Contains("EXPORT_JOB_TRANSITION_REFUSED", backwards, StringComparison.Ordinal);
+
+        // C12 review finding 14: the expiry hints are set once; extending the generation deadline or the scope expiry is refused.
+        var deadline = h.Fixture.Stack.AttackerSql($"UPDATE export_jobs SET generation_deadline_on = generation_deadline_on + interval '30 days' WHERE export_job_id = '{job:D}';", throwOnError: false);
+        Assert.Contains("EXPORT_JOB_EXPIRY_IMMUTABLE", deadline, StringComparison.Ordinal);
     }
 }

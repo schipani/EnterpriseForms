@@ -2447,7 +2447,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The users who currently hold the form's record_exporter relation (export permission, PG-068), as the Authority holds them (users only). Security administrators (administer_security) only; 403 for everyone else; one 404 for an absent or foreign form. Read-only: no security command and no authorization-revision change. */
+        get: operations["GetRecordExporters"];
         /** Grants or revokes the form's record_exporter relation (export permission, PG-068) for users only. Security administrators (administer_security) only, with step-up (useDevelopmentStepUp: the synthetic Development/Testing path; elsewhere refused with PB08_STEP_UP_NOT_AVAILABLE until PB-08). The Authority refuses a grant to the caller (403 EXPORT_SELF_GRANT_REFUSED). Export never implies read, and read, form access, record ownership and design access never imply export. */
         put: operations["UpdateRecordExporters"];
         post?: never;
@@ -4589,6 +4590,11 @@ export interface components {
             formRecordId: string;
             events: components["schemas"]["AuditEventResponse"][];
             trustNote: string;
+        };
+        RecordExportersResponse: {
+            /** Format: uuid */
+            formDefinitionId: string;
+            exporters: components["schemas"]["FormAccessSubjectResponse"][];
         };
         RecordGroupResponse: {
             /** Format: uuid */
@@ -10166,6 +10172,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    GetRecordExporters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordExportersResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };

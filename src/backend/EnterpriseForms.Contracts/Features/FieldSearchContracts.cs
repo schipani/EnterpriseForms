@@ -156,6 +156,9 @@ public sealed record UpdateFieldSearchersRequest(IReadOnlyList<Guid>? GrantUserI
 /// security administrators only; requires step-up (<c>UseDevelopmentStepUp</c> is the synthetic Development/Testing path only); the
 /// Authority refuses a grant to the caller (403 EXPORT_SELF_GRANT_REFUSED). Export never implies read and read never implies export.
 /// </summary>
+/// <summary>C12 review finding 15: the users who may export the form's records (Authority desired state; display names from the local directory).</summary>
+public sealed record RecordExportersResponse(Guid FormDefinitionId, IReadOnlyList<FormAccessSubjectResponse> Exporters);
+
 public sealed record UpdateRecordExportersRequest(IReadOnlyList<Guid>? GrantUserIds, IReadOnlyList<Guid>? RevokeUserIds, bool UseDevelopmentStepUp = false);
 
 // ---- Phase C7 M3: search-approval administration (security administrators; no Designer or record access) ----

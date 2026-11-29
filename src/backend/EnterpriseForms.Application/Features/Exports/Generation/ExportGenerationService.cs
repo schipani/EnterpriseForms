@@ -83,6 +83,14 @@ public sealed class ExportGenerationService(
 
         try
         {
+            // C12 review finding 6: the step works from the job as it is once the lease is held, and every commit is conditional on both.
+            job = await LoadAsync(context, exportJobId, cancellationToken).ConfigureAwait(false);
+            var lease = new ExportStepLease(store, clock, job.ExportJobId, owner, TimeSpan.FromSeconds(options.LeaseSeconds), job.JobRevisionNumber);
+            if (ExportJobStates.IsTerminal(job.ExportJobState) || job.ExportJobState == ExportJobStates.Ready)
+            {
+                return ExportJobLifecycle.ToResponse(job);
+            }
+
             var purpose = job.ExportJobState == ExportJobStates.Publishing ? AuthorityExportCheckPurposes.Publication : AuthorityExportCheckPurposes.Generation;
             AuthorityExportCheckResult check;
             try
@@ -109,16 +117,16 @@ public sealed class ExportGenerationService(
 
             if (job.ExportJobState == ExportJobStates.Admitted)
             {
-                job = await MutateAsync(context, job.ExportJobId, job.JobRevisionNumber, j => ExportJobLifecycle.Move(j, ExportJobStates.Generating, clock.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+                job = await MutateAsync(context, job.ExportJobId, lease, j => ExportJobLifecycle.Move(j, ExportJobStates.Generating, clock.GetUtcNow()), cancellationToken).ConfigureAwait(false);
             }
 
             if (job.ExportJobState == ExportJobStates.Generating)
             {
-                await GenerateStepAsync(context, job, records, cancellationToken).ConfigureAwait(false);
+                await GenerateStepAsync(context, job, records, lease, cancellationToken).ConfigureAwait(false);
             }
             else if (job.ExportJobState == ExportJobStates.Publishing)
             {
-                await PublishStepAsync(context, job, records, check, session, cancellationToken).ConfigureAwait(false);
+                await PublishStepAsync(context, job, records, check, session, lease, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (ExportRecordException ex) when (ex.Failure == ExportRecordFailures.Transient)
@@ -172,7 +180,7 @@ public sealed class ExportGenerationService(
 
     // ---- Generation ----
 
-    private async Task GenerateStepAsync(RequestContext context, ExportJob job, List<ExportJobRecord> records, CancellationToken cancellationToken)
+    private async Task GenerateStepAsync(RequestContext context, ExportJob job, List<ExportJobRecord> records, ExportStepLease lease, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
         List<ExportJobPart> parts;
@@ -193,7 +201,7 @@ public sealed class ExportGenerationService(
         if (pending.Count == 0)
         {
             // Every record is already committed (a retry after a failure in publication): continue with publication.
-            await MutateAsync(context, job.ExportJobId, job.JobRevisionNumber, j =>
+            await MutateAsync(context, job.ExportJobId, lease, j =>
             {
                 ExportJobLifecycle.Move(j, ExportJobStates.Publishing, clock.GetUtcNow());
                 j.PublicationCursorNumber = 0;
@@ -204,9 +212,10 @@ public sealed class ExportGenerationService(
         var indexRecords = new List<ExportIndexRecordV1>();
         var processed = new List<(ExportJobRecord Record, ExportIndexRecordV1 Index)>();
         var documents = job.ExportedDocumentCount;
-        await using var writer = new ExportStepWriter(store, cipher, storage, clock, job, committed.Count + 1, options.PartPlaintextBytes);
+        await using var writer = new ExportStepWriter(store, cipher, storage, clock, job, committed.Count + 1, options.PartPlaintextBytes, lease.HeartbeatAsync);
         foreach (var record in pending)
         {
+            await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
             if (processed.Count > 0 && (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(options.StepTimeLimitSeconds) || writer.PlaintextBytes >= options.StepByteLimit))
             {
                 break;
@@ -291,7 +300,8 @@ public sealed class ExportGenerationService(
         var now = clock.GetUtcNow();
         await using var commit = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var current = await commit.FindExportJobAsync(context.OrganizationId, context.LocalUserId, job.ExportJobId, cancellationToken).ConfigureAwait(false);
-        if (current is null || current.JobRevisionNumber != job.JobRevisionNumber || current.ExportJobState != ExportJobStates.Generating)
+        lease.Require(current);
+        if (current!.ExportJobState != ExportJobStates.Generating)
         {
             throw new BusinessException(ExportErrorCodes.StepConflict, 409, "the export changed while this step ran; nothing of the step was kept");
         }
@@ -330,6 +340,7 @@ public sealed class ExportGenerationService(
         }
 
         await commit.CommitAsync(cancellationToken).ConfigureAwait(false);
+        lease.Committed(current);
     }
 
     /// <summary>The first committed data part of each processed record (the part that holds its record entry), by sequence order.</summary>
@@ -343,7 +354,7 @@ public sealed class ExportGenerationService(
 
     // ---- Publication ----
 
-    private async Task PublishStepAsync(RequestContext context, ExportJob job, List<ExportJobRecord> records, AuthorityExportCheckResult check, string session, CancellationToken cancellationToken)
+    private async Task PublishStepAsync(RequestContext context, ExportJob job, List<ExportJobRecord> records, AuthorityExportCheckResult check, string session, ExportStepLease lease, CancellationToken cancellationToken)
     {
         List<ExportJobPart> parts;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
@@ -375,7 +386,8 @@ public sealed class ExportGenerationService(
                 throw new ExportRecordException(failure, "PUBLICATION_REVERIFICATION_FAILED");
             }
 
-            await MutateAsync(context, job.ExportJobId, job.JobRevisionNumber, j =>
+            await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
+            await MutateAsync(context, job.ExportJobId, lease, j =>
             {
                 j.PublicationCursorNumber += batch.Count;
                 j.ConsecutiveFailureCount = 0;
@@ -385,11 +397,11 @@ public sealed class ExportGenerationService(
             return;
         }
 
-        await FinalizeAsync(context, job, records, index, committed, check, session, cancellationToken).ConfigureAwait(false);
+        await FinalizeAsync(context, job, records, index, committed, check, session, lease, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task FinalizeAsync(RequestContext context, ExportJob job, List<ExportJobRecord> records, Dictionary<Guid, ExportIndexRecordV1> index, List<ExportJobPart> committed,
-        AuthorityExportCheckResult check, string session, CancellationToken cancellationToken)
+        AuthorityExportCheckResult check, string session, ExportStepLease lease, CancellationToken cancellationToken)
     {
         var csv = job.ExportFormatName == ExportFormats.Csv;
         byte[] manifestBytes;
@@ -421,7 +433,7 @@ public sealed class ExportGenerationService(
                 var layouts = committed.SingleOrDefault(p => p.PartContentKindName == ExportPartKinds.Layouts) is { } layoutPart
                     ? (await reader.ReadAsync(job.TenantId, job.ExportJobId, committed, null, null, null, cancellationToken, p => p.PartAttemptId == layoutPart.PartAttemptId).ConfigureAwait(false))
                         .Select(e => new ExportManifestEntryV1(e.Name, e.Sha256Hex, e.ByteLength)).ToList()
-                    : await WriteLayoutsAsync(context, job, ordered, committed.Count + 1, cancellationToken).ConfigureAwait(false);
+                    : await WriteLayoutsAsync(context, job, ordered, committed.Count + 1, lease, cancellationToken).ConfigureAwait(false);
                 entries.AddRange(layouts);
                 committed = await CommittedPartsAsync(job.ExportJobId, cancellationToken).ConfigureAwait(false);
             }
@@ -448,11 +460,11 @@ public sealed class ExportGenerationService(
 
             // The manifest is the last part (final-part flag in its AAD); committed with its digest before the Authority bind.
             var sequence = committed.Count + 1;
-            await using (var writer = new ExportStepWriter(store, cipher, storage, clock, job, sequence, long.MaxValue))
+            await using (var writer = new ExportStepWriter(store, cipher, storage, clock, job, sequence, long.MaxValue, lease.HeartbeatAsync))
             {
                 await writer.WriteWholeAsync(ExportEntryNames.Manifest, manifestBytes, ExportPartKinds.Manifest, cancellationToken).ConfigureAwait(false);
                 await writer.CloseAsync(cancellationToken).ConfigureAwait(false);
-                await CommitPartsAsync(context, job.ExportJobId, writer.Parts, j => j.ManifestSha256Hex = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(manifestBytes)), cancellationToken).ConfigureAwait(false);
+                await CommitPartsAsync(context, job.ExportJobId, writer.Parts, lease, j => j.ManifestSha256Hex = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(manifestBytes)), cancellationToken).ConfigureAwait(false);
             }
 
             committed = await CommittedPartsAsync(job.ExportJobId, cancellationToken).ConfigureAwait(false);
@@ -466,6 +478,7 @@ public sealed class ExportGenerationService(
         }
 
         var partList = ExportArtifactReader.PartList(committed);
+        await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
         AuthorityExportPublication publication;
         try
         {
@@ -491,7 +504,8 @@ public sealed class ExportGenerationService(
         var expiresOn = readyOn.AddHours(options.ReadyLifetimeHours) < publication.ArtifactExpiresOn ? readyOn.AddHours(options.ReadyLifetimeHours) : publication.ArtifactExpiresOn;
         await using var commit = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var current = await commit.FindExportJobAsync(context.OrganizationId, context.LocalUserId, job.ExportJobId, cancellationToken).ConfigureAwait(false);
-        if (current is null || current.ExportJobState != ExportJobStates.Publishing)
+        lease.Require(current);
+        if (current!.ExportJobState != ExportJobStates.Publishing)
         {
             throw new BusinessException(ExportErrorCodes.StepConflict, 409, "the export changed while it was published");
         }
@@ -509,7 +523,7 @@ public sealed class ExportGenerationService(
     }
 
     /// <summary>
-    /// Included fields (§3.8): every field with an exported item (and, for documents, its file field), inside the selection, with the
+    /// Included fields (§3.8): every field with an exported item and the file field of every exported document (C12 review finding 7), inside the selection, with the
     /// Authority-held data type and classification and the layout label. A field the Authority holds no classification for cannot be
     /// exported: the job fails closed rather than drop its values silently.
     /// </summary>
@@ -517,7 +531,8 @@ public sealed class ExportGenerationService(
     {
         var known = authorityFields.GroupBy(f => (f.FormDefinitionId, f.FieldDefinitionId)).ToDictionary(g => g.Key, g => g.First());
         var labels = records.SelectMany(r => r.FieldLabels.Select(l => (r.FormDefinitionId, l.FieldDefinitionId, l.FieldLabel))).GroupBy(x => (x.FormDefinitionId, x.FieldDefinitionId)).ToDictionary(g => g.Key, g => g.Last().FieldLabel);
-        var used = records.SelectMany(r => r.Items.Select(i => (r.FormDefinitionId, i.FieldDefinitionId))).Distinct().ToList();
+        var used = records.SelectMany(r => r.Items.Select(i => (r.FormDefinitionId, i.FieldDefinitionId)))
+            .Concat(records.SelectMany(r => r.DocumentFieldIds.Select(f => (r.FormDefinitionId, f)))).Distinct().ToList();
         var result = new List<ExportManifestFieldV1>();
         foreach (var (form, field) in used)
         {
@@ -537,10 +552,12 @@ public sealed class ExportGenerationService(
         return result.OrderBy(f => f.FormDefinitionId).ThenBy(f => f.FieldDefinitionId).ToList();
     }
 
-    private async Task<List<ExportManifestEntryV1>> WriteLayoutsAsync(RequestContext context, ExportJob job, IReadOnlyList<ExportIndexRecordV1> records, int sequence, CancellationToken cancellationToken)
+    private async Task<List<ExportManifestEntryV1>> WriteLayoutsAsync(RequestContext context, ExportJob job, IReadOnlyList<ExportIndexRecordV1> records, int sequence, ExportStepLease lease, CancellationToken cancellationToken)
     {
         // layouts/{formVersionId}.json: the authorized projected layout, the union of fields readable in that version's exported records
-        // (the full layout when every exported record of the version is a complete projection).
+        // (the full layout when every exported record of the version is a complete projection and every field is exported; with a field
+        // selection, C12 review finding 7, complete projections are projected to the selected fields and, with documents, selected file fields).
+        var selection = ExportJobLifecycle.Selection(job);
         var entries = new List<(string Name, byte[] Bytes)>();
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -553,14 +570,15 @@ public sealed class ExportGenerationService(
                 }
 
                 var layout = FormLayoutCodec.Parse(version.LayoutJson);
-                var projected = group.All(r => r.CompleteProjection) ? layout
+                var projected = group.All(r => r.CompleteProjection)
+                    ? selection is null ? layout : AuthorizedRecordLayout.ProjectToSelection(layout, selection, job.DocumentsIncluded ? selection : new HashSet<Guid>())
                     : AuthorizedRecordLayout.Project(layout, group.SelectMany(r => r.Items.Select(i => i.FieldDefinitionId)).ToHashSet(), group.SelectMany(r => r.DocumentFieldIds).ToHashSet());
                 entries.Add((ExportEntryNames.Layout(group.Key), System.Text.Encoding.UTF8.GetBytes(FormLayoutCodec.Serialize(projected))));
             }
         }
 
         var result = new List<ExportManifestEntryV1>();
-        await using var writer = new ExportStepWriter(store, cipher, storage, clock, job, sequence, long.MaxValue);
+        await using var writer = new ExportStepWriter(store, cipher, storage, clock, job, sequence, long.MaxValue, lease.HeartbeatAsync);
         foreach (var (name, bytes) in entries)
         {
             var written = await writer.WriteWholeAsync(name, bytes, ExportPartKinds.Layouts, cancellationToken).ConfigureAwait(false);
@@ -573,7 +591,7 @@ public sealed class ExportGenerationService(
         }
 
         await writer.CloseAsync(cancellationToken).ConfigureAwait(false);
-        await CommitPartsAsync(context, job.ExportJobId, writer.Parts, null, cancellationToken).ConfigureAwait(false);
+        await CommitPartsAsync(context, job.ExportJobId, writer.Parts, lease, null, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -618,9 +636,10 @@ public sealed class ExportGenerationService(
         return result;
     }
 
+    /// <summary>C12 review finding 2: the same derivation as download (retained = below the highest exported version of the attachment).</summary>
     internal static ExportRecordExpectation Expectation(ExportIndexRecordV1 record) =>
-        new(record.FormRecordId, record.CommittedOperationId, record.CompleteProjection, record.Items.Select(i => (i.ItemKind, i.ItemId)).ToList(),
-            record.Documents.Select(d => (d.FileAttachmentId, d.VersionNumber, false)).ToList());
+        ExportRecordExpectations.For(record.FormRecordId, record.CommittedOperationId, record.CompleteProjection, record.Items.Select(i => (i.ItemKind, i.ItemId)).ToList(),
+            record.Documents.Select(d => (d.FileAttachmentId, d.VersionNumber)));
 
     // ---- State changes ----
 
@@ -757,11 +776,13 @@ public sealed class ExportGenerationService(
         }
     }
 
-    private async Task CommitPartsAsync(RequestContext context, Guid exportJobId, IReadOnlyList<ExportJobPart> written, Action<ExportJob>? change, CancellationToken cancellationToken)
+    /// <summary>Commits parts of the final step: only while this step holds the lease at the revision it last committed (finding 6).</summary>
+    private async Task CommitPartsAsync(RequestContext context, Guid exportJobId, IReadOnlyList<ExportJobPart> written, ExportStepLease lease, Action<ExportJob>? change, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var job = await scope.FindExportJobAsync(context.OrganizationId, context.LocalUserId, exportJobId, cancellationToken).ConfigureAwait(false);
-        if (job is null || job.ExportJobState != ExportJobStates.Publishing)
+        lease.Require(job);
+        if (job!.ExportJobState != ExportJobStates.Publishing)
         {
             throw new BusinessException(ExportErrorCodes.StepConflict, 409, "the export changed while it was published");
         }
@@ -777,20 +798,18 @@ public sealed class ExportGenerationService(
         change?.Invoke(job);
         ExportJobLifecycle.Touch(job, now);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        lease.Committed(job);
     }
 
-    private async Task<ExportJob> MutateAsync(RequestContext context, Guid exportJobId, long expectedRevision, Action<ExportJob> change, CancellationToken cancellationToken)
+    private async Task<ExportJob> MutateAsync(RequestContext context, Guid exportJobId, ExportStepLease lease, Action<ExportJob> change, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var job = await scope.FindExportJobAsync(context.OrganizationId, context.LocalUserId, exportJobId, cancellationToken).ConfigureAwait(false);
-        if (job is null || job.JobRevisionNumber != expectedRevision)
-        {
-            throw new BusinessException(ExportErrorCodes.StepConflict, 409, "the export changed while this step ran");
-        }
-
-        change(job);
+        lease.Require(job);
+        change(job!);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return job;
+        lease.Committed(job!);
+        return job!;
     }
 
     private async Task<ExportJob> LoadAsync(RequestContext context, Guid exportJobId, CancellationToken cancellationToken)

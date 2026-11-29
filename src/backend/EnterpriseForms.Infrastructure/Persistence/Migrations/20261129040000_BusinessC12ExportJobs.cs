@@ -11,7 +11,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
         /// <summary>
         /// Phase C12 WP2 (WP-0 §3.6, §5): schema-owned guards. <c>export_jobs</c>: the state machine is forward-only (the same table as
         /// <c>ExportJobStates.Transitions</c>; a same-state update only while not terminal), identity and request columns are immutable,
-        /// the Authority authorization id is set once and the revision never decreases. <c>export_job_parts</c>: identity is immutable; a part
+        /// the Authority authorization id is set once, the expiry hints (generation deadline, scope expiry, artifact expiry) are set once
+        /// (C12 review finding 14) and the revision never decreases. <c>export_job_parts</c>: identity is immutable; a part
         /// is committed once; a committed part changes only by purge (wrapped key erased, purge time set). <c>export_job_records</c>: only the
         /// part id may change, once. The runtime role cannot alter or drop these functions (G08); a database administrator still can, and is
         /// detected by the Authority-held digests (AC-C12-15).
@@ -34,6 +35,11 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                    OR OLD.scope_digest_hex IS NOT NULL AND NEW.scope_digest_hex IS DISTINCT FROM OLD.scope_digest_hex
                    OR OLD.record_set_digest_hex IS NOT NULL AND NEW.record_set_digest_hex IS DISTINCT FROM OLD.record_set_digest_hex THEN
                     RAISE EXCEPTION 'EXPORT_JOB_AUTHORIZATION_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.generation_deadline_on IS NOT NULL AND NEW.generation_deadline_on IS DISTINCT FROM OLD.generation_deadline_on
+                   OR OLD.scope_expires_on IS NOT NULL AND NEW.scope_expires_on IS DISTINCT FROM OLD.scope_expires_on
+                   OR OLD.expires_on IS NOT NULL AND NEW.expires_on IS DISTINCT FROM OLD.expires_on THEN
+                    RAISE EXCEPTION 'EXPORT_JOB_EXPIRY_IMMUTABLE' USING ERRCODE = 'check_violation';
                 END IF;
                 IF NEW.job_revision_number < OLD.job_revision_number THEN
                     RAISE EXCEPTION 'EXPORT_JOB_REVISION_LOWERED' USING ERRCODE = 'check_violation';

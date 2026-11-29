@@ -62,6 +62,22 @@ public sealed class ExportOptions
             throw new InvalidOperationException("Exports: bounds outside the WP-0 §8 defaults (never larger), or a trusted seal fingerprint that is not lower-case SHA-256 hex; refusing to start.");
         }
     }
+
+    /// <summary>The environments where the Authority's own pins may stand alone (the synthetic Development/Test seal key).</summary>
+    public static readonly IReadOnlyList<string> PinOptionalEnvironments = ["Development", "Testing"];
+
+    /// <summary>
+    /// C12 review finding 12 (defense in depth): outside Development/Testing this host must carry its own trusted seal fingerprints
+    /// (published with release evidence, PB-12), so a manifest signature is never trusted on the Authority's pins alone. Exports are
+    /// Unavailable there anyway until PRD-3; the refusal keeps that true if the signer is ever enabled.
+    /// </summary>
+    public void ValidateEnvironment(string environmentName)
+    {
+        if (!PinOptionalEnvironments.Contains(environmentName ?? string.Empty, StringComparer.OrdinalIgnoreCase) && TrustedSealKeyFingerprints.Count == 0)
+        {
+            throw new InvalidOperationException($"Exports:TrustedSealKeyFingerprints must be configured in {environmentName}; refusing to start.");
+        }
+    }
 }
 
 /// <summary>Codes of the business export API (WP-0 §5) beyond the Authority's own (which pass through unchanged).</summary>
@@ -88,7 +104,13 @@ public static class ExportErrorCodes
     public static readonly IReadOnlySet<string> SubmissionRefusals = new HashSet<string>(StringComparer.Ordinal)
     {
         AuthorityExportErrorCodes.IntentNotAvailable, AuthorityExportErrorCodes.FormatNotAvailable, AuthorityExportErrorCodes.PermissionRequired,
-        AuthorityExportErrorCodes.ScopeNotAvailable, AuthorityExportErrorCodes.ScopeTooLarge,
+        AuthorityExportErrorCodes.ScopeNotAvailable, AuthorityExportErrorCodes.ScopeTooLarge, AuthorityExportErrorCodes.FieldNotExportable,
+    };
+
+    /// <summary>Non-retryable refusals that end a submission at once although they are not scope answers (C12 review finding 4).</summary>
+    public static readonly IReadOnlySet<string> FinalSubmissionRefusals = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "STEP_UP_REQUIRED", "PB08_STEP_UP_NOT_AVAILABLE", AuthorityExportErrorCodes.SessionInvalid,
     };
 
     public static bool IsRetryable(string? code) => code is not null && Retryable.Contains(code);
@@ -101,8 +123,9 @@ public static class ExportErrorCodes
 
     public static int StatusOf(string code) => code switch
     {
-        AuthorityExportErrorCodes.IntentNotAvailable or AuthorityExportErrorCodes.FormatNotAvailable or AuthorityExportErrorCodes.ScopeTooLarge => 422,
-        AuthorityExportErrorCodes.PermissionRequired => 403,
+        AuthorityExportErrorCodes.IntentNotAvailable or AuthorityExportErrorCodes.FormatNotAvailable or AuthorityExportErrorCodes.ScopeTooLarge or AuthorityExportErrorCodes.FieldNotExportable => 422,
+        AuthorityExportErrorCodes.PermissionRequired or "STEP_UP_REQUIRED" or "PB08_STEP_UP_NOT_AVAILABLE" => 403,
+        AuthorityExportErrorCodes.SessionInvalid => 401,
         AuthorityExportErrorCodes.ScopeNotAvailable => 404,
         _ => 409,
     };

@@ -6483,6 +6483,56 @@
       }
     },
     "/api/v1/form-definitions/{formDefinitionId}/record-exporters": {
+      "get": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "The users who currently hold the form's record_exporter relation (export permission, PG-068), as the Authority holds them (users only). Security administrators (administer_security) only; 403 for everyone else; one 404 for an absent or foreign form. Read-only: no security command and no authorization-revision change.",
+        "operationId": "GetRecordExporters",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordExportersResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "Search"
@@ -14857,6 +14907,25 @@
           },
           "trustNote": {
             "type": "string"
+          }
+        }
+      },
+      "RecordExportersResponse": {
+        "required": [
+          "formDefinitionId",
+          "exporters"
+        ],
+        "type": "object",
+        "properties": {
+          "formDefinitionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "exporters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormAccessSubjectResponse"
+            }
           }
         }
       },

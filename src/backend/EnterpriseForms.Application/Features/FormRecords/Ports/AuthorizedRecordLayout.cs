@@ -10,13 +10,23 @@ namespace EnterpriseForms.Application.Features.FormRecords.Ports;
 /// </summary>
 public static class AuthorizedRecordLayout
 {
-    public static FormLayout Project(FormLayout layout, IReadOnlySet<Guid> authorizedFieldIds, IReadOnlySet<Guid> authorizedDocumentFieldIds)
+    public static FormLayout Project(FormLayout layout, IReadOnlySet<Guid> authorizedFieldIds, IReadOnlySet<Guid> authorizedDocumentFieldIds) =>
+        Filter(layout, authorizedFieldIds, authorizedDocumentFieldIds, keepRepeatingSections: false);
+
+    /// <summary>
+    /// C12 review finding 7: a complete projection narrowed to a field selection. As <see cref="Project"/>, but repeating sections are kept
+    /// (a full reader's export carries their occurrences) with only their selected elements; nothing unselected stays referenced.
+    /// </summary>
+    public static FormLayout ProjectToSelection(FormLayout layout, IReadOnlySet<Guid> selectedFieldIds, IReadOnlySet<Guid> selectedDocumentFieldIds) =>
+        Filter(layout, selectedFieldIds, selectedDocumentFieldIds, keepRepeatingSections: true);
+
+    private static FormLayout Filter(FormLayout layout, IReadOnlySet<Guid> authorizedFieldIds, IReadOnlySet<Guid> authorizedDocumentFieldIds, bool keepRepeatingSections)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(authorizedFieldIds);
         ArgumentNullException.ThrowIfNull(authorizedDocumentFieldIds);
         var sections = layout.Sections
-            .Where(section => section.Repeat is null)
+            .Where(section => keepRepeatingSections || section.Repeat is null)
             .Select(section => section with
             {
                 Elements = section.Elements.Where(e => e.Kind switch

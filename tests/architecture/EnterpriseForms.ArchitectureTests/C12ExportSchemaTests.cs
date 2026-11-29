@@ -74,6 +74,28 @@ public sealed class C12ExportSchemaTests
         Assert.DoesNotMatch(@"GRANT[^\n""]*DELETE", source);
     }
 
+    /// <summary>
+    /// C12 review finding 14: the job guard makes the expiry hints immutable once set (NULL → value only), so a runtime write cannot
+    /// extend the generation deadline, the scope expiry or the artifact expiry (the Authority's own instants still bound every decision).
+    /// </summary>
+    [Fact]
+    public void TheJobGuardMakesTheExpiryHintsImmutableOnceSet()
+    {
+        var migration = File.ReadAllText(RepositoryPaths.Combine("src", "backend", "EnterpriseForms.Infrastructure", "Persistence", "Migrations", "20261129040000_BusinessC12ExportJobs.cs"));
+        var guard = Regex.Match(migration, @"CREATE FUNCTION public\.export_jobs_guard\(\).*?\$guard\$;", RegexOptions.Singleline).Value;
+        Assert.NotEmpty(guard);
+        var clause = Regex.Match(guard, @"IF (?<condition>[^;]*?) THEN\s*RAISE EXCEPTION 'EXPORT_JOB_EXPIRY_IMMUTABLE'", RegexOptions.Singleline);
+        Assert.True(clause.Success, "the guard raises EXPORT_JOB_EXPIRY_IMMUTABLE");
+        var condition = Regex.Replace(clause.Groups["condition"].Value, @"\s+", " ");
+        foreach (var column in new[] { "generation_deadline_on", "scope_expires_on", "expires_on" })
+        {
+            Assert.Contains($"OLD.{column} IS NOT NULL AND NEW.{column} IS DISTINCT FROM OLD.{column}", condition, StringComparison.Ordinal);
+        }
+
+        // The guard runs before the same-state shortcut, so it applies to every update (Ready rows included).
+        Assert.True(guard.IndexOf("EXPORT_JOB_EXPIRY_IMMUTABLE", StringComparison.Ordinal) < guard.IndexOf("IF NEW.export_job_state = OLD.export_job_state", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void TheExportsFeatureReachesNoAuthorityInternalsNoSearchSealAndNoDisk()
     {

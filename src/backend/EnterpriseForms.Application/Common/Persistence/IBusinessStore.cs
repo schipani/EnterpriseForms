@@ -512,7 +512,11 @@ public interface IBusinessScope : IAsyncDisposable
     Task AcquireExportSubmissionLockAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
 
     /// <summary>Non-terminal jobs (Admitted, Generating, Publishing) of the user.</summary>
-    Task<int> CountOpenExportJobsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
+    /// <summary>
+    /// C12 review finding 4: the user's open jobs that hold an Authority authorization, plus Admitted jobs without one created at or after
+    /// <paramref name="admittedSince"/> (a submission still being admitted); older unauthorized submissions do not count.
+    /// </summary>
+    Task<int> CountOpenExportJobsAsync(Guid tenantId, Guid userId, DateTimeOffset admittedSince, CancellationToken cancellationToken);
 
     Task<Domain.Features.Exports.ExportJob?> FindExportJobByIdempotencyKeyAsync(Guid tenantId, Guid userId, string idempotencyKey, CancellationToken cancellationToken);
 
@@ -538,6 +542,9 @@ public interface IBusinessScope : IAsyncDisposable
     Task<bool> TryAcquireExportJobLeaseAsync(Guid exportJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken);
 
     Task ReleaseExportJobLeaseAsync(Guid exportJobId, string leaseOwner, CancellationToken cancellationToken);
+
+    /// <summary>C12 review finding 6: extends the step lease only while <paramref name="leaseOwner"/> still holds it unexpired at <paramref name="now"/>.</summary>
+    Task<bool> RenewExportJobLeaseAsync(Guid exportJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken);
 
     /// <summary>Sweeper (service identity): jobs past their expiry or generation deadline, and stale pre-authorization submissions (tracked).</summary>
     Task<List<Domain.Features.Exports.ExportJob>> GetExportJobsDueForSweepAsync(DateTimeOffset now, DateTimeOffset staleSubmissionBefore, int limit, CancellationToken cancellationToken);

@@ -280,6 +280,16 @@ public sealed record AuthorityFieldSearchAdministrationForm(Guid FormDefinitionI
 
 public sealed record AuthorityFieldSearchAdministration(bool PlaintextSearchPermitted, bool ApprovalOperational, string ApprovalUnavailableReason, IReadOnlyList<AuthorityFieldSearchAdministrationForm> Forms, long AuthorizationRevision, Guid CorrelationId);
 
+public sealed record RecordExportersQuery(Guid OrganizationId, Guid FormDefinitionId);
+
+public sealed record AuthorityRecordExporters(Guid FormDefinitionId, IReadOnlyList<Guid> UserIds, long AuthorizationRevision, Guid CorrelationId);
+
+/// <summary>C12 review finding 15: the Authority's list of a form's record exporters (security administrators only; narrow port of the Search feature).</summary>
+public interface IRecordExportersAuthority
+{
+    Task<AuthorityRecordExporters> GetRecordExportersAsync(DelegatedUserContext user, RecordExportersQuery query, CancellationToken cancellationToken);
+}
+
 /// <summary>Phase C7 M2/M3: the Authority's field search capabilities, administration listing and execution evidence (narrow port; only the Search feature uses it).</summary>
 public interface IFieldSearchPolicyAuthority
 {

@@ -46,7 +46,7 @@ internal sealed class C12ExportWorld
     public const string SessionA = "c2Vzc2lvbi1hLWRpZ2VzdC0wMDAwMDAwMDAwMDAwMDA=";
     public const string SessionB = "c2Vzc2lvbi1iLWRpZ2VzdC0wMDAwMDAwMDAwMDAwMDA=";
 
-    public C12ExportWorld(int records = 2, bool documents = false, string format = ExportFormats.JsonArchive, ExportOptions? options = null)
+    public C12ExportWorld(int records = 2, bool documents = false, string format = ExportFormats.JsonArchive, ExportOptions? options = null, Func<C12ExportWorld, IExportRecordSource>? recordSource = null)
     {
         Options = options ?? new ExportOptions();
         Clock = new MovableClock(DateTimeOffset.UtcNow);
@@ -69,9 +69,11 @@ internal sealed class C12ExportWorld
             Source.Add(Guid.CreateVersion7(), documents);
         }
 
-        Jobs = new ExportJobHandlers(Store, Authority, Source, Clock, Options);
-        Generation = new ExportGenerationService(Store, Authority, Source, Cipher, Storage, Incidents, Clock, Options);
-        Downloads = new ExportDownloadHandlers(Store, Authority, Source, Cipher, Storage, new Sessions(this), Incidents, Clock, Options, new DocumentStreamOptions());
+        // C12 review finding 2: a world can run the real verified record source (over its own content fakes) instead of the stand-in.
+        RecordSource = recordSource?.Invoke(this) ?? Source;
+        Jobs = new ExportJobHandlers(Store, Authority, RecordSource, Clock, Options);
+        Generation = new ExportGenerationService(Store, Authority, RecordSource, Cipher, Storage, Incidents, Clock, Options);
+        Downloads = new ExportDownloadHandlers(Store, Authority, RecordSource, Cipher, Storage, new Sessions(this), Incidents, Clock, Options, new DocumentStreamOptions());
         Sweeper = new ExportSweeperService(Store, Authority, Storage, Clock, Options);
     }
 
@@ -86,6 +88,12 @@ internal sealed class C12ExportWorld
     public FakeExportAuthority Authority { get; }
 
     public FakeRecordSource Source { get; }
+
+    /// <summary>The record source the handlers use (the stand-in <see cref="Source"/> unless the world was built with another).</summary>
+    public IExportRecordSource RecordSource { get; }
+
+    /// <summary>The Authority-resolved records (record, form, operation, revision, parent); by default the stand-in source's records.</summary>
+    public Func<IReadOnlyList<AuthorityExportResolvedRecord>>? ResolvedRecords { get; set; }
 
     public RecordingIncidents Incidents { get; }
 
@@ -248,7 +256,8 @@ internal sealed class C12ExportWorld
             {
                 nameof(IBusinessScope.EnsureTenantAndUserProjectionAsync) => Task.CompletedTask,
                 nameof(IBusinessScope.AcquireExportSubmissionLockAsync) => Task.CompletedTask,
-                nameof(IBusinessScope.CountOpenExportJobsAsync) => Task.FromResult(Jobs.Count(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && ExportJobStates.IsOpen(j.ExportJobState))),
+                nameof(IBusinessScope.CountOpenExportJobsAsync) => Task.FromResult(Jobs.Count(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && ExportJobStates.IsOpen(j.ExportJobState)
+                    && (j.AuthorityExportAuthorizationId != null || j.CreatedOn >= (DateTimeOffset)args[2]!))),
                 nameof(IBusinessScope.FindExportJobByIdempotencyKeyAsync) => Task.FromResult(Jobs.FirstOrDefault(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && j.IdempotencyKeyText == (string)args[2]!) is { } k ? Track(k) : null),
                 nameof(IBusinessScope.FindExportJobAsync) => Task.FromResult(Jobs.FirstOrDefault(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && j.ExportJobId == (Guid)args[2]!) is { } f ? Track(f) : null),
                 nameof(IBusinessScope.GetExportJobsOfRequesterAsync) => Task.FromResult(Jobs.Where(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && j.AuthorityExportAuthorizationId != null)
@@ -261,6 +270,7 @@ internal sealed class C12ExportWorld
                 nameof(IBusinessScope.GetExportJobPartsAsync) => Task.FromResult(Parts.Where(p => p.ExportJobId == (Guid)args[0]!).OrderBy(p => p.PartSequenceNumber).ThenBy(p => p.PartCreatedOn).Select(p => TrackPart(p, trackedParts)).ToList()),
                 nameof(IBusinessScope.TryAcquireExportJobLeaseAsync) => Task.FromResult(Lease((Guid)args[0]!, (string)args[1]!, (DateTimeOffset)args[2]!, (DateTimeOffset)args[3]!)),
                 nameof(IBusinessScope.ReleaseExportJobLeaseAsync) => Release((Guid)args[0]!, (string)args[1]!),
+                nameof(IBusinessScope.RenewExportJobLeaseAsync) => Task.FromResult(Renew((Guid)args[0]!, (string)args[1]!, (DateTimeOffset)args[2]!, (DateTimeOffset)args[3]!)),
                 nameof(IBusinessScope.GetExportJobsDueForSweepAsync) => Task.FromResult(Jobs.Where(j => (j.ExportJobState == ExportJobStates.Ready && j.ExpiresOn <= (DateTimeOffset)args[0]!)
                         || (ExportJobStates.IsOpen(j.ExportJobState) && j.GenerationDeadlineOn <= (DateTimeOffset)args[0]!)
                         || (j.ExportJobState == ExportJobStates.Admitted && j.AuthorityExportAuthorizationId == null && j.CreatedOn <= (DateTimeOffset)args[1]!))
@@ -280,11 +290,15 @@ internal sealed class C12ExportWorld
             });
         }
 
-        private static bool SameState(ExportJob a, ExportJob b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);
+        // The lease columns are written only by the lease statements (as in the real store, whose entity updates never include them).
+        private static readonly string[] LeaseColumns = [nameof(ExportJob.JobLeaseOwnerText), nameof(ExportJob.JobLeaseExpiresOn)];
+
+        private static bool SameState(ExportJob a, ExportJob b) =>
+            typeof(ExportJob).GetProperties().Where(p => p.CanWrite && !LeaseColumns.Contains(p.Name)).All(p => JsonSerializer.Serialize(p.GetValue(a)) == JsonSerializer.Serialize(p.GetValue(b)));
 
         private static void Copy<T>(T from, T to)
         {
-            foreach (var property in typeof(T).GetProperties().Where(p => p.CanWrite))
+            foreach (var property in typeof(T).GetProperties().Where(p => p.CanWrite && !(typeof(T) == typeof(ExportJob) && LeaseColumns.Contains(p.Name))))
             {
                 property.SetValue(to, property.GetValue(from));
             }
@@ -301,6 +315,21 @@ internal sealed class C12ExportWorld
                 }
 
                 job.JobLeaseOwnerText = owner;
+                job.JobLeaseExpiresOn = until;
+                return true;
+            }
+        }
+
+        private bool Renew(Guid jobId, string owner, DateTimeOffset now, DateTimeOffset until)
+        {
+            lock (this)
+            {
+                var job = Jobs.Single(j => j.ExportJobId == jobId);
+                if (job.JobLeaseOwnerText != owner || job.JobLeaseExpiresOn is not { } expires || expires <= now)
+                {
+                    return false;
+                }
+
                 job.JobLeaseExpiresOn = until;
                 return true;
             }
@@ -348,6 +377,9 @@ internal sealed class C12ExportWorld
 
         public bool Unavailable { get; set; }
 
+        /// <summary>Invoked after each upload (models work that runs while a step is between its upload and its commit).</summary>
+        public Func<StorageArea, string, Task>? AfterUpload { get; set; }
+
         public string ProviderName => "Memory";
 
         public Task StageChunkAsync(string objectKey, int chunkIndex, Stream content, long length, CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -367,7 +399,15 @@ internal sealed class C12ExportWorld
 
             using var buffer = new MemoryStream();
             await content.CopyToAsync(buffer, cancellationToken);
-            Objects[(area, objectKey)] = buffer.ToArray();
+            lock (Objects)
+            {
+                Objects[(area, objectKey)] = buffer.ToArray();
+            }
+
+            if (AfterUpload is { } hook)
+            {
+                await hook(area, objectKey);
+            }
         }
 
         public Task DeleteAsync(StorageArea area, string objectKey, CancellationToken cancellationToken)
@@ -438,6 +478,12 @@ internal sealed class C12ExportWorld
 
         public bool PublishOtherJobStatement { get; set; }
 
+        /// <summary>Awaited before a bind is decided (holds a concurrent final step at its bind).</summary>
+        public Func<Task>? BeforeBind { get; set; }
+
+        /// <summary>When false the stand-in reports scopeExpiresOn without refusing past it (isolates the business recheck, finding 8).</summary>
+        public bool EnforceScopeExpiry { get; set; } = true;
+
         public string KeyName { get; set; } = "export-manifest-seal-v1";
 
         public byte[] Spki => seal.ExportSubjectPublicKeyInfo();
@@ -456,7 +502,7 @@ internal sealed class C12ExportWorld
             }
 
             var userId = UserOf(user);
-            var records = world.Source.Records.Values.Select(r => new AuthorityExportResolvedRecord(r.FormRecordId, r.FormDefinitionId, r.CommittedOperationId, r.ContentRevision, null)).ToList();
+            var records = world.ResolvedRecords?.Invoke().ToList() ?? world.Source.Records.Values.Select(r => new AuthorityExportResolvedRecord(r.FormRecordId, r.FormDefinitionId, r.CommittedOperationId, r.ContentRevision, null)).ToList();
             var digest = ExportManifestSealV1.RecordSetDigest(records.Select(r => new ExportRecordLineV1(r.FormRecordId, r.FormDefinitionId, r.CommittedOperationId)));
             var fields = world.Source.Fields.Select(f => new AuthorityExportFieldClassification(Form, f.FieldDefinitionId, f.FieldDataType, f.FieldClassification, f.FieldProtectionMode)).ToList();
             Guid? authorizationId = null;
@@ -520,12 +566,20 @@ internal sealed class C12ExportWorld
                     throw new AuthorityClientException(AuthorityExportErrorCodes.DownloadAuthorizationInvalid, 403, false);
                 }
             }
+            else if (request.Purpose == AuthorityExportCheckPurposes.PublishedRead)
+            {
+                // Finding 10: the requester's published read from any live session, until the artifact expiry.
+                if (a.Publication is null || world.Clock.GetUtcNow() >= a.Publication.ArtifactExpiresOn)
+                {
+                    throw new AuthorityClientException(a.Publication is null ? AuthorityExportErrorCodes.NotReady : AuthorityExportErrorCodes.Expired, a.Publication is null ? 409 : 410, false);
+                }
+            }
             else if (a.Session != request.SessionDigestBase64)
             {
                 throw new AuthorityClientException(AuthorityExportErrorCodes.ResumeRequired, 409, false);
             }
 
-            if (a.ScopeExpiresOn is { } scope && world.Clock.GetUtcNow() >= scope)
+            if (EnforceScopeExpiry && request.Purpose != AuthorityExportCheckPurposes.PublishedRead && a.ScopeExpiresOn is { } scope && world.Clock.GetUtcNow() >= scope)
             {
                 throw new AuthorityClientException(AuthorityExportErrorCodes.Expired, 410, false);
             }
@@ -533,7 +587,25 @@ internal sealed class C12ExportWorld
             return Task.FromResult(new AuthorityExportCheckResult(a.AuthorizationId, a.JobId, a.RecordSetDigest, a.ScopeExpiresOn, a.Deadline, a.Publication?.ArtifactExpiresOn, Revision, a.Publication, Guid.CreateVersion7()));
         }
 
-        public Task<AuthorityExportPublication> BindPublicationAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityBindExportPublicationRequest request, CancellationToken cancellationToken)
+        public async Task<AuthorityExportPublication> BindPublicationAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityBindExportPublicationRequest request, CancellationToken cancellationToken)
+        {
+            if (BeforeBind is { } gate)
+            {
+                await gate();
+            }
+
+            return Bind(user, exportAuthorizationId, request);
+        }
+
+        private AuthorityExportPublication Bind(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityBindExportPublicationRequest request)
+        {
+            lock (this)
+            {
+                return BindLocked(user, exportAuthorizationId, request);
+            }
+        }
+
+        private AuthorityExportPublication BindLocked(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityBindExportPublicationRequest request)
         {
             Calls.Add("Bind");
             var a = Own(user, exportAuthorizationId, request.OrganizationId);
@@ -552,7 +624,7 @@ internal sealed class C12ExportWorld
             {
                 if (a.BindDigest == bindDigest)
                 {
-                    return Task.FromResult(a.Publication);
+                    return a.Publication;
                 }
 
                 a.Revoked = true;
@@ -579,7 +651,7 @@ internal sealed class C12ExportWorld
                 throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true, "response lost");
             }
 
-            return Task.FromResult(a.Publication);
+            return a.Publication;
         }
 
         public Task<AuthorityExportDownloadAuthorizationIssued> IssueDownloadAuthorizationAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityIssueExportDownloadRequest request, CancellationToken cancellationToken)
@@ -691,6 +763,9 @@ internal sealed class C12ExportWorld
 
         public int VerifyCalls { get; private set; }
 
+        /// <summary>Thrown by the next re-verification (a transient Authority outage after the download authorization was consumed).</summary>
+        public Exception? VerifyThrows { get; set; }
+
         public string NotesText { get; set; } = "=HYPERLINK(\"https://attacker.invalid\")";
 
         public void Add(Guid recordId, bool documents)
@@ -742,6 +817,12 @@ internal sealed class C12ExportWorld
         public Task<IReadOnlyDictionary<Guid, string>> VerifyAsync(RequestContext context, IReadOnlyList<ExportRecordExpectation> records, CancellationToken cancellationToken)
         {
             VerifyCalls++;
+            if (VerifyThrows is { } thrown)
+            {
+                VerifyThrows = null;
+                throw thrown;
+            }
+
             var result = new Dictionary<Guid, string>();
             foreach (var record in records)
             {
@@ -758,7 +839,7 @@ internal sealed class C12ExportWorld
             return Task.FromResult<IReadOnlyDictionary<Guid, string>>(result);
         }
 
-        public Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, CancellationToken cancellationToken) =>
+        public Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, IReadOnlySet<Guid>? selectedFieldDefinitionIds, CancellationToken cancellationToken) =>
             Task.FromResult(new ExportPreviewFacts(new Dictionary<Guid, int> { [TextField] = records.Count, [NumberField] = records.Count }, documentsIncluded ? Documents.Count : 0, Documents.Values.Sum(d => (long)d.Length)));
     }
 

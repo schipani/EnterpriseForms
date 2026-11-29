@@ -191,6 +191,7 @@ export const ENDPOINTS = {
   "exports.signingKeys": { method: "GET", path: "/api/v1/exports/signing-keys" },
   "exports.mine": { method: "GET", path: "/api/v1/me/export-jobs" },
   "forms.updateRecordExporters": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/record-exporters" },
+  "forms.recordExporters": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/record-exporters" },
 } as const satisfies Record<string, { method: HttpMethod; path: string }>;
 
 export type EndpointKey = keyof typeof ENDPOINTS;
