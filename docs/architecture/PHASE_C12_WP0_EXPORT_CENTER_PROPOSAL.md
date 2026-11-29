@@ -1,7 +1,8 @@
 # Phase C12 WP-0 — Export Center and personal export jobs
 
-**Status (2026-11-28, C-208): PROPOSED design for owner review, corrected after one focused AI design review (§14). Not approved; no
-implementation is authorized.**
+**Status (2026-11-28, C-209): DESIGN APPROVED by the owner with OD-C12-1 = A, OD-C12-2 = A, OD-C12-3 = A and OD-C12-4 = C
+(asymmetric manifest signatures, §3.8.1); C12 Development/Test implementation AUTHORIZED (C-209) as one consolidated, unmerged PR.**
+Proposed C-208; corrected after two focused AI design reviews (§14, §14.1). Approval covers this design as amended by C-209 (§9).
 - **Baseline:** `main` `90d3dedb` (C11 integrated at `32b81772`, C-207).
 - **Formal acceptance:** C10 and C11 Development/Test formal acceptance are both pending and are not affected by this document.
 - **What this is not:** a production design approval or an independent validation.
@@ -163,7 +164,15 @@ The Authority returns:
 
 ### 3.4 Authority export-authorization service and export permission
 
-**Permission:** `form_definition#record_exporter: user | team#participant`, with `permission export_records = record_exporter`. It is changed only by `administer_security` through the security command `UpdateRecordExporters`. That command requires step-up (stricter than `UpdateFieldSearchers`) and, subject to OD-C12-3, refuses a self-grant or a grant to a team the actor belongs to (G25 precedent). A Record exporter still needs read on every exported item.
+**Permission (OD-C12-3 A, C-209):** `form_definition#record_exporter: user`, with `permission export_records = record_exporter`.
+- **Users only in C12** (C12-DR2-2). Team membership can be changed by an Organization Owner (`CommandPlanner.TeamMembershipAsync`), so a team grant would let someone who is not a Security Administrator confer export by adding a member. Team grants are therefore not designed (a later milestone, with `administer_security` control over membership of exporting teams).
+- **Granting:** only `administer_security`, through the security command `UpdateRecordExporters`, which requires step-up (stricter than `UpdateFieldSearchers`).
+- **Self-grant is prohibited directly and indirectly, in the Authority:**
+  - `UpdateRecordExporters` refuses (`403 EXPORT_SELF_GRANT_REFUSED`) a subject equal to the actor;
+  - with user-only tuples, no indirect path through teams exists;
+  - self-join to teams is already refused by the planner.
+- **Read and export are independent:** a Record exporter still needs read on every exported item. Read never confers export, and export never confers read.
+- **Where it is evaluated:** only through the export-authorization service, against the gated projection (the same barrier as every Authority decision). An architecture test confirms that no other business path checks `export_records`.
 
 **Export-authorization service** (Authority, user-assertion endpoints, catalogue evidence pattern; **no security command and no revision change**, DR-6). It has its own AuthorityDb table, `export_authorizations`, holding:
 - organization, user, session digest;
@@ -177,13 +186,13 @@ The Authority returns:
 
 | Call | Checks | Records |
 |---|---|---|
-| Resolve (preview, submission, resume) | Assertion; §3.3 scope and order; `export_records` | Preview: nothing. Submission and resume: the authorization row and a journal entry `ExportAuthorized` |
+| Resolve (preview, submission, resume) | Assertion; §3.3 scope and order; `export_records` | Preview: nothing. Submission: the authorization row and a journal entry `ExportAuthorized`. Resume from a new session: atomically rebinds the authorization to that session and revokes the old binding (C12-DR2-11) |
 | Step-up (submission, resume in a new session, download) | `HumanCommandStepUpGate` (synthetic in Development/Testing only; `PB08_STEP_UP_NOT_AVAILABLE` elsewhere) | — |
-| Check (every advance step, every publication step, every download re-check) | Same user and session digest; not revoked; before the deadline and `scopeExpiresOn`; `export_records` | — |
-| Bind publication | Record-set digest unchanged; manifest digest | Manifest digest; journal entry `ExportPublished` |
+| Check (every advance step, every publication step, every download re-check) | Same user; the session digest of the current binding (generation) or of the consumed download authorization (download); not revoked; before the deadline and `scopeExpiresOn`; `export_records` | — |
+| Bind publication (user assertion and session digest) | Receives the **manifest bytes** and the committed part list `(sequence, attemptId, ciphertextSha256)`, then validates the manifest against Authority facts (§3.8.1); once per **job**: an identical retry returns the stored result, a different one refuses and invalidates | The statement, signature, part list and manifest digest; journal entry `ExportPublished` |
 | Issue download authorization | Step-up; publication bound; not expired | Single-use id (5 minutes, session-bound); journal entry `ExportDownloadAuthorized` |
 | Consume download authorization | Unused, unexpired, same session | Consumed time; journal entry `ExportDownloadStarted` |
-| Revoke (cancel, invalidate) | Requester, or the business service on invalidation | Revocation; journal entry |
+| Revoke (cancel, invalidate) | Requester, or the business workload identity (revoke-only) | Revocation; journal entry |
 
 A hostile BusinessDb therefore cannot extend a job's scope, change its record list, reset a download authorization, or forge publication: every one of them is Authority-held (DR-2, DR-13). Real passkey step-up depends on PRD-1.
 
@@ -206,6 +215,7 @@ A hostile BusinessDb therefore cannot extend a job's scope, change its record li
 
   A document larger than one step spans several parts as chunked entries (DR-16).
 - **Crash safety:** an uncommitted attempt is deleted by the sweeper using its row. The next step regenerates the part with a fresh data key. A committed part is never regenerated.
+- **Another session:** an advance step from a session other than the current binding gets `409 EXPORT_RESUME_REQUIRED`; it never invalidates the job. The page offers "Resume here" (step-up), which rebinds.
 - **Paused:** when no session advances the job, it shows "Paused — open EnterpriseForms to continue". This is displayed, not stored. Logout, session expiry and tenant switch end the authorization's session binding (PB-08). Resuming needs Resolve in the new session with step-up, and the scope digest **and** the record-set digest must be unchanged; otherwise the job is `Invalidated`.
 - **Deadline:** generation must finish within 24 hours (engineering default).
 
@@ -239,7 +249,7 @@ States: `Admitted → Generating → Publishing → Ready`. Terminal states: `Ca
   - `"EnterpriseForms/ExportPart/v1"`;
   - organization id;
   - export job id;
-  - part sequence;
+  - part sequence and **part attempt id** (C12-DR2-7);
   - a final-part flag;
   - segment index;
   - a final-segment flag.
@@ -274,20 +284,107 @@ States: `Admitted → Generating → Publishing → Ready`. Terminal states: `Ca
 - record-set digest;
 - authorization revision at publication;
 - value conventions and time zone;
+- identity mapping requirements (PB-13): user, team and organization identifiers are organization-local Authority ids, so a re-import into another organization needs an explicit identity mapping (Phase C13);
+- per record, the included item identities (field definition ids with group occurrence ids, attachment id and version), never values, so the Authority can validate them;
 - the included fields (id, layout label, data type, classification);
 - per record:
   - form definition and version;
   - content revision and committed operation id;
   - authorized child links;
-  - **the accepted Merkle root and leaf count, only when the projection is complete** (a full reader). They are omitted for partial projections, because they would reveal the number of hidden items (subject to OD-C12-4);
+  - **the accepted Merkle root and leaf count, only when the projection is complete** (a full reader). They are omitted for partial projections, because they would reveal the number of hidden items (§3.8.1);
 - documents (attachment id, version, content type, byte length, SHA-256);
 - per-entry SHA-256 and length;
 - `lossy`.
 
 **Integrity proof:**
 - Server-side, every part is AEAD-authenticated. The manifest digest is **Authority-held**, so a BusinessDb or blob forgery is detected.
-- The user can compare the downloaded `manifest.json` with the digest shown on PG-026, and every entry with the manifest.
-- A signature a recipient can verify is OD-C12-4.
+- The manifest carries an **asymmetric Authority signature** (OD-C12-4 C, §3.8.1) that any recipient can verify.
+- The user can also compare the downloaded `manifest.json` with the digest shown on PG-026, and every entry with the manifest.
+
+#### 3.8.1 Manifest signature (OD-C12-4 C, C-209)
+
+**Requirement** (ADR-PB-013: "All output … has a signed/verified manifest"; "Signed Merkle manifests apply to … exported record relationships/files"; PB-13 standard: "document … eventual integrity proof independently of self-signed metadata"):
+- the manifest is signed by a key the business runtime does not hold;
+- a recipient can verify it from the file alone plus a trusted public key.
+
+**Reused infrastructure.** The Authority's approved ES256 seal signing for indexed search (C-120/C-152; `ISearchSealSigner` providers):
+- `LocalSearchSealSigner`: an in-process P-256 key, Development/Testing only;
+- `VaultTransitSearchSealSigner`: a non-exportable Vault `ecdsa-p256` key, Docker stacks only, refused in staging and production;
+- `ManagedHsmSearchSealSigner`: managed identity, no secret;
+- `UnavailableSearchSealSigner`;
+- `SearchSealVerifier`: pinned public keys.
+
+No new cryptographic framework, algorithm or custody mechanism is introduced.
+
+**Extension:**
+- **Purpose separation, enforced rather than configured** (C12-DR2-4):
+  - a distinct `ExportManifestSealOptions` type (section `Exports:ManifestSeal`) with **no default key name**;
+  - distinct `ExportManifestSigner`, `ExportManifestSigningGate` and `ExportManifestVerifier` types, wrapping the same provider classes;
+  - nothing unkeyed is shared with the search seal registration, and the HTTP client name is separate;
+  - startup refuses an export key name equal to the search key name, and any export pin whose SPKI equals a search pin;
+  - an architecture test confirms the export service cannot resolve the search gate or verifier;
+  - the domain strings also differ (`DynamicForms/SearchEntrySeal/v1` against `EnterpriseForms/ExportManifestSeal/v1`).
+- **Providers** (C12-DR2-5):
+  - Development/Testing: `LocalDevelopment` or `VaultTransit` only;
+  - **every other environment: `Unavailable`**, whatever is configured, until PRD-3 validates the Managed HSM signer for this purpose. Exports therefore fail closed at publication there.
+- **Algorithm and format:** ES256 (ECDSA P-256, SHA-256), IEEE P1363 fixed 64-byte signatures, as the search seal providers produce and check them.
+- **Signed statement:** canonical UTF-8 JSON, produced by one Authority serializer: fixed property order, no insignificant whitespace, lower-case hex, canonical lower-case UUIDs, UTC instants with millisecond precision. **Verifiers check only the signed bytes**; they reject duplicate keys and unknown properties. Its properties:
+  - `domain` = `"EnterpriseForms/ExportManifestSeal/v1"`;
+  - `organizationId`, `exportJobId`, `exportAuthorizationId`, `requestedByUserId`;
+  - `recordSetDigest`: SHA-256 over the sorted, newline-joined `formRecordId:formDefinitionId:committedOperationId` lines, so a recipient can recompute it from `manifest.json`;
+  - `manifestSha256` (computed by the Authority from the bytes it received);
+  - `contentSha256`: SHA-256 of the delivered CSV bytes, for CSV only (C12-DR2-8);
+  - `artifactPartsDigest`: SHA-256 over the ordered `(partSequence, partAttemptId, ciphertextSha256)` list;
+  - `intent`, `format`, `publishedOn`;
+  - `signingKeyName`, `signingKeyVersion`.
+- **What the Authority checks before signing** (Bind publication; C12-DR2-1). Bind requires the user assertion and the current session binding. The Authority receives `manifest.json` itself (bounded: at most 500 records and 1,000 documents) and checks, against its own facts:
+  1. its authorization row: same user, organization and job; not revoked or expired; scope digest unchanged;
+  2. the manifest's record ids, form ids and committed operation ids equal its record set;
+  3. the listed Merkle roots and leaf counts equal its accepted heads, and appear only for complete projections;
+  4. the child links equal exactly the parent edges from in-scope records to resolved children: none missing, none extra;
+  5. every listed item identity (field and occurrence, attachment version) is in the user's currently authorized readable or downloadable items, from the authority-complete leaf index. The head commit is the authorization anchor:
+     - current items are checked against the head's leaves;
+     - **retained document versions** (full readers only) are checked against the earlier accepted commits and leaves of the same record (`record_manifest_commits`, the source `GetContentHistoryAsync` uses);
+     - a leaf accepted before C10 WP8 without an attachment version number cannot be confirmed, so the version is refused and the job fails closed;
+  6. every included field's classification equals the Authority-held classification;
+  7. the manifest's own ids and value conventions are consistent.
+
+  Only then does it compose and sign the statement. Content hashes of values and document bytes are computed by the business runtime, which is trusted at Level 2 (BusinessDb is not). The Authority attests everything it can check from its own state. There is no sign-arbitrary-bytes endpoint (`CRYPTOGRAPHIC_SIGNING_AUTHORITY.md`).
+- **Bind once per job** (C12-DR2-6). The Authority stores the statement, the signature, the part list and the manifest digest on its row. A retry after a crash with identical inputs returns the stored result; different inputs refuse and invalidate the job.
+- **Delivery** (C12-DR2-8): the archive gets `manifest.signature.json`, **assembled at download from the Authority-held statement and signature**. It contains:
+  - the statement bytes (base64);
+  - a parsed copy, marked non-authoritative;
+  - `algorithm: "ES256"`;
+  - key name and version, which must equal the statement's;
+  - the signature.
+
+  It lies outside the parts digest it describes. CSV downloads are bare files, so the same document comes from `GET /exports/{id}/manifest-signature` and is shown on PG-026, and the recipient checks `contentSha256` against the CSV.
+- **Trusted public keys** (C12-DR2-10):
+  - `GET /api/v1/exports/signing-keys` returns the configured pins: key name, version, SPKI DER base64, SHA-256 fingerprint and validity window (`notBefore`/`notAfter`, applied to `publishedOn`);
+  - pins come from Authority configuration, never from BusinessDb;
+  - because that endpoint is served by the platform, **the fingerprints are also published with release evidence and operator documentation** (PB-12). Development/Test records the synthetic key's fingerprint in the stack documentation. A recipient trusts a fingerprint obtained that way.
+- **Rotation and compromise:**
+  - new signatures use the configured signing version;
+  - a pin stays valid for verifying statements whose `publishedOn` lies inside its window, so history keeps verifying;
+  - on compromise, the pin's `notAfter` is set to the compromise instant, and Ready jobs signed after it are invalidated.
+
+  A signature means "authorized and published at `publishedOn`", not "currently authorized".
+- **Verification by a recipient (offline):**
+  1. Verify the signature over the statement bytes with the pinned key for (name, version), inside its window.
+  2. Check the domain.
+  3. Check `organizationId` and `exportJobId` equal both the expected organization and the values in `manifest.json` (the key is per environment, so the organization must be checked; C12-DR2-9). PG-026 shows the organization id beside the fingerprint.
+  4. Check `manifestSha256` against `manifest.json` (or `contentSha256` against the CSV).
+  5. Recompute `recordSetDigest`.
+  6. Check every entry hash against the manifest.
+- **Verification by the server** (at every download admission): the same checks, plus the job, authorization and part list against the Authority row. Any failure refuses the download, invalidates the job and records a security incident (PB13-16).
+- **Replay and substitution:**
+  - another job's, organization's or authorization's manifest or signature fails the bound ids;
+  - bind once per job prevents a second signed manifest for the same job;
+  - a swapped `manifest.json`, CSV or part set fails its digest;
+  - an uncommitted part attempt fails `artifactPartsDigest` and the AAD.
+- **Merkle:** roots and leaf counts are included, and checked by the Authority, for complete projections, as ADR-PB-013 "signed Merkle manifests" asks. Partial projections omit them, because they would reveal hidden item counts (an interpretation of the ADR for partial projections).
+- **What the signature does not do:** it does not replace authorization or completeness checks, which still run at publication and download, and it does not make a revoked export retrievable.
+- **Custody:** Development/Test uses an isolated synthetic key, through the local provider or a Vault Transit `ecdsa-p256` key added to the Docker bootstrap beside `search-entry-seal-v1`. **Production provisioning and custody are PRD-3.**
 
 ### 3.9 Authorized download, expiry and notifications
 
@@ -397,7 +494,7 @@ Measured in-transit plaintext through nginx and Azure ingress remains PRD-4 (as 
   - times: `created_on`, `generation_deadline_on`, `scope_expires_on`, `ready_on`, `expires_on`, `terminal_on`;
   - unique `(tenant_id, requested_by_user_id, idempotency_key_text)`.
 - **`export_job_records`:** `export_job_record_id`, `tenant_id`, `export_job_id`, `form_record_id`, `record_sequence_number`, `exported_committed_operation_id`, `exported_content_revision`, `export_job_part_id`.
-- **`export_job_parts`:** `export_job_part_id`, `tenant_id`, `export_job_id`, `part_sequence_number`, `part_attempt_id`, `storage_object_key`, `wrapped_data_key_bytes` (nulled on purge), `encryption_key_reference`, `ciphertext_byte_length`, `plaintext_sha256_hex`, `part_committed_on`, `part_purged_on`; unique committed `(export_job_id, part_sequence_number)`.
+- **`export_job_parts`:** `export_job_part_id`, `tenant_id`, `export_job_id`, `part_sequence_number`, `part_attempt_id`, `storage_object_key`, `wrapped_data_key_bytes` (nulled on purge), `encryption_key_reference`, `ciphertext_byte_length`, `plaintext_sha256_hex`, `ciphertext_sha256_hex`, `part_committed_on`, `part_purged_on`; unique committed `(export_job_id, part_sequence_number)`.
 - **`user_notifications.target_export_job_id`**; the kind CHECK is extended.
 
 **Authority table** `export_authorizations`, plus a child table for download authorizations (Authority migration owner, the same naming rules, journal entries in `AuditJournal`). Its contents are listed in §3.4.
@@ -411,7 +508,8 @@ Measured in-transit plaintext through nginx and Azure ingress remains PRD-4 (as 
 - `POST /exports/{id}/cancel` and `POST /exports/{id}/retry` (If-Match);
 - `POST /exports/{id}/download-authorizations` (step-up);
 - `GET /exports/{id}/content`;
-- `PUT /form-definitions/{id}/record-exporters` (`administer_security`, step-up).
+- `PUT /form-definitions/{id}/record-exporters` (`administer_security`, step-up);
+- `GET /exports/{id}/manifest-signature` and `GET /exports/signing-keys` (§3.8.1).
 
 **Errors:**
 - `EXPORT_INTENT_NOT_AVAILABLE`, `EXPORT_FORMAT_NOT_AVAILABLE`, `EXPORT_PERMISSION_REQUIRED` (403);
@@ -459,6 +557,13 @@ Measured in-transit plaintext through nginx and Azure ingress remains PRD-4 (as 
 
   Each case is refused or invalidated.
 
+- **AC-C12-17 (OD-C12-3):** `UpdateRecordExporters` refuses self-grant and team subjects; an Organization Owner changing team membership cannot confer export.
+- **AC-C12-16 (OD-C12-4 C):**
+  - Every published export carries an ES256 Authority signature over the canonical statement, verifiable with the pinned public key alone.
+  - A modified manifest, CSV or part set, a substituted part attempt, a signature from another job or organization, a search-seal key signature, an unpinned or out-of-window key version, and a manifest claim the Authority cannot confirm (record set, head, root, link or item identity) are each rejected.
+  - A repeated bind returns the same signature.
+  - Old pinned key versions keep verifying after rotation.
+
 ## 7. Interpretations recorded (not owner decisions; the owner may overrule)
 
 - **I-1 "Encrypted output" (ADR-PB-013, §25 "controlled encrypted download")** means the stored artifact is ciphertext-only and delivery is an authorized, re-checked server stream over TLS. The downloaded file is plaintext on the user's device (the §4C.4 precedent). A user-held decryption key is not designed.
@@ -495,6 +600,23 @@ Measured in-transit plaintext through nginx and Azure ingress remains PRD-4 (as 
 | **OD-C12-3** | PG-068 requires "explicit export permission"; none exists. Separation of duties for granting it is not specified | **A.** Per-form `record_exporter`, granted by `administer_security` with step-up; **a self-grant, or a grant to a team the actor belongs to, is refused** (G25 precedent). **A′.** As A, but self-grant permitted (as for `field_searcher` today). **B.** An organization-wide `data_exporter` system role via `GrantSystemRole`. **C.** Read plus step-up only | **A** | A scopes the permission to forms ("selected record scope") and prevents an administrator who can also read records from enabling their own bulk export alone. A′ allows that. B is broader. C contradicts PG-068 | A: baseline. A′: about −10 min. B: about −0.5 h. C: about −1 h, but non-compliant |
 | **OD-C12-4** | ADR-PB-013: "All output … has a signed/verified manifest"; "Signed Merkle manifests apply to … exported record relationships/files". A recipient-verifiable signature needs a signing key (PRD-3 custody); Merkle roots of partial projections would disclose hidden item counts | **A.** "Verified manifest" means the **Authority-held manifest digest**. It is bound at publication and checked at every download (§3.8, §3.9), shown on PG-026 for the user to compare, and recorded in the Authority journal. Per-record accepted Merkle roots are included for complete projections only. A recipient-verifiable signature is deferred to Phase C13 (re-import), which also needs it, under PRD-3. **B.** In C12, add an Authority-held export-manifest MAC under a new `IIntegrityMacProvider` purpose (Vault Transit in Development/Test; HSM is PRD-3). The platform can verify it on re-import; a third party cannot. **C.** An asymmetric signature, verifiable by any recipient, with a new key and custody (PRD-3) | **A** | A is tamper-evident for every server path and for the user, through the Authority digest, but a recipient holding only the file cannot prove its origin. B lets the platform verify a package on re-import, but adds a new MAC purpose. C needs production key custody that does not yet exist. In every option, partial projections omit Merkle roots | A: baseline. B: about +1–1.5 h. C: about +2–3 h plus PRD-3 |
 
+**Dispositions (C-209, 2026-11-28; refined by the second AI review, §14.1):**
+- **OD-C12-1: option A approved.** Session-driven generation; no Authority on-behalf-of delegation for the Worker.
+  - The UI states that processing pauses when all tabs are closed.
+  - Resumption is idempotent, and the lease (§3.5) prevents competing steps.
+  - A paused job keeps every expiry, cancellation and revocation rule: deadlines run while paused, and cancellation, revocation and the sweeper act on paused jobs.
+- **OD-C12-2: option A approved.** `AuthorizedProjection` only, with the full-fidelity `JsonArchive` and the explicitly lossy CSV. `FullTenantAuthorized` and `MigrationPackage` stay assigned to Phases C13 and C17 with their requirements unchanged; the complete PB-13 production gate remains open.
+- **OD-C12-3: option A approved.** A per-form permission granted only by Security Administrators, enforced in the Authority:
+  - forms are resolved from Authority facts;
+  - read does not confer export;
+  - **direct and indirect self-grant, including through teams, is prohibited**: C12 grants to users only, so membership cannot confer export, and the Authority refuses a self-grant (§3.4).
+- **OD-C12-4: option C approved (direction).** Asymmetric manifest signatures (§3.8.1).
+  - The approved ES256 Authority seal signing is reused, under a separate key purpose.
+  - The Authority-held manifest evidence is retained.
+  - The signature does not replace authorization or completeness checks.
+  - Development/Test keys are isolated; production custody remains PRD-3.
+  - Assessment: the approved infrastructure satisfies the requirement in Development/Test without a new owner-level cryptographic or custody decision.
+
 Everything else is an interpretation (§7) or an engineering default (§8).
 
 ## 10. Implementation work packages (one consolidated implementation PR)
@@ -503,21 +625,20 @@ One branch, one PR. Order: WP1 → WP2 → WP3, with WP4 last. No package needs 
 
 | WP | Deliverables | Reuses | Changes | Depends on | Acceptance | Estimated actual time |
 |---|---|---|---|---|---|---|
-| **C12-WP1 Authority export authorization and permission** | `record_exporter` and `export_records`; `UpdateRecordExporters` (step-up, G25 rule per OD-C12-3); the export-authorization service (resolve, check, bind, issue, consume, revoke; journal entries; `export_authorizations` and download-authorization tables and migration); business client methods; endpoint and "Record exporters" card; Authority contract tests, including no revision change | `field_searcher` planner and card; catalogue evidence pattern; `HumanCommandStepUpGate`; leaf index and parent edges; `AuditJournal` | Schema relation; one command kind; one Authority service and table | OD-C12-3, OD-C12-4 | AC-C12-01, 06 (Authority part), 08, 09, 12 (Authority part), 14 | 70–100 min |
+| **C12-WP1 Authority export authorization and permission** | `record_exporter` and `export_records`; `UpdateRecordExporters` (step-up; user subjects only; self-grant refusal); the export-authorization service (resolve, check, bind and **sign** (§3.8.1: a separate `Exports:ManifestSeal` instance of the ES256 seal providers, the canonical statement, the signing-keys endpoint), issue, consume, revoke; journal entries; `export_authorizations` and download-authorization tables and migration); business client methods; endpoint and "Record exporters" card; Authority contract tests, including no revision change | `field_searcher` planner and card; catalogue evidence pattern; `HumanCommandStepUpGate`; leaf index and parent edges; `AuditJournal` | Schema relation; one command kind; one Authority service and table | OD-C12-3, OD-C12-4 | AC-C12-01, 06 (Authority part), 08, 09, 12 (Authority part), 14, 16, 17 | 70–100 min |
 | **C12-WP2 Export jobs and generation** | Business tables (migration, grants, transition trigger); preview and submission; lease-based advance steps; part cipher (`ExportArtifact`, AAD domain, envelope v2 core); `StorageArea.Exports`; JSON archive and CSV writers; stepwise publication; cancel and retry; audit actions; `AuthorizedLayout` public port | `VerifiedRecordReader`, `VerifyRecordProjection(s)Async`, `GetContentHistoryAsync`, `DocumentStreamAdmission`, key and storage providers, `AuditRecorder` | New feature `Exports`; one key purpose; one storage area | WP1, OD-C12-1, OD-C12-2 | AC-C12-02, 03, 04 (generation and publication), 07, 10, 11, 12, 15 (generation) | 90–130 min |
-| **C12-WP3 Download, expiry and notifications** | Download authorization and consumption; authentication pass and manifest binding check; full re-verification; recheck delegate with `scopeExpiresOn`; tamper incidents; Worker sweeper (row-driven, key erasure); two notification kinds | CONS-23 classes; security-incident recorder; `NotificationWriter` | Notification CHECK and column | WP2 | AC-C12-04 (download), 05, 06, 15 (download) | 45–70 min |
+| **C12-WP3 Download, expiry and notifications** | Download authorization and consumption; authentication pass, manifest signature and binding check; full re-verification; recheck delegate with `scopeExpiresOn`; tamper incidents; Worker sweeper (row-driven, key erasure); two notification kinds | CONS-23 classes; `SearchSealVerifier` pattern (pinned keys); security-incident recorder; `NotificationWriter` | Notification CHECK and column | WP2 | AC-C12-04 (download), 05, 06, 15 (download) | 45–70 min |
 | **C12-WP4 Pages and runner** | PG-068 (preview, classification badges), PG-026, app-shell runner, PG-015 and PG-016 entry points; OpenAPI and client regeneration; Playwright `c12-pages.spec.ts`; register rows; implementation record; manifests; focused Stage B classes prepared, not run | Upload-manager pattern, TanStack sections, coordinator lanes, e2e harness | — | WP2, WP3 | AC-C12-13 | 45–75 min |
 
 **Estimated total C12 implementation, actual Claude Code time** (calibrated to C11's 70 min actual):
-- best 4 h, expected 6 h, worst 9.5 h;
+- best 4.5 h, expected 6.5 h, worst 10.5 h, including OD-C12-4 C;
 - the worst case allows two review-correction cycles, mostly in the Authority service and publication;
 - excludes CI waiting time (about 10–15 min per push) and the focused Stage B below.
 
 **Option deltas** (§9):
 - OD-C12-1 B: +1.5–2.5 h;
 - OD-C12-2 B: +3–5 h;
-- OD-C12-4 B: +1–1.5 h;
-- OD-C12-4 C: +2–3 h.
+- OD-C12-4 C (approved): +0.5–1 h, because it reuses the approved seal signers.
 
 ## 11. Required targeted verification (in the implementation assignment)
 
@@ -583,7 +704,7 @@ One branch, one PR. Order: WP1 → WP2 → WP3, with WP4 last. No package needs 
 ## 13. Production and later-milestone dependencies (unchanged by C12)
 
 - **PRD-1:** real passkey step-up for submission, resume, download and `UpdateRecordExporters`.
-- **PRD-3:** production custody of the `export-artifact` key, and any manifest MAC or signing key (OD-C12-4).
+- **PRD-3:** production custody of the `export-artifact` key and of the `export-manifest-seal-v1` signing key (Managed HSM); no production key is provisioned by C12.
 - **PRD-4:**
   - in-transit plaintext after revocation, through nginx and Azure ingress;
   - query-string stripping in access logs;
@@ -591,7 +712,7 @@ One branch, one PR. Order: WP1 → WP2 → WP3, with WP4 last. No package needs 
 - **PRD-5:** RLS for the new business tables.
 - **PRD-7:** independent review of §3.3, §3.4, §4 and OD-C12-1.
 - **PB-10:** a residency register row for the `exports` container (soft-delete, versioning, replicas) before staging.
-- **Phase C13:** re-import of `JsonArchive`, `MigrationPackage`, and recipient-verifiable manifests (OD-C12-4).
+- **Phase C13:** re-import of `JsonArchive` (verifying the §3.8.1 signature) and `MigrationPackage`.
 - **Phase C16:** retention and purge of job metadata, and organization expiry policy.
 - **Phase C17:** `FullTenantAuthorized` with data-governance approval, and the offboarding export receipt.
 - **Phase C19:** manual NVDA/VoiceOver.
@@ -634,3 +755,25 @@ The reviewer checked the design against the code and found 23 items. All are cor
 | C12-DR-23 | Nit | "Mirrors" `field_searcher` was inexact | Now "stricter than" |
 
 The reviewer judged OD-C12-1…3 genuine and fairly presented, and found no unapproved feature.
+
+### 14.1 Second focused AI design review (C-209; amended design; Claude Code subagent with fresh, read-only context; not independent human review)
+
+| Id | Severity | Finding | Disposition |
+|---|---|---|---|
+| C12-DR2-1 | Blocking | The Authority signed a business-supplied digest of a manifest it never saw (unchecked claims) | Fixed: Bind receives the manifest and validates record set, heads, roots, links and item identities against Authority facts before signing (§3.8.1) |
+| C12-DR2-2 | Blocking | An Organization Owner could confer export by adding a member to a team that holds `record_exporter` | Fixed: user subjects only in C12; team grants deferred (§3.4) |
+| C12-DR2-3 | Should-fix | Provenance semantics for team paths were undefined | Moot after DR2-2 (no team tuples); single evaluator plus architecture test |
+| C12-DR2-4 | Should-fix | Key separation held only by configuration defaults | Fixed: distinct types with no default, startup refusal of shared names or keys, architecture test |
+| C12-DR2-5 | Should-fix | An unvalidated HSM signer could be activated before PRD-3 | Fixed: `Unavailable` outside Development/Testing |
+| C12-DR2-6 | Should-fix | Bind-once deadlocked on a crash; resume could allow two signed manifests | Fixed: once per job, idempotent retry, stored statement and signature |
+| C12-DR2-7 | Should-fix | Uncommitted part attempts were AAD-valid; the ciphertext hash was missing | Fixed: attempt id in AAD and parts digest; `ciphertext_sha256_hex` |
+| C12-DR2-8 | Should-fix | Signature placement was undefined; CSV was unverifiable | Fixed: signature assembled at download; `contentSha256`; endpoint listed |
+| C12-DR2-9 | Should-fix | The per-environment key lets another tenant's export verify | Fixed: recipient checks organization and job; organization shown on PG-026 |
+| C12-DR2-10 | Should-fix | Pin distribution, rotation and compromise were unspecified | Fixed: published fingerprints, validity windows, compromise procedure, signature meaning |
+| C12-DR2-11 | Should-fix | Cross-session advances and later-session downloads broke on the session binding | Fixed: `EXPORT_RESUME_REQUIRED`, atomic rebind, download-session binding |
+| C12-DR2-12 | Should-fix | The parsed statement copy could diverge; envelope fields did not have to match | Fixed: bytes-only verification, strict parsing, matching envelope |
+| C12-DR2-R1 | Blocking (re-check) | Retained document versions could not be checked against the head alone, so full-reader document exports could never publish | Fixed: earlier accepted commits of the same record; pre-WP8 null versions fail closed; classifications and exact child-link sets also checked (check 4–6) |
+| C12-DR2-13…15 | Nits | Bind requirements; revoke-only service; wording; nested teams | Fixed or moot |
+| (PB-13) | — | Manifest omitted "identity mapping requirements" | Added to the manifest |
+
+No blocking finding remains. No new owner decision is needed: restricting `record_exporter` to users narrows the engineering default and stays within OD-C12-3.
