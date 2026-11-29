@@ -28,6 +28,32 @@ public sealed class AzuriteProbe(ComposeStack stack)
         }).on('error', e => { process.stdout.write('0\n' + Buffer.from(String(e)).toString('base64') + '\n'); });
         """;
 
+    /// <summary>DOC-MO1 Stage B (test-only, a storage-level writer with the account key): DELETE blob <c>name</c>.</summary>
+    private const string DeleteScript = """
+        const http = require('http'), crypto = require('crypto');
+        const [container, name, account, key] = process.argv.slice(2);
+        const date = new Date().toUTCString(), version = '2021-08-06';
+        const resource = '/' + account + '/' + account + '/' + container + '/' + name;
+        const toSign = ['DELETE', '', '', '', '', '', '', '', '', '', '', '', 'x-ms-date:' + date + '\nx-ms-version:' + version + '\n' + resource].join('\n');
+        const signature = crypto.createHmac('sha256', Buffer.from(key, 'base64')).update(toSign, 'utf8').digest('base64');
+        const path = '/' + account + '/' + container + '/' + name.split('/').map(encodeURIComponent).join('/');
+        http.request({ method: 'DELETE', host: '127.0.0.1', port: 10000, path, headers: { 'x-ms-date': date, 'x-ms-version': version, Authorization: 'SharedKey ' + account + ':' + signature } }, res => {
+          res.resume();
+          res.on('end', () => process.stdout.write(res.statusCode + '\n'));
+        }).on('error', e => { process.stdout.write('0\n'); }).end();
+        """;
+
+    /// <summary>DOC-MO1 Stage B (test-only, a storage-level writer with the account key): deletes a committed blob. Returns 202 when deleted.</summary>
+    public int DeleteBlob(string container, string blobName)
+    {
+        var (account, key) = credentials.Value;
+        var encodedScript = Convert.ToBase64String(Encoding.UTF8.GetBytes(DeleteScript));
+        var output = stack.Compose($"exec -T azurite sh -c \"echo {encodedScript} | base64 -d > /tmp/delete.js && node /tmp/delete.js {container} {blobName} {account} {key}\"", 60);
+        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var statusLine = Array.FindLastIndex(lines, l => l.Length is > 0 and <= 3 && l.All(char.IsDigit));
+        return statusLine < 0 ? throw new InvalidOperationException("azurite delete produced no status: " + output) : int.Parse(lines[statusLine], CultureInfo.InvariantCulture);
+    }
+
     /// <summary>C12 Stage B (test-only, a storage-level attacker): GET blob <c>source</c>, then PUT its bytes (or its first N bytes) as blob <c>target</c>.</summary>
     private const string RewriteScript = """
         const http = require('http'), crypto = require('crypto');

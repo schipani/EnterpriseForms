@@ -99,13 +99,23 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         }
         catch (RequestFailedException ex)
         {
-            throw new IOException("blob read failed: " + ex.Status, ex);
+            throw ClassifyReadFailure(area, ex);
         }
         catch (AggregateException ex) when (IsExhaustedStorageRetry(ex))
         {
             throw new IOException("blob read failed after retries", ex);
         }
     }
+
+    /// <summary>
+    /// DOC-MO1: a 404 <c>BlobNotFound</c> on a committed area is confirmed missing bytes (G14 integrity), not an outage. A missing staging
+    /// object keeps the existing pre-commit handling; a missing container (a deployment or configuration fault: reads never create
+    /// containers) and every other status stay a fail-closed, retryable <see cref="IOException"/>.
+    /// </summary>
+    internal static Exception ClassifyReadFailure(StorageArea area, RequestFailedException exception) =>
+        area is StorageArea.Documents or StorageArea.Exports && exception.Status == 404 && string.Equals(exception.ErrorCode, BlobErrorCode.BlobNotFound.ToString(), StringComparison.Ordinal)
+            ? new StoredObjectMissingException(area, exception)
+            : new IOException("blob read failed: " + exception.Status, exception);
 
     public async Task UploadAsync(StorageArea area, string objectKey, Stream content, string contentType, CancellationToken cancellationToken)
     {
