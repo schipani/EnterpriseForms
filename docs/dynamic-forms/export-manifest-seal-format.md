@@ -76,6 +76,28 @@ leaf without version evidence refused; each field's data type and classification
 the selection, time zone, conventions, documents and entries consistent. Any failure refuses (`422 EXPORT_MANIFEST_REJECTED`, reason code
 only) and revokes the authorization. Bind is once per job: an identical retry returns the stored statement and signature.
 
+**Exact projections, selection and classification** (C12 AI implementation review, findings 3, 5, 7, 9 and 11):
+- **No silent omission.** The listed items of a record equal the caller's readable projection exactly, not a subset: a complete
+  projection lists every field leaf of the head whose bound field is in the selection (every field leaf for "all readable fields",
+  repeating-section values included); a partial projection lists exactly the readable field leaves outside repeating sections in the
+  selection. A readable item left out is `ITEMS_INCOMPLETE`, an extra one `ITEM_NOT_AUTHORIZED`. On the business side, a released value
+  (or document) whose field definition row is missing fails the job as an integrity failure instead of being skipped.
+- **Documents follow the selection.** A document is exported when documents are requested and its file field is selected (or "all
+  readable fields"); its file field is listed in `fields[]` with its classification (`DOCUMENT_FIELD_NOT_LISTED` otherwise). Every
+  downloadable current attachment of a selected file field is listed at its current version (`DOCUMENTS_INCOMPLETE` otherwise); full
+  readers may add retained versions. Layouts of complete projections are projected to the selected fields (and, with documents, the
+  selected file fields); repeating sections are kept for complete projections.
+- **Narrowing or widening is a scope change.** At submission and resume the Authority stores `readable_projection_digest`, a SHA-256
+  over every resolved record's projection (complete or partial, its readable field items in the selection, its downloadable documents
+  when requested). Bind recomputes it before any other claim; any difference refuses `409 EXPORT_SCOPE_CHANGED` and revokes, and the
+  job becomes `Invalidated`. A resume with a different projection is refused the same way.
+- **Classification.** A field is classified from the latest registered published version of its form that contains it (a field
+  removed from the layout keeps the classification it was last published with), never below the organization's minimum field
+  classification. A submission (or resume) selecting a field the Authority cannot classify is refused at once
+  (`422 EXPORT_FIELD_NOT_EXPORTABLE`); the preview leaves such fields out of the picker.
+- **Signing gate.** The gate signs only bytes equal to the canonical serialization of the statement it checked (and that re-serialize
+  to themselves); anything else is refused before the signer is called.
+
 ## 4. Keys, pins and the synthetic Development/Test key
 
 - Trusted public keys come from `Exports:ManifestSeal:PinnedKeys` only (never a database), each with an optional validity window
@@ -99,6 +121,9 @@ only) and revokes the authorization. Bind is once per job: an identical retry re
 4. Check `manifestSha256` against `manifest.json` (or `contentSha256` against the CSV).
 5. Recompute `recordSetDigest` from `manifest.json`.
 6. Check every entry hash against the manifest.
+
+The signature document (`GET /exports/{id}/manifest-signature`) without a download authorization uses the Authority's `PublishedRead`
+check: the requester, from any of their live sessions, until the artifact expiry (not the generation session or deadline; review finding 10).
 
 A signature means "authorized and published at `publishedOn`", not "currently authorized"; it never replaces the server's authorization
 and completeness checks at publication and download.

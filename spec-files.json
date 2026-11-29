@@ -544,8 +544,8 @@
     },
     {
       "path": "docs/dynamic-forms/export-manifest-seal-format.md",
-      "sha256": "7e8cdb74111251a9b3740ecbd7675f8204eab1ae907bd6497d6dbcfdef5d4c9f",
-      "bytes": 8888
+      "sha256": "16382f2c64c0b108ef6948023bc2c0c6faa1c3ba7ad8f2d8c1e774e554f546b0",
+      "bytes": 11677
     },
     {
       "path": "docs/dynamic-forms/row-integrity-format.md",
@@ -1126,6 +1126,11 @@
       "path": "scripts/ci/summarize_trx.py",
       "sha256": "4930175f3aeddcfe285e6d1c53d43cfa487a50dd6702e5c852ca5b299cde4265",
       "bytes": 1750
+    },
+    {
+      "path": "scripts/ci/test_ignored_sources.py",
+      "sha256": "ad44d885151abae639965df7aba7d601c0ed4566116d21fa31ba291d3c17d568",
+      "bytes": 3068
     },
     {
       "path": "scripts/ci/test_stage_b_groups.py",
