@@ -25,6 +25,10 @@ public static class BusinessRuntimeGrants
         // C11 (WP-0 Sections 3.1, 3.2): access requests and notifications. Insert plus the column-level UPDATE below; identity, requester,
         // target and kind columns are never updatable by the runtime role, and nothing is deletable.
         "record_access_requests", "user_notifications",
+        // Phase C12 (WP-0 §5): export jobs, their Authority-resolved record hints and part attempts. Insert plus the column-level UPDATE
+        // below only (no DELETE: rows are deleted only by the C16 retention purge); schema-owned triggers keep identity immutable, the
+        // state machine forward-only and committed parts unchanged except by purge (wrapped key erased).
+        "export_jobs", "export_job_records", "export_job_parts",
     ];
 
     private static readonly string[] ProjectionTables =
@@ -62,6 +66,14 @@ public static class BusinessRuntimeGrants
         ],
         ["record_access_requests"] = ["request_status_name", "request_revision", "request_resolved_on", "resolved_by_user_id", "fulfilling_record_share_id", "fulfilling_security_command_id", "approval_updates_existing_share", "approval_linked_on", "approval_digest_hex"],
         ["user_notifications"] = ["notification_read_on", "notification_dismissed_on"],
+        ["export_jobs"] =
+        [
+            "authority_export_authorization_id", "scope_digest_hex", "record_set_digest_hex", "export_job_state", "job_revision_number", "job_lease_owner_text", "job_lease_expires_on",
+            "total_record_count", "processed_record_count", "publication_cursor_number", "committed_part_count", "artifact_plaintext_bytes", "exported_document_count", "manifest_sha256_hex",
+            "last_error_code", "consecutive_failure_count", "invalidation_reason_code", "generation_deadline_on", "scope_expires_on", "ready_on", "expires_on", "terminal_on", "job_modified_on",
+        ],
+        ["export_job_records"] = ["export_job_part_id"],
+        ["export_job_parts"] = ["wrapped_data_key_bytes", "part_committed_on", "part_purged_on"],
         ["field_definitions"] = ["field_display_name", "field_description", "field_definition_revision", "modified_on", "modified_by_user_id", "field_classification", "field_protection_mode", "protection_policy_revision", "protection_changed_on", "protection_changed_by_user_id", "protection_authority_command_id"],
     };
 

@@ -357,6 +357,7 @@ services:
       Storage__BlobServiceUri: http://azurite:10000/devstoreaccount1
       Storage__AccountName: ${DOCUMENTS_ACCOUNT_NAME}
       Storage__AccountKey: ${DOCUMENTS_ACCOUNT_KEY}
+      Storage__ExportsContainerName: exports # Phase C12: ciphertext-only export parts (private container, created on first use)
       MalwareScanner__Provider: ClamAv
       MalwareScanner__Host: clamav
       MalwareScanner__Port: "3310"
@@ -402,6 +403,7 @@ services:
       Storage__BlobServiceUri: http://azurite:10000/devstoreaccount1
       Storage__AccountName: ${DOCUMENTS_ACCOUNT_NAME}
       Storage__AccountKey: ${DOCUMENTS_ACCOUNT_KEY}
+      Storage__ExportsContainerName: exports # Phase C12: ciphertext-only export parts (private container, created on first use)
       MalwareScanner__Provider: ClamAv
       MalwareScanner__Host: clamav
       MalwareScanner__Port: "3310"

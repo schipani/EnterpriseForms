@@ -7,6 +7,9 @@ public enum StorageArea
 
     /// <summary>Ciphertext-only committed documents.</summary>
     Documents,
+
+    /// <summary>Phase C12 (WP-0 §3.7): ciphertext-only export artifact parts (container <c>exports</c>; private, no direct URL or SAS).</summary>
+    Exports,
 }
 
 /// <summary>Provider-neutral object storage (CLAUDE.md §4A). No SDK types; keys are server-generated and opaque.</summary>
@@ -110,13 +113,16 @@ public sealed class EncryptionKeyPurpose
     /// <summary>The sealed HMAC key of a record-creation idempotency fingerprint.</summary>
     public static readonly EncryptionKeyPurpose IdempotencyProtection = new("IdempotencyProtection", "idempotency-protection");
 
+    /// <summary>Phase C12 (WP-0 §3.7): the per-part data keys of export artifacts. Distinct from <see cref="Document"/>, so neither can unwrap the other's data keys.</summary>
+    public static readonly EncryptionKeyPurpose ExportArtifact = new("ExportArtifact", "export-artifact");
+
     private EncryptionKeyPurpose(string name, string token)
     {
         Name = name;
         Token = token;
     }
 
-    public static IReadOnlyList<EncryptionKeyPurpose> All { get; } = [FieldValue, Document, AuditorReasonNote, IdempotencyProtection];
+    public static IReadOnlyList<EncryptionKeyPurpose> All { get; } = [FieldValue, Document, AuditorReasonNote, IdempotencyProtection, ExportArtifact];
 
     /// <summary>Configuration and diagnostic name (for example "FieldValue").</summary>
     public string Name { get; }

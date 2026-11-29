@@ -26,6 +26,9 @@ public sealed class DocumentStorageOptions
 
     public string DocumentsContainerName { get; set; } = "documents";
 
+    /// <summary>Phase C12: export artifact parts (ciphertext only).</summary>
+    public string ExportsContainerName { get; set; } = "exports";
+
     public int TimeoutSeconds { get; set; } = 60;
 }
 
@@ -38,6 +41,7 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
 {
     private readonly BlobContainerClient staging;
     private readonly BlobContainerClient documents;
+    private readonly BlobContainerClient exports;
     private readonly TimeSpan timeout;
     private int containersEnsured;
 
@@ -53,6 +57,7 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         var service = new BlobServiceClient(new Uri(value.BlobServiceUri), new StorageSharedKeyCredential(value.AccountName, value.AccountKey));
         staging = service.GetBlobContainerClient(value.StagingContainerName);
         documents = service.GetBlobContainerClient(value.DocumentsContainerName);
+        exports = service.GetBlobContainerClient(value.ExportsContainerName);
         timeout = TimeSpan.FromSeconds(Math.Max(5, value.TimeoutSeconds));
     }
 
@@ -155,7 +160,13 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         }
     }
 
-    private BlobContainerClient Container(StorageArea area) => area == StorageArea.Staging ? staging : documents;
+    private BlobContainerClient Container(StorageArea area) => area switch
+    {
+        StorageArea.Staging => staging,
+        StorageArea.Documents => documents,
+        StorageArea.Exports => exports,
+        _ => throw new ArgumentOutOfRangeException(nameof(area)),
+    };
 
     private async Task EnsureContainersAsync(CancellationToken cancellationToken)
     {
@@ -167,6 +178,7 @@ public sealed class AzureBlobFileStorageProvider : IFileStorageProvider
         using var cts = Linked(cancellationToken);
         await staging.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cts.Token).ConfigureAwait(false);
         await documents.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cts.Token).ConfigureAwait(false);
+        await exports.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cts.Token).ConfigureAwait(false);
         Volatile.Write(ref containersEnsured, 1);
     }
 

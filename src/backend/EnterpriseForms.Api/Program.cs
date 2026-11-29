@@ -150,6 +150,7 @@ public sealed class Program
         app.MapSecurityIncidentEndpoints();
         app.MapAuditExplorerEndpoints();
         app.MapSecurityOverviewEndpoints();
+        EnterpriseForms.Api.Features.Exports.ExportEndpoints.MapExportEndpoints(app);
         if (app.Environment.IsEnvironment("Testing"))
         {
             // Phase C7 M1: real-stack proof of the AC-5 verification path. Never mapped outside the isolated Testing stack.

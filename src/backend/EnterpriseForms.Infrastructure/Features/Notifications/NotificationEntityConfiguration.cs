@@ -23,13 +23,16 @@ public sealed class UserNotificationConfiguration : IEntityTypeConfiguration<Use
         builder.HasIndex(n => new { n.TenantId, n.RecipientUserId, n.NotificationKindName, n.SourceSecurityCommandId }).IsUnique().HasFilter("source_security_command_id IS NOT NULL").HasDatabaseName("uq_user_notifications_command");
         // One notification per terminal upload outcome.
         builder.HasIndex(n => new { n.TenantId, n.RecipientUserId, n.NotificationKindName, n.TargetUploadSessionId }).IsUnique().HasFilter("target_upload_session_id IS NOT NULL").HasDatabaseName("uq_user_notifications_upload");
+        // Phase C12 (I-4): one notification per kind and export job.
+        builder.HasIndex(n => new { n.TenantId, n.RecipientUserId, n.NotificationKindName, n.TargetExportJobId }).IsUnique().HasFilter("target_export_job_id IS NOT NULL").HasDatabaseName("uq_user_notifications_export");
         // No foreign key to users on purpose (review C11-R2 #4): a share or transfer to an Authority user without a business user row must never
         // fail the C10 projection commit because of its notification. The recipient id is an opaque Authority user id here.
         builder.HasOne<Tenant>().WithMany().HasForeignKey(n => n.TenantId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_user_notifications_tenant");
         builder.ToTable(t =>
         {
-            t.HasCheckConstraint("ck_user_notifications_kind", "notification_kind_name IN ('ShareGranted','ShareScopeChanged','ShareRevoked','OwnershipReceived','UploadReady','UploadRejected','UploadFailed')");
-            t.HasCheckConstraint("ck_user_notifications_single_target", "num_nonnulls(target_form_record_id, target_upload_session_id) = 1");
+            t.HasCheckConstraint("ck_user_notifications_kind", "notification_kind_name IN ('ShareGranted','ShareScopeChanged','ShareRevoked','OwnershipReceived','UploadReady','UploadRejected','UploadFailed','ExportReady','ExportInvalidated')");
+            t.HasCheckConstraint("ck_user_notifications_single_target", "num_nonnulls(target_form_record_id, target_upload_session_id, target_export_job_id) = 1");
+            t.HasCheckConstraint("ck_user_notifications_export_target", "(notification_kind_name IN ('ExportReady','ExportInvalidated')) = (target_export_job_id IS NOT NULL)");
         });
     }
 }

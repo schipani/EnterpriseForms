@@ -60,7 +60,8 @@ public sealed record NotificationResponse(
     string? FormDefinitionName,
     Guid? UploadSessionId,
     DateTimeOffset NotificationCreatedOn,
-    bool IsRead);
+    bool IsRead,
+    Guid? ExportJobId = null);
 
 public sealed record NotificationPageResponse(IReadOnlyList<NotificationResponse> Items, string? NextCursor, bool Incomplete);
 

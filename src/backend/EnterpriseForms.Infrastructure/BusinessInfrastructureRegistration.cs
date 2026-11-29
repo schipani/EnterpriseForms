@@ -133,6 +133,17 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<DocumentProcessingService>();
         services.AddSingleton<EnterpriseForms.Application.Features.FormDesigner.ProtectionMigration.FieldProtectionMigrationService>();
 
+        // Phase C12 WP2/WP3: personal export jobs (feature Exports). Bounds are validated at startup (WP-0 §8, PB-09).
+        var exportOptions = configuration.GetSection(EnterpriseForms.Application.Features.Exports.ExportOptions.SectionName).Get<EnterpriseForms.Application.Features.Exports.ExportOptions>() ?? new EnterpriseForms.Application.Features.Exports.ExportOptions();
+        exportOptions.Validate();
+        services.AddSingleton(exportOptions);
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportArtifactCipher, EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.IExportRecordSource, EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.ExportJobHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.ExportGenerationService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Download.ExportDownloadHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Exports.Sweeping.ExportSweeperService>();
+
         AddDocumentProviders(services, configuration);
         return services;
     }

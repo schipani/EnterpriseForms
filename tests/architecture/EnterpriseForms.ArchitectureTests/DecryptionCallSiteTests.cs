@@ -31,6 +31,9 @@ public sealed partial class DecryptionCallSiteTests
     private const string DocumentCipherV2 = "EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.DocumentEnvelopeV2Cipher";
     private const string FieldBatchV2 = "EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.EnvelopeV2ProductReader/FieldBatch";
     private const string PreparedDocumentV2 = "EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.EnvelopeV2ProductReader/PreparedDocument";
+    private const string ExportCipherPort = "EnterpriseForms.Application.Features.Exports.Ports.IExportArtifactCipher";
+    private const string ExportCipher = "EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher";
+    private const string ExportPartV2 = "EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ExportPartEnvelopeV2";
 
     /// <summary>The reviewed call sites ("caller -> operation") and why each is permitted.</summary>
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.Ordinal)
@@ -56,6 +59,11 @@ public sealed partial class DecryptionCallSiteTests
             "Version restore planning: the restorable rows of the current and source snapshots, both complete verified reads (ProtectedAction.Edit; the source checked against the Authority's history entry).",
         ["EnterpriseForms.Application.Features.FormRecords.CreateFormRecord.CreationRequestFingerprint.MatchesAsync -> IFieldEncryptionService.OpenCreationFingerprintKeyAsync"] =
             "R-M2c-1 (closure): creation idempotency through the narrow fingerprint-key operation (no longer the self-sealed API): opens only the sealed HMAC key of this tenant's and record's creation attempt (unsigned JSON sealed by this business host; IdempotencyProtection purpose, no user content, never released), compares in constant time, zeroes the key.",
+
+        ["EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource.OpenDocumentAsync -> IFileEncryptionService.DecryptVerifiedAsync"] =
+            "Phase C12 export generation (WP-0 §3.3): only a document version of the Authority-verified, authorized projection read under the requester's own context (current versions: downloadable for partial readers; retained versions: full readers only, each from an earlier operation the Authority verified), streamed straight into the export part cipher (ciphertext-only parts, nothing on disk).",
+        ["EnterpriseForms.Application.Features.Exports.Artifacts.ExportArtifactReader.ReadAsync -> IExportArtifactCipher.DecryptPartAsync"] =
+            "Phase C12 export artifact read-back (publication index, layout and manifest read-back; the download authentication pass and stream): only committed parts of the caller's own job, each authenticated under its identity (organization, job, sequence, attempt, final flag) and checked against its ciphertext digest; at download only after the Authority consumed a single-use download authorization of this session.",
 
         // ---- Worker, trusted internal operations (no plaintext released to a user) ----
         ["EnterpriseForms.Application.Features.FormDesigner.ProtectionMigration.FieldProtectionMigrationService.MigrateRecordAsync -> FieldValueCodec.FormatAsync"] =
@@ -92,6 +100,12 @@ public sealed partial class DecryptionCallSiteTests
             "Document encryption implementation: unwraps the per-version DEK with the document's tenant and the Document purpose (zeroed after use).",
         ["EnterpriseForms.Infrastructure.Features.Documents.AesGcmFileEncryptionService.DecryptAsync -> AesGcm.Decrypt"] =
             "Document encryption implementation: authenticated segment decryption with the v1 segment AAD.",
+        ["EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher.DecryptPartAsync -> ExportPartEnvelopeV2.DecryptAsync"] =
+            "Phase C12 export artifact cipher: the only product door into the Envelope v2 export part construction (EnvelopeV2IsolationTests).",
+        ["EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ExportPartEnvelopeV2.DecryptAsync -> IEncryptionKeyProvider.UnwrapDataKeyAsync"] =
+            "Phase C12 export part cipher: unwraps the part attempt's seed with the export-artifact purpose of the organization, only after the stored header equals the expected identity and key reference; zeroed after the part key is derived.",
+        ["EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ExportPartEnvelopeV2.DecryptAsync -> AesGcm.Decrypt"] =
+            "Phase C12 export part cipher: segment AES-256-GCM with AAD = H0 || commitment || C_exp || segment || final, after the key commitment matched.",
         ["EnterpriseForms.Infrastructure.Features.Documents.LocalDevelopmentKeyProvider.Open -> AesGcm.Decrypt"] =
             "Development/Testing keyring: AES-GCM key unwrap of a scoped or legacy wrapped DEK (refused outside Development/Testing at startup, E0-1).",
 
@@ -124,6 +138,7 @@ public sealed partial class DecryptionCallSiteTests
             (PreparedDocumentV2, "DecryptAsync") => "EnvelopeV2ProductReader.PreparedDocument.DecryptAsync",
             (KeyPort or LocalKeys or UnavailableKeys, "UnwrapDataKeyAsync") => Short(type) + ".UnwrapDataKeyAsync",
             (FieldOpenerV2, "OpenAsync") or (DocumentCipherV2, "DecryptAsync") => Short(type) + "." + name,
+            (ExportCipherPort or ExportCipher, "DecryptPartAsync") or (ExportPartV2, "DecryptAsync") => Short(type) + "." + name,
             _ when type.StartsWith("System.Security.Cryptography.", StringComparison.Ordinal) && (name.StartsWith("Decrypt", StringComparison.Ordinal) || name == "CreateDecryptor") => Short(type) + "." + name,
             _ => null,
         };

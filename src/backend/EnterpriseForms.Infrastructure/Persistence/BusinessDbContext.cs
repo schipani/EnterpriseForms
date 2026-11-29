@@ -110,6 +110,12 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
 
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
 
+    public DbSet<Domain.Features.Exports.ExportJob> ExportJobs => Set<Domain.Features.Exports.ExportJob>();
+
+    public DbSet<Domain.Features.Exports.ExportJobRecord> ExportJobRecords => Set<Domain.Features.Exports.ExportJobRecord>();
+
+    public DbSet<Domain.Features.Exports.ExportJobPart> ExportJobParts => Set<Domain.Features.Exports.ExportJobPart>();
+
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     public DbSet<OrganizationBranding> OrganizationBrandings => Set<OrganizationBranding>();

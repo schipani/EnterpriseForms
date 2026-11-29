@@ -1,0 +1,471 @@
+using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Common.Authority;
+using EnterpriseForms.Application.Features.Documents.Ports;
+using EnterpriseForms.Application.Features.FormDefinitions.Layout;
+using EnterpriseForms.Application.Features.FormRecords.Projection;
+using EnterpriseForms.Application.Features.FormRecords.Staging;
+using EnterpriseForms.Application.Features.SecurityOperations.Incidents;
+using EnterpriseForms.Domain.Features.Documents;
+using EnterpriseForms.Domain.Features.FormRecords;
+using EnterpriseForms.Domain.Features.SecurityOperations;
+
+namespace EnterpriseForms.Application.Features.Exports.Generation;
+
+/// <summary>What one record read for export requires (the Authority-resolved committed operation).</summary>
+public sealed record ExportRecordRequest(Guid FormRecordId, Guid ExpectedCommittedOperationId, bool DocumentsIncluded, IReadOnlySet<Guid>? SelectedFieldDefinitionIds);
+
+/// <summary>One released value (invariant wire text; option id and the label published with the record's layout version).</summary>
+public sealed record ExportValue(string ItemKind, Guid ItemId, Guid FieldDefinitionId, Guid? FormRecordGroupId, string FieldDataType, string InvariantText, Guid? FieldOptionId, string? OptionLabel);
+
+/// <summary>How to stream one admitted document version (used within the same step only; never persisted).</summary>
+public sealed record ExportDocumentHandle(Guid FormRecordId, Guid FileAttachmentId, int VersionNumber, string StorageObjectKey, VerifiedDocumentEnvelope Envelope);
+
+/// <summary>One exported document version: the current released version, or (full readers) a retained version verified from the Authority's history.</summary>
+public sealed record ExportDocumentVersion(Guid FileAttachmentId, int VersionNumber, Guid FieldDefinitionId, string OriginalFileName, string ContentType, long ByteLength, string Sha256Hex, bool RetainedVersion, ExportDocumentHandle Handle);
+
+/// <summary>A verified record as the export includes it: exactly its verified readable items, plus its downloadable documents when requested (DR-12).</summary>
+public sealed record ExportRecordContent(
+    Guid FormRecordId,
+    Guid FormDefinitionId,
+    Guid FormVersionId,
+    long ContentRevision,
+    Guid CommittedOperationId,
+    bool CompleteProjection,
+    string? MerkleRootHex,
+    long? LeafCount,
+    string? RecordStatus,
+    DateTimeOffset? SubmittedOn,
+    IReadOnlyList<ExportValue> Values,
+    IReadOnlyList<ExportDocumentVersion> Documents,
+    IReadOnlyDictionary<Guid, string> FieldLabels);
+
+/// <summary>What publication and download re-verify per record: the exported operation, projection kind, item identities and document versions.</summary>
+public sealed record ExportRecordExpectation(Guid FormRecordId, Guid CommittedOperationId, bool CompleteProjection, IReadOnlyList<(string ItemKind, Guid ItemId)> Items, IReadOnlyList<(Guid FileAttachmentId, int VersionNumber, bool Retained)> Documents);
+
+/// <summary>Preview facts: per field the number of records where it is readable, and the readable current documents (count and bytes).</summary>
+public sealed record ExportPreviewFacts(IReadOnlyDictionary<Guid, int> ReadableFieldRecordCounts, int DocumentCount, long DocumentBytes);
+
+public static class ExportRecordFailures
+{
+    public const string Integrity = "INTEGRITY_VERIFICATION_FAILED";
+    public const string ContentChanged = Domain.Features.Exports.ExportInvalidationReasons.ContentChanged;
+    public const string AuthorizationChanged = Domain.Features.Exports.ExportInvalidationReasons.AuthorizationChanged;
+    public const string Transient = "AUTHORITY_UNAVAILABLE";
+}
+
+/// <summary>A record could not be exported as resolved: integrity (job Failed), content or access change (job Invalidated), or a transient outage (retry).</summary>
+public sealed class ExportRecordException(string failure, string detailCode, Guid? formRecordId = null, Exception? inner = null) : Exception("export record refused: " + failure + " " + detailCode, inner)
+{
+    public string Failure { get; } = failure;
+
+    public string DetailCode { get; } = detailCode;
+
+    public Guid? FormRecordId { get; } = formRecordId;
+}
+
+/// <summary>
+/// Phase C12 WP2: the seam between export generation and the verified record and document paths. The product implementation is
+/// <see cref="VerifiedExportRecordSource"/>; contract tests substitute it to exercise job, publication and download logic.
+/// </summary>
+public interface IExportRecordSource
+{
+    Task<ExportRecordContent> ReadAsync(RequestContext context, ExportRecordRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Streams one admitted version's plaintext (Authority-verified envelope, verified decryption) into <paramref name="sink"/>.</summary>
+    Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, Stream sink, CancellationToken cancellationToken);
+
+    /// <summary>Re-verifies records at their exported operations; returns one failure code per record that no longer holds (empty when all hold).</summary>
+    Task<IReadOnlyDictionary<Guid, string>> VerifyAsync(RequestContext context, IReadOnlyList<ExportRecordExpectation> records, CancellationToken cancellationToken);
+
+    Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The verified record source (WP-0 §3.3): every record through <see cref="VerifiedRecordReader"/> under the caller's own context; a
+/// partial projection releases exactly its readable items (no repeating-section values) and only downloadable current documents; a full
+/// reader's retained document versions are enumerated from the Authority's content history (never BusinessDb version lists) and each
+/// earlier operation's manifest is verified by the Authority before a version is used. Batch verification (records without documents) and
+/// per-record verification (records with documents) back publication and download re-verification.
+/// </summary>
+public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, RecordCandidateStager stager, IAuthorizationAuthorityClient authority, IFileStorageProvider storage, IFileEncryptionService encryption, ISecurityIncidentRecorder incidents) : IExportRecordSource
+{
+    private const int BatchSize = 50;
+    private const int MaximumHistoryEntries = 1000;
+
+    public async Task<ExportRecordContent> ReadAsync(RequestContext context, ExportRecordRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+        var verified = await ReadVerifiedAsync(context, request.FormRecordId, cancellationToken).ConfigureAwait(false);
+        if (verified.Verification.CommittedOperationId != request.ExpectedCommittedOperationId)
+        {
+            throw new ExportRecordException(ExportRecordFailures.ContentChanged, "HEAD_CHANGED", request.FormRecordId);
+        }
+
+        var responses = await verified.ToValueResponsesAsync(cancellationToken).ConfigureAwait(false);
+        var rows = verified.AuthorizedValues.GroupBy(r => r.FieldValueItemId).ToDictionary(g => g.Key, g => g.First());
+        var layoutOptions = verified.Layout.Elements.Where(e => e.FieldDefinitionId is not null && e.Options is not null)
+            .SelectMany(e => e.Options!.Select(o => (Field: e.FieldDefinitionId!.Value, Option: o))).GroupBy(x => x.Option.FieldOptionId).ToDictionary(g => g.Key, g => g.First().Option.Label);
+        var values = new List<ExportValue>();
+        foreach (var response in responses)
+        {
+            if (request.SelectedFieldDefinitionIds is { } selected && !selected.Contains(response.FieldDefinitionId))
+            {
+                continue;
+            }
+
+            var kind = rows.TryGetValue(response.FieldValueItemId, out var row) && row.ItemKindCode == ContentItemKindCodes.FieldSelection ? nameof(ManifestItemKind.FieldSelection) : nameof(ManifestItemKind.FieldValue);
+            Guid? optionId = null;
+            string? label = null;
+            if (response.FieldDataType == "Option")
+            {
+                var option = verified.Options.FirstOrDefault(o => o.FieldDefinitionId == response.FieldDefinitionId && o.OptionKey == response.StringValue);
+                optionId = option?.FieldOptionId ?? (Guid.TryParse(response.StringValue, out var raw) ? raw : null);
+                label = optionId is { } id && layoutOptions.TryGetValue(id, out var published) ? published : option?.OptionDisplayText;
+            }
+
+            values.Add(new ExportValue(kind, response.FieldValueItemId, response.FieldDefinitionId, response.FormRecordGroupId, response.FieldDataType, response.StringValue, optionId, label));
+        }
+
+        var documents = request.DocumentsIncluded ? await DocumentsAsync(context, verified, cancellationToken).ConfigureAwait(false) : [];
+        var labels = new Dictionary<Guid, string>();
+        foreach (var field in verified.Fields)
+        {
+            var element = verified.Layout.Elements.FirstOrDefault(e => e.FieldDefinitionId == field.FieldDefinitionId);
+            labels[field.FieldDefinitionId] = !string.IsNullOrWhiteSpace(element?.Label) ? element!.Label : string.IsNullOrWhiteSpace(field.FieldDisplayName) ? field.FieldKey : field.FieldDisplayName;
+        }
+
+        var used = values.Select(v => v.FieldDefinitionId).Concat(documents.Select(d => d.FieldDefinitionId)).ToHashSet();
+        return new ExportRecordContent(verified.Header.FormRecordId, verified.Header.FormDefinitionId, verified.LayoutVersion.FormVersionId, verified.Verification.CommittedContentRevision,
+            verified.Verification.CommittedOperationId!.Value, verified.IsComplete,
+            verified.IsComplete ? Convert.ToHexStringLower(Convert.FromBase64String(verified.Head.CommittedManifestRootBase64)) : null,
+            verified.IsComplete ? verified.ObservedItems.Count : null,
+            verified.IsComplete ? verified.Header.RecordStatus : null,
+            verified.IsComplete ? verified.Header.SubmittedOn : null,
+            values, documents, labels.Where(l => used.Contains(l.Key)).ToDictionary(l => l.Key, l => l.Value));
+    }
+
+    public async Task OpenDocumentAsync(RequestContext context, ExportDocumentHandle document, Stream sink, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(document);
+        await using var ciphertext = await storage.OpenReadAsync(StorageArea.Documents, document.StorageObjectKey, cancellationToken).ConfigureAwait(false);
+        await encryption.DecryptVerifiedAsync(ciphertext, sink, document.Envelope, new FileEncryptionContext(context.OrganizationId, document.FormRecordId, document.FileAttachmentId, document.VersionNumber), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> VerifyAsync(RequestContext context, IReadOnlyList<ExportRecordExpectation> records, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(records);
+        var failures = new Dictionary<Guid, string>();
+        foreach (var batch in records.Where(r => r.Documents.Count == 0).Chunk(BatchSize))
+        {
+            var items = new List<BatchVerificationItem>();
+            foreach (var record in batch)
+            {
+                var staged = await stager.ReadStagedAsync(record.FormRecordId, record.CommittedOperationId, cancellationToken).ConfigureAwait(false);
+                items.Add(new BatchVerificationItem(record.FormRecordId, record.CommittedOperationId, staged.Items));
+            }
+
+            VerifyRecordProjectionsResponse response;
+            try
+            {
+                response = await authority.VerifyRecordProjectionsAsync(context.ToDelegatedUser(), new VerifyRecordProjectionsRequest(context.OrganizationId, items), cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityClientException ex)
+            {
+                throw Classify(ex, null);
+            }
+
+            foreach (var record in batch)
+            {
+                var result = response.Results.FirstOrDefault(r => r.FormRecordId == record.FormRecordId);
+                if (result is null || !result.Verified)
+                {
+                    if (result?.FailureReasonCode == "HEAD_CHANGED")
+                    {
+                        failures[record.FormRecordId] = ExportRecordFailures.ContentChanged;
+                        continue;
+                    }
+
+                    if (result is not null && SecurityIncidentClassifier.FromVerificationFailure(result.FailureReasonCode) is { } incidentType)
+                    {
+                        await incidents.RecordAsync(SecurityIncidentObservation.For(context, incidentType, record.FormRecordId, ExportIncidentSources.Publication, result.FailureReasonCode ?? string.Empty, result.CommittedContentRevision), cancellationToken).ConfigureAwait(false);
+                    }
+
+                    failures[record.FormRecordId] = result is null ? ExportRecordFailures.AuthorizationChanged : ExportRecordFailures.Integrity;
+                    continue;
+                }
+
+                if (result.IsCompleteProjection != record.CompleteProjection || result.CommittedOperationId != record.CommittedOperationId)
+                {
+                    failures[record.FormRecordId] = ExportRecordFailures.AuthorizationChanged;
+                    continue;
+                }
+
+                if (!record.CompleteProjection && !ItemsHeld(record, result.ReadableItems))
+                {
+                    failures[record.FormRecordId] = ExportRecordFailures.AuthorizationChanged;
+                }
+            }
+        }
+
+        foreach (var record in records.Where(r => r.Documents.Count > 0))
+        {
+            VerifiedRecord fresh;
+            try
+            {
+                fresh = await ReadVerifiedAsync(context, record.FormRecordId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ExportRecordException ex) when (ex.Failure != ExportRecordFailures.Transient)
+            {
+                failures[record.FormRecordId] = ex.Failure;
+                continue;
+            }
+
+            if (fresh.Verification.CommittedOperationId != record.CommittedOperationId)
+            {
+                failures[record.FormRecordId] = ExportRecordFailures.ContentChanged;
+                continue;
+            }
+
+            if (fresh.IsComplete != record.CompleteProjection || (!record.CompleteProjection && !ItemsHeld(record, fresh.Verification.ReadableItems ?? fresh.Verification.AuthorizedItems)))
+            {
+                failures[record.FormRecordId] = ExportRecordFailures.AuthorizationChanged;
+                continue;
+            }
+
+            foreach (var (attachment, version, retained) in record.Documents)
+            {
+                var current = fresh.AuthorizedAttachments.FirstOrDefault(a => a.FileAttachmentId == attachment);
+                if (current is null)
+                {
+                    failures[record.FormRecordId] = ExportRecordFailures.AuthorizationChanged;
+                    break;
+                }
+
+                // CONS-23 admission rule: the exported current version must still be the current version and downloadable; a retained
+                // version needs full read (DocumentStreamAdmission semantics, DR-7).
+                if (!retained && current.VersionNumber != version)
+                {
+                    failures[record.FormRecordId] = ExportRecordFailures.ContentChanged;
+                    break;
+                }
+
+                var admission = new Documents.Documents.DocumentStreamAdmission(attachment, retained ? Guid.Empty : current.FileAttachmentVersionId, retained, fresh.Verification.AuthorizationRevision);
+                if (admission.Evaluate(fresh) is { } reason)
+                {
+                    failures[record.FormRecordId] = reason == "DOCUMENT_VERSION_CHANGED" ? ExportRecordFailures.ContentChanged : ExportRecordFailures.AuthorizationChanged;
+                    break;
+                }
+            }
+        }
+
+        return failures;
+    }
+
+    public async Task<ExportPreviewFacts> PreviewAsync(RequestContext context, IReadOnlyList<(Guid FormRecordId, Guid CommittedOperationId)> records, bool documentsIncluded, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(records);
+        var counts = new Dictionary<Guid, int>();
+        var documentCount = 0;
+        long documentBytes = 0;
+        foreach (var batch in records.Chunk(BatchSize))
+        {
+            var snapshots = new Dictionary<Guid, StagedSnapshotView>();
+            var items = new List<BatchVerificationItem>();
+            foreach (var (id, operation) in batch)
+            {
+                var staged = await stager.ReadStagedAsync(id, operation, cancellationToken).ConfigureAwait(false);
+                snapshots[id] = new StagedSnapshotView(staged.Rows);
+                items.Add(new BatchVerificationItem(id, operation, staged.Items));
+            }
+
+            VerifyRecordProjectionsResponse response;
+            try
+            {
+                response = await authority.VerifyRecordProjectionsAsync(context.ToDelegatedUser(), new VerifyRecordProjectionsRequest(context.OrganizationId, items), cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityClientException ex)
+            {
+                throw Classify(ex, null);
+            }
+
+            foreach (var result in response.Results)
+            {
+                if (!result.Verified)
+                {
+                    if (result.FailureReasonCode == "HEAD_CHANGED")
+                    {
+                        throw new BusinessException("AUTHORIZATION_STATE_CHANGED", 503, "a record changed while the export was previewed; try again");
+                    }
+
+                    if (SecurityIncidentClassifier.FromVerificationFailure(result.FailureReasonCode) is { } incidentType)
+                    {
+                        await incidents.RecordAsync(SecurityIncidentObservation.For(context, incidentType, result.FormRecordId, ExportIncidentSources.Preview, result.FailureReasonCode ?? string.Empty, result.CommittedContentRevision), cancellationToken).ConfigureAwait(false);
+                    }
+
+                    throw new BusinessException("INTEGRITY_VERIFICATION_FAILED", 423, "a record in the export scope failed integrity verification");
+                }
+
+                var rows = snapshots[result.FormRecordId].Rows;
+                var readable = result.ReadableItems.Select(i => ((byte)i.ItemKind, i.ItemId)).ToHashSet();
+                bool Readable(ISignedContentRow row) => result.IsCompleteProjection || readable.Contains((row.ItemKindCode, row.ItemId));
+                foreach (var field in rows.OfType<FieldValueRowBase>().Where(r => Readable(r) && (result.IsCompleteProjection || r.FormRecordGroupId is null)).Select(r => r.FieldDefinitionId).Distinct())
+                {
+                    counts[field] = counts.GetValueOrDefault(field) + 1;
+                }
+
+                if (documentsIncluded)
+                {
+                    foreach (var attachment in rows.OfType<FileAttachmentVersion>().Where(Readable))
+                    {
+                        documentCount++;
+                        documentBytes += attachment.PlaintextSizeBytes;
+                    }
+                }
+            }
+        }
+
+        return new ExportPreviewFacts(counts, documentCount, documentBytes);
+    }
+
+    private sealed record StagedSnapshotView(IReadOnlyList<ISignedContentRow> Rows);
+
+    private static bool ItemsHeld(ExportRecordExpectation record, IReadOnlyList<VerifiedProjectionItem>? readable)
+    {
+        var held = (readable ?? []).Select(i => (i.ItemKind.ToString(), i.ItemId)).ToHashSet();
+        return record.Items.All(i => held.Contains((i.ItemKind, i.ItemId)));
+    }
+
+    private async Task<VerifiedRecord> ReadVerifiedAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await reader.ReadAsync(context, formRecordId, ProtectedAction.Read, cancellationToken).ConfigureAwait(false);
+        }
+        catch (BusinessException ex) when (ex.ErrorCode == "INTEGRITY_VERIFICATION_FAILED")
+        {
+            throw new ExportRecordException(ExportRecordFailures.Integrity, ex.ErrorCode, formRecordId, ex);
+        }
+        catch (BusinessException ex) when (ex.HttpStatusCode is 403 or 404)
+        {
+            throw new ExportRecordException(ExportRecordFailures.AuthorizationChanged, ex.ErrorCode, formRecordId, ex);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw Classify(ex, formRecordId);
+        }
+    }
+
+    private static ExportRecordException Classify(AuthorityClientException ex, Guid? formRecordId) =>
+        ex.ErrorCode == "INTEGRITY_QUARANTINE" || ex.HttpStatusCode == 423 ? new ExportRecordException(ExportRecordFailures.Integrity, ex.ErrorCode, formRecordId, ex)
+        : ex.Retryable || ex.HttpStatusCode >= 500 || ex.HttpStatusCode == 409 ? new ExportRecordException(ExportRecordFailures.Transient, ex.ErrorCode, formRecordId, ex)
+        : new ExportRecordException(ExportRecordFailures.AuthorizationChanged, ex.ErrorCode, formRecordId, ex);
+
+    /// <summary>Current released versions (partial readers: downloadable ones only, D-3) and, for full readers, every retained version.</summary>
+    private async Task<List<ExportDocumentVersion>> DocumentsAsync(RequestContext context, VerifiedRecord verified, CancellationToken cancellationToken)
+    {
+        var result = new List<ExportDocumentVersion>();
+        var current = verified.AuthorizedAttachments
+            .Where(a => verified.IsComplete || verified.Verification.DownloadableItems?.Any(i => i.ItemKind == ManifestItemKind.Attachment && i.ItemId == a.FileAttachmentId) == true)
+            .ToList();
+        foreach (var attachment in current)
+        {
+            result.Add(Version(verified.Header.FormRecordId, attachment, retained: false));
+        }
+
+        if (!verified.IsComplete || current.Count == 0)
+        {
+            return result;
+        }
+
+        var currentVersions = current.ToDictionary(a => a.FileAttachmentId, a => a.VersionNumber);
+        var collected = result.Select(d => (d.FileAttachmentId, d.VersionNumber)).ToHashSet();
+        long? after = null;
+        var visited = 0;
+        while (true)
+        {
+            ContentHistoryPage page;
+            try
+            {
+                page = await authority.GetContentHistoryAsync(context.ToDelegatedUser(), context.OrganizationId, verified.Header.FormRecordId, after, 100, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityClientException ex)
+            {
+                throw Classify(ex, verified.Header.FormRecordId);
+            }
+
+            foreach (var entry in page.Entries.Where(e => !e.IsCurrent && e.CommittedOperationId != verified.Verification.CommittedOperationId))
+            {
+                if (++visited > MaximumHistoryEntries)
+                {
+                    throw new ExportRecordException(ExportRecordFailures.Integrity, "HISTORY_TOO_LONG", verified.Header.FormRecordId);
+                }
+
+                var snapshot = await stager.ReadStagedAsync(verified.Header.FormRecordId, entry.CommittedOperationId, cancellationToken).ConfigureAwait(false);
+                var added = snapshot.Rows.OfType<FileAttachmentVersion>()
+                    .Where(v => currentVersions.TryGetValue(v.FileAttachmentId, out var latest) && v.VersionNumber < latest && !collected.Contains((v.FileAttachmentId, v.VersionNumber)))
+                    .ToList();
+                if (added.Count == 0)
+                {
+                    continue;
+                }
+
+                if (!entry.VerifiableNow)
+                {
+                    throw new ExportRecordException(ExportRecordFailures.Integrity, "RETAINED_VERSION_UNVERIFIABLE", verified.Header.FormRecordId);
+                }
+
+                VerifyRecordProjectionResult historic;
+                try
+                {
+                    historic = await authority.VerifyRecordProjectionAsync(context.ToDelegatedUser(), new VerifyRecordProjectionRequest(context.OrganizationId, verified.Header.FormRecordId, ProtectedAction.Read, snapshot.Items, entry.CommittedOperationId), cancellationToken).ConfigureAwait(false);
+                }
+                catch (AuthorityClientException ex)
+                {
+                    throw Classify(ex, verified.Header.FormRecordId);
+                }
+
+                if (!historic.Verified || !historic.IsCompleteProjection || historic.CommittedOperationId != entry.CommittedOperationId)
+                {
+                    if (!historic.Verified && SecurityIncidentClassifier.FromVerificationFailure(historic.FailureReasonCode) is { } incidentType)
+                    {
+                        await incidents.RecordAsync(SecurityIncidentObservation.For(context, incidentType, verified.Header.FormRecordId, SecurityIncidentDetectionSources.DocumentVersionDownload, historic.FailureReasonCode ?? string.Empty, historic.CommittedContentRevision), cancellationToken).ConfigureAwait(false);
+                    }
+
+                    throw new ExportRecordException(ExportRecordFailures.Integrity, historic.FailureReasonCode ?? "HISTORIC_VERIFICATION_FAILED", verified.Header.FormRecordId);
+                }
+
+                foreach (var version in added.GroupBy(v => (v.FileAttachmentId, v.VersionNumber)).Select(g => g.First()))
+                {
+                    collected.Add((version.FileAttachmentId, version.VersionNumber));
+                    result.Add(Version(verified.Header.FormRecordId, version, retained: true));
+                }
+            }
+
+            if (page.NextAfterRevision is not { } next)
+            {
+                break;
+            }
+
+            after = next;
+        }
+
+        return result.OrderBy(d => d.FileAttachmentId).ThenBy(d => d.VersionNumber).ToList();
+    }
+
+    private static ExportDocumentVersion Version(Guid formRecordId, FileAttachmentVersion version, bool retained) =>
+        new(version.FileAttachmentId, version.VersionNumber, version.FieldDefinitionId, version.OriginalFileName, version.DetectedContentType, version.PlaintextSizeBytes,
+            Convert.ToHexStringLower(version.PlaintextSha256), retained, new ExportDocumentHandle(formRecordId, version.FileAttachmentId, version.VersionNumber, version.StorageObjectKey, VerifiedDocumentEnvelope.Of(version)));
+}
+
+/// <summary>Detection sources of export security incidents (codes only).</summary>
+public static class ExportIncidentSources
+{
+    public const string Preview = "ExportPreview";
+    public const string Generation = "ExportGeneration";
+    public const string Publication = "ExportPublication";
+    public const string Download = "ExportDownload";
+}

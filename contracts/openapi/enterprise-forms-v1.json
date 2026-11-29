@@ -7138,6 +7138,673 @@
           }
         }
       }
+    },
+    "/api/v1/exports/preview": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Resolves the complete scope at the Authority (requires export_records on every form; one 404 EXPORT_SCOPE_NOT_AVAILABLE for any inaccessible id) and verifies the items of every record, not their values: record and document counts, the field picker with Authority-held classification badges and whether the bounds hold. Creates no job, decrypts nothing, needs no step-up. CSV: one form only (422 otherwise).",
+        "operationId": "PreviewExport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportScopeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPreviewResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Submits an export of the caller's authorized projection (Idempotency-Key required; step-up: useDevelopmentStepUp is the synthetic Development/Testing path, PB08_STEP_UP_NOT_AVAILABLE elsewhere). 202 with Location; generation advances only through the caller's own requests (POST /exports/{id}/advance). At most 3 open exports per user (429 EXPORT_LIMIT_REACHED). A refused scope creates no job.",
+        "operationId": "CreateExport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJobResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/{exportJobId}": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "One of the caller's exports (ETag \"{id}:{revision}\"). Another user's, another organization's and an absent id answer the same 404 EXPORT_NOT_FOUND.",
+        "operationId": "GetExport",
+        "parameters": [
+          {
+            "name": "exportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJobResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/{exportJobId}/advance": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Runs one bounded step (at most 25 records, 64 MiB or 10 s; publication: 50 records per step) under the caller's own authorization. 409 EXPORT_RESUME_REQUIRED from a session other than the job's binding (resumeInThisSession with step-up rebinds it); 409 EXPORT_STEP_IN_PROGRESS while another step holds the lease; 503 (retryable) on a transient outage; 409 EXPORT_INVALIDATED when access, scope or content changed.",
+        "operationId": "AdvanceExport",
+        "parameters": [
+          {
+            "name": "exportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvanceExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJobResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/{exportJobId}/cancel": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Cancels an export that is in progress or Ready (If-Match required). The Authority revokes its authorization at once; the artifact is purged by the sweeper.",
+        "operationId": "CancelExport",
+        "parameters": [
+          {
+            "name": "exportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJobResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/{exportJobId}/retry": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Continues a Failed export with a retryable failure code from its last committed part (If-Match required).",
+        "operationId": "RetryExport",
+        "parameters": [
+          {
+            "name": "exportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJobResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/{exportJobId}/download-authorizations": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Issues a single-use Authority download authorization (5 minutes, bound to this session) for a Ready export. Step-up (useDevelopmentStepUp: the synthetic Development/Testing path). 410 EXPORT_EXPIRED; 409 EXPORT_NOT_READY or EXPORT_INVALIDATED.",
+        "operationId": "AuthorizeExportDownload",
+        "parameters": [
+          {
+            "name": "exportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExportDownloadAuthorizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDownloadAuthorizationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/{exportJobId}/content": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Browser-native download of a Ready export with a download authorization of this session (consumed once). Before the first byte every part, entry, the manifest, its Authority digest and ES256 signature and every exported record are verified; while streaming, the session, the Authority, the job and scopeExpiresOn are re-checked at most every 5 s. A server-generated file name (export-{yyyyMMdd-HHmm}-{8 hex}.zip or .lossy.csv), attachment disposition, nosniff, no-store.",
+        "operationId": "DownloadExport",
+        "parameters": [
+          {
+            "name": "exportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "downloadAuthorizationId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/{exportJobId}/manifest-signature": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "manifest.signature.json of a Ready export, assembled from the Authority-held statement and ES256 signature (CSV exports: verify contentSha256 against the downloaded file). From another session than the job's binding, pass the consumed downloadAuthorizationId.",
+        "operationId": "GetExportManifestSignature",
+        "parameters": [
+          {
+            "name": "exportJobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "downloadAuthorizationId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportManifestSignatureDocument"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exports/signing-keys": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "The Authority's pinned export manifest seal keys: name, version, SubjectPublicKeyInfo, SHA-256 fingerprint and validity window (applied to publishedOn). Fingerprints are also published with release evidence (PB-12).",
+        "operationId": "GetExportSigningKeys",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSigningKeysResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/export-jobs": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "The caller's own exports, newest first (keyset, 25 per page).",
+        "operationId": "ListMyExportJobs",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJobPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7343,6 +8010,19 @@
         "properties": {
           "investigationNote": {
             "type": "string"
+          }
+        }
+      },
+      "AdvanceExportRequest": {
+        "type": "object",
+        "properties": {
+          "resumeInThisSession": {
+            "type": "boolean",
+            "default": false
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -8342,6 +9022,80 @@
             "items": {
               "$ref": "#/components/schemas/RecordGroupValuesRequest"
             }
+          }
+        }
+      },
+      "CreateExportDownloadAuthorizationRequest": {
+        "type": "object",
+        "properties": {
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "CreateExportRequest": {
+        "required": [
+          "exportIntent",
+          "exportFormat",
+          "scopeKind",
+          "formDefinitionId",
+          "formRecordIds",
+          "documentsIncluded",
+          "relatedRecordsIncluded",
+          "selectedFieldDefinitionIds",
+          "presentationIanaTimeZoneId"
+        ],
+        "type": "object",
+        "properties": {
+          "exportIntent": {
+            "type": "string"
+          },
+          "exportFormat": {
+            "type": "string"
+          },
+          "scopeKind": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formRecordIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "documentsIncluded": {
+            "type": "boolean"
+          },
+          "relatedRecordsIncluded": {
+            "type": "boolean"
+          },
+          "selectedFieldDefinitionIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "presentationIanaTimeZoneId": {
+            "type": "string"
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -9448,6 +10202,601 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "ExportDownloadAuthorizationResponse": {
+        "required": [
+          "downloadAuthorizationId",
+          "expiresOn"
+        ],
+        "type": "object",
+        "properties": {
+          "downloadAuthorizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiresOn": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ExportJobPageResponse": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportJobResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExportJobResponse": {
+        "required": [
+          "exportJobId",
+          "organizationId",
+          "exportIntent",
+          "exportFormat",
+          "scopeKind",
+          "formDefinitionId",
+          "documentsIncluded",
+          "relatedRecordsIncluded",
+          "presentationIanaTimeZoneId",
+          "exportJobState",
+          "jobRevision",
+          "totalRecordCount",
+          "processedRecordCount",
+          "publishedRecordCount",
+          "committedPartCount",
+          "exportedDocumentCount",
+          "artifactPlaintextBytes",
+          "manifestSha256",
+          "lastErrorCode",
+          "retryable",
+          "invalidationReasonCode",
+          "createdOn",
+          "generationDeadlineOn",
+          "scopeExpiresOn",
+          "readyOn",
+          "expiresOn",
+          "terminalOn",
+          "lossy"
+        ],
+        "type": "object",
+        "properties": {
+          "exportJobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "exportIntent": {
+            "type": "string"
+          },
+          "exportFormat": {
+            "type": "string"
+          },
+          "scopeKind": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "documentsIncluded": {
+            "type": "boolean"
+          },
+          "relatedRecordsIncluded": {
+            "type": "boolean"
+          },
+          "presentationIanaTimeZoneId": {
+            "type": "string"
+          },
+          "exportJobState": {
+            "type": "string"
+          },
+          "jobRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "totalRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "processedRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "publishedRecordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "committedPartCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "exportedDocumentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "artifactPlaintextBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "manifestSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastErrorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "invalidationReasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "generationDeadlineOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "scopeExpiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "readyOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "expiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "terminalOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lossy": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportManifestSignatureDocument": {
+        "required": [
+          "statementBase64",
+          "statement",
+          "statementCopyIsAuthoritative",
+          "algorithm",
+          "signingKeyName",
+          "signingKeyVersion",
+          "signatureBase64"
+        ],
+        "type": "object",
+        "properties": {
+          "statementBase64": {
+            "type": "string"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/ExportManifestStatementCopy"
+          },
+          "statementCopyIsAuthoritative": {
+            "type": "boolean"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "signingKeyName": {
+            "type": "string"
+          },
+          "signingKeyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "signatureBase64": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportManifestStatementCopy": {
+        "required": [
+          "domain",
+          "organizationId",
+          "exportJobId",
+          "exportAuthorizationId",
+          "requestedByUserId",
+          "recordSetDigest",
+          "manifestSha256",
+          "contentSha256",
+          "artifactPartsDigest",
+          "intent",
+          "format",
+          "publishedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "exportJobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "exportAuthorizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recordSetDigest": {
+            "type": "string"
+          },
+          "manifestSha256": {
+            "type": "string"
+          },
+          "contentSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "artifactPartsDigest": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "publishedOn": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ExportPreviewField": {
+        "required": [
+          "fieldDefinitionId",
+          "formDefinitionId",
+          "fieldLabel",
+          "fieldDataType",
+          "fieldClassification",
+          "recordCount"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldDefinitionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formDefinitionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fieldLabel": {
+            "type": "string"
+          },
+          "fieldDataType": {
+            "type": "string"
+          },
+          "fieldClassification": {
+            "type": "string"
+          },
+          "recordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ExportPreviewResponse": {
+        "required": [
+          "recordCount",
+          "documentCount",
+          "documentTotalBytes",
+          "fields",
+          "documentClassifications",
+          "formDefinitionIds",
+          "boundsHold",
+          "maximumRecords",
+          "maximumDocuments",
+          "maximumArtifactBytes",
+          "lossy"
+        ],
+        "type": "object",
+        "properties": {
+          "recordCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documentTotalBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportPreviewField"
+            }
+          },
+          "documentClassifications": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "formDefinitionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "boundsHold": {
+            "type": "boolean"
+          },
+          "maximumRecords": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maximumDocuments": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maximumArtifactBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "lossy": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportScopeRequest": {
+        "required": [
+          "exportIntent",
+          "exportFormat",
+          "scopeKind",
+          "formDefinitionId",
+          "formRecordIds",
+          "documentsIncluded",
+          "relatedRecordsIncluded",
+          "selectedFieldDefinitionIds",
+          "presentationIanaTimeZoneId"
+        ],
+        "type": "object",
+        "properties": {
+          "exportIntent": {
+            "type": "string"
+          },
+          "exportFormat": {
+            "type": "string"
+          },
+          "scopeKind": {
+            "type": "string"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formRecordIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "documentsIncluded": {
+            "type": "boolean"
+          },
+          "relatedRecordsIncluded": {
+            "type": "boolean"
+          },
+          "selectedFieldDefinitionIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "presentationIanaTimeZoneId": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportSigningKeyResponse": {
+        "required": [
+          "keyName",
+          "keyVersion",
+          "subjectPublicKeyInfoBase64",
+          "sha256Fingerprint",
+          "notBefore",
+          "notAfter",
+          "currentSigningKey"
+        ],
+        "type": "object",
+        "properties": {
+          "keyName": {
+            "type": "string"
+          },
+          "keyVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "subjectPublicKeyInfoBase64": {
+            "type": "string"
+          },
+          "sha256Fingerprint": {
+            "type": "string"
+          },
+          "notBefore": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "notAfter": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "currentSigningKey": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportSigningKeysResponse": {
+        "required": [
+          "algorithm",
+          "domain",
+          "signingAvailable",
+          "keys"
+        ],
+        "type": "object",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "signingAvailable": {
+            "type": "boolean"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportSigningKeyResponse"
+            }
           }
         }
       },
@@ -12049,6 +13398,13 @@
           },
           "isRead": {
             "type": "boolean"
+          },
+          "exportJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -18714,6 +20070,9 @@
     },
     {
       "name": "SecurityOperations"
+    },
+    {
+      "name": "Exports"
     }
   ]
 }

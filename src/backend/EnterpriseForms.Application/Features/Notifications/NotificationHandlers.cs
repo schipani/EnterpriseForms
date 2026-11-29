@@ -59,7 +59,7 @@ public sealed class NotificationHandlers(IBusinessStore store, IShareDetailsAuth
             }
 
             return new NotificationResponse(n.UserNotificationId, n.NotificationKindName, true, n.TargetFormRecordId, n.TargetFormRecordId is { } id ? names.GetValueOrDefault(id) : null,
-                n.TargetUploadSessionId, n.NotificationCreatedOn, n.NotificationReadOn is not null);
+                n.TargetUploadSessionId, n.NotificationCreatedOn, n.NotificationReadOn is not null, n.TargetExportJobId);
         }).ToList();
         return new NotificationPageResponse(items, rows.Count > PageSize ? (offset + PageSize).ToString(CultureInfo.InvariantCulture) : null, truncated);
     }

@@ -506,6 +506,45 @@ public interface IBusinessScope : IAsyncDisposable
 
     void AddUserPreference(UserPreference preference);
 
+    // Exports (Phase C12 WP2/WP3; untrusted hints, the Authority holds every binding)
+
+    /// <summary>Transaction-scoped advisory lock of (organization, user): serializes the per-user open-job limit (WP-0 §3.5 step 2).</summary>
+    Task AcquireExportSubmissionLockAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Non-terminal jobs (Admitted, Generating, Publishing) of the user.</summary>
+    Task<int> CountOpenExportJobsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
+
+    Task<Domain.Features.Exports.ExportJob?> FindExportJobByIdempotencyKeyAsync(Guid tenantId, Guid userId, string idempotencyKey, CancellationToken cancellationToken);
+
+    /// <summary>The user's own job (tracked); null for an absent id, another user's or another organization's job.</summary>
+    Task<Domain.Features.Exports.ExportJob?> FindExportJobAsync(Guid tenantId, Guid userId, Guid exportJobId, CancellationToken cancellationToken);
+
+    /// <summary>The user's own jobs, newest first, keyset after (createdOn, id); pre-authorization refusals excluded.</summary>
+    Task<List<Domain.Features.Exports.ExportJob>> GetExportJobsOfRequesterAsync(Guid tenantId, Guid userId, DateTimeOffset? beforeCreatedOn, Guid? beforeExportJobId, int limit, CancellationToken cancellationToken);
+
+    void AddExportJob(Domain.Features.Exports.ExportJob job);
+
+    void AddExportJobRecords(IEnumerable<Domain.Features.Exports.ExportJobRecord> records);
+
+    /// <summary>The job's records in sequence order (tracked).</summary>
+    Task<List<Domain.Features.Exports.ExportJobRecord>> GetExportJobRecordsAsync(Guid exportJobId, CancellationToken cancellationToken);
+
+    void AddExportJobPart(Domain.Features.Exports.ExportJobPart part);
+
+    /// <summary>Every part attempt of the job (tracked), in sequence then creation order.</summary>
+    Task<List<Domain.Features.Exports.ExportJobPart>> GetExportJobPartsAsync(Guid exportJobId, CancellationToken cancellationToken);
+
+    /// <summary>Takes the job's step lease when it is free, expired or already held by <paramref name="leaseOwner"/> (one UPDATE; true when taken).</summary>
+    Task<bool> TryAcquireExportJobLeaseAsync(Guid exportJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken);
+
+    Task ReleaseExportJobLeaseAsync(Guid exportJobId, string leaseOwner, CancellationToken cancellationToken);
+
+    /// <summary>Sweeper (service identity): jobs past their expiry or generation deadline, and stale pre-authorization submissions (tracked).</summary>
+    Task<List<Domain.Features.Exports.ExportJob>> GetExportJobsDueForSweepAsync(DateTimeOffset now, DateTimeOffset staleSubmissionBefore, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Sweeper: unpurged parts of purgeable jobs and uncommitted attempts older than <paramref name="uncommittedBefore"/> (tracked).</summary>
+    Task<List<Domain.Features.Exports.ExportJobPart>> GetExportPartsDueForPurgeAsync(DateTimeOffset now, DateTimeOffset uncommittedBefore, IReadOnlyCollection<string> retryableErrorCodes, int limit, CancellationToken cancellationToken);
+
     Task CommitAsync(CancellationToken cancellationToken);
 }
 

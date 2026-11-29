@@ -63,4 +63,27 @@ public static class NotificationWriter
             TargetUploadSessionId = uploadSessionId,
         }, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Phase C12 WP3 (I-4): the requester's notification that their export is ready or no longer available. Identifiers and the kind
+    /// only (no scope, form, record or file names). One per kind and job.
+    /// </summary>
+    public static async Task RecordForExportAsync(IBusinessScope scope, Guid tenantId, Guid requesterUserId, string kind, Guid exportJobId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (!NotificationKinds.TargetsExportJob(kind))
+        {
+            throw new ArgumentException("not an export notification kind", nameof(kind));
+        }
+
+        await scope.InsertNotificationIfAbsentAsync(new UserNotification
+        {
+            UserNotificationId = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            RecipientUserId = requesterUserId,
+            NotificationKindName = kind,
+            NotificationCreatedOn = now,
+            TargetExportJobId = exportJobId,
+        }, cancellationToken).ConfigureAwait(false);
+    }
 }
