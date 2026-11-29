@@ -80,6 +80,17 @@ services:
       # Phase C7 M2 (AC-6): development-only synthetic step-up so search approvals can be tried locally (Development +
       # TestIdentityProvider only; the Authority refuses to start with it anywhere else).
       FieldSearch__ApprovalStepUp: SyntheticDevelopment
+      # Phase C12 WP1 (WP-0 §3.8.1): the export manifest seal with the SYNTHETIC export-manifest-seal-v1 test key (fingerprint and key in
+      # docs/dynamic-forms/export-manifest-seal-format.md; never a production key). LocalDevelopment provider (in-process key), so the
+      # persistent Vault and its least-privilege Authority policy are unchanged; a separate purpose from the search seal. Development
+      # only: every non-Development/Testing environment composes the Unavailable signer whatever is configured (PRD-3).
+      Exports__ManifestSeal__Provider: LocalDevelopment
+      Exports__ManifestSeal__SigningKeyName: export-manifest-seal-v1
+      Exports__ManifestSeal__SigningKeyVersion: "1"
+      Exports__ManifestSeal__PinnedKeys__0__KeyName: export-manifest-seal-v1
+      Exports__ManifestSeal__PinnedKeys__0__KeyVersion: "1"
+      Exports__ManifestSeal__PinnedKeys__0__SubjectPublicKeyInfoBase64: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAED5OYsxU12CEOkczjU5IZcMP72e59tt2dLL67OSJe4wVbjClm0dAfNLHZJ1fwKSm+g2BRb1SCplHM0f9Lp96ipA==
+      Exports__ManifestSeal__LocalPrivateKeyPkcs8Base64: MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg3Lr8ZVrDYgGJMLAv/BPH6BpDBRr5vepVk8o806CurcuhRANCAAQPk5izFTXYIQ6RzONTkhlww/vZ7n223Z0svrs5Il7jBVuMKWbR0B80sdknV/ApKb6DYFFvVIKmUczR/0un3qKk
       # DR-C7-3: development-only synthetic operator approvers, enabled only by `devstack.py security-admin enable-approvals`
       # (per-environment keys in the custody directory; only the public halves reach the Authority). Unset => Unavailable:
       # operator appointments are refused. The Authority refuses the synthetic mode outside Development/Testing.

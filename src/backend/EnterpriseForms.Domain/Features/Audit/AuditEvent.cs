@@ -75,6 +75,9 @@ public static class AuditActions
     public const string UserProfileUpdated = "USER_PROFILE_UPDATED";
     public const string FieldSearchWithdrawn = "FIELD_SEARCH_WITHDRAWN";
     public const string FieldSearchersChanged = "FIELD_SEARCHERS_CHANGED";
+
+    /// <summary>Phase C12 WP1: who may export the form's records changed (counts only; the Authority command is the evidence).</summary>
+    public const string RecordExportersChanged = "RECORD_EXPORTERS_CHANGED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";
 

@@ -109,7 +109,23 @@ public sealed class FieldSearchPolicyHandlers(IBusinessStore store, IAuthorizati
         await AuditAsync(context, AuditActions.FieldSearchersChanged, "field search access of a form changed", formDefinitionId, null, new { grantUsers = request.GrantUserIds?.Count ?? 0, grantTeams = request.GrantTeamIds?.Count ?? 0, revokeUsers = request.RevokeUserIds?.Count ?? 0, revokeTeams = request.RevokeTeamIds?.Count ?? 0 }, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task SubmitAsync(RequestContext context, SecurityCommandKind kind, Guid formDefinitionId, JsonElement payload, string reason, string idempotencyKey, CancellationToken cancellationToken)
+    /// <summary>
+    /// Phase C12 WP1 (OD-C12-3 A, C-209): grants or revokes the form's <c>record_exporter</c> relation. Users only; security administrators
+    /// only (the Authority decides: administer_security, step-up, no self-grant, enabled user bindings). The step-up marker is sent only
+    /// when the caller asks for the synthetic Development/Testing path, and the Authority alone decides whether it is accepted.
+    /// </summary>
+    public async Task UpdateRecordExportersAsync(RequestContext context, Guid formDefinitionId, UpdateRecordExportersRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(request);
+        var grant = request.GrantUserIds ?? [];
+        var revoke = request.RevokeUserIds ?? [];
+        var payload = HumanCommandPayload.Serialize(new { form_definition_id = formDefinitionId, grant_user_ids = grant, revoke_user_ids = revoke }, request.UseDevelopmentStepUp);
+        var command = await SubmitAsync(context, SecurityCommandKind.UpdateRecordExporters, formDefinitionId, payload, "update record export permission", $"record-exporters:{formDefinitionId:N}:{Guid.CreateVersion7():N}", cancellationToken).ConfigureAwait(false);
+        await AuditAsync(context, AuditActions.RecordExportersChanged, "record export permission of a form changed", formDefinitionId, null, new { grantUsers = grant.Count, revokeUsers = revoke.Count, commandId = command.CommandId }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<SecurityCommandResult> SubmitAsync(RequestContext context, SecurityCommandKind kind, Guid formDefinitionId, JsonElement payload, string reason, string idempotencyKey, CancellationToken cancellationToken)
     {
         var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.AdministerSecurity), cancellationToken).ConfigureAwait(false);
         // The Authority decides (OD-2: administer_security only); the business check only spares a pointless command.
@@ -123,6 +139,8 @@ public sealed class FieldSearchPolicyHandlers(IBusinessStore store, IAuthorizati
         {
             throw new PendingCommandException(new CommandOutcome(command.CommandId, command.CommandStatus.ToString(), command.AuthorizationRevision, false));
         }
+
+        return command;
     }
 
     private async Task AuditAsync(RequestContext context, string action, string description, Guid formDefinitionId, Guid? fieldDefinitionId, object metadata, CancellationToken cancellationToken)

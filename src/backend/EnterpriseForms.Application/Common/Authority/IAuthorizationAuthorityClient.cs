@@ -78,6 +78,9 @@ public enum SecurityCommandKind
 
     /// <summary>C-188 BF-1: resolve the pending publication (Registered from the Authority's staged manifest, or Abandoned when never committed).</summary>
     ResolveFormVersionPublication,
+
+    /// <summary>Phase C12 WP1 (OD-C12-3 A): grants/revokes the per-form record_exporter relation (users only; administer_security, step-up, no self-grant).</summary>
+    UpdateRecordExporters,
 }
 
 public enum SecurityCommandStatus

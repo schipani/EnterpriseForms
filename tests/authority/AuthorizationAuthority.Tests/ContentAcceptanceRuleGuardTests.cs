@@ -242,6 +242,15 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // Phase C12 WP1: the export authorization tables and their two update guards (not SECURITY DEFINER); no content acceptance floor.
+        Assert.Equal("20261129024351_AuthorityC12ExportAuthorizations", ids[^1]);
+        var exports = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261129024351_AuthorityC12ExportAuthorizations.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, exports, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", exports, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_export_authorization_update() FROM PUBLIC;", exports, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_export_download_authorization_update() FROM PUBLIC;", exports, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // C10 review D-1 (owner decision 1): three nullable attachment content evidence columns and two check constraints only.
         Assert.Equal("20261127084409_AuthorityC10AttachmentContentEvidence", ids[^1]);
         var contentEvidence = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261127084409_AuthorityC10AttachmentContentEvidence.cs"));

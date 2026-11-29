@@ -2440,6 +2440,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/form-definitions/{formDefinitionId}/record-exporters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Grants or revokes the form's record_exporter relation (export permission, PG-068) for users only. Security administrators (administer_security) only, with step-up (useDevelopmentStepUp: the synthetic Development/Testing path; elsewhere refused with PB08_STEP_UP_NOT_AVAILABLE until PB-08). The Authority refuses a grant to the caller (403 EXPORT_SELF_GRANT_REFUSED). Export never implies read, and read, form access, record ownership and design access never imply export. */
+        put: operations["UpdateRecordExporters"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organization/search-approvals": {
         parameters: {
             query?: never;
@@ -5251,6 +5268,12 @@ export interface components {
             defaultLanguageCode: string;
             defaultDateFormatPresetKey: string;
             defaultNumberFormatPresetKey: string;
+        };
+        UpdateRecordExportersRequest: {
+            grantUserIds: null | string[];
+            revokeUserIds: null | string[];
+            /** @default false */
+            useDevelopmentStepUp: boolean;
         };
         UpdateSecurityIncidentRequest: {
             /** Format: int64 */
@@ -9785,6 +9808,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    UpdateRecordExporters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRecordExportersRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };

@@ -6482,6 +6482,61 @@
         }
       }
     },
+    "/api/v1/form-definitions/{formDefinitionId}/record-exporters": {
+      "put": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Grants or revokes the form's record_exporter relation (export permission, PG-068) for users only. Security administrators (administer_security) only, with step-up (useDevelopmentStepUp: the synthetic Development/Testing path; elsewhere refused with PB08_STEP_UP_NOT_AVAILABLE until PB-08). The Authority refuses a grant to the caller (403 EXPORT_SELF_GRANT_REFUSED). Export never implies read, and read, form access, record ownership and design access never imply export.",
+        "operationId": "UpdateRecordExporters",
+        "parameters": [
+          {
+            "name": "formDefinitionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecordExportersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organization/search-approvals": {
       "get": {
         "tags": [
@@ -17748,6 +17803,39 @@
           },
           "defaultNumberFormatPresetKey": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateRecordExportersRequest": {
+        "required": [
+          "grantUserIds",
+          "revokeUserIds"
+        ],
+        "type": "object",
+        "properties": {
+          "grantUserIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "revokeUserIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "useDevelopmentStepUp": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

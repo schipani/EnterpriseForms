@@ -102,6 +102,17 @@ public static class SearchEndpoints
             .WithName("UpdateFieldSearchers")
             .WithSummary("Grants or revokes the form's field_searcher relation (query permission for its approved fields) for users or teams. Security administrators only. Form access, record ownership and design access never imply it.");
 
+        // Phase C12 WP1 (OD-C12-3 A): the form's export permission, beside field search access (feature Search, "Record exporters" card).
+        designer.MapPut("/record-exporters", static async Task<NoContent> (Guid formDefinitionId, UpdateRecordExportersRequest request, HttpContext http, FieldSearchPolicyHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                await handlers.UpdateRecordExportersAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, request, cancellationToken).ConfigureAwait(false);
+                return TypedResults.NoContent();
+            })
+            .WithName("UpdateRecordExporters")
+            .WithSummary("Grants or revokes the form's record_exporter relation (export permission, PG-068) for users only. Security administrators (administer_security) only, with step-up (useDevelopmentStepUp: the synthetic Development/Testing path; elsewhere refused with PB08_STEP_UP_NOT_AVAILABLE until PB-08). The Authority refuses a grant to the caller (403 EXPORT_SELF_GRANT_REFUSED). Export never implies read, and read, form access, record ownership and design access never imply export.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
     }
 }

@@ -224,6 +224,10 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
 
         public ISearchAccessStore SearchAccess => searchAccess ??= new SearchAccessStore(context);
 
+        private ExportAuthorizationStore? exports;
+
+        public IExportAuthorizationStore Exports => exports ??= new ExportAuthorizationStore(context);
+
         public async Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken)
         {
             lockedOrganizationId = organizationId; // diagnostics of a refused content write only

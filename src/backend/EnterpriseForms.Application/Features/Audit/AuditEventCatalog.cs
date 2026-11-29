@@ -327,6 +327,8 @@ public static partial class AuditEventCatalog
         Add(AuditActions.FieldSearchWithdrawn, "Field search withdrawn", "A plaintext value search approval was withdrawn for a field.", [], [Reason]);
         Add(AuditActions.FieldSearchersChanged, "Field search access changed", "Who may search the form's fields changed.",
             [Count("grantUsers", "Users granted"), Count("grantTeams", "Teams granted"), Count("revokeUsers", "Users revoked"), Count("revokeTeams", "Teams revoked")]);
+        Add(AuditActions.RecordExportersChanged, "Record export permission changed", "Who may export the form's records changed (users only; committed by the Authority).",
+            [Count("grantUsers", "Users granted"), Count("revokeUsers", "Users revoked"), CommandId]);
         Add(AuditActions.FormAccessGranted, "Form access granted", "A user or team may now create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
         Add(AuditActions.FormAccessRevoked, "Form access revoked", "A user or team may no longer create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
 

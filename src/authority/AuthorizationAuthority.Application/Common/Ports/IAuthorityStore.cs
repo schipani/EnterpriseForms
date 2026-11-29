@@ -55,6 +55,12 @@ public interface IAuthorityScope : IAsyncDisposable
     /// <summary>IX-5a: the Tier 2 access projection (schema authority_search_access), in this scope's transaction.</summary>
     ISearchAccessStore SearchAccess { get; }
 
+    /// <summary>
+    /// Phase C12 WP1: the export authorizations (tables export_authorizations and export_download_authorizations), in this scope's
+    /// transaction. Scopes that hold no export state (test doubles of unrelated features) do not implement it.
+    /// </summary>
+    IExportAuthorizationStore Exports => throw new NotSupportedException("this scope holds no export authorizations");
+
     /// <summary>SELECT ... FOR UPDATE on the organization state row: serializes every mutation of that organization (A6).</summary>
     Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken);
 

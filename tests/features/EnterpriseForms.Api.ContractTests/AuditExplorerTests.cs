@@ -52,7 +52,7 @@ public sealed class AuditExplorerTests
     public void EveryAuditActionHasExactlyOneCatalogEntry()
     {
         var actions = typeof(AuditActions).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(89, actions.Count); // C11 WP1 added ACCESS_REQUEST_SUBMITTED, _CANCELLED, _DECLINED and _FULFILLED; C9 M1 (C-179) added FORM_VERSION_BEHAVIOR_CHANGED; C-188 BF-1 added FORM_VERSION_AUTHORITY_PUBLICATION_ABANDONED; C10 review N-3 added RECORD_OWNERSHIP_HISTORY_VIEWED and MEMBER_OWNED_RECORDS_VIEWED; C-201 CONS-23 added DOCUMENT_DOWNLOAD_FAILED
+        Assert.Equal(90, actions.Count); // C12 WP1 added RECORD_EXPORTERS_CHANGED; C11 WP1 added ACCESS_REQUEST_SUBMITTED, _CANCELLED, _DECLINED and _FULFILLED; C9 M1 (C-179) added FORM_VERSION_BEHAVIOR_CHANGED; C-188 BF-1 added FORM_VERSION_AUTHORITY_PUBLICATION_ABANDONED; C10 review N-3 added RECORD_OWNERSHIP_HISTORY_VIEWED and MEMBER_OWNED_RECORDS_VIEWED; C-201 CONS-23 added DOCUMENT_DOWNLOAD_FAILED
         var missing = actions.Where(a => AuditEventCatalog.Find(a) is null).ToList();
         Assert.True(missing.Count == 0, "actions without a catalog entry: " + string.Join(", ", missing));
         var stray = AuditEventCatalog.Entries.Keys.Where(k => !actions.Contains(k)).ToList();

@@ -59,7 +59,9 @@ public sealed class LocalSearchSealSigner : ISearchSealSigner, IDisposable
 /// <c>sha2-256</c> and the <c>jws</c> marshaling (raw r || s, base64url). Any HTTP or format failure fails closed.
 /// Vault dev mode is in-memory and insecure; it is forbidden in Staging/Production by the host policy.
 /// </summary>
-public sealed class VaultTransitSearchSealSigner(IHttpClientFactory httpClientFactory, IOptions<VaultTransitOptions> vault, SearchSealOptions options) : ISearchSealSigner
+/// <remarks>Phase C12 WP1: <paramref name="httpClientName"/> lets the export manifest seal use its own named client (default: the search
+/// seal's unchanged client); the key name and version always come from the <paramref name="options"/> instance given.</remarks>
+public sealed class VaultTransitSearchSealSigner(IHttpClientFactory httpClientFactory, IOptions<VaultTransitOptions> vault, SearchSealOptions options, string? httpClientName = null) : ISearchSealSigner
 {
     public string ProviderName => "VaultTransit";
 
@@ -108,7 +110,7 @@ public sealed class VaultTransitSearchSealSigner(IHttpClientFactory httpClientFa
     {
         try
         {
-            var client = httpClientFactory.CreateClient(VaultTransitHmacProvider.HttpClientName);
+            var client = httpClientFactory.CreateClient(httpClientName ?? VaultTransitHmacProvider.HttpClientName);
             client.Timeout = TimeSpan.FromSeconds(Math.Max(1, vault.Value.TimeoutSeconds));
             using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative));
             request.Headers.Add("X-Vault-Token", vault.Value.Token ?? throw new SearchSealUnavailableException("Vault token not configured"));

@@ -99,6 +99,8 @@ public static partial class SecurityCommandTimelineCatalog
         [nameof(SecurityCommandKind.ApproveFieldSearch)] = Rule(Id("form_definition_id"), Id("field_definition_id")),
         [nameof(SecurityCommandKind.WithdrawFieldSearch)] = Rule(Id("form_definition_id"), Id("field_definition_id")),
         [nameof(SecurityCommandKind.UpdateFieldSearchers)] = Rule(Id("form_definition_id"), Principals("added_searchers", "grant_user_ids", "grant_team_ids"), Principals("removed_searchers", "revoke_user_ids", "revoke_team_ids")),
+        // Phase C12 WP1: export permission (users only; the payload has no team lists, so the team source is always absent).
+        [nameof(SecurityCommandKind.UpdateRecordExporters)] = Rule(Id("form_definition_id"), Principals("added_exporters", "grant_user_ids", "grant_team_ids"), Principals("removed_exporters", "revoke_user_ids", "revoke_team_ids")),
         [nameof(SecurityCommandKind.TransferOwnership)] = Rule(Id("form_record_id"), Principal("new_owner", "new_owner_user_id", "new_owner_team_id")),
         [nameof(SecurityCommandKind.CreateShare)] = Rule(Id("form_record_id"), Id("record_share_id"), Principal("recipient", "recipient_user_id", "recipient_team_id"), Code("recipient_role")),
         [nameof(SecurityCommandKind.RevokeShare)] = Rule(Id("form_record_id"), Id("record_share_id")),
@@ -170,6 +172,23 @@ public static partial class SecurityCommandTimelineCatalog
 
         // C10 review D-5: a share boundary extended by an accepted replacement through that share (in the content commit's transaction).
         // Version numbers and revisions only; never the document id, its name or its content.
+        // Phase C12 WP1 (WP-0 §3.4, §3.10): export-authorization evidence. Identifiers, codes, counts, flags, digests and times only;
+        // never record ids, field values, file names or the manifest itself.
+        ["ExportAuthorized"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Code("export_intent"), Code("export_format"), Code("scope_kind"),
+            Id("form_definition_id"), Ids("form_definition_ids"), Count("record_count"), Flag("related_records_included"), Flag("documents_included"), Digest("scope_digest"),
+            Digest("record_set_digest"), Time("scope_expires_on"), Time("generation_deadline_on"), Count("authorization_revision"), Id("correlation_id")),
+        ["ExportAuthorizationRebound"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Digest("scope_digest"), Digest("record_set_digest"),
+            Count("authorization_revision"), Id("correlation_id")),
+        ["ExportPublished"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Code("export_format"), Digest("manifest_sha256"), Digest("record_set_digest"),
+            Digest("artifact_parts_digest"), Digest("content_sha256"), Count("part_count"), Count("record_count"), Count("document_count"), Code("signing_key_name"), Count("signing_key_version"),
+            Time("published_on"), Time("artifact_expires_on"), Count("authorization_revision"), Id("correlation_id")),
+        ["ExportDownloadAuthorized"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Id("export_download_authorization_id"), Time("download_authorization_expires_on"),
+            Id("correlation_id")),
+        ["ExportDownloadStarted"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Id("export_download_authorization_id"), Digest("manifest_sha256"), Id("correlation_id")),
+        ["ExportAuthorizationRevoked"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id")),
+        ["ExportRefused"] = Rule(Id("export_authorization_id"), Id("export_job_id"), Id("authority_user_id"), Code("export_operation"), Code("refusal_reason"), Code("scope_kind"),
+            Digest("scope_digest"), Digest("record_set_digest"), Count("requested_record_count"), Count("authorization_revision"), Id("correlation_id")),
+
         ["ShareDocumentBoundaryExtended"] = Rule(Id("content_change_operation_id"), Id("form_record_id"), Id("record_share_id"), Id("share_document_binding_id"),
             Count("previous_share_revision"), Count("share_revision"), Count("previous_shared_through_version"), Count("shared_through_version"), Count("committed_content_revision"),
             Count("authorization_revision"), Id("correlation_id")),

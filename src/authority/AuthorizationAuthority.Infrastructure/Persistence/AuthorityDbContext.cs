@@ -1,5 +1,6 @@
 using AuthorizationAuthority.Domain.Features.Catalogue;
 using AuthorizationAuthority.Domain.Features.Content;
+using AuthorizationAuthority.Domain.Features.Exports;
 using AuthorizationAuthority.Domain.Features.FieldSearch;
 using AuthorizationAuthority.Domain.Features.Journal;
 using AuthorizationAuthority.Domain.Features.Keys;
@@ -154,6 +155,11 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     /// <summary>C10 M1-WP8: document item version binding within a share.</summary>
     public DbSet<ShareDocumentBinding> ShareDocumentBindings => Set<ShareDocumentBinding>();
+
+    /// <summary>Phase C12 WP1: Authority-held export authorizations (evidence, never security commands).</summary>
+    public DbSet<ExportAuthorization> ExportAuthorizations => Set<ExportAuthorization>();
+
+    public DbSet<ExportDownloadAuthorization> ExportDownloadAuthorizations => Set<ExportDownloadAuthorization>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

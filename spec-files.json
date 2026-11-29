@@ -543,6 +543,11 @@
       "bytes": 31568
     },
     {
+      "path": "docs/dynamic-forms/export-manifest-seal-format.md",
+      "sha256": "7e8cdb74111251a9b3740ecbd7675f8204eab1ae907bd6497d6dbcfdef5d4c9f",
+      "bytes": 8888
+    },
+    {
       "path": "docs/dynamic-forms/row-integrity-format.md",
       "sha256": "bfac466c0ba2442a5e92752ff14632ee75d40156968554bf72216671543b5044",
       "bytes": 18477
@@ -594,8 +599,8 @@
     },
     {
       "path": "docs/infrastructure/STAGING_PREPARATION_INDEXED_SEARCH.md",
-      "sha256": "5af226049739dbc7c29304d79e5b2a2829e760372c9870469562661a1a50cf1e",
-      "bytes": 26013
+      "sha256": "9a6c89655a0382a3659a6901ad46ed794dd727066ea71ff0acf0f91e1e0856ec",
+      "bytes": 26121
     },
     {
       "path": "docs/performance/PB09_BENCHMARK_ACCEPTANCE_MATRIX.csv",
@@ -1584,8 +1589,8 @@
     },
     {
       "path": "trust_authority/spicedb.schema.zed",
-      "sha256": "bc1fc8022af81133f7f28a3648fef683fc777fac7b5d163eff360da3535b11f2",
-      "bytes": 2725
+      "sha256": "d6b29cc3c77e0399e531a1fc41c67cfc844db6621571894838933d025c03a4e2",
+      "bytes": 3165
     },
     {
       "path": "trust_authority/trust-authority.openapi.yaml",

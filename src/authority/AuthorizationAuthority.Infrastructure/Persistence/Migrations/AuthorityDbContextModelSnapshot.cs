@@ -996,6 +996,277 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.ExportAuthorization", b =>
+                {
+                    b.Property<Guid>("ExportAuthorizationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("export_authorization_id");
+
+                    b.Property<DateTimeOffset?>("ArtifactExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("artifact_expires_on");
+
+                    b.Property<string>("AuthorizationRevocationReasonCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("authorization_revocation_reason_code");
+
+                    b.Property<string>("AuthorizationRevokedByName")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("authorization_revoked_by_name");
+
+                    b.Property<DateTimeOffset?>("AuthorizationRevokedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorization_revoked_on");
+
+                    b.Property<DateTimeOffset>("AuthorizedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorized_on");
+
+                    b.Property<Guid>("BoundAuthenticatedSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bound_authenticated_session_id");
+
+                    b.Property<byte[]>("BoundSessionDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("bound_session_digest");
+
+                    b.Property<bool>("DocumentsIncluded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("documents_included");
+
+                    b.Property<string>("ExportFormDefinitionIdsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("export_form_definition_ids_json");
+
+                    b.Property<string>("ExportFormatName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("export_format_name");
+
+                    b.Property<string>("ExportIntentName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("export_intent_name");
+
+                    b.Property<Guid>("ExportJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("export_job_id");
+
+                    b.Property<string>("ExportScopeKindName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("export_scope_kind_name");
+
+                    b.Property<DateTimeOffset>("GenerationDeadlineOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("generation_deadline_on");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("PresentationIanaTimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("presentation_iana_time_zone_id");
+
+                    b.Property<byte[]>("PublicationRequestDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("publication_request_digest");
+
+                    b.Property<string>("PublicationSigningKeyName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("publication_signing_key_name");
+
+                    b.Property<int?>("PublicationSigningKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("publication_signing_key_version");
+
+                    b.Property<byte[]>("PublishedContentSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("published_content_sha256");
+
+                    b.Property<int>("PublishedDocumentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_document_count");
+
+                    b.Property<byte[]>("PublishedManifestSha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("published_manifest_sha256");
+
+                    b.Property<DateTimeOffset?>("PublishedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_on");
+
+                    b.Property<string>("PublishedPartListJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("published_part_list_json");
+
+                    b.Property<byte[]>("PublishedPartsDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("published_parts_digest");
+
+                    b.Property<int>("PublishedRecordCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_record_count");
+
+                    b.Property<byte[]>("PublishedStatementBytes")
+                        .HasColumnType("bytea")
+                        .HasColumnName("published_statement_bytes");
+
+                    b.Property<byte[]>("PublishedStatementSignature")
+                        .HasColumnType("bytea")
+                        .HasColumnName("published_statement_signature");
+
+                    b.Property<byte[]>("RecordSetDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("record_set_digest");
+
+                    b.Property<bool>("RelatedRecordsIncluded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("related_records_included");
+
+                    b.Property<Guid>("RequestedByAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_authority_user_id");
+
+                    b.Property<Guid>("RequestedByIdentityBindingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_identity_binding_id");
+
+                    b.Property<long>("ResolvedAuthorizationRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resolved_authorization_revision");
+
+                    b.Property<int>("ResolvedRecordCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("resolved_record_count");
+
+                    b.Property<string>("ResolvedRecordsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("resolved_records_json");
+
+                    b.Property<byte[]>("ScopeDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("scope_digest");
+
+                    b.Property<DateTimeOffset?>("ScopeExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scope_expires_on");
+
+                    b.Property<Guid?>("ScopeFormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scope_form_definition_id");
+
+                    b.Property<string>("SelectedFieldDefinitionIdsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("selected_field_definition_ids_json");
+
+                    b.Property<DateTimeOffset>("SessionBoundOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("session_bound_on");
+
+                    b.Property<int>("SessionRebindCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("session_rebind_count");
+
+                    b.HasKey("ExportAuthorizationId");
+
+                    b.HasIndex("BoundAuthenticatedSessionId");
+
+                    b.HasIndex("RequestedByIdentityBindingId");
+
+                    b.HasIndex("OrganizationId", "ExportJobId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_export_authorization_job");
+
+                    b.HasIndex("OrganizationId", "RequestedByAuthorityUserId")
+                        .HasDatabaseName("ix_export_authorization_requester");
+
+                    b.ToTable("export_authorizations", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32");
+
+                            t.HasCheckConstraint("ck_export_authorization_format", "export_format_name IN ('JsonArchive','Csv')");
+
+                            t.HasCheckConstraint("ck_export_authorization_intent", "export_intent_name = 'AuthorizedProjection'");
+
+                            t.HasCheckConstraint("ck_export_authorization_publication", "(published_on IS NULL) = (published_manifest_sha256 IS NULL) AND (published_on IS NULL) = (published_statement_bytes IS NULL) AND (published_on IS NULL) = (published_statement_signature IS NULL) AND (published_on IS NULL) = (artifact_expires_on IS NULL) AND (published_on IS NULL) = (publication_request_digest IS NULL) AND (published_on IS NULL) = (published_parts_digest IS NULL) AND (published_on IS NULL) = (publication_signing_key_name IS NULL) AND (published_on IS NULL) = (publication_signing_key_version IS NULL) AND (published_on IS NULL) = (published_part_list_json IS NULL) AND (published_manifest_sha256 IS NULL OR octet_length(published_manifest_sha256) = 32) AND (published_parts_digest IS NULL OR octet_length(published_parts_digest) = 32) AND (published_content_sha256 IS NULL OR octet_length(published_content_sha256) = 32) AND (published_statement_signature IS NULL OR octet_length(published_statement_signature) = 64) AND ((export_format_name = 'Csv') = (published_content_sha256 IS NOT NULL) OR published_on IS NULL)");
+
+                            t.HasCheckConstraint("ck_export_authorization_records", "resolved_record_count BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("ck_export_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
+
+                            t.HasCheckConstraint("ck_export_authorization_scope_kind", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL) AND export_scope_kind_name IN ('Form','RecordList')");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.ExportDownloadAuthorization", b =>
+                {
+                    b.Property<Guid>("ExportDownloadAuthorizationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("export_download_authorization_id");
+
+                    b.Property<Guid>("DownloadAuthenticatedSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("download_authenticated_session_id");
+
+                    b.Property<DateTimeOffset?>("DownloadAuthorizationConsumedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("download_authorization_consumed_on");
+
+                    b.Property<DateTimeOffset>("DownloadAuthorizationExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("download_authorization_expires_on");
+
+                    b.Property<DateTimeOffset>("DownloadAuthorizationIssuedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("download_authorization_issued_on");
+
+                    b.Property<byte[]>("DownloadSessionDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("download_session_digest");
+
+                    b.Property<Guid>("ExportAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("export_authorization_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.HasKey("ExportDownloadAuthorizationId");
+
+                    b.HasIndex("DownloadAuthenticatedSessionId");
+
+                    b.HasIndex("ExportAuthorizationId")
+                        .HasDatabaseName("ix_export_download_authorization_export");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.ToTable("export_download_authorizations", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_export_download_authorization_digest", "octet_length(download_session_digest) = 32");
+
+                            t.HasCheckConstraint("ck_export_download_authorization_lifetime", "download_authorization_expires_on > download_authorization_issued_on");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.FieldSearch.FieldFormBinding", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -5470,6 +5741,56 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_manifest_leaf_commit");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.ExportAuthorization", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Sessions.AuthenticatedSession", null)
+                        .WithMany()
+                        .HasForeignKey("BoundAuthenticatedSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_export_authorization_session");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_export_authorization_org");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.IdentityBinding", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByIdentityBindingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_export_authorization_binding");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Exports.ExportDownloadAuthorization", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Sessions.AuthenticatedSession", null)
+                        .WithMany()
+                        .HasForeignKey("DownloadAuthenticatedSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_export_download_authorization_session");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Exports.ExportAuthorization", null)
+                        .WithMany()
+                        .HasForeignKey("ExportAuthorizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_export_download_authorization_export");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_export_download_authorization_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.FieldSearch.FieldFormBinding", b =>

@@ -136,6 +136,7 @@ public sealed partial class SecurityCommandTimelineTests : IDisposable
         ["ApproveFieldSearch"] = ["form_definition_id", "field_definition_id"],
         ["WithdrawFieldSearch"] = ["form_definition_id", "field_definition_id"],
         ["UpdateFieldSearchers"] = ["form_definition_id", "added_searchers", "removed_searchers"],
+        ["UpdateRecordExporters"] = ["form_definition_id", "added_exporters", "removed_exporters"],
         ["TransferOwnership"] = ["form_record_id", "new_owner"],
         ["CreateShare"] = ["form_record_id", "record_share_id", "recipient", "recipient_role"],
         ["RevokeShare"] = ["form_record_id", "record_share_id"],

@@ -1,0 +1,131 @@
+namespace AuthorizationAuthority.Contracts.V1;
+
+// Phase C12 WP1 (WP-0 §3.3, §3.4, §3.8.1) — the export-authorization service. Private internal contract: business workload credential
+// plus the delegated user assertion (revoke also accepts the business workload alone). No call is a security command and no call
+// changes the organization authorization revision. The manifest.json contract and the signed statement are defined in the shared
+// EnterpriseForms.Integrity.Exports namespace (ExportManifestV1, ExportManifestStatementV1), used by both the Authority and the
+// business runtime; see docs/dynamic-forms/export-manifest-seal-format.md.
+
+/// <summary>Resolve modes: <c>Preview</c> persists nothing; <c>Submit</c> creates the authorization; <c>Resume</c> rebinds it to the calling session.</summary>
+public static class ExportResolveModes
+{
+    public const string Preview = "Preview";
+    public const string Submit = "Submit";
+    public const string Resume = "Resume";
+}
+
+/// <summary>Check purposes: generation steps and publication steps check the session binding; download re-checks the consumed download authorization's session.</summary>
+public static class ExportCheckPurposes
+{
+    public const string Generation = "Generation";
+    public const string Publication = "Publication";
+    public const string Download = "Download";
+}
+
+/// <summary>
+/// One export scope as the caller requested it (the Authority resolves it from its own facts only). <c>ScopeKind</c> <c>Form</c> needs
+/// <c>FormDefinitionId</c>; <c>RecordList</c> needs 1..500 distinct <c>FormRecordIds</c>. <c>SelectedFieldDefinitionIds</c> null means
+/// "all readable fields". The selection, options and time zone are bound by the scope digest. <c>ExportJobId</c> is required for
+/// Submit and Resume (the business fixes it before the first call); <c>StepUpEvidence</c> is required for Submit and Resume.
+/// </summary>
+public sealed record ExportScopeRequest(
+    Guid OrganizationId,
+    string SessionDigestBase64,
+    string Mode,
+    Guid? ExportJobId,
+    string ExportIntent,
+    string ExportFormat,
+    string ScopeKind,
+    Guid? FormDefinitionId,
+    IReadOnlyList<Guid>? FormRecordIds,
+    bool RelatedRecordsIncluded,
+    bool DocumentsIncluded,
+    IReadOnlyList<Guid>? SelectedFieldDefinitionIds,
+    string PresentationIanaTimeZoneId,
+    string? StepUpEvidence = null);
+
+/// <summary>A resolved record: its Authority-bound form, current committed operation and revision, and (children) its Authority parent.</summary>
+public sealed record ExportResolvedRecord(Guid FormRecordId, Guid FormDefinitionId, Guid CommittedOperationId, long CommittedContentRevision, Guid? ParentFormRecordId);
+
+/// <summary>
+/// An Authority-held field classification (latest registered published version of the form); the manifest must state the same type and
+/// classification. Labels are not returned (the business shows its own layout label, for readable fields only).
+/// </summary>
+public sealed record ExportFieldClassification(Guid FormDefinitionId, Guid FieldDefinitionId, string FieldDataType, string FieldClassification, string ProtectionMode);
+
+/// <summary>The Authority's resolution. <c>ExportAuthorizationId</c> is null for Preview.</summary>
+public sealed record ExportScopeResolution(
+    string Mode,
+    Guid? ExportAuthorizationId,
+    Guid? ExportJobId,
+    IReadOnlyList<ExportResolvedRecord> Records,
+    IReadOnlyList<Guid> FormDefinitionIds,
+    IReadOnlyList<ExportFieldClassification> Fields,
+    string ScopeDigestHex,
+    string RecordSetDigestHex,
+    DateTimeOffset? ScopeExpiresOn,
+    DateTimeOffset? GenerationDeadlineOn,
+    long AuthorizationRevision,
+    Guid CorrelationId);
+
+public sealed record ExportAuthorizationCheckRequest(Guid OrganizationId, string SessionDigestBase64, string Purpose, Guid? ExportDownloadAuthorizationId = null);
+
+/// <summary>One committed artifact part (sequence from 1, attempt id, SHA-256 of its ciphertext, lower-case hex).</summary>
+public sealed record ExportArtifactPart(int PartSequence, Guid PartAttemptId, string CiphertextSha256Hex);
+
+/// <summary>The Authority-held publication: digests, part list, the canonical statement and its ES256 signature.</summary>
+public sealed record ExportPublication(
+    string ManifestSha256Hex,
+    string RecordSetDigestHex,
+    string ArtifactPartsDigestHex,
+    string? ContentSha256Hex,
+    IReadOnlyList<ExportArtifactPart> Parts,
+    string StatementBase64,
+    string SignatureBase64,
+    string Algorithm,
+    string SigningKeyName,
+    int SigningKeyVersion,
+    DateTimeOffset PublishedOn,
+    DateTimeOffset ArtifactExpiresOn);
+
+/// <summary>A successful Check (every refusal is an error). <c>Publication</c> is present once bound.</summary>
+public sealed record ExportAuthorizationCheckResult(
+    Guid ExportAuthorizationId,
+    Guid ExportJobId,
+    string RecordSetDigestHex,
+    DateTimeOffset? ScopeExpiresOn,
+    DateTimeOffset GenerationDeadlineOn,
+    DateTimeOffset? ArtifactExpiresOn,
+    long AuthorizationRevision,
+    ExportPublication? Publication,
+    Guid CorrelationId);
+
+/// <summary>Bind publication: the exact manifest.json bytes, the committed part list and (CSV only) the CSV content digest.</summary>
+public sealed record BindExportPublicationRequest(Guid OrganizationId, string SessionDigestBase64, string ManifestBase64, IReadOnlyList<ExportArtifactPart> Parts, string? ContentSha256Hex = null);
+
+public sealed record IssueExportDownloadRequest(Guid OrganizationId, string SessionDigestBase64, string? StepUpEvidence = null);
+
+public sealed record ExportDownloadAuthorizationIssued(Guid ExportDownloadAuthorizationId, Guid ExportAuthorizationId, DateTimeOffset ExpiresOn, Guid CorrelationId);
+
+public sealed record ConsumeExportDownloadRequest(Guid OrganizationId, string SessionDigestBase64);
+
+/// <summary>A consumed download authorization: the Authority-held publication the server must verify before the first byte.</summary>
+public sealed record ExportDownloadAdmission(
+    Guid ExportDownloadAuthorizationId,
+    Guid ExportAuthorizationId,
+    Guid ExportJobId,
+    DateTimeOffset ConsumedOn,
+    DateTimeOffset? ScopeExpiresOn,
+    long AuthorizationRevision,
+    ExportPublication Publication,
+    Guid CorrelationId);
+
+/// <summary>Revoke by authorization id or by job id (exactly one). Revoke-only: nothing is ever granted or restored through it.</summary>
+public sealed record RevokeExportAuthorizationRequest(Guid OrganizationId, Guid? ExportAuthorizationId, Guid? ExportJobId, string ReasonCode);
+
+public sealed record ExportAuthorizationRevocation(Guid ExportAuthorizationId, Guid ExportJobId, DateTimeOffset RevokedOn, string ReasonCode, bool AlreadyRevoked, Guid CorrelationId);
+
+/// <summary>A pinned export seal key (from Authority configuration only) with its SHA-256 fingerprint and validity window.</summary>
+public sealed record ExportSigningKey(string KeyName, int KeyVersion, string SubjectPublicKeyInfoBase64, string Sha256FingerprintHex, DateTimeOffset? NotBefore, DateTimeOffset? NotAfter, bool CurrentSigningKey);
+
+public sealed record ExportSigningKeys(string Algorithm, string Domain, bool SigningAvailable, IReadOnlyList<ExportSigningKey> Keys);

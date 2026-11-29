@@ -1,6 +1,7 @@
 using AuthorizationAuthority.Domain.Features.Catalogue;
 using AuthorizationAuthority.Application.Common.Ports;
 using AuthorizationAuthority.Domain.Features.Content;
+using AuthorizationAuthority.Domain.Features.Exports;
 using AuthorizationAuthority.Domain.Features.FieldSearch;
 using AuthorizationAuthority.Application.Features.Content;
 using AuthorizationAuthority.Domain.Features.Journal;
@@ -142,6 +143,39 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
     public InMemorySearchAccessStore SearchAccess => searchAccess ??= new InMemorySearchAccessStore();
 
+    /// <summary>Phase C12 WP1: export authorizations and their download authorizations (tracked by reference, like every list here).</summary>
+    public List<ExportAuthorization> ExportAuthorizations { get; } = [];
+
+    public List<ExportDownloadAuthorization> ExportDownloadAuthorizations { get; } = [];
+
+    private InMemoryExportAuthorizationStore? exports;
+
+    public IExportAuthorizationStore ExportStore => exports ??= new InMemoryExportAuthorizationStore(this);
+
+    private sealed class InMemoryExportAuthorizationStore(InMemoryAuthorityStore owner) : IExportAuthorizationStore
+    {
+        public Task<ExportAuthorization?> FindAsync(Guid exportAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ExportAuthorizations.FirstOrDefault(a => a.ExportAuthorizationId == exportAuthorizationId));
+
+        public Task<ExportAuthorization?> FindByJobAsync(Guid organizationId, Guid exportJobId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ExportAuthorizations.FirstOrDefault(a => a.OrganizationId == organizationId && a.ExportJobId == exportJobId));
+
+        public void Add(ExportAuthorization authorization)
+        {
+            if (owner.ExportAuthorizations.Any(a => a.OrganizationId == authorization.OrganizationId && a.ExportJobId == authorization.ExportJobId))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_export_authorization_job");
+            }
+
+            owner.ExportAuthorizations.Add(authorization);
+        }
+
+        public Task<ExportDownloadAuthorization?> FindDownloadAuthorizationAsync(Guid exportDownloadAuthorizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.ExportDownloadAuthorizations.FirstOrDefault(d => d.ExportDownloadAuthorizationId == exportDownloadAuthorizationId));
+
+        public void AddDownloadAuthorization(ExportDownloadAuthorization downloadAuthorization) => owner.ExportDownloadAuthorizations.Add(downloadAuthorization);
+    }
+
     private InMemorySearchAccessStore? searchAccess;
 
     /// <summary>C-149: number of read-write scopes opened.</summary>
@@ -260,6 +294,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public ISearchIndexStore SearchIndex => s.SearchIndex;
 
         public ISearchAccessStore SearchAccess => s.SearchAccess;
+
+        public IExportAuthorizationStore Exports => s.ExportStore;
 
         public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
 
