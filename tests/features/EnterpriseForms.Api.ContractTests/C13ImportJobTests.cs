@@ -441,11 +441,12 @@ public sealed class C13ImportJobTests
         var stored = world.Store.Jobs.Single();
         stored.MappingConfigurationJson = stored.MappingConfigurationJson!.Replace("\"DoNotImport\"", "\"Field\"", StringComparison.Ordinal).Replace("\"fieldKey\":null", "\"fieldKey\":\"name\"", StringComparison.Ordinal);
 
-        var failed = await Assert.ThrowsAnyAsync<Exception>(() => world.Execution.AdvanceAsync(Importer, job.ImportJobId, new AdvanceImportRequest(), Ct));
-        Assert.True(failed is BusinessException or ImportMappingFailure, failed.GetType().Name);
+        var failed = await Assert.ThrowsAsync<BusinessException>(() => world.Execution.AdvanceAsync(Importer, job.ImportJobId, new AdvanceImportRequest(), Ct));
+        Assert.Equal("INTEGRITY_VERIFICATION_FAILED", failed.ErrorCode);
         Assert.Empty(world.Authority.Registrations);
         Assert.Empty(world.Records.Attempts);
-        Assert.Contains(world.Store.Jobs.Single().ImportJobState, new[] { ImportJobStates.Failed, ImportJobStates.Approved });
+        Assert.Equal(ImportJobStates.Failed, world.Store.Jobs.Single().ImportJobState);
+        Assert.Equal(ImportErrorCodes.DigestMismatch, world.Store.Jobs.Single().LastErrorCode);
     }
 
     [Fact]
@@ -668,7 +669,4 @@ public sealed class C13ImportJobTests
         Assert.Equal(ImportJobStates.Failed, tampered.Store.Jobs.Single().ImportJobState);
         Assert.Equal(ImportErrorCodes.PartsTampered, tampered.Store.Jobs.Single().LastErrorCode);
     }
-
-    /// <summary>Marker type: a rewritten mapping may also be refused while it is parsed (it is never executed).</summary>
-    private sealed class ImportMappingFailure : Exception;
 }
