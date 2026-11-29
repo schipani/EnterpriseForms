@@ -2816,6 +2816,229 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's own import jobs, newest first (keyset cursor). */
+        get: operations["ListImports"];
+        put?: never;
+        /** Creates an import job for a target form (Idempotency-Key required). Requires the import permission and record creation on the form (403 IMPORT_PERMISSION_REQUIRED). At most 3 open imports per user (429 IMPORT_LIMIT_REACHED). */
+        post: operations["CreateImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/source/chunks/{chunkNumber}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** One acknowledged source chunk (1-based; 4 MiB except the last), encrypted at rest under import-staging. A chunk already received is acknowledged again, never replaced. */
+        put: operations["UploadImportSourceChunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/source/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Completes the source: identifies the format from content (CSV, JSON enterpriseforms.import.records.v1 or a same-organization JsonArchive) and binds the parts digest. */
+        post: operations["CompleteImportSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Stores the mapping (If-Match): CSV columns by index (Field, DoNotImport, SourceRecordKey), exclusions, parsing presets, the owner (the importer or one of the importer's teams) and duplicate detection. Owner, team, share and role columns can only be marked Do not import. */
+        put: operations["UpdateImportMapping"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The no-write dry run: scans and parses the source, maps and validates every item with the shared record validator (errors are collected per row, codes only), and binds the dry-run digest. Writes no record, command, edge, upload session, document job or ledger entry. 503 IMPORT_SCAN_PENDING when the scanner is unavailable (retryable). */
+        post: operations["RunImportDryRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The explicit choice for every duplicate collision group (Exclude or ImportAsNew); never a silent merge. The choices are bound into the approved item set. */
+        post: operations["ResolveImportDuplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approves the dry run (step-up; If-Match). The Authority binds the dry-run digest, parts digest, form versions and layout digests, owner, seed digest and the approved item set to this job, user and session (24 h). 409 IMPORT_DRY_RUN_STALE when the dry run no longer matches. */
+        post: operations["ApproveImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/rebind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebinds the approval to this session after a new sign-in (step-up); items and digests are unchanged, with one bounded 24 h extension. */
+        post: operations["RebindImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Runs one bounded step under the importer's own authorization (at most 25 items, 64 MiB or 10 s): registration batches of approved items, per-record content commits through the create path, and document versions in order. 409 IMPORT_STEP_IN_PROGRESS while another step holds the lease; 409 IMPORT_RESUME_REQUIRED from another session (rebind); 503 when paused by an outage (retryable); 423 on a security or integrity failure (the job failed). */
+        post: operations["AdvanceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancels at the next item boundary: the Authority revokes the approval at once; the report lists committed, registered-only and not-started items from Authority evidence. Nothing is rolled back. */
+        post: operations["CancelImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the caller's imports (ETag "{id}:{revision}"): state, counts from Authority evidence, row issues (codes only) and collision groups. */
+        get: operations["GetImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importJobId}/reports/{reportKind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The dry-run or execution report as CSV (codes, row numbers, item paths, target field keys, source columns by index; no values). Importer only; session and permission rechecked; no-store, attachment. */
+        get: operations["DownloadImportReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-definitions/{formDefinitionId}/record-importers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The users holding the form's record import permission (security administrators only). */
+        get: operations["GetRecordImporters"];
+        /** Grants or revokes the form's record import permission (security administrators; step-up; users only; direct and indirect self-grant refused). Confers no record creation, ownership or field permission. */
+        put: operations["UpdateRecordImporters"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2873,6 +3096,7 @@ export interface components {
             /** @default false */
             useDevelopmentStepUp: boolean;
         };
+        AdvanceImportRequest: Record<string, never>;
         AppointSecurityAdministratorRequest: {
             /** Format: uuid */
             userId: string;
@@ -2913,6 +3137,10 @@ export interface components {
             /** @default false */
             useDevelopmentStepUp: boolean;
             approvalScope?: null | string;
+        };
+        ApproveImportRequest: {
+            /** @default false */
+            useDevelopmentStepUp: boolean;
         };
         AuditAccessEvidenceResponse: {
             /** Format: int64 */
@@ -3105,6 +3333,12 @@ export interface components {
             /** Format: date-time */
             publishedOn: null | string;
         };
+        CompleteImportSourceRequest: {
+            /** Format: int32 */
+            chunkCount: number | string;
+            /** Format: int64 */
+            sourceBytes: number | string;
+        };
         CountryCatalogEntry: {
             countryCode: string;
             countryDisplayName: string;
@@ -3174,6 +3408,10 @@ export interface components {
         CreateGroupDefinitionRequest: {
             groupKey: string;
             groupDisplayName: string;
+        };
+        CreateImportRequest: {
+            /** Format: uuid */
+            targetFormDefinitionId: string;
         };
         CreateMembershipRequestRequest: {
             subjectIdentifier: string;
@@ -4061,6 +4299,115 @@ export interface components {
             groupDisplayName: string;
             lifecycleStatus: string;
         };
+        ImportCollisionGroupResponse: {
+            /** Format: int32 */
+            collisionGroup: number | string;
+            collisionKind: string;
+            rowNumbers: (number | string)[];
+            choice: null | string;
+        };
+        ImportColumnMapping: {
+            /** Format: int32 */
+            columnIndex: number | string;
+            target: string;
+            fieldKey?: null | string;
+        };
+        ImportDuplicateChoice: {
+            /** Format: int32 */
+            collisionGroup: number | string;
+            choice: string;
+        };
+        ImportJobPageResponse: {
+            jobs: components["schemas"]["ImportJobResponse"][];
+            nextCursor: null | string;
+        };
+        ImportJobResponse: {
+            /** Format: uuid */
+            importJobId: string;
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            targetFormDefinitionId: string;
+            /** Format: uuid */
+            targetFormVersionId: null | string;
+            sourceFormat: null | string;
+            importJobState: string;
+            /** Format: int64 */
+            importJobRevision: number | string;
+            eTag: string;
+            /** Format: int64 */
+            sourceBytes: number | string;
+            receivedChunkNumbers: (number | string)[];
+            /** Format: int32 */
+            itemCount: number | string;
+            /** Format: int32 */
+            validItemCount: number | string;
+            /** Format: int32 */
+            errorItemCount: number | string;
+            /** Format: int32 */
+            excludedItemCount: number | string;
+            /** Format: int32 */
+            documentEntryCount: number | string;
+            /** Format: int32 */
+            committedItemCount: number | string;
+            /** Format: int32 */
+            registeredOnlyItemCount: number | string;
+            /** Format: int32 */
+            notStartedItemCount: number | string;
+            /** Format: int32 */
+            rejectedDocumentCount: number | string;
+            /** Format: int32 */
+            committedDocumentVersionCount: number | string;
+            ownerSubjectKind: string;
+            /** Format: uuid */
+            ownerTeamId: null | string;
+            duplicateDetectionEnabled: boolean;
+            mappingConfigured: boolean;
+            lastErrorCode: null | string;
+            stateReasonCode: null | string;
+            retryable: boolean;
+            /** Format: date-time */
+            createdOn: string;
+            /** Format: date-time */
+            dryRunCompletedOn: null | string;
+            /** Format: date-time */
+            approvedOn: null | string;
+            /** Format: date-time */
+            expiresOn: null | string;
+            /** Format: date-time */
+            terminalOn: null | string;
+            processingPausesWhenTabsClosed: boolean;
+            availableReports: string[];
+            collisionGroups: components["schemas"]["ImportCollisionGroupResponse"][];
+            rowIssues: components["schemas"]["ImportRowIssueResponse"][];
+        };
+        ImportParsingPresets: {
+            /** @default yyyy-MM-dd */
+            dateFormat: string;
+            /** @default Invariant */
+            numberFormat: string;
+            /** @default Etc/UTC */
+            timeZone: string;
+        };
+        ImportRowIssueResponse: {
+            /** Format: int32 */
+            rowNumber: number | string;
+            itemPath: string;
+            outcome: string;
+            codes: string[];
+            fieldKeys: string[];
+            columnIndexes: (number | string)[];
+        };
+        ImportSourceChunkReceiptResponse: {
+            /** Format: uuid */
+            importJobId: string;
+            /** Format: int32 */
+            chunkNumber: number | string;
+            /** Format: int64 */
+            chunkBytes: number | string;
+            receivedChunkNumbers: (number | string)[];
+            alreadyReceived: boolean;
+        };
         LanguageCatalogEntry: {
             languageCode: string;
             languageDisplayName: string;
@@ -4571,6 +4918,10 @@ export interface components {
             records: components["schemas"]["ReassignedRecordResponse"][];
             truncated: boolean;
         };
+        RebindImportRequest: {
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
         ReclassifyFieldRequest: {
             targetClassification: string;
             approvalReference: string;
@@ -4605,6 +4956,11 @@ export interface components {
         RecordGroupValuesRequest: {
             groupKey: string;
             occurrences: components["schemas"]["RecordOccurrenceValuesRequest"][];
+        };
+        RecordImportersResponse: {
+            /** Format: uuid */
+            formDefinitionId: string;
+            importers: components["schemas"]["FormAccessSubjectResponse"][];
         };
         RecordLifecycleRequest: {
             /** Format: int64 */
@@ -4931,6 +5287,9 @@ export interface components {
         };
         RequestFieldProtectionReconciliationRequest: {
             requestReason: string;
+        };
+        ResolveImportDuplicatesRequest: {
+            choices: components["schemas"]["ImportDuplicateChoice"][];
         };
         RestoreFieldChangeResponse: {
             fieldKey: string;
@@ -5608,6 +5967,16 @@ export interface components {
             /** Format: uuid */
             expectedLayoutVersionId?: null | string;
         };
+        UpdateImportMappingRequest: {
+            columns: null | components["schemas"]["ImportColumnMapping"][];
+            excludedSourceKeys: null | string[];
+            excludeFieldsNotInTargetVersion: boolean;
+            presets: null | components["schemas"]["ImportParsingPresets"];
+            ownerSubjectKind: string;
+            /** Format: uuid */
+            ownerTeamId: null | string;
+            duplicateDetection: boolean;
+        };
         UpdateOptionListRequest: {
             /** Format: int64 */
             expectedOptionListRevision: number | string;
@@ -5634,6 +6003,12 @@ export interface components {
             defaultNumberFormatPresetKey: string;
         };
         UpdateRecordExportersRequest: {
+            grantUserIds: null | string[];
+            revokeUserIds: null | string[];
+            /** @default false */
+            useDevelopmentStepUp: boolean;
+        };
+        UpdateRecordImportersRequest: {
             grantUserIds: null | string[];
             revokeUserIds: null | string[];
             /** @default false */
@@ -11089,6 +11464,863 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportJobPageResponse"];
+                };
+            };
+        };
+    };
+    ListImports: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobPageResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UploadImportSourceChunk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+                chunkNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["Stream"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportSourceChunkReceiptResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CompleteImportSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteImportSourceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateImportMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateImportMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RunImportDryRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ResolveImportDuplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveImportDuplicatesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ApproveImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveImportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RebindImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RebindImportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdvanceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceImportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DownloadImportReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importJobId: string;
+                reportKind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetRecordImporters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordImportersResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateRecordImporters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRecordImportersRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
