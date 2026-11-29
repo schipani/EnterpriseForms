@@ -113,7 +113,7 @@ test.describe("Phase C12 export pages (automated accessibility)", () => {
   });
 
   const pages: { name: string; persona: Persona; path: () => string; open?: (page: Page) => Promise<void>; ready: RegExp }[] = [
-    { name: "PG-068 New export (one record)", persona: "clerk", path: () => `/app/records/${recordId}`, open: (page) => openRecordExport(page, recordId), ready: /Readable fields|You can read no field/ },
+    { name: "PG-068 New export (one record)", persona: "clerk", path: () => `/app/records/${recordId}`, open: (page) => openRecordExport(page, recordId), ready: /readable in \d+ record|You can read no field/ },
     { name: "PG-068 New export (no scope)", persona: "clerk", path: () => "/app/exports/new", ready: /Choose a form to export/ },
     { name: "PG-026 My jobs", persona: "clerk", path: () => "/app/jobs", ready: /JSON archive export/ },
   ];
@@ -141,7 +141,7 @@ test.describe("Phase C12 export pages (automated accessibility)", () => {
   test("PG-068 is operable with the keyboard: choosing CSV disables documents and related records", async ({ page }) => {
     await signIn(page, "clerk");
     await openRecordExport(page, recordId);
-    await expect(page.getByText(/Readable fields|You can read no field/).first()).toBeVisible();
+    await expect(page.getByText(/readable in \d+ record|You can read no field/).first()).toBeVisible();
     const json = page.getByRole("radio", { name: /JSON archive/ });
     await json.focus();
     await page.keyboard.press("ArrowDown");
