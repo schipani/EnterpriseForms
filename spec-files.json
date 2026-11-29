@@ -4,8 +4,8 @@
   "entries": [
     {
       "path": "CLAUDE-DESIGN.MD",
-      "sha256": "6651ccd255620d42879e893c771c2f6cde5a1051f7667fd05bf3678ab92f4ee0",
-      "bytes": 173344
+      "sha256": "df7a0b49479faf6fa0c836dbb18c8cefeda09bd42287b2d7fa98b450ea2eca5d",
+      "bytes": 175026
     },
     {
       "path": "CLAUDE.md",
@@ -139,13 +139,13 @@
     },
     {
       "path": "docs/architecture/ADR-ARCH-001-feature-vertical-slices.md",
-      "sha256": "a822aabc02e73fac8248a251b68d0380e11b5692cf9aa038704eadbd2794c0c0",
+      "sha256": "49e2989add2994c136263b0a9b363ee95ac6861acde22553e93deed1ca3562f9",
       "bytes": 2649
     },
     {
       "path": "docs/architecture/FEATURE_OWNERSHIP_MATRIX.md",
-      "sha256": "16e86b1a96793ad91dcc02821336c67577cda296a396f7b905869db0f6ae2630",
-      "bytes": 22585
+      "sha256": "ec6a7dfdc106f6295d1546fa27d0aed1266b75d23c27c4b13a71b8083f37a7c7",
+      "bytes": 24868
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
@@ -1039,8 +1039,8 @@
     },
     {
       "path": "docs/ui/SCREEN_IMPLEMENTATION_MATRIX.md",
-      "sha256": "7bd073f823035426283c9d0393dc061676e9e1ff4b37a6b9888efae1b8db19e2",
-      "bytes": 14989
+      "sha256": "4c732470eb980335947025846ee3c53c7c1c25b6b603ee6291ec5758b04e60ca",
+      "bytes": 16509
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",
@@ -1404,8 +1404,8 @@
     },
     {
       "path": "scripts/validate-specifications.py",
-      "sha256": "4723da23ce7c84998b6039c98ede0c598da5beee329cbeb60b1fb59113c84544",
-      "bytes": 2993
+      "sha256": "6d984851eaf50b99aa50df98574498d9fad4b718214631ccec11694899a900ec",
+      "bytes": 3013
     },
     {
       "path": "security_hardening/SEARCH_CAPABILITY_MATRIX.csv",
