@@ -1,14 +1,19 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import { signOut } from "./support";
+import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import { signIn, signOut } from "./support";
 
 /**
  * PB-14 automated design validation (docs/testing/PB14_UI_DESIGN_ACCEPTANCE_TESTS.csv): axe-core WCAG 2.2 AA scans and
  * reflow checks at 320/768/1440 px plus the 200%/400% zoom equivalents (CSS viewport 720/320 px wide), keyboard-only
  * navigation of the dashboard, a record, the designer (incl. dialog focus trap and keyboard reorder), the upload
- * tray and the component gallery. Runs after accused-workflow.spec.ts (alphabetical, single worker) and uses the
- * record and forms it created. Human NVDA/VoiceOver review (PB14-16/17) is tracked separately in
+ * tray and the component gallery. Human NVDA/VoiceOver review (PB14-16/17) is tracked separately in
  * docs/ui/PB14_MANUAL_ACCEPTANCE_CHECKLIST.md — this file does not claim it.
+ *
+ * C12-VF1 R8: the spec is self-contained. It no longer relies on the record and forms of accused-workflow.spec.ts: its setup publishes
+ * its own AccusedAddress and Accused forms (fields, a related list and a document collection, so a record has the Details, Related
+ * records, Documents, Sharing and access, Activity and History tabs) and the clerk's Accused record through the business API, with the
+ * personas' own sessions (the calls the SPA makes). The former single scan test is split per surface, each with its own time budget, so
+ * the heavy component-gallery scans no longer exhaust a shared budget; every surface, width and zoom of the former test is still scanned.
  */
 const VIEWPORTS = [
   { id: "PB14-10", name: "320 phone", width: 320, height: 720 },
@@ -18,10 +23,39 @@ const VIEWPORTS = [
   { id: "PB14-14", name: "400% zoom equivalent (320 css px, 256 tall)", width: 320, height: 256 },
 ] as const;
 
-async function signIn(page: Page, persona: "owner" | "designer" | "clerk" | "reader") {
-  await page.goto("/login");
-  await page.getByRole("button", { name: new RegExp("\\(" + persona + "\\)$") }).click();
-  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+const run = Date.now().toString(36);
+const accusedFormName = `Accused pb14 ${run}`;
+
+type Json = Record<string, unknown>;
+
+async function ok(response: APIResponse): Promise<Json> {
+  expect(response.ok(), `${response.url()} → ${response.status()}: ${await response.text()}`).toBe(true);
+  return response.status() === 204 ? {} : ((await response.json()) as Json);
+}
+
+/** The persona's own session (cookie + CSRF token), exactly as the SPA uses it. */
+async function apiAs(page: Page) {
+  const session = (await (await page.request.get("/api/v1/session")).json()) as { csrfToken: string };
+  const headers = () => ({ "X-CSRF-Token": session.csrfToken, "Idempotency-Key": `e2e-pb14-${run}-${Math.random().toString(36).slice(2)}` });
+  return {
+    get: async (path: string) => ok(await page.request.get(path)),
+    post: async (path: string, data: unknown) => ok(await page.request.post(path, { data, headers: headers() })),
+    put: async (path: string, data: unknown) => ok(await page.request.put(path, { data, headers: headers() })),
+  };
+}
+
+type Api = Awaited<ReturnType<typeof apiAs>>;
+
+const field = (id: string, control: string, label: string, columnSpan: number, extra: Json = {}) => ({ kind: "field", fieldDefinitionId: id, control, label, required: false, layout: { columnSpan, startOnNewRow: false }, validation: {}, ...extra });
+
+async function addField(api: Api, formId: string, fieldKey: string, fieldDisplayName: string, fieldDataType: string): Promise<string> {
+  return (await api.post(`/api/v1/form-definitions/${formId}/fields`, { fieldKey, fieldDisplayName, fieldDescription: "", fieldDataType, options: null }))["fieldDefinitionId"] as string;
+}
+
+async function publishLayout(api: Api, formId: string, title: string, sections: Json[], reason: string) {
+  const draft = (await api.get(`/api/v1/form-definitions/${formId}`))["draft"] as Json | null;
+  const saved = await api.put(`/api/v1/form-definitions/${formId}/draft`, { expectedDraftRevision: draft ? Number(draft["draftRevision"]) : 0, layoutJson: JSON.stringify({ layoutSchemaVersion: 2, title, sections }) });
+  await api.post(`/api/v1/form-definitions/${formId}/publish`, { expectedDraftRevision: Number(saved["draftRevision"]), expectedCurrentVersionNumber: 0, changeReason: reason });
 }
 
 async function scan(page: Page, label: string) {
@@ -32,74 +66,137 @@ async function scan(page: Page, label: string) {
   expect(overflow, `${label}: horizontal overflow`).toBeLessThanOrEqual(0);
 }
 
-async function openLatestAccusedRecord(page: Page): Promise<string> {
-  // My Records sorts the complete authorized set by last change (C-29), so on a long-lived stack the latest Accused record
-  // need not be on the first page: page through the same list API the page uses, then open the record through the UI.
-  let token: string | null = null;
-  let recordId: string | undefined;
-  do {
-    const response = await page.request.get(`/api/v1/form-records?pageSize=100${token ? `&continuationToken=${encodeURIComponent(token)}` : ""}`);
-    expect(response.ok()).toBeTruthy();
-    const body = (await response.json()) as { items: Array<{ formRecordId: string; formDefinitionName: string }>; continuationToken: string | null };
-    recordId = body.items.find((item) => /^Accused /i.test(item.formDefinitionName))?.formRecordId;
-    token = body.continuationToken;
-  } while (!recordId && token);
-  expect(recordId, "an Accused record visible to the persona").toBeTruthy();
-  await page.goto("/app/records");
-  await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
-  await page.goto(`/app/records/${recordId}`);
-  await expect(page.getByText("Integrity: Verified")).toBeVisible({ timeout: 60_000 });
-  return page.url();
-}
-
-async function openLatestDesigner(page: Page): Promise<void> {
-  await page.goto("/app/forms");
-  // The first Accused form this persona may design (a long-lived stack can list Accused forms it may only use).
-  await page.getByRole("row", { name: /^Accused /i }).filter({ has: page.getByRole("link", { name: "Design" }) }).first().getByRole("link", { name: "Design" }).click();
-  await expect(page.getByRole("tab", { name: "Design" })).toBeVisible();
-}
+test.describe.configure({ mode: "serial" });
 
 test.describe("PB-14 automated accessibility and responsive validation", () => {
-  test("login, dashboard, records, record, uploads, gallery and designer pass axe WCAG 2.2 AA at every width (PB14-10..14, 22, 23, 32)", async ({ page }) => {
-    test.setTimeout(600_000);
+  let recordId = "";
+
+  test("setup: the designer publishes AccusedAddress and Accused (related list, document collection); the clerk creates an Accused record", async ({ page }) => {
+    test.setTimeout(240_000);
+    await signIn(page, "designer");
+    const designer = await apiAs(page);
+    const users = (await designer.get("/api/v1/users")) as unknown as Array<{ userId: string; displayName: string }>;
+    const clerkId = users.find((user) => /Casey Clerk/.test(user.displayName))?.userId;
+    expect(clerkId, "directory user Casey Clerk").toBeTruthy();
+
+    const addressName = `AccusedAddress pb14 ${run}`;
+    const address = ((await designer.post("/api/v1/form-definitions/designer", { formDefinitionName: addressName, formDefinitionDescription: `synthetic PB-14 ${run}`, formUserUserIds: [clerkId], formUserTeamIds: [] }))["summary"] as Json)["formDefinitionId"] as string;
+    const street = await addField(designer, address, "street_address", "Street address", "String");
+    const city = await addField(designer, address, "city_name", "City", "String");
+    await publishLayout(designer, address, addressName, [{ sectionKey: "main", title: "Address", gridColumns: 4, elements: [field(street, "text", "Street address", 4), field(city, "text", "City", 2)] }], "PB-14 address layout");
+
+    const accused = ((await designer.post("/api/v1/form-definitions/designer", { formDefinitionName: accusedFormName, formDefinitionDescription: `synthetic PB-14 ${run}`, formUserUserIds: [clerkId], formUserTeamIds: [] }))["summary"] as Json)["formDefinitionId"] as string;
+    const given = await addField(designer, accused, "given_name", "Given name", "String");
+    const family = await addField(designer, accused, "family_name", "Family name", "String");
+    const birth = await addField(designer, accused, "date_of_birth", "Date of birth", "Date");
+    const documents = await addField(designer, accused, "case_documents", "Case documents", "File");
+    const relationship = await designer.post(`/api/v1/form-definitions/${accused}/relationships`, { childFormDefinitionId: address, relationshipDefinitionKey: "accused_address_list", relationshipDisplayName: "Addresses", minimumChildCount: 0, maximumChildCount: 10 });
+    await publishLayout(
+      designer,
+      accused,
+      accusedFormName,
+      [
+        { sectionKey: "identity", title: "Identity", gridColumns: 4, elements: [field(given, "text", "Given name", 2), field(family, "text", "Family name", 2), field(birth, "date", "Date of birth", 2)] },
+        {
+          sectionKey: "related",
+          title: "Related",
+          gridColumns: 4,
+          elements: [
+            { kind: "relatedFormList", formRelationshipDefinitionId: relationship["formRelationshipDefinitionId"], label: "Addresses", layout: { columnSpan: 4, startOnNewRow: true }, summaryFieldKeys: ["street_address", "city_name"] },
+            { kind: "documentCollection", fieldDefinitionId: documents, label: "Case documents", layout: { columnSpan: 4, startOnNewRow: true }, upload: { allowMultiple: true, maxFiles: 10, maxFileSizeBytes: 20 * 1024 * 1024, allowedContentTypes: ["application/pdf", "text/plain"] } },
+          ],
+        },
+      ],
+      "PB-14 accused layout",
+    );
+    await signOut(page);
+
+    await signIn(page, "clerk");
+    const clerk = await apiAs(page);
+    await expect(async () => {
+      recordId = (await clerk.post(`/api/v1/form-definitions/${accused}/records`, { values: { given_name: "Avery", family_name: `Pb14 ${run}`, date_of_birth: "1990-02-28" }, ownerTeamId: null, groups: [] }))["formRecordId"] as string;
+    }).toPass({ timeout: 60_000 });
+    await expect(async () => {
+      const projection = await clerk.get(`/api/v1/form-records/${recordId}/projection`);
+      expect(Number((projection["record"] as Json)["contentRevision"])).toBeGreaterThan(0);
+    }).toPass({ timeout: 60_000 });
+    await signOut(page);
+  });
+
+  /** The seeded record, reached through My Records first (the list page is part of the scanned flow). */
+  async function openSeededRecord(page: Page): Promise<string> {
+    expect(recordId, "the setup's Accused record").not.toBe("");
+    await page.goto("/app/records");
+    await expect(page.getByRole("heading", { level: 1, name: "My Records" })).toBeVisible();
+    await page.goto(`/app/records/${recordId}`);
+    await expect(page.getByText("Integrity: Verified")).toBeVisible({ timeout: 60_000 });
+    return page.url();
+  }
+
+  /** The seeded Accused form's designer, opened from the forms catalog. */
+  async function openSeededDesigner(page: Page): Promise<void> {
+    await page.goto("/app/forms");
+    await page.getByRole("row", { name: new RegExp(`^${accusedFormName}`) }).getByRole("link", { name: "Design" }).first().click();
+    await expect(page.getByRole("tab", { name: "Design" })).toBeVisible();
+  }
+
+  test("login passes axe WCAG 2.2 AA at every width (PB14-10..14)", async ({ page }) => {
+    test.setTimeout(180_000);
     for (const viewport of VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/login");
       await expect(page.getByRole("heading", { level: 1, name: "Sign in", exact: true })).toBeVisible();
       await scan(page, `${viewport.id} login @${viewport.name}`);
     }
+  });
 
+  test("dashboard, records, record details, record access and uploads pass axe WCAG 2.2 AA at every width (PB14-10..14, 22, 23)", async ({ page }) => {
+    test.setTimeout(420_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, "clerk");
-    const recordUrl = await openLatestAccusedRecord(page);
+    const recordUrl = await openSeededRecord(page);
     for (const viewport of VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/app/dashboard");
       await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
       await scan(page, `${viewport.id} dashboard @${viewport.name}`);
       await page.goto("/app/records");
-      await expect(page.getByRole("heading", { level: 1, name: "Records" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "My Records" })).toBeVisible();
       await scan(page, `${viewport.id} records @${viewport.name}`);
       await page.goto(recordUrl);
       await expect(page.getByText("Integrity: Verified")).toBeVisible({ timeout: 60_000 });
       await scan(page, `${viewport.id} record details @${viewport.name}`);
-      await page.getByRole("tab", { name: "Access" }).click();
+      await page.getByRole("tab", { name: "Sharing and access" }).click();
+      await expect(page.getByText("Your permissions on this record")).toBeVisible();
       await scan(page, `${viewport.id} record access @${viewport.name}`);
       await page.goto("/app/uploads");
       await expect(page.getByRole("heading", { level: 1, name: "Upload Center" })).toBeVisible();
       await scan(page, `${viewport.id} uploads @${viewport.name}`);
+    }
+    await signOut(page);
+  });
+
+  test("the component gallery passes axe WCAG 2.2 AA at every width (PB14-10..14, 32)", async ({ page }) => {
+    // The development-only gallery renders every shared control and state, so each scan is the heaviest of this file: its own budget.
+    test.setTimeout(600_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page, "clerk");
+    for (const viewport of VIEWPORTS) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/app/gallery");
       await expect(page.getByRole("heading", { name: "Component gallery" })).toBeVisible();
       await scan(page, `${viewport.id} gallery @${viewport.name}`);
     }
-    await page.getByRole("button", { name: /Account menu/ }).click();
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await signOut(page);
+  });
 
+  test("the designer (design view, inspector, Configure Field, fields, form permissions, Edit and Add field dialogs) passes axe WCAG 2.2 AA at every width (PB14-10..14)", async ({ page }) => {
+    test.setTimeout(600_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, "designer");
     for (const viewport of VIEWPORTS) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await openLatestDesigner(page);
+      await openSeededDesigner(page);
       // C1 designer rebuild: the Design view (sections canvas + inspector) is the default view.
       await scan(page, `${viewport.id} designer design view @${viewport.name}`);
       // Select a tile so the Field Properties inspector is rendered (on narrow widths it is behind the Properties pane switch).
@@ -154,7 +251,10 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await expect(add).toBeHidden();
     }
     await signOut(page);
+  });
 
+  test("the organization data-protection policy card passes axe WCAG 2.2 AA at every width (PB14-10..14)", async ({ page }) => {
+    test.setTimeout(180_000);
     // Phase 1B: the organization data-protection policy card (owner).
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, "owner");
@@ -167,6 +267,7 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
   });
 
   test("keyboard only: skip link, tabs, dialog focus trap and designer reorder (PB14-15, 25, 29)", async ({ page }) => {
+    test.setTimeout(180_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(page, "clerk");
     // Skip link is the first focusable element on every page and lands in main.
@@ -183,25 +284,24 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
     expect(await page.evaluate(() => document.activeElement?.closest("main") !== null || document.activeElement?.tagName === "MAIN")).toBe(true);
 
     // Record tabs follow the WAI-ARIA tabs pattern: arrow keys move the active tab without a mouse.
-    const recordUrl = await openLatestAccusedRecord(page);
-    // Accused records have Details, Related records, Documents, Sharing and access, Activity and history (C-30).
+    const recordUrl = await openSeededRecord(page);
+    // Accused records have Details, Related records, Documents, Sharing and access, Activity and History (C-30, C10).
     await page.getByRole("tab", { name: "Details" }).focus();
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: "Related records" })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("tab", { name: "Access" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Sharing and access" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText("Your permissions on this record")).toBeVisible();
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
     expect(recordUrl).toContain("/app/records/");
-    await page.getByRole("button", { name: /Account menu/ }).click();
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await signOut(page);
 
     // Designer: dialog traps focus and closes on Escape, returning focus to the opener.
     await signIn(page, "designer");
-    await openLatestDesigner(page);
+    await openSeededDesigner(page);
     await page.getByRole("tab", { name: /^Fields/ }).click();
     const opener = page.getByRole("button", { name: "Add field", exact: true });
     await opener.focus();
