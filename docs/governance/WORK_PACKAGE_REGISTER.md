@@ -320,3 +320,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** C13 implementation (authorized in one consolidated PR, not to be merged), formal C10/C11/C12/C13 acceptance, production or Azure change, C14.
 
 **Next permitted step:** integrate this design PR (#96); implement C13 Development/Test.
+
+## Direct development checkpoint 24 — 2026-11-29 (DOC-MO1 corrected; C-216)
+
+- **Corrected:** C12 WP-0 §18 R7 in shared Documents/Exports code (§19); focused Stage B `20261129-114721-4aefb6af` and `20261129-120537-a3cd2a10`; AI review, no blocking finding.
+- **Residual:** no Authority record quarantine from the business API (recorded).
+- **Not done:** formal C10/C11/C12 acceptance, production or Azure change.
+
+**Next permitted step:** conditional integration of this PR; C13 document import may integrate after it.

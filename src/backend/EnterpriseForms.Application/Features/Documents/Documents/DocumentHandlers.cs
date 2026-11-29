@@ -64,6 +64,9 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
         return new DocumentDetailResponse(Summary(current, "Ready"), listed);
     }
 
+    /// <summary>DOC-MO1: the stable code of a committed document version whose stored ciphertext is confirmed missing.</summary>
+    public const string MissingContentCode = "DOCUMENT_CONTENT_MISSING";
+
     public sealed record DownloadContent(string FileName, string ContentType, long Length, Func<Stream, CancellationToken, Task> WriteTo);
 
     /// <summary>
@@ -112,7 +115,27 @@ public sealed class DocumentHandlers(IBusinessStore store, IFileStorageProvider 
         var admission = DocumentStreamAdmission.Of(verified, target, historic: !ReferenceEquals(target, current));
         return new DownloadContent(captured.OriginalFileName, captured.DetectedContentType, captured.PlaintextSizeBytes, async (output, ct) =>
         {
-            await using var ciphertext = await storage.OpenReadAsync(StorageArea.Documents, captured.StorageObjectKey, ct).ConfigureAwait(false);
+            Stream opened;
+            try
+            {
+                opened = await storage.OpenReadAsync(StorageArea.Documents, captured.StorageObjectKey, ct).ConfigureAwait(false);
+            }
+            catch (StoredObjectMissingException)
+            {
+                // DOC-MO1 (G14 4R item 3): the accepted version's ciphertext is gone. Nothing is released, no other version is substituted,
+                // and the existing integrity incident is recorded (deduplicated per record). Not retryable. No byte has been written yet.
+                await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, formRecordId, SecurityIncidentDetectionSources.DocumentVersionDownload, MissingContentCode), CancellationToken.None).ConfigureAwait(false);
+                await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Document, AuditActions.DocumentDownloadFailed, "document content missing from storage; nothing released", formRecordId, "Failed",
+                    new { fileAttachmentId, versionNumber = captured.VersionNumber, reasonCode = MissingContentCode }, CancellationToken.None).ConfigureAwait(false);
+                throw new BusinessException(MissingContentCode, 423, "the stored content of this document is missing; nothing was released and the problem was reported");
+            }
+            catch (IOException)
+            {
+                // A transient storage outage: fail closed with a classified, retryable answer (DOC-MO1 keeps it distinct from missing bytes).
+                throw new BusinessException("STORAGE_UNAVAILABLE", 503, "document storage cannot be read right now; try again");
+            }
+
+            await using var ciphertext = opened;
             await using var rechecked = new RecheckedDownloadStream(output, recheckCt => RecheckAsync(context, formRecordId, admission, recheckCt), streamOptions.RecheckInterval, clock, admittedAt);
             try
             {

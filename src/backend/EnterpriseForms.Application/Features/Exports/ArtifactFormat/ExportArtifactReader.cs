@@ -108,7 +108,19 @@ public sealed class ExportArtifactReader(IExportArtifactCipher cipher, IFileStor
                             await onEntryEnd(entry, ct).ConfigureAwait(false);
                         }
                     });
-                await using var blob = await storage.OpenReadAsync(StorageArea.Exports, part.StorageObjectKey, cancellationToken).ConfigureAwait(false);
+                Stream opened;
+                try
+                {
+                    opened = await storage.OpenReadAsync(StorageArea.Exports, part.StorageObjectKey, cancellationToken).ConfigureAwait(false);
+                }
+                catch (StoredObjectMissingException)
+                {
+                    // DOC-MO1 (G14): a published part is gone, so the artifact no longer authenticates (tamper handling: incident and
+                    // invalidation), never the transient storage answer an IOException produces.
+                    throw new ExportArtifactFormatException("PART_OBJECT_MISSING");
+                }
+
+                await using var blob = opened;
                 await using var hashing = new HashingReadStream(blob);
                 await cipher.DecryptPartAsync(hashing, parser, new ExportPartIdentity(organizationId, exportJobId, part.PartSequenceNumber, part.PartAttemptId, kind == ExportPartKinds.Manifest),
                     part.EncryptionKeyReference, part.WrappedDataKeyBytes, cancellationToken).ConfigureAwait(false);

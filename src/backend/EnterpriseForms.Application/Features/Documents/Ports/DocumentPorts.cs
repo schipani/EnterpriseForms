@@ -22,6 +22,12 @@ public interface IFileStorageProvider
     /// <summary>Assembles the staged chunks 0..chunkCount-1 into one readable object (block list commit).</summary>
     Task CommitStagedChunksAsync(string objectKey, int chunkCount, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Opens an object for reading. For the committed areas (<see cref="StorageArea.Documents"/>, <see cref="StorageArea.Exports"/>) a
+    /// confirmed absent object throws <see cref="StoredObjectMissingException"/> (DOC-MO1); every other failure to open is an
+    /// <see cref="IOException"/>. A deletion or overwrite after the stream was opened surfaces from the stream's reads (the download
+    /// is aborted; it is not classified as missing bytes).
+    /// </summary>
     Task<Stream> OpenReadAsync(StorageArea area, string objectKey, CancellationToken cancellationToken);
 
     Task UploadAsync(StorageArea area, string objectKey, Stream content, string contentType, CancellationToken cancellationToken);
@@ -29,6 +35,19 @@ public interface IFileStorageProvider
     Task DeleteAsync(StorageArea area, string objectKey, CancellationToken cancellationToken);
 
     Task<(bool Ready, string Detail)> ProbeAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// DOC-MO1 (G14, CLAUDE.md 4R item 3): the storage provider confirmed that a committed object (a document ciphertext version or an
+/// export artifact part) does not exist (Azure <c>BlobNotFound</c>). Accepted state references bytes that are gone (data loss, or deletion
+/// by a storage-level writer), so this is an integrity failure, never a transient outage. It is deliberately NOT an
+/// <see cref="IOException"/>, so no retry path absorbs it: callers fail closed, never substitute another version, and record the existing
+/// integrity incident. A transient or otherwise unclassified storage failure (timeouts, 5xx, 403, a missing container) stays an
+/// <see cref="IOException"/>.
+/// </summary>
+public sealed class StoredObjectMissingException(StorageArea area, Exception? inner = null) : Exception("committed storage object missing: " + area, inner)
+{
+    public StorageArea Area { get; } = area;
 }
 
 public sealed record ScanResult(string Verdict, string ScannerName, string? SignatureName, string? Detail);

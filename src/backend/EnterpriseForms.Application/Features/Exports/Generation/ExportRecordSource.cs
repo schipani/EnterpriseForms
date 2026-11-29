@@ -194,7 +194,20 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(document);
-        await using var ciphertext = await storage.OpenReadAsync(StorageArea.Documents, document.StorageObjectKey, cancellationToken).ConfigureAwait(false);
+        Stream opened;
+        try
+        {
+            opened = await storage.OpenReadAsync(StorageArea.Documents, document.StorageObjectKey, cancellationToken).ConfigureAwait(false);
+        }
+        catch (StoredObjectMissingException ex)
+        {
+            // DOC-MO1 (G14): an exported document version's accepted ciphertext is gone: an integrity failure (job Failed, incident), never
+            // the transient storage pause an IOException produces.
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, document.FormRecordId, ExportIncidentSources.Generation, "EXPORT_DOCUMENT_CONTENT_MISSING"), CancellationToken.None).ConfigureAwait(false);
+            throw new ExportRecordException(ExportRecordFailures.Integrity, "DOCUMENT_CONTENT_MISSING", document.FormRecordId, ex);
+        }
+
+        await using var ciphertext = opened;
         try
         {
             await encryption.DecryptVerifiedAsync(ciphertext, sink, document.Envelope, new FileEncryptionContext(context.OrganizationId, document.FormRecordId, document.FileAttachmentId, document.VersionNumber), cancellationToken).ConfigureAwait(false);

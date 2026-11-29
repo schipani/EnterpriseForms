@@ -388,7 +388,8 @@ internal sealed class C12ExportWorld
 
         public Task<Stream> OpenReadAsync(StorageArea area, string objectKey, CancellationToken cancellationToken) =>
             Unavailable ? throw new IOException("storage unavailable")
-            : Objects.TryGetValue((area, objectKey), out var bytes) ? Task.FromResult<Stream>(new MemoryStream(bytes, writable: false)) : throw new IOException("blob not found");
+            : Objects.TryGetValue((area, objectKey), out var bytes) ? Task.FromResult<Stream>(new MemoryStream(bytes, writable: false))
+            : area == StorageArea.Staging ? throw new IOException("blob not found") : throw new StoredObjectMissingException(area); // DOC-MO1: as the real provider
 
         public async Task UploadAsync(StorageArea area, string objectKey, Stream content, string contentType, CancellationToken cancellationToken)
         {

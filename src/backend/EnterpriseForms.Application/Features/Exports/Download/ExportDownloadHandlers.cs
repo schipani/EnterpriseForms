@@ -123,6 +123,13 @@ public sealed class ExportDownloadHandlers(
         }
         catch (Exception ex) when (ex is ExportArtifactFormatException or ExportPartAuthenticationException or ExportSealVerificationException)
         {
+            if (Reason(ex) == MissingPartReason && await EndedByLifecycleAsync(context, job.ExportJobId, cancellationToken).ConfigureAwait(false))
+            {
+                // DOC-MO1 review finding 1: the sweeper expired or purged the job after admission; not tamper evidence (no incident).
+                await AuditFailureAsync(context, exportJobId, "ARTIFACT_PURGED", cancellationToken).ConfigureAwait(false);
+                throw new BusinessException(ExportErrorCodes.Expired, 410, "the export has expired");
+            }
+
             await TamperAsync(context, job, Reason(ex), cancellationToken).ConfigureAwait(false);
             throw new BusinessException(ExportErrorCodes.Invalidated, 409, "the export failed verification and is no longer available");
         }
@@ -209,6 +216,13 @@ public sealed class ExportDownloadHandlers(
             }
             catch (Exception ex) when (ex is ExportArtifactFormatException or ExportPartAuthenticationException)
             {
+                if (Reason(ex) == MissingPartReason && await EndedByLifecycleAsync(context, job.ExportJobId, CancellationToken.None).ConfigureAwait(false))
+                {
+                    // DOC-MO1 review finding 1: an expiry purge during the stream ends it without a tamper incident.
+                    await AuditFailureAsync(context, exportJobId, "ARTIFACT_PURGED", CancellationToken.None).ConfigureAwait(false);
+                    throw new DocumentStreamInterruptedException("ARTIFACT_EXPIRED", ex);
+                }
+
                 // Storage changed between the two passes (per-segment AEAD or entry digests): abort, invalidate, investigate (DR-19).
                 await TamperAsync(context, job, Reason(ex), CancellationToken.None).ConfigureAwait(false);
                 throw new DocumentStreamInterruptedException("ARTIFACT_TAMPERED", ex);
@@ -591,6 +605,27 @@ public sealed class ExportDownloadHandlers(
     private Task AuditFailureAsync(RequestContext context, Guid exportJobId, string reason, CancellationToken cancellationToken) =>
         AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Record, AuditActions.ExportDownloadFailed, "export download refused or stopped", null, "Denied",
             new { exportJobId, reasonCode = SecurityIncidentClassifier.SanitizeCode(reason) }, cancellationToken);
+
+    /// <summary>DOC-MO1: <see cref="ArtifactFormat.ExportArtifactReader"/>'s reason for a committed part that storage confirms missing.</summary>
+    private const string MissingPartReason = "PART_OBJECT_MISSING";
+
+    /// <summary>
+    /// DOC-MO1 review finding 1: a missing part is explained by the job's own lifecycle when, read again, the job is no longer
+    /// <c>Ready</c>, its expiry has passed, or a part of it is marked purged. The sweeper commits the terminal state before it deletes a
+    /// blob, so this check cannot miss a legitimate purge. Otherwise the missing part is tamper evidence.
+    /// </summary>
+    private async Task<bool> EndedByLifecycleAsync(RequestContext context, Guid exportJobId, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var current = await scope.FindExportJobAsync(context.OrganizationId, context.LocalUserId, exportJobId, cancellationToken).ConfigureAwait(false);
+        if (current is null || current.ExportJobState != ExportJobStates.Ready || clock.GetUtcNow() >= current.ExpiresOn)
+        {
+            return true;
+        }
+
+        var parts = await scope.GetExportJobPartsAsync(exportJobId, cancellationToken).ConfigureAwait(false);
+        return parts.Any(p => p.PartCommittedOn is not null && p.PartPurgedOn is not null);
+    }
 
     private static string Reason(Exception ex) => ex switch
     {

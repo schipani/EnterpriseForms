@@ -155,6 +155,12 @@ public sealed class ExportGenerationService(
         }
         catch (Exception ex) when (ex is ExportPartAuthenticationException or ExportArtifactFormatException)
         {
+            if (ex is ExportArtifactFormatException { ReasonCode: "PART_OBJECT_MISSING" } && await EndedByLifecycleAsync(context, job.ExportJobId, cancellationToken).ConfigureAwait(false))
+            {
+                // DOC-MO1 review finding 1: the sweeper ended the job (generation deadline) and purged its parts while this step read them back.
+                throw new BusinessException(ExportErrorCodes.StepConflict, 409, "the export changed while it was published");
+            }
+
             // The artifact read back does not authenticate or does not frame: tamper between generation and publication (PB13-16).
             await IncidentAsync(context, ex is ExportPartAuthenticationException auth ? "EXPORT_" + auth.ReasonCode : "EXPORT_" + ((ExportArtifactFormatException)ex).ReasonCode, ExportIncidentSources.Publication, cancellationToken).ConfigureAwait(false);
             await InvalidateAsync(context, job.ExportJobId, ExportInvalidationReasons.ArtifactTampered, cancellationToken).ConfigureAwait(false);
@@ -810,6 +816,14 @@ public sealed class ExportGenerationService(
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         lease.Committed(job!);
         return job!;
+    }
+
+    /// <summary>DOC-MO1 review finding 1: a part missing at publication read-back is explained by the sweeper when the job is no longer Publishing or its generation deadline passed.</summary>
+    private async Task<bool> EndedByLifecycleAsync(RequestContext context, Guid exportJobId, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var current = await scope.FindExportJobAsync(context.OrganizationId, context.LocalUserId, exportJobId, cancellationToken).ConfigureAwait(false);
+        return current is null || current.ExportJobState != ExportJobStates.Publishing || clock.GetUtcNow() >= (current.GenerationDeadlineOn ?? DateTimeOffset.MaxValue);
     }
 
     private async Task<ExportJob> LoadAsync(RequestContext context, Guid exportJobId, CancellationToken cancellationToken)
