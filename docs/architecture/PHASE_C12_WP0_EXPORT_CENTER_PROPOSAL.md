@@ -3,7 +3,7 @@
 **Status (2026-11-28, C-209): DESIGN APPROVED by the owner with OD-C12-1 = A, OD-C12-2 = A, OD-C12-3 = A and OD-C12-4 = C
 (asymmetric manifest signatures, §3.8.1); C12 Development/Test implementation AUTHORIZED (C-209) as one consolidated, unmerged PR.**
 **Implementation (C-210):** implemented in Development/Test on branch `c12/export-center` (one unmerged PR; §15). Not accepted;
-focused Stage B and Playwright prepared, not run; no production or Azure change.
+focused Stage B and Playwright executed under C-211 (§16); not accepted; no production or Azure change.
 Proposed C-208; corrected after two focused AI design reviews (§14, §14.1). Approval covers this design as amended by C-209 (§9).
 - **Baseline:** `main` `90d3dedb` (C11 integrated at `32b81772`, C-207).
 - **Formal acceptance:** C10 and C11 Development/Test formal acceptance are both pending and are not affected by this document.
@@ -857,3 +857,264 @@ migrations' triggers and runtime grants are tested as SQL and source text only.
   chosen time zone is validated at submission, not preview; the PG-010 Upload Center still shows raw upload codes; the lease
   renewal and 2-minute admission window are constants.
 - **Acceptance:** C12 formal Development/Test acceptance is pending; C10 and C11 formal acceptance remain pending.
+
+## 16. Focused verification (C-211; owner release-testing authorization; Development/Test only; not accepted)
+
+The owner authorized one coordinated focused C12 Stage B execution, in scope only, on a fresh isolated stack: the
+`enterpriseforms-sectest` compose project, recreated with `down -v` and `up --build --wait` from the candidate. No persistent
+Development, Test, Staging or Production resource was used, and no production key was provisioned.
+
+### 16.1 Pre-verification
+
+- **Candidate:** PR #94 head `7eb5c74f`; every commit signed.
+- **Decisions:** the WP-0 and OD-C12-1…4 are as approved (C-209).
+- **CI and review:** hosted CI and CodeQL green; every AI review disposition is recorded in §15.2 with nothing blocking unresolved.
+- **Governance:** A-24 is effective.
+- **Scope:** only C12.
+
+Coverage check: the five prepared classes (17 tests) did not cover the whole WP-0 §12 list or the owner's verification list.
+The missing tests were added to those classes and to a new class, `C12ExportFormatAndAuditTests`, registered in
+`stage-b-groups.json` (commit `61045424`).
+
+### 16.2 Stage B results (run ids `20261129-…`; evidence under `artifacts/test-runs/<run id>/`)
+
+| Class | First run (as prepared, `7eb5c74f`) | Final passing run | Commit | Result |
+|---|---|---|---|---|
+| `C12ExportAuthorizationTests` | 025936-932cca4c 4/4 | 040800-43a9af48 | `f347f5cc` + tests | 10/10 |
+| `C12ExportRevocationTests` | 030026-0bd65313 4/4 | 042123-4e3ae147 | `61045424` | 17/17 |
+| `C12ExportArtifactTests` | 030054-095b70ce 2/3 | 035548-a6ea45f1 | `f347f5cc` + tests | 14/14 |
+| `C12ExportHostileDatabaseTests` | 030153-adbadb74 3/6 | 035339-f99ec95c | `f347f5cc` + tests | 14/14 |
+| `C12ExportFailureRecoveryTests` | 030233-80bbcac5 2/3 | 040151-a099744e | `f347f5cc` + tests | 6/6 |
+| `C12ExportFormatAndAuditTests` (new) | — | 035224-9f63f4f7 | `f347f5cc` + tests | 5/5 |
+
+Every final run uses images built from `f347f5cc`. Its test sources differ
+from `61045424` only in doc comments. **Total: 66/66 passed, 0 skipped.**
+
+Intermediate runs on the way to the final ones: 030940-92aeec4b, 031026-23875c81, 031128-ac395d39, 031504-8682bb01,
+031608-6be68ab9, 033132-4ca96efd, 033251-39520277, 033444-3ecb137a, 033827-142f6302 and 034445-0d9294c9. They are superseded
+by the final runs above.
+
+**Regression classes** (all on `61045424`, all passed, all from WP-0 §12 or from code that C12 touched):
+
+| Run | Class | Passed | Why run |
+|---|---|---|---|
+| 040934-95190eb3 | `FieldSearchExecutionTests` (`-ExcludeBenchmarks`) | 14/14 | WP-0 §12 |
+| 041359-891700f5 | `C10ShareLifecycleTests` | 9/9 | WP-0 §12 |
+| 041913-2bdc9bd8 | `DocumentTests` (CONS-23) | 3/3 | WP-0 §12 |
+| 041948-e00d1ed0 | `C11NotificationTests` | 4/4 | WP-0 §12 |
+| 042022-8da77e63 | `SharingTests` | 2/2 | `AuthorizedLayout` moved behind the FormRecords port |
+| 042044-9a14eab2 | `FieldSearchApprovalTests` | 5/5 | `FieldSearchPolicyHandlers` refactored |
+| 042842-9c6a676b | `C10DownloadRecheckTests` | 5/5 | blob read path changed by the storage fix |
+| 043114-8143c54c | `DocumentEncryptionAuditTests` | 5/5 | `EncryptionKeyPurpose.All` gained `ExportArtifact` |
+
+Neither the full Stage B nor any Stage B group was run.
+
+### 16.3 Defects found and fixed
+
+| # | Defect (found by) | Root cause | Fix (commit) | Proof |
+|---|---|---|---|---|
+| V1 | Product: a storage outage answered 500 instead of a retryable 503 (run 030233-80bbcac5) | After the Azure SDK exhausts its retries it throws an `AggregateException` of `RequestFailedException`s. The provider mapped only a single `RequestFailedException` | `AzureBlobFileStorageProvider` maps that aggregate to `IOException` in open, upload and delete (`f9dc265a`) | `C12ExportFailureRecoveryTests.AStorageOutageFailsTheStepRetryablyAndTheJobCompletesAfterRecovery` (031128-ac395d39) |
+| V2 | Product: losing read access was treated as an integrity failure and raised false security incidents (run 031608-6be68ab9) | Every batch `VerifyRecordProjections` failure other than `HEAD_CHANGED` was counted as integrity evidence. The Authority answers `RECORD_UNAVAILABLE` when the caller can no longer read the record, and `AWAITING_ARCHIVE` while a checkpoint awaits its receipt | `RECORD_UNAVAILABLE` → authorization change (Invalidated, no incident); `AWAITING_ARCHIVE` → transient; the preview answers 503 for both; every other code is still integrity with an incident (`f347f5cc`; contract test `2f37a2eb`) | `C12ReviewFixTests.ABatchRecordUnavailableIsAnAuthorizationChangeWithoutAnIncidentAndAwaitingArchiveIsTransient` fails before the fix and passes after; Stage B revocation-before-publication and notification tests assert `AUTHORIZATION_CHANGED` and zero incidents |
+| T1…T7 | Test defects | Harness and assertion errors, listed below | Fixed in the tests (`61045424`, `6274f454`) | Final runs above |
+
+The test defects:
+- Hostile writes were refused by the business guard trigger. The attacker now disables the trigger first, as a DBA can.
+- A record_exporter revoked during a download does not stop a new download authorization being issued; the next download's admission refuses it (§3.4). The assertion was corrected.
+- A Decimal field used the wrong control name.
+- Free text is encrypted by default, so the deleted-value test now targets `field_encrypted_values`.
+- An owner's export has no scope expiry, so the runtime-role tests use a Reader whose share expires.
+- Azurite is now paused before the step starts.
+- The Playwright readiness check waited on an aria-label rather than on visible text.
+
+### 16.4 G10 server-side cutoff observations
+
+Test setup:
+- The document is 12 MiB and the artifact plaintext is 12,585,624 B.
+- The client reads at about 420 KiB/s inside the Docker network.
+- The configured CONS-23 recheck interval is 5 s.
+- "Server abort" is the server's own `EXPORT_DOWNLOAD_FAILED` audit instant minus the moment the revoking action was accepted.
+
+Run 042123-4e3ae147:
+
+| Case | Bytes at action | Bytes received in total | Server abort | Reason |
+|---|---|---|---|---|
+| Sign-out / session revoked | 656,565 | 9,830,406 | 4.39 s | `SESSION_INVALID` |
+| `record_exporter` revoked | 656,565 | 10,354,694 | 4.76 s | `EXPORT_PERMISSION_REQUIRED` |
+| Team removal | 980,149 | 8,323,078 | 2.70 s | `REVERIFICATION_FAILED` |
+| Share revoked | 984,245 | 7,929,862 | 1.66 s | `REVERIFICATION_FAILED` |
+| Cancelled from another tab | 722,101 | 8,192,006 | 3.45 s | `EXPORT_AUTHORIZATION_REVOKED` |
+| Natural share expiry (from the expiry instant) | 918,709 | 12,058,630 | 5.14 s | `SCOPE_EXPIRED` |
+
+What the cutoffs show:
+- The server always stopped within about one recheck interval; the earlier run at `f347f5cc` measured 2.5–5.5 s.
+- About 7–11 MB still reached the client after the action, from socket buffers in transit. In the natural-expiry case that was
+  almost the whole artifact.
+- **Bytes already sent or buffered are not recalled.** This is the PRD-4 in-transit residual; it must be measured through web
+  nginx and Azure ingress in staging (PRD-4, PB-09).
+- Every aborted stream recorded `EXPORT_DOWNLOAD_FAILED` and no `EXPORT_DOWNLOADED`.
+
+The revocation, expiry, content-change and Authority-outage cases at the other stages all ended without bytes released: before
+generation, during generation, between generation and publication, and between publication and download. An invalidated
+artifact could not be downloaded afterwards.
+
+### 16.5 Real database enforcement (executed, not SQL-text assertions)
+
+- **Business runtime role `business_api_runtime`** (not a superuser):
+  - `DELETE` on `export_jobs`, `export_job_records` and `export_job_parts` is denied.
+  - Ungranted columns are denied: `requested_by_user_id`, `export_job_records.form_record_id` and the part ciphertext digest.
+  - On granted columns, the real triggers refuse with:
+    - `EXPORT_JOB_AUTHORIZATION_IMMUTABLE`
+    - `EXPORT_JOB_EXPIRY_IMMUTABLE` (`expires_on`, `scope_expires_on`)
+    - `EXPORT_JOB_TRANSITION_REFUSED` (Ready→Generating, Cancelled→Ready)
+    - `EXPORT_JOB_REVISION_LOWERED`
+    - `EXPORT_JOB_TERMINAL`
+    - `EXPORT_JOB_PART_TRANSITION_REFUSED` (committed part, wrapped-key rewrite)
+    - `EXPORT_JOB_RECORD_IMMUTABLE`
+- **Authority runtime role `authority_runtime`** (not a superuser):
+  - `DELETE` on `export_authorizations` and `export_download_authorizations` is denied.
+  - The manifest digest and artifact expiry are bound once.
+  - The record-set digest is immutable.
+  - The scope expiry can only move earlier.
+  - A consumed download authorization is immutable.
+  - A revocation is final.
+
+### 16.6 Artifacts, cryptography and processing (executed)
+
+- **Raw storage:**
+  - Raw blobs are ciphertext.
+  - Known plaintext values and file names were not found in any blob.
+- **Integrity checks, each refused before the first byte and recorded as an incident:**
+  - reordered parts, truncated parts and a tampered part;
+  - a substituted manifest from another job;
+  - a statement replayed across jobs or across organizations;
+  - a key substituted from a document version or from another job.
+- **Download authorization:**
+  - a second use is refused;
+  - use from another session is refused;
+  - an expired job answers 410;
+  - a job that is not Ready is refused.
+- **Recipient verification:** using `GET /exports/signing-keys` pins, ES256 verified and the statement checked against the
+  manifest and parts.
+- **Purge:** the real Worker purged an invalidated export, so blobs are gone and wrapped keys are NULL.
+- **Crash sweep:** for a crash between upload and commit, `part_created_on` was backdated through superuser SQL, because the 1 h
+  age is not configurable on the stack. The real Worker removed the uncommitted attempt, and the regenerated part used a fresh
+  attempt and key.
+- **Hostile BusinessDb (AC-C12-15):** remapping links or forms, tampering with document versions, resetting authorization
+  columns, swapping the requester and deleting a value row under a "complete" claim all fail closed. Nothing extra was released.
+- **Processing:**
+  - The open-job limit answers 429 for the 4th job.
+  - Of two concurrent advances, one gets `EXPORT_STEP_IN_PROGRESS`.
+  - A long step renewed its lease (+47 s).
+  - Submission is idempotent.
+  - A crash during publication followed by a rerun gave exactly one manifest equal to the Authority's.
+- **Formats and audit:**
+  - The JSON archive keeps full fidelity: layouts, children and links, document versions, and entry hashes equal to the
+    manifest.
+  - The CSV carries the lossy marker, quotes every field and uses a BOM and CRLF. Formula injection is neutralized for `=`,
+    `+`, `-`, `@`, tab, CR and the full-width variants. Numbers stay numeric.
+  - Field and document selection is honoured.
+  - `EXPORT_*` audit events carry no values or file names.
+  - The ExportReady and ExportInvalidated notifications reach only the requester. Another user of the same organization cannot
+    see the job.
+
+**Covered only in part or by a substitute:**
+- The crash was injected before the Authority bind. A crash between the Authority bind and business `Ready` was not reproduced
+  deterministically.
+- Re-wrapping a part under another purpose in Vault was not done; key substitution was tested instead.
+- The natural share expiry was moved by the AuthorityDb administrator, as the C10 tests do. A shortened expiry through the API
+  is tested separately.
+- Not tested: a tenant switch during a download, and a remap of `form_records.form_definition_id` (the
+  `export_job_records.form_definition_id` remap is covered).
+
+### 16.7 Download authorization identifier (§3.9) disposition
+
+**Finding:** the identifier is a non-authorizing, opaque, single-use reference, not a bearer credential. The Authority binds
+it to:
+- the requesting user;
+- the authenticated session id and the session digest;
+- the job;
+- a lifetime of 300 s, with step-up required at issue.
+
+It is consumed once (`ExportAuthorizationService.Downloads.cs`). The content route authenticates the session cookie and
+consumes the reference before the first byte (`ExportDownloadHandlers.cs`). Use from another session, a second use, an expired
+reference and another user's reference were all refused in Stage B.
+
+Exposure: `Referrer-Policy: no-referrer` (`SecurityHeadersMiddleware`, `nginx.web.conf`). A value left in browser history or a
+proxy log is single-use and session-bound.
+
+**Decision:** no code change; no new authentication mechanism (per the assignment).
+
+**Staging obligation (PB-10, PRD-4):** verify how the web ingress and the Azure Container Apps access logs handle query strings,
+and their retention.
+
+### 16.8 Accessibility (automated only)
+
+- **C12 pages:** `e2e/c12-pages.spec.ts` ran on the sectest stack (API 5180, dedicated Vite on 5199): **6/6 passed** at
+  `6274f454`.
+  - axe WCAG 2.0/2.1/2.2 A and AA on PG-068 (one record, no scope) and PG-026, at 320, 768 and 1440 px and at a 1280 px window
+    zoomed to 200% and 400%, with no horizontal scrolling;
+  - keyboard operation of PG-068;
+  - per-card refresh on PG-026.
+- **Entry-point regressions:** `c11-pages.spec.ts` (PG-009 and PG-016), `c10-sharing-pages.spec.ts` and
+  `field-search-approval.spec.ts`: **19/19 passed**.
+- **Pre-existing failures in specs that C12 did not change:**
+  - `records-workspace.spec.ts`: the setup creates a share without the development step-up that C10 made mandatory.
+  - `accused-workflow.spec.ts`: it waits for text that C10 (PR #88) removed.
+  - `pb14-accessibility.spec.ts`: after an Accused record was seeded, records, record, uploads and dashboard passed. The run
+    then exceeded its 600 s budget in the dev-only component gallery, which C12 did not change.
+
+  Those three specs are stale since C10. They are recorded here, not corrected (out of C12 scope).
+- **Status, cancellation and failure presentation:** covered by vitest (`ExportJobCard.test.tsx`, `JobsPage.test.tsx`), not by
+  axe on live failure states.
+- **Manual NVDA and VoiceOver review:** outstanding (Phase C19). No manual verification is claimed.
+
+### 16.9 Fresh-context AI review of the material corrections (Claude Code subagent; not independent human review)
+
+Scope: `f9dc265a`, `f347f5cc` and `2f37a2eb`. **No blocking finding.**
+
+**Confirmed:**
+- `RECORD_UNAVAILABLE` arises only from Authority-held state (the resource or head is not Active, or SpiceDB denies read and
+  discover), before any HMAC or Merkle check.
+- The record ids sent for verification are bound to the Authority record-set digest at publication and to the sealed manifest
+  at download. So a hostile BusinessDb writer cannot manufacture the code or suppress an incident for tampering, which the
+  Authority still quarantines and journals.
+- A signed manifest is never produced for an incomplete set.
+- `AWAITING_ARCHIVE` retries are bounded: 5 consecutive failures, the lease released, and Authority expiry.
+
+Residual findings, recorded and not fixed (no new owner decision needed):
+- **Minor:** an `AWAITING_ARCHIVE` result aborts a batch before later integrity results in it are recorded on the business side.
+  The Authority still records them.
+- **Minor:** `RECORD_UNAVAILABLE` also covers a resource that is not Active or has no head. The Authority could answer a
+  distinct code.
+- **Minor:** the aggregate mapping is not applied to staged chunk uploads, the container probe or lazy stream reads. These give
+  an unclassified 500, which still fails closed.
+- **Material, pre-existing and outside C12:** a deleted committed document or export-part blob (404) is treated as a retryable
+  outage rather than as a missing-object integrity quarantine (G14 §4R). It fails closed; nothing is released. It is a
+  Documents-wide behaviour (C10/C11 code), so it is listed as a follow-up, not changed here.
+
+### 16.10 Final verification checkpoint
+
+Final CI-equivalent checkpoint at `6274f454` (the code of the merge candidate; later commits are documentation only):
+
+| Check | Result |
+|---|---|
+| Restore and Release build | passed, 0 errors |
+| OpenAPI drift | none |
+| Security and Stage B project builds | passed |
+| Python CI unittests (incl. `test_ignored_sources.py`) | 48 passed |
+| .NET tests | 4,146 total, 3,923 executed and passed, 0 failed, 223 authorized skips (Authority 2,273; contract 1,315; architecture 239; integrity 73; platform console 23) |
+| Frontend `npm run check` | 91 files, 738 tests passed; lint, typecheck and build passed |
+| Git-ignored sources | none |
+
+Superseded: the C-210 checkpoint of §15.3 (at `529db6de`) and every intermediate Stage B run listed in §16.2.
+
+### 16.11 Residuals and obligations (additions to §15.4)
+
+- PRD-4: in-transit bytes after revocation, measured above on the local stack only.
+- §16.7 staging log review.
+- The §16.9 follow-ups.
+- The three stale pre-C12 Playwright specs.
+- The partial coverage in §16.6.
+- Manual NVDA and VoiceOver (C19).
+- Every §15.4 production obligation unchanged: PRD-1, PRD-3, PRD-4, PRD-5, PRD-7, PB-10, PB-12, the PB-13 gate and export
+  types, and C16 retention.

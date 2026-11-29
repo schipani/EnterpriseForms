@@ -285,3 +285,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** Stage B and Playwright execution, production or Azure change, production key provisioning, capability activation, formal C10/C11/C12 acceptance, C13.
 
 **Next permitted step:** the owner's review of the C12 implementation PR; merge and Stage B only under separate authorization.
+
+## Direct development checkpoint 20 — 2026-11-29 (C12 focused verification, C-211)
+
+- **Executed (owner release-testing authorization):** focused C12 Stage B on a fresh isolated stack (66/66 C12, 47/47 regression), real database enforcement, G10 cutoff observations, Playwright `c12-pages.spec.ts` 6/6 (WP-0 §16).
+- **Fixed:** two product defects (V1, V2) and test defects; AI re-review found nothing blocking (not independent human review).
+- **Not done:** manual NVDA/VoiceOver, production or Azure change, production key provisioning, capability activation, formal C10/C11/C12 acceptance, C13.
+
+**Next permitted step:** the conditional integration of PR #94 under C-211.
