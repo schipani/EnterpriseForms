@@ -14,17 +14,6 @@ public static class ExportResolveModes
     public const string Resume = "Resume";
 }
 
-/// <summary>Check purposes: generation steps and publication steps check the session binding; download re-checks the consumed download authorization's session.</summary>
-public static class ExportCheckPurposes
-{
-    public const string Generation = "Generation";
-    public const string Publication = "Publication";
-    public const string Download = "Download";
-
-    /// <summary>C12 review finding 10: reading a published export's signature document, by the requester from any of their live sessions, until the artifact expiry.</summary>
-    public const string PublishedRead = "PublishedRead";
-}
-
 /// <summary>
 /// One export scope as the caller requested it (the Authority resolves it from its own facts only). <c>ScopeKind</c> <c>Form</c> needs
 /// <c>FormDefinitionId</c>; <c>RecordList</c> needs 1..500 distinct <c>FormRecordIds</c>. <c>SelectedFieldDefinitionIds</c> null means
@@ -71,7 +60,14 @@ public sealed record ExportScopeResolution(
     long AuthorizationRevision,
     Guid CorrelationId);
 
-public sealed record ExportAuthorizationCheckRequest(Guid OrganizationId, string SessionDigestBase64, string Purpose, Guid? ExportDownloadAuthorizationId = null);
+/// <summary>
+/// Body of the generation, publication and published-read check routes. The check purpose is the route the caller chose (one route per
+/// purpose; CodeQL alert #10 remediation on the C-168 precedent), never a body value: a body cannot select or widen the check it receives.
+/// </summary>
+public sealed record ExportAuthorizationCheckRequest(Guid OrganizationId, string SessionDigestBase64);
+
+/// <summary>Body of the download check route only: the consumed single-use download authorization the re-check is bound to.</summary>
+public sealed record ExportDownloadCheckRequest(Guid OrganizationId, string SessionDigestBase64, Guid ExportDownloadAuthorizationId);
 
 /// <summary>One committed artifact part (sequence from 1, attempt id, SHA-256 of its ciphertext, lower-case hex).</summary>
 public sealed record ExportArtifactPart(int PartSequence, Guid PartAttemptId, string CiphertextSha256Hex);

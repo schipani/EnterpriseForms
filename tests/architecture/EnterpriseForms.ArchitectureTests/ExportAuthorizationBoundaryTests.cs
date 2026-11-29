@@ -95,6 +95,12 @@ public sealed partial class ExportAuthorizationBoundaryTests
     {
         var endpoints = Sources("authority").Single(s => s.Path.EndsWith("Features/Exports/ExportAuthorizationEndpoints.cs", StringComparison.Ordinal)).Text;
         Assert.DoesNotContain("SignAsync", endpoints, StringComparison.Ordinal);
-        Assert.Equal(7, Regex.Count(endpoints, @"group\.Map(Get|Post)\("));
+        // Ten routes: resolve, four purpose-specific checks (CodeQL alert #10: the purpose is the route, never a body value),
+        // publication, issue and consume download authorization, revoke and signing keys.
+        Assert.Equal(10, Regex.Count(endpoints, @"group\.Map(Get|Post)\("));
+        Assert.Equal(
+            ["/check/download\"", "/check/generation\"", "/check/publication\"", "/check/published-read\""],
+            Regex.Matches(endpoints, @"/check[^""]*""").Select(m => m.Value).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain("request.Purpose", endpoints, StringComparison.Ordinal);
     }
 }

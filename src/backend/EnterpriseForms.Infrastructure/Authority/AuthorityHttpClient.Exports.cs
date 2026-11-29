@@ -11,8 +11,40 @@ public sealed partial class AuthorityHttpClient : IExportAuthorizationAuthority
     public Task<AuthorityExportScopeResolution> ResolveAsync(DelegatedUserContext user, AuthorityExportScopeRequest request, CancellationToken cancellationToken) =>
         SendAsync<AuthorityExportScopeResolution>(HttpMethod.Post, ExportAuthorizations + "/resolve", user, request, null, cancellationToken);
 
-    public Task<AuthorityExportCheckResult> CheckAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityExportCheckRequest request, CancellationToken cancellationToken) =>
-        SendAsync<AuthorityExportCheckResult>(HttpMethod.Post, $"{ExportAuthorizations}/{exportAuthorizationId:D}/check", user, request, null, cancellationToken);
+    /// <summary>
+    /// The check purpose is chosen here, by trusted business code, as the Authority route: the Authority has one route per purpose and
+    /// never reads a purpose from the body (CodeQL alert #10, C-168 precedent). Only the download route carries the download authorization id.
+    /// </summary>
+    public Task<AuthorityExportCheckResult> CheckAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityExportCheckRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var prefix = $"{ExportAuthorizations}/{exportAuthorizationId:D}/check/";
+        if (request.Purpose == AuthorityExportCheckPurposes.Download)
+        {
+            if (request.ExportDownloadAuthorizationId is not { } downloadAuthorizationId)
+            {
+                throw new ArgumentException("a download check needs the download authorization id", nameof(request));
+            }
+
+            return SendAsync<AuthorityExportCheckResult>(HttpMethod.Post, prefix + "download", user,
+                new { organization_id = request.OrganizationId, session_digest_base64 = request.SessionDigestBase64, export_download_authorization_id = downloadAuthorizationId }, null, cancellationToken);
+        }
+
+        var route = request.Purpose switch
+        {
+            AuthorityExportCheckPurposes.Generation => "generation",
+            AuthorityExportCheckPurposes.Publication => "publication",
+            AuthorityExportCheckPurposes.PublishedRead => "published-read",
+            _ => throw new ArgumentException("unknown export check purpose", nameof(request)),
+        };
+        if (request.ExportDownloadAuthorizationId is not null)
+        {
+            throw new ArgumentException("only a download check carries a download authorization id", nameof(request));
+        }
+
+        return SendAsync<AuthorityExportCheckResult>(HttpMethod.Post, prefix + route, user,
+            new { organization_id = request.OrganizationId, session_digest_base64 = request.SessionDigestBase64 }, null, cancellationToken);
+    }
 
     public Task<AuthorityExportPublication> BindPublicationAsync(DelegatedUserContext user, Guid exportAuthorizationId, AuthorityBindExportPublicationRequest request, CancellationToken cancellationToken) =>
         SendAsync<AuthorityExportPublication>(HttpMethod.Post, $"{ExportAuthorizations}/{exportAuthorizationId:D}/publication", user, request, null, cancellationToken);

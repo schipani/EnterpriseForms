@@ -351,6 +351,13 @@ public sealed class EnvelopeCapabilityEmissionTests
             return Prepare(user.OrganizationId, methodName == "PrepareReprotectionAsync" ? Guid.CreateVersion7() : null);
         }
 
+        if (type == typeof(EnterpriseForms.Application.Features.Exports.Ports.AuthorityExportCheckRequest))
+        {
+            // The client maps the trusted check purpose to its Authority route and refuses an unknown one before sending (CodeQL alert #10).
+            return new EnterpriseForms.Application.Features.Exports.Ports.AuthorityExportCheckRequest(user.OrganizationId, "e3-m2f1-synthetic-argument",
+                EnterpriseForms.Application.Features.Exports.Ports.AuthorityExportCheckPurposes.Generation);
+        }
+
         if (type == typeof(Guid))
         {
             return Guid.CreateVersion7();

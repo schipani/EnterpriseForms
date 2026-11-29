@@ -126,7 +126,8 @@ describe("PG-068 New export", () => {
   ])("maps a %s %s preview refusal to its fixed sentence", async (status, code, text) => {
     api.exports.preview.mockRejectedValue(refused(status, code));
     renderPage();
-    expect(await screen.findByText(new RegExp(text.replace(/[.()]/g, "\\$&")))).toBeInTheDocument();
+    // Plain substring match (no RegExp built from the sentence, so nothing needs escaping; CodeQL alert #9).
+    expect(await screen.findByText((content) => content.includes(text))).toBeInTheDocument();
     expect(screen.queryByText("server detail")).toBeNull();
     expect(screen.getByRole("button", { name: "Create export" })).toBeDisabled();
   });

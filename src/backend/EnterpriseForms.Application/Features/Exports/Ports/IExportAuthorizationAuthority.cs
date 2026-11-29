@@ -18,7 +18,7 @@ public static class AuthorityExportResolveModes
     public const string Resume = "Resume";
 }
 
-/// <summary>Check purposes (Authority <c>ExportCheckPurposes</c>).</summary>
+/// <summary>Check purposes: the business client maps each to its own Authority check route (the purpose is never a wire value).</summary>
 public static class AuthorityExportCheckPurposes
 {
     public const string Generation = "Generation";

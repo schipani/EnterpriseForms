@@ -226,22 +226,22 @@ public sealed class ExportAuthorizationServiceTests
         var newSession = w.NewSession(w.Owner);
 
         // Another session neither advances nor re-submits; it must resume (with step-up).
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, newSession, ExportCheckPurposes.Generation), Guid.CreateVersion7(), Ct), ExportErrorCodes.ResumeRequired);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, newSession), Guid.CreateVersion7(), Ct), ExportErrorCodes.ResumeRequired);
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Submit, job) with { SessionDigestBase64 = newSession }, Guid.CreateVersion7(), Ct), ExportErrorCodes.ResumeRequired);
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Resume, job) with { SessionDigestBase64 = newSession, StepUpEvidence = null }, Guid.CreateVersion7(), Ct), AuthorityErrorCodes.StepUpRequired);
 
         var resumed = await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Resume, job) with { SessionDigestBase64 = newSession }, Guid.CreateVersion7(), Ct);
         Assert.Equal(id, resumed.ExportAuthorizationId);
         Assert.Single(ExportJournal(w), j => j.JournalEventKind == ExportJournalKinds.Rebound);
-        await w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, newSession, ExportCheckPurposes.Generation), Guid.CreateVersion7(), Ct);
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, oldSession, ExportCheckPurposes.Generation), Guid.CreateVersion7(), Ct), ExportErrorCodes.ResumeRequired);
+        await w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, newSession), Guid.CreateVersion7(), Ct);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, oldSession), Guid.CreateVersion7(), Ct), ExportErrorCodes.ResumeRequired);
 
         // The record set moved (a new discoverable record of the form): resume refuses and the authorization is revoked.
         w.AddRecord(w.FormA);
         var third = w.NewSession(w.Owner);
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Resume, job) with { SessionDigestBase64 = third }, Guid.CreateVersion7(), Ct), ExportErrorCodes.ScopeChanged);
         Assert.Equal(ExportRevocationReasonsNames.ScopeChanged, w.Store.ExportAuthorizations.Single().AuthorizationRevocationReasonCode);
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, newSession, ExportCheckPurposes.Generation), Guid.CreateVersion7(), Ct), ExportErrorCodes.AuthorizationRevoked);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, newSession), Guid.CreateVersion7(), Ct), ExportErrorCodes.AuthorizationRevoked);
     }
 
     [Fact]
@@ -253,29 +253,29 @@ public sealed class ExportAuthorizationServiceTests
         var submitted = await w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Submit), Guid.CreateVersion7(), Ct);
         var id = submitted.ExportAuthorizationId!.Value;
         var row = w.Store.ExportAuthorizations.Single();
-        ExportAuthorizationCheckRequest Generation(string? session = null) => new(w.Org, session ?? w.SessionOf(w.Owner), ExportCheckPurposes.Generation);
+        ExportAuthorizationCheckRequest Generation(string? session = null) => new(w.Org, session ?? w.SessionOf(w.Owner));
 
-        var ok = await w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct);
+        var ok = await w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct);
         Assert.Equal(submitted.RecordSetDigestHex, ok.RecordSetDigestHex);
         Assert.Null(ok.Publication);
 
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Reader), id, Generation(w.SessionOf(w.Reader)), Guid.CreateVersion7(), Ct), ExportErrorCodes.AuthorizationNotAvailable);
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(w.SessionOf(w.Reader)), Guid.CreateVersion7(), Ct), ExportErrorCodes.SessionInvalid);
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(w.NewSession(w.Owner)), Guid.CreateVersion7(), Ct), ExportErrorCodes.ResumeRequired);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Reader), id, Generation(w.SessionOf(w.Reader)), Guid.CreateVersion7(), Ct), ExportErrorCodes.AuthorizationNotAvailable);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(w.SessionOf(w.Reader)), Guid.CreateVersion7(), Ct), ExportErrorCodes.SessionInvalid);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(w.NewSession(w.Owner)), Guid.CreateVersion7(), Ct), ExportErrorCodes.ResumeRequired);
 
         w.Deny(ResourceTypeNames.FormDefinition, w.FormA, ExportAuthorizationService.ExportRecordsPermission, w.Owner);
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct), ExportErrorCodes.PermissionRequired);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct), ExportErrorCodes.PermissionRequired);
         w.AllowExport(w.FormA, w.Owner);
 
         row.ScopeExpiresOn = DateTimeOffset.UtcNow.AddSeconds(-1);
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct), ExportErrorCodes.Expired);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct), ExportErrorCodes.Expired);
         row.ScopeExpiresOn = null;
         row.GenerationDeadlineOn = DateTimeOffset.UtcNow.AddSeconds(-1);
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct), ExportErrorCodes.Expired);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct), ExportErrorCodes.Expired);
         row.GenerationDeadlineOn = DateTimeOffset.UtcNow.AddHours(1);
 
         w.Store.Sessions.Single(s => s.SessionSecretDigest.AsSpan().SequenceEqual(w.Sessions[w.Owner])).SessionRevokedOn = DateTimeOffset.UtcNow;
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct), ExportErrorCodes.SessionInvalid);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct), ExportErrorCodes.SessionInvalid);
     }
 
     [Fact]
@@ -297,7 +297,7 @@ public sealed class ExportAuthorizationServiceTests
         var row = w.Store.ExportAuthorizations.Single();
         Assert.Equal(ExportRevokersNames.Requester, row.AuthorizationRevokedByName);
         Assert.Single(ExportJournal(w), j => j.JournalEventKind == ExportJournalKinds.Revoked);
-        await RefusedAsync(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, w.SessionOf(w.Owner), ExportCheckPurposes.Generation), Guid.CreateVersion7(), Ct), ExportErrorCodes.AuthorizationRevoked);
+        await RefusedAsync(() => w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, w.SessionOf(w.Owner)), Guid.CreateVersion7(), Ct), ExportErrorCodes.AuthorizationRevoked);
         await RefusedAsync(() => w.Service.ResolveAsync(ExportWorld.Actor(w.Owner), w.FormScope(ExportResolveModes.Submit, job), Guid.CreateVersion7(), Ct), ExportErrorCodes.AuthorizationRevoked);
     }
 
@@ -316,11 +316,11 @@ public sealed class ExportAuthorizationServiceTests
         var session = w.NewSession(w.Owner);
         await w.Service.ResolveAsync(actor, w.FormScope(ExportResolveModes.Resume, job) with { SessionDigestBase64 = session }, Guid.CreateVersion7(), Ct);
         w.Sessions[w.Owner] = Convert.FromBase64String(session);
-        await w.Service.CheckAsync(actor, id, new(w.Org, session, ExportCheckPurposes.Generation), Guid.CreateVersion7(), Ct);
+        await w.Service.CheckGenerationAsync(actor, id, new(w.Org, session), Guid.CreateVersion7(), Ct);
         await w.Service.BindPublicationAsync(actor, id, w.Bind(w.Manifest(submitted, w.Owner), w.Owner), Guid.CreateVersion7(), Ct);
         var download = await w.Service.IssueDownloadAuthorizationAsync(actor, id, new(w.Org, session, HumanCommandStepUpGate.SyntheticStepUpEvidence), Guid.CreateVersion7(), Ct);
         await w.Service.ConsumeDownloadAuthorizationAsync(actor, id, download.ExportDownloadAuthorizationId, new(w.Org, session), Guid.CreateVersion7(), Ct);
-        await w.Service.CheckAsync(actor, id, new(w.Org, session, ExportCheckPurposes.Download, download.ExportDownloadAuthorizationId), Guid.CreateVersion7(), Ct);
+        await w.Service.CheckDownloadAsync(actor, id, new(w.Org, session, download.ExportDownloadAuthorizationId), Guid.CreateVersion7(), Ct);
         await w.Service.RevokeAsync(actor, new(w.Org, id, null, "CANCELLED"), Guid.CreateVersion7(), Ct);
         _ = w.Service.GetSigningKeys();
 

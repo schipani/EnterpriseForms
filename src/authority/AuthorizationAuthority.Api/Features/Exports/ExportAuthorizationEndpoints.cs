@@ -22,10 +22,27 @@ public static class ExportAuthorizationEndpoints
             .WithName("ResolveExportScope")
             .WithSummary("Resolves an export scope from Authority facts only (registry record-to-form binding, discover, desired-state parent edges, accepted heads): discoverability of the whole set first (one non-enumerating 404 EXPORT_SCOPE_NOT_AVAILABLE), then bounds (422 EXPORT_SCOPE_TOO_LARGE), then export_records on every form incl. child forms (403 EXPORT_PERMISSION_REQUIRED). Preview persists nothing; Submit (step-up) creates the authorization (journal ExportAuthorized); Resume (step-up) requires an unchanged scope and record set and rebinds the authorization to the calling session. Never advances the authorization revision.");
 
-        group.MapPost("/{exportAuthorizationId:guid}/check", static async Task<Ok<ExportAuthorizationCheckResult>> (Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, HttpContext context, ExportAuthorizationService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await service.CheckAsync(InternalAuthentication.RequireActor(context, validator), exportAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
-            .WithName("CheckExportAuthorization")
-            .WithSummary("The caller's own authorization: live session equal to the binding (generation, publication) or to the consumed download authorization (download), not revoked, before the deadline, the artifact expiry and scopeExpiresOn, and export_records on every form. Records nothing.");
+        // One route per check purpose: the purpose is server-determined by the route, never a body value (CodeQL alert #10,
+        // cs/user-controlled-bypass, remediated on the C-168 precedent). Only the download route takes a download authorization id.
+        group.MapPost("/{exportAuthorizationId:guid}/check/generation", static async Task<Ok<ExportAuthorizationCheckResult>> (Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, HttpContext context, ExportAuthorizationService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.CheckGenerationAsync(InternalAuthentication.RequireActor(context, validator), exportAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("CheckExportGenerationAuthorization")
+            .WithSummary("Generation step check: the caller's own authorization, live session equal to the generation binding, not revoked, before the generation deadline and scopeExpiresOn, and export_records on every form. Records nothing.");
+
+        group.MapPost("/{exportAuthorizationId:guid}/check/publication", static async Task<Ok<ExportAuthorizationCheckResult>> (Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, HttpContext context, ExportAuthorizationService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.CheckPublicationAsync(InternalAuthentication.RequireActor(context, validator), exportAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("CheckExportPublicationAuthorization")
+            .WithSummary("Publication step check: as the generation check (session binding, generation deadline, scopeExpiresOn, export_records on every form). Records nothing.");
+
+        group.MapPost("/{exportAuthorizationId:guid}/check/download", static async Task<Ok<ExportAuthorizationCheckResult>> (Guid exportAuthorizationId, ExportDownloadCheckRequest request, HttpContext context, ExportAuthorizationService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.CheckDownloadAsync(InternalAuthentication.RequireActor(context, validator), exportAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("CheckExportDownloadAuthorization")
+            .WithSummary("Download re-check: the caller's own published export, live session equal to the consumed download authorization's session, not revoked, before the artifact expiry and scopeExpiresOn, and export_records on every form. Records nothing.");
+
+        group.MapPost("/{exportAuthorizationId:guid}/check/published-read", static async Task<Ok<ExportAuthorizationCheckResult>> (Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, HttpContext context, ExportAuthorizationService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.CheckPublishedReadAsync(InternalAuthentication.RequireActor(context, validator), exportAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("CheckExportPublishedReadAuthorization")
+            .WithSummary("Published-read check (signature document): the requester's own published export from any live session of theirs, not revoked, before the artifact expiry, and export_records on every form. Records nothing.");
 
         group.MapPost("/{exportAuthorizationId:guid}/publication", static async Task<Ok<ExportPublication>> (Guid exportAuthorizationId, BindExportPublicationRequest request, HttpContext context, ExportAuthorizationService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.BindPublicationAsync(InternalAuthentication.RequireActor(context, validator), exportAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))

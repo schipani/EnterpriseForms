@@ -209,7 +209,7 @@ public sealed class ExportReviewFixTests
         using var world = w;
         var row = w.Store.ExportAuthorizations.Single();
         Assert.Null(row.ScopeExpiresOn);
-        ExportAuthorizationCheckRequest Generation() => new(w.Org, w.SessionOf(w.Owner), ExportCheckPurposes.Generation);
+        ExportAuthorizationCheckRequest Generation() => new(w.Org, w.SessionOf(w.Owner));
         var id = resolution.ExportAuthorizationId!.Value;
 
         // A share held by the requester whose expiry is now set (the share is shortened mid-generation).
@@ -219,16 +219,16 @@ public sealed class ExportReviewFixTests
         w.Store.ShareMetadata.Add(new ShareResourceMetadata { ShareResourceMetadataId = Guid.CreateVersion7(), OrganizationId = w.Org, RecordShareId = share, ShareExpiresOn = expires });
         w.Store.Edges.Add(new AuthorityRelationshipEdge { AuthorityRelationshipEdgeId = Guid.CreateVersion7(), OrganizationId = w.Org, ResourceTypeName = ResourceTypeNames.RecordShare, ResourceEntityId = share, RelationshipName = "reader", SubjectTypeName = ResourceTypeNames.User, SubjectEntityId = w.Owner });
 
-        var check = await w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct);
+        var check = await w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct);
         Assert.Equal(expires, check.ScopeExpiresOn);
         Assert.Equal(expires, row.ScopeExpiresOn);
 
         // Moved even earlier: lowered again; a later expiry never raises it.
         var earlier = DateTimeOffset.UtcNow.AddMinutes(2);
         w.Store.ShareMetadata.Single(m => m.RecordShareId == share).ShareExpiresOn = earlier;
-        Assert.Equal(earlier, (await w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct)).ScopeExpiresOn);
+        Assert.Equal(earlier, (await w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct)).ScopeExpiresOn);
         w.Store.ShareMetadata.Single(m => m.RecordShareId == share).ShareExpiresOn = DateTimeOffset.UtcNow.AddHours(5);
-        Assert.Equal(earlier, (await w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct)).ScopeExpiresOn);
+        Assert.Equal(earlier, (await w.Service.CheckGenerationAsync(ExportWorld.Actor(w.Owner), id, Generation(), Guid.CreateVersion7(), Ct)).ScopeExpiresOn);
     }
 
     /// <summary>Finding 15: the record exporters are listed from the desired state (users only), for security administrators only.</summary>
@@ -281,20 +281,20 @@ public sealed class ExportReviewFixTests
         using var world = w;
         var id = resolution.ExportAuthorizationId!.Value;
         var other = w.NewSession(w.Owner);
-        ExportAuthorizationCheckRequest Read(string session) => new(w.Org, session, ExportCheckPurposes.PublishedRead);
+        ExportAuthorizationCheckRequest Read(string session) => new(w.Org, session);
 
-        Assert.Equal(ExportErrorCodes.NotPublished, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Read(other), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(ExportErrorCodes.NotPublished, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckPublishedReadAsync(ExportWorld.Actor(w.Owner), id, Read(other), Guid.CreateVersion7(), Ct))).ErrorCode);
         await BindAsync(w, resolution, w.Manifest(resolution, w.Owner));
         var row = w.Store.ExportAuthorizations.Single();
         row.GenerationDeadlineOn = DateTimeOffset.UtcNow.AddSeconds(-1);
 
-        var read = await w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Read(other), Guid.CreateVersion7(), Ct);
+        var read = await w.Service.CheckPublishedReadAsync(ExportWorld.Actor(w.Owner), id, Read(other), Guid.CreateVersion7(), Ct);
         Assert.NotNull(read.Publication);
-        Assert.Equal(ExportErrorCodes.Expired, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, w.SessionOf(w.Owner), ExportCheckPurposes.Publication), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(ExportErrorCodes.Expired, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckPublicationAsync(ExportWorld.Actor(w.Owner), id, new(w.Org, w.SessionOf(w.Owner)), Guid.CreateVersion7(), Ct))).ErrorCode);
 
         // Another user, and past the artifact expiry: refused.
-        Assert.Equal(ExportErrorCodes.AuthorizationNotAvailable, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckAsync(ExportWorld.Actor(w.Reader), id, Read(w.SessionOf(w.Reader)), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(ExportErrorCodes.AuthorizationNotAvailable, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckPublishedReadAsync(ExportWorld.Actor(w.Reader), id, Read(w.SessionOf(w.Reader)), Guid.CreateVersion7(), Ct))).ErrorCode);
         row.ArtifactExpiresOn = DateTimeOffset.UtcNow.AddSeconds(-1);
-        Assert.Equal(ExportErrorCodes.Expired, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckAsync(ExportWorld.Actor(w.Owner), id, Read(other), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(ExportErrorCodes.Expired, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckPublishedReadAsync(ExportWorld.Actor(w.Owner), id, Read(other), Guid.CreateVersion7(), Ct))).ErrorCode);
     }
 }

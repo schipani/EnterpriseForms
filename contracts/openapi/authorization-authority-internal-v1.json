@@ -1550,13 +1550,139 @@
         }
       }
     },
-    "/internal/v1/export-authorizations/{exportAuthorizationId}/check": {
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/check/generation": {
       "post": {
         "tags": [
           "Exports"
         ],
-        "summary": "The caller's own authorization: live session equal to the binding (generation, publication) or to the consumed download authorization (download), not revoked, before the deadline, the artifact expiry and scopeExpiresOn, and export_records on every form. Records nothing.",
-        "operationId": "CheckExportAuthorization",
+        "summary": "Generation step check: the caller's own authorization, live session equal to the generation binding, not revoked, before the generation deadline and scopeExpiresOn, and export_records on every form. Records nothing.",
+        "operationId": "CheckExportGenerationAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportAuthorizationCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAuthorizationCheckResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/check/publication": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Publication step check: as the generation check (session binding, generation deadline, scopeExpiresOn, export_records on every form). Records nothing.",
+        "operationId": "CheckExportPublicationAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportAuthorizationCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAuthorizationCheckResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/check/download": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Download re-check: the caller's own published export, live session equal to the consumed download authorization's session, not revoked, before the artifact expiry and scopeExpiresOn, and export_records on every form. Records nothing.",
+        "operationId": "CheckExportDownloadAuthorization",
+        "parameters": [
+          {
+            "name": "exportAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportDownloadCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAuthorizationCheckResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/export-authorizations/{exportAuthorizationId}/check/published-read": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Published-read check (signature document): the requester's own published export from any live session of theirs, not revoked, before the artifact expiry, and export_records on every form. Records nothing.",
+        "operationId": "CheckExportPublishedReadAuthorization",
         "parameters": [
           {
             "name": "exportAuthorizationId",
@@ -4806,8 +4932,7 @@
       "ExportAuthorizationCheckRequest": {
         "required": [
           "organization_id",
-          "session_digest_base64",
-          "purpose"
+          "session_digest_base64"
         ],
         "type": "object",
         "properties": {
@@ -4817,16 +4942,6 @@
           },
           "session_digest_base64": {
             "type": "string"
-          },
-          "purpose": {
-            "type": "string"
-          },
-          "export_download_authorization_id": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
           }
         }
       },
@@ -5007,6 +5122,27 @@
             "format": "date-time"
           },
           "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ExportDownloadCheckRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64",
+          "export_download_authorization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "export_download_authorization_id": {
             "type": "string",
             "format": "uuid"
           }

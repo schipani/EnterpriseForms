@@ -191,18 +191,56 @@ public sealed partial class ExportAuthorizationService(
     /// revoked, before the generation deadline (generation, publication), the artifact expiry (download) and <c>scopeExpiresOn</c>, and
     /// <c>export_records</c> still held on every form. Records and journals nothing; every refusal is an error.
     /// </summary>
-    public async Task<ExportAuthorizationCheckResult> CheckAsync(VerifiedActor actor, Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, Guid correlationId, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The purpose is fixed by the method (one Authority route per purpose), never read from the request body (CodeQL alert #10,
+    /// <c>cs/user-controlled-bypass</c>, remediated on the C-168 precedent): no caller-supplied value can select a weaker check.
+    /// </remarks>
+    public Task<ExportAuthorizationCheckResult> CheckGenerationAsync(VerifiedActor actor, Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Purpose is not (ExportCheckPurposes.Generation or ExportCheckPurposes.Publication or ExportCheckPurposes.Download or ExportCheckPurposes.PublishedRead)
-            || (request.Purpose == ExportCheckPurposes.Download) != (request.ExportDownloadAuthorizationId is not null))
+        return CheckCoreAsync(actor, exportAuthorizationId, request.OrganizationId, request.SessionDigestBase64, ExportCheckPurpose.Generation, null, correlationId, cancellationToken);
+    }
+
+    /// <summary>Check for a publication step: the generation binding and deadline, as <see cref="CheckGenerationAsync"/>.</summary>
+    public Task<ExportAuthorizationCheckResult> CheckPublicationAsync(VerifiedActor actor, Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, Guid correlationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CheckCoreAsync(actor, exportAuthorizationId, request.OrganizationId, request.SessionDigestBase64, ExportCheckPurpose.Publication, null, correlationId, cancellationToken);
+    }
+
+    /// <summary>C12 review finding 10: the requester reads a published export's signature from any of their live sessions, until the artifact expiry.</summary>
+    public Task<ExportAuthorizationCheckResult> CheckPublishedReadAsync(VerifiedActor actor, Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, Guid correlationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CheckCoreAsync(actor, exportAuthorizationId, request.OrganizationId, request.SessionDigestBase64, ExportCheckPurpose.PublishedRead, null, correlationId, cancellationToken);
+    }
+
+    /// <summary>Download re-check: bound to the consumed download authorization's session, until the artifact expiry.</summary>
+    public Task<ExportAuthorizationCheckResult> CheckDownloadAsync(VerifiedActor actor, Guid exportAuthorizationId, ExportDownloadCheckRequest request, Guid correlationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.ExportDownloadAuthorizationId == Guid.Empty)
         {
-            throw AuthorityException.Invalid("purpose Generation, Publication, Download or PublishedRead (Download needs export_download_authorization_id)");
+            throw AuthorityException.Invalid("the download check needs export_download_authorization_id");
         }
 
-        var sessionDigest = SessionDigest(request.SessionDigestBase64);
+        return CheckCoreAsync(actor, exportAuthorizationId, request.OrganizationId, request.SessionDigestBase64, ExportCheckPurpose.Download, request.ExportDownloadAuthorizationId, correlationId, cancellationToken);
+    }
+
+    /// <summary>The check purpose: never a wire value, only the compile-time choice of the public method the route called.</summary>
+    private enum ExportCheckPurpose
+    {
+        Generation,
+        Publication,
+        Download,
+        PublishedRead,
+    }
+
+    private async Task<ExportAuthorizationCheckResult> CheckCoreAsync(VerifiedActor actor, Guid exportAuthorizationId, Guid organizationId, string sessionDigestBase64, ExportCheckPurpose purpose, Guid? exportDownloadAuthorizationId, Guid correlationId, CancellationToken cancellationToken)
+    {
+        var sessionDigest = SessionDigest(sessionDigestBase64);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var (state, bound, authorization) = await RequireOwnAsync(scope, request.OrganizationId, exportAuthorizationId, actor, cancellationToken).ConfigureAwait(false);
+        var (state, bound, authorization) = await RequireOwnAsync(scope, organizationId, exportAuthorizationId, actor, cancellationToken).ConfigureAwait(false);
         var session = await RequireSessionAsync(scope, state.OrganizationId, sessionDigest, bound, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         if (authorization.AuthorizationRevokedOn is not null)
@@ -210,9 +248,9 @@ public sealed partial class ExportAuthorizationService(
             throw Revoked();
         }
 
-        if (request.Purpose == ExportCheckPurposes.Download)
+        if (purpose == ExportCheckPurpose.Download)
         {
-            var download = await scope.Exports.FindDownloadAuthorizationAsync(request.ExportDownloadAuthorizationId!.Value, cancellationToken).ConfigureAwait(false);
+            var download = await scope.Exports.FindDownloadAuthorizationAsync(exportDownloadAuthorizationId!.Value, cancellationToken).ConfigureAwait(false);
             if (download is null || download.ExportAuthorizationId != authorization.ExportAuthorizationId || download.DownloadAuthorizationConsumedOn is null
                 || download.DownloadAuthenticatedSessionId != session.AuthenticatedSessionId)
             {
@@ -229,7 +267,7 @@ public sealed partial class ExportAuthorizationService(
                 throw ExpiredError();
             }
         }
-        else if (request.Purpose == ExportCheckPurposes.PublishedRead)
+        else if (purpose == ExportCheckPurpose.PublishedRead)
         {
             // C12 review finding 10: the requester reads a published export's signature from any of their live sessions (no download
             // authorization, no generation binding), until the artifact expiry — not until the generation deadline.
@@ -256,7 +294,7 @@ public sealed partial class ExportAuthorizationService(
             }
         }
 
-        var scopeBound = request.Purpose != ExportCheckPurposes.PublishedRead;
+        var scopeBound = purpose != ExportCheckPurpose.PublishedRead;
         if (scopeBound && authorization.ScopeExpiresOn is { } scopeExpiry && now >= scopeExpiry)
         {
             throw ExpiredError();

@@ -215,7 +215,7 @@ public sealed class C12ExportAuthorizationClientTests
         Assert.Equal(
             [
                 (HttpMethod.Post, prefix + "/resolve", true),
-                (HttpMethod.Post, $"{prefix}/{authorization:D}/check", true),
+                (HttpMethod.Post, $"{prefix}/{authorization:D}/check/generation", true),
                 (HttpMethod.Post, $"{prefix}/{authorization:D}/publication", true),
                 (HttpMethod.Post, $"{prefix}/{authorization:D}/download-authorizations", true),
                 (HttpMethod.Post, $"{prefix}/{authorization:D}/download-authorizations/{download:D}/consume", true),
@@ -228,6 +228,49 @@ public sealed class C12ExportAuthorizationClientTests
         Assert.Equal("America/Toronto", body.RootElement.GetProperty("presentation_iana_time_zone_id").GetString());
         Assert.Equal("Submit", body.RootElement.GetProperty("mode").GetString());
         Assert.Equal(job, body.RootElement.GetProperty("export_job_id").GetGuid());
+    }
+
+    /// <summary>
+    /// CodeQL alert #10 (C-168 precedent): the business client chooses the Authority check route from its own trusted purpose; the body
+    /// never carries a purpose, and only the download route carries the download authorization id.
+    /// </summary>
+    [Fact]
+    public async Task EachCheckPurposeUsesItsOwnAuthorityRouteAndNoBodyCarriesAPurpose()
+    {
+        var authorization = Guid.CreateVersion7();
+        var download = Guid.CreateVersion7();
+        var handler = new Recorder(_ => "{}");
+        var client = Client(handler);
+        var user = Context.ToDelegatedUser();
+        var session = Convert.ToBase64String(new byte[32]);
+
+        await IgnoreAsync(() => client.CheckAsync(user, authorization, new AuthorityExportCheckRequest(Organization, session, AuthorityExportCheckPurposes.Generation), Ct));
+        await IgnoreAsync(() => client.CheckAsync(user, authorization, new AuthorityExportCheckRequest(Organization, session, AuthorityExportCheckPurposes.Publication), Ct));
+        await IgnoreAsync(() => client.CheckAsync(user, authorization, new AuthorityExportCheckRequest(Organization, session, AuthorityExportCheckPurposes.PublishedRead), Ct));
+        await IgnoreAsync(() => client.CheckAsync(user, authorization, new AuthorityExportCheckRequest(Organization, session, AuthorityExportCheckPurposes.Download, download), Ct));
+
+        var prefix = $"/internal/v1/export-authorizations/{authorization:D}/check/";
+        Assert.Equal([prefix + "generation", prefix + "publication", prefix + "published-read", prefix + "download"], handler.Requests.Select(r => r.Path));
+        Assert.All(handler.Requests, r => Assert.True(r.Assertion));
+        for (var i = 0; i < handler.Requests.Count; i++)
+        {
+            using var body = JsonDocument.Parse(handler.Requests[i].Body);
+            var names = body.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal).ToList();
+            Assert.Equal(i == 3 ? ["export_download_authorization_id", "organization_id", "session_digest_base64"] : ["organization_id", "session_digest_base64"], names);
+            Assert.Equal(Organization, body.RootElement.GetProperty("organization_id").GetGuid());
+            if (i == 3)
+            {
+                Assert.Equal(download, body.RootElement.GetProperty("export_download_authorization_id").GetGuid());
+            }
+        }
+
+        // Inconsistent purposes are refused before any request: a download check without its authorization id, another check with one,
+        // and an unknown purpose.
+        handler.Requests.Clear();
+        await Assert.ThrowsAsync<ArgumentException>(() => client.CheckAsync(user, authorization, new AuthorityExportCheckRequest(Organization, session, AuthorityExportCheckPurposes.Download), Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.CheckAsync(user, authorization, new AuthorityExportCheckRequest(Organization, session, AuthorityExportCheckPurposes.Generation, download), Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.CheckAsync(user, authorization, new AuthorityExportCheckRequest(Organization, session, "Anything"), Ct));
+        Assert.Empty(handler.Requests);
     }
 
     private static async Task IgnoreAsync(Func<Task> call)

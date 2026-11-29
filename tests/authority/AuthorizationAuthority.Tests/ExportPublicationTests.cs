@@ -283,12 +283,12 @@ public sealed class ExportPublicationTests
         var download = await w.Service.IssueDownloadAuthorizationAsync(actor, id, Issue(laterSession), Guid.CreateVersion7(), Ct);
         var wrongSession = await Assert.ThrowsAsync<AuthorityException>(() => w.Service.ConsumeDownloadAuthorizationAsync(actor, id, download.ExportDownloadAuthorizationId, new(w.Org, session), Guid.CreateVersion7(), Ct));
         Assert.Equal(ExportErrorCodes.DownloadAuthorizationInvalid, wrongSession.ErrorCode);
-        var unconsumedCheck = await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckAsync(actor, id, new(w.Org, laterSession, ExportCheckPurposes.Download, download.ExportDownloadAuthorizationId), Guid.CreateVersion7(), Ct));
+        var unconsumedCheck = await Assert.ThrowsAsync<AuthorityException>(() => w.Service.CheckDownloadAsync(actor, id, new(w.Org, laterSession, download.ExportDownloadAuthorizationId), Guid.CreateVersion7(), Ct));
         Assert.Equal(ExportErrorCodes.DownloadAuthorizationInvalid, unconsumedCheck.ErrorCode);
 
         var admission = await w.Service.ConsumeDownloadAuthorizationAsync(actor, id, download.ExportDownloadAuthorizationId, new(w.Org, laterSession), Guid.CreateVersion7(), Ct);
         Assert.Equal(w.Store.ExportAuthorizations.Single().PublishedStatementBytes, Convert.FromBase64String(admission.Publication.StatementBase64));
-        await w.Service.CheckAsync(actor, id, new(w.Org, laterSession, ExportCheckPurposes.Download, download.ExportDownloadAuthorizationId), Guid.CreateVersion7(), Ct);
+        await w.Service.CheckDownloadAsync(actor, id, new(w.Org, laterSession, download.ExportDownloadAuthorizationId), Guid.CreateVersion7(), Ct);
         var reused = await Assert.ThrowsAsync<AuthorityException>(() => w.Service.ConsumeDownloadAuthorizationAsync(actor, id, download.ExportDownloadAuthorizationId, new(w.Org, laterSession), Guid.CreateVersion7(), Ct));
         Assert.Equal(ExportErrorCodes.DownloadAuthorizationInvalid, reused.ErrorCode);
 
