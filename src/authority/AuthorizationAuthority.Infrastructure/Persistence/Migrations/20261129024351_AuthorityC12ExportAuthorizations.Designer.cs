@@ -1131,6 +1131,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("published_statement_signature");
 
+                    b.Property<byte[]>("ReadableProjectionDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("readable_projection_digest");
+
                     b.Property<byte[]>("RecordSetDigest")
                         .IsRequired()
                         .HasColumnType("bytea")
@@ -1201,7 +1206,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.ToTable("export_authorizations", "authority", t =>
                         {
-                            t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32");
+                            t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32 AND octet_length(readable_projection_digest) = 32");
 
                             t.HasCheckConstraint("ck_export_authorization_format", "export_format_name IN ('JsonArchive','Csv')");
 

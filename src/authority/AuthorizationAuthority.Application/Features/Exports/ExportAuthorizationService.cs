@@ -76,7 +76,7 @@ public sealed partial class ExportAuthorizationService(
                 }
 
                 OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
-                resolution = await ResolveScopeAsync(scope, state, bound, normalized, correlationId, cancellationToken).ConfigureAwait(false);
+                resolution = await ResolveScopeAsync(scope, state, bound, normalized, persisting, correlationId, cancellationToken).ConfigureAwait(false);
             }
             catch (AuthorityException refused) when (persisting && IsJournaledRefusal(refused))
             {
@@ -114,6 +114,7 @@ public sealed partial class ExportAuthorizationService(
                     SelectedFieldDefinitionIdsJson = normalized.SelectedFieldDefinitionIds is { } selection ? CanonicalJson.Serialize(selection) : null,
                     ScopeDigest = resolution.ScopeDigest,
                     RecordSetDigest = resolution.RecordSetDigest,
+                    ReadableProjectionDigest = resolution.ReadableProjectionDigest!,
                     ResolvedRecordCount = resolution.Records.Count,
                     ResolvedRecordsJson = CanonicalJson.Serialize(resolution.Records),
                     ExportFormDefinitionIdsJson = CanonicalJson.Serialize(resolution.Forms),
@@ -147,9 +148,11 @@ public sealed partial class ExportAuthorizationService(
                 throw await RefuseLockedAsync(scope, locked, existing.ExportAuthorizationId, existing.ExportJobId, userId, request.Mode, ExpiredError(), normalized.ScopeKind, existing.ScopeDigest, existing.RecordSetDigest, correlationId, cancellationToken).ConfigureAwait(false);
             }
 
-            if (!existing.ScopeDigest.AsSpan().SequenceEqual(resolution.ScopeDigest) || !existing.RecordSetDigest.AsSpan().SequenceEqual(resolution.RecordSetDigest))
+            if (!existing.ScopeDigest.AsSpan().SequenceEqual(resolution.ScopeDigest) || !existing.RecordSetDigest.AsSpan().SequenceEqual(resolution.RecordSetDigest)
+                || !existing.ReadableProjectionDigest.AsSpan().SequenceEqual(resolution.ReadableProjectionDigest))
             {
-                // A different selection under the same job, or a record set that moved (access, content or links changed): never continued.
+                // A different selection under the same job, a record set that moved (access, content or links changed), or a readable
+                // projection that narrowed or widened (C12 review finding 9): never continued.
                 Revoke(scope, locked, existing, ExportRevocationReasons.ScopeChanged, ExportRevokers.Authority, now, correlationId);
                 throw await RefuseLockedAsync(scope, locked, existing.ExportAuthorizationId, existing.ExportJobId, userId, request.Mode,
                     new AuthorityException(ExportErrorCodes.ScopeChanged, 409, false, "the export's scope or record set changed; the export cannot continue"), normalized.ScopeKind, resolution.ScopeDigest, resolution.RecordSetDigest, correlationId, cancellationToken).ConfigureAwait(false);
@@ -191,10 +194,10 @@ public sealed partial class ExportAuthorizationService(
     public async Task<ExportAuthorizationCheckResult> CheckAsync(VerifiedActor actor, Guid exportAuthorizationId, ExportAuthorizationCheckRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Purpose is not (ExportCheckPurposes.Generation or ExportCheckPurposes.Publication or ExportCheckPurposes.Download)
+        if (request.Purpose is not (ExportCheckPurposes.Generation or ExportCheckPurposes.Publication or ExportCheckPurposes.Download or ExportCheckPurposes.PublishedRead)
             || (request.Purpose == ExportCheckPurposes.Download) != (request.ExportDownloadAuthorizationId is not null))
         {
-            throw AuthorityException.Invalid("purpose Generation, Publication or Download (Download needs export_download_authorization_id)");
+            throw AuthorityException.Invalid("purpose Generation, Publication, Download or PublishedRead (Download needs export_download_authorization_id)");
         }
 
         var sessionDigest = SessionDigest(request.SessionDigestBase64);
@@ -226,6 +229,20 @@ public sealed partial class ExportAuthorizationService(
                 throw ExpiredError();
             }
         }
+        else if (request.Purpose == ExportCheckPurposes.PublishedRead)
+        {
+            // C12 review finding 10: the requester reads a published export's signature from any of their live sessions (no download
+            // authorization, no generation binding), until the artifact expiry — not until the generation deadline.
+            if (authorization.PublishedOn is null)
+            {
+                throw NotPublished();
+            }
+
+            if (now >= authorization.ArtifactExpiresOn)
+            {
+                throw ExpiredError();
+            }
+        }
         else
         {
             if (authorization.BoundAuthenticatedSessionId != session.AuthenticatedSessionId)
@@ -239,13 +256,27 @@ public sealed partial class ExportAuthorizationService(
             }
         }
 
-        if (authorization.ScopeExpiresOn is { } scopeExpiry && now >= scopeExpiry)
+        var scopeBound = request.Purpose != ExportCheckPurposes.PublishedRead;
+        if (scopeBound && authorization.ScopeExpiresOn is { } scopeExpiry && now >= scopeExpiry)
         {
             throw ExpiredError();
         }
 
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
-        await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
+        var nextExpiry = await RequireExportPermissionAsync(scope, state, bound, Forms(authorization), organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
+
+        // C12 review finding 8: a share that now expires earlier (shortened after resolution) lowers scopeExpiresOn at once; it never moves
+        // later (the database refuses that too). Generation, publication and every download re-check then stop at the earlier instant.
+        if (nextExpiry is { } earlier && (authorization.ScopeExpiresOn is null || earlier < authorization.ScopeExpiresOn))
+        {
+            authorization.ScopeExpiresOn = earlier;
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            if (scopeBound && now >= earlier)
+            {
+                throw ExpiredError();
+            }
+        }
+
         return new ExportAuthorizationCheckResult(authorization.ExportAuthorizationId, authorization.ExportJobId, Hex(authorization.RecordSetDigest), authorization.ScopeExpiresOn,
             authorization.GenerationDeadlineOn, authorization.ArtifactExpiresOn, state.AuthorizationRevision, ToPublication(authorization), correlationId);
     }
@@ -308,7 +339,7 @@ public sealed partial class ExportAuthorizationService(
 
     // ---------------------------------------------------------------- scope resolution (Authority facts only)
 
-    private async Task<ExportResolution> ResolveScopeAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, NormalizedScope request, Guid correlationId, CancellationToken cancellationToken)
+    private async Task<ExportResolution> ResolveScopeAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, NormalizedScope request, bool persisting, Guid correlationId, CancellationToken cancellationToken)
     {
         var organizationId = state.OrganizationId;
         var pin = await verifier.PinAsync(scope, state, organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
@@ -437,6 +468,21 @@ public sealed partial class ExportAuthorizationService(
         }
 
         var permitted = await verifier.CheckBulkAsync(pin, forms.Select(f => new SpiceDbCheck(ResourceTypeNames.FormDefinition, f.ToString("D"), ExportRecordsPermission, ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
+        var records = included.Select(i => new ExportResolvedRecord(i.Resource.ResourceEntityId, i.Resource.ParentResourceEntityId!.Value, heads[i.Resource.ResourceEntityId].CommittedOperationId!.Value,
+            heads[i.Resource.ResourceEntityId].CommittedContentRevision, i.Parent)).ToList();
+
+        // C12 review finding 9: at submission and resume, the caller's readable projection of every record, at the same pinned decision
+        // (only once export_records holds on every form, so an unconfirmable projection never answers before the permission refusal).
+        byte[]? readable = null;
+        if (persisting && permitted.All(o => o == SpiceDbCheckOutcome.Allowed))
+        {
+            readable = await ResolveReadableDigestAsync(scope, pin, organizationId, bound.AuthorityUserId, records, request.SelectedFieldDefinitionIds?.ToHashSet(), request.DocumentsIncluded, cancellationToken).ConfigureAwait(false);
+            if (readable is null)
+            {
+                throw await RefuseAsync(NotAvailable()).ConfigureAwait(false);
+            }
+        }
+
         if (!await CompletedAsync().ConfigureAwait(false))
         {
             throw AuthorityException.NotReady("authorization state moved during export scope resolution");
@@ -447,25 +493,24 @@ public sealed partial class ExportAuthorizationService(
             throw PermissionRequired();
         }
 
-        var records = included.Select(i => new ExportResolvedRecord(i.Resource.ResourceEntityId, i.Resource.ParentResourceEntityId!.Value, heads[i.Resource.ResourceEntityId].CommittedOperationId!.Value,
-            heads[i.Resource.ResourceEntityId].CommittedContentRevision, i.Parent)).ToList();
-        var fields = new List<ExportFieldClassification>();
-        foreach (var form in forms)
+        // C12 review finding 5: classifications from the latest version containing each field; a selected field the Authority cannot
+        // classify is refused at submission and resume (never discovered after generation).
+        var fields = await ClassificationsAsync(scope, organizationId, forms, cancellationToken).ConfigureAwait(false);
+        if (persisting && request.SelectedFieldDefinitionIds is { } selected && selected.Any(id => fields.All(f => f.FieldDefinitionId != id)))
         {
-            if (await scope.FindLatestPublishedFormVersionAsync(organizationId, form, cancellationToken).ConfigureAwait(false) is { } version)
-            {
-                fields.AddRange(FieldSearchRules.ReadManifest(version).Select(f => new ExportFieldClassification(form, f.FieldDefinitionId, f.FieldDataType, f.FieldClassification, f.ProtectionMode)));
-            }
+            throw new AuthorityException(ExportErrorCodes.FieldNotExportable, 422, false, "a selected field has no Authority-held classification in the exported forms");
         }
 
-        return new ExportResolution(records, forms, fields, expiry, state, ScopeDigest(organizationId, bound.AuthorityUserId, request), RecordSetDigest(records));
+        return new ExportResolution(records, forms, fields, expiry, state, ScopeDigest(organizationId, bound.AuthorityUserId, request), RecordSetDigest(records), readable);
     }
 
-    private async Task RequireExportPermissionAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, IReadOnlyList<Guid> forms, bool organizationLocked, Guid correlationId, CancellationToken cancellationToken)
+    /// <summary>export_records on every form at one pinned decision; returns the earliest future share expiry of the caller at that decision (finding 8).</summary>
+    private async Task<DateTimeOffset?> RequireExportPermissionAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, IReadOnlyList<Guid> forms, bool organizationLocked, Guid correlationId, CancellationToken cancellationToken)
     {
         var pin = await verifier.PinAsync(scope, state, organizationLocked, correlationId, cancellationToken).ConfigureAwait(false);
         var subject = bound.AuthorityUserId.ToString("D");
         var outcomes = await verifier.CheckBulkAsync(pin, forms.Select(f => new SpiceDbCheck(ResourceTypeNames.FormDefinition, f.ToString("D"), ExportRecordsPermission, ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
+        var nextExpiry = (await ProjectionIntegrityVerifier.ShareExpiryAsync(pin, cancellationToken).ConfigureAwait(false)).NextExpiryFor(bound.AuthorityUserId);
         if (!await verifier.CompleteAsync(pin, "export-check", cancellationToken).ConfigureAwait(false))
         {
             throw AuthorityException.NotReady("authorization state moved during the export check");
@@ -475,6 +520,8 @@ public sealed partial class ExportAuthorizationService(
         {
             throw PermissionRequired();
         }
+
+        return nextExpiry;
     }
 
     // ---------------------------------------------------------------- helpers
@@ -621,7 +668,7 @@ public sealed partial class ExportAuthorizationService(
     }
 
     private static bool IsJournaledRefusal(AuthorityException refused) => refused.ErrorCode is ExportErrorCodes.ScopeNotAvailable or ExportErrorCodes.ScopeTooLarge or ExportErrorCodes.PermissionRequired
-        or ExportErrorCodes.FormatNotAvailable or AuthorityErrorCodes.StepUpRequired or HumanCommandStepUpGate.UnavailableReasonCode;
+        or ExportErrorCodes.FormatNotAvailable or ExportErrorCodes.FieldNotExportable or AuthorityErrorCodes.StepUpRequired or HumanCommandStepUpGate.UnavailableReasonCode;
 
     internal static byte[] ScopeDigest(Guid organizationId, Guid userId, NormalizedScope scope) => CanonicalJson.Digest(CanonicalJson.SerializeBytes(new ScopeDigestBody(
         "EnterpriseForms/ExportScope/v1", organizationId, userId, scope.Intent, scope.Format, scope.ScopeKind, scope.FormDefinitionId, scope.FormRecordIds?.Order().ToList(),
@@ -681,7 +728,7 @@ public sealed partial class ExportAuthorizationService(
         IReadOnlyList<Guid>? SelectedFieldDefinitionIds, string TimeZone);
 
     private sealed record ExportResolution(List<ExportResolvedRecord> Records, List<Guid> Forms, List<ExportFieldClassification> Fields, DateTimeOffset? ScopeExpiresOn, OrganizationAuthorizationState State,
-        byte[] ScopeDigest, byte[] RecordSetDigest);
+        byte[] ScopeDigest, byte[] RecordSetDigest, byte[]? ReadableProjectionDigest);
 
     private sealed record ScopeDigestBody(string Domain, Guid OrganizationId, Guid RequestedByUserId, string Intent, string Format, string ScopeKind, Guid? FormDefinitionId, IReadOnlyList<Guid>? FormRecordIds,
         bool RelatedRecordsIncluded, bool DocumentsIncluded, IReadOnlyList<Guid>? SelectedFieldDefinitionIds, string PresentationIanaTimeZoneId);

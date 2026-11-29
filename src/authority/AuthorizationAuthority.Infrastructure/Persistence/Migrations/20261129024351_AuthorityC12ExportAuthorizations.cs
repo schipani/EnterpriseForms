@@ -35,6 +35,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     presentation_iana_time_zone_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
                     scope_digest = table.Column<byte[]>(type: "bytea", nullable: false),
                     record_set_digest = table.Column<byte[]>(type: "bytea", nullable: false),
+                    readable_projection_digest = table.Column<byte[]>(type: "bytea", nullable: false),
                     resolved_record_count = table.Column<int>(type: "integer", nullable: false),
                     resolved_records_json = table.Column<string>(type: "jsonb", nullable: false),
                     export_form_definition_ids_json = table.Column<string>(type: "jsonb", nullable: false),
@@ -62,7 +63,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_export_authorizations", x => x.export_authorization_id);
-                    table.CheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32");
+                    table.CheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32 AND octet_length(readable_projection_digest) = 32");
                     table.CheckConstraint("ck_export_authorization_format", "export_format_name IN ('JsonArchive','Csv')");
                     table.CheckConstraint("ck_export_authorization_intent", "export_intent_name = 'AuthorizedProjection'");
                     table.CheckConstraint("ck_export_authorization_publication", "(published_on IS NULL) = (published_manifest_sha256 IS NULL) AND (published_on IS NULL) = (published_statement_bytes IS NULL) AND (published_on IS NULL) = (published_statement_signature IS NULL) AND (published_on IS NULL) = (artifact_expires_on IS NULL) AND (published_on IS NULL) = (publication_request_digest IS NULL) AND (published_on IS NULL) = (published_parts_digest IS NULL) AND (published_on IS NULL) = (publication_signing_key_name IS NULL) AND (published_on IS NULL) = (publication_signing_key_version IS NULL) AND (published_on IS NULL) = (published_part_list_json IS NULL) AND (published_manifest_sha256 IS NULL OR octet_length(published_manifest_sha256) = 32) AND (published_parts_digest IS NULL OR octet_length(published_parts_digest) = 32) AND (published_content_sha256 IS NULL OR octet_length(published_content_sha256) = 32) AND (published_statement_signature IS NULL OR octet_length(published_statement_signature) = 64) AND ((export_format_name = 'Csv') = (published_content_sha256 IS NOT NULL) OR published_on IS NULL)");
@@ -199,6 +200,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                        OR NEW.presentation_iana_time_zone_id IS DISTINCT FROM OLD.presentation_iana_time_zone_id
                        OR NEW.scope_digest IS DISTINCT FROM OLD.scope_digest
                        OR NEW.record_set_digest IS DISTINCT FROM OLD.record_set_digest
+                       OR NEW.readable_projection_digest IS DISTINCT FROM OLD.readable_projection_digest
                        OR NEW.resolved_record_count IS DISTINCT FROM OLD.resolved_record_count
                        OR NEW.resolved_records_json IS DISTINCT FROM OLD.resolved_records_json
                        OR NEW.export_form_definition_ids_json IS DISTINCT FROM OLD.export_form_definition_ids_json

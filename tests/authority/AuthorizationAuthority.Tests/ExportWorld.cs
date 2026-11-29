@@ -37,6 +37,11 @@ internal sealed class ExportWorld : IDisposable
     public Guid FieldA2 { get; } = Guid.CreateVersion7();
     public Guid FieldB1 { get; } = Guid.CreateVersion7();
 
+    /// <summary>The file fields of the two forms (the attachments of <see cref="AddRecord"/> are bound to them).</summary>
+    public Guid FileA { get; } = Guid.CreateVersion7();
+
+    public Guid FileB { get; } = Guid.CreateVersion7();
+
     public InMemoryAuthorityStore Store { get; } = new();
     public Spice SpiceDb { get; }
     public ExportAuthorizationOptions Options { get; } = new();
@@ -49,6 +54,9 @@ internal sealed class ExportWorld : IDisposable
     public Dictionary<Guid, RecordFacts> Records { get; } = [];
 
     private readonly ProjectionIntegrityVerifier verifier;
+
+    /// <summary>The projection verifier over the SpiceDB stand-in (for other Authority services of the same world).</summary>
+    public ProjectionIntegrityVerifier Verifier => verifier;
 
     public ExportWorld()
     {
@@ -71,8 +79,8 @@ internal sealed class ExportWorld : IDisposable
             Store.Resources.Add(new AuthorityResource { AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = Org, ResourceTypeName = ResourceTypeNames.FormDefinition, ResourceEntityId = form, ResourceLifecycleState = ResourceLifecycleStates.Active });
         }
 
-        Store.PublishedVersions.Add(Version(FormA, [new(FieldA1, "String", "Public", "Standard", "Surname"), new(FieldA2, "String", "Confidential", "ApplicationEncrypted", "Notes")]));
-        Store.PublishedVersions.Add(Version(FormB, [new(FieldB1, "String", "Internal", "Standard", "Street")]));
+        Store.PublishedVersions.Add(Version(FormA, [new(FieldA1, "String", "Public", "Standard", "Surname"), new(FieldA2, "String", "Confidential", "ApplicationEncrypted", "Notes"), new(FileA, "File", "Confidential", "ApplicationEncrypted", "Evidence")]));
+        Store.PublishedVersions.Add(Version(FormB, [new(FieldB1, "String", "Internal", "Standard", "Street"), new(FileB, "File", "Confidential", "ApplicationEncrypted", "Photos")]));
 
         var pkcs8 = Convert.ToBase64String(SealKey.ExportPkcs8PrivateKey());
         SealOptions = new ExportManifestSealOptions
@@ -169,6 +177,7 @@ internal sealed class ExportWorld : IDisposable
                 facts.AttachmentId = Guid.CreateVersion7();
                 Leaf(earlier, (byte)ManifestItemKind.Attachment, facts.AttachmentId.Value, 1);
                 Leaf(head, (byte)ManifestItemKind.Attachment, facts.AttachmentId.Value, 2);
+                Store.ItemIdentities.Add(new ContentItemIdentity { ContentItemIdentityId = Guid.CreateVersion7(), ManifestItemId = facts.AttachmentId.Value, OrganizationId = org, FormRecordId = record, ManifestItemKindCode = (byte)ManifestItemKind.Attachment, BoundFieldDefinitionId = form == FormA ? FileA : FileB, FirstCommittedOperationId = earlier.CommittedOperationId });
             }
 
             head.ManifestLeafCount = Store.ManifestLeaves.Count(l => l.RecordManifestCommitId == head.RecordManifestCommitId);
@@ -215,7 +224,8 @@ internal sealed class ExportWorld : IDisposable
                 completeProjection ? Convert.ToHexStringLower(facts.Head!.ManifestRootDigest) : null, completeProjection ? facts.Head!.ManifestLeafCount : null,
                 facts.Items.Select(i => new ExportManifestItemV1("FieldValue", i.ItemId, i.FieldId, null)).ToList(), docs, children);
         }).ToList();
-        var fieldIds = records.SelectMany(r => r.Items.Select(i => i.FieldDefinitionId)).Distinct().ToList();
+        var fieldIds = records.SelectMany(r => r.Items.Select(i => i.FieldDefinitionId))
+            .Concat(records.Where(r => r.Documents.Count > 0).Select(r => r.FormDefinitionId == FormA ? FileA : FileB)).Distinct().ToList();
         var fields = Store.PublishedVersions.SelectMany(v => FieldSearchRules.ReadManifest(v).Select(f => (v.FormDefinitionId, f))).Where(x => fieldIds.Contains(x.f.FieldDefinitionId))
             .Select(x => new ExportManifestFieldV1(x.f.FieldDefinitionId, x.FormDefinitionId, x.f.FieldLabel, x.f.FieldDataType, x.f.FieldClassification)).ToList();
         var documentList = records.SelectMany(r => r.Documents.Select(d => new ExportManifestDocumentV1(d.FileAttachmentId, d.VersionNumber, r.FormRecordId, "application/pdf", 10, new string('a', 64)))).ToList();

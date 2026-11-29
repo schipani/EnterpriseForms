@@ -54,6 +54,9 @@ public static class ExportErrorCodes
     /// <summary>401: the presented session is not a live session of the caller (logout, expiry, revocation, another identity).</summary>
     public const string SessionInvalid = "EXPORT_SESSION_INVALID";
 
+    /// <summary>422: a selected field has no Authority-registered classification in any published version of the exported forms (C12 review finding 5).</summary>
+    public const string FieldNotExportable = "EXPORT_FIELD_NOT_EXPORTABLE";
+
     /// <summary>503: the export manifest seal provider is not available here (outside Development/Testing until PRD-3); exports fail closed at publication.</summary>
     public const string SealUnavailable = "EXPORT_MANIFEST_SEAL_UNAVAILABLE";
 }

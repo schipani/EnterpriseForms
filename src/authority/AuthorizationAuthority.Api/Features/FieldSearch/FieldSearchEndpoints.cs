@@ -28,6 +28,14 @@ public static class FieldSearchEndpoints
             .WithName("GetFieldSearchAdministration")
             .WithSummary("Phase C7 M3: forms of the caller's organization with an Authority-registered published version (title, version, field and approval counts) for search-approval administration. administer_security only; no Designer or record access needed or granted.");
 
+        group.MapPost("/record-exporters", static async Task<Ok<RecordExportersResponse>> (RecordExportersRequest request, HttpContext context, FieldSearchCapabilityService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+            {
+                var actor = InternalAuthentication.RequireActor(context, validator);
+                return TypedResults.Ok(await service.GetRecordExportersAsync(actor, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("GetRecordExporters")
+            .WithSummary("Phase C12 (review finding 15): the users holding the form's record_exporter relation (desired state; users only). administer_security only (403); one 404 for an absent, foreign or inactive form. Read-only: no security command, no revision change.");
+
         group.MapPost("/security-administrators", static async Task<Ok<SecurityAdministratorRoster>> (SecurityAdministratorRosterRequest request, HttpContext context, SecurityAdministratorRosterService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
             {
                 var actor = InternalAuthentication.RequireActor(context, validator);

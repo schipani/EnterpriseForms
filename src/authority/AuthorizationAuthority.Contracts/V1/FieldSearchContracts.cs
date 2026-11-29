@@ -66,6 +66,12 @@ public sealed record UpdateFieldSearchersPayload(Guid FormDefinitionId, IReadOnl
 /// naming teams is refused as an unknown member. Requires administer_security and step-up; a subject equal to the actor is refused
 /// (<c>EXPORT_SELF_GRANT_REFUSED</c>). <c>StepUpEvidence</c> is stripped from the journaled payload. Grants nothing else.
 /// </summary>
+/// <summary>C12 review finding 15: the users holding a form's <c>record_exporter</c> relation (desired state), for security administrators only.</summary>
+public sealed record RecordExportersRequest(Guid OrganizationId, Guid FormDefinitionId);
+
+/// <summary>Users only (C12 grants no team subjects); read behind the gate at one authorization revision; no revision change.</summary>
+public sealed record RecordExportersResponse(Guid FormDefinitionId, IReadOnlyList<Guid> UserIds, long AuthorizationRevision, Guid CorrelationId);
+
 public sealed record UpdateRecordExportersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> RevokeUserIds, string? StepUpEvidence = null);
 
 public sealed record FieldSearchCapabilitiesRequest(Guid OrganizationId, Guid FormDefinitionId);

@@ -116,6 +116,46 @@ public sealed class FieldSearchCapabilityService(IAuthorityStore store, Permissi
     }
 
     /// <summary>
+    /// C12 review finding 15: who may export a form's records — the desired-state <c>record_exporter</c> edges of the form (users only),
+    /// for security administrators (<c>administer_security</c>) only (403 otherwise). An absent form, another organization's form and an
+    /// inactive form get one 404. Read-only: no command, no revision change; the revision must not move while it is read.
+    /// </summary>
+    public async Task<RecordExportersResponse> GetRecordExportersAsync(VerifiedActor actor, RecordExportersRequest request, Guid correlationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.FormDefinitionId == Guid.Empty)
+        {
+            throw AuthorityException.Invalid("form_definition_id is required");
+        }
+
+        var decisions = await permissions.CheckBatchAsync(actor,
+            [new PermissionCheckRequest(request.OrganizationId, new ResourceRef(ResourceKind.Organization, request.OrganizationId), RequestedAction.AdministerSecurity)], correlationId, cancellationToken).ConfigureAwait(false);
+        if (!decisions[0].Allowed)
+        {
+            throw AuthorityException.Forbidden("record exporters are administered by security administrators");
+        }
+
+        var revision = decisions[0].AuthorizationRevision;
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var form = await scope.FindResourceAsync(request.OrganizationId, ResourceTypeNames.FormDefinition, request.FormDefinitionId, cancellationToken).ConfigureAwait(false);
+        if (form is not { ResourceLifecycleState: ResourceLifecycleStates.Active })
+        {
+            throw new AuthorityException("NOT_FOUND", 404, false, "form definition not found");
+        }
+
+        var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false));
+        var users = graph.EdgesOf(ResourceTypeNames.FormDefinition, request.FormDefinitionId, "record_exporter")
+            .Where(e => e.SubjectTypeName == ResourceTypeNames.User).Select(e => e.SubjectEntityId).Distinct().Order().ToList();
+        var after = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false);
+        if (after is null || after.AuthorizationRevision != revision)
+        {
+            throw AuthorityException.NotReady("authorization state moved while reading record exporters");
+        }
+
+        return new RecordExportersResponse(request.FormDefinitionId, users, revision, correlationId);
+    }
+
+    /// <summary>
     /// Phase C7 M3: search-approval administration for security administrators. Lists the forms of the caller's organization
     /// that have an Authority-registered published version (latest version, registered title, field and approval counts),
     /// so approvals can be administered without Designer or record access. Only <c>administer_security</c>; nothing from

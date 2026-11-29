@@ -53,6 +53,13 @@ public sealed class ExportAuthorization
     /// <summary>SHA-256 over the sorted <c>formRecordId:formDefinitionId:committedOperationId</c> lines (§3.8.1).</summary>
     public byte[] RecordSetDigest { get; set; } = [];
 
+    /// <summary>
+    /// C12 review finding 9: SHA-256 over the caller's readable projection of every resolved record at resolution (complete or partial,
+    /// the readable field items in the selection, the downloadable documents when requested). Bind recomputes it; any difference is a
+    /// scope change and the export is invalidated (WP-0 §4: a loss invalidates).
+    /// </summary>
+    public byte[] ReadableProjectionDigest { get; set; } = [];
+
     public int ResolvedRecordCount { get; set; }
 
     /// <summary>The resolved record set (record, Authority-bound form, committed operation, content revision, Authority parent) as canonical JSON.</summary>

@@ -277,6 +277,13 @@ public sealed class ExportManifestSigningGate(ExportManifestSigner signer, Expor
             throw new ExportManifestSealUnavailableException("EXPORT_SEAL_KEY_MISMATCH");
         }
 
+        // C12 review finding 11: the bytes signed are exactly the canonical serialization of the statement that was checked (the parsed
+        // bytes re-serialize to themselves and equal the serialization of the supplied statement); anything else is never signed.
+        if (!StatementBinds(statementBytes, statement))
+        {
+            throw new ExportManifestSealUnavailableException("EXPORT_SEAL_STATEMENT_NOT_BOUND");
+        }
+
         if (!verifier.PinValidAt(KeyName, KeyVersion, statement.PublishedOn))
         {
             throw new ExportManifestSealUnavailableException("EXPORT_SEAL_KEY_NOT_PINNED_FOR_INSTANT");
@@ -290,6 +297,23 @@ public sealed class ExportManifestSigningGate(ExportManifestSigner signer, Expor
         }
 
         return signature;
+    }
+
+    internal static bool StatementBinds(byte[] statementBytes, ExportManifestStatementV1 statement)
+    {
+        byte[] canonical;
+        byte[] reserialized;
+        try
+        {
+            canonical = ExportManifestSealV1.Serialize(statement);
+            reserialized = ExportManifestSealV1.Serialize(ExportManifestSealV1.Parse(statementBytes));
+        }
+        catch (EnterpriseForms.Integrity.IntegrityFormatException)
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(reserialized, statementBytes) && CryptographicOperations.FixedTimeEquals(canonical, statementBytes);
     }
 
     public async Task EnsurePinnedAsync(CancellationToken cancellationToken)

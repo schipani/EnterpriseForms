@@ -20,6 +20,9 @@ public static class ExportCheckPurposes
     public const string Generation = "Generation";
     public const string Publication = "Publication";
     public const string Download = "Download";
+
+    /// <summary>C12 review finding 10: reading a published export's signature document, by the requester from any of their live sessions, until the artifact expiry.</summary>
+    public const string PublishedRead = "PublishedRead";
 }
 
 /// <summary>

@@ -34,7 +34,7 @@ public sealed class ExportAuthorizationConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint("ck_export_authorization_intent", "export_intent_name = 'AuthorizedProjection'");
             t.HasCheckConstraint("ck_export_authorization_format", "export_format_name IN ('JsonArchive','Csv')");
             t.HasCheckConstraint("ck_export_authorization_scope_kind", "(export_scope_kind_name = 'Form') = (scope_form_definition_id IS NOT NULL) AND export_scope_kind_name IN ('Form','RecordList')");
-            t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32");
+            t.HasCheckConstraint("ck_export_authorization_digests", "octet_length(scope_digest) = 32 AND octet_length(record_set_digest) = 32 AND octet_length(bound_session_digest) = 32 AND octet_length(readable_projection_digest) = 32");
             t.HasCheckConstraint("ck_export_authorization_records", "resolved_record_count BETWEEN 1 AND 500");
             t.HasCheckConstraint("ck_export_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
             t.HasCheckConstraint("ck_export_authorization_publication",

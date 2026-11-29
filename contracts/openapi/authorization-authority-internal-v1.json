@@ -3534,6 +3534,37 @@
         }
       }
     },
+    "/internal/v1/record-exporters": {
+      "post": {
+        "tags": [
+          "FieldSearch"
+        ],
+        "summary": "Phase C12 (review finding 15): the users holding the form's record_exporter relation (desired state; users only). administer_security only (403); one 404 for an absent, foreign or inactive form. Read-only: no security command, no revision change.",
+        "operationId": "GetRecordExporters",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordExportersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordExportersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/security-administrators": {
       "post": {
         "tags": [
@@ -11797,6 +11828,57 @@
           },
           "coverage_statement": {
             "type": "string"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RecordExportersRequest": {
+        "required": [
+          "organization_id",
+          "form_definition_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RecordExportersResponse": {
+        "required": [
+          "form_definition_id",
+          "user_ids",
+          "authorization_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           },
           "correlation_id": {
             "type": "string",

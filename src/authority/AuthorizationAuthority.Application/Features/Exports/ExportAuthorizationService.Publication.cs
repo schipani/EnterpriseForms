@@ -17,6 +17,9 @@ public sealed partial class ExportAuthorizationService
 {
     private const int MaximumParts = 10_000;
 
+    /// <summary>Internal marker of <see cref="ValidateManifestAsync"/>: the readable projection changed (mapped to 409 EXPORT_SCOPE_CHANGED).</summary>
+    private const string ScopeChangedFailure = "SCOPE_CHANGED";
+
     private const int MaximumEntries = 5_000;
 
     private const int MaximumItemsPerRecord = 10_000;
@@ -109,6 +112,16 @@ public sealed partial class ExportAuthorizationService
 
         OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
         var (failure, manifest) = await ValidateManifestAsync(scope, state, bound, authorization, manifestBytes, request.ContentSha256Hex, now, correlationId, cancellationToken).ConfigureAwait(false);
+        if (failure == ScopeChangedFailure)
+        {
+            // C12 review finding 9: the caller's readable projection is no longer the one resolved at submission or resume (narrowed or
+            // widened during generation): the export is invalidated as a scope change, never published.
+            Revoke(scope, state, authorization, ExportRevocationReasons.ScopeChanged, ExportRevokers.Authority, now, correlationId);
+            throw await RefuseLockedAsync(scope, state, authorization.ExportAuthorizationId, authorization.ExportJobId, bound.AuthorityUserId, operation,
+                new AuthorityException(ExportErrorCodes.ScopeChanged, 409, false, "the readable projection changed since the export was authorized"), authorization.ExportScopeKindName,
+                authorization.ScopeDigest, authorization.RecordSetDigest, correlationId, cancellationToken).ConfigureAwait(false);
+        }
+
         if (failure is not null)
         {
             Revoke(scope, state, authorization, ExportRevocationReasons.ManifestRejected, ExportRevokers.Authority, now, correlationId);
@@ -237,17 +250,7 @@ public sealed partial class ExportAuthorizationService
         }
 
         var selection = authorization.SelectedFieldDefinitionIdsJson is { } selectedJson ? System.Text.Json.JsonSerializer.Deserialize<List<Guid>>(selectedJson, CanonicalJson.Options)!.ToHashSet() : null;
-        var classifications = new Dictionary<(Guid Form, Guid Field), PublishedFieldEntry>();
-        foreach (var form in forms)
-        {
-            if (await scope.FindLatestPublishedFormVersionAsync(state.OrganizationId, form, cancellationToken).ConfigureAwait(false) is { } version)
-            {
-                foreach (var entry in SecurityCommands.FieldSearchRules.ReadManifest(version))
-                {
-                    classifications[(form, entry.FieldDefinitionId)] = entry;
-                }
-            }
-        }
+        var classifications = (await ClassificationsAsync(scope, state.OrganizationId, forms, cancellationToken).ConfigureAwait(false)).ToDictionary(c => (c.FormDefinitionId, c.FieldDefinitionId));
 
         foreach (var field in manifest.Fields)
         {
@@ -299,6 +302,9 @@ public sealed partial class ExportAuthorizationService
             .ToLookup(e => e.SubjectEntityId, e => e.ResourceEntityId);
         var completeForms = new HashSet<Guid>();
         var readableFields = new HashSet<Guid>();
+
+        // Pass 1: every record's accepted head and the caller's exact readable projection of it now (findings 3, 7, 9).
+        var expectations = new Dictionary<Guid, (RecordContentHead Head, RecordManifestCommit Commit, List<RecordManifestLeaf> Leaves, ExpectedProjection Projection)>();
         foreach (var record in failure is null ? manifest.Records : [])
         {
             var head = heads.GetValueOrDefault(record.FormRecordId);
@@ -321,8 +327,31 @@ public sealed partial class ExportAuthorizationService
                 break;
             }
 
+            var leaves = await scope.GetManifestLeavesAsync(head.CurrentRecordManifestCommitId.Value, cancellationToken).ConfigureAwait(false);
+            var (projection, unconfirmed) = await ExpectedProjectionAsync(scope, verifier, pin, state.OrganizationId, bound.AuthorityUserId, record.FormRecordId, fullRead[record.FormRecordId], leaves,
+                selection, authorization.DocumentsIncluded, cancellationToken).ConfigureAwait(false);
+            if (projection is null)
+            {
+                failure = unconfirmed;
+                break;
+            }
+
+            expectations[record.FormRecordId] = (head, commit, leaves, projection);
+        }
+
+        // Finding 9: any difference from the projection bound at submission or resume is a scope change (checked before the claims).
+        if (failure is null && !ReadableProjectionDigest(expectations.Values.Select(e => e.Projection)).AsSpan().SequenceEqual(authorization.ReadableProjectionDigest))
+        {
+            failure = ScopeChangedFailure;
+        }
+
+        // Pass 2: the manifest's claims against those facts.
+        foreach (var record in failure is null ? manifest.Records : [])
+        {
+            var (head, commit, leaves, projection) = expectations[record.FormRecordId];
+
             // (3) Merkle root and leaf count only, and exactly, for complete projections.
-            var complete = fullRead[record.FormRecordId];
+            var complete = projection.Complete;
             if (complete ? record.MerkleRoot != Hex(head.CommittedManifestRoot) || record.LeafCount != commit.ManifestLeafCount : record.MerkleRoot is not null || record.LeafCount is not null)
             {
                 failure = "MERKLE_MISMATCH";
@@ -345,15 +374,15 @@ public sealed partial class ExportAuthorizationService
                 break;
             }
 
-            // (5) Items and documents against the authority-complete leaf index of the head.
-            var leaves = await scope.GetManifestLeavesAsync(head.CurrentRecordManifestCommitId.Value, cancellationToken).ConfigureAwait(false);
-            failure = await CheckItemsAsync(scope, pin, state.OrganizationId, bound.AuthorityUserId, subject, record, complete, leaves, identities, cancellationToken).ConfigureAwait(false);
+            // (5) Items and documents: exactly the caller's readable projection (nothing hidden listed, nothing readable omitted).
+            failure = await CheckItemsAsync(scope, state.OrganizationId, record, projection, leaves, identities, fieldsById, cancellationToken).ConfigureAwait(false);
             if (failure is not null)
             {
                 break;
             }
 
             readableFields.UnionWith(record.Items.Select(i => i.FieldDefinitionId));
+            readableFields.UnionWith(projection.DocumentFields.Values);
         }
 
         if (!await verifier.CompleteAsync(pin, "export-publication", cancellationToken).ConfigureAwait(false))
@@ -370,25 +399,20 @@ public sealed partial class ExportAuthorizationService
         return (failure, manifest);
     }
 
-    private async Task<string?> CheckItemsAsync(IAuthorityScope scope, VerifiedProjectionSnapshot pin, Guid organizationId, Guid userId, string subject, ExportManifestRecordV1 record, bool complete,
-        List<RecordManifestLeaf> leaves, Dictionary<Guid, ContentItemIdentity> identities, CancellationToken cancellationToken)
+    /// <summary>
+    /// Check (5): the listed items equal the expected projection (an extra item is <c>ITEM_NOT_AUTHORIZED</c>, a readable item left out is
+    /// <c>ITEMS_INCOMPLETE</c>, finding 3), each with its permanent binding; the listed documents are exactly the expected downloadable
+    /// attachments of the selected file fields (finding 7), at their current version or, for full readers, a retained version confirmed by
+    /// an earlier accepted commit of the record; and each document's file field is a listed field.
+    /// </summary>
+    private static async Task<string?> CheckItemsAsync(IAuthorityScope scope, Guid organizationId, ExportManifestRecordV1 record, ExpectedProjection projection,
+        List<RecordManifestLeaf> leaves, Dictionary<Guid, ContentItemIdentity> identities, Dictionary<Guid, ExportManifestFieldV1> fieldsById, CancellationToken cancellationToken)
     {
-        var fieldLeaves = leaves.Where(l => l.ManifestItemKindCode is (byte)ManifestItemKind.FieldValue or (byte)ManifestItemKind.FieldSelection).ToList();
-        HashSet<(byte Kind, Guid Id)> readable;
-        if (complete)
-        {
-            readable = fieldLeaves.Select(l => (l.ManifestItemKindCode, l.ManifestItemId)).ToHashSet();
-        }
-        else
-        {
-            var outcomes = fieldLeaves.Count == 0 ? [] : await verifier.CheckBulkAsync(pin, fieldLeaves.Select(l => new SpiceDbCheck(ResourceTypeNames.FieldItem, l.ManifestItemId.ToString("D"), "read", ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
-            readable = fieldLeaves.Where((_, i) => outcomes[i] == SpiceDbCheckOutcome.Allowed).Select(l => (l.ManifestItemKindCode, l.ManifestItemId)).ToHashSet();
-        }
-
+        var listed = new HashSet<(byte Kind, Guid ItemId)>();
         foreach (var item in record.Items)
         {
             var kind = item.ItemKind == nameof(ManifestItemKind.FieldValue) ? (byte)ManifestItemKind.FieldValue : (byte)ManifestItemKind.FieldSelection;
-            if (!readable.Contains((kind, item.ItemId)))
+            if (!projection.Items.Contains((kind, item.ItemId)))
             {
                 return "ITEM_NOT_AUTHORIZED";
             }
@@ -398,32 +422,30 @@ public sealed partial class ExportAuthorizationService
             {
                 return "ITEM_IDENTITY_UNCONFIRMED";
             }
+
+            listed.Add((kind, item.ItemId));
         }
 
-        if (record.Documents.Count == 0)
+        if (!listed.SetEquals(projection.Items))
         {
-            return null;
+            // A field item the caller can read (in the selection) is missing: a "Complete" or partial claim would silently omit it.
+            return "ITEMS_INCOMPLETE";
         }
 
         var attachments = leaves.Where(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment).ToDictionary(l => l.ManifestItemId);
-        HashSet<Guid> downloadable;
-        if (complete)
-        {
-            downloadable = [.. attachments.Keys];
-        }
-        else
-        {
-            var (_, documents) = await ShareDocumentReadability.EvaluateAsync(checks => verifier.CheckBulkAsync(pin, checks, cancellationToken), pin.DecisionInstant, scope, organizationId, record.FormRecordId, userId, leaves, cancellationToken).ConfigureAwait(false);
-            downloadable = [.. documents.Select(d => d.ItemId)];
-        }
-
         List<RecordManifestCommit>? history = null;
         var historicLeaves = new Dictionary<Guid, List<RecordManifestLeaf>>();
         foreach (var document in record.Documents)
         {
-            if (!attachments.TryGetValue(document.FileAttachmentId, out var current) || !downloadable.Contains(document.FileAttachmentId))
+            if (!attachments.TryGetValue(document.FileAttachmentId, out var current) || !projection.DocumentFields.TryGetValue(document.FileAttachmentId, out var fileField))
             {
                 return "DOCUMENT_NOT_AUTHORIZED";
+            }
+
+            if (!fieldsById.TryGetValue(fileField, out var listedField) || listedField.FormDefinitionId != record.FormDefinitionId)
+            {
+                // Finding 7: a document's file field appears in the manifest's fields with its classification.
+                return "DOCUMENT_FIELD_NOT_LISTED";
             }
 
             if (current.AttachmentVersionNumber is not { } currentVersion)
@@ -437,7 +459,7 @@ public sealed partial class ExportAuthorizationService
                 continue;
             }
 
-            if (!complete || document.VersionNumber > currentVersion)
+            if (!projection.Complete || document.VersionNumber > currentVersion)
             {
                 // Partial readers get the released version only (D-3); no version newer than the head exists.
                 return "DOCUMENT_NOT_AUTHORIZED";
@@ -467,7 +489,123 @@ public sealed partial class ExportAuthorizationService
             }
         }
 
-        return null;
+        // Every expected document is listed at its current version (a retained version never stands in for the current one).
+        var currentListed = record.Documents.Where(d => attachments.TryGetValue(d.FileAttachmentId, out var leaf) && leaf.AttachmentVersionNumber == d.VersionNumber).Select(d => d.FileAttachmentId).ToHashSet();
+        return currentListed.SetEquals(projection.DocumentFields.Keys) ? null : "DOCUMENTS_INCOMPLETE";
+    }
+
+    // C12 review findings 3, 7, 9: the readable projection (pinned decisions of the caller's pin; see ExportAuthorizationService.Projection.cs).
+
+    internal sealed record ExpectedProjection(Guid FormRecordId, bool Complete, HashSet<(byte Kind, Guid ItemId)> Items, Dictionary<Guid, Guid> DocumentFields);
+
+    internal static async Task<(ExpectedProjection? Projection, string? Failure)> ExpectedProjectionAsync(IAuthorityScope scope, ProjectionIntegrityVerifier verifier, VerifiedProjectionSnapshot pin,
+        Guid organizationId, Guid userId, Guid formRecordId, bool complete, IReadOnlyList<RecordManifestLeaf> leaves, IReadOnlySet<Guid>? selection, bool documentsIncluded, CancellationToken cancellationToken)
+    {
+        var subject = userId.ToString("D");
+        var fieldLeaves = leaves.Where(l => l.ManifestItemKindCode is (byte)ManifestItemKind.FieldValue or (byte)ManifestItemKind.FieldSelection).ToList();
+        var attachmentLeaves = documentsIncluded ? leaves.Where(l => l.ManifestItemKindCode == (byte)ManifestItemKind.Attachment).ToList() : [];
+        var lookup = fieldLeaves.Concat(attachmentLeaves).Select(l => l.ManifestItemId).Distinct().ToList();
+        var identities = lookup.Count == 0 ? [] : (await scope.FindItemIdentitiesAsync(lookup, cancellationToken).ConfigureAwait(false))
+            .Where(i => i.OrganizationId == organizationId && i.FormRecordId == formRecordId).ToDictionary(i => i.ManifestItemId);
+
+        List<RecordManifestLeaf> readable;
+        if (complete)
+        {
+            readable = fieldLeaves;
+        }
+        else
+        {
+            var outcomes = fieldLeaves.Count == 0 ? [] : await verifier.CheckBulkAsync(pin, fieldLeaves.Select(l => new SpiceDbCheck(ResourceTypeNames.FieldItem, l.ManifestItemId.ToString("D"), "read", ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
+            readable = fieldLeaves.Where((_, i) => outcomes[i] == SpiceDbCheckOutcome.Allowed).ToList();
+        }
+
+        var items = new HashSet<(byte Kind, Guid ItemId)>();
+        foreach (var leaf in readable)
+        {
+            var needsIdentity = selection is not null || !complete;
+            if (!identities.TryGetValue(leaf.ManifestItemId, out var identity) || identity.ManifestItemKindCode != leaf.ManifestItemKindCode)
+            {
+                if (needsIdentity)
+                {
+                    return (null, "ITEM_IDENTITY_UNCONFIRMED");
+                }
+
+                items.Add((leaf.ManifestItemKindCode, leaf.ManifestItemId));
+                continue;
+            }
+
+            if ((!complete && identity.BoundFormRecordGroupId is not null) || (selection is not null && (identity.BoundFieldDefinitionId is not { } field || !selection.Contains(field))))
+            {
+                continue;
+            }
+
+            items.Add((leaf.ManifestItemKindCode, leaf.ManifestItemId));
+        }
+
+        var documents = new Dictionary<Guid, Guid>();
+        if (attachmentLeaves.Count > 0)
+        {
+            HashSet<Guid> downloadable;
+            if (complete)
+            {
+                downloadable = [.. attachmentLeaves.Select(l => l.ManifestItemId)];
+            }
+            else
+            {
+                var (_, released) = await ShareDocumentReadability.EvaluateAsync(checks => verifier.CheckBulkAsync(pin, checks, cancellationToken), pin.DecisionInstant, scope, organizationId, formRecordId, userId, leaves, cancellationToken).ConfigureAwait(false);
+                downloadable = [.. released.Select(d => d.ItemId)];
+            }
+
+            foreach (var leaf in attachmentLeaves.Where(l => downloadable.Contains(l.ManifestItemId)))
+            {
+                // The file field of a document is needed for the selection rule and for the manifest's field list (C12 review finding 7).
+                if (!identities.TryGetValue(leaf.ManifestItemId, out var identity) || identity.ManifestItemKindCode != leaf.ManifestItemKindCode || identity.BoundFieldDefinitionId is not { } field)
+                {
+                    return (null, "DOCUMENT_IDENTITY_UNCONFIRMED");
+                }
+
+                if (selection is null || selection.Contains(field))
+                {
+                    documents[leaf.ManifestItemId] = field;
+                }
+            }
+        }
+
+        return (new ExpectedProjection(formRecordId, complete, items, documents), null);
+    }
+
+    /// <summary>
+    /// The readable projection of every resolved record at the resolution's pinned decision (Submit, Resume): full read per record, the
+    /// head's leaves, then <see cref="ExpectedProjectionAsync"/>. Null when a projection cannot be confirmed: the caller refuses the
+    /// resolution with the single scope answer (nothing is authorized on an unconfirmable set).
+    /// </summary>
+    private async Task<byte[]?> ResolveReadableDigestAsync(IAuthorityScope scope, VerifiedProjectionSnapshot pin, Guid organizationId, Guid userId, List<ExportResolvedRecord> records,
+        IReadOnlySet<Guid>? selection, bool documentsIncluded, CancellationToken cancellationToken)
+    {
+        var subject = userId.ToString("D");
+        var ids = records.Select(r => r.FormRecordId).ToList();
+        var reads = await verifier.CheckBulkAsync(pin, ids.Select(id => new SpiceDbCheck(ResourceTypeNames.FormRecord, id.ToString("D"), "read", ResourceTypeNames.User, subject)).ToList(), cancellationToken).ConfigureAwait(false);
+        var heads = (await scope.GetContentHeadsAsync(organizationId, ids, cancellationToken).ConfigureAwait(false)).ToDictionary(h => h.FormRecordId);
+        var projections = new List<ExpectedProjection>();
+        for (var i = 0; i < ids.Count; i++)
+        {
+            if (heads.GetValueOrDefault(ids[i]) is not { CurrentRecordManifestCommitId: { } commit } head || head.CommittedOperationId != records[i].CommittedOperationId)
+            {
+                throw AuthorityException.NotReady("a record changed while the export scope was resolved");
+            }
+
+            var leaves = await scope.GetManifestLeavesAsync(commit, cancellationToken).ConfigureAwait(false);
+            var (projection, failure) = await ExpectedProjectionAsync(scope, verifier, pin, organizationId, userId, ids[i], reads[i] == SpiceDbCheckOutcome.Allowed, leaves, selection, documentsIncluded, cancellationToken).ConfigureAwait(false);
+            if (projection is null)
+            {
+                _ = failure;
+                return null;
+            }
+
+            projections.Add(projection);
+        }
+
+        return ReadableProjectionDigest(projections);
     }
 
     private static bool EntriesValid(IReadOnlyList<ExportManifestEntryV1> entries)

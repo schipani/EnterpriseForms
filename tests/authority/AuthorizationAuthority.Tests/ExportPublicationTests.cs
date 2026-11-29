@@ -121,7 +121,17 @@ public sealed class ExportPublicationTests
     [MemberData(nameof(Tampering))]
     public async Task EveryClaimTheAuthorityCannotConfirmIsRejectedAndRevokes(string tampering)
     {
-        var (w, resolution) = await SubmittedAsync(related: true);
+        // merkle-on-partial: the caller is a partial reader of the parent from submission on (a projection that changes after submission
+        // is a scope change, C12 review finding 9), and the manifest still claims the complete projection's Merkle root.
+        var (w, resolution) = await SubmittedAsync(related: true, arrange: tampering != "merkle-on-partial" ? null : x =>
+        {
+            var parentRecord = x.Records.Values.Single(r => r.FormDefinitionId == x.FormA);
+            x.Deny(ResourceTypeNames.FormRecord, parentRecord.FormRecordId, "read", x.Owner);
+            foreach (var item in parentRecord.Items)
+            {
+                x.Allow(ResourceTypeNames.FieldItem, item.ItemId, "read", x.Owner);
+            }
+        });
         using var world = w;
         var manifest = w.Manifest(resolution, w.Owner);
         var parent = manifest.Records[0].ChildFormRecordIds.Count > 0 ? manifest.Records[0] : manifest.Records[1];
@@ -152,12 +162,6 @@ public sealed class ExportPublicationTests
                 expected = "MERKLE_MISMATCH";
                 break;
             case "merkle-on-partial":
-                w.Deny(ResourceTypeNames.FormRecord, parent.FormRecordId, "read", w.Owner);
-                foreach (var item in parent.Items)
-                {
-                    w.Allow(ResourceTypeNames.FieldItem, item.ItemId, "read", w.Owner);
-                }
-
                 manifest = manifest with { Records = With(parent with { Documents = [] }), Documents = [.. manifest.Documents.Where(d => d.FormRecordId != parent.FormRecordId)] };
                 expected = "MERKLE_MISMATCH";
                 break;

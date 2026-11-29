@@ -94,6 +94,31 @@ public sealed class ExportSealCompositionTests
         Assert.Null(services.GetService<ISearchSealSigner>()); // nothing of the search seal is registered by the export composition
     }
 
+    /// <summary>C12 review finding 11: the gate signs only the canonical serialization of the statement it was given.</summary>
+    [Fact]
+    public async Task TheGateRefusesBytesThatAreNotTheCanonicalSerializationOfTheStatement()
+    {
+        using var services = Compose(Configuration("LocalDevelopment"), "Testing");
+        var gate = services.GetRequiredService<ExportManifestSigningGate>();
+        var now = DateTimeOffset.UtcNow;
+        var published = new DateTimeOffset(now.UtcTicks - (now.UtcTicks % TimeSpan.TicksPerMillisecond), TimeSpan.Zero);
+        var statement = new EnterpriseForms.Integrity.Exports.ExportManifestStatementV1(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
+            new string('a', 64), new string('b', 64), null, new string('c', 64), "AuthorizedProjection", "JsonArchive", published, gate.KeyName, gate.KeyVersion);
+        var canonical = EnterpriseForms.Integrity.Exports.ExportManifestSealV1.Serialize(statement);
+        var other = EnterpriseForms.Integrity.Exports.ExportManifestSealV1.Serialize(statement with { ManifestSha256 = new string('d', 64) });
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Equal(64, (await gate.SignAsync(canonical, statement, ct)).Length);
+
+        // Another statement's canonical bytes (a different manifest digest), non-canonical whitespace and garbage are never signed.
+        var spaced = System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(canonical).Replace(",", ", ", StringComparison.Ordinal));
+        foreach (var bytes in new[] { other, spaced, "not json"u8.ToArray() })
+        {
+            var refused = await Assert.ThrowsAsync<ExportManifestSealUnavailableException>(() => gate.SignAsync(bytes, statement, ct));
+            Assert.Contains("EXPORT_SEAL_STATEMENT_NOT_BOUND", refused.Message, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void TheVaultProviderUsesItsOwnNamedClient()
     {
