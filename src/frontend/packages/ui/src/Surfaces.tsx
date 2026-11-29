@@ -35,10 +35,13 @@ const tones: Record<StatusTone, string> = {
 };
 const toneLabel: Record<StatusTone, string> = { info: "Information", success: "Success", warning: "Warning", danger: "Error" };
 
-/** Status messages are announced and never rely on color alone: a text prefix identifies the tone. */
-export function StatusMessage({ tone = "info", title, children, actions }: { tone?: StatusTone; title?: string; children?: ReactNode; actions?: ReactNode }) {
+/**
+ * Status messages are announced and never rely on color alone: a text prefix identifies the tone. `announce={false}` renders the same
+ * message as static text (no live region), for a state that is already on the page when it loads and is announced elsewhere when it changes.
+ */
+export function StatusMessage({ tone = "info", title, children, actions, announce = true }: { tone?: StatusTone; title?: string; children?: ReactNode; actions?: ReactNode; announce?: boolean }) {
   return (
-    <div role={tone === "danger" ? "alert" : "status"} className={`flex flex-col gap-2 rounded-control border-l-4 px-4 py-3 ${tones[tone]}`}>
+    <div role={announce ? (tone === "danger" ? "alert" : "status") : undefined} className={`flex flex-col gap-2 rounded-control border-l-4 px-4 py-3 ${tones[tone]}`}>
       <p className="font-semibold">
         {title ?? toneLabel[tone]}
         {title ? <span className="sr-only"> ({toneLabel[tone]})</span> : null}

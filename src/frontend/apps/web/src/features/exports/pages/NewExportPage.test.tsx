@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseNewExportSearch } from "../model/exportScope";
 
 /**
  * Phase C12 PG-068 (WP-0 §3.2, §5; AC-C12-13): the preview renders counts and classification badges, CSV disables documents and related
@@ -38,8 +39,8 @@ const preview = {
 
 const api = {
   exports: { preview: vi.fn(), create: vi.fn() },
-  forms: { list: vi.fn(async () => ({ result: [{ formDefinitionId: FORM, formDefinitionName: "Inspection" }] })) },
-  regional: { timeZones: vi.fn(async () => ({ result: { catalogVersion: "1", organizationCountryCode: "CA", timeZones: [{ ianaTimeZoneId: "America/Toronto", timeZoneDisplayName: "Toronto", countryCodes: ["CA"], timeZoneSortOrder: 1, contextPriority: 1 }] } })) },
+  forms: { list: vi.fn<() => Promise<{ result: { formDefinitionId: string; formDefinitionName: string }[] }>>() },
+  regional: { timeZones: vi.fn(async () => ({ result: { catalogVersion: "1", organizationCountryCode: "CA", timeZones: [{ ianaTimeZoneId: "America/Toronto", timeZoneDisplayName: "Toronto", countryCodes: ["CA"], timeZoneSortOrder: 1, contextPriority: 1 }, { ianaTimeZoneId: "Asia/Kolkata", timeZoneDisplayName: "Kolkata", countryCodes: ["IN"], timeZoneSortOrder: 2, contextPriority: 3 }] } })) },
 };
 const navigate = vi.fn();
 let routerState: Record<string, unknown> = {};
@@ -72,9 +73,14 @@ const refused = (status: number, code: string) => new OperationError({ type: "fa
 
 beforeEach(() => {
   vi.clearAllMocks();
-  routerState = { exportScope: { scopeKind: "RecordList", formRecordIds: [R1, R2], source: "search" } };
+  // Radix Select needs these in jsdom (the time zone picker).
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.releasePointerCapture = () => undefined;
+  Element.prototype.scrollIntoView = () => undefined;
+  routerState = { exportScope: { scopeKind: "RecordList", formRecordIds: [R1, R2], source: "search", organizationId: ORG } };
   search = {};
   api.exports.preview.mockResolvedValue({ result: preview });
+  api.forms.list.mockImplementation(async () => ({ result: [{ formDefinitionId: FORM, formDefinitionName: "Inspection" }] }));
 });
 
 describe("PG-068 New export", () => {
@@ -166,5 +172,98 @@ describe("PG-068 New export", () => {
     expect(await screen.findByText("This export is too large")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
     expect(screen.getByRole("button", { name: "Create export" })).toBeDisabled();
+  });
+
+  it("a single record arrives in navigation state bound to the organization; the address never carries a record id (review findings 4, 13)", async () => {
+    expect(parseNewExportSearch({ record: R1 })).toEqual({});
+    expect(parseNewExportSearch({ form: FORM, record: R1 })).toEqual({ form: FORM });
+    routerState = { exportScope: { scopeKind: "RecordList", formRecordIds: [R1], source: "record", organizationId: ORG } };
+    renderPage();
+    expect(await screen.findByText("This record.")).toBeInTheDocument();
+    await waitFor(() => expect(api.exports.preview).toHaveBeenCalledWith(expect.objectContaining({ scopeKind: "RecordList", formRecordIds: [R1] })));
+  });
+
+  it("ignores a handoff made in another organization and previews nothing (review finding 13)", async () => {
+    routerState = { exportScope: { scopeKind: "RecordList", formRecordIds: [R1, R2], source: "search", organizationId: "0199a2b3-c4d5-7e6f-8123-456789abc999" } };
+    renderPage();
+    expect(await screen.findByText(/Choose a form to export every record of it/)).toBeInTheDocument();
+    expect(api.exports.preview).not.toHaveBeenCalled();
+  });
+
+  it("keeps the chosen fields while a changed option is previewed again, and choosing a time zone does not preview again (review finding 3)", async () => {
+    renderPage();
+    await screen.findByText("Given name");
+    await userEvent.click(screen.getByRole("radio", { name: "Choose fields" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Given name" }));
+    let answer: (value: { result: typeof preview }) => void = () => undefined;
+    api.exports.preview.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Include documents" }));
+    await waitFor(() => expect(api.exports.preview).toHaveBeenLastCalledWith(expect.objectContaining({ documentsIncluded: false })));
+    // While the new preview is pending the picker and the choice stay; the previous answer cannot be submitted.
+    expect(screen.getByRole("checkbox", { name: "Given name" })).toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    expect(screen.getByRole("button", { name: "Create export" })).toBeDisabled();
+    answer({ result: preview });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Create export" })).toBeEnabled());
+    expect(screen.getByRole("checkbox", { name: "Given name" })).toBeChecked();
+
+    const calls = api.exports.preview.mock.calls.length;
+    await userEvent.click(screen.getByRole("combobox", { name: "Time zone for date-time values" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Kolkata/ }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.exports.preview.mock.calls.length).toBe(calls);
+    expect(screen.getByRole("checkbox", { name: "Given name" })).toBeChecked();
+    // The chosen zone is what the submission binds.
+    api.exports.create.mockResolvedValueOnce({ result: { exportJobId: "job-3", organizationId: ORG, exportJobState: "Admitted", jobRevision: 1 } });
+    await userEvent.click(screen.getByRole("button", { name: "Create export" }));
+    await waitFor(() => expect(api.exports.create).toHaveBeenCalledWith(expect.objectContaining({ presentationIanaTimeZoneId: "Asia/Kolkata", selectedFieldDefinitionIds: [F1] }), expect.any(String)));
+  });
+
+  it("a field's type, classification and record count are part of its checkbox's accessible description (review finding 9c)", async () => {
+    renderPage();
+    await screen.findByText("Given name");
+    await userEvent.click(screen.getByRole("radio", { name: "Choose fields" }));
+    const checkbox = screen.getByRole("checkbox", { name: "Given name" });
+    expect(checkbox).toHaveAccessibleDescription(/String/);
+    expect(checkbox).toHaveAccessibleDescription(/Confidential/);
+    expect(checkbox).toHaveAccessibleDescription(/readable in 2 records/);
+  });
+
+  it("announces a short preview status instead of the whole preview, and a submission refusal is one alert (review findings 9a, 9b)", async () => {
+    api.exports.create.mockRejectedValue(refused(429, "EXPORT_LIMIT_REACHED"));
+    const { container } = renderPage();
+    await screen.findByText("Given name");
+    expect(container.querySelector("[aria-live]")).toBeNull();
+    expect(screen.getByText("Preview updated: 2 records, 3 documents, 2 readable fields.")).toHaveAttribute("role", "status");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create export" }));
+    await screen.findByText(/You already have 3 exports in progress/);
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.parentElement?.closest("[role='alert']")).toBeNull();
+  });
+
+  it("a submission refused with IDEMPOTENCY_KEY_REUSED is sent again with a new key (review finding 7)", async () => {
+    api.exports.create.mockRejectedValueOnce(refused(422, "IDEMPOTENCY_KEY_REUSED")).mockResolvedValueOnce({ result: { exportJobId: "job-2", organizationId: ORG, exportJobState: "Admitted", jobRevision: 1 } });
+    renderPage();
+    await screen.findByText("Given name");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create export" }));
+    expect(await screen.findByText("This submission was already sent with different details. Submit again.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create export" }));
+    await waitFor(() => expect(api.exports.create).toHaveBeenCalledTimes(2));
+    const [first, second] = api.exports.create.mock.calls;
+    expect(second![0]).toEqual(first![0]);
+    expect(second![1]).not.toBe(first![1]);
+  });
+
+  it("shows an error with retry when the forms cannot be loaded (review finding 11b)", async () => {
+    routerState = {};
+    api.forms.list.mockRejectedValueOnce(refused(503, "STORE_UNAVAILABLE")).mockResolvedValueOnce({ result: [{ formDefinitionId: FORM, formDefinitionName: "Inspection" }] });
+    renderPage();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    await userEvent.click(retry);
+    expect(await screen.findByRole("combobox", { name: "Form" })).toBeInTheDocument();
+    expect(api.forms.list).toHaveBeenCalledTimes(2);
   });
 });

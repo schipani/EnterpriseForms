@@ -94,6 +94,18 @@ const ERROR_TEXT: Record<string, string> = {
   EXPORT_NOT_RETRYABLE: "Only an export that failed for a temporary reason, before its deadline, can be retried.",
   EXPORT_SELF_GRANT_REFUSED: "You cannot grant export permission to yourself. Another security administrator must grant it.",
   FIELD_NOT_EXPORTABLE: "A field you can read has no current classification, so \"All readable fields\" cannot be exported. Choose the fields explicitly.",
+  EXPORT_FIELD_NOT_EXPORTABLE: "A selected field has no current classification, so it cannot be exported. Choose other fields, or export all readable fields.",
+  EXPORT_BUSY: "Another export you submitted is still being set up. Wait a moment and try again.",
+  EXPORT_SESSION_INVALID: "Your session ended or changed. Sign in again; the export continues in the session that holds it.",
+  EXPORT_STEP_IN_PROGRESS: "Another tab or device is preparing this export right now. It continues there; this page shows its progress.",
+  EXPORT_STEP_CONFLICT: "The export moved on while this step ran. It has been read again and continues.",
+  EXPORT_SCOPE_CHANGED: "What you can export changed since the export was authorized, so it cannot continue. Start a new export.",
+  EXPORT_AUTHORIZATION_REVOKED: "The export's authorization was withdrawn (it was cancelled, withdrawn or expired). Start a new export.",
+  EXPORT_PUBLICATION_CONFLICT: "The export could not be published consistently, so it was withdrawn. Start a new export.",
+  EXPORT_MANIFEST_REJECTED: "The authorization service could not confirm the export's contents, so it was withdrawn and the incident was recorded.",
+  EXPORT_RECORD_SET_MISMATCH: "The export's record list did not match the authorization service's, so it was withdrawn and the incident was recorded.",
+  EXPORT_MANIFEST_SEAL_UNAVAILABLE: "The export cannot be signed in this environment, so it cannot be published. Try again later.",
+  AUTHORITY_UNAVAILABLE: "The authorization service is unavailable right now. Try again in a moment; a download needs a new confirmation each time.",
   STEP_UP_REQUIRED: "Confirm with the step-up to continue.",
   PB08_STEP_UP_NOT_AVAILABLE: "A fresh passkey confirmation is required, and it is not available in this environment yet.",
   AUTHORIZATION_STATE_CHANGED: "Access changed while this was being checked. Try again.",
@@ -102,6 +114,15 @@ const ERROR_TEXT: Record<string, string> = {
   IDEMPOTENCY_KEY_REUSED: "This submission was already sent with different details. Submit again.",
   IDEMPOTENCY_KEY_REQUIRED: "The submission could not be sent safely. Submit again.",
 };
+
+/**
+ * Why the runner stopped preparing a still-open export in this tab (`stopped` phase): the export itself goes on existing and can be
+ * continued here with "Continue here". Codes without a sentence of their own get a general one (never the server's detail).
+ */
+export function exportRunnerStopText(code: string | null | undefined): string {
+  const known = code ? ERROR_TEXT[code] : undefined;
+  return known ?? "This tab stopped preparing the export after an unexpected answer. Continue here to try again.";
+}
 
 /** Title and sentence for an export refusal; codes without an export sentence fall back to the shared presentation. */
 export function exportErrorMessage(error: unknown): { code: string; title: string; detail: string } {

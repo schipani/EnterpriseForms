@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { exportKeys, isOpenExport, useExportRunner } from "../../exports";
 import { ErrorPanel } from "../../support";
 import { ExportJobCard } from "../components/ExportJobCard";
+import { uploadFailureText, uploadSessionStateText, uploadSessionStateTone } from "../model/uploadText";
 
 /**
  * PG-026 personal exports and background jobs (`/app/jobs`; WP-0 §3.6, §5 "Pages"). One independently refreshable card per export
@@ -19,7 +20,11 @@ export function JobsPage() {
   const organizationId = session.session?.organizationId ?? null;
   const runner = useExportRunner();
   const created = useRouterState({ select: (state) => state.location.state.createdExportJobId });
-  const [pages, setPages] = useState<string[]>([""]);
+  // The pages shown are bound to the organization: a tenant switch starts again from the first page (review finding 11a), so no cursor of
+  // another organization is ever sent.
+  const [paging, setPaging] = useState<{ organizationId: string | null; pages: string[] }>({ organizationId, pages: [""] });
+  const pages = paging.organizationId === organizationId ? paging.pages : [""];
+  const addPage = (next: string) => setPaging((current) => ({ organizationId, pages: [...(current.organizationId === organizationId ? current.pages : [""]), next] }));
   // A tab that lists an open export also advances it (or waits for the tab that does), so closing that tab does not pause it.
   const track = useCallback((jobs: ExportJobResponse[]) => jobs.filter(isOpenExport).forEach((job) => runner?.track(job)), [runner]);
   return (
@@ -40,12 +45,12 @@ export function JobsPage() {
           </h2>
           {pages.map((cursor, index) => (
             <ExportPage
-              key={cursor || "first"}
+              key={`${organizationId ?? "none"}:${cursor || "first"}`}
               organizationId={organizationId}
               cursor={cursor}
               createdExportJobId={created}
               onTrack={track}
-              onMore={index === pages.length - 1 ? (next) => setPages((current) => [...current, next]) : undefined}
+              onMore={index === pages.length - 1 ? addPage : undefined}
               load={(signal) => api.exports.mine(cursor || undefined, signal).then((r) => r.result)}
             />
           ))}
@@ -151,11 +156,15 @@ function UploadJobs() {
             <li key={upload.uploadSessionId}>
               <Card as="article" title={upload.originalFileName}>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <Badge tone="neutral">{upload.sessionState}</Badge>
+                  <Badge tone={uploadSessionStateTone(upload.sessionState)}>{uploadSessionStateText(upload.sessionState)}</Badge>
                   <span className="text-muted">Expires {formatter.instant(upload.sessionExpiresOn)}</span>
                 </div>
                 <ProgressBar label={`${upload.originalFileName} received`} value={upload.receivedChunkIndexes.length} max={Number(upload.expectedChunkCount)} />
-                {upload.failureReasonCode ? <StatusMessage tone="danger" title="The upload stopped">{upload.failureReasonCode}</StatusMessage> : null}
+                {upload.failureReasonCode ? (
+                  <StatusMessage announce={false} tone="danger" title="The upload stopped">
+                    {uploadFailureText(upload.failureReasonCode)}
+                  </StatusMessage>
+                ) : null}
               </Card>
             </li>
           ))}

@@ -1,15 +1,18 @@
-import type { ExportJobResponse } from "@enterpriseforms/api-client";
-import { EXPORT_CONTENT_PATH, EXPORT_MANIFEST_SIGNATURE_PATH, EXPORT_SIGNING_KEYS_PATH, OperationError, resolvePath, useApi, useSession } from "@enterpriseforms/app-runtime";
+import type { ExportJobResponse, ExportSigningKeyResponse } from "@enterpriseforms/api-client";
+import { EXPORT_CONTENT_PATH, EXPORT_MANIFEST_SIGNATURE_PATH, OperationError, resolvePath, useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Card, Checkbox, Dialog, ProgressBar, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { exportErrorMessage, exportFailureText, exportFormatLabel, exportInvalidationText, exportKeys, exportStateLabel, exportStateTone, formatBytes, isOpenExport, newerJob, useExportRunner, useExportRunnerEntry, type RunnerEntry } from "../../exports";
+import { exportErrorMessage, exportFailureText, exportFormatLabel, exportInvalidationText, exportKeys, exportRunnerStopText, exportStateLabel, exportStateTone, formatBytes, isOpenExport, newerJob, useExportRunner, useExportRunnerEntry, type RunnerEntry } from "../../exports";
 import { startBrowserDownload } from "./browserDownload";
 
 export const exportJobKey = (organizationId: string | null, exportJobId: string) => [...exportKeys.all(organizationId), "job", exportJobId] as const;
 
 /** Runner phases in which this tab (or another tab of this browser) is preparing the export, so it is not paused. */
 const ACTIVE_PHASES = new Set<RunnerEntry["phase"]>(["queued", "waiting-for-other-tab", "advancing", "backing-off"]);
+
+/** After a browser-native download starts, the card reads the job again (a refused download can withdraw the export; review finding 1). */
+const DOWNLOAD_REFRESH_DELAY_MS = 1500;
 
 /**
  * One export on PG-026 (WP-0 §3.6, §3.8.1, §3.9): its own query and refresh button (ADR-PB-007), state and progress announced politely,
@@ -50,6 +53,16 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
       headingRef.current?.focus();
     }
   }, [focusOnMount]);
+  // After a successful Cancel or Resume the control that opened the dialog is gone, so the dialog returns focus to the card heading once
+  // it has closed (review finding 10); dismissing the dialog returns focus to the opener as usual.
+  const focusHeadingOnClose = useRef(false);
+  const returnFocusTo = () => {
+    if (!focusHeadingOnClose.current) {
+      return null;
+    }
+    focusHeadingOnClose.current = false;
+    return headingRef.current;
+  };
 
   const [confirmCancel, setConfirmCancel] = useState(false);
   const cancel = useMutation({
@@ -67,8 +80,8 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
     },
     onSuccess: (next) => {
       store(next);
+      focusHeadingOnClose.current = true;
       setConfirmCancel(false);
-      headingRef.current?.focus();
     },
   });
   const retry = useMutation({
@@ -92,23 +105,36 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
     },
     onSuccess: (next) => {
       queryClient.setQueryData(exportJobKey(organizationId, id), next);
+      focusHeadingOnClose.current = true;
       setResumeOpen(false);
       setResumeStepUp(false);
-      headingRef.current?.focus();
     },
   });
 
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloadStepUp, setDownloadStepUp] = useState(false);
-  const [lastAuthorization, setLastAuthorization] = useState<{ id: string; url: string } | null>(null);
+  // The last download authorization of this tab. It is single use, so it is never offered again as a link; it only names the consumed
+  // authorization when another session reads the signature (WP-0 §3.8.1).
+  const [lastAuthorization, setLastAuthorization] = useState<{ id: string } | null>(null);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    },
+    [],
+  );
   const download = useMutation({
     mutationFn: () => api.exports.authorizeDownload(id, downloadStepUp).then((r) => r.result),
     onSuccess: (authorization) => {
       const url = `${resolvePath(EXPORT_CONTENT_PATH, { exportJobId: id })}?downloadAuthorizationId=${encodeURIComponent(authorization.downloadAuthorizationId)}`;
-      setLastAuthorization({ id: authorization.downloadAuthorizationId, url });
+      setLastAuthorization({ id: authorization.downloadAuthorizationId });
       setDownloadOpen(false);
       setDownloadStepUp(false);
       startBrowserDownload(url);
+      // A refused download (the export was withdrawn while it was verified, or the service was unavailable) is a failed download in the
+      // browser, not a page: read the job shortly after so the card shows what happened.
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(() => void query.refetch(), DOWNLOAD_REFRESH_DELAY_MS);
     },
     onError: () => void query.refetch(),
   });
@@ -116,7 +142,10 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
   const ready = job.exportJobState === "Ready";
   const open = isOpenExport(job);
   const csv = job.exportFormat === "Csv";
-  const paused = open && !(entry !== undefined && ACTIVE_PHASES.has(entry.phase));
+  // "Stopped in this tab" (review finding 2): this tab's loop ended without a terminal state; the export itself goes on and can be
+  // continued here. It is distinct from "Paused", where nothing in this browser is preparing the export.
+  const stoppedHere = open && entry?.phase === "stopped";
+  const paused = open && !stoppedHere && !(entry !== undefined && ACTIVE_PHASES.has(entry.phase));
   const resumeRequired = open && entry?.phase === "resume-required";
   // The session the export is bound to reads the signature directly; another session that downloaded it names its consumed download
   // authorization (WP-0 §3.8.1), so that form is tried only when the direct read is refused and this tab has downloaded.
@@ -167,7 +196,7 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
       </div>
       {/* Announced politely when the state or the phase changes; progress numbers are not announced on every step. */}
       <p className="sr-only" role="status" aria-live="polite">
-        {`${title}: ${exportStateLabel(job.exportJobState)}${paused ? ", paused" : ""}`}
+        {`${title}: ${exportStateLabel(job.exportJobState)}${stoppedHere ? ", stopped in this tab" : paused ? ", paused" : ""}`}
       </p>
 
       {open ? (
@@ -184,6 +213,19 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
           {entry?.phase === "waiting-for-other-tab" ? <p className="text-sm">Being prepared in another tab of this browser.</p> : null}
           {entry?.phase === "backing-off" && entry.consecutiveFailures > 0 && entry.nextAttemptAt ? (
             <p className="text-sm">A temporary problem stopped the last step. Trying again at {formatter.instant(entry.nextAttemptAt, "time", { seconds: true })}.</p>
+          ) : null}
+          {stoppedHere ? (
+            <StatusMessage
+              tone="warning"
+              title="Stopped in this tab"
+              actions={
+                <Button size="sm" onClick={() => runner?.track(job)}>
+                  Continue here
+                </Button>
+              }
+            >
+              {exportRunnerStopText(entry?.lastErrorCode)} Deadlines keep running while it is stopped.
+            </StatusMessage>
           ) : null}
           {paused ? (
             <StatusMessage
@@ -241,18 +283,16 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
           </div>
           {lastAuthorization ? (
             <StatusMessage tone="info" title="Your download started">
-              The file is saved by your browser and is not encrypted on your device. If the download did not start, <a href={lastAuthorization.url} className="underline underline-offset-4">use this link</a> once, within five minutes.
+              The file is saved by your browser and is not encrypted on your device. If the download did not start or failed, choose Download again: each download needs a new confirmation.
             </StatusMessage>
           ) : null}
           <details className="text-sm">
             <summary className="cursor-pointer underline underline-offset-4">How to verify this export</summary>
             <ol className="mt-2 list-decimal space-y-1 pl-5">
               <li>
-                Get the trusted public key: compare the fingerprint above with the one published in your organization&apos;s release documentation. The platform&apos;s{" "}
-                <a href={EXPORT_SIGNING_KEYS_PATH} className="underline underline-offset-4">
-                  list of signing keys
-                </a>{" "}
-                shows each key, version, fingerprint and validity window.
+                Get the trusted public key: compare the fingerprint above with the one published in your organization&apos;s release documentation. The platform&apos;s signing keys,
+                with each key&apos;s version, fingerprint and validity window:
+                <SigningKeyList keys={keys.data?.keys} loading={keys.isPending} failed={keys.isError} />
               </li>
               <li>{csv ? "Open the signature file you downloaded beside the CSV file." : "Open manifest.signature.json inside the archive."} Verify its ES256 signature over the statement bytes with that key; the key&apos;s validity window must include the statement&apos;s publishedOn.</li>
               <li>Check that the statement&apos;s domain is EnterpriseForms/ExportManifestSeal/v1 and that its organizationId and exportJobId are {job.organizationId} and {job.exportJobId}.</li>
@@ -264,8 +304,11 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
         </div>
       ) : null}
 
+      {/* Terminal states are static text (review finding 9d): a list of failed exports is not a list of alerts. A change while the page is
+          open is announced once by the polite status above. */}
       {job.exportJobState === "Failed" ? (
         <StatusMessage
+          announce={false}
           tone="danger"
           title="The export failed"
           actions={
@@ -279,9 +322,9 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
           {exportFailureText(job.lastErrorCode)}
         </StatusMessage>
       ) : null}
-      {job.exportJobState === "Invalidated" ? <StatusMessage tone="danger" title="The export is no longer available">{exportInvalidationText(job.invalidationReasonCode)}</StatusMessage> : null}
-      {job.exportJobState === "Expired" ? <StatusMessage tone="info" title="The export has expired">Its encrypted file was deleted. Start a new export if you still need it.</StatusMessage> : null}
-      {job.exportJobState === "Cancelled" ? <StatusMessage tone="info" title="The export was cancelled">Its encrypted file is deleted.</StatusMessage> : null}
+      {job.exportJobState === "Invalidated" ? <StatusMessage announce={false} tone="danger" title="The export is no longer available">{exportInvalidationText(job.invalidationReasonCode)}</StatusMessage> : null}
+      {job.exportJobState === "Expired" ? <StatusMessage announce={false} tone="info" title="The export has expired">Its encrypted file was deleted. Start a new export if you still need it.</StatusMessage> : null}
+      {job.exportJobState === "Cancelled" ? <StatusMessage announce={false} tone="info" title="The export was cancelled">Its encrypted file is deleted.</StatusMessage> : null}
 
       {open || ready ? (
         <div>
@@ -296,6 +339,7 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
         open={confirmCancel}
         onOpenChange={(next) => !next && setConfirmCancel(false)}
         title="Cancel this export?"
+        returnFocusTo={returnFocusTo}
         description="Its authorization is withdrawn at once and its encrypted file is deleted. A step already running stops at its next check."
         locked={cancel.isPending}
         footer={
@@ -321,6 +365,7 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
           }
         }}
         title="Resume this export here?"
+        returnFocusTo={returnFocusTo}
         description="The export moves to this session; the session that started it can no longer continue it. The authorization service checks that what you can export has not changed."
         locked={resume.isPending}
         footer={
@@ -374,6 +419,31 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
         {download.isError ? <ActionError error={download.error} /> : null}
       </Dialog>
     </Card>
+  );
+}
+
+/** The Authority's pinned export manifest seal keys, shown as text (review finding 5) rather than as a link to the raw JSON. */
+function SigningKeyList({ keys, loading, failed }: { keys: ExportSigningKeyResponse[] | undefined; loading: boolean; failed: boolean }) {
+  const formatter = useFormatter();
+  if (loading) {
+    return <p className="mt-1 text-muted">Loading the signing keys…</p>;
+  }
+  if (failed || !keys) {
+    return <p className="mt-1 text-muted">The signing keys could not be loaded. Refresh the card to try again.</p>;
+  }
+  if (keys.length === 0) {
+    return <p className="mt-1 text-muted">No signing key is published in this environment.</p>;
+  }
+  return (
+    <ul className="mt-1 flex flex-col gap-1" aria-label="Signing keys">
+      {keys.map((key) => (
+        <li key={`${key.keyName}:${String(key.keyVersion)}`} className="break-all">
+          {key.keyName} version {String(key.keyVersion)}
+          {key.currentSigningKey ? " (current)" : ""} · fingerprint <span className="font-mono">{key.sha256Fingerprint}</span> · valid {key.notBefore ? `from ${formatter.instant(key.notBefore)}` : "from the start"}{" "}
+          {key.notAfter ? `until ${formatter.instant(key.notAfter)}` : "with no end date"}
+        </li>
+      ))}
+    </ul>
   );
 }
 

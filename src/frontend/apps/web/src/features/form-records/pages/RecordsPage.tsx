@@ -1,10 +1,10 @@
-import { presentError, useApi } from "@enterpriseforms/app-runtime";
+import { presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import type { FieldSearchRequest, FieldSearchResponse, RecordListItemResponse, RecordListQuery, RecordListResponse } from "@enterpriseforms/api-client";
 import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, EmptyState, helpTextClass, LoadingBlock, OverflowMenu, PageHeader, RowActions, Select, StatusMessage, TextInput, type DataTableColumn, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { MAXIMUM_EXPORT_RECORD_IDS } from "../../exports";
+import { MAXIMUM_EXPORT_RECORD_IDS, exportScopeState } from "../../exports";
 import { AdvancedFieldSearch, presentSearchFailure, resultBasisCopy, toFieldSearchRequest, type ConditionDraft, type SearchFailure } from "../../search";
 import { ErrorPanel } from "../../support";
 import { formatDateTime, parseLookupInput, recordStatusLabel, referenceFor, RECORD_STATUSES, SORT_CHOICES, sortChoiceFor, type RecordsSearch } from "../components/recordList";
@@ -19,6 +19,7 @@ const RESTART_CODES = new Set(["LIST_CHANGED", "CURSOR_INVALID", "CURSOR_SCOPE_M
  */
 export function RecordsPage() {
   const api = useApi();
+  const session = useSession();
   const navigate = useNavigate();
   const search = useSearch({ from: "/app/records" });
   const [cursor, setCursor] = useState<string | undefined>(undefined);
@@ -92,7 +93,13 @@ export function RecordsPage() {
         page = (await api.search.page({ cursor: page.continuationToken })).result;
       }
     },
-    onSuccess: (formRecordIds) => void navigate({ to: "/app/exports/new", state: { exportScope: { scopeKind: "RecordList", formRecordIds, source: "search" } } }),
+    // The handoff names this organization; PG-068 ignores it in any other one (review finding 13).
+    onSuccess: (formRecordIds) => {
+      const organizationId = session.session?.organizationId;
+      if (organizationId) {
+        void navigate({ to: "/app/exports/new", state: exportScopeState(organizationId, formRecordIds, "search") });
+      }
+    },
   });
   const fieldSearchAvailable = Boolean(search.form) && capabilities.data?.fieldValueSearchAvailable === true;
   const startFieldSearch = (conditions: ConditionDraft[]) => {

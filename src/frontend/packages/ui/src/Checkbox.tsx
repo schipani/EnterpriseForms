@@ -11,14 +11,16 @@ export interface CheckboxProps {
   disabled?: boolean | undefined;
   required?: boolean | undefined;
   name?: string | undefined;
+  /** Ids of further elements that describe the checkbox (for example badges beside it), added to its accessible description. */
+  describedBy?: string | undefined;
 }
 
 /** Obvious checked state (ADR-PB-014): black fill plus a white check mark inside a 44px row, never color alone. */
-export function Checkbox({ label, checked, onCheckedChange, helpText, error, disabled, required, name }: CheckboxProps) {
+export function Checkbox({ label, checked, onCheckedChange, helpText, error, disabled, required, name, describedBy: extraDescribedBy }: CheckboxProps) {
   const id = useId();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
-  const describedBy = [helpText ? helpId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
+  const describedBy = [helpText ? helpId : null, error ? errorId : null, extraDescribedBy ?? null].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex min-h-control items-center gap-3">

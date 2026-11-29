@@ -78,6 +78,32 @@ describe("OperationExecutor (same-origin transport policy)", () => {
     expect(postCalls).toBe(1);
   });
 
+  it("does not retry 429 EXPORT_LIMIT_REACHED, even for an idempotent submission (C12 review finding 8)", async () => {
+    let calls = 0;
+    const events: OperationEvent[] = [];
+    const executor = new OperationExecutor((e) => events.push(e), async () => {
+      calls++;
+      return jsonResponse(429, { title: "EXPORT_LIMIT_REACHED", status: 429, detail: "limit" });
+    });
+    executor.handle({ type: "enqueue", operation: { operationId: "x1", lane: "interactive-write", method: "POST", endpointKey: "exports.create", payload: {}, idempotencyKey: "idem-export-1" } });
+    const failed = await settle(events, (e) => e.type === "failed");
+    expect(failed).toMatchObject({ errorCode: "EXPORT_LIMIT_REACHED", status: 429, retryable: false, final: true });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(calls).toBe(1);
+  });
+
+  it("still retries another 429 of an idempotent operation", async () => {
+    let calls = 0;
+    const events: OperationEvent[] = [];
+    const executor = new OperationExecutor((e) => events.push(e), async () => {
+      calls++;
+      return calls < 2 ? jsonResponse(429, { title: "RATE_LIMITED", status: 429 }) : jsonResponse(200, { ok: true });
+    });
+    executor.handle({ type: "enqueue", operation: { operationId: "x2", lane: "interactive-write", method: "POST", endpointKey: "exports.create", payload: {}, idempotencyKey: "idem-export-2" } });
+    await settle(events, (e) => e.type === "succeeded", 5000);
+    expect(calls).toBe(2);
+  });
+
   it("marks the last failure final when retries are exhausted, so the caller is settled instead of waiting forever", async () => {
     let calls = 0;
     const events: OperationEvent[] = [];

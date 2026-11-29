@@ -1,11 +1,12 @@
 import type { CreateExportRequest, ExportFormat, ExportPreviewField, ExportPreviewResponse, ExportScopeRequest } from "@enterpriseforms/api-client";
-import { useApi, useSession } from "@enterpriseforms/app-runtime";
+import { OperationError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Card, Checkbox, LoadingBlock, PageHeader, RadioGroup, SearchableSelect, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ErrorPanel } from "../../support";
 import { useExportRunner } from "../components/ExportRunnerProvider";
-import { MAXIMUM_EXPORT_RECORD_IDS } from "../model/exportScope";
+import { MAXIMUM_EXPORT_RECORD_IDS, acceptExportScope } from "../model/exportScope";
 import { CLASSIFICATION_LABELS, classificationTone, exportErrorMessage, formatBytes } from "../model/exportText";
 
 type Scope = { scopeKind: "Form"; formDefinitionId: string } | { scopeKind: "RecordList"; formRecordIds: string[]; source: "search" | "record" };
@@ -22,10 +23,10 @@ export const exportKeys = {
 
 /**
  * PG-068 authorized export builder (WP-0 §3.2; CLAUDE-DESIGN §25). The scope comes from PG-015 or PG-016 (an explicit record list in
- * navigation state, a single record or a form in the query) or from the form picker below. The preview resolves the complete scope at the
- * Authority and returns counts, the field picker with classifications and whether the bounds hold; it decrypts nothing and creates no job.
- * Submission needs step-up and an Idempotency-Key that stays the same for every retry of the same submission. Nothing about the scope is
- * decided here: every refusal is the server's, shown as one fixed sentence.
+ * navigation state, bound to the organization it was made in), from a form in the query, or from the form picker below. The preview
+ * resolves the complete scope at the Authority and returns counts, the field picker with classifications and whether the bounds hold; it
+ * decrypts nothing and creates no job. Submission needs step-up and an Idempotency-Key that stays the same for every retry of the same
+ * submission. Nothing about the scope is decided here: every refusal is the server's, shown as one fixed sentence.
  */
 export function NewExportPage() {
   const formatter = useFormatter();
@@ -35,18 +36,23 @@ export function NewExportPage() {
   const runner = useExportRunner();
   const navigate = useNavigate();
   const search = useSearch({ from: "/app/exports/new" });
-  const handoff = useRouterState({ select: (state) => state.location.state.exportScope });
+  // A handoff made in another organization (a tenant switch in between, or a restored history entry) is ignored (review finding 13).
+  const handoff = acceptExportScope(
+    useRouterState({ select: (state) => state.location.state.exportScope }),
+    organizationId,
+  );
+  const handoffIds = handoff ? handoff.formRecordIds.join(",") : null;
+  const handoffSource = handoff?.source ?? null;
   const [pickedForm, setPickedForm] = useState<string | undefined>(undefined);
 
   const scope: Scope | null = useMemo(() => {
-    if (handoff && handoff.scopeKind === "RecordList" && handoff.formRecordIds.length > 0) {
-      return { scopeKind: "RecordList", formRecordIds: [...handoff.formRecordIds], source: handoff.source };
+    if (handoffIds !== null && handoffSource !== null) {
+      return { scopeKind: "RecordList", formRecordIds: handoffIds.split(","), source: handoffSource };
     }
-    if (search.record) return { scopeKind: "RecordList", formRecordIds: [search.record], source: "record" };
     if (search.form) return { scopeKind: "Form", formDefinitionId: search.form };
     if (pickedForm) return { scopeKind: "Form", formDefinitionId: pickedForm };
     return null;
-  }, [handoff, search.record, search.form, pickedForm]);
+  }, [handoffIds, handoffSource, search.form, pickedForm]);
 
   const [format, setFormat] = useState<ExportFormat>("JsonArchive");
   const [documentsIncluded, setDocumentsIncluded] = useState(true);
@@ -76,16 +82,28 @@ export function NewExportPage() {
         presentationIanaTimeZoneId: timeZone,
       }
     : null;
+  // The time zone changes neither the counts nor the field picker, so the preview always asks in the effective zone: choosing another
+  // zone does not run the preview again (review finding 3). The chosen zone is sent and bound at submission.
+  const previewRequest: ExportScopeRequest | null = scopeRequest ? { ...scopeRequest, presentationIanaTimeZoneId: formatter.settings.timeZone } : null;
   const preview = useQuery({
-    queryKey: exportKeys.preview(organizationId, scopeRequest ?? ({} as ExportScopeRequest)),
-    queryFn: () => api.exports.preview(scopeRequest!).then((r) => r.result),
-    enabled: scopeRequest !== null && organizationId !== null,
+    queryKey: exportKeys.preview(organizationId, previewRequest ?? ({} as ExportScopeRequest)),
+    queryFn: () => api.exports.preview(previewRequest!).then((r) => r.result),
+    enabled: previewRequest !== null && organizationId !== null,
     retry: false,
+    // While a changed option is previewed again, the last answer stays on screen, so the field picker and its choices do not vanish.
+    placeholderData: keepPreviousData,
   });
-  // A new preview (different scope or options) can change the readable fields: keep only choices that are still offered.
-  const offered = useMemo(() => new Set((preview.data?.fields ?? []).map((field) => field.fieldDefinitionId)), [preview.data]);
+  // A new preview (different scope or options) can change the readable fields: keep only choices that are still offered. Only a real
+  // answer can drop a choice: nothing is filtered while a new preview loads, after it failed, or from the previous answer kept on screen.
+  const previewSettled = preview.data !== undefined && !preview.isPlaceholderData;
+  const offered = useMemo(() => (previewSettled && preview.data ? new Set(preview.data.fields.map((field) => field.fieldDefinitionId)) : null), [previewSettled, preview.data]);
   useEffect(() => {
-    setSelected((current) => new Set([...current].filter((id) => offered.has(id))));
+    if (offered) {
+      setSelected((current) => {
+        const kept = [...current].filter((id) => offered.has(id));
+        return kept.length === current.size ? current : new Set(kept);
+      });
+    }
   }, [offered]);
 
   // One Idempotency-Key per submission: the same request retried reuses it (a replay returns the same job); a changed request gets a new one.
@@ -104,6 +122,12 @@ export function NewExportPage() {
       runner?.track(job);
       void navigate({ to: "/app/jobs", state: { createdExportJobId: job.exportJobId } });
     },
+    onError: (error) => {
+      // The key was already used with other details (review finding 7): the next submission must not reuse it.
+      if (error instanceof OperationError && error.errorCode === "IDEMPOTENCY_KEY_REUSED") {
+        submission.current = null;
+      }
+    },
   });
   useEffect(() => {
     if (create.isError) {
@@ -115,7 +139,7 @@ export function NewExportPage() {
   const formNames = new Map((forms.data ?? []).map((form) => [form.formDefinitionId, form.formDefinitionName]));
   const severalForms = (data?.formDefinitionIds.length ?? 0) > 1;
   const chosenIds = [...selected].sort();
-  const canSubmit = scopeRequest !== null && data !== undefined && data.boundsHold && Number(data.recordCount) > 0 && stepUp && (fieldMode === "all" || chosenIds.length > 0) && !(csv && severalForms);
+  const canSubmit = scopeRequest !== null && previewSettled && data !== undefined && data.boundsHold && Number(data.recordCount) > 0 && stepUp && (fieldMode === "all" || chosenIds.length > 0) && !(csv && severalForms);
   const submit = () => {
     if (!scopeRequest || !canSubmit) return;
     create.mutate({ ...scopeRequest, selectedFieldDefinitionIds: fieldMode === "all" ? null : chosenIds, useDevelopmentStepUp: stepUp });
@@ -144,6 +168,7 @@ export function NewExportPage() {
             <div className="flex flex-col gap-3">
               <p className="text-sm">Choose a form to export every record of it that you can find, or start from My Records: search results and a single record can be exported from there.</p>
               {forms.isPending ? <LoadingBlock label="Loading forms" /> : null}
+              {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
               {forms.data ? (
                 <Select label="Form" value={pickedForm} placeholder="Choose a form" options={forms.data.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName || "Unnamed form" }))} onValueChange={setPickedForm} />
               ) : null}
@@ -184,7 +209,7 @@ export function NewExportPage() {
 
         <PreviewCard
           scopeChosen={scope !== null}
-          loading={preview.isPending && scopeRequest !== null}
+          loading={(preview.isPending || preview.isFetching) && scopeRequest !== null}
           error={preview.isError ? preview.error : null}
           data={data}
           onRetry={() => void preview.refetch()}
@@ -231,8 +256,9 @@ export function NewExportPage() {
                 Create export
               </Button>
             </div>
+            {/* The wrapper is a focus target only; the StatusMessage inside is the single alert (no nested live regions). */}
             {create.isError ? (
-              <div ref={errorRef} tabIndex={-1} role="alert">
+              <div ref={errorRef} tabIndex={-1}>
                 <StatusMessage tone="danger" title={exportErrorMessage(create.error).title}>
                   {exportErrorMessage(create.error).detail}
                 </StatusMessage>
@@ -284,7 +310,11 @@ function PreviewCard({
   }
   return (
     <Card title="Preview" actions={refresh}>
-      <div aria-live="polite" className="flex flex-col gap-3">
+      {/* One short polite status (review finding 9a) instead of announcing the whole preview on every change. */}
+      <p className="sr-only" role="status">
+        {loading ? "" : data ? previewSummary(data) : ""}
+      </p>
+      <div className="flex flex-col gap-3">
         {loading ? <LoadingBlock label="Checking what you can export" /> : null}
         {error ? (
           <StatusMessage tone="danger" title={exportErrorMessage(error).title}>
@@ -336,7 +366,15 @@ function PreviewCard({
   );
 }
 
+function previewSummary(data: ExportPreviewResponse): string {
+  const records = Number(data.recordCount);
+  const documents = Number(data.documentCount);
+  const fields = data.fields.length;
+  return `Preview updated: ${records} ${records === 1 ? "record" : "records"}, ${documents} ${documents === 1 ? "document" : "documents"}, ${fields} readable ${fields === 1 ? "field" : "fields"}${data.boundsHold ? "" : "; too large to export"}.`;
+}
+
 function FieldPicker({ fields, mode, onModeChange, selected, onToggle, formNames, severalForms }: { fields: ExportPreviewField[]; mode: "all" | "chosen"; onModeChange: (mode: "all" | "chosen") => void; selected: ReadonlySet<string>; onToggle: (fieldDefinitionId: string, on: boolean) => void; formNames: ReadonlyMap<string, string>; severalForms: boolean }) {
+  const idBase = useId();
   if (fields.length === 0) {
     return <p className="text-sm text-muted">You can read no field of these records; each record contributes only its identifiers.</p>;
   }
@@ -353,17 +391,23 @@ function FieldPicker({ fields, mode, onModeChange, selected, onToggle, formNames
         helpText="Only fields you can read in at least one of these records are listed. Each record contains only the fields you can read in it."
       />
       <ul className="flex flex-col gap-2" aria-label="Readable fields">
-        {fields.map((field) => (
-          <li key={`${field.formDefinitionId}:${field.fieldDefinitionId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-line px-3 py-2">
-            <div className="min-w-0 flex-1">
-              {mode === "chosen" ? <Checkbox label={field.fieldLabel} checked={selected.has(field.fieldDefinitionId)} onCheckedChange={(on) => onToggle(field.fieldDefinitionId, on)} /> : <span className="font-medium break-words">{field.fieldLabel}</span>}
-              {severalForms ? <span className="block text-xs text-muted">{formNames.get(field.formDefinitionId) ?? "Related form"}</span> : null}
-            </div>
-            <Badge tone="neutral">{field.fieldDataType}</Badge>
-            <Badge tone={classificationTone(field.fieldClassification)}>{CLASSIFICATION_LABELS[field.fieldClassification] ?? field.fieldClassification}</Badge>
-            <span className="text-xs text-muted">readable in {String(field.recordCount)} {Number(field.recordCount) === 1 ? "record" : "records"}</span>
-          </li>
-        ))}
+        {fields.map((field, index) => {
+          // The type, classification and record count describe the checkbox (review finding 9c), so a screen reader hears them with it.
+          const metaId = `${idBase}-field-${index}`;
+          return (
+            <li key={`${field.formDefinitionId}:${field.fieldDefinitionId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-line px-3 py-2">
+              <div className="min-w-0 flex-1">
+                {mode === "chosen" ? <Checkbox label={field.fieldLabel} checked={selected.has(field.fieldDefinitionId)} onCheckedChange={(on) => onToggle(field.fieldDefinitionId, on)} describedBy={metaId} /> : <span className="font-medium break-words">{field.fieldLabel}</span>}
+                {severalForms ? <span className="block text-xs text-muted">{formNames.get(field.formDefinitionId) ?? "Related form"}</span> : null}
+              </div>
+              <span id={metaId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Badge tone="neutral">{field.fieldDataType}</Badge>
+                <Badge tone={classificationTone(field.fieldClassification)}>{CLASSIFICATION_LABELS[field.fieldClassification] ?? field.fieldClassification}</Badge>
+                <span className="text-xs text-muted">readable in {String(field.recordCount)} {Number(field.recordCount) === 1 ? "record" : "records"}</span>
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

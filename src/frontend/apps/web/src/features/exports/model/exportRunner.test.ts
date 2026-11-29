@@ -49,7 +49,7 @@ function job(state: string, revision: number, overrides: Partial<ExportJobRespon
 
 const failure = (status: number, errorCode: string, retryable = false) => new OperationError({ type: "failed", operationId: "op", status, errorCode, retryable });
 
-function harness(advance: ExportRunnerApi["advance"], extra: Partial<ExportRunnerApi> = {}, locks: LockManagerLike | null = null) {
+function harness(advance: ExportRunnerApi["advance"], extra: Partial<ExportRunnerApi> = {}, locks: LockManagerLike | null = null, contextKey?: () => string | null) {
   const waits: number[] = [];
   const api: ExportRunnerApi = {
     mine: vi.fn(async () => ({ result: { items: [], nextCursor: null } })),
@@ -61,6 +61,7 @@ function harness(advance: ExportRunnerApi["advance"], extra: Partial<ExportRunne
     locks,
     stepPauseMs: 0,
     busyPauseMs: 2000,
+    ...(contextKey ? { contextKey } : {}),
     sleep: async (ms) => {
       waits.push(ms);
       await Promise.resolve();
@@ -92,6 +93,14 @@ describe("export runner backoff and classification", () => {
     expect(classifyAdvanceFailure(failure(0, "TENANT_SWITCH")).outcome).toBe("session");
     expect(classifyAdvanceFailure(failure(0, "SESSION_CLEARED")).outcome).toBe("session");
     expect(classifyAdvanceFailure(failure(401, "UNAUTHORIZED")).outcome).toBe("session");
+  });
+
+  it("CANCELLED is the end of the session unless the transport interrupted a live loop in an unchanged context (review finding 2)", () => {
+    expect(classifyAdvanceFailure(failure(0, "CANCELLED")).outcome).toBe("session");
+    expect(classifyAdvanceFailure(failure(0, "CANCELLED"), { interrupted: false }).outcome).toBe("session");
+    expect(classifyAdvanceFailure(failure(0, "CANCELLED"), { interrupted: true }).outcome).toBe("transient");
+    // Only CANCELLED is affected: a tenant switch stays the end of the session.
+    expect(classifyAdvanceFailure(failure(0, "TENANT_SWITCH"), { interrupted: true }).outcome).toBe("session");
   });
 });
 
@@ -139,18 +148,60 @@ describe("export runner loop", () => {
     expect(runner.entry(JOB)?.phase).toBe("finished");
   });
 
-  it("pauses briefly while another step holds the lease, without counting a failure", async () => {
-    const outcomes: Array<() => Promise<{ result: ExportJobResponse }>> = [
-      () => Promise.reject(failure(409, "EXPORT_STEP_IN_PROGRESS")),
-      () => Promise.reject(failure(409, "EXPORT_STEP_IN_PROGRESS")),
-      async () => ({ result: job("Ready", 4) }),
-    ];
+  it("pauses while another step holds the lease, doubling from 2 s to at most 30 s, without counting a failure (review finding 11c)", async () => {
+    const busy = () => Promise.reject(failure(409, "EXPORT_STEP_IN_PROGRESS"));
+    const outcomes: Array<() => Promise<{ result: ExportJobResponse }>> = [busy, busy, busy, busy, busy, busy, async () => ({ result: job("Generating", 3) }), busy, async () => ({ result: job("Ready", 4) })];
     const { runner, waits } = harness(() => outcomes.shift()!());
     await runner.start(ORG);
     runner.track(job("Generating", 1));
-    await flush(60);
-    expect(waits.filter((ms) => ms > 0)).toEqual([2000, 2000]);
+    await flush(200);
+    // After a successful step the next busy answer starts again at 2 s.
+    expect(waits.filter((ms) => ms > 0)).toEqual([2000, 4000, 8000, 16000, 30000, 30000, 2000]);
     expect(runner.entry(JOB)?.consecutiveFailures).toBe(0);
+    expect(runner.entry(JOB)?.phase).toBe("finished");
+  });
+
+  it("retries with backoff when the transport's own timeout cancels a step in an unchanged context (review finding 2)", async () => {
+    const outcomes: Array<() => Promise<{ result: ExportJobResponse }>> = [() => Promise.reject(failure(0, "CANCELLED")), () => Promise.reject(failure(0, "CANCELLED")), async () => ({ result: job("Ready", 4) })];
+    const { api, runner, waits } = harness(() => outcomes.shift()!(), {}, null, () => "authenticated:org:user:1");
+    await runner.start(ORG);
+    runner.track(job("Generating", 1));
+    await flush(80);
+    expect(api.advance).toHaveBeenCalledTimes(3);
+    expect(waits.filter((ms) => ms > 0)).toEqual([10_000, 20_000]);
+    expect(runner.entry(JOB)?.phase).toBe("finished");
+  });
+
+  it("stops quietly when a step is cancelled because the coordinator context changed (sign-out, session end)", async () => {
+    let context = "authenticated:org:user:1";
+    const { api, runner } = harness(
+      () => {
+        context = "expired:org:user:1";
+        return Promise.reject(failure(0, "CANCELLED"));
+      },
+      {},
+      null,
+      () => context,
+    );
+    await runner.start(ORG);
+    runner.track(job("Generating", 1));
+    await flush(60);
+    expect(api.advance).toHaveBeenCalledTimes(1);
+    expect(runner.entry(JOB)?.phase).toBe("stopped");
+  });
+
+  it("an answer it cannot act on stops the loop with its code for a still-open job, and track() continues it here (review finding 2)", async () => {
+    const advance = vi.fn<ExportRunnerApi["advance"]>().mockRejectedValueOnce(failure(409, "EXPORT_SCOPE_CHANGED"));
+    const { runner } = harness(advance, { get: vi.fn(async () => ({ result: job("Generating", 2) })) });
+    await runner.start(ORG);
+    runner.track(job("Generating", 1));
+    await flush(60);
+    expect(runner.entry(JOB)?.phase).toBe("stopped");
+    expect(runner.entry(JOB)?.lastErrorCode).toBe("EXPORT_SCOPE_CHANGED");
+    advance.mockResolvedValueOnce({ result: job("Ready", 3) });
+    runner.track(job("Generating", 2)); // "Continue here"
+    await flush(60);
+    expect(advance).toHaveBeenCalledTimes(2);
     expect(runner.entry(JOB)?.phase).toBe("finished");
   });
 

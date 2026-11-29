@@ -20,7 +20,8 @@ export interface ExportRunnerApi {
  * - `queued`: about to start; `waiting-for-other-tab`: another tab of this browser holds the job's lock and advances it;
  * - `advancing`: a step is in flight or the next one follows immediately; `backing-off`: waiting after a retryable failure or a busy lease;
  * - `resume-required`: the job is bound to another session and needs "Resume here" (step-up); the loop has stopped;
- * - `stopped`: the loop ended without a terminal state (session ended, or a refusal the runner cannot act on); `finished`: Ready or terminal.
+ * - `stopped`: the loop ended in this tab without a terminal state (the session ended, or an answer the runner cannot act on); PG-026 says
+ *   "Stopped in this tab" with the reason and offers "Continue here" (`track` again); `finished`: Ready or terminal.
  */
 export type RunnerPhase = "queued" | "waiting-for-other-tab" | "advancing" | "backing-off" | "resume-required" | "stopped" | "finished";
 
@@ -46,8 +47,18 @@ export interface ExportRunnerOptions {
   locks?: LockManagerLike | null;
   /** Pause between successful steps (each step is itself bounded by the server: 25 records, 64 MiB or 10 s). */
   stepPauseMs?: number;
-  /** Brief pause when another step holds the server lease (409 EXPORT_STEP_IN_PROGRESS); not a failure. */
+  /**
+   * First pause when another step holds the server lease (409 EXPORT_STEP_IN_PROGRESS); not a failure. Consecutive busy answers double
+   * it up to `maxBusyPauseMs` (2 s, 4 s, 8 s … 30 s).
+   */
   busyPauseMs?: number;
+  maxBusyPauseMs?: number;
+  /**
+   * The coordinator's current context (organization and session generation) as an opaque key. The executor reports its own request
+   * timeout as CANCELLED; the runner treats CANCELLED as a transient failure (backoff) only while its own loop was not aborted and this
+   * key is the same as when the step started, and as the end of the session otherwise. Without it only the runner's own state decides.
+   */
+  contextKey?: () => string | null;
   /** Discovery reads at most this many pages of the person's exports. */
   maxDiscoveryPages?: number;
 }
@@ -79,11 +90,16 @@ const RESUME = new Set(["EXPORT_RESUME_REQUIRED", "STEP_UP_REQUIRED", "PB08_STEP
 
 type Outcome = "resume" | "busy" | "conflict" | "transient" | "session" | "final";
 
-export function classifyAdvanceFailure(error: unknown): { outcome: Outcome; code: string } {
+/**
+ * `interrupted`: the step was cancelled by the transport (its own timeout) while the loop was not aborted and the coordinator context is
+ * unchanged, so CANCELLED is a transient failure and not the end of the session.
+ */
+export function classifyAdvanceFailure(error: unknown, options: { interrupted?: boolean } = {}): { outcome: Outcome; code: string } {
   if (!(error instanceof OperationError)) {
     return { outcome: "transient", code: "NETWORK_ERROR" };
   }
   const code = error.errorCode;
+  if (code === "CANCELLED" && options.interrupted === true) return { outcome: "transient", code };
   if (RESUME.has(code)) return { outcome: "resume", code };
   if (code === "EXPORT_STEP_IN_PROGRESS") return { outcome: "busy", code };
   // A revision conflict at commit, or a new authorization epoch that cancelled the queued step: read the job again and continue.
@@ -127,6 +143,8 @@ export class ExportRunner {
   private readonly locks: LockManagerLike | null;
   private readonly stepPauseMs: number;
   private readonly busyPauseMs: number;
+  private readonly maxBusyPauseMs: number;
+  private readonly contextKey: () => string | null;
   private readonly maxDiscoveryPages: number;
   private organizationId: string | null = null;
   private generation = 0;
@@ -140,6 +158,8 @@ export class ExportRunner {
     this.locks = options.locks === undefined ? defaultLocks() : options.locks;
     this.stepPauseMs = options.stepPauseMs ?? 200;
     this.busyPauseMs = options.busyPauseMs ?? 2000;
+    this.maxBusyPauseMs = options.maxBusyPauseMs ?? 30_000;
+    this.contextKey = options.contextKey ?? (() => this.organizationId);
     this.maxDiscoveryPages = options.maxDiscoveryPages ?? 10;
   }
 
@@ -300,12 +320,15 @@ export class ExportRunner {
   private async loop(exportJobId: string, signal: AbortSignal, generation: number): Promise<void> {
     const alive = () => !signal.aborted && generation === this.generation;
     let failures = 0;
+    let busy = 0;
     while (alive()) {
       this.patch(exportJobId, { phase: "advancing", nextAttemptAt: null });
+      const context = this.contextKey();
       try {
         const { result } = await this.api.advance(exportJobId, { resumeInThisSession: false, useDevelopmentStepUp: false }, signal);
         if (!alive()) return;
         failures = 0;
+        busy = 0;
         this.patch(exportJobId, { job: newerJob(this.entries.get(exportJobId)?.job, result), consecutiveFailures: 0, lastErrorCode: null });
         if (!isOpenExport(result)) {
           this.patch(exportJobId, { phase: "finished" });
@@ -314,7 +337,8 @@ export class ExportRunner {
         await this.sleep(this.stepPauseMs, signal);
       } catch (error) {
         if (!alive()) return;
-        const { outcome, code } = classifyAdvanceFailure(error);
+        const { outcome, code } = classifyAdvanceFailure(error, { interrupted: !signal.aborted && this.contextKey() === context });
+        if (outcome !== "busy") busy = 0;
         switch (outcome) {
           case "resume":
             this.patch(exportJobId, { phase: "resume-required", lastErrorCode: code, nextAttemptAt: null });
@@ -322,10 +346,14 @@ export class ExportRunner {
           case "session":
             this.patch(exportJobId, { phase: "stopped", lastErrorCode: code, nextAttemptAt: null });
             return;
-          case "busy":
-            this.patch(exportJobId, { phase: "backing-off", nextAttemptAt: this.now() + this.busyPauseMs });
-            await this.sleep(this.busyPauseMs, signal);
+          case "busy": {
+            // Another tab or device holds the step lease: 2 s, doubling to at most 30 s while it keeps holding it (review finding 11c).
+            const pause = Math.min(this.maxBusyPauseMs, this.busyPauseMs * 2 ** busy);
+            busy += 1;
+            this.patch(exportJobId, { phase: "backing-off", nextAttemptAt: this.now() + pause });
+            await this.sleep(pause, signal);
             break;
+          }
           case "conflict":
             if (!(await this.reread(exportJobId, signal, alive))) return;
             await this.sleep(this.stepPauseMs, signal);

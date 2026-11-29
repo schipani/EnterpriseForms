@@ -27,8 +27,14 @@ export default tseslint.config(
             { group: ["axios", "ky", "got", "node-fetch", "undici"], message: transportMessage },
             { group: ["**/features/*/internal/**", "**/features/*/internal"], message: "Cross-feature imports use the owning feature's index.ts public exports only (ADR-ARCH-001)." },
             { group: ["**/features/*/{components,hooks,api,schemas,types,pages}/**"], message: "Import another feature's public index.ts, never its implementation folders." },
-            // Phase C12: the same rule for the relative form a feature actually writes (`../../<feature>/<folder>/…` always leaves the feature).
-            { regex: "^[.][.]/[.][.]/[^/]+/(components|hooks|api|schemas|types|pages|model|internal)(/|$)", message: "Import another feature's public index.ts, never its implementation folders." },
+            // Phase C12: the same rule for the relative form a feature actually writes: `../../<feature>/<folder>/…` from a file one folder
+            // deep, and `../../../<feature>/<folder>/…`, `../../../../features/<feature>/<folder>/…` (or deeper) from files further down
+            // (review finding 12). A nested file of the same feature writes `../../<folder>/…`, which this does not match.
+            { regex: "^([.][.]/){2,}(features/)?[^/.][^/]*/(components|hooks|api|schemas|types|pages|model|internal)(/|$)", message: "Import another feature's public index.ts, never its implementation folders." },
+            // Phase C12 (review finding 12): `exports/runner` mounts the tab's export runner and belongs to the app shell alone; features use
+            // the runner hooks from the `exports` public index.
+            { regex: "^([.][.]/)+(features/)?exports/runner(/|[.]tsx?)?$", message: "Only the app shell mounts the export runner (features/exports/runner); features import the runner hooks from the exports index." },
+            { group: ["**/features/exports/runner", "**/features/exports/runner.*"], message: "Only the app shell mounts the export runner (features/exports/runner); features import the runner hooks from the exports index." },
             { group: ["@enterpriseforms/*/src/*"], message: "Import package public entrypoints, not src paths." },
           ],
         },
@@ -93,9 +99,9 @@ export default tseslint.config(
         {
           patterns: [
             { group: ["**/features/*/{components,hooks,api,schemas,types,internal}/**"], message: "The app shell imports feature public entrypoints only." },
-            // Phase C12: the same rule for the relative form the shell actually writes (`../features/<feature>/<folder>/…`), which the
-            // glob above does not match.
-            { regex: "^[.][.]/features/[^/]+/(components|hooks|api|schemas|types|internal|pages|model)(/|$)", message: "The app shell imports feature public entrypoints only." },
+            // Phase C12: the same rule for the relative form the shell actually writes (`../features/<feature>/<folder>/…`, or deeper
+            // `../../features/…` from a nested shell file; review finding 12), which the glob above does not match.
+            { regex: "^([.][.]/)+features/[^/]+/(components|hooks|api|schemas|types|internal|pages|model)(/|$)", message: "The app shell imports feature public entrypoints only." },
           ],
         },
       ],

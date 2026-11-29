@@ -7,8 +7,9 @@ import { signIn, signOut, type Persona } from "./support";
  * PG-068 (authorized export builder) and PG-026 (personal exports and jobs) through the real application, API and Authority, at 320, 768
  * and 1440 px, and at 640 px and 320 px for a 1280 px window zoomed to 200% and 400%; no horizontal scrolling; keyboard operation of the
  * builder; and per-card refresh on PG-026 (one card re-reads only its own export). The setup publishes a synthetic form, creates a clerk's
- * record, has the security administrator grant the clerk `record_exporter` (step-up) and submits one export. Manual NVDA and VoiceOver
- * review remains a Phase C19 obligation.
+ * record, has the security administrator grant the clerk `record_exporter` (step-up) and submits one export. A single record reaches
+ * PG-068 the way people reach it, through "Export this record" on PG-016: the record id travels in navigation state, never in the address
+ * (C12 review finding 4). Manual NVDA and VoiceOver review remains a Phase C19 obligation.
  */
 const run = Date.now().toString(36);
 
@@ -51,6 +52,14 @@ async function axeScan(page: Page, label: string) {
   expect(results.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join("; ")}`)).toEqual([]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${label}: horizontal scrolling`).toBeLessThanOrEqual(1);
+}
+
+/** PG-016 → PG-068: the record's "Export this record" action hands the record over in navigation state. */
+async function openRecordExport(page: Page, formRecordId: string) {
+  await page.goto(`/app/records/${formRecordId}`);
+  await page.getByRole("link", { name: "Export this record" }).click();
+  await expect(page).toHaveURL(/\/app\/exports\/new$/);
+  await expect(page.getByText("This record.")).toBeVisible();
 }
 
 test.describe.configure({ mode: "serial" });
@@ -103,8 +112,8 @@ test.describe("Phase C12 export pages (automated accessibility)", () => {
     await signOut(page);
   });
 
-  const pages: { name: string; persona: Persona; path: () => string; ready: RegExp }[] = [
-    { name: "PG-068 New export (one record)", persona: "clerk", path: () => `/app/exports/new?record=${recordId}`, ready: /Readable fields|You can read no field/ },
+  const pages: { name: string; persona: Persona; path: () => string; open?: (page: Page) => Promise<void>; ready: RegExp }[] = [
+    { name: "PG-068 New export (one record)", persona: "clerk", path: () => `/app/records/${recordId}`, open: (page) => openRecordExport(page, recordId), ready: /Readable fields|You can read no field/ },
     { name: "PG-068 New export (no scope)", persona: "clerk", path: () => "/app/exports/new", ready: /Choose a form to export/ },
     { name: "PG-026 My jobs", persona: "clerk", path: () => "/app/jobs", ready: /JSON archive export/ },
   ];
@@ -115,7 +124,11 @@ test.describe("Phase C12 export pages (automated accessibility)", () => {
       await signIn(page, target.persona);
       for (const viewport of VIEWPORTS) {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await page.goto(target.path());
+        if (target.open) {
+          await target.open(page);
+        } else {
+          await page.goto(target.path());
+        }
         await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
         await expect(page.getByText(target.ready).first()).toBeVisible();
         await page.waitForLoadState("networkidle");
@@ -127,7 +140,7 @@ test.describe("Phase C12 export pages (automated accessibility)", () => {
 
   test("PG-068 is operable with the keyboard: choosing CSV disables documents and related records", async ({ page }) => {
     await signIn(page, "clerk");
-    await page.goto(`/app/exports/new?record=${recordId}`);
+    await openRecordExport(page, recordId);
     await expect(page.getByText(/Readable fields|You can read no field/).first()).toBeVisible();
     const json = page.getByRole("radio", { name: /JSON archive/ });
     await json.focus();

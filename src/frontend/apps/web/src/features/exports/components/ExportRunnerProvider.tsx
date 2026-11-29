@@ -1,5 +1,5 @@
 import { useRuntime, useSession } from "@enterpriseforms/app-runtime";
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ExportRunner, type RunnerEntry } from "../model/exportRunner";
 
 const RunnerContext = createContext<ExportRunner | null>(null);
@@ -8,12 +8,23 @@ const RunnerContext = createContext<ExportRunner | null>(null);
  * App-shell host of the export runner (WP-0 §3.5): one runner per tab, created once and never on navigation. It works only for the
  * signed-in organization: sign-out, session end and a tenant switch reset it (every loop stops, every job is forgotten; PB-08), and the
  * coordinator cancels the queued step at the same moment.
+ *
+ * The runner reads the coordinator context through `contextKey` (session status, organization, user and a session generation that moves
+ * whenever the session's CSRF token changes), so a step cancelled by the transport's own timeout is retried while the context is the same,
+ * and is not mistaken for the end of the session (review finding 2).
  */
 export function ExportRunnerProvider({ children, runner: provided }: { children: ReactNode; runner?: ExportRunner }) {
   const { api } = useRuntime();
   const session = useSession();
-  const [runner] = useState(() => provided ?? new ExportRunner(api.exports));
   const organizationId = session.status === "authenticated" ? (session.session?.organizationId ?? null) : null;
+  const sessionGeneration = useRef({ csrfToken: null as string | null, generation: 0 });
+  const csrfToken = session.session?.csrfToken ?? null;
+  if (sessionGeneration.current.csrfToken !== csrfToken) {
+    sessionGeneration.current = { csrfToken, generation: sessionGeneration.current.generation + 1 };
+  }
+  const contextKey = useRef("");
+  contextKey.current = `${session.status}:${organizationId ?? ""}:${session.session?.userId ?? ""}:${sessionGeneration.current.generation}`;
+  const [runner] = useState(() => provided ?? new ExportRunner(api.exports, { contextKey: () => contextKey.current }));
   useEffect(() => {
     if (organizationId) {
       void runner.start(organizationId);
@@ -51,6 +62,13 @@ export function useExportRunnerEntries(): ReadonlyMap<string, RunnerEntry> {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
+/**
+ * One job's runner entry. It re-renders only when that job's entry changes (each change replaces only the changed job's entry), so a
+ * step of one export does not re-render every card on PG-026 (review finding 11d).
+ */
 export function useExportRunnerEntry(exportJobId: string): RunnerEntry | undefined {
-  return useExportRunnerEntries().get(exportJobId);
+  const runner = useExportRunner();
+  const subscribe = useCallback((notify: () => void) => (runner ? runner.subscribe(() => notify()) : () => undefined), [runner]);
+  const get = useCallback(() => runner?.entry(exportJobId), [runner, exportJobId]);
+  return useSyncExternalStore(subscribe, get, get);
 }

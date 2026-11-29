@@ -62,7 +62,7 @@ const api = {
 };
 
 const runner = { observe: vi.fn(), track: vi.fn(), resumeHere: vi.fn() };
-let entry: { phase: string; job: ExportJobResponse | null; consecutiveFailures: number; nextAttemptAt: number | null } | undefined;
+let entry: { phase: string; job: ExportJobResponse | null; consecutiveFailures: number; nextAttemptAt: number | null; lastErrorCode?: string | null } | undefined;
 
 vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
@@ -178,7 +178,8 @@ describe("PG-026 export card", () => {
     renderCard(job("Ready", 12));
     expect(screen.getByText("ab".repeat(32))).toBeInTheDocument();
     expect(screen.getByText(ORG)).toBeInTheDocument();
-    expect(await screen.findByText("cd".repeat(32))).toBeInTheDocument();
+    // Beside the digest, and again in the inline list of signing keys under "How to verify".
+    expect(await screen.findAllByText("cd".repeat(32))).toHaveLength(2);
     expect(screen.getByText("How to verify this export")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Download" }));
     const dialog = await screen.findByRole("dialog");
@@ -193,5 +194,105 @@ describe("PG-026 export card", () => {
     api.exports.get.mockResolvedValue({ result: job("Ready", 12, { exportFormat: "Csv", lossy: true }) });
     renderCard(job("Ready", 12, { exportFormat: "Csv", lossy: true }));
     expect(screen.getByRole("link", { name: "Download the signature file (manifest.signature.json)" })).toHaveAttribute("href", `/api/v1/exports/${JOB}/manifest-signature`);
+  });
+
+  it("downloads with the download attribute, offers no reusable link and reads the job again shortly after (review finding 1)", async () => {
+    const clicked: { href: string; download: string | null }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ href: this.getAttribute("href") ?? "", download: this.getAttribute("download") });
+    });
+    api.exports.authorizeDownload.mockResolvedValue({ result: { downloadAuthorizationId: "auth-2", expiresOn: "2026-11-28T10:05:00Z" } });
+    api.exports.get.mockResolvedValue({ result: job("Ready", 12) });
+    renderCard(job("Ready", 12));
+    await waitFor(() => expect(api.exports.get).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole("button", { name: "Download" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(clicked).toEqual([{ href: `/api/v1/exports/${JOB}/content?downloadAuthorizationId=auth-2`, download: "" }]));
+    expect(await screen.findByText("Your download started")).toBeInTheDocument();
+    // The single-use authorization is never offered again as a link.
+    expect(screen.queryByRole("link", { name: /use this link/i })).toBeNull();
+    expect(document.querySelector(`a[href*="downloadAuthorizationId"]`)).toBeNull();
+    await waitFor(() => expect(api.exports.get).toHaveBeenCalledTimes(2), { timeout: 4000 });
+  });
+
+  it("lists the signing keys inline instead of linking to the raw JSON (review finding 5)", async () => {
+    api.exports.get.mockResolvedValue({ result: job("Ready", 12) });
+    api.exports.signingKeys.mockResolvedValue({
+      result: {
+        algorithm: "ES256",
+        domain: "EnterpriseForms/ExportManifestSeal/v1",
+        signingAvailable: true,
+        keys: [
+          { keyName: "export-manifest-seal-v1", keyVersion: 2, subjectPublicKeyInfoBase64: "", sha256Fingerprint: "cd".repeat(32), notBefore: "2026-01-01T00:00:00Z", notAfter: null, currentSigningKey: true },
+          { keyName: "export-manifest-seal-v1", keyVersion: 1, subjectPublicKeyInfoBase64: "", sha256Fingerprint: "ef".repeat(32), notBefore: null, notAfter: "2026-01-01T00:00:00Z", currentSigningKey: false },
+        ],
+      },
+    });
+    renderCard(job("Ready", 12));
+    const list = await screen.findByRole("list", { name: "Signing keys" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent(/export-manifest-seal-v1 version 2 \(current\)/);
+    expect(items[0]).toHaveTextContent("cd".repeat(32));
+    expect(items[0]).toHaveTextContent(/with no end date/);
+    expect(items[1]).toHaveTextContent("ef".repeat(32));
+    expect(items[1]).toHaveTextContent(/from the start until/);
+    expect(document.querySelector('a[href="/api/v1/exports/signing-keys"]')).toBeNull();
+  });
+
+  it("says Stopped in this tab with the reason, and Continue here hands the job back to the runner (review finding 2)", async () => {
+    entry = { phase: "stopped", job: null, consecutiveFailures: 0, nextAttemptAt: null, lastErrorCode: "EXPORT_SCOPE_CHANGED" };
+    renderCard(job("Generating", 4));
+    expect(screen.getByText("Stopped in this tab")).toBeInTheDocument();
+    expect(screen.getByText(/What you can export changed since the export was authorized/)).toBeInTheDocument();
+    expect(screen.queryByText("Paused — open EnterpriseForms to continue")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Continue here" }));
+    expect(runner.track).toHaveBeenCalledWith(expect.objectContaining({ exportJobId: JOB, exportJobState: "Generating" }));
+  });
+
+  it("failed, invalidated, expired and cancelled exports are static text on load, not alerts (review finding 9d)", () => {
+    for (const initial of [job("Failed", 5, { lastErrorCode: "STORAGE_UNAVAILABLE", retryable: true }), job("Invalidated", 7, { invalidationReasonCode: "CONTENT_CHANGED" }), job("Expired", 8), job("Cancelled", 9)]) {
+      const { unmount } = renderCard(initial);
+      expect(screen.queryByRole("alert")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("after a successful cancel, focus moves to the card heading once the dialog has closed (review finding 10)", async () => {
+    api.exports.cancel.mockResolvedValue({ result: job("Cancelled", 4) });
+    api.exports.get.mockResolvedValue({ result: job("Generating", 3) });
+    renderCard(job("Generating", 3));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel export" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel export" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByText("JSON archive export")).toHaveFocus());
+  });
+
+  it("after a successful Resume here, focus moves to the card heading once the dialog has closed (review finding 10)", async () => {
+    entry = { phase: "resume-required", job: null, consecutiveFailures: 0, nextAttemptAt: null };
+    runner.resumeHere.mockImplementation(async () => {
+      entry = { phase: "advancing", job: null, consecutiveFailures: 0, nextAttemptAt: null };
+      return job("Generating", 2);
+    });
+    renderCard(job("Generating", 1));
+    await userEvent.click(screen.getByRole("button", { name: "Resume here" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Confirm with the development-only step-up" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Resume here" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByText("JSON archive export")).toHaveFocus());
+  });
+
+  it("dismissing the cancel dialog returns focus to the button that opened it", async () => {
+    renderCard(job("Generating", 3));
+    const opener = screen.getByRole("button", { name: "Cancel export" });
+    await userEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel export" })).toHaveFocus());
   });
 });

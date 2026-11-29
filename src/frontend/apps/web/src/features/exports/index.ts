@@ -5,5 +5,5 @@
 export { NewExportPage, exportKeys } from "./pages/NewExportPage";
 export { ExportRunnerProvider, useExportRunner, useExportRunnerEntries, useExportRunnerEntry } from "./runner";
 export { ExportRunner, backoffSeconds, classifyAdvanceFailure, isOpenExport, newerJob, type ExportRunnerApi, type ExportRunnerOptions, type LockManagerLike, type RunnerEntry, type RunnerPhase } from "./model/exportRunner";
-export { MAXIMUM_EXPORT_RECORD_IDS, parseNewExportSearch, type ExportScopeHandoff, type NewExportSearch } from "./model/exportScope";
-export { CLASSIFICATION_LABELS, classificationTone, exportErrorMessage, exportFailureText, exportFormatLabel, exportInvalidationText, exportStateLabel, exportStateTone, formatBytes } from "./model/exportText";
+export { MAXIMUM_EXPORT_RECORD_IDS, acceptExportScope, exportScopeState, parseNewExportSearch, type ExportScopeHandoff, type NewExportSearch } from "./model/exportScope";
+export { CLASSIFICATION_LABELS, classificationTone, exportErrorMessage, exportFailureText, exportFormatLabel, exportRunnerStopText, exportInvalidationText, exportStateLabel, exportStateTone, formatBytes } from "./model/exportText";

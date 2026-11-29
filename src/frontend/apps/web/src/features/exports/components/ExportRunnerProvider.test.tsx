@@ -1,6 +1,7 @@
-import { render } from "@testing-library/react";
+import type { ExportJobResponse } from "@enterpriseforms/api-client";
+import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExportRunner } from "../model/exportRunner";
+import { ExportRunner as RealExportRunner, type ExportRunner } from "../model/exportRunner";
 
 /**
  * Phase C12 (WP-0 §3.5, PB-08): the shell's runner host starts the runner for the signed-in organization and resets it on sign-out,
@@ -15,7 +16,7 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   useSession: () => session,
 }));
 
-const { ExportRunnerProvider } = await import("./ExportRunnerProvider");
+const { ExportRunnerProvider, useExportRunnerEntry } = await import("./ExportRunnerProvider");
 
 const runner = { start: vi.fn(async () => undefined), reset: vi.fn(), subscribe: vi.fn(() => () => undefined), snapshot: vi.fn(() => new Map()) };
 
@@ -43,5 +44,37 @@ describe("ExportRunnerProvider", () => {
     expect(runner.start).toHaveBeenCalledTimes(2);
     view.unmount();
     expect(runner.reset).toHaveBeenCalledTimes(2);
+  });
+
+  it("a card re-renders only when its own job's entry changes, not on every step of another export (review finding 11d)", async () => {
+    const job = (exportJobId: string, jobRevision: number) => ({ exportJobId, organizationId: "org-a", exportJobState: "Generating", jobRevision }) as ExportJobResponse;
+    // Steps never answer: the test drives changes through observe() only.
+    const real = new RealExportRunner({ mine: async () => ({ result: { items: [], nextCursor: null } }), get: () => new Promise(() => undefined), advance: () => new Promise(() => undefined) }, { locks: null });
+    const renders: Record<string, number> = { a: 0, b: 0 };
+    function Probe({ id }: { id: string }) {
+      renders[id] = (renders[id] ?? 0) + 1;
+      const entry = useExportRunnerEntry(id);
+      return <p>{`${id}:${entry ? String(entry.job?.jobRevision) : "none"}`}</p>;
+    }
+    const view = render(
+      <ExportRunnerProvider runner={real}>
+        <Probe id="a" />
+        <Probe id="b" />
+      </ExportRunnerProvider>,
+    );
+    await act(async () => {
+      await real.start("org-a");
+      real.track(job("a", 1));
+      real.track(job("b", 1));
+    });
+    const before = { ...renders };
+    await act(async () => {
+      real.observe(job("b", 2));
+      real.observe(job("b", 3));
+    });
+    expect(view.getByText("b:3")).toBeInTheDocument();
+    expect(renders["a"]).toBe(before["a"]);
+    expect(renders["b"]).toBeGreaterThan(before["b"]!);
+    view.unmount();
   });
 });

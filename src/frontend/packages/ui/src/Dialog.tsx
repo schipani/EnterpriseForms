@@ -17,10 +17,15 @@ export interface DialogProps {
    * middle region scrolls, so there is exactly one scroll surface inside the dialog. Default unchanged.
    */
   size?: "default" | "large" | undefined;
+  /**
+   * Where focus goes when the dialog closes, asked at that moment: an element (for example the heading of what the dialog just changed,
+   * when the control that opened it is gone) or null for the default, the control that opened the dialog.
+   */
+  returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 /** Modal dialog with focus trap, Escape/overlay dismissal and a labelled title/description (Radix). */
-export function Dialog({ open, onOpenChange, title, description, children, footer, locked, size = "default" }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, locked, size = "default", returnFocusTo }: DialogProps) {
   const large = size === "large";
   // Focus returns to the control that opened the dialog (WCAG 2.4.3). Radix only knows a Trigger; our dialogs are
   // opened from state, so remember the opener ourselves and restore it even when the dialog is unmounted on close.
@@ -49,7 +54,8 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
           onEscapeKeyDown={(event) => (locked ? event.preventDefault() : undefined)}
           onInteractOutside={(event) => (locked ? event.preventDefault() : undefined)}
           onCloseAutoFocus={(event) => {
-            const target = opener.current;
+            const requested = returnFocusTo?.() ?? null;
+            const target = requested && requested.isConnected ? requested : opener.current;
             if (target && target.isConnected) {
               event.preventDefault();
               target.focus();

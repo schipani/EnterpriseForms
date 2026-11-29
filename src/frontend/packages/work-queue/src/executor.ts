@@ -5,6 +5,11 @@ import { LaneScheduler } from "./scheduler";
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 const RETRYABLE_STATUS = new Set([408, 425, 429, 502, 503, 504]);
+/**
+ * Refusals whose status would otherwise be retried but whose answer cannot change by retrying at once. Phase C12: 429
+ * EXPORT_LIMIT_REACHED (three exports already open) is a limit, not a rate; retrying only delays the answer (review finding 8).
+ */
+const NON_RETRYABLE_CODES = new Set(["EXPORT_LIMIT_REACHED"]);
 const MAX_RETRIES = 3;
 
 /**
@@ -166,7 +171,7 @@ export class OperationExecutor {
     }
     const problem = (await safeJson(response)) as ProblemDetails | undefined;
     const errorCode = problem?.title ?? `HTTP_${response.status}`;
-    const retryable = RETRYABLE_STATUS.has(response.status) || problem?.retryable === true;
+    const retryable = !NON_RETRYABLE_CODES.has(errorCode) && (RETRYABLE_STATUS.has(response.status) || problem?.retryable === true);
     const correlationId = response.headers.get("X-Correlation-Id") ?? problem?.correlation_id;
     return correlationId !== undefined && correlationId !== null
       ? { type: "failed", operationId: operation.operationId, status: response.status, errorCode, retryable, problem: problem ?? {}, correlationId }

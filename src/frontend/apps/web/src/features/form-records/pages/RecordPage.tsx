@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { RecordActivity } from "../../audit";
+import { exportScopeState } from "../../exports";
 import { DocumentCollection } from "../../documents";
 import { ChildRecordList } from "../../related-forms";
 import { RecordAccessPanel, RequestAccessDialog } from "../../sharing";
@@ -91,9 +92,10 @@ export function RecordPage() {
                 <Button icon={ActionIcons.edit}>Edit shared fields</Button>
               </Link>
             ) : null}
-            {/* Phase C12 (PG-016 entry point): the server decides whether this record can be exported (export_records and read). */}
-            {session.hasCapability("records.discover") ? (
-              <Link to="/app/exports/new" search={{ record: formRecordId }}>
+            {/* Phase C12 (PG-016 entry point): the server decides whether this record can be exported (export_records and read). The record id
+                travels in navigation state bound to this organization, never in the address (like PG-015's results). */}
+            {session.hasCapability("records.discover") && session.session?.organizationId ? (
+              <Link to="/app/exports/new" state={exportScopeState(session.session.organizationId, [formRecordId], "record")}>
                 <Button variant="secondary">Export this record</Button>
               </Link>
             ) : null}
