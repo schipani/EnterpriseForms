@@ -44,8 +44,8 @@ public sealed partial class ImportAuthorizationBoundaryTests
     {
         var endpoints = Sources("authority").Single(s => s.Path.EndsWith("Features/Imports/ImportAuthorizationEndpoints.cs", StringComparison.Ordinal)).Text;
         Assert.DoesNotContain("SignAsync", endpoints, StringComparison.Ordinal);
-        // Six routes: approve, check, rebind, revoke, evidence, and the record-importers read.
-        Assert.Equal(6, Regex.Count(endpoints, @"\.MapPost\("));
+        // Seven routes: approve, the permission read (C13 WP2), check, rebind, revoke, evidence, and the record-importers read.
+        Assert.Equal(7, Regex.Count(endpoints, @"\.MapPost\("));
         Assert.DoesNotMatch(@"\.Map(Get|Put|Delete|Patch)\(", endpoints);
 
         foreach (var constructor in typeof(ImportAuthorizationService).GetConstructors())

@@ -1967,6 +1967,37 @@
         }
       }
     },
+    "/internal/v1/import-authorizations/permission": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C13 WP2: import_records and create_record on every named form (at most 50), for the business checks at job creation, source completion and dry run, before an approval exists. One 403 IMPORT_PERMISSION_REQUIRED for any missing permission or inactive form. Read-only: records nothing, never advances the authorization revision.",
+        "operationId": "CheckImportPermission",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckImportPermissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPermissionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/import-authorizations/{importAuthorizationId}/check": {
       "post": {
         "tags": [
@@ -4790,6 +4821,26 @@
           }
         }
       },
+      "CheckImportPermissionRequest": {
+        "required": [
+          "organization_id",
+          "form_definition_ids"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_definition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "CheckImportRequest": {
         "required": [
           "organization_id",
@@ -6939,6 +6990,31 @@
             "items": {
               "$ref": "#/components/schemas/ImportAttachmentVersionEvidence"
             }
+          }
+        }
+      },
+      "ImportPermissionResult": {
+        "required": [
+          "allowed",
+          "authorization_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

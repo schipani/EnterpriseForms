@@ -12,6 +12,12 @@ public sealed partial class AuthorityHttpClient : IImportAuthorizationAuthority
 {
     private const string ImportAuthorizations = "internal/v1/import-authorizations";
 
+    public Task<AuthorityImportPermissionAnswer> CheckPermissionAsync(DelegatedUserContext user, AuthorityCheckImportPermissionRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return SendAsync<AuthorityImportPermissionAnswer>(HttpMethod.Post, ImportAuthorizations + "/permission", user, request, null, cancellationToken);
+    }
+
     public Task<AuthorityImportAuthorization> ApproveAsync(DelegatedUserContext user, AuthorityApproveImportRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);

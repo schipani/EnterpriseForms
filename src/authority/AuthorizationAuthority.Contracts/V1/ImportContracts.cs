@@ -21,6 +21,15 @@ public static class ImportOwnerSubjectKinds
 public sealed record UpdateRecordImportersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> RevokeUserIds, string? StepUpEvidence = null);
 
 /// <summary>The users holding a form's <c>record_importer</c> relation (desired state), for security administrators only.</summary>
+/// <summary>
+/// Phase C13 WP2 (WP-0 §3.3 "Who may start"): does the caller hold <c>import_records</c> and <c>create_record</c> on every named form (at most
+/// 50)? Read-only, no authorization needed: the business asks it at job creation, at source completion and at the dry run, before any
+/// approval exists. One 403 <c>IMPORT_PERMISSION_REQUIRED</c> for any missing permission; it never reports which.
+/// </summary>
+public sealed record CheckImportPermissionRequest(Guid OrganizationId, IReadOnlyList<Guid> FormDefinitionIds);
+
+public sealed record ImportPermissionResult(bool Allowed, long AuthorizationRevision, Guid CorrelationId);
+
 public sealed record RecordImportersRequest(Guid OrganizationId, Guid FormDefinitionId);
 
 /// <summary>Users only; read behind the gate at one authorization revision; no revision change.</summary>

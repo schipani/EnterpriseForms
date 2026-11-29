@@ -372,6 +372,43 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         return new RecordImportersResponse(request.FormDefinitionId, users, state.AuthorizationRevision, correlationId);
     }
 
+    /// <summary>
+    /// Phase C13 WP2 (WP-0 §3.3): <c>import_records</c> and <c>create_record</c> on every named form, for the business checks at job creation,
+    /// source completion and dry run (before an approval exists). Read-only: no journal, no revision change. A form that is not an active
+    /// registered resource of the organization answers like a missing permission (one 403, no form enumeration).
+    /// </summary>
+    public async Task<ImportPermissionResult> CheckPermissionAsync(VerifiedActor actor, CheckImportPermissionRequest request, Guid correlationId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.FormDefinitionIds is not { Count: > 0 and <= 50 } forms || forms.Any(f => f == Guid.Empty) || forms.Distinct().Count() != forms.Count)
+        {
+            throw AuthorityException.Invalid("form_definition_ids: 1..50 distinct form ids");
+        }
+
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var state = await scope.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
+                    ?? throw AuthorityException.NotRegistered("organization is not registered");
+        var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
+        OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
+        var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
+        foreach (var formId in forms)
+        {
+            var form = await scope.FindResourceAsync(state.OrganizationId, ResourceTypeNames.FormDefinition, formId, cancellationToken).ConfigureAwait(false);
+            if (form is not { ResourceLifecycleState: ResourceLifecycleStates.Active } || !ImportRules.CanImportRecords(graph, bound.AuthorityUserId, formId) || !graph.CanCreateRecord(bound.AuthorityUserId, formId))
+            {
+                throw new AuthorityException(ImportErrorCodes.PermissionRequired, 403, false, "import_records and create_record are required on every form of the import");
+            }
+        }
+
+        var after = await scope.ReadOrganizationAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
+        if (after is null || after.AuthorizationRevision != state.AuthorizationRevision)
+        {
+            throw AuthorityException.NotReady("authorization state moved during the import permission check");
+        }
+
+        return new ImportPermissionResult(true, state.AuthorizationRevision, correlationId);
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /// <summary>The bound forms, permissions and owner, against the current desired state (Check and Rebind).</summary>

@@ -22,6 +22,11 @@ public static class ImportAuthorizationEndpoints
             .WithName("ApproveImport")
             .WithSummary("Step-up. Binds the user, session, organization and import job to the dry-run, parts and job-seed digests, the owner subject (the importer or one of the importer's teams), every target form version with its Authority layout digest (C-188 registry; no pending publication) and the approved item set (at most 2,000 items with row number, item path, parent item path, form, version, derived record id, item candidate digest and ordered document entries). Requires import_records and create_record on every form. Once per job: an identical replay returns the authorization; other inputs 409 IMPORT_AUTHORIZATION_CONFLICT. Expires after 24 h. Journal ImportAuthorized; never advances the authorization revision.");
 
+        group.MapPost("/permission", static async Task<Ok<ImportPermissionResult>> (CheckImportPermissionRequest request, HttpContext context, ImportAuthorizationService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.CheckPermissionAsync(InternalAuthentication.RequireActor(context, validator), request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
+            .WithName("CheckImportPermission")
+            .WithSummary("Phase C13 WP2: import_records and create_record on every named form (at most 50), for the business checks at job creation, source completion and dry run, before an approval exists. One 403 IMPORT_PERMISSION_REQUIRED for any missing permission or inactive form. Read-only: records nothing, never advances the authorization revision.");
+
         group.MapPost("/{importAuthorizationId:guid}/check", static async Task<Ok<ImportAuthorizationResult>> (Guid importAuthorizationId, CheckImportRequest request, HttpContext context, ImportAuthorizationService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.CheckAsync(InternalAuthentication.RequireActor(context, validator), importAuthorizationId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
             .WithName("CheckImport")

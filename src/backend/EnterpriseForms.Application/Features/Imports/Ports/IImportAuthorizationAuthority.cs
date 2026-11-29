@@ -168,10 +168,18 @@ public sealed record AuthorityUpdateRecordImportersPayload(Guid FormDefinitionId
 
 public sealed record RecordImportersQuery(Guid OrganizationId, Guid FormDefinitionId);
 
+/// <summary>Phase C13 WP2: import_records and create_record on every named form (before an approval exists).</summary>
+public sealed record AuthorityCheckImportPermissionRequest(Guid OrganizationId, IReadOnlyList<Guid> FormDefinitionIds);
+
+public sealed record AuthorityImportPermissionAnswer(bool Allowed, long AuthorizationRevision, Guid CorrelationId);
+
 public sealed record AuthorityRecordImporters(Guid FormDefinitionId, IReadOnlyList<Guid> UserIds, long AuthorizationRevision, Guid CorrelationId);
 
 public interface IImportAuthorizationAuthority
 {
+    /// <summary>Phase C13 WP2: one 403 IMPORT_PERMISSION_REQUIRED unless import_records and create_record are held on every named form.</summary>
+    Task<AuthorityImportPermissionAnswer> CheckPermissionAsync(DelegatedUserContext user, AuthorityCheckImportPermissionRequest request, CancellationToken cancellationToken);
+
     /// <summary>ApproveImport (step-up); an identical replay for the job returns the same authorization.</summary>
     Task<AuthorityImportAuthorization> ApproveAsync(DelegatedUserContext user, AuthorityApproveImportRequest request, CancellationToken cancellationToken);
 
