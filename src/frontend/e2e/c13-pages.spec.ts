@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import { expect, test, type APIResponse, type Locator, type Page } from "@playwright/test";
 import { signIn, signOut, type Persona } from "./support";
 
 /**
@@ -315,6 +315,210 @@ test.describe("Phase C13 import pages (automated accessibility, live states)", (
     await page.getByRole("button", { name: "Cancel import" }).click();
     await page.getByRole("dialog", { name: "Cancel this import?" }).getByRole("button", { name: "Cancel import" }).click();
     await expect(page.getByRole("heading", { level: 2, name: "Import finished" })).toBeFocused();
+    await signOut(page);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// AC-C13-19 `Stale` (WP-0 §18.8; C-221): an approved import whose target form is published again stops Stale at its next step. It has its
+// own form, so publishing that form again touches none of the jobs above; it can run alone with --grep "Stale state".
+
+/** The stop text of `IMPORT_FORM_VERSION_CHANGED` (PG-076 outcome and PG-026 card). */
+const STALE_COPY = /The form was published again after the import was approved, so it stopped\. Start a new import to run a new dry run against the current version\./;
+
+/** Saves `layoutJson` as the form's draft and publishes it over `expectedCurrentVersionNumber` (the setup's draft/publish calls, any version). */
+async function publishLayout(api: Api, formId: string, layoutJson: string, expectedCurrentVersionNumber: number, changeReason: string): Promise<Json> {
+  const draft = (await api.get(`/api/v1/form-definitions/${formId}`))["draft"] as Json | null;
+  const saved = await api.put(`/api/v1/form-definitions/${formId}/draft`, { expectedDraftRevision: draft ? Number(draft["draftRevision"]) : 0, layoutJson });
+  return api.post(`/api/v1/form-definitions/${formId}/publish`, { expectedDraftRevision: Number(saved["draftRevision"]), expectedCurrentVersionNumber, changeReason });
+}
+
+/**
+ * Keyboard reachability from a freshly loaded page: the first Tab lands on the skip link, Enter moves into main, and Tab alone then reaches
+ * every target (each counted once it has had focus).
+ */
+async function expectReachableWithTab(page: Page, targets: { label: string; locator: Locator }[], limit = 400) {
+  for (const target of targets) {
+    await expect(target.locator, target.label).toBeVisible();
+  }
+  await expect(async () => {
+    if (await page.evaluate(() => document.activeElement === document.body || document.activeElement === null)) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(page.locator(":focus")).toHaveText(/Skip to main content/, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  await page.keyboard.press("Enter");
+  const pending = new Set(targets.map((target) => target.label));
+  for (let press = 0; press < limit && pending.size > 0; press++) {
+    await page.keyboard.press("Tab");
+    for (const target of targets) {
+      if (pending.has(target.label) && (await target.locator.evaluate((element) => element === document.activeElement))) {
+        pending.delete(target.label);
+      }
+    }
+  }
+  expect([...pending], "actions not reachable with Tab").toEqual([]);
+}
+
+test.describe("Phase C13 import pages: the Stale state (AC-C13-19)", () => {
+  let staleFormId = "";
+  let staleJobId = "";
+  let staleVersionId = "";
+  const staleCard = (page: Page) => page.getByRole("article", { name: /CSV import/ }).filter({ hasText: "The form changed" }).first();
+
+  test("Stale state setup: an approved import whose form is published again stops Stale at its next step", async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    await signIn(page, "designer");
+    const designer = await apiAs(page);
+    const clerkId = await userId(designer, /Casey Clerk/);
+    const name = `C13 stale ${run}`;
+    const created = await designer.post("/api/v1/form-definitions/designer", { formDefinitionName: name, formDefinitionDescription: `synthetic C13 stale ${run}`, formUserUserIds: [clerkId], formUserTeamIds: [] });
+    staleFormId = (created["summary"] as Json)["formDefinitionId"] as string;
+    const subject = (await designer.post(`/api/v1/form-definitions/${staleFormId}/fields`, { fieldKey: "subject_line", fieldDisplayName: "Subject", fieldDescription: "", fieldDataType: "String", options: null, groupDefinitionId: null }))["fieldDefinitionId"] as string;
+    const layout = (sectionTitle: string, label: string) =>
+      JSON.stringify({
+        layoutSchemaVersion: 2,
+        title: name,
+        sections: [{ sectionKey: "main", title: sectionTitle, gridColumns: 4, elements: [{ kind: "field", fieldDefinitionId: subject, control: "text", label, required: true, layout: { columnSpan: 4, startOnNewRow: false }, validation: {} }] }],
+      });
+    await publishLayout(designer, staleFormId, layout("Main", "Subject"), 0, "C13 stale e2e v1");
+    await signOut(page);
+
+    await signIn(page, "security");
+    const security = await apiAs(page);
+    await expect(async () => {
+      await security.put(`/api/v1/form-definitions/${staleFormId}/record-importers`, { grantUserIds: [clerkId], revokeUserIds: [], useDevelopmentStepUp: true });
+    }).toPass({ timeout: 60_000 });
+    await signOut(page);
+
+    // The clerk approves in this session (which then holds the approval) and stays signed in; nothing in this tab advances the import
+    // (the tab's runner tracks only the jobs it found at sign-in and the ones PG-076 or PG-026 show).
+    await signIn(page, "clerk");
+    const clerk = await apiAs(page);
+    const approved = await approve(clerk, await mapAndDryRun(clerk, await createWithSource(clerk, staleFormId, csv(["subject_line", `C13 stale ${run}`])), ["subject_line"]));
+    expect(approved["importJobState"]).toBe("Approved");
+    staleJobId = approved["importJobId"] as string;
+    staleVersionId = approved["targetFormVersionId"] as string;
+    expect(staleVersionId).toBeTruthy();
+
+    // Meanwhile the designer publishes the form again (v2) from another browser (as Stage B's RepublishAccusedAsync does).
+    const designerContext = await browser.newContext();
+    const designerPage = await designerContext.newPage();
+    await signIn(designerPage, "designer");
+    await publishLayout(await apiAs(designerPage), staleFormId, layout("Main (v2)", "Subject line"), 1, "C13 stale e2e v2: published again after the approval");
+    await signOut(designerPage);
+    await designerContext.close();
+
+    // The next step from the approving session is refused with IMPORT_FORM_VERSION_CHANGED (a paced or unavailable step is retried) and
+    // the import is Stale: nothing was imported.
+    await expect(async () => {
+      const step = await clerk.raw.post(`/api/v1/imports/${staleJobId}/advance`, {});
+      expect(step.status(), await step.text()).toBe(409);
+      expect(((await step.json()) as Json)["title"]).toBe("IMPORT_FORM_VERSION_CHANGED");
+    }).toPass({ timeout: 60_000, intervals: [500, 1_000, 2_000] });
+    const stale = await clerk.get(`/api/v1/imports/${staleJobId}`);
+    expect(stale["importJobState"]).toBe("Stale");
+    expect([stale["stateReasonCode"], stale["lastErrorCode"]]).toContain("IMPORT_FORM_VERSION_CHANGED");
+    expect(Number(stale["committedItemCount"])).toBe(0);
+    await signOut(page);
+  });
+
+  test("PG-076 in the Stale state has no automated accessibility violations at every width and zoom", async ({ page }) => {
+    test.setTimeout(240_000);
+    await signIn(page, "clerk");
+    for (const viewport of VIEWPORTS) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto(`/app/imports/new?job=${staleJobId}`);
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "Import finished" })).toBeVisible();
+      await expect(page.getByText("The form changed").first()).toBeVisible();
+      await expect(page.getByText(STALE_COPY).first()).toBeVisible();
+      await expect(page.getByRole("main").getByRole("link", { name: "Start another import" })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await axeScan(page, `PG-076 Stale @ ${viewport.name}`);
+    }
+    await signOut(page);
+  });
+
+  test("PG-026 with a Stale import card has no automated accessibility violations at every width and zoom", async ({ page }) => {
+    test.setTimeout(240_000);
+    await signIn(page, "clerk");
+    for (const viewport of VIEWPORTS) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto("/app/jobs");
+      await expect(page.getByRole("heading", { level: 1, name: "My jobs" })).toBeVisible();
+      const card = staleCard(page);
+      await expect(card).toBeVisible();
+      await expect(card.getByText("Form changed", { exact: true })).toBeVisible();
+      await expect(card.getByText(STALE_COPY)).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await axeScan(page, `PG-026 Stale @ ${viewport.name}`);
+    }
+    await signOut(page);
+  });
+
+  test("Stale PG-076: every action is reachable with Tab and Start another import begins a new dry run, by keyboard", async ({ page }) => {
+    test.setTimeout(240_000);
+    await signIn(page, "clerk");
+    await page.goto(`/app/imports/new?job=${staleJobId}`);
+    await expect(page.getByText(STALE_COPY).first()).toBeVisible();
+    const main = page.getByRole("main");
+    const startAnother = main.getByRole("link", { name: "Start another import" });
+    const reports = main.getByRole("link", { name: /^Download the / });
+    await expectReachableWithTab(page, [
+      { label: "Start another import", locator: startAnother },
+      { label: "My Records", locator: main.getByRole("link", { name: "My Records" }) },
+      ...Array.from({ length: await reports.count() }, (_, index) => ({ label: `report link ${index + 1}`, locator: reports.nth(index) })),
+    ]);
+
+    // Enter on the focused action opens a new import (step 1), not the stopped one.
+    await startAnother.focus();
+    await expect(startAnother).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/app\/imports\/new$/);
+    await expect(page.getByText(/1\. Choose the target form and the file/).first()).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Target form" })).toBeVisible();
+
+    // The new dry run runs against the current (republished) version and is ready for approval; PG-076 shows the review step. The new
+    // import is cancelled afterwards so it does not hold an open-job slot.
+    const clerk = await apiAs(page);
+    const fresh = await mapAndDryRun(clerk, await createWithSource(clerk, staleFormId, csv(["subject_line", `C13 stale ${run} again`])), ["subject_line"]);
+    expect(fresh["importJobState"]).toBe("Validated");
+    expect(fresh["targetFormVersionId"]).toBeTruthy();
+    expect(fresh["targetFormVersionId"]).not.toBe(staleVersionId);
+    await page.goto(`/app/imports/new?job=${String(fresh["importJobId"])}`);
+    await expect(page.getByRole("heading", { level: 2, name: /^4\. Review and approve$/ })).toBeVisible();
+    await clerk.post(`/api/v1/imports/${String(fresh["importJobId"])}/cancel`, {});
+    await signOut(page);
+  });
+
+  test("Stale PG-026: the card's actions are reachable with Tab, Refresh re-reads only its import and New import opens step 1, by keyboard", async ({ page }) => {
+    test.setTimeout(240_000);
+    await signIn(page, "clerk");
+    await page.goto("/app/jobs");
+    const card = staleCard(page);
+    await expect(card.getByText(STALE_COPY)).toBeVisible();
+    const refresh = card.getByRole("button", { name: /^Refresh CSV import/ });
+    const newImport = page.getByRole("main").getByRole("link", { name: "New import" });
+    const reports = card.getByRole("link", { name: /^Download the / });
+    await expectReachableWithTab(page, [
+      { label: "New import", locator: newImport },
+      { label: "Refresh (Stale card)", locator: refresh },
+      ...Array.from({ length: await reports.count() }, (_, index) => ({ label: `card report link ${index + 1}`, locator: reports.nth(index) })),
+    ]);
+
+    await refresh.focus();
+    await expect(refresh).toBeFocused();
+    const own = page.waitForRequest((request) => request.method() === "GET" && request.url().endsWith(`/api/v1/imports/${staleJobId}`));
+    await page.keyboard.press("Enter");
+    await own;
+    await expect(card.getByText(STALE_COPY)).toBeVisible();
+
+    await newImport.focus();
+    await expect(newImport).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/app\/imports\/new$/);
+    await expect(page.getByText(/1\. Choose the target form and the file/).first()).toBeVisible();
     await signOut(page);
   });
 });
