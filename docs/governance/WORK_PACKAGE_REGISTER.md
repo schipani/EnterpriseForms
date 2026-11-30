@@ -375,3 +375,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** formal C10–C13 acceptance, independent human review, production or Azure change.
 
 **Next permitted step:** C14 WP-0 design (signed design PR, not merged).
+
+## Direct development checkpoint 30 — 2026-11-30 (C14 WP-0 proposed; C-225)
+
+- **Proposed:** `docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md`, corrected after one focused AI design review (nine material
+  findings incorporated); owner decisions OD-C14-1…14 open; estimate 23.5 / 37 / 59 h.
+- **Not done:** C14 implementation, design approval, merge of the design PR, C15.
+
+**Next permitted step:** the owner's decisions on OD-C14-1…14 and C14 design approval; implementation only after a separate authorization.
