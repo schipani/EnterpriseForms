@@ -361,7 +361,7 @@ public sealed class ImportExecutionService(
             {
                 revocation = await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, "CANCELLED"), CancellationToken.None).ConfigureAwait(false);
             }
-            catch (AuthorityClientException ex) when (!ex.Retryable && ex.HttpStatusCode is >= 400 and < 500)
+            catch (AuthorityClientException ex) when (!ex.Retryable && (ex.HttpStatusCode == 403 || (ex.HttpStatusCode == 404 && ex.ErrorCode == AuthorityImportErrorCodes.AuthorizationNotAvailable)))
             {
                 // Eighth AI review 5: the job is on the importer's screen, so a refusal is not "import not found": nothing was cancelled, and the
                 // approval expires by itself (the sweeper's workload revocation, which needs no identity binding, revokes it at the latest then).
@@ -907,12 +907,12 @@ public sealed class ImportExecutionService(
             case AuthorityImportErrorCodes.PermissionRequired:
             case AuthorityImportErrorCodes.OwnerNotAvailable:
             case AuthorityImportErrorCodes.AuthorizationNotAvailable:
-                if (await StopAsync(context, job, ImportJobStates.Failed, ex.ErrorCode, cancellationToken).ConfigureAwait(false))
+                return await StopAsync(context, job, ImportJobStates.Failed, ex.ErrorCode, cancellationToken).ConfigureAwait(false) switch
                 {
-                    return new ImportCompletedByRevocationException();
-                }
-
-                return new BusinessException(ex.ErrorCode, ex.HttpStatusCode is >= 400 and < 500 ? ex.HttpStatusCode : 409, "the import can no longer continue");
+                    StopOutcome.Completed => new ImportCompletedByRevocationException(),
+                    StopOutcome.Deferred => Deferred(),
+                    _ => new BusinessException(ex.ErrorCode, ex.HttpStatusCode is >= 400 and < 500 ? ex.HttpStatusCode : 409, "the import can no longer continue"),
+                };
             default:
                 return ex.Retryable || ex.HttpStatusCode >= 500
                     ? await PauseAsync(context, job, ex.ErrorCode is "AUTHORITY_NOT_READY" ? ex.ErrorCode : ImportErrorCodes.AuthorityUnavailable, cancellationToken).ConfigureAwait(false)
@@ -921,7 +921,32 @@ public sealed class ImportExecutionService(
     }
 
     private async Task<Exception> StopAndReturnAsync(RequestContext context, ImportJob job, AuthorityClientException ex) =>
-        await StopAsync(context, job, ImportJobStates.Failed, ex.ErrorCode, CancellationToken.None).ConfigureAwait(false) ? new ImportCompletedByRevocationException() : ex;
+        await StopAsync(context, job, ImportJobStates.Failed, ex.ErrorCode, CancellationToken.None).ConfigureAwait(false) switch
+        {
+            StopOutcome.Completed => new ImportCompletedByRevocationException(),
+            StopOutcome.Deferred => Deferred(),
+            _ => ex,
+        };
+
+    /// <summary>Final AI review F1: the answer of a stop that was deferred (the job paused until its evidence can be read completely).</summary>
+    private static BusinessException Deferred() =>
+        new(ImportErrorCodes.AuthorityUnavailable, 503, "the import paused; it resumes from the last committed item when the service is available");
+
+    /// <summary>What a stop did (final AI review F1).</summary>
+    private enum StopOutcome
+    {
+        /// <summary>The job ended in the requested state (or was already terminal).</summary>
+        Stopped,
+
+        /// <summary>The job ended Completed: its own completion had revoked the authorization and its complete evidence was read.</summary>
+        Completed,
+
+        /// <summary>
+        /// Its own completion had revoked the authorization, but the evidence could not be read completely: the job is paused (not ended), so its
+        /// outcomes are never decided from BusinessDb rows; the next step reads the evidence again.
+        /// </summary>
+        Deferred,
+    }
 
     /// <summary>
     /// One RegisterImportedRecords batch (OD-C13-4 B). The attempt number is persisted before the submission (review 2 M1): a refused
@@ -2040,9 +2065,12 @@ public sealed class ImportExecutionService(
 
         if (failed)
         {
-            return await StopAsync(context, job, ImportJobStates.Failed, code, CancellationToken.None).ConfigureAwait(false)
-                ? new ImportCompletedByRevocationException()
-                : new BusinessException(code, 409, "the import failed after repeated outages");
+            return await StopAsync(context, job, ImportJobStates.Failed, code, CancellationToken.None).ConfigureAwait(false) switch
+            {
+                StopOutcome.Completed => new ImportCompletedByRevocationException(),
+                StopOutcome.Deferred => new BusinessException(code, 503, "the import paused; it resumes from the last committed item when the service is available"),
+                _ => new BusinessException(code, 409, "the import failed after repeated outages"),
+            };
         }
 
         _ = cancellationToken;
@@ -2055,7 +2083,7 @@ public sealed class ImportExecutionService(
     /// not an outage: the incident is recorded and the job's evidence reconciliation is marked stopped with its end, so its provisional outcomes
     /// are shown as not correctable automatically and the sweeper does not retry it every sweep.
     /// </remarks>
-    private async Task<bool> StopAsync(RequestContext context, ImportJob job, string to, string code, CancellationToken cancellationToken)
+    private async Task<StopOutcome> StopAsync(RequestContext context, ImportJob job, string to, string code, CancellationToken cancellationToken)
     {
         // Fifth AI review F1-4 follow-up: the stop is not blocked by a revocation that fails, but then the evidence read below is not final (the
         // authorization may still admit a late first commit), so the job ends without its ledger or outcomes marked reconciled and stays a holder
@@ -2103,9 +2131,18 @@ public sealed class ImportExecutionService(
         // on outages or met the revocation: every record it decided on is committed, so it ends as completed instead. Eighth AI review 1: this
         // is decided after the evidence read and only without an integrity failure (of the revocation's answer or of the evidence); otherwise
         // the job fails, since its outcomes would come from BusinessDb rows only and its reconciliation is stopped.
+        // Final AI review F1: and only with the complete evidence: after an evidence outage the outcomes would come from BusinessDb rows only
+        // (a rewritten NotStarted row would read as committed), so the stop is deferred instead: the job pauses (its authorization is already
+        // revoked, nothing more can be committed), and the next step's completion recognition reads the evidence again.
         string? reason = code;
         if (revokedByCompletion && integrity is null && to == ImportJobStates.Failed && (ImportErrorCodes.IsRetryable(code) || code == AuthorityImportErrorCodes.AuthorizationRevoked))
         {
+            if (evidence is not ImportEvidenceItems { IsComplete: true })
+            {
+                await DeferStopAsync(context, job.ImportJobId).ConfigureAwait(false);
+                return StopOutcome.Deferred;
+            }
+
             to = ImportJobStates.Completed;
             reason = null;
         }
@@ -2113,7 +2150,31 @@ public sealed class ImportExecutionService(
         await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, to, reason, CancellationToken.None, evidenceIntegrityFailed: evidenceIntegrityFailed,
             revocationConfirmed: revoked).ConfigureAwait(false);
         _ = cancellationToken;
-        return to == ImportJobStates.Completed;
+        return to == ImportJobStates.Completed ? StopOutcome.Completed : StopOutcome.Stopped;
+    }
+
+    /// <summary>Final AI review F1: a deferred stop pauses the job (an outage), so it is neither ended nor left looking active.</summary>
+    private async Task DeferStopAsync(RequestContext context, Guid importJobId)
+    {
+        await using var scope = await store.BeginScopeAsync(CancellationToken.None).ConfigureAwait(false);
+        var tracked = await scope.FindImportJobAsync(context.OrganizationId, context.LocalUserId, importJobId, CancellationToken.None).ConfigureAwait(false);
+        if (tracked is null || ImportJobStates.IsTerminal(tracked.ImportJobState))
+        {
+            return;
+        }
+
+        tracked.LastErrorCode = ImportErrorCodes.AuthorityUnavailable;
+        if (tracked.ImportJobState != ImportJobStates.Paused && ImportJobStates.CanTransition(tracked.ImportJobState, ImportJobStates.Paused))
+        {
+            ImportJobLifecycle.Move(tracked, ImportJobStates.Paused, clock.GetUtcNow(), ImportErrorCodes.AuthorityUnavailable);
+            reconciler.Record(scope, context, tracked, AuditActions.ImportPaused, "import processing paused (retryable)", new { importJobId, reasonCode = ImportErrorCodes.AuthorityUnavailable });
+        }
+        else
+        {
+            ImportJobLifecycle.Touch(tracked, clock.GetUtcNow());
+        }
+
+        await scope.CommitAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>

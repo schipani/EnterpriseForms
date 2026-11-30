@@ -11,7 +11,7 @@ import { ExecutionCounts, ImportRunStep } from "../components/ImportRunStep";
 import { useImportRunner, useImportRunnerEntry } from "../components/ImportRunnerProvider";
 import { importKeys } from "../model/importKeys";
 import { isExecutableImport, isTerminalImport, newerImport } from "../model/importRunner";
-import { IMPORT_FORM_LIST_EMPTY, IMPORT_FORM_LIST_HELP, IMPORT_PAUSE_STATEMENT, importCodeText, importErrorMessage, importFormatLabel, importStateLabel, importStep, importStopText, importTitle, type ImportStep } from "../model/importText";
+import { IMPORT_FORM_LIST_EMPTY, IMPORT_FORM_LIST_HELP, IMPORT_PAUSE_STATEMENT, importCodeText, importErrorMessage, importFormatLabel, importStateLabel, importStep, importRetentionText, importStopText, importTitle, type ImportStep } from "../model/importText";
 import { targetCatalog } from "../model/mappingModel";
 import { formatBytesShort } from "../model/units";
 
@@ -510,7 +510,7 @@ function ImportOutcome({ job }: { job: ImportJobResponse }) {
         {executed && !job.outcomesProvisional ? <p className="text-sm text-muted">Counts come from the authorization service&apos;s evidence. Imported records are drafts you can find in My Records.</p> : null}
         {job.rowIssues.length > 0 ? <RowIssuesTable issues={job.rowIssues} total={job.rowIssues.length} /> : null}
         <ImportReportLinks job={job} />
-        {job.terminalOn ? <p className="text-sm text-muted">Reports and the stored file are deleted 7 days after the import ended.</p> : null}
+        {job.terminalOn ? <p className="text-sm text-muted">{importRetentionText(job)}</p> : null}
       </Card>
       <div className="flex flex-wrap gap-2">
         <Link to="/app/imports/new">

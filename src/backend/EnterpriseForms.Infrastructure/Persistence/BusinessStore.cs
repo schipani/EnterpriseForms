@@ -1218,7 +1218,8 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
             context.ImportJobs.AsTracking()
                 .Where(j => (!TerminalImportJobStates.Contains(j.ImportJobState) && j.ExpiresOn <= now)
                             || (TerminalImportJobStates.Contains(j.ImportJobState) && j.ArtifactsErasedOn == null
-                                && (j.TerminalOn <= erasableTerminalBefore || j.StateReasonCode == Application.Features.Imports.ImportErrorCodes.Expired)))
+                                && (j.TerminalOn <= erasableTerminalBefore || j.StateReasonCode == Application.Features.Imports.ImportErrorCodes.Expired
+                                    || j.LastErrorCode == Application.Features.Imports.ImportErrorCodes.Expired)))
                 .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
 
         public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingEvidenceReconciliationAsync(int limit, CancellationToken cancellationToken) =>

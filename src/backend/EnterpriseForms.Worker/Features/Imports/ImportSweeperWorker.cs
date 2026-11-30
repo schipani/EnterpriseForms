@@ -76,7 +76,7 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: unexpected failure of import job {ImportJobId} in {SweepPhase}: {ExceptionType} (confined to the job and counted).")]
     private static partial void LogUnexpectedJobFailure(ILogger logger, Guid importJobId, string sweepPhase, string exceptionType);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: the revocation of import job {ImportJobId} is still not confirmed in {SweepPhase} ({FailureKind}) after {AttemptCount} attempts.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: import job {ImportJobId} is still not reconciled in {SweepPhase} ({FailureKind}) after {AttemptCount} attempts.")]
     private static partial void LogRevocationNotConfirmed(ILogger logger, Guid importJobId, string sweepPhase, string failureKind, int attemptCount);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweeper transient failure {ExceptionType}.")]

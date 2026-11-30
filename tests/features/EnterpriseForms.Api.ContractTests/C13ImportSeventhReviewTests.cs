@@ -214,7 +214,10 @@ public sealed class C13ImportSeventhReviewTests
         var world = new C13ImportWorld();
         var jobId = await LostCompletionAnswerAsync(world);
 
+        // Every evidence read fails until the stop at the outage limit revokes (answered "already revoked, COMPLETED"); the stop then reads the
+        // complete evidence (final AI review F1: Completed only from complete evidence; an outage there defers the stop instead).
         world.Authority.FailNextEvidence = 1000;
+        world.Authority.AfterNextRevoke = () => world.Authority.FailNextEvidence = 0;
         for (var i = 0; i < 20 && !ImportJobStates.IsTerminal(Job(world, jobId).ImportJobState); i++)
         {
             try
@@ -229,10 +232,6 @@ public sealed class C13ImportSeventhReviewTests
 
         Assert.Equal(ImportJobStates.Completed, Job(world, jobId).ImportJobState);
         Assert.DoesNotContain(world.Store.Audit, e => e.EventAction == AuditActions.ImportFailed);
-        Assert.True(ImportEvidenceReconciler.OutcomesProvisional(Job(world, jobId)));
-
-        world.Authority.FailNextEvidence = 0;
-        await world.Sweeper.SweepAsync(Ct);
         Assert.NotNull(Job(world, jobId).OutcomeEvidenceReadOn);
         Assert.Equal(1, Job(world, jobId).CommittedItemCount);
         Assert.Empty(world.Incidents.Observations);

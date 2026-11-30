@@ -54,6 +54,9 @@ public static class ImportSweepPhases
 
     /// <summary>Sixth AI review m6: the failure kind of a revocation the Authority did not confirm (an outage or another refusal).</summary>
     public const string RevocationNotConfirmed = "RevocationNotConfirmed";
+
+    /// <summary>Final AI review F3: the failure kind of evidence that is not complete although the revocation is confirmed.</summary>
+    public const string EvidenceIncomplete = "EvidenceIncomplete";
 }
 
 /// <summary>
@@ -115,6 +118,9 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     /// <summary>What one reconciliation pass of a job established before it ended or failed.</summary>
     private sealed class ReconciliationProgress
     {
+        /// <summary>Final AI review F3: the job's authorization is known revoked but its evidence is not complete (for example no document count).</summary>
+        public bool EvidenceIncomplete { get; set; }
+
         /// <summary>
         /// The job's own Authority authorization is known revoked: the Authority's evidence states it, or a revocation by job answered (a
         /// revocation of the job whose authorization id is not the bound one revoked the job's own; one refused as absent leaves nothing).
@@ -147,8 +153,14 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         {
             try
             {
-                await ExpireAsync(job, cancellationToken).ConfigureAwait(false);
-                expired++;
+                if (await ExpireAsync(job, cancellationToken).ConfigureAwait(false))
+                {
+                    expired++;
+                }
+                else
+                {
+                    expiryFailures++; // final AI review F1: deferred until the job's evidence can be read completely; retried by the next sweep
+                }
             }
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
@@ -220,7 +232,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
                     continue;
                 }
 
-                failureKind = ImportSweepPhases.RevocationNotConfirmed;
+                failureKind = progress.EvidenceIncomplete ? ImportSweepPhases.EvidenceIncomplete : ImportSweepPhases.RevocationNotConfirmed;
             }
             catch (ImportIntegrityException ex)
             {
@@ -249,9 +261,13 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
 
             // Sixth AI review m6: a revocation that cannot be confirmed is escalated per job, at RevocationEscalationAttempts attempts and then at
             // each doubling (not each sweep).
-            if (!progress.RevocationConfirmed && attempts is { } count && count % RevocationEscalationAttempts == 0 && int.IsPow2(count / RevocationEscalationAttempts))
+            // Final AI review F3: evidence that stays incomplete after the revocation (for example an Authority that omits the document counts)
+            // is escalated on the same schedule, with its own failure kind.
+            if ((!progress.RevocationConfirmed || progress.EvidenceIncomplete) && attempts is { } count && count % RevocationEscalationAttempts == 0
+                && int.IsPow2(count / RevocationEscalationAttempts))
             {
-                escalations.Add(new ImportSweepRevocationEscalation(job.ImportJobId, ImportSweepPhases.RevocationConfirmation, failureKind, count));
+                escalations.Add(new ImportSweepRevocationEscalation(job.ImportJobId,
+                    progress.EvidenceIncomplete ? ImportSweepPhases.EvidenceReconciliation : ImportSweepPhases.RevocationConfirmation, failureKind, count));
             }
         }
 
@@ -265,7 +281,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         // §3.12 "Retention": 7 days after a job is terminal, or as soon as an abandoned job expired (24 h after creation before approval, or when
         // the approval itself expired; AI review m6), whether or not it had been approved.
         foreach (var job in due.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn is null
-            && (j.TerminalOn <= now.AddDays(-options.ArtifactRetentionDays) || j.StateReasonCode == ImportErrorCodes.Expired)))
+            && (j.TerminalOn <= now.AddDays(-options.ArtifactRetentionDays) || EndedThroughExpiry(j))))
         {
             bool done;
             try
@@ -381,6 +397,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         progress.RevocationConfirmed = true;
         if (!ImportEvidenceReconciler.IsCompleteEvidence(job, evidence))
         {
+            progress.EvidenceIncomplete = true;
             return (false, false, false);
         }
 
@@ -667,7 +684,8 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         }
     }
 
-    private async Task ExpireAsync(ImportJob job, CancellationToken cancellationToken)
+    /// <summary>Ends an expired job; false when its end is deferred to a later sweep (final AI review F1).</summary>
+    private async Task<bool> ExpireAsync(ImportJob job, CancellationToken cancellationToken)
     {
         // Seventh AI review F6: whenever the job may hold an authorization (by its id, its approval time or its state), not only when the
         // business-held id is set: a BusinessDb rewrite that clears the id no longer lets the expiry skip the revocation.
@@ -720,23 +738,31 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             // Seventh AI review F5: the job's own completing step had revoked it (its answer was lost and the job was then abandoned): it completed.
             // Eighth AI review 6: the reason stays IMPORT_EXPIRED either way, so the artifacts of a job that ends through the expiry are erased at
             // once (§3.12; the erasure keys on it), and the user-visible state is the outcome (a completed job shows no reason).
+            // Final AI review F1: and only with the job's complete evidence. After an evidence outage its outcomes would come from BusinessDb rows
+            // only, so the end is deferred: nothing is finalized in this sweep (the authorization is already revoked; the next sweep tries again).
             var completed = revokedByCompletion && integrity is null && ImportJobStates.CanTransition(job.ImportJobState, ImportJobStates.Completed);
+            if (completed && evidence is not ImportEvidenceItems { IsComplete: true })
+            {
+                return false;
+            }
+
             await reconciler.FinalizeAsync(null, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, completed ? ImportJobStates.Completed : ImportJobStates.Failed,
                 ImportErrorCodes.Expired, cancellationToken, evidenceIntegrityFailed: integrity is not null, revocationConfirmed: revoked).ConfigureAwait(false);
-            return;
+            return true;
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
         if (tracked is null || ImportJobStates.IsTerminal(tracked.ImportJobState))
         {
-            return;
+            return true;
         }
 
         tracked.LastErrorCode = ImportErrorCodes.Expired;
         ImportJobLifecycle.Move(tracked, ImportJobStates.CanTransition(tracked.ImportJobState, ImportJobStates.Failed) ? ImportJobStates.Failed : ImportJobStates.Cancelled, clock.GetUtcNow(), ImportErrorCodes.Expired);
         reconciler.Record(scope, null, tracked, AuditActions.ImportExpired, "an abandoned import expired before approval", new { importJobId = tracked.ImportJobId, reasonCode = ImportErrorCodes.Expired });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
@@ -794,7 +820,8 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         try
         {
             var page = await authority.GetEvidenceAsWorkloadAsync(new AuthorityImportEvidenceRequest(job.TenantId, job.ImportJobId, 0, 1), cancellationToken).ConfigureAwait(false);
-            return page.ImportJobId == job.ImportJobId && (page.RevokedOn is not null || clock.GetUtcNow() >= page.ExpiresOn + AuthorityExpirySkew);
+            // Final AI review F8: an expiry that is not a real one (a default value, for example a field the Authority did not send) is unknown.
+            return page.ImportJobId == job.ImportJobId && (page.RevokedOn is not null || (page.ExpiresOn > DateTimeOffset.UnixEpoch && clock.GetUtcNow() >= page.ExpiresOn + AuthorityExpirySkew));
         }
         catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
         {
@@ -824,6 +851,12 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             throw new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false, ex);
         }
     }
+
+    /// <summary>
+    /// Final AI review F4 (b): whether a terminal job ended through the expiry (erased at once, §3.12): its state reason, or its last error code
+    /// when the state reason is another one (a job that the expiry ended Quarantined keeps CONTENT_HEAD_QUARANTINED as its state reason).
+    /// </summary>
+    private static bool EndedThroughExpiry(ImportJob job) => job.StateReasonCode == ImportErrorCodes.Expired || job.LastErrorCode == ImportErrorCodes.Expired;
 
     /// <summary>Crypto-erase: every blob deleted first; a key is erased only once its blob is gone (a failed delete is retried by the next sweep).</summary>
     private async Task<bool> EraseAsync(ImportJob job, CancellationToken cancellationToken)

@@ -133,8 +133,10 @@ public static class ImportEndpoints
                 Ok(http, await service.CancelAsync(Context(http), importJobId, cancellationToken).ConfigureAwait(false)))
             .WithName("CancelImport")
             .WithSummary("Cancels at the next item boundary: the Authority revokes the approval at once; the report lists committed, registered-only and not-started items from Authority evidence. Nothing is rolled back.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status423Locked);
 
         imports.MapGet("/", static async Task<Ok<ImportJobPageResponse>> (HttpContext http, ImportJobHandlers handlers, CancellationToken cancellationToken, string? cursor = null) =>
             {

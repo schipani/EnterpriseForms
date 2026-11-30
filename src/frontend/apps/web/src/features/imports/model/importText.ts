@@ -194,6 +194,16 @@ const ERROR_TEXT: Record<string, string> = {
   IDEMPOTENCY_KEY_REUSED: "This submission was already sent with different details. Submit again.",
 };
 
+/**
+ * When the reports and the stored file of an ended import are deleted (WP-0 §3.12): 7 days after the end, or at once for an import that
+ * ended because its approval expired (final AI review F4).
+ */
+export function importRetentionText(job: { stateReasonCode?: string | null; lastErrorCode?: string | null }): string {
+  return job.stateReasonCode === "IMPORT_EXPIRED" || job.lastErrorCode === "IMPORT_EXPIRED"
+    ? "Reports and the stored file were deleted when the import's approval expired."
+    : "Reports and the stored file are deleted 7 days after the import ended.";
+}
+
 /** Title and sentence for an import refusal; codes without an import sentence fall back to the shared presentation. */
 export function importErrorMessage(error: unknown): { code: string; title: string; detail: string } {
   const presented = presentError(error);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importCodeText, importIssueText } from "./importText";
+import { importCodeText, importIssueText, importRetentionText } from "./importText";
 
 describe("importIssueText duplicate yields (fourth AI review F5)", () => {
   it("says the other import may not have finished or may not have confirmed its results", () => {
@@ -27,5 +27,13 @@ describe("importCodeText cancellation refusal (eighth AI review 5)", () => {
     expect(text).toMatch(/Nothing was cancelled/);
     expect(text).toMatch(/expires by itself/);
     expect(text).not.toMatch(/does not exist/);
+  });
+});
+
+describe("importRetentionText (final AI review F4)", () => {
+  it("says the artifacts of an import that ended through the expiry were deleted at once", () => {
+    expect(importRetentionText({ stateReasonCode: "IMPORT_EXPIRED", lastErrorCode: "IMPORT_EXPIRED" })).toMatch(/deleted when the import's approval expired/);
+    expect(importRetentionText({ stateReasonCode: "CONTENT_HEAD_QUARANTINED", lastErrorCode: "IMPORT_EXPIRED" })).toMatch(/deleted when the import's approval expired/);
+    expect(importRetentionText({ stateReasonCode: null, lastErrorCode: null })).toMatch(/7 days after the import ended/);
   });
 });

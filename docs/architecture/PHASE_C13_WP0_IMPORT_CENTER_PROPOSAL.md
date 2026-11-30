@@ -1128,7 +1128,9 @@ case in `importText.test.ts`; Stage B not run):
 4. **A refused evidence read while recognising a completion.** A non-retryable refusal of the user's evidence read that tells a
    completion's revocation apart (403 `ACTOR_NOT_BOUND`, `IMPORT_AUTHORIZATION_NOT_AVAILABLE`) no longer escapes the step raw: it falls
    through to the revoked case, so the job stops, and the stop's revocation answer ("already revoked, COMPLETED") still lets it end
-   `Completed` (F5, subject to 1). Contract test for both refusals.
+   `Completed` (F5, subject to 1), but only when that revocation is answered (not refused, for example for an importer whose identity
+   binding is disabled: then the job fails unreconciled and the sweeper's workload reconciles it) and the evidence the stop reads is
+   complete (final review F1, below). Contract test for both refusals.
 5. **Cancellation.** A non-retryable refusal of the importer's cancellation is now `IMPORT_CANCEL_REFUSED` (403 when the importer may no
    longer act, for example `ACTOR_NOT_BOUND`, else 409, including `IMPORT_AUTHORIZATION_NOT_AVAILABLE`, which was shown as "import not
    found" while the job was on screen), with the text that nothing was cancelled and the approval expires by itself (backend detail and
@@ -1142,6 +1144,38 @@ case in `importText.test.ts`; Stage B not run):
    path (a binding cleared after the step was admitted is now an integrity failure at the step, whose stop revokes by job; previously the
    step would have failed with an unhandled null dereference). The residual wording above now includes the non-executable pre-approval
    states, and the pre-existing unbound live approval residual is recorded.
+
+Final AI review pass of the Import Center (corrections of 65915d3c; one Claude Code subagent, 2026-11-30; not an independent human review;
+Dev/Test, unreviewed; contract tests `C13ImportFinalReviewTests` and vitest cases in `importText.test.ts`; Stage B not run):
+
+- **F1 (material, the outage form of the eighth review's finding 1).** After the Authority answered "already revoked, COMPLETED", an
+  evidence outage (not an integrity failure) left the evidence empty, and the stop and the sweeper's expiry still converted the job to
+  `Completed`, with outcomes decided from BusinessDb rows only (a rewritten `NotStarted` row reads as committed), the `ImportCompleted` audit
+  and notification, and nothing to correct them. The conversion now requires the job's complete evidence (`ImportEvidenceItems
+  { IsComplete: true }`). Otherwise the stop is deferred: the job pauses (`AUTHORITY_UNAVAILABLE`; its authorization is already revoked, so
+  nothing more can be committed) and the next step's completion recognition reads the evidence again; the sweeper's expiry finalizes
+  nothing in that sweep (an expiry failure, retried by the next sweep). Contract tests at the stop's outage limit and at the expiry: not
+  ended until a complete evidence read, then `Completed` from it; both fail without the change. The seventh review's F5 test now reads the
+  complete evidence at the stop.
+- **Minors.** (F3) Evidence that stays incomplete after a confirmed revocation (for example an Authority that omits the document counts) is
+  escalated on the same doubling schedule with its own failure kind (`EvidenceIncomplete`, phase `EvidenceReconciliation`); the Worker's
+  warning now says the job is not reconciled. (F4 b) A job that the expiry ends `Quarantined` keeps `CONTENT_HEAD_QUARANTINED` as its state
+  reason (it used to keep `IMPORT_EXPIRED`); the reason it was ended with stays its last error code, and the immediate erasure keys on
+  either (`EndedThroughExpiry`; the erasure queries, real and emulated, include the last error code). PG-076's retention sentence says the
+  reports and file of an import that ended through the expiry were deleted at once (`importRetentionText`). (F5) `IMPORT_CANCEL_REFUSED` is
+  answered only for a 403 and for the Authority's own 404 `IMPORT_AUTHORIZATION_NOT_AVAILABLE`; 401, 409, 423, 429, 5xx and an unbodied 404
+  pass through unchanged. The cancel endpoint declares 403 and 423 Problem Details (public OpenAPI and TypeScript client regenerated).
+  (F6) The eighth review's item 4 wording is corrected above; contract test with an importer whose identity binding is disabled after the
+  completion's revocation: the job fails unreconciled, without an incident, and the sweeper reconciles it. (F7) Contract test: backdated
+  business approval and end times do not end the integrity stop's wait before the Authority-held expiry plus the skew margin. (F8) An
+  Authority-held expiry that is not a real time (a default value) is treated as unknown and never ends that wait; contract test.
+- **Residuals (recorded, no code change).** (F2) A job that is partially completed only because the Authority omitted the approved
+  document counts (an older Authority) stays `PartiallyCompleted` with the generic partial-completion text, although every record and
+  document may have been imported; its outcomes stay provisional until the count is sent, but the state is not raised to `Completed`
+  afterwards. (F8, second item) An evidence outage after a cancellation's revocation was answered leaves the cancellation's request failing
+  with the outage; the job then ends through a later path (for example the sweeper's expiry, as `Failed`) rather than `Cancelled`. A
+  stop deferred by F1 repeats on every step while the evidence stays unreadable, and an expiry deferred by F1 is retried by every sweep: both
+  end once the Authority's evidence can be read again.
 
 ## 4. Revocation and G10
 

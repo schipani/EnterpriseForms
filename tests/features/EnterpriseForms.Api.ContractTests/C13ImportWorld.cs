@@ -629,7 +629,7 @@ internal sealed class C13ImportWorld
                     // The real query (BusinessStore.GetImportJobsDueForSweepAsync): open jobs past expiry, and terminal jobs due for erasure (7 days
                     // after the end, or at once for an expired, abandoned job).
                     nameof(IBusinessScope.GetImportJobsDueForSweepAsync) => Task.FromResult(Jobs.Where(j => (!ImportJobStates.IsTerminal(j.ImportJobState) && j.ExpiresOn <= (DateTimeOffset)args[0]!)
-                            || (ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn == null && (j.TerminalOn <= (DateTimeOffset)args[1]! || j.StateReasonCode == ImportErrorCodes.Expired)))
+                            || (ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn == null && (j.TerminalOn <= (DateTimeOffset)args[1]! || j.StateReasonCode == ImportErrorCodes.Expired || j.LastErrorCode == ImportErrorCodes.Expired)))
                         .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId)
                         .Take((int)args[2]!).Select(Track).ToList()),
                     // The real query (BusinessStore.GetImportJobsAwaitingEvidenceReconciliationAsync; owner decision 2026-11-29, item 4; WP-0 §3.14).
@@ -1086,12 +1086,13 @@ internal sealed class C13ImportWorld
         {
             Calls.Add("Check");
             ThrowIfUnavailable();
-            RequireBound(UserOf(user));
             if (FailNextCheck is { } fail)
             {
                 FailNextCheck = null;
                 throw fail;
             }
+
+            RequireBound(UserOf(user));
 
             // The real CheckImport: item paths (at most 100, structural, distinct), own authorization, live session, live authorization, the
             // bound session, then the current forms, permissions and owner.

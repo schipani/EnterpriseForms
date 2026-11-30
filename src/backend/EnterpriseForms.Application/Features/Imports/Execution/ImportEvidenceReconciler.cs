@@ -343,6 +343,9 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             rows = await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false);
         }
 
+        // Final AI review F4 (b): the reason the caller ended the job with (for example IMPORT_EXPIRED) stays the job's last error code even when
+        // the state reason becomes CONTENT_HEAD_QUARANTINED below, so a job that ended through the expiry is still erased at once.
+        var requestedReasonCode = reasonCode;
         var totals = ApplyEvidence(rows, evidence, correctionOnly: false, now: null);
         var committed = totals.CommittedItemCount;
         var rejectedDocuments = totals.RejectedDocumentCount;
@@ -355,7 +358,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             // The Authority holds an imported record's content head in quarantine (an integrity incident on that record): the import does not
             // claim success for it; the report names the rows (CONTENT_HEAD_QUARANTINED).
             to = ImportJobStates.Quarantined;
-            reasonCode ??= ContentHeadQuarantined;
+            reasonCode = ContentHeadQuarantined; // final AI review F4 (b): also when the job ended through the expiry
         }
 
         // WP-0 §3.14 (late outcome reconciliation): an approved job that ends without the Authority's evidence (its read failed at the stop) has
@@ -441,9 +444,9 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
                 tracked.EvidenceReconciliationStoppedOn = now;
             }
 
-            if (reasonCode is not null)
+            if ((requestedReasonCode ?? reasonCode) is { } lastError)
             {
-                tracked.LastErrorCode = reasonCode;
+                tracked.LastErrorCode = lastError;
             }
 
             ImportJobLifecycle.Move(tracked, to, now, reasonCode);
