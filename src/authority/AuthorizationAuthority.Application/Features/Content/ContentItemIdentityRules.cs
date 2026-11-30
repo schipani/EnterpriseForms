@@ -67,7 +67,14 @@ public static class ContentItemIdentityRules
             throw Reused("ITEM_IDENTITY_DUPLICATE: one item id appears more than once in the candidate");
         }
 
-        var currentByKey = current.GroupBy(c => (IdentityClass((byte)c.Kind), c.ItemId)).ToDictionary(g => g.Key, g => g.First());
+        var grouped = current.GroupBy(c => (IdentityClass((byte)c.Kind), c.ItemId)).ToList();
+        if (grouped.Any(g => g.Count() > 1))
+        {
+            // A legacy snapshot holding one id both as a value and as a selection: never decided by snapshot order (C-222 review m2).
+            throw Reused("ITEM_IDENTITY_DUPLICATE: one item id appears as a value and as a selection in the current snapshot");
+        }
+
+        var currentByKey = grouped.ToDictionary(g => g.Key, g => g.Single());
         var newIds = new List<Guid>();
         var retained = new List<(Guid ItemId, ItemAnchor Anchor)>();
         foreach (var item in candidate)
@@ -78,6 +85,12 @@ public static class ContentItemIdentityRules
                 if (Anchor(existing.Kind, existing.Document) != anchor)
                 {
                     throw Changed("ITEM_IDENTITY_CHANGED: a retained item may not change its field, group occurrence, group definition or form");
+                }
+
+                if (existing.Kind != item.Kind && !IsProtectionPair(existing.Document, item.Document))
+                {
+                    // C-222 review m1: the only legitimate value/selection switch is a selection row and its encrypted row (ReprotectionRules).
+                    throw Changed("ITEM_IDENTITY_CHANGED: a retained item id may change between a selection and a value only as its encrypted form");
                 }
 
                 retained.Add((item.ItemId, anchor));
@@ -158,6 +171,10 @@ public static class ContentItemIdentityRules
 
         return added;
     }
+
+    private static bool IsProtectionPair(RowCanonicalDocument existing, RowCanonicalDocument candidate) =>
+        (existing.Header.EntityKind, candidate.Header.EntityKind) is (ReprotectionRules.OptionEntityKind, ReprotectionRules.EncryptedEntityKind)
+            or (ReprotectionRules.EncryptedEntityKind, ReprotectionRules.OptionEntityKind);
 
     private static Guid Required(Guid? value) => value ?? throw AuthorityException.Invalid("IDENTITY_BINDING: the identity anchor column is missing");
 

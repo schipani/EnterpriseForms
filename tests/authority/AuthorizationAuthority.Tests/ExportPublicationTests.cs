@@ -237,6 +237,24 @@ public sealed class ExportPublicationTests
     }
 
     [Fact]
+    public async Task AnItemWhoseSelectionWasMigratedToAnEncryptedValueStillBindsForAPartialReader()
+    {
+        // C-222 (review M1): an option field migrated to encryption keeps its item id; its binding keeps the original FieldSelection
+        // kind while the leaf is now a FieldValue. Value and selection are one identity class, so the export still binds.
+        var (w, resolution) = await SubmittedAsync(documents: false, arrange: x =>
+        {
+            var record = x.Records.Values.Single(r => r.FormDefinitionId == x.FormA);
+            x.Deny(ResourceTypeNames.FormRecord, record.FormRecordId, "read", x.Owner);
+            x.Allow(ResourceTypeNames.FieldItem, record.Items[0].ItemId, "read", x.Owner);
+            x.Store.ItemIdentities.Single(i => i.ManifestItemId == record.Items[0].ItemId).ManifestItemKindCode = (byte)ManifestItemKind.FieldSelection;
+        });
+        using var world = w;
+        var full = w.Manifest(resolution, w.Owner, documents: false, completeProjection: false);
+        var readable = full with { Records = [full.Records[0] with { Items = [full.Records[0].Items[0]] }], Fields = [.. full.Fields.Where(f => f.FieldDefinitionId == w.FieldA1)] };
+        await BindAsync(w, resolution, readable);
+    }
+
+    [Fact]
     public async Task APartialReaderIsBoundToItsReadableItemsAndHasNoMerkleClaims()
     {
         var (w, resolution) = await SubmittedAsync(documents: false, arrange: x =>

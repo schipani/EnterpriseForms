@@ -108,6 +108,10 @@ public sealed partial class ContributorWriteProtocolTests
         Assert.Equal(AuthorityErrorCodes.ItemIdentityChanged, (await RefusedAsync(h, h.Owner, moved)).ErrorCode);
         var attachment = h.Rows().Append(Attachment(h.Org, h.Record, item)).ToList();
         Assert.Equal(AuthorityErrorCodes.ItemIdentityChanged, (await RefusedAsync(h, h.Owner, attachment)).ErrorCode);
+
+        // A selection may become only its encrypted form: never a plaintext value of another storage type (review m1).
+        var plaintext = h.Rows().Append(Text(h.Org, h.Record, status, item, "not an encryption")).ToList();
+        Assert.Equal(AuthorityErrorCodes.ItemIdentityChanged, (await RefusedAsync(h, h.Owner, plaintext)).ErrorCode);
         Assert.Equal(3, h.Head.CommittedContentRevision);
     }
 
