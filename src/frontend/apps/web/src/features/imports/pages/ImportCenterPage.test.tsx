@@ -194,6 +194,25 @@ describe("PG-076 start", () => {
     await userEvent.upload(screen.getByLabelText("Choose the file to import"), new File(["a\n"], "a.csv"));
     await userEvent.click(screen.getByRole("button", { name: "Start the import" }));
     expect(await screen.findByText(/You need import permission on this form/)).toBeInTheDocument();
+    expect(screen.getByText(/Being able to create records does not by itself allow importing them\./)).toBeInTheDocument();
+  });
+
+  it("says the form list holds forms the person can create records in and that importing also needs the import permission (owner decision 2026-11-29, item 2)", async () => {
+    renderPage();
+    const select = await screen.findByRole("combobox", { name: "Target form" });
+    expect(select).toHaveAccessibleDescription(/This list shows the forms you can create records in\./);
+    expect(select).toHaveAccessibleDescription(/Importing also requires the import permission on the form, which a security administrator grants: being able to create records does not by itself allow importing them\./);
+    expect(select).toHaveTextContent("Choose a form you can create records in");
+  });
+
+  it("explains an empty form list without implying that record creation authorizes importing", async () => {
+    api.forms.list.mockResolvedValue({
+      result: [{ formDefinitionId: "0199a2b3-c4d5-7e6f-8123-456789abcf99", formDefinitionName: "Not mine", canCreateRecord: false, currentFormVersionId: "0199a2b3-c4d5-7e6f-8123-456789abcf98", lifecycleStatus: "Active" }],
+    });
+    renderPage();
+    expect(await screen.findByText("No form you can create records in")).toBeInTheDocument();
+    expect(screen.getByText(/Importing also requires the import permission on the form, which a security administrator grants\./)).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Target form" })).toBeNull();
   });
 });
 

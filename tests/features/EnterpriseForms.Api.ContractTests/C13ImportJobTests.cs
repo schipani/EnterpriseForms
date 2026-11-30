@@ -208,6 +208,66 @@ public sealed class C13ImportJobTests
         Assert.Equal(AuthorityImportErrorCodes.PermissionRequired, approval.ErrorCode);
     }
 
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 2): PG-076 lists the forms the person can create records in, so the import permission must be enforced by
+    /// the server at every step whatever the UI showed. A person who still holds record creation on the form (the ordinary Authority
+    /// permission check answers Allowed) but not <c>import_records</c> is refused, by the handlers called directly with no UI, at job
+    /// creation, source completion, dry run, approval and the execution step, and no record, registration or approval results.
+    /// </summary>
+    [Fact]
+    public async Task Ac13CreatingRecordsWithoutTheImportPermissionIsRefusedAtEveryImportStep()
+    {
+        async Task CanStillCreateRecordsAsync(C13ImportWorld world)
+        {
+            var create = await world.Authority.Client.CheckPermissionAsync(Importer.ToDelegatedUser(),
+                new PermissionCheckRequest(Importer.OrganizationId, new ResourceReference(ProtectedResourceKind.FormDefinition, world.Catalog.Case), ProtectedAction.CreateRecord), Ct);
+            Assert.True(create.Allowed);
+        }
+
+        static void AssertRefused(string? code) => Assert.Equal(AuthorityImportErrorCodes.PermissionRequired, code);
+
+        // Job creation.
+        var world = new C13ImportWorld();
+        world.Authority.Importers.Remove(C13ImportWorld.Importer);
+        await CanStillCreateRecordsAsync(world);
+        AssertRefused((await Assert.ThrowsAsync<BusinessException>(() => world.Jobs.CreateAsync(Importer, new CreateImportRequest(world.Catalog.Case), "k1", Ct))).ErrorCode);
+        Assert.Empty(world.Store.Jobs);
+
+        // Source completion: every chunk accepted while permitted, then the permission is lost.
+        world.Authority.Importers.Add(C13ImportWorld.Importer);
+        var source = C13ImportWorld.StandardCsv(2);
+        var created = await world.Jobs.CreateAsync(Importer, new CreateImportRequest(world.Catalog.Case), "k2", Ct);
+        await world.Jobs.AcceptChunkAsync(Importer, created.ImportJobId, 1, source, Ct);
+        world.Authority.Importers.Remove(C13ImportWorld.Importer);
+        AssertRefused((await Assert.ThrowsAsync<BusinessException>(() => world.Jobs.CompleteSourceAsync(Importer, created.ImportJobId, new CompleteImportSourceRequest(1, source.Length), Ct))).ErrorCode);
+        Assert.Equal(ImportJobStates.Created, world.Store.Jobs.Single(j => j.ImportJobId == created.ImportJobId).ImportJobState);
+
+        // Dry run.
+        world.Authority.Importers.Add(C13ImportWorld.Importer);
+        await world.Jobs.CompleteSourceAsync(Importer, created.ImportJobId, new CompleteImportSourceRequest(1, source.Length), Ct);
+        await world.MapAsync(created.ImportJobId, C13ImportWorld.StandardCsvMapping());
+        world.Authority.Importers.Remove(C13ImportWorld.Importer);
+        AssertRefused((await Assert.ThrowsAsync<BusinessException>(() => world.DryRun.RunAsync(Importer, created.ImportJobId, Ct))).ErrorCode);
+
+        // Approval.
+        world.Authority.Importers.Add(C13ImportWorld.Importer);
+        await world.DryRun.RunAsync(Importer, created.ImportJobId, Ct);
+        world.Authority.Importers.Remove(C13ImportWorld.Importer);
+        await CanStillCreateRecordsAsync(world);
+        AssertRefused((await Assert.ThrowsAsync<AuthorityClientException>(() => world.ApproveAsync(created.ImportJobId))).ErrorCode);
+        Assert.Empty(world.Authority.Authorizations);
+
+        // The execution step: approved while permitted, the permission lost before the first step.
+        world.Authority.Importers.Add(C13ImportWorld.Importer);
+        await world.ApproveAsync(created.ImportJobId);
+        world.Authority.Importers.Remove(C13ImportWorld.Importer);
+        await CanStillCreateRecordsAsync(world);
+        AssertRefused((await Assert.ThrowsAsync<BusinessException>(() => world.Execution.AdvanceAsync(Importer, created.ImportJobId, new AdvanceImportRequest(), Ct))).ErrorCode);
+        Assert.Equal(ImportJobStates.Failed, world.Store.Jobs.Single(j => j.ImportJobId == created.ImportJobId).ImportJobState);
+        Assert.Empty(world.Records.Created);
+        Assert.DoesNotContain(world.Authority.Registrations, r => r.Accepted);
+    }
+
     [Fact]
     public async Task Ac12ApprovalNeedsStepUp()
     {

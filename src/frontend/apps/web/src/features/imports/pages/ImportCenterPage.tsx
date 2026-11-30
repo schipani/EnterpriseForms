@@ -11,7 +11,7 @@ import { ExecutionCounts, ImportRunStep } from "../components/ImportRunStep";
 import { useImportRunner, useImportRunnerEntry } from "../components/ImportRunnerProvider";
 import { importKeys } from "../model/importKeys";
 import { isExecutableImport, isTerminalImport, newerImport } from "../model/importRunner";
-import { IMPORT_PAUSE_STATEMENT, importCodeText, importErrorMessage, importFormatLabel, importStateLabel, importStep, importStopText, importTitle, type ImportStep } from "../model/importText";
+import { IMPORT_FORM_LIST_EMPTY, IMPORT_FORM_LIST_HELP, IMPORT_PAUSE_STATEMENT, importCodeText, importErrorMessage, importFormatLabel, importStateLabel, importStep, importStopText, importTitle, type ImportStep } from "../model/importText";
 import { targetCatalog } from "../model/mappingModel";
 import { formatBytesShort } from "../model/units";
 
@@ -119,17 +119,17 @@ function StartImport({ preselectedForm }: { preselectedForm: string | undefined 
             {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
             {forms.data ? (
               importable.length === 0 ? (
-                <StatusMessage tone="info" title="No form to import into">
-                  You can import only into a published form for which you can create records. Import permission itself is granted per form by a security administrator.
+                <StatusMessage tone="info" title="No form you can create records in">
+                  {IMPORT_FORM_LIST_EMPTY}
                 </StatusMessage>
               ) : (
                 <Select
                   label="Target form"
                   value={formId}
-                  placeholder="Choose a form"
+                  placeholder="Choose a form you can create records in"
                   options={importable.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName || "Unnamed form" }))}
                   onValueChange={setFormId}
-                  helpText="Records are created in the form's current published version. Import permission on the form is checked when you start."
+                  helpText={IMPORT_FORM_LIST_HELP}
                 />
               )
             ) : null}

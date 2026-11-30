@@ -700,10 +700,18 @@ Second focused AI review (one Claude Code subagent, 2026-11-29; not an independe
   has room for none, does nothing (no lease, CheckImport, evidence read or re-plan) and answers the job with the new optional response
   field `retryAfterMilliseconds` (OpenAPI and generated client regenerated); the runner waits that long (at most 10 s). The decision uses
   the job's rows as scheduling hints only.
-- **Frontend deviations recorded, not changed (f5).** The PG-076 form list offers forms the person can create records in
-  (`canCreateRecord`); no API exposes the import permission per form, so a form without `import_records` is refused when the job is
-  created (`IMPORT_PERMISSION_REQUIRED`). The owner picker lists all teams of the organization because no "my teams" endpoint exists; the
-  Authority refuses a team the importer is not a member of. No endpoint was added for either.
+- **Import form filtering (f5; owner decision 2026-11-29: approved).** The PG-076 form list offers the forms the person can create
+  records in (`canCreateRecord`); no API exposes the import permission per form. This deviates from §3.2 step 2 ("only forms on which the
+  user has `import_records` and `create_record` are listed") and is approved on the condition that the explicit import permission stays
+  enforced wherever it is required and that the selector does not imply that record creation alone authorizes importing. The PG-076 copy
+  therefore says that the list shows the forms the person can create records in and that importing additionally requires the import
+  permission, granted by a security administrator; the empty state says the same; the `IMPORT_PERMISSION_REQUIRED` sentence is unchanged.
+  The server refuses a person who holds record creation but not `import_records` at job creation, source completion, dry run, approval
+  and the execution step, independently of the UI (contract test
+  `C13ImportJobTests.Ac13CreatingRecordsWithoutTheImportPermissionIsRefusedAtEveryImportStep`; the Authority's own checks in
+  `ImportPermissionCheckTests`, `ImportAuthorizationServiceTests` and `RegisterImportedRecordsTests`).
+- **Owner picker (f5).** The owner picker lists all teams of the organization because no "my teams" endpoint exists; the Authority refuses
+  a team the importer is not a member of. No endpoint was added.
 - **A file chosen again for a job still receiving its source (f6).** The server records neither a file name nor a digest of a source that
   is still being sent, and `sourceBytes` is set only at `source/complete`. The tab refuses a file that has fewer 4 MiB chunks than the
   server already acknowledged; a different file of a compatible size is caught only by `source/complete` (the total size) and the dry

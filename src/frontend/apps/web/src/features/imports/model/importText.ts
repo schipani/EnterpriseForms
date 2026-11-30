@@ -9,6 +9,17 @@ import { presentError } from "@enterpriseforms/app-runtime";
 export const IMPORT_PAUSE_STATEMENT =
   "Processing runs only while EnterpriseForms is open in a tab of the session that approved the import. It pauses when every tab is closed and resumes from the last committed record.";
 
+/**
+ * Owner decision 2026-11-29 (item 2): the PG-076 form list is filtered on record creation only (no API exposes the import permission per form),
+ * so its copy must say so and must not imply that being able to create records authorizes importing them. The server and the Authority refuse a
+ * form without the import permission at every step (IMPORT_PERMISSION_REQUIRED).
+ */
+export const IMPORT_FORM_LIST_HELP =
+  "This list shows the forms you can create records in. Importing also requires the import permission on the form, which a security administrator grants: being able to create records does not by itself allow importing them. The import permission is checked when you start and at every later step. Records are created in the form's current published version.";
+
+export const IMPORT_FORM_LIST_EMPTY =
+  "The list shows only published forms you can create records in, and there are none. Importing also requires the import permission on the form, which a security administrator grants.";
+
 export const IMPORT_STATE_LABELS: Record<string, string> = {
   Created: "Waiting for the file",
   Uploaded: "Ready to map",
