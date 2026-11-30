@@ -381,6 +381,17 @@ public sealed class ImportAuthorizationServiceTests
     // ---------------------------------------------------------------- evidence
 
     [Fact]
+    public async Task EvidenceCarriesEachItemsApprovedDocumentEntryCount()
+    {
+        // Seventh AI review F3: the business takes the expected document versions of an item from the Authority's immutable approved count.
+        var approved = await world.ApproveAsync(world.Approval([
+            world.Root(1, "r/1", documents: [new ImportDocumentEntry(0, 1, world.FileField, ImportWorld.RandomHex(), 10), new ImportDocumentEntry(0, 2, world.FileField, ImportWorld.RandomHex(), 10)]),
+            world.Root(2, "r/2")]));
+        var evidence = await world.Service.GetEvidenceAsync(null, new ImportEvidenceRequest(world.Org, approved.ImportJobId), Guid.CreateVersion7(), Ct);
+        Assert.Equal([2, 0], evidence.Items.OrderBy(i => i.ItemOrdinal).Select(i => i.ApprovedDocumentEntryCount));
+    }
+
+    [Fact]
     public async Task EvidenceComesFromAuthorityTablesOnly()
     {
         var approved = await world.ApproveAsync(world.Approval(Enumerable.Range(1, 3).Select(i => world.Root(i, "r/" + i)).ToList()));

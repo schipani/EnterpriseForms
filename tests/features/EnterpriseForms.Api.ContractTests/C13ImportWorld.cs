@@ -909,6 +909,18 @@ internal sealed class C13ImportWorld
         /// <summary>Sixth AI review M1: every RevokeImport request, in order (by authorization id or by job).</summary>
         public List<AuthorityRevokeImportRequest> RevokeRequests { get; } = [];
 
+        /// <summary>
+        /// Seventh AI review F1: users whose Authority identity binding is disabled: every call made with their assertion answers 403
+        /// ACTOR_NOT_BOUND (the real ActorResolver.BindAsync); the business workload is not affected.
+        /// </summary>
+        public HashSet<Guid> UnboundActors { get; } = [];
+
+        /// <summary>Seventh AI review F1: the next RevokeImport calls answer these refusals, one each (for example an unbodied 403 or 404).</summary>
+        public Queue<AuthorityClientException> NextRevokeRefusals { get; } = new();
+
+        /// <summary>Seventh AI review F2: runs before each evidence page is answered (a concurrent change between pages).</summary>
+        public Action<AuthorityImportEvidenceRequest>? BeforeEvidencePage { get; set; }
+
         /// <summary>When set, the Authority holds another layout digest for the form than the business computes (a BusinessDb layout rewrite).</summary>
         public string? RegisteredLayoutDigestOverride { get; set; }
 
@@ -980,6 +992,14 @@ internal sealed class C13ImportWorld
         private static Guid UserOf(DelegatedUserContext user) => Guid.ParseExact(user.SubjectIdentifier["subject-".Length..], "N");
 
         private static AuthorityClientException Refusal(string code, int status) => new(code, status, false, code);
+
+        private void RequireBound(Guid? userId)
+        {
+            if (userId is { } id && UnboundActors.Contains(id))
+            {
+                throw Refusal("ACTOR_NOT_BOUND", 403);
+            }
+        }
 
         public Task<AuthorityImportPermissionAnswer> CheckPermissionAsync(DelegatedUserContext user, AuthorityCheckImportPermissionRequest request, CancellationToken cancellationToken)
         {
@@ -1060,6 +1080,7 @@ internal sealed class C13ImportWorld
         {
             Calls.Add("Check");
             ThrowIfUnavailable();
+            RequireBound(UserOf(user));
             if (FailNextCheck is { } fail)
             {
                 FailNextCheck = null;
@@ -1117,6 +1138,12 @@ internal sealed class C13ImportWorld
         {
             Calls.Add("Revoke");
             RevokeRequests.Add(request);
+            if (NextRevokeRefusals.TryDequeue(out var refusal))
+            {
+                throw refusal;
+            }
+
+            RequireBound(userId);
             if (FailNextRevoke > 0)
             {
                 FailNextRevoke--;
@@ -1162,6 +1189,8 @@ internal sealed class C13ImportWorld
             Calls.Add("Evidence");
             EvidenceRequests.Add(request);
             ThrowIfUnavailable();
+            RequireBound(userId);
+            BeforeEvidencePage?.Invoke(request);
             if (FailNextEvidence > 0)
             {
                 FailNextEvidence--;
@@ -1181,7 +1210,8 @@ internal sealed class C13ImportWorld
             }
 
             var page = authorization.Items.Skip(request.Offset).Take(request.Limit).Select(i => new AuthorityImportItemEvidence(i.Ordinal, i.Approved.RowNumber, i.Approved.ItemPath, i.Approved.FormRecordId,
-                i.RegisteredBy is not null, i.RegisteredBy, i.ContentRevision, null, i.FirstHeadUnderImport, null, i.HeadQuarantined, i.Attachments.OrderBy(a => a.AttachmentVersionItemId).ToList())).ToList();
+                i.RegisteredBy is not null, i.RegisteredBy, i.ContentRevision, null, i.FirstHeadUnderImport, null, i.HeadQuarantined, i.Attachments.OrderBy(a => a.AttachmentVersionItemId).ToList(),
+                i.Approved.DocumentEntries.Count)).ToList();
             var next = request.Offset + page.Count < authorization.Items.Count ? request.Offset + page.Count : (int?)null;
             return Task.FromResult(new AuthorityImportEvidence(EvidenceRepointed ? Guid.CreateVersion7() : authorization.Id, authorization.JobId, authorization.UserId, authorization.ExpiresOn, authorization.RevokedOn,
                 authorization.RevocationReason, authorization.Items.Count + EvidenceApprovedCountSkew, authorization.Items.Count(i => i.RegisteredBy is not null), authorization.Items.Count(i => i.FirstHeadUnderImport), page, next,

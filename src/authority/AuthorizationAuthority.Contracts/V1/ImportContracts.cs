@@ -137,7 +137,8 @@ public sealed record ImportAttachmentVersionEvidence(Guid AttachmentVersionItemI
 /// <summary>
 /// One approved item, from Authority tables only: registered or not (and by which command), the accepted content head (revision 0 and
 /// no operation when none), whether the first content head was committed under this import authorization by the importer, and the
-/// attachment versions in the accepted head.
+/// attachment versions in the accepted head, and (seventh AI review F3) the item's approved document entry count (immutable, from the
+/// approved item set), so the business never takes it from its own rows.
 /// </summary>
 public sealed record ImportItemEvidence(
     int ItemOrdinal,
@@ -151,7 +152,8 @@ public sealed record ImportItemEvidence(
     bool FirstContentCommittedUnderImport,
     Guid? FirstContentOperationId,
     bool ContentHeadQuarantined,
-    IReadOnlyList<ImportAttachmentVersionEvidence> AttachmentVersions);
+    IReadOnlyList<ImportAttachmentVersionEvidence> AttachmentVersions,
+    int ApprovedDocumentEntryCount);
 
 public sealed record ImportEvidence(
     Guid ImportAuthorizationId,

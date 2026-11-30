@@ -36,14 +36,39 @@ public static class ImportRevocations
     }
 
     /// <summary>
-    /// Whether an Authority refusal says that it holds no authorization of the job the caller may revoke or read (a non-retryable 403 or 404,
-    /// for example <c>IMPORT_AUTHORIZATION_NOT_AVAILABLE</c>). For a job the business shows approved this is an integrity failure (the binding
-    /// was rewritten), never a confirmation of a revocation and never an outage to retry.
+    /// Whether an Authority refusal is the Authority's own "no authorization of this job" answer: exactly
+    /// <see cref="AuthorityImportErrorCodes.AuthorizationNotAvailable"/> (its <c>AuthorizationNotFound</c>, 404). Seventh AI review F1: no
+    /// other refusal qualifies, in particular not 403 <c>ACTOR_NOT_BOUND</c> (the importer's identity binding is disabled) nor the client's
+    /// unbodied <c>FORBIDDEN</c>/<c>NOT_FOUND</c> (a proxy or workload misconfiguration): those leave the revocation unconfirmed and are
+    /// retried. Only the sweeper's workload revocation and evidence read (by job, which needs no identity binding) treat it as an integrity
+    /// failure of a job the business shows approved; a user's call may also get it when the user is not the requester, so user paths treat
+    /// every refusal as "not confirmed" and leave the decision to the sweeper.
     /// </summary>
     public static bool IsNoAuthorizationRefusal(AuthorityClientException ex)
     {
         ArgumentNullException.ThrowIfNull(ex);
-        return !ex.Retryable && ex.HttpStatusCode is 403 or 404;
+        return ex.ErrorCode == AuthorityImportErrorCodes.AuthorizationNotAvailable;
+    }
+
+    /// <summary>
+    /// Seventh AI review F6: whether the job may hold an Authority import authorization, so that every revocation path must revoke it (by job,
+    /// which does not need the business-held id): it has a bound authorization id, an approval time, or a state only an approval leads to. A
+    /// BusinessDb rewrite that clears the id alone no longer makes the paths skip the revocation.
+    /// </summary>
+    public static bool MayHoldAuthorization(ImportJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return job.AuthorityImportAuthorizationId is not null || job.ApprovedOn is not null || ImportJobStates.IsExecutable(job.ImportJobState);
+    }
+
+    /// <summary>
+    /// Seventh AI review F5: whether a revocation answer says the authorization had already been revoked by the job's own completing step
+    /// (the Authority keeps the first reason): the job's records are all committed and it is to end as completed.
+    /// </summary>
+    public static bool RevokedByCompletion(AuthorityImportRevocation revocation)
+    {
+        ArgumentNullException.ThrowIfNull(revocation);
+        return revocation.AlreadyRevoked && revocation.ReasonCode == Completed;
     }
 
     /// <summary>

@@ -207,8 +207,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     /// reconciliation of a job that ended without evidence takes only <see cref="IsEvidenceCorrection"/> changes. <paramref name="now"/>, when
     /// given, stamps the rows that changed.
     /// </summary>
-    public static ImportEvidenceTotals ApplyEvidence(IReadOnlyList<ImportJobRow> rows, IReadOnlyCollection<AuthorityImportItemEvidence> evidence, IReadOnlyDictionary<string, int>? expectedDocuments,
-        bool correctionOnly, DateTimeOffset? now)
+    public static ImportEvidenceTotals ApplyEvidence(IReadOnlyList<ImportJobRow> rows, IReadOnlyCollection<AuthorityImportItemEvidence> evidence, bool correctionOnly, DateTimeOffset? now)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(evidence);
@@ -238,7 +237,8 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             var documentVersions = row.CommittedDocumentVersionCount;
             if (item is { FirstContentCommittedUnderImport: true } && row.RowOutcomeCode == ImportRowOutcomes.Committed)
             {
-                var expected = expectedDocuments?.GetValueOrDefault(row.ItemPath) ?? row.DocumentEntryCount;
+                // Seventh AI review F3: the Authority's immutable approved document entry count of the item (never the BusinessDb row's).
+                var expected = item.ApprovedDocumentEntryCount;
                 documentVersions = Math.Min(item.AttachmentVersions.Sum(a => a.AttachmentVersionNumber), expected);
                 committedDocuments += documentVersions;
                 if (documentVersions < expected)
@@ -305,9 +305,10 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     /// quarantined the content head of an imported record). Notifies the importer and audits.
     /// <para>
     /// Documents (AI review m4): an item's committed document versions are the version numbers of the attachment leaves in its accepted head
-    /// (Authority evidence), at most the versions approved for it. <paramref name="expectedDocuments"/> holds the approved version count of every
-    /// item from the step's verified plan (its document entries are bound in the Authority's approved item set); without it (cancellation,
-    /// stop, sweeper) the rows' counts are used, which only label the report, since such a job never ends Completed.
+    /// (Authority evidence), at most the versions approved for it: the item's approved document entry count as the Authority holds it
+    /// (<c>import_authorization_items.document_entry_count</c>, immutable, returned with its evidence; seventh AI review F3), on every path
+    /// that ends a job or corrects its outcomes, so a BusinessDb rewrite of the rows' counts never decides between Completed and
+    /// PartiallyCompleted.
     /// </para>
     /// <para>
     /// Late outcome reconciliation (WP-0 §3.14): with the Authority's complete evidence the job's <c>outcome_evidence_read_on</c> is set in the same
@@ -325,7 +326,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     /// marked reconciled: the job stays a holder of its keys and its outcomes provisional until the sweeper has revoked as the workload and read
     /// the evidence again.</param>
     public async Task FinalizeAsync(RequestContext? context, Guid importJobId, Guid tenantId, Guid requesterUserId, IReadOnlyList<AuthorityImportItemEvidence> evidence, string terminalState, string? reasonCode, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, int>? expectedDocuments = null, bool evidenceIntegrityFailed = false, bool revocationConfirmed = false)
+        bool evidenceIntegrityFailed = false, bool revocationConfirmed = false)
     {
         ImportJob? job;
         List<ImportJobRow> rows;
@@ -340,7 +341,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             rows = await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false);
         }
 
-        var totals = ApplyEvidence(rows, evidence, expectedDocuments, correctionOnly: false, now: null);
+        var totals = ApplyEvidence(rows, evidence, correctionOnly: false, now: null);
         var committed = totals.CommittedItemCount;
         var rejectedDocuments = totals.RejectedDocumentCount;
         var committedDocuments = totals.CommittedDocumentVersionCount;
@@ -521,8 +522,8 @@ public sealed class ImportEvidenceItems : List<AuthorityImportItemEvidence>
     public bool IsComplete => consistent && ApprovedItemCount is > 0 && Count == ApprovedItemCount && this.Select(e => e.ItemPath).Distinct(StringComparer.Ordinal).Count() == Count;
 
     /// <summary>
-    /// Sixth AI review m1/m4: when the Authority revoked the job's authorization (its first page's statement; null when not revoked), and the
-    /// first reason it keeps (the Authority keeps the first reason permanently). Read from the Authority's evidence, never from BusinessDb.
+    /// Sixth AI review m1/m4: when the Authority revoked the job's authorization, as the <b>first</b> evidence page states it (null when not
+    /// revoked then; seventh AI review F2), and the first reason it keeps. Read from the Authority's evidence, never from BusinessDb.
     /// </summary>
     public DateTimeOffset? AuthorizationRevokedOn { get; private set; }
 
@@ -539,9 +540,9 @@ public sealed class ImportEvidenceItems : List<AuthorityImportItemEvidence>
         ArgumentNullException.ThrowIfNull(page);
         if (authorizationObserved)
         {
-            // Every page is read after the first: a revocation seen on any page is kept (it is final at the Authority).
-            AuthorizationRevokedOn ??= page.RevokedOn;
-            AuthorizationRevocationReasonCode ??= page.RevokedOn is null ? null : page.RevocationReasonCode;
+            // Seventh AI review F2: only the first page's statement is kept. A revocation that first appears on a later page happened while the
+            // earlier pages were being read, so they may predate a late first commit; the evidence is final only when its first page already
+            // states the revocation (a caller that needs it final revokes, idempotently, and reads again).
             return;
         }
 

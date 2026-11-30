@@ -204,7 +204,10 @@ public sealed class C13ImportSixthReviewTests
         Assert.Throws<ImportIntegrityException>(() => ImportRevocations.RequireOwn(job, new AuthorityImportRevocation(job.AuthorityImportAuthorizationId.Value, Guid.CreateVersion7(), DateTimeOffset.UtcNow, "X", false, Guid.Empty), job.AuthorityImportAuthorizationId));
         Assert.Throws<ImportIntegrityException>(() => ImportRevocations.RequireOwn(job, new AuthorityImportRevocation(job.AuthorityImportAuthorizationId.Value, job.ImportJobId, DateTimeOffset.UtcNow, "X", false, Guid.Empty), null));
         Assert.True(ImportRevocations.IsNoAuthorizationRefusal(new AuthorityClientException(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404, false, "x")));
-        Assert.True(ImportRevocations.IsNoAuthorizationRefusal(new AuthorityClientException("FORBIDDEN", 403, false, "x")));
+        // Seventh AI review F1: only the Authority's own no-authorization answer; never 403 ACTOR_NOT_BOUND or the client's unbodied 403/404.
+        Assert.False(ImportRevocations.IsNoAuthorizationRefusal(new AuthorityClientException("FORBIDDEN", 403, false, "x")));
+        Assert.False(ImportRevocations.IsNoAuthorizationRefusal(new AuthorityClientException("NOT_FOUND", 404, false, "x")));
+        Assert.False(ImportRevocations.IsNoAuthorizationRefusal(new AuthorityClientException("ACTOR_NOT_BOUND", 403, false, "x")));
         Assert.False(ImportRevocations.IsNoAuthorizationRefusal(new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true, "x")));
     }
 
@@ -283,7 +286,7 @@ public sealed class C13ImportSixthReviewTests
     }
 
     [Fact]
-    public async Task M2AnIntegrityStopWhoseRevocationIsNeverAnsweredIsRetriedThenMarkedStoppedAtTheBound()
+    public async Task M2AnIntegrityStopWhoseRevocationIsNeverAnsweredIsRetriedUntilItsAuthorizationMustHaveExpired()
     {
         var world = new C13ImportWorld();
         var jobId = await ApprovedAsync(world, Rows(("a", "K1")), "import-key-0001");
@@ -296,13 +299,19 @@ public sealed class C13ImportSixthReviewTests
         };
         await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, jobId));
 
-        for (var sweep = 1; sweep < ImportSweeperService.IntegrityStopRevocationAttemptLimit; sweep++)
+        // Seventh AI review F7 (a): the bound is the Authority's maximum authorization lifetime since approval, not a number of attempts (so
+        // earlier outage attempts do not shorten it).
+        var approvedOn = Job(world, jobId).ApprovedOn!.Value;
+        for (var sweep = 1; sweep <= 25; sweep++)
         {
             var swept = await world.Sweeper.SweepAsync(Ct);
             Assert.Equal(0, swept.EvidenceReconciliationsStopped);
             Assert.Null(Job(world, jobId).EvidenceReconciliationStoppedOn);
         }
 
+        world.Clock.Advance(approvedOn + ImportSweeperService.MaximumAuthorizationLifetime - TimeSpan.FromMinutes(1) - world.Clock.GetUtcNow());
+        Assert.Equal(0, (await world.Sweeper.SweepAsync(Ct)).EvidenceReconciliationsStopped);
+        world.Clock.Advance(TimeSpan.FromMinutes(2));
         Assert.Equal(1, (await world.Sweeper.SweepAsync(Ct)).EvidenceReconciliationsStopped);
         Assert.NotNull(Job(world, jobId).EvidenceReconciliationStoppedOn);
     }

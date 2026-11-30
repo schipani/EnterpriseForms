@@ -324,7 +324,8 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
             }
 
             evidence.Add(new ImportItemEvidence(item.ItemOrdinal, item.SourceRowNumber, item.ItemPath, item.DerivedFormRecordId, registered, item.RegisteredBySecurityCommandId,
-                head?.CommittedContentRevision ?? 0, head?.CommittedOperationId, item.FirstContentOperationId is not null, item.FirstContentOperationId, head?.ContentHeadQuarantined ?? false, attachments));
+                head?.CommittedContentRevision ?? 0, head?.CommittedOperationId, item.FirstContentOperationId is not null, item.FirstContentOperationId, head?.ContentHeadQuarantined ?? false, attachments,
+                item.DocumentEntryCount));
         }
 
         var next = request.Offset + items.Count < authorization.ApprovedItemCount ? request.Offset + items.Count : (int?)null;

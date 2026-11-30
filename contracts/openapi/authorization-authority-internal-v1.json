@@ -6909,7 +6909,8 @@
           "first_content_committed_under_import",
           "first_content_operation_id",
           "content_head_quarantined",
-          "attachment_versions"
+          "attachment_versions",
+          "approved_document_entry_count"
         ],
         "type": "object",
         "properties": {
@@ -6979,6 +6980,14 @@
             "items": {
               "$ref": "#/components/schemas/ImportAttachmentVersionEvidence"
             }
+          },
+          "approved_document_entry_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

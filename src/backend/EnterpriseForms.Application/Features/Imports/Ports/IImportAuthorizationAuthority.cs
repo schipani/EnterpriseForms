@@ -129,7 +129,8 @@ public sealed record AuthorityImportItemEvidence(
     bool FirstContentCommittedUnderImport,
     Guid? FirstContentOperationId,
     bool ContentHeadQuarantined,
-    IReadOnlyList<AuthorityImportAttachmentVersion> AttachmentVersions);
+    IReadOnlyList<AuthorityImportAttachmentVersion> AttachmentVersions,
+    int ApprovedDocumentEntryCount);
 
 public sealed record AuthorityImportEvidence(
     Guid ImportAuthorizationId,

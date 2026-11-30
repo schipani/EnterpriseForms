@@ -101,7 +101,7 @@ public sealed class C13ImportLateReconcileTests
         {
             // Every row's outcome is the evidence's.
             var evidence = new AuthorityImportItemEvidence(item.Ordinal, item.Approved.RowNumber, item.Approved.ItemPath, item.Approved.FormRecordId, item.RegisteredBy is not null, item.RegisteredBy,
-                item.ContentRevision, null, item.FirstHeadUnderImport, null, item.HeadQuarantined, []);
+                item.ContentRevision, null, item.FirstHeadUnderImport, null, item.HeadQuarantined, [], item.Approved.DocumentEntries.Count);
             Assert.Equal(ImportEvidenceReconciler.OutcomeOf(evidence, ImportRowOutcomes.NotStarted), rows.Single(r => r.ItemPath == item.Approved.ItemPath).RowOutcomeCode);
         }
 
@@ -263,7 +263,7 @@ public sealed class C13ImportLateReconcileTests
         var now = DateTimeOffset.UnixEpoch;
         ImportJobRow Row(int ordinal, string outcome) => new() { ImportJobRowId = Guid.CreateVersion7(), ItemOrdinal = ordinal, RowNumber = ordinal, ItemPath = "r" + ordinal, RowOutcomeCode = outcome };
         AuthorityImportItemEvidence Evidence(int ordinal, bool registered, long revision = 0, bool underImport = false) =>
-            new(ordinal, ordinal, "r" + ordinal, Guid.CreateVersion7(), registered, null, revision, null, underImport, null, false, []);
+            new(ordinal, ordinal, "r" + ordinal, Guid.CreateVersion7(), registered, null, revision, null, underImport, null, false, [], 0);
         List<ImportJobRow> rows =
         [
             Row(1, ImportRowOutcomes.Committed), Row(2, ImportRowOutcomes.DataError), Row(3, ImportRowOutcomes.NotStarted), Row(4, ImportRowOutcomes.RegisteredNotCommitted),
@@ -275,7 +275,7 @@ public sealed class C13ImportLateReconcileTests
             Evidence(4, registered: false), Evidence(5, registered: true, revision: 2), Evidence(6, registered: true, revision: 1, underImport: true), Evidence(8, registered: true),
         ];
 
-        var totals = ImportEvidenceReconciler.ApplyEvidence(rows, evidence, null, correctionOnly: true, now: now);
+        var totals = ImportEvidenceReconciler.ApplyEvidence(rows, evidence, correctionOnly: true, now: now);
 
         // Third AI review minor 3: a data error that the evidence shows committed under the import becomes Committed, as at the job's end.
         Assert.Equal(
