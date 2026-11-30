@@ -918,6 +918,12 @@ internal sealed class C13ImportWorld
         /// <summary>Seventh AI review F1: the next RevokeImport calls answer these refusals, one each (for example an unbodied 403 or 404).</summary>
         public Queue<AuthorityClientException> NextRevokeRefusals { get; } = new();
 
+        /// <summary>Eighth AI review 4: the next evidence calls answer these refusals, one each.</summary>
+        public Queue<AuthorityClientException> NextEvidenceRefusals { get; } = new();
+
+        /// <summary>Eighth AI review 2: an older Authority that does not send each item's approved document entry count.</summary>
+        public bool OmitApprovedDocumentEntryCount { get; set; }
+
         /// <summary>Seventh AI review F2: runs before each evidence page is answered (a concurrent change between pages).</summary>
         public Action<AuthorityImportEvidenceRequest>? BeforeEvidencePage { get; set; }
 
@@ -1190,6 +1196,11 @@ internal sealed class C13ImportWorld
             EvidenceRequests.Add(request);
             ThrowIfUnavailable();
             RequireBound(userId);
+            if (NextEvidenceRefusals.TryDequeue(out var refused))
+            {
+                throw refused;
+            }
+
             BeforeEvidencePage?.Invoke(request);
             if (FailNextEvidence > 0)
             {
@@ -1211,7 +1222,7 @@ internal sealed class C13ImportWorld
 
             var page = authorization.Items.Skip(request.Offset).Take(request.Limit).Select(i => new AuthorityImportItemEvidence(i.Ordinal, i.Approved.RowNumber, i.Approved.ItemPath, i.Approved.FormRecordId,
                 i.RegisteredBy is not null, i.RegisteredBy, i.ContentRevision, null, i.FirstHeadUnderImport, null, i.HeadQuarantined, i.Attachments.OrderBy(a => a.AttachmentVersionItemId).ToList(),
-                i.Approved.DocumentEntries.Count)).ToList();
+                OmitApprovedDocumentEntryCount ? null : i.Approved.DocumentEntries.Count)).ToList();
             var next = request.Offset + page.Count < authorization.Items.Count ? request.Offset + page.Count : (int?)null;
             return Task.FromResult(new AuthorityImportEvidence(EvidenceRepointed ? Guid.CreateVersion7() : authorization.Id, authorization.JobId, authorization.UserId, authorization.ExpiresOn, authorization.RevokedOn,
                 authorization.RevocationReason, authorization.Items.Count + EvidenceApprovedCountSkew, authorization.Items.Count(i => i.RegisteredBy is not null), authorization.Items.Count(i => i.FirstHeadUnderImport), page, next,

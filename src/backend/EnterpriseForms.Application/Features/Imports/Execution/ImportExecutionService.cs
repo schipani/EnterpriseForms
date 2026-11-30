@@ -361,6 +361,12 @@ public sealed class ImportExecutionService(
             {
                 revocation = await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, "CANCELLED"), CancellationToken.None).ConfigureAwait(false);
             }
+            catch (AuthorityClientException ex) when (!ex.Retryable && ex.HttpStatusCode is >= 400 and < 500)
+            {
+                // Eighth AI review 5: the job is on the importer's screen, so a refusal is not "import not found": nothing was cancelled, and the
+                // approval expires by itself (the sweeper's workload revocation, which needs no identity binding, revokes it at the latest then).
+                throw ImportErrorCodes.CancelRefused(ex);
+            }
             catch (AuthorityClientException ex)
             {
                 throw ImportErrorCodes.Map(ex);
@@ -379,7 +385,18 @@ public sealed class ImportExecutionService(
             // Seventh AI review F5: the job's own completing step had already revoked it (its answer or its terminal transaction was lost): the
             // job completed, it is not cancelled.
             var completed = ImportRevocations.RevokedByCompletion(revocation) && ImportJobStates.CanTransition(job.ImportJobState, ImportJobStates.Completed);
-            var evidence = await reconciler.EvidenceAsync(context, job, cancellationToken).ConfigureAwait(false);
+            ImportEvidenceItems evidence;
+            try
+            {
+                evidence = await reconciler.EvidenceAsync(context, job, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ImportIntegrityException ex)
+            {
+                // Eighth AI review 5: evidence of another authorization than the bound one, after the revocation: the incident and a stop.
+                await IntegrityAsync(context, job, ex, CancellationToken.None).ConfigureAwait(false);
+                throw IntegrityFailure();
+            }
+
             await reconciler.FinalizeAsync(context, importJobId, context.OrganizationId, context.LocalUserId, evidence, completed ? ImportJobStates.Completed : ImportJobStates.Cancelled,
                 completed ? null : "CANCELLED", cancellationToken, revocationConfirmed: true).ConfigureAwait(false);
         }
@@ -489,7 +506,9 @@ public sealed class ImportExecutionService(
     private async Task StepAsync(RequestContext context, ImportJob job, string session, ImportStepLease lease, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
-        var authorizationId = job.AuthorityImportAuthorizationId!.Value;
+        // Eighth AI review 7 (F6 on the stop path): a binding cleared after the step was admitted is an integrity failure; the stop that follows
+        // revokes by job (the job is approved, so it may hold an authorization).
+        var authorizationId = job.AuthorityImportAuthorizationId ?? throw new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false);
         var check = await CheckAsync(context, job, session, [], cancellationToken).ConfigureAwait(false);
         var evidence = await reconciler.EvidenceAsync(context, job, cancellationToken).ConfigureAwait(false);
         var approvedPaths = evidence.Select(e => e.ItemPath).ToHashSet(StringComparer.Ordinal);
@@ -867,6 +886,11 @@ public sealed class ImportExecutionService(
             catch (HttpRequestException)
             {
                 return await PauseAsync(context, job, ImportErrorCodes.AuthorityUnavailable, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityClientException)
+            {
+                // Eighth AI review 4: a refusal of the user's evidence read (403 ACTOR_NOT_BOUND, IMPORT_AUTHORIZATION_NOT_AVAILABLE) falls through
+                // to the revoked case below: the job stops, and the stop's revocation answer still recognises a completion's revocation (F5).
             }
         }
 
@@ -2052,15 +2076,6 @@ public sealed class ImportExecutionService(
             integrity = ex;
         }
 
-        // Seventh AI review F5: the job's own completing step had already revoked the authorization (its answer was lost) and the job then failed
-        // on outages or met the revocation: every record it decided on is committed, so it ends as completed instead.
-        string? reason = code;
-        if (revokedByCompletion && to == ImportJobStates.Failed && (ImportErrorCodes.IsRetryable(code) || code == AuthorityImportErrorCodes.AuthorizationRevoked))
-        {
-            to = ImportJobStates.Completed;
-            reason = null;
-        }
-
         if (integrity is null && job.AuthorityImportAuthorizationId is not null)
         {
             try
@@ -2082,6 +2097,17 @@ public sealed class ImportExecutionService(
         {
             evidence = [];
             await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, null, "ImportExecution", integrity.ReasonCode), CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // Seventh AI review F5: the job's own completing step had already revoked the authorization (its answer was lost) and the job then failed
+        // on outages or met the revocation: every record it decided on is committed, so it ends as completed instead. Eighth AI review 1: this
+        // is decided after the evidence read and only without an integrity failure (of the revocation's answer or of the evidence); otherwise
+        // the job fails, since its outcomes would come from BusinessDb rows only and its reconciliation is stopped.
+        string? reason = code;
+        if (revokedByCompletion && integrity is null && to == ImportJobStates.Failed && (ImportErrorCodes.IsRetryable(code) || code == AuthorityImportErrorCodes.AuthorizationRevoked))
+        {
+            to = ImportJobStates.Completed;
+            reason = null;
         }
 
         await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, to, reason, CancellationToken.None, evidenceIntegrityFailed: evidenceIntegrityFailed,

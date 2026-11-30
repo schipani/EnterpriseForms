@@ -165,6 +165,7 @@ const ERROR_TEXT: Record<string, string> = {
   IMPORT_PERMISSION_REQUIRED: "You need import permission on this form (granted by a security administrator) and permission to create its records. Being able to create records does not by itself allow importing them.",
   IMPORT_LIMIT_REACHED: "You already have 3 imports in progress. Wait for one to finish, or cancel one on My jobs.",
   IMPORT_NOT_FOUND: "This import does not exist or is not yours.",
+  IMPORT_CANCEL_REFUSED: "Nothing was cancelled: the import's approval can no longer be withdrawn from this sign-in. It expires by itself, and records already committed stay committed.",
   IMPORT_STATE_INVALID: "The import has moved on since this page read it. It has been refreshed.",
   IMPORT_SOURCE_INCOMPLETE: "Not every part of the file arrived. Send the file again; parts already received are not sent twice.",
   IMPORT_CHUNK_INVALID: "A part of the file could not be sent. Send the file again.",

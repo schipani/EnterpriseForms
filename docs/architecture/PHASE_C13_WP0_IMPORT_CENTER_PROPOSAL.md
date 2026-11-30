@@ -1086,17 +1086,62 @@ review; Dev/Test, unreviewed; contract tests `C13ImportSeventhReviewTests`, Auth
   processing or paused state), so a BusinessDb rewrite that clears the id no longer makes the stop, the cancellation or the expiry skip the
   revocation; the Authority's answer then names an authorization the business does not hold, an integrity failure. Contract tests at expiry
   and at a cancellation. (F7 a) The bound after which an integrity stop is marked stopped without a confirmed revocation is no longer an
-  attempt count (which counted earlier outage attempts) but `MaximumAuthorizationLifetime` (49 h) since the approval: the Authority's validated
-  maximum authorization lifetime (24 h approval plus one rebind extension of at most 24 h) and one hour of clock skew; no schema change.
+  attempt count (which counted earlier outage attempts); as corrected by the eighth AI review (3, below) it is the Authority-held expiry of
+  the job's own authorization plus one hour of clock skew (at first 49 h after the business-held approval time); no schema change.
   (F7 b) Recorded: the sweeper revokes a terminal job with that job's own sanitized state reason, which a BusinessDb writer can choose, so a
   hostile database can choose the Authority's revocation reason label of a terminal job (labels only; never `COMPLETED`, which only the
   completion sends, and the Authority keeps the first reason it receives). (F7 c) Recorded: m4's evidence-first read adds one evidence read
   (all pages) to the reconciliation of a job whose authorization is not yet revoked (read, revoke, read again); for an already revoked one it
   saves the revocation and the Authority's organization lock.
-- **Residuals (recorded).** A BusinessDb rewrite of both the authorization id and the approval time of a job in a terminal state leaves no
-  business trace that the job held an authorization, so no path revokes it: the Authority's own expiry bounds it. An integrity stop whose
-  revocation is never answered keeps the job in the sweeper's queue, retried every sweep, for up to 49 h after its approval; the incident is
-  recorded again on each attempt and folded into one active incident by the recorder's deduplication.
+- **Residuals (recorded).** A BusinessDb rewrite of both the authorization id and the approval time of a job, together with its state
+  rewritten to a terminal state or to a non-executable state before approval (Created, Uploaded, ScanPending, Validated, ReviewRequired),
+  leaves no business trace that the job held an authorization, so no path revokes it: the Authority's own expiry bounds it. An integrity stop
+  whose revocation is never answered keeps the job in the sweeper's queue, retried every sweep, until the Authority states its
+  authorization revoked or expired (eighth AI review 3); the incident is recorded again on each attempt and folded into one active incident
+  by the recorder's deduplication. Pre-existing (recorded here): an approval the Authority answered but the business did not bind (a
+  crash, an outage or a refused business commit between the Authority's ApproveImport and the job's approval transaction) stays a live,
+  unbound authorization until its Authority expiry; nothing can be registered or committed under it without the job's binding and the
+  importer's session, and approving the job again replays the identical approval and binds it.
+
+Eighth AI review of the Import Center (corrections of 08b82ab8; one Claude Code subagent, 2026-11-30; not an independent human review;
+Dev/Test, unreviewed; contract tests `C13ImportEighthReviewTests`, the client wire fixture `C13ImportAuthorizationClientTests` and a vitest
+case in `importText.test.ts`; Stage B not run):
+
+1. **No Completed after an integrity failure (material, narrow).** The stop's conversion of a job whose own completion had revoked it
+   (`COMPLETED`, seventh review F5) to `Completed` was decided before the stop read the evidence, so evidence that then failed integrity left
+   the job `Completed` from BusinessDb rows only (with `ImportCompleted` audit and notification) and its reconciliation stopped, never
+   corrected. It is now decided after the evidence read and only without an integrity failure (of the revocation's answer or of the
+   evidence), as the expiry does; otherwise the job fails. Contract test: a lost completion answer, outages to the failure limit, then
+   evidence of another authorization: the job fails, with the incident.
+2. **An omitted document count is not 0 (fail closed).** The business port's `ApprovedDocumentEntryCount` is now `int?`: an Authority that
+   does not send it (a business deployed before its Authority, PB-05) yields null, never 0. Evidence with a null count is incomplete
+   (`ImportEvidenceItems.IsComplete`): the job never ends `Completed` (at most `PartiallyCompleted`), its outcomes stay provisional and its
+   ledger unreconciled until evidence with the count is read; the row's count then only labels the report. Tests: the wire fixture reads
+   and asserts the count and reads a missing one as null; a job run against such an Authority ends partially completed and provisional,
+   and the sweeper completes the reconciliation once the count is sent. The private Authority contract is unchanged (an `int`).
+3. **The Authority-held expiry bounds an integrity stop.** The bound after which an integrity stop is marked stopped without an answered
+   revocation is the Authority's own statement, read by job as the workload from the job's first evidence page (the page is the job's even
+   when the business-held id was rewritten): revoked, or its Authority-held expiry plus one hour of clock skew passed
+   (`ImportSweeperService.AuthorityExpirySkew`; an expired authorization admits nothing and cannot be rebound). No business-held time is
+   used any more, so backdating the approval cannot stop it early and clearing it cannot keep it for ever; while the Authority cannot be
+   read the job stays in the queue (fail closed, escalated). No schema change.
+4. **A refused evidence read while recognising a completion.** A non-retryable refusal of the user's evidence read that tells a
+   completion's revocation apart (403 `ACTOR_NOT_BOUND`, `IMPORT_AUTHORIZATION_NOT_AVAILABLE`) no longer escapes the step raw: it falls
+   through to the revoked case, so the job stops, and the stop's revocation answer ("already revoked, COMPLETED") still lets it end
+   `Completed` (F5, subject to 1). Contract test for both refusals.
+5. **Cancellation.** A non-retryable refusal of the importer's cancellation is now `IMPORT_CANCEL_REFUSED` (403 when the importer may no
+   longer act, for example `ACTOR_NOT_BOUND`, else 409, including `IMPORT_AUTHORIZATION_NOT_AVAILABLE`, which was shown as "import not
+   found" while the job was on screen), with the text that nothing was cancelled and the approval expires by itself (backend detail and
+   the frontend's `importText.ts`); outages still pass through unchanged. Evidence of another authorization read after the cancellation's
+   revocation is an integrity failure (incident, stop, `INTEGRITY_VERIFICATION_FAILED`), no longer an unhandled exception. Tests for both
+   and a vitest case.
+6. **Erasure at expiry kept immediate.** A job that the sweeper's expiry ends as `Completed` (its own completion had revoked it) keeps the
+   state reason `IMPORT_EXPIRED`, so its artifacts are erased at once like every job that ends through the expiry (§3.12); the user-visible
+   state is the outcome (`Completed`; the page shows no reason for a completed job). Contract test (with the seventh review's F5 at expiry).
+7. **Missing tests and wording.** Added: F5 at the sweeper's expiry (above), the F4 non-retryable branch (4), finding 1, and F6 on the stop
+   path (a binding cleared after the step was admitted is now an integrity failure at the step, whose stop revokes by job; previously the
+   step would have failed with an unhandled null dereference). The residual wording above now includes the non-executable pre-approval
+   states, and the pre-existing unbound live approval residual is recorded.
 
 ## 4. Revocation and G10
 

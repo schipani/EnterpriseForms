@@ -182,6 +182,19 @@ public static class ImportErrorCodes
 
     public static BusinessException JobNotFound() => new(NotFound, 404, "import not found");
 
+    /// <summary>
+    /// Eighth AI review 5: the Authority refused the importer's cancellation (for example the importer's identity binding is disabled, or it
+    /// holds no authorization of the job for them): nothing was cancelled, and the import's approval expires by itself.
+    /// </summary>
+    public const string CancelRefusedCode = "IMPORT_CANCEL_REFUSED";
+
+    /// <summary>Eighth AI review 5: the business answer to a refused cancellation (403 when the importer may no longer act, else 409).</summary>
+    public static BusinessException CancelRefused(AuthorityClientException refusal)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+        return new(CancelRefusedCode, refusal.HttpStatusCode == 403 ? 403 : 409, "nothing was cancelled: the import's approval cannot be withdrawn from this sign-in and expires by itself");
+    }
+
     /// <summary>The uniform answer for an absent job, another user's or another organization's job (and the Authority's equivalent).</summary>
     public static Exception Map(AuthorityClientException ex) =>
         ex.ErrorCode == AuthorityImportErrorCodes.AuthorizationNotAvailable ? JobNotFound() : ex;

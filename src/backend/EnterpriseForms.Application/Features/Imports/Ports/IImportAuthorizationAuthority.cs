@@ -130,7 +130,7 @@ public sealed record AuthorityImportItemEvidence(
     Guid? FirstContentOperationId,
     bool ContentHeadQuarantined,
     IReadOnlyList<AuthorityImportAttachmentVersion> AttachmentVersions,
-    int ApprovedDocumentEntryCount);
+    int? ApprovedDocumentEntryCount);
 
 public sealed record AuthorityImportEvidence(
     Guid ImportAuthorizationId,

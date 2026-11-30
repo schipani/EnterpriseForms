@@ -100,8 +100,9 @@ public sealed class C13ImportSeventhReviewTests
         var world = new C13ImportWorld();
         var jobId = await ApprovedAsync(world, OneRow());
         world.Authority.UnboundActors.Add(C13ImportWorld.Importer);
-        var refused = await Assert.ThrowsAsync<AuthorityClientException>(() => world.Execution.CancelAsync(Importer, jobId, Ct));
-        Assert.Equal("ACTOR_NOT_BOUND", refused.ErrorCode);
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => world.Execution.CancelAsync(Importer, jobId, Ct));
+        Assert.Equal(ImportErrorCodes.CancelRefusedCode, refused.ErrorCode); // eighth AI review 5: an accurate code, nothing was cancelled
+        Assert.Equal(403, refused.HttpStatusCode);
         Assert.Empty(world.Incidents.Observations);
         Assert.False(ImportJobStates.IsTerminal(Job(world, jobId).ImportJobState));
         Assert.Null(AuthorizationOf(world, jobId).RevokedOn);

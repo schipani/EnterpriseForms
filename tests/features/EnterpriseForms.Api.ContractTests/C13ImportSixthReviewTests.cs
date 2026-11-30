@@ -299,9 +299,9 @@ public sealed class C13ImportSixthReviewTests
         };
         await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, jobId));
 
-        // Seventh AI review F7 (a): the bound is the Authority's maximum authorization lifetime since approval, not a number of attempts (so
-        // earlier outage attempts do not shorten it).
-        var approvedOn = Job(world, jobId).ApprovedOn!.Value;
+        // Seventh AI review F7 (a), eighth AI review 3: the bound is the Authority-held expiry of the job's authorization (plus a skew margin),
+        // never a number of attempts nor a business-held time.
+        var expiresOn = AuthorizationOf(world, jobId).ExpiresOn;
         for (var sweep = 1; sweep <= 25; sweep++)
         {
             var swept = await world.Sweeper.SweepAsync(Ct);
@@ -309,7 +309,7 @@ public sealed class C13ImportSixthReviewTests
             Assert.Null(Job(world, jobId).EvidenceReconciliationStoppedOn);
         }
 
-        world.Clock.Advance(approvedOn + ImportSweeperService.MaximumAuthorizationLifetime - TimeSpan.FromMinutes(1) - world.Clock.GetUtcNow());
+        world.Clock.Advance(expiresOn + ImportSweeperService.AuthorityExpirySkew - TimeSpan.FromMinutes(1) - world.Clock.GetUtcNow());
         Assert.Equal(0, (await world.Sweeper.SweepAsync(Ct)).EvidenceReconciliationsStopped);
         world.Clock.Advance(TimeSpan.FromMinutes(2));
         Assert.Equal(1, (await world.Sweeper.SweepAsync(Ct)).EvidenceReconciliationsStopped);

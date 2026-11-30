@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importIssueText } from "./importText";
+import { importCodeText, importIssueText } from "./importText";
 
 describe("importIssueText duplicate yields (fourth AI review F5)", () => {
   it("says the other import may not have finished or may not have confirmed its results", () => {
@@ -18,5 +18,14 @@ describe("importIssueText duplicate yields (fourth AI review F5)", () => {
     expect(text).toMatch(/its results could not be verified/);
     expect(text).not.toMatch(/security verification/);
     expect(text).not.toMatch(/incident/);
+  });
+});
+
+describe("importCodeText cancellation refusal (eighth AI review 5)", () => {
+  it("says that nothing was cancelled and that the approval expires by itself, not that the import does not exist", () => {
+    const text = importCodeText("IMPORT_CANCEL_REFUSED");
+    expect(text).toMatch(/Nothing was cancelled/);
+    expect(text).toMatch(/expires by itself/);
+    expect(text).not.toMatch(/does not exist/);
   });
 });

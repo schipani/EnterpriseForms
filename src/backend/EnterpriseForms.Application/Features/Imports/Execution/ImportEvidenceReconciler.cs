@@ -238,7 +238,9 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             if (item is { FirstContentCommittedUnderImport: true } && row.RowOutcomeCode == ImportRowOutcomes.Committed)
             {
                 // Seventh AI review F3: the Authority's immutable approved document entry count of the item (never the BusinessDb row's).
-                var expected = item.ApprovedDocumentEntryCount;
+                // Eighth AI review 2: an Authority that does not send it (an older deployment) makes the evidence incomplete (the job never
+                // ends Completed and its outcomes stay provisional); the row's count then only labels the report.
+                var expected = item.ApprovedDocumentEntryCount ?? row.DocumentEntryCount;
                 documentVersions = Math.Min(item.AttachmentVersions.Sum(a => a.AttachmentVersionNumber), expected);
                 committedDocuments += documentVersions;
                 if (documentVersions < expected)
@@ -346,7 +348,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         var rejectedDocuments = totals.RejectedDocumentCount;
         var committedDocuments = totals.CommittedDocumentVersionCount;
         var incomplete = rows.Any(r => r.RowOutcomeCode is ImportRowOutcomes.DataError or ImportRowOutcomes.RegisteredNotCommitted or ImportRowOutcomes.NotStarted or ImportRowOutcomes.ChangedOutsideImport)
-            || rejectedDocuments > 0 || totals.DocumentVersionsMissing > 0;
+            || rejectedDocuments > 0 || totals.DocumentVersionsMissing > 0 || evidence.Any(e => e.ApprovedDocumentEntryCount is null);
         var to = terminalState == ImportJobStates.Completed && incomplete ? ImportJobStates.PartiallyCompleted : terminalState;
         if (totals.QuarantinedHeadCount > 0 && to is ImportJobStates.Completed or ImportJobStates.PartiallyCompleted)
         {
@@ -519,7 +521,8 @@ public sealed class ImportEvidenceItems : List<AuthorityImportItemEvidence>
     /// <summary>The approved item count the Authority reported (null before the first page).</summary>
     public int? ApprovedItemCount { get; private set; }
 
-    public bool IsComplete => consistent && ApprovedItemCount is > 0 && Count == ApprovedItemCount && this.Select(e => e.ItemPath).Distinct(StringComparer.Ordinal).Count() == Count;
+    public bool IsComplete => consistent && ApprovedItemCount is > 0 && Count == ApprovedItemCount && this.Select(e => e.ItemPath).Distinct(StringComparer.Ordinal).Count() == Count
+        && this.All(e => e.ApprovedDocumentEntryCount is not null); // eighth AI review 2: an evidence item without its approved document count is incomplete
 
     /// <summary>
     /// Sixth AI review m1/m4: when the Authority revoked the job's authorization, as the <b>first</b> evidence page states it (null when not

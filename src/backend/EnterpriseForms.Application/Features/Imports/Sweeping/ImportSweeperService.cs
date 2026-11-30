@@ -104,13 +104,13 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     public const int RevocationEscalationAttempts = 5;
 
     /// <summary>
-    /// Seventh AI review F7 (a): how long after its approval (or, without one, after its end) a job whose reconciliation must stop on an
-    /// integrity failure is marked stopped although the Authority never confirmed the revocation of its authorization: the Authority's
-    /// validated maximum lifetime of an import authorization (<c>ApprovalLifetimeHours</c> at most 24 plus one <c>RebindExtensionHours</c>
-    /// extension of at most 24) and one hour for clock skew. By then the authorization has expired at the Authority, so nothing it could admit
-    /// remains; earlier outage attempts of the job no longer shorten the wait (they used to count toward an attempt bound).
+    /// Eighth AI review 3: the clock-skew margin past the <b>Authority-held</b> expiry of a job's own authorization (its first evidence page,
+    /// read by job as the workload) after which a job whose reconciliation must stop on an integrity failure is marked stopped although the
+    /// Authority never answered its revocation. An expired authorization admits nothing and cannot be rebound (a rebind needs a live one), so
+    /// nothing it could admit remains. No business-held time (approval, end) is used, so a BusinessDb rewrite can neither shorten the wait nor
+    /// end it; while the Authority cannot be read at all, the job stays in the queue (fail closed, escalated).
     /// </summary>
-    public static readonly TimeSpan MaximumAuthorizationLifetime = TimeSpan.FromHours(24 + 24 + 1);
+    public static readonly TimeSpan AuthorityExpirySkew = TimeSpan.FromHours(1);
 
     /// <summary>What one reconciliation pass of a job established before it ended or failed.</summary>
     private sealed class ReconciliationProgress
@@ -568,8 +568,8 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     /// authorization is revoked by job first (idempotent; as the workload; an answer of another authorization than the bound one, or the
     /// Authority's own <c>IMPORT_AUTHORIZATION_NOT_AVAILABLE</c> by job, is expected here and confirms it in substance; no further incident).
     /// Seventh AI review F1: any other refusal (an unbodied 403/404 of a proxy or workload misconfiguration) is not a confirmation. A revocation
-    /// that is not confirmed leaves the job in the queue (false: a counted attempt, retried by the next sweep) until
-    /// <see cref="MaximumAuthorizationLifetime"/> has passed since its approval, after which it is marked stopped all the same.
+    /// that is not confirmed leaves the job in the queue (false: a counted attempt, retried by the next sweep) until the Authority states the
+    /// authorization revoked or expired (<see cref="AuthorizationEndedAsync"/>), after which it is marked stopped all the same.
     /// </para>
     /// </summary>
     private async Task<bool> StopReconciliationAsync(ImportJob job, ReconciliationProgress progress, CancellationToken cancellationToken)
@@ -591,8 +591,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
 
             progress.RevocationConfirmed = confirmed;
-            var since = job.ApprovedOn ?? job.TerminalOn;
-            if (!confirmed && (since is null || clock.GetUtcNow() < since.Value + MaximumAuthorizationLifetime))
+            if (!confirmed && !await AuthorizationEndedAsync(job, cancellationToken).ConfigureAwait(false))
             {
                 return false;
             }
@@ -719,9 +718,11 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
 
             // Seventh AI review F5: the job's own completing step had revoked it (its answer was lost and the job was then abandoned): it completed.
+            // Eighth AI review 6: the reason stays IMPORT_EXPIRED either way, so the artifacts of a job that ends through the expiry are erased at
+            // once (§3.12; the erasure keys on it), and the user-visible state is the outcome (a completed job shows no reason).
             var completed = revokedByCompletion && integrity is null && ImportJobStates.CanTransition(job.ImportJobState, ImportJobStates.Completed);
             await reconciler.FinalizeAsync(null, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, completed ? ImportJobStates.Completed : ImportJobStates.Failed,
-                completed ? null : ImportErrorCodes.Expired, cancellationToken, evidenceIntegrityFailed: integrity is not null, revocationConfirmed: revoked).ConfigureAwait(false);
+                ImportErrorCodes.Expired, cancellationToken, evidenceIntegrityFailed: integrity is not null, revocationConfirmed: revoked).ConfigureAwait(false);
             return;
         }
 
@@ -781,6 +782,24 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
 
         ImportRevocations.RequireOwn(job, revocation, job.AuthorityImportAuthorizationId);
         return (true, ImportRevocations.RevokedByCompletion(revocation));
+    }
+
+    /// <summary>
+    /// Eighth AI review 3: whether the Authority itself states that the job's own authorization can admit nothing further: its first evidence
+    /// page (by job, as the workload; the authorization id may differ from the business-held one, the page is still the job's) reports it
+    /// revoked, or its Authority-held expiry plus <see cref="AuthorityExpirySkew"/> has passed. False when it cannot be read.
+    /// </summary>
+    private async Task<bool> AuthorizationEndedAsync(ImportJob job, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var page = await authority.GetEvidenceAsWorkloadAsync(new AuthorityImportEvidenceRequest(job.TenantId, job.ImportJobId, 0, 1), cancellationToken).ConfigureAwait(false);
+            return page.ImportJobId == job.ImportJobId && (page.RevokedOn is not null || clock.GetUtcNow() >= page.ExpiresOn + AuthorityExpirySkew);
+        }
+        catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
+        {
+            return false;
+        }
     }
 
     /// <summary>

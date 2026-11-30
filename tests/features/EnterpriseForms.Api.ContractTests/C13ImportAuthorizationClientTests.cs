@@ -57,7 +57,7 @@ public sealed class C13ImportAuthorizationClientTests
         var digest = new string('a', 64);
         var result = $$"""{"import_authorization_id":"{{authorization}}","import_job_id":"{{job}}","dry_run_digest_hex":"{{digest}}","parts_digest_hex":"{{digest}}","job_seed_digest_hex":"{{digest}}","approved_item_set_digest_hex":"{{digest}}","owner_subject_kind":"User","owner_team_id":null,"form_versions":[{"form_definition_id":"{{form}}","form_version_id":"{{version}}","layout_digest_hex":"{{digest}}"}],"approved_item_count":1,"approved_document_entry_count":0,"approved_on":"2026-11-29T00:00:00Z","expires_on":"2026-11-30T00:00:00Z","session_rebind_count":0,"authorization_revision":7,"items":[{"item_ordinal":0,"row_number":1,"item_path":"r/1","parent_item_path":null,"form_definition_id":"{{form}}","form_version_id":"{{version}}","form_record_id":"{{record}}","parent_form_record_id":null,"form_relationship_definition_id":null,"item_candidate_digest_hex":"{{digest}}","document_entries":[],"registered":true}],"correlation_id":"{{Guid.CreateVersion7()}}"}""";
         var revocation = $$"""{"import_authorization_id":"{{authorization}}","import_job_id":"{{job}}","revoked_on":"2026-11-29T00:00:00Z","reason_code":"CANCELLED","already_revoked":false,"correlation_id":"{{Guid.CreateVersion7()}}"}""";
-        var evidence = $$"""{"import_authorization_id":"{{authorization}}","import_job_id":"{{job}}","requested_by_user_id":"{{Importer}}","expires_on":"2026-11-30T00:00:00Z","revoked_on":null,"revocation_reason_code":null,"approved_item_count":1,"registered_item_count":1,"first_content_committed_item_count":1,"items":[{"item_ordinal":0,"row_number":1,"item_path":"r/1","form_record_id":"{{record}}","registered":true,"registered_by_security_command_id":"{{Guid.CreateVersion7()}}","committed_content_revision":2,"committed_operation_id":"{{Guid.CreateVersion7()}}","first_content_committed_under_import":true,"first_content_operation_id":"{{Guid.CreateVersion7()}}","content_head_quarantined":false,"attachment_versions":[{"attachment_version_item_id":"{{Guid.CreateVersion7()}}","attachment_version_number":2}]}],"next_offset":null,"authorization_revision":8,"content_integrity_revision":3,"correlation_id":"{{Guid.CreateVersion7()}}"}""";
+        var evidence = $$"""{"import_authorization_id":"{{authorization}}","import_job_id":"{{job}}","requested_by_user_id":"{{Importer}}","expires_on":"2026-11-30T00:00:00Z","revoked_on":null,"revocation_reason_code":null,"approved_item_count":1,"registered_item_count":1,"first_content_committed_item_count":1,"items":[{"item_ordinal":0,"row_number":1,"item_path":"r/1","form_record_id":"{{record}}","registered":true,"registered_by_security_command_id":"{{Guid.CreateVersion7()}}","committed_content_revision":2,"committed_operation_id":"{{Guid.CreateVersion7()}}","first_content_committed_under_import":true,"first_content_operation_id":"{{Guid.CreateVersion7()}}","content_head_quarantined":false,"attachment_versions":[{"attachment_version_item_id":"{{Guid.CreateVersion7()}}","attachment_version_number":2}],"approved_document_entry_count":1}],"next_offset":null,"authorization_revision":8,"content_integrity_revision":3,"correlation_id":"{{Guid.CreateVersion7()}}"}""";
         var handler = new Recorder(request => request.RequestUri!.AbsolutePath switch
         {
             var p when p.EndsWith("/revoke", StringComparison.Ordinal) => revocation,
@@ -80,7 +80,8 @@ public sealed class C13ImportAuthorizationClientTests
         await client.RevokeAsync(user, new AuthorityRevokeImportRequest(Organization, authorization, null, "CANCELLED"), Ct);
         await client.RevokeAsWorkloadAsync(new AuthorityRevokeImportRequest(Organization, null, job, "EXPIRED"), Ct);
         var read = await client.GetEvidenceAsync(user, new AuthorityImportEvidenceRequest(Organization, job), Ct);
-        Assert.Equal((2L, true, 2), (read.Items[0].CommittedContentRevision, read.Items[0].FirstContentCommittedUnderImport, read.Items[0].AttachmentVersions[0].AttachmentVersionNumber));
+        Assert.Equal((2L, true, 2, (int?)1), (read.Items[0].CommittedContentRevision, read.Items[0].FirstContentCommittedUnderImport, read.Items[0].AttachmentVersions[0].AttachmentVersionNumber,
+            read.Items[0].ApprovedDocumentEntryCount));
         await client.GetEvidenceAsWorkloadAsync(new AuthorityImportEvidenceRequest(Organization, job, 0, 100), Ct);
         Assert.Equal([Importer], (await client.GetRecordImportersAsync(user, new RecordImportersQuery(Organization, form), Ct)).UserIds);
 
@@ -107,6 +108,11 @@ public sealed class C13ImportAuthorizationClientTests
         Assert.Equal(digest, item.GetProperty("item_candidate_digest_hex").GetString());
         Assert.Equal(10, item.GetProperty("document_entries")[0].GetProperty("document_size_bytes").GetInt64());
         Assert.Equal(digest, root.GetProperty("form_versions")[0].GetProperty("layout_digest_hex").GetString());
+
+        // Eighth AI review 2: an Authority that omits the approved document entry count is read as null (never 0), which keeps the evidence
+        // incomplete.
+        evidence = evidence.Replace(",\"approved_document_entry_count\":1", string.Empty, StringComparison.Ordinal);
+        Assert.Null((await client.GetEvidenceAsync(user, new AuthorityImportEvidenceRequest(Organization, job), Ct)).Items[0].ApprovedDocumentEntryCount);
     }
 
     [Fact]
