@@ -1334,9 +1334,15 @@ axe requirements. Production behaviour is not modified to make a test state reac
   with Enter: the response is `Generating` with the processed-record count kept (continues from the last committed part), focus moves to
   the card heading (the ExportJobCard contract: the Retry control is gone), this tab's runner completes the job to `Ready to download` (all
   26 records, at least two committed parts), and the Ready card is scanned with axe at 1440 px.
-- **Verified so far:** TypeScript compile (`tsc --noEmit`, strict base configuration) and ESLint of the spec; `playwright test --list`
+- **Verified before the run:** TypeScript compile (`tsc --noEmit`, strict base configuration) and ESLint of the spec; `playwright test --list`
   lists its two tests. **Not yet executed** against the stack; no result is claimed. Expected run time about 4–7 minutes (setup with 26
   records about 1–2 minutes; outage five steps of about 5–10 s each, bounded by the storage SDK's retries; axe at five sizes; completion
   after Retry).
 
-R4 for the retryable Failed card is **prepared, verification run pending**; C12 formal acceptance remains pending.
+- **Executed (2026-11-30, Development/Test, branch head `47b99138`):** on a fresh isolated `enterpriseforms-sectest` stack built from
+  this branch (brought up by `C12ExportArtifactTests` `-Fresh`, run `20261130-090653-c7c30948`, 14/14 passed), `playwright test
+  e2e/c12-retryable-failure.spec.ts --project=chromium-desktop`: **2 passed** (setup 20.5 s; outage, axe at the five sizes, keyboard Retry
+  and completion to Ready 4.4 min; total 4.9 min). The Azurite container was running again after the run. No retry, no flake.
+
+R4 for the retryable Failed card is **verified in Development/Test (automated; manual NVDA/VoiceOver stays in C19)**; C12 formal
+acceptance remains pending.
