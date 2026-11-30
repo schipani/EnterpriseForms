@@ -145,29 +145,31 @@ public sealed class C13ImportFifthReviewTests
     }
 
     [Fact]
-    public async Task F14EvidenceUnreadableAfterTheRevocationEndsTheJobWithProvisionalOutcomesAndAnUnreconciledLedger()
+    public async Task F14EvidenceUnreadableAfterTheRevocationDefersTheEndUntilTheEvidenceIsReadable()
     {
         var world = new C13ImportWorld();
         var jobId = await ApprovedAsync(world, Rows(("a", "K1")), "import-key-0001");
         await AdvanceAsync(world, jobId);
 
-        // The revocation succeeds, then the evidence cannot be read: the job ends, but neither its outcomes nor its ledger are reconciled.
+        // The revocation succeeds, then the evidence cannot be read. C-221 (delta review M1) replaces the earlier behaviour (the job ended
+        // Completed with provisional outcomes from BusinessDb rows, which no later reconciliation corrected in its state): the end is deferred,
+        // the job pauses, and nothing is reconciled or claimed.
         var revoked = false;
         world.Authority.AfterNextRevoke = () =>
         {
             world.Authority.FailNextEvidence = 1;
             revoked = true;
         };
-        var done = await AdvanceAsync(world, jobId);
+        await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, jobId));
         Assert.True(revoked);
         Assert.Equal(0, world.Authority.FailNextEvidence);
-        Assert.True(ImportJobStates.IsTerminal(done.ImportJobState));
         var job = Job(world, jobId);
-        Assert.True(ImportEvidenceReconciler.OutcomesProvisional(job));
+        Assert.Equal(ImportJobStates.Paused, job.ImportJobState);
         Assert.Null(job.LedgerReconciledOn);
 
-        // The sweeper derives both from the evidence later.
-        await world.Sweeper.SweepAsync(Ct);
+        // The next step ends it from the complete evidence, with the ledger reconciled.
+        var done = await AdvanceAsync(world, jobId);
+        Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
         Assert.NotNull(Job(world, jobId).LedgerReconciledOn);
         Assert.Equal(1, Job(world, jobId).CommittedItemCount);
     }

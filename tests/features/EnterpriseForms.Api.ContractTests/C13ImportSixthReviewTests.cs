@@ -338,8 +338,11 @@ public sealed class C13ImportSixthReviewTests
         var world = new C13ImportWorld();
         var jobId = await ApprovedAsync(world, Rows(("a", "K1")), "import-key-0001");
         await AdvanceAsync(world, jobId);
+        // A stop (permission refusal) whose revocation succeeds and whose evidence read then fails: the job ends unreconciled. (C-221: the
+        // completion path that this test used before now defers its end on such an outage instead of ending the job.)
+        world.Authority.FailNextCheck = new AuthorityClientException(AuthorityImportErrorCodes.PermissionRequired, 403, false, "permission");
         world.Authority.AfterNextRevoke = () => world.Authority.FailNextEvidence = 1;
-        await AdvanceAsync(world, jobId); // revoked, then the evidence is unreadable: ends unreconciled
+        await Assert.ThrowsAnyAsync<Exception>(() => AdvanceAsync(world, jobId));
         Assert.True(ImportEvidenceReconciler.OutcomesProvisional(Job(world, jobId)));
 
         var revokes = world.Authority.RevokeRequests.Count;

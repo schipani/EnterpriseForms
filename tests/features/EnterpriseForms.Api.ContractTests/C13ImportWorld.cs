@@ -630,7 +630,7 @@ internal sealed class C13ImportWorld
                     // after the end, or at once for an expired, abandoned job).
                     nameof(IBusinessScope.GetImportJobsDueForSweepAsync) => Task.FromResult(Jobs.Where(j => (!ImportJobStates.IsTerminal(j.ImportJobState) && j.ExpiresOn <= (DateTimeOffset)args[0]!)
                             || (ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn == null && (j.TerminalOn <= (DateTimeOffset)args[1]! || j.StateReasonCode == ImportErrorCodes.Expired || j.LastErrorCode == ImportErrorCodes.Expired)))
-                        .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId)
+                        .OrderBy(j => j.JobModifiedOn).ThenBy(j => j.ImportJobId) // C-221 (delta review m1): least recently modified first
                         .Take((int)args[2]!).Select(Track).ToList()),
                     // The real query (BusinessStore.GetImportJobsAwaitingEvidenceReconciliationAsync; owner decision 2026-11-29, item 4; WP-0 §3.14).
                     nameof(IBusinessScope.GetImportJobsAwaitingEvidenceReconciliationAsync) => Task.FromResult(Jobs.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.TerminalOn != null && j.AuthorityImportAuthorizationId != null
@@ -644,10 +644,12 @@ internal sealed class C13ImportWorld
                     nameof(IBusinessScope.FindImportRowsHoldingLedgerMacAsync) => Task.FromResult(Rows.Where(r => r.TenantId == (Guid)args[0]! && r.ItemFormDefinitionId == (Guid)args[1]! && r.ImportJobId != (Guid)args[3]!
                         && r.SourceKeyMacHex != null && r.DuplicateMacKeyVersion is { } version && ((IReadOnlyCollection<(int, string)>)args[2]!).Contains((version, r.SourceKeyMacHex))
                         && !ImportRowOutcomes.NeverCommitted.Contains(r.RowOutcomeCode) && !ImportErrorCodes.IsDuplicateYield(r.RowOutcomeCode, r.RowIssueCodesJson)
-                        && Jobs.Single(j => j.ImportJobId == r.ImportJobId) is { DuplicateDetectionEnabled: true } owner && (!ImportJobStates.IsTerminal(owner.ImportJobState) || owner.LedgerReconciledOn == null))
+                        && Jobs.Single(j => j.ImportJobId == r.ImportJobId) is var owner
+                        // C-221 (delta review m2): a row whose job names another tenant is a holder whatever its job's state (a stopped reconciliation).
+                        && (owner.TenantId != (Guid)args[0]! || (owner.DuplicateDetectionEnabled && (!ImportJobStates.IsTerminal(owner.ImportJobState) || owner.LedgerReconciledOn == null))))
                         .Select(r => Jobs.Single(j => j.ImportJobId == r.ImportJobId) is var owner
-                            ? new ImportLedgerMacHolder(r.ImportJobId, owner.ApprovedOn, !ImportJobStates.IsTerminal(owner.ImportJobState), r.RowOutcomeCode, r.DuplicateMacKeyVersion!.Value, r.SourceKeyMacHex!,
-                                owner.EvidenceReconciliationStoppedOn is not null)
+                            ? new ImportLedgerMacHolder(r.ImportJobId, owner.ApprovedOn, owner.TenantId == (Guid)args[0]! && !ImportJobStates.IsTerminal(owner.ImportJobState), r.RowOutcomeCode, r.DuplicateMacKeyVersion!.Value, r.SourceKeyMacHex!,
+                                owner.TenantId != (Guid)args[0]! || owner.EvidenceReconciliationStoppedOn is not null)
                             : null!).ToList()),
                     nameof(IBusinessScope.GetImportDuplicateMacKeysAsync) => Task.FromResult(MacKeys.Where(k => k.TenantId == (Guid)args[0]!).OrderBy(k => k.DuplicateMacKeyVersion).ToList()),
                     nameof(IBusinessScope.TryAddImportDuplicateMacKeyAsync) => Task.FromResult(AddMacKey(addedMacKeys, (ImportDuplicateMacKey)args[0]!)),
