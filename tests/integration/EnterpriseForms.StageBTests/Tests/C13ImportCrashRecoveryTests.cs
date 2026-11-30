@@ -18,6 +18,11 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// INSERT after the record's commit. <see cref="ACrashBetweenARecordCommitAndItsLedgerEntryIsRecoveredByResumeCancellationOrExpiry"/>
 /// asserts the corrected behaviour for resume, cancellation and expiry; the same repair without a crash (a DBA deletes the entries), with an
 /// unusable MAC key, and the sweeper's later reconciliation after the Authority was down are in <see cref="C13ImportLedgerEvidenceTests"/>.
+/// Duplicate-ledger review corrections (4cb8b9ab): the dead step's lease stays unreleased, so after its expiry (120 s) the Worker's sweeper
+/// may stage the lost entry itself (review M2 b) before the resumed step does — the resume row asserts the outcome, not which writer
+/// won; that the sweeper alone writes it, with the job unchanged and the lease released, and that another import of the same key meanwhile
+/// is refused (review M2 a), is <see cref="C13ImportDuplicateLedgerReviewTests"/>. After the expiry's erasure the stored MACs of the rows that
+/// did not commit are cleared (review minor 5).
 /// </para>
 /// Release-testing only (C-131).
 /// </summary>
@@ -216,7 +221,16 @@ public sealed class C13ImportCrashRecoveryTests(StageBFixture fixture)
                 Assert.Equal(1, h.AccusedRecordCount());
                 Assert.Equal(registered, h.AuthorityRegistered(job));
                 Assert.Equal(commands, h.EffectiveRegistrationCommands());
+
+                // Review minor 5: reconciled at the expiry and erased, so only the committed row keeps its stored MAC.
+                await C13ImportHarness.WaitUntilAsync(() => h.RowsWithLedgerMac(job) == 1, TimeSpan.FromMinutes(2), "the uncommitted rows' MACs cleared after erasure");
+                Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND created_form_record_id = '{committed:D}' AND source_key_mac_hex IS NOT NULL;"));
                 break;
+        }
+
+        if (recovery != "expiry")
+        {
+            Assert.Equal(3, h.RowsWithLedgerMac(job)); // not erased: every stored MAC is kept
         }
 
         // Item 4, every recovery: the committed record's entry exists with the Authority-registered derived id (read after the erasure in the

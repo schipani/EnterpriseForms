@@ -111,44 +111,93 @@ public sealed class C13ImportDryRunTests(StageBFixture fixture)
     }
 
     /// <summary>
-    /// Item 4: an approval needs the organization's current MAC key to store the keyed MACs. When that key cannot be unwrapped (a DBA zeroed the
-    /// wrapped bytes after the dry run; the stack's local keyring cannot be made unavailable, so the 503 ENCRYPTION_UNAVAILABLE path of a
-    /// key-provider outage is not reachable here) the approval fails closed: nothing is bound at the Authority, no MAC is stored, no new key
-    /// version is created and the ledger is untouched. The status is recorded, not asserted (an unwrap failure is not a key-provider outage).
+    /// Item 4 and the duplicate-ledger review corrections (4cb8b9ab): an organization's import-duplicate-mac key version that fails to unwrap
+    /// or authenticate (a DBA flipped one byte of its wrapped bytes; the stack's local keyring cannot be made unavailable, so the 503
+    /// ENCRYPTION_UNAVAILABLE path of a key-provider outage is not reachable here) is the integrity failure
+    /// <c>IMPORT_DUPLICATE_MAC_KEY_TAMPERED</c> wherever the key is needed, never a 500: the approval fails before the Authority is asked
+    /// (no import authorization, no security command, no revision change, no stored MAC, no new key version), a step of an approved job
+    /// fails the job before anything is registered or created, and a dry run fails its job — each 423 <c>INTEGRITY_VERIFICATION_FAILED</c>,
+    /// the job Failed with that code, and the integrity incident recorded (observations without a record share one active incident per code,
+    /// so the three are absorbed into one, its occurrence count rising). With the key restored a new import of the same source is approved.
     /// </summary>
     [Fact]
-    public async Task AnApprovalWhoseMacKeyCannotBeUnwrappedBindsNothing()
+    public async Task ATamperedMacKeyFailsTheApprovalAStepAndADryRunClosedAsAnIntegrityFailure()
     {
-        using var h = await WorkspaceAsync("c13-dry-run-mac-key-unusable");
+        const string Tampered = "IMPORT_DUPLICATE_MAC_KEY_TAMPERED";
+        using var h = await WorkspaceAsync("c13-dry-run-mac-key-tampered");
         var s = h.Scenario;
+        var org = s.OrganizationId.ToString("D");
         var session = await h.SessionAsync(s.Clerk);
         await h.ImportedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.Rows(1, "First"), C13ImportHarness.AccusedCsvMapping(duplicates: true)); // creates MAC key version 1
         Assert.Equal(1, h.MacKeyRows());
-        var ledger = h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{s.OrganizationId:D}';");
-        var second = System.Text.Encoding.UTF8.GetBytes("given_name,family_name,date_of_birth,case_status,source_key\r\nBea,Second,1990-01-01,open,SK-1\r\nCal,Second,1990-01-02,open,SK-2\r\n");
-        var (job, dryRun) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, second, C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        var ledger = h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{org}';");
+        static byte[] Csv(string key) => System.Text.Encoding.UTF8.GetBytes($"given_name,family_name,date_of_birth,case_status,source_key\r\nBea,{key},1990-01-01,open,{key}-1\r\nCal,{key},1990-01-02,open,{key}-2\r\n");
+
+        // Under the intact key: one job approved (its MACs stored), one dry-run only; other keys than the first import, so no collision.
+        var stepped = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, Csv("ST"), C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        Assert.Equal(2, h.RowsWithLedgerMac(stepped));
+        var (approving, dryRun) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, Csv("AP"), C13ImportHarness.AccusedCsvMapping(duplicates: true));
         Assert.True(dryRun.IsSuccess, dryRun.Body);
-        Assert.Equal("Validated", dryRun.Root.GetProperty("importJobState").GetString()); // other keys: no collision
-        var restore = h.MakeMacKeysUnusable();
+        Assert.Equal("Validated", dryRun.Root.GetProperty("importJobState").GetString());
+        var authorizations = h.AuthorityCount($"SELECT count(*) FROM import_authorizations WHERE organization_id = '{org}';");
+        var commands = h.AuthorityCount($"SELECT count(*) FROM security_commands WHERE organization_id = '{org}';");
+        var revision = h.Authority($"SELECT authorization_revision FROM organization_authorization_states WHERE organization_id = '{org}';");
+        var registrations = h.EffectiveRegistrationCommands();
+        Assert.Equal(0, h.ImportIncidents());
+
+        var restore = h.TamperMacKeys();
         try
         {
-            var refused = await h.ApproveAsync(s.Clerk, session, job);
-            C13ImportHarness.Note($"approval with an unwrappable MAC key: {(int)refused.Status} {refused.ErrorCode ?? "(no error code)"}");
-            Assert.False(refused.IsSuccess, refused.Body);
-            Assert.Equal(string.Empty, h.AuthorizationId(job));
-            Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_jobs WHERE import_job_id = '{job:D}' AND authority_import_authorization_id IS NOT NULL;"));
-            Assert.Equal(0, h.RowsWithLedgerMac(job));
+            // The approval: refused before the Authority is asked.
+            var refused = await h.ApproveAsync(s.Clerk, session, approving);
+            Assert.Equal(423, (int)refused.Status);
+            Assert.Equal("INTEGRITY_VERIFICATION_FAILED", refused.ErrorCode);
+            Assert.Equal("Failed", h.State(approving));
+            Assert.Equal(Tampered, h.LastError(approving));
+            Assert.Equal(string.Empty, h.AuthorizationId(approving));
+            Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_jobs WHERE import_job_id = '{approving:D}' AND (authority_import_authorization_id IS NOT NULL OR source_keyed_digest_hex IS NOT NULL OR approved_keyed_item_count IS NOT NULL);"));
+            Assert.Equal(authorizations, h.AuthorityCount($"SELECT count(*) FROM import_authorizations WHERE organization_id = '{org}';"));
+            Assert.Equal(commands, h.AuthorityCount($"SELECT count(*) FROM security_commands WHERE organization_id = '{org}';"));
+            Assert.Equal(revision, h.Authority($"SELECT authorization_revision FROM organization_authorization_states WHERE organization_id = '{org}';"));
+            Assert.Equal(0, h.RowsWithLedgerMac(approving));
             Assert.Equal(1, h.MacKeyRows());
-            Assert.Equal(ledger, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{s.OrganizationId:D}';"));
+            Assert.Equal(ledger, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{org}';"));
+            Assert.Equal(1, h.Incidents("ImportExecution", Tampered));
+            Assert.Equal(1, h.IncidentOccurrences(Tampered));
+
+            // A step of the job approved under the intact key: it needs the key for the collision check; nothing is registered or created.
+            var step = await h.AdvanceAsync(s.Clerk, session, stepped);
+            Assert.Equal(423, (int)step.Status);
+            Assert.Equal("INTEGRITY_VERIFICATION_FAILED", step.ErrorCode);
+            Assert.Equal("Failed", h.State(stepped));
+            Assert.Equal(Tampered, h.LastError(stepped));
+            Assert.Equal(0, h.AuthorityRegistered(stepped));
+            Assert.Equal(0, h.AuthorityCommitted(stepped));
+            Assert.Equal(registrations, h.EffectiveRegistrationCommands());
+            Assert.Equal(1, h.AccusedRecordCount());
+            Assert.Equal(0, h.LedgerEntries(stepped, "RecordKey"));
+            Assert.NotEqual(string.Empty, h.Authority($"SELECT coalesce(authorization_revoked_on::text, '') FROM import_authorizations WHERE import_job_id = '{stepped:D}';")); // the stop revokes
+            Assert.Equal(2, h.IncidentOccurrences(Tampered));
+
+            // A dry run of a new duplicate-detecting job: its job fails too.
+            var (dryRunJob, failedDryRun) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, Csv("DR"), C13ImportHarness.AccusedCsvMapping(duplicates: true));
+            Assert.Equal(423, (int)failedDryRun.Status);
+            Assert.Equal("INTEGRITY_VERIFICATION_FAILED", failedDryRun.ErrorCode);
+            Assert.Equal("Failed", h.State(dryRunJob));
+            Assert.Equal(Tampered, h.LastError(dryRunJob));
+            Assert.Equal(3, h.IncidentOccurrences(Tampered));
+            Assert.Equal(1, h.MacKeyRows()); // no key version was created to work around the tampered one
+            Assert.Equal(ledger, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{org}';"));
         }
         finally
         {
             restore();
         }
 
-        // With the key usable again the same dry run is approved and its MACs stored.
-        Assert.True((await h.ApproveAsync(s.Clerk, session, job)).IsSuccess);
-        Assert.Equal(2, h.RowsWithLedgerMac(job));
+        // With the key restored, a new import of the refused source is approved and its MACs stored (the refused jobs stay Failed).
+        var again = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, Csv("AP"), C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        Assert.Equal(2, h.RowsWithLedgerMac(again));
+        Assert.Equal("Failed", h.State(approving));
         Assert.Equal(1, h.AccusedRecordCount());
     }
 

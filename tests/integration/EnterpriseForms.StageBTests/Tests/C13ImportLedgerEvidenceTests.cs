@@ -13,11 +13,15 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// import lock, needing no source, seed or MAC key and creating nothing.
 /// <para>
 /// A lost entry is simulated without a crash: a hostile DBA deletes the job's ledger entries between steps (the genuine API crash between a
-/// record commit and its entry is <see cref="C13ImportCrashRecoveryTests"/>). "MAC key unavailable" is simulated by zeroing the wrapped key
-/// bytes (the business key provider on this stack is the local keyring and its Vault is dev-mode, in-memory and the Authority's only, so
-/// neither can be stopped safely). "The Authority down when the job stops" is driven by a superuser lock on <c>import_job_parts</c> that holds
-/// a step after its Authority check, the Authority stopped meanwhile, and a rewritten staged-part digest that then stops the job (integrity) with no
-/// readable evidence. Release-testing only (C-131).
+/// record commit and its entry is <see cref="C13ImportCrashRecoveryTests"/>). "MAC key unusable" is a tampered wrapped key (one byte flipped by
+/// a DBA; the business key provider on this stack is the local keyring and its Vault is dev-mode, in-memory and the Authority's only, so
+/// neither can be stopped safely). Since the duplicate-ledger review corrections (4cb8b9ab) a step that needs the key fails the job closed
+/// (<c>IMPORT_DUPLICATE_MAC_KEY_TAMPERED</c>, asserted in <see cref="C13ImportDryRunTests"/>), so the <c>*-mac-key-unusable</c> rows tamper
+/// with the key and go straight to the cancellation or the expiry, which must not need it. "The Authority down when the job stops" is driven
+/// by a superuser lock on <c>import_job_parts</c> that holds a step after its Authority check, the Authority stopped meanwhile, and a rewritten
+/// staged-part digest that then stops the job (integrity) with no readable evidence; the sweeper's failed reconciliations while the Authority
+/// is down are counted on the job (review M3) and, once the job is erased and reconciled, the stored MACs of its rows that did not commit
+/// are cleared (review minor 5). Release-testing only (C-131).
 /// </para>
 /// </summary>
 [Collection(StageBStackCollectionDefinition.Name)]
@@ -71,13 +75,10 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
         Action? restore = null;
         if (recovery.EndsWith("-mac-key-unusable", StringComparison.Ordinal))
         {
-            // The key cannot be unwrapped any more: a step that would commit (it computes the item's MAC to check collisions) commits nothing.
-            restore = h.MakeMacKeysUnusable();
-            var step = await h.AdvanceAsync(s.Clerk, session, job);
-            C13ImportHarness.Note($"a step with an unusable MAC key: {(int)step.Status} {step.ErrorCode ?? "(no error code)"}");
-            Assert.Equal(committed.Count, h.AuthorityCommitted(job));
+            // The key cannot be unwrapped any more (a DBA flipped a byte). No step is taken: since 4cb8b9ab a step needing the key fails the
+            // job closed (C13ImportDryRunTests); the cancellation and the expiry below must end the job and keep the ledger without it.
+            restore = h.TamperMacKeys();
             Assert.DoesNotContain(h.State(job), C13ImportHarness.TerminalStates);
-            await h.WaitLeaseExpiredAsync(job, TimeSpan.FromSeconds(30));
         }
 
         // The entries are lost (a DBA deletes them; nothing in the business would otherwise re-derive them without the source).
@@ -116,8 +117,21 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
                     var blobs = new AzuriteProbe(fixture.Stack);
                     Assert.All(parts, p => Assert.Equal(404, blobs.GetBlob(C13ImportHarness.StagingContainer, p.Key).Status));
                     Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_jobs WHERE import_job_id = '{job:D}' AND (sealed_job_seed_bytes IS NOT NULL OR job_seed_wrapped_key_bytes IS NOT NULL);"));
+
+                    // Review minor 5: the job is reconciled (by the expiry's terminal transaction) and erased, so the sweeper clears the stored
+                    // MACs of its rows that did not commit; the committed rows keep theirs (their ledger entries stay joinable to them).
+                    await C13ImportHarness.WaitUntilAsync(() => h.RowsWithLedgerMac(job) == committed.Count, TimeSpan.FromMinutes(2), "the uncommitted rows' MACs cleared after erasure");
+                    Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND source_key_mac_hex IS NOT NULL AND row_outcome_code <> 'Committed';"));
+                    Assert.Equal(committed.Count, h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND source_key_mac_hex IS NOT NULL AND row_outcome_code = 'Committed';"));
                     break;
             }
+
+            if (recovery is "cancel" or "cancel-mac-key-unusable")
+            {
+                Assert.Equal(40, h.RowsWithLedgerMac(job)); // not erased yet: every stored MAC is kept
+            }
+
+            Assert.Equal((0, string.Empty), h.LedgerAttempts(job)); // reconciled by the terminal transaction, never by a failed sweep
 
             // Nothing was created or registered to repair the ledger.
             if (recovery != "resume")
@@ -218,6 +232,14 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
             Assert.All(parts, p => Assert.Equal(404, blobs.GetBlob(C13ImportHarness.StagingContainer, p.Key).Status));
             Assert.Equal(string.Empty, h.LedgerReconciledOn(job));
             Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}';"));
+
+            // Review M3: the pass that erased the job first tried to reconcile it and failed (the Authority is down): the failure is counted
+            // on the job, with its instant; an outage is not an integrity incident. Every stored MAC is still kept (the job is unreconciled).
+            var (attempts, attemptedOn) = h.LedgerAttempts(job);
+            Assert.True(attempts >= 1, "the failed reconciliation while the Authority is down is counted");
+            Assert.NotEqual(string.Empty, attemptedOn);
+            Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{s.OrganizationId:D}' AND detection_source_name = 'ImportSweeper';"));
+            Assert.Equal(40, h.RowsWithLedgerMac(job));
         }
         finally
         {
@@ -240,5 +262,11 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
         Assert.Equal(registered, h.AuthorityRegistered(job));
         await AssertLedgerKeptAndASecondImportIsFlaggedAsync(h, job, committed, "Down");
         Assert.Equal(marker, h.LedgerReconciledOn(job)); // set once
+
+        // Review minor 5: the job was already erased when it was reconciled, so the MACs of its rows that did not commit are cleared; the
+        // committed rows keep theirs. The failed attempts stay counted (forward-only); no sweeper integrity incident was recorded.
+        await C13ImportHarness.WaitUntilAsync(() => h.RowsWithLedgerMac(job) == committed.Count, TimeSpan.FromMinutes(2), "the uncommitted rows' MACs cleared");
+        Assert.True(h.LedgerAttempts(job).Count >= 1);
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{s.OrganizationId:D}' AND detection_source_name = 'ImportSweeper';"));
     }
 }

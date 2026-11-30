@@ -89,6 +89,13 @@ public sealed class C13ImportHostileDatabaseTests(StageBFixture fixture)
         AssertNothingRegistered(h, job);
         Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}';"));
         Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM upload_sessions WHERE tenant_id = '{s.OrganizationId:D}';"));
+
+        // Review minor 1 (4cb8b9ab): a cleared MAC leaves fewer stored MACs than the approved keyed-item count frozen with the approval, so the
+        // stored evidence is not whole and the stop does not mark the ledger reconciled (the job keeps counting as a possible commit of its keys
+        // for other imports; the sweeper's later failed attempts record the integrity incident, C13ImportDuplicateLedgerReviewTests). A
+        // rewritten MAC keeps the count, so the stop reconciles (nothing was committed).
+        Assert.Equal("3", h.BusinessScalar($"SELECT approved_keyed_item_count FROM import_jobs WHERE import_job_id = '{job:D}';"));
+        Assert.Equal(change == "cleared", h.LedgerReconciledOn(job).Length == 0);
     }
 
     [Fact]

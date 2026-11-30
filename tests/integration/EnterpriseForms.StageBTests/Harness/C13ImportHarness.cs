@@ -334,12 +334,24 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
 
     // ------------------------------------------------------------------ sources and mappings
 
-    /// <summary>The Accused CSV: given_name, family_name, date_of_birth, case_status, plus a source_key column.</summary>
-    public static byte[] AccusedCsv(params (string Given, string Family, string Status)[] rows) =>
+    /// <summary>The Accused CSV: given_name, family_name, date_of_birth, case_status, plus a source_key column (K1, K2, … by position).</summary>
+    public static byte[] AccusedCsv(params (string Given, string Family, string Status)[] rows) => KeyedAccusedCsv("K", rows);
+
+    /// <summary>
+    /// As <see cref="AccusedCsv"/> with source keys <paramref name="keyPrefix"/>1, 2, …. Duplicate-ledger review M2 (4cb8b9ab): of two
+    /// duplicate-detecting imports of one organization that both hold a key while one of them is still open (or ended unreconciled), the later
+    /// commit of that key is <c>IMPORT_DUPLICATE_IN_ACTIVE_IMPORT</c>; tests that keep such jobs side by side without meaning to collide use
+    /// distinct prefixes.
+    /// </summary>
+    public static byte[] KeyedAccusedCsv(string keyPrefix, params (string Given, string Family, string Status)[] rows) =>
         Encoding.UTF8.GetBytes(string.Join("\r\n", new[] { "given_name,family_name,date_of_birth,case_status,source_key" }
-            .Concat(rows.Select((r, i) => $"{r.Given},{r.Family},1990-01-0{(i % 9) + 1},{r.Status},K{i + 1}"))) + "\r\n");
+            .Concat(rows.Select((r, i) => $"{r.Given},{r.Family},1990-01-0{(i % 9) + 1},{r.Status},{keyPrefix}{i + 1}"))) + "\r\n");
 
     public static byte[] Rows(int count, string prefix = "Given") => AccusedCsv(Enumerable.Range(1, count).Select(i => (prefix + i, "Family" + i, "open")).ToArray());
+
+    /// <summary><see cref="Rows"/> with source keys <paramref name="keyPrefix"/>1, 2, … instead of K1, K2, ….</summary>
+    public static byte[] KeyedRows(int count, string prefix, string keyPrefix) =>
+        KeyedAccusedCsv(keyPrefix, Enumerable.Range(1, count).Select(i => (prefix + i, "Family" + i, "open")).ToArray());
 
     public static object AccusedCsvMapping(bool duplicates = false, string owner = "User", Guid? team = null, bool omitSourceKeyColumn = false) => new
     {
@@ -490,16 +502,19 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     public void DeleteLedgerEntries(Guid job) => HostileSql($"DELETE FROM import_duplicate_keys WHERE import_job_id = '{job:D}';", "import_duplicate_keys");
 
     /// <summary>
-    /// Makes the organization's duplicate-ledger MAC key versions unusable (a DBA zeroes the wrapped key bytes, triggers off) and returns the
-    /// action that restores them. The security-test stack's business key provider is the local development keyring and its Vault runs in dev
-    /// mode (in memory, the Authority's only), so neither can be stopped without destroying the stack; a key that cannot be unwrapped is the
-    /// closest product-visible equivalent of an unavailable one.
+    /// A DBA flips one byte (the last, inside the authentication tag) of every wrapped duplicate-ledger MAC key version of the organization
+    /// (triggers off) and returns the action that restores them. Duplicate-ledger review corrections (4cb8b9ab): a key version that fails to
+    /// unwrap or authenticate is the integrity failure <c>IMPORT_DUPLICATE_MAC_KEY_TAMPERED</c> wherever the key is needed — the dry run, the
+    /// approval (before the Authority is asked) and a step (the collision check) — never a 500 and never a retryable outage (an unavailable
+    /// key service is <c>ENCRYPTION_UNAVAILABLE</c>, not reachable on this stack: its business key provider is the local keyring and its Vault
+    /// is dev-mode, in-memory and the Authority's only). Cancellation, expiry and the sweeper's reconciliation never need the key.
     /// </summary>
-    public Action MakeMacKeysUnusable()
+    public Action TamperMacKeys()
     {
         var original = BusinessScalar($"SELECT coalesce(string_agg(import_duplicate_mac_key_id::text || '=' || encode(wrapped_mac_key_bytes, 'hex'), ';'), '') FROM import_duplicate_mac_keys WHERE tenant_id = '{Scenario.OrganizationId:D}';");
         Assert.NotEqual(string.Empty, original);
-        HostileSql($"UPDATE import_duplicate_mac_keys SET wrapped_mac_key_bytes = decode(repeat('00', octet_length(wrapped_mac_key_bytes)), 'hex') WHERE tenant_id = '{Scenario.OrganizationId:D}';", "import_duplicate_mac_keys");
+        HostileSql($"UPDATE import_duplicate_mac_keys SET wrapped_mac_key_bytes = set_byte(wrapped_mac_key_bytes, octet_length(wrapped_mac_key_bytes) - 1, get_byte(wrapped_mac_key_bytes, octet_length(wrapped_mac_key_bytes) - 1) # 1) WHERE tenant_id = '{Scenario.OrganizationId:D}';", "import_duplicate_mac_keys");
+        Assert.NotEqual(original, BusinessScalar($"SELECT coalesce(string_agg(import_duplicate_mac_key_id::text || '=' || encode(wrapped_mac_key_bytes, 'hex'), ';'), '') FROM import_duplicate_mac_keys WHERE tenant_id = '{Scenario.OrganizationId:D}';"));
         return () =>
         {
             foreach (var pair in original.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=')))
@@ -508,6 +523,33 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
             }
         };
     }
+
+    /// <summary>The organization's integrity incidents (ConfirmedIntegrityMismatch) of one detection source and verification error code.</summary>
+    public int Incidents(string detectionSource, string verificationErrorCode) =>
+        BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{Scenario.OrganizationId:D}' AND incident_type_name = 'ConfirmedIntegrityMismatch' AND detection_source_name = '{detectionSource}' AND verification_error_code = '{verificationErrorCode}';");
+
+    /// <summary>
+    /// The occurrence count of the organization's active incidents for <paramref name="verificationErrorCode"/> (0: none). Observations
+    /// without a record share one deduplication key per error code ("service:" + code), so repeats are absorbed into one active incident.
+    /// </summary>
+    public int IncidentOccurrences(string verificationErrorCode) =>
+        BusinessCount($"SELECT coalesce(sum(occurrence_count), 0)::int FROM security_incidents WHERE tenant_id = '{Scenario.OrganizationId:D}' AND verification_error_code = '{verificationErrorCode}' AND incident_status_name IN ('Open','Investigating');");
+
+    /// <summary>The job's failed ledger reconciliation attempts (duplicate-ledger review M3) and the last attempt instant ('' when none).</summary>
+    public (int Count, string AttemptedOn) LedgerAttempts(Guid job)
+    {
+        var parts = BusinessScalar($"SELECT ledger_reconciliation_attempt_count || '|' || coalesce(to_char(ledger_reconciliation_attempted_on AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), '') FROM import_jobs WHERE import_job_id = '{job:D}';").Split('|');
+        return (int.Parse(parts[0], CultureInfo.InvariantCulture), parts[1]);
+    }
+
+    /// <summary>The job's state, revision and lease columns ('' for NULL), one comparable string.</summary>
+    public string StateRevisionAndLease(Guid job) => BusinessScalar($"SELECT import_job_state || '|' || import_job_revision || '|' || coalesce(job_lease_owner_text, '') || '|' || coalesce(job_lease_expires_on::text, '') FROM import_jobs WHERE import_job_id = '{job:D}';");
+
+    /// <summary>The stored source-key MAC of the job's row at <paramref name="itemOrdinal"/> ('' when none).</summary>
+    public string RowMac(Guid job, int itemOrdinal) => BusinessScalar($"SELECT coalesce(source_key_mac_hex, '') FROM import_job_rows WHERE import_job_id = '{job:D}' AND item_ordinal = {itemOrdinal};");
+
+    /// <summary>The outcome of the job's row at <paramref name="itemOrdinal"/> and its issue codes (outcome|issue codes JSON).</summary>
+    public string RowOutcome(Guid job, int itemOrdinal) => BusinessScalar($"SELECT row_outcome_code || '|' || coalesce(row_issue_codes_json::text, '') FROM import_job_rows WHERE import_job_id = '{job:D}' AND item_ordinal = {itemOrdinal};");
 
     /// <summary>
     /// Approves a 40-row duplicate-detecting Accused job and advances it until the Authority shows at least one record committed under it; a
@@ -571,10 +613,78 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     /// <paramref name="condition"/> (a PL/pgSQL expression over NEW), so that the API can be killed with that transaction uncommitted
     /// (the C12-VF1 R1 pattern).
     /// </summary>
-    public void HoldInsert(string name, string table, string condition) =>
+    /// <remarks><paramref name="operation"/> is INSERT or UPDATE (an UPDATE condition may also name OLD).</remarks>
+    public void HoldInsert(string name, string table, string condition, string operation = "INSERT") =>
         Fixture.Stack.AttackerSql(
             $"CREATE OR REPLACE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF {condition} THEN PERFORM pg_sleep(300); END IF; RETURN NEW; END $$; " +
-            $"DROP TRIGGER IF EXISTS {name} ON {table}; CREATE TRIGGER {name} BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION {name}();");
+            $"DROP TRIGGER IF EXISTS {name} ON {table}; CREATE TRIGGER {name} BEFORE {operation} ON {table} FOR EACH ROW EXECUTE FUNCTION {name}();");
+
+    // ------------------------------------------------------------------ releasable holds (test-only; no product seam)
+
+    /// <summary>The advisory lock class of the organization's import lock (<c>BusinessStore.ImportOrganizationLockClass</c>).</summary>
+    public const int ImportOrganizationLockClass = 0x0C13_0002;
+
+    /// <summary>An advisory lock class for the tests' own gates (no product lock uses it).</summary>
+    public const int TestGateLockClass = 0x0C13_0F01;
+
+    /// <summary>The organization's import lock key, derived as <c>BusinessStore.AcquireImportOrganizationLockAsync</c> derives it.</summary>
+    public int OrganizationLockKey() => BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(Scenario.OrganizationId.ToByteArray()), 0);
+
+    /// <summary>
+    /// A superuser session takes the session advisory lock (<paramref name="classId"/>, <paramref name="key"/>) and sleeps holding it (at most
+    /// <paramref name="seconds"/>) until <see cref="ReleaseSleeper"/> ends it by <paramref name="marker"/>; its waiters then continue normally
+    /// (unlike a hold trigger's pg_sleep, whose end aborts the held transaction).
+    /// </summary>
+    public Task HoldAdvisoryLockAsync(int classId, int key, string marker, int seconds = 600) =>
+        Task.Run(() =>
+        {
+            var sql = $"SELECT pg_advisory_lock({classId}, {key}); SELECT '{marker}', pg_sleep({seconds});";
+            Fixture.Stack.AttackerShell($"echo {Convert.ToBase64String(Encoding.UTF8.GetBytes(sql))} | base64 -d | psql -v ON_ERROR_STOP=1 -qAt", throwOnError: false, timeoutSeconds: seconds + 60);
+        });
+
+    /// <summary>Whether a session holds (granted) the advisory lock (<paramref name="classId"/>, <paramref name="key"/>).</summary>
+    public bool AdvisoryHeld(int classId, int key) =>
+        BusinessCount($"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 2 AND classid::bigint = {(uint)classId} AND objid::bigint = {(uint)key};") > 0;
+
+    /// <summary>Sessions waiting (not granted) for the advisory lock (<paramref name="classId"/>, <paramref name="key"/>).</summary>
+    public int AdvisoryWaiters(int classId, int key) =>
+        BusinessCount($"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2 AND classid::bigint = {(uint)classId} AND objid::bigint = {(uint)key};");
+
+    /// <summary>Ends the sleeping superuser session of one hold (by its marker), leaving every other hold in place.</summary>
+    public void ReleaseSleeper(string marker) =>
+        Fixture.Stack.AttackerSql($"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND query LIKE '%{marker}%' AND pid <> pg_backend_pid();", throwOnError: false);
+
+    /// <summary>
+    /// A releasable gate: a superuser SECURITY DEFINER BEFORE UPDATE trigger on <paramref name="table"/> that, when <paramref name="condition"/>
+    /// holds (over NEW and OLD), waits for the shared advisory lock (<see cref="TestGateLockClass"/>, <paramref name="gateKey"/>); while
+    /// <see cref="HoldAdvisoryLockAsync"/> holds that lock the update waits, and once the holder is ended it continues normally.
+    /// </summary>
+    public void GateUpdate(string name, string table, string condition, int gateKey) =>
+        Fixture.Stack.AttackerSql(
+            $"CREATE OR REPLACE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN IF {condition} THEN PERFORM pg_advisory_xact_lock_shared({TestGateLockClass}, {gateKey}); END IF; RETURN NEW; END $$; " +
+            $"DROP TRIGGER IF EXISTS {name} ON {table}; CREATE TRIGGER {name} BEFORE UPDATE ON {table} FOR EACH ROW EXECUTE FUNCTION {name}();");
+
+    /// <summary>Removes a gate or hold trigger and its function, and nothing else.</summary>
+    public void DropTrigger(string name, string table) =>
+        Fixture.Stack.AttackerSql($"DROP TRIGGER IF EXISTS {name} ON {table}; DROP FUNCTION IF EXISTS {name}();", throwOnError: false);
+
+    /// <summary>Polls <paramref name="done"/> every 200 ms; fails with <paramref name="what"/> after <paramref name="timeout"/>.</summary>
+    public static async Task WaitUntilAsync(Func<bool> done, TimeSpan timeout, string what)
+    {
+        var until = DateTimeOffset.UtcNow + timeout;
+        while (!done())
+        {
+            Assert.True(DateTimeOffset.UtcNow < until, "timed out waiting: " + what);
+            await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>Stops the Worker (no import sweeper meanwhile) and returns the action that starts it again.</summary>
+    public Action StopWorker()
+    {
+        Fixture.Stack.Compose("stop worker", 120);
+        return () => Fixture.Stack.Compose("up -d --no-deps --wait worker", 240);
+    }
 
     public int SleepingBackends() => BusinessCount("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';");
 

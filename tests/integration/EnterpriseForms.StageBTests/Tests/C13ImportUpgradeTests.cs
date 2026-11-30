@@ -12,7 +12,11 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// <c>enterpriseforms/api:local</c> and <c>enterpriseforms/authority:local</c>) migrate the same database. The second run must apply exactly
 /// the C13 migrations, last and in order — business <c>BusinessC13ImportJobs</c> then <c>BusinessC13ImportLedgerEvidence</c> (owner decision
 /// 2026-11-29 item 4: the stored source-key MAC, the ledger reconciliation marker and the replaced guard functions), Authority
-/// <c>AuthorityC13ImportAuthorizations</c> — and leave the complete C13 schema with its guards. The scratch databases, the worktree
+/// <c>AuthorityC13ImportAuthorizations</c> — and leave the complete C13 schema with its guards. With the duplicate-ledger review corrections
+/// (4cb8b9ab: approved keyed-item count, forward-only reconciliation attempts, <c>ck_import_jobs_ledger_attempts</c>, two partial indexes,
+/// replaced guard functions) the upgraded business import schema is compared, object by object, with the stack's freshly migrated one:
+/// columns with types, nullability and defaults; constraint definitions; index definitions; user triggers; guard function sources; the
+/// runtime role's table and column grants. The scratch databases, the worktree
 /// and the pre-C13 images are removed afterwards. Only the schema is upgraded (no pre-C13 rows are seeded); the constraint rewrite of
 /// <c>user_notifications</c> over existing rows is therefore not exercised here. Release-testing only (C-131); the image builds make this
 /// the slowest C13 class (several minutes on a warm Docker cache).
@@ -106,6 +110,32 @@ public sealed class C13ImportUpgradeTests(StageBFixture fixture)
             Assert.Equal("2", AuthorityScratch("SELECT count(*) FROM pg_tables WHERE schemaname = 'authority' AND tablename IN ('import_authorizations','import_authorization_items');"));
             Assert.Equal("2", AuthorityScratch("SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_import_authorization_update','trg_import_authorization_item_update');"));
             Assert.Equal("f", AuthorityScratch($"SELECT CASE WHEN has_table_privilege('{authorityRuntime}', 'authority.import_authorizations', 'DELETE') THEN 't' ELSE 'f' END;"));
+
+            // Review corrections (4cb8b9ab) present after the upgrade: the three import_jobs columns, the attempts check, the two partial
+            // indexes, the forward-only rule and the clearable-MAC rule in the replaced guards.
+            Assert.Equal("3", Business("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'import_jobs' AND column_name IN ('approved_keyed_item_count', 'ledger_reconciliation_attempt_count', 'ledger_reconciliation_attempted_on');"));
+            Assert.Equal("1", Business("SELECT count(*) FROM pg_constraint WHERE conname = 'ck_import_jobs_ledger_attempts' AND connamespace = 'public'::regnamespace;"));
+            Assert.Equal("2", Business("SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('ix_import_jobs_ledger_reconciliation', 'ix_import_job_rows_ledger_mac');"));
+            Assert.Contains("IMPORT_JOB_LEDGER_ATTEMPTS_FORWARD_ONLY", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_jobs_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
+            Assert.Contains("RegisteredNotCommitted", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_job_rows_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
+
+            // The upgraded business import schema equals the stack's freshly migrated one, object by object.
+            const string Tables = "('import_jobs','import_job_parts','import_job_rows','import_duplicate_keys','import_duplicate_mac_keys')";
+            foreach (var (what, sql) in new[]
+            {
+                ("columns", $"SELECT string_agg(table_name || '.' || column_name || ':' || data_type || ':' || coalesce(character_maximum_length::text, '') || ':' || is_nullable || ':' || coalesce(column_default, ''), ',' ORDER BY table_name, column_name) FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN {Tables};"),
+                ("constraints", $"SELECT string_agg(conrelid::regclass::text || '.' || conname || ':' || pg_get_constraintdef(oid), ' | ' ORDER BY conrelid::regclass::text, conname) FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conrelid::regclass::text IN {Tables} AND contype IN ('p','c','f','u','x');"),
+                ("indexes", $"SELECT string_agg(indexdef, ' | ' ORDER BY indexname) FROM pg_indexes WHERE schemaname = 'public' AND tablename IN {Tables};"),
+                ("triggers", $"SELECT string_agg(tgrelid::regclass::text || '.' || tgname || ':' || tgenabled, ',' ORDER BY tgname) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text IN {Tables};"),
+                ("guard functions", "SELECT string_agg(proname || ':' || md5(prosrc) || ':' || coalesce(array_to_string(proconfig, ';'), ''), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('import_jobs_guard','import_job_parts_guard','import_job_rows_guard','import_ledger_insert_only_guard');"),
+                ("table grants", $"SELECT string_agg(table_name || ':' || privilege_type, ',' ORDER BY table_name, privilege_type) FROM information_schema.role_table_grants WHERE grantee = '{businessRuntime}' AND table_schema = 'public' AND table_name IN {Tables};"),
+                ("column grants", $"SELECT string_agg(table_name || '.' || column_name || ':' || privilege_type, ',' ORDER BY table_name, column_name, privilege_type) FROM information_schema.column_privileges WHERE grantee = '{businessRuntime}' AND table_schema = 'public' AND table_name IN {Tables} AND privilege_type = 'UPDATE';"),
+            })
+            {
+                var fresh = fixture.Stack.AttackerSql(sql).Trim();
+                Assert.NotEqual(string.Empty, fresh);
+                Assert.True(fresh == Business(sql), "the upgraded import schema differs from the fresh one: " + what);
+            }
 
             // 4. A second run of the branch migrators is a no-op (idempotent upgrade).
             Migrate("enterpriseforms/api:local", Network("business-db"), "ConnectionStrings__BusinessDbMigration", businessConnection, businessRuntime);
