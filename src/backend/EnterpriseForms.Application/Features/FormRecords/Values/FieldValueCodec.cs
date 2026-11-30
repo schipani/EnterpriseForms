@@ -30,7 +30,20 @@ public static class FieldDataTypes
 /// </summary>
 public static class FieldValueCodec
 {
-    public static FieldValueRowBase CreateRow(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId)
+    public static FieldValueRowBase CreateRow(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId) =>
+        CreateRowCore(field, element, options, wireValue, tenantId, formRecordId, fieldValueItemId, now, actorUserId, requireAvailableOption: true);
+
+    /// <summary>
+    /// OPT-4G1 (C-222): re-encodes a value that is already stored (carry-forward of an unchanged value, a protection migration,
+    /// a protection reconciliation check). Identical to <see cref="CreateRow"/> except that a dropdown option is only required to
+    /// exist for the field: a deactivated option is kept as stored, never cleared or remapped (CLAUDE.md §2.2, §4G). Whether a
+    /// held unavailable option blocks a save is decided by the caller against the effective editable submission scope; a new
+    /// selection always goes through <see cref="CreateRow"/>.
+    /// </summary>
+    public static FieldValueRowBase CreateStoredRow(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId) =>
+        CreateRowCore(field, element, options, wireValue, tenantId, formRecordId, fieldValueItemId, now, actorUserId, requireAvailableOption: false);
+
+    private static FieldValueRowBase CreateRowCore(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId, bool requireAvailableOption)
     {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(options);
@@ -45,7 +58,7 @@ public static class FieldValueCodec
             FieldDataTypes.DateTime => new FieldDateTimeValue { FieldDateTimeValueId = Guid.CreateVersion7(), DateTimeValue = ValidateDateTime(field, validation, wireValue) },
             FieldDataTypes.Guid => new FieldGuidValue { FieldGuidValueId = Guid.CreateVersion7(), GuidValue = ValidateGuid(field, wireValue) },
             FieldDataTypes.Boolean => new FieldBooleanValue { FieldBooleanValueId = Guid.CreateVersion7(), BooleanValue = ValidateBoolean(field, wireValue) },
-            FieldDataTypes.Option => new FieldOptionValue { FieldOptionValueId = Guid.CreateVersion7(), FieldOptionId = ValidateOption(field, options, wireValue) },
+            FieldDataTypes.Option => new FieldOptionValue { FieldOptionValueId = Guid.CreateVersion7(), FieldOptionId = ValidateOption(field, options, wireValue, requireAvailableOption) },
             _ => throw new BusinessException("INVALID_REQUEST", 422, $"field '{field.FieldKey}' of type {field.FieldDataType} does not accept values"),
         };
         row.TenantId = tenantId;
@@ -292,7 +305,7 @@ public static class FieldValueCodec
         _ => throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be true or false"),
     };
 
-    private static Guid ValidateOption(FieldDefinition field, IReadOnlyList<FieldOption> options, string value)
+    private static Guid ValidateOption(FieldDefinition field, IReadOnlyList<FieldOption> options, string value, bool requireAvailable)
     {
         var option = options.FirstOrDefault(o => o.FieldDefinitionId == field.FieldDefinitionId && o.OptionKey == value);
         if (option is null)
@@ -300,9 +313,9 @@ public static class FieldValueCodec
             throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' has no option '{value}'") { FieldKeys = [field.FieldKey] };
         }
 
-        if (!option.IsActive)
+        if (requireAvailable && !option.IsActive)
         {
-            throw new BusinessException("ORGANIZATION_OPTION_DISABLED", 422, $"option '{value}' of field '{field.FieldKey}' is no longer available") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException(OptionUnavailableException.Code, 422, $"option '{value}' of field '{field.FieldKey}' is no longer available") { FieldKeys = [field.FieldKey] };
         }
 
         return option.FieldOptionId;
