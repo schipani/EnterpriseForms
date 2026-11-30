@@ -1271,3 +1271,40 @@ Executed on a fresh isolated `enterpriseforms-sectest` stack built from integrat
 acceptance remains blocked by C12-VF1. Required owner decisions: (1) R3 — accept the executed substitute and move the mid-stream switch
 case to MO-2's own verification, or keep it blocking until MO-2 exists; (2) F2 — defect or accepted behaviour; (3) authorization of a
 narrow F1 correction. R5 and R6 remain staging and production evidence (§18).
+
+### 20.2 Owner decisions and corrections (C-219; owner decisions of 2026-11-29; not acceptance)
+
+- **R3 (organization switch during a download).** The owner approved the substitute **within its tested scope only**: the use of a
+  download authorization from the same person's assertion naming another organization was tested and refused (Stage B
+  `C12VerificationFollowUpTests`, runs `20261129-125233-11d8c271` and `20261129-192737-25a1ff85`). **An actual organization switch during an
+  active download was not tested**, because the product does not implement organization switching. The original scenario is **not**
+  recorded as executed. The real switching test is transferred to MO-2 as a mandatory acceptance criterion
+  (`PHASE_C8_ORGANIZATION_ONBOARDING_OWNER_RECOVERY.md` MO-2): MO-2 is not accepted without verifying that a switch invalidates or terminates
+  an active export download.
+- **F1 corrected** (`cba6424a`, review corrections `b23ff073`). The shared menu content (`packages/ui` `menuContentClass`) is bounded by
+  Radix's measured available height and scrolls; focus, arrow keys, roles and Escape are unchanged; padding leaves room for the global
+  focus outline. Verified: `pb14-accessibility.spec.ts` signs out at 320×256 in every scan test and a new test reaches every account menu
+  action at 320×256 by pointer and keyboard, with an axe scan of the open menu scoped to the menu (a modal Radix menu marks the rest of the
+  page `aria-hidden`; axe's `aria-hidden-focus` accepts that for dialogs only — the closed page is scanned by the same tests).
+- **F2 corrected** (`ae182c4b`, review corrections `b23ff073`). Root cause: after a conflicting save or a reapply/discard reload the
+  editor refreshed only its own projection; the overview's cached projection stayed fresh for 15 s with no focus refetch. Now the
+  editor marks the other record reads stale (overview, list, history, the record's activity, related-list summaries) when it learns a
+  newer revision — on a conflict, on a reload, or when its own load is already newer — and drops its projection when it closes. Unsaved
+  values and the If-Match base are untouched; no polling. Verified with two authenticated users and real revisions:
+  `records-workspace.spec.ts` "Concurrent saves never overwrite silently" passes (the remaining R8 assertion).
+- **Runs** (fresh isolated sectest stack, `ae182c4b`/`b23ff073`): Stage B `C12VerificationFollowUpTests` 6/6 `20261129-192737-25a1ff85`
+  (R1, R2 and the R3 substitute re-executed); Playwright at `ae182c4b`: 43 passed, 1 failed (the unscoped open-menu axe scan,
+  `aria-hidden-focus`, corrected), 2 not run (serial); Playwright at `b23ff073`: pb14, records-workspace, navigation-header,
+  action-icons, people-administration **35/35 passed**; c12-pages and designer-ux passed at `ae182c4b`. vitest 744/744 (one earlier run under
+  machine load had 3 timing failures in `PeopleDirectoryPage.test.tsx`, 22/22 alone; recorded).
+- **AI review** (fresh-context Claude Code subagent, not independent human review): no blocking; 1 material (the open-menu axe scan, a
+  false positive, corrected) and 6 minor (the editor's own newer load, the cached edit base, activity and related summaries, outline
+  clipping, horizontal overflow, test strength — corrected except test strength, which the live run covers). Out of scope, pre-existing,
+  for the owner: a failed reload refetch is not distinguished from a successful one (`EditRecordPage` `loadLatest`; safe by If-Match), and
+  a 403/404 revocation in the editor does not remove cached record reads (a cached overview can render for up to 15 s; CLAUDE.md requires
+  revocation to invalidate cached projections).
+- **R4** unchanged (passed, §20). The retryable `Failed` card remains uncovered; a decision on adding it via a controlled outage is
+  requested with the C13 verification report.
+
+**Status:** every C12-VF1 closure criterion that can be executed is met (R1, R2, R4, R8; R3 within its approved substitute scope, with
+the switching test transferred to MO-2). R5 and R6 remain staging and production evidence (§18). C12 formal acceptance remains pending.
