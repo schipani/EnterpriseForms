@@ -254,6 +254,16 @@ public sealed class C13ImportFinalClosureTests
         Assert.All(world.Records.Created, c => Assert.DoesNotContain(C13ImportWorld.Stranger.ToString("D"), c.Values.Values));
     }
 
+    // ------------------------------------------------------------------ I-11: the requester binding cannot be relaxed
+
+    [Fact]
+    public void TheArchiveRequesterBindingCannotBeDisabledByConfiguration()
+    {
+        new ImportOptions().Validate();
+        var refused = Assert.Throws<InvalidOperationException>(() => new ImportOptions { RequireArchiveRequesterBinding = false }.Validate());
+        Assert.Contains("RequireArchiveRequesterBinding", refused.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(4, false)]
     [InlineData(5, true)]
