@@ -335,7 +335,7 @@ public sealed class PhaseC2RulesAndOptionsTests
         // The stored row is untouched by deactivation and still formats to its key (the UI marks it "no longer available").
         Assert.Equal("closed", WireOf(stored, status, options));
         // Saving the record with that selection still in the editable scope is blocked until it is replaced; nothing is rewritten.
-        Assert.Equal("ORGANIZATION_OPTION_DISABLED", Assert.Throws<BusinessException>(() => Apply(layout, [status], options, stored, new() { ["status"] = "closed" })).ErrorCode);
+        Assert.Equal("ORGANIZATION_OPTION_DISABLED", Assert.Throws<OptionUnavailableException>(() => Apply(layout, [status], options, stored, new() { ["status"] = "closed" })).ErrorCode);
         var replaced = Apply(layout, [status], options, stored, new() { ["status"] = "open" }).Rows;
         Assert.Equal("open", WireOf(replaced, status, options));
     }

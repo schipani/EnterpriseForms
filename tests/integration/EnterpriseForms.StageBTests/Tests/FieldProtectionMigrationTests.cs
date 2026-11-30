@@ -676,4 +676,54 @@ END $$;";
 
         return count;
     }
+
+    /// <summary>OPT-4G1-4: a published form with one dropdown (options open, retired) of the given protection, two records (one holding "retired"), and "retired" then deactivated by the designer.</summary>
+    private async Task<(StageBScenario Scenario, Guid FormId, Guid FieldId, Guid RetiredOptionId, List<Guid> Records)> DeactivatedOptionWorkspaceAsync(string name, string classification, string protectionMode)
+    {
+        var s = new StageBScenario(fixture, name);
+        await s.BootstrapAsync();
+        var formId = await s.CreateFormAsync("Options " + s.Name, s.Clerk);
+        var added = await fixture.Api.PostAsync($"/api/v1/form-definitions/{formId:D}/fields", s.Token(s.Designer), new { fieldKey = "case_status", fieldDisplayName = "Case status", fieldDescription = string.Empty, fieldDataType = "Option", options = new[] { new { optionKey = "open", optionDisplayText = "Open" }, new { optionKey = "retired", optionDisplayText = "Retired" } }, fieldClassification = classification, fieldProtectionMode = protectionMode, optionSelectionMode = "Single" });
+        Assert.Equal(HttpStatusCode.Created, added.Status);
+        var fieldId = added.Root.GetProperty("fieldDefinitionId").GetGuid();
+        await s.SaveDraftAsync(formId, StageBScenario.Layout("Options", StageBScenario.Section("main", "Main", StageBScenario.Field(fieldId, "select", "Case status", 4))));
+        await s.PublishAsync(formId, "v1 dropdown");
+        var records = new List<Guid>();
+        foreach (var value in new[] { "retired", "open" })
+        {
+            var created = await fixture.Api.PostAsync($"/api/v1/form-definitions/{formId:D}/records", s.Token(s.Clerk), new { values = new Dictionary<string, string> { ["case_status"] = value }, ownerTeamId = (Guid?)null });
+            Assert.Equal(HttpStatusCode.Created, created.Status);
+            records.Add(created.Root.GetProperty("formRecordId").GetGuid());
+            await s.WaitProjectionAsync(s.Clerk, records[^1]);
+        }
+
+        var retired = (await s.GetFormAsync(formId)).GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("fieldDefinitionId").GetGuid() == fieldId).GetProperty("options").EnumerateArray().Single(o => o.GetProperty("optionKey").GetString() == "retired");
+        var retiredId = retired.GetProperty("fieldOptionId").GetGuid();
+        var deactivated = await fixture.Api.SendAsync(HttpMethod.Put, $"/api/v1/form-definitions/{formId:D}/fields/{fieldId:D}/options", s.Token(s.Designer), new { changes = new object[] { new { fieldOptionId = retiredId, optionKey = "retired", optionDisplayText = "Retired", optionSortOrder = retired.GetProperty("optionSortOrder").GetInt32(), isActive = false } } }, null);
+        Assert.True(deactivated.IsSuccess, deactivated.Body);
+        return (s, formId, fieldId, retiredId, records);
+    }
+
+    /// <summary>
+    /// OPT-4G1-4 (C-222): the encrypt direction seals a deactivated option as stored, and the protection reconciliation's
+    /// logical-type check accepts it (an option of the field, whatever its availability) instead of reporting
+    /// LOGICAL_TYPE_MISMATCH and failing the migration.
+    /// </summary>
+    [Fact]
+    public async Task StrengtheningADropdownWhoseRecordHoldsADeactivatedOptionCompletesAndKeepsTheStoredOption()
+    {
+        var (s, formId, fieldId, _, records) = await DeactivatedOptionWorkspaceAsync("strengthen-deactivated-option", "Internal", "Standard");
+        var w = new Workspace(s, formId, fieldId, Guid.Empty, records);
+        var strengthened = await StrengthenAsync(w);
+        Assert.True(strengthened.IsSuccess, strengthened.Body);
+
+        var done = await WaitMigrationAsync(w, st => st.GetProperty("fullyEncrypted").GetBoolean() || MigrationState(st) == "Failed", TimeSpan.FromSeconds(240));
+        Assert.True(done.GetProperty("fullyEncrypted").GetBoolean(), done.GetRawText());
+        Assert.Equal("Completed", MigrationState(done));
+        Assert.Equal(0, done.GetProperty("migration").GetProperty("failedRecordCount").GetInt32());
+        Assert.Equal((2, 2), AuthorityOracle.RowsInAcceptedHeads(fixture.Stack, "field_encrypted_values", fieldId, records));
+        var value = (await s.WaitProjectionAsync(s.Clerk, records[0])).Root.GetProperty("record").GetProperty("values").EnumerateArray().Single(v => v.GetProperty("fieldKey").GetString() == "case_status");
+        Assert.Equal("retired", value.GetProperty("stringValue").GetString());
+        Assert.True(value.GetProperty("applicationEncrypted").GetBoolean());
+    }
 }
