@@ -18,11 +18,19 @@ namespace AuthorizationAuthority.Application.Features.Content;
 /// later commit must match it. The unique item id refuses a concurrent second binding.</item>
 /// </list>
 /// I-1 is decided against the complete current snapshot verified against the accepted head, never against business rows.
+/// <para>C-222 (OPT-4G1-4): a field value and a field selection are one identity class. An option field's protection migration
+/// turns a selection row (FieldSelection) into an encrypted row (FieldValue) or back under the same item id, in the same field and
+/// group occurrence (<see cref="ReprotectionRules"/>); the anchor stated above (field and group occurrence) is unchanged, so this is
+/// continuity, not a move. Every other kind change (value or selection to attachment, group entry or header) stays refused, and the
+/// binding keeps the item's original kind code.</para>
 /// </summary>
 public static class ContentItemIdentityRules
 {
     /// <summary>The identity anchor of one item, from its signed canonical bytes.</summary>
     public sealed record ItemAnchor(byte KindCode, Guid? FieldDefinitionId, Guid? FormRecordGroupId, Guid? GroupDefinitionId, Guid? FormDefinitionId);
+
+    /// <summary>The identity class of a manifest kind: a selection shares the value class (C-222).</summary>
+    public static byte IdentityClass(byte kindCode) => kindCode == (byte)ManifestItemKind.FieldSelection ? (byte)ManifestItemKind.FieldValue : kindCode;
 
     public static ItemAnchor Anchor(ManifestItemKind kind, RowCanonicalDocument document)
     {
@@ -30,7 +38,7 @@ public static class ContentItemIdentityRules
         Guid? Uuid(string column) => document.Column(column)?.AsUuid();
         return kind switch
         {
-            ManifestItemKind.FieldValue or ManifestItemKind.FieldSelection => new ItemAnchor((byte)kind, Required(Uuid(ContentDeltaRules.FieldColumn)), Uuid(ContentDeltaRules.GroupColumn), null, null),
+            ManifestItemKind.FieldValue or ManifestItemKind.FieldSelection => new ItemAnchor(IdentityClass((byte)kind), Required(Uuid(ContentDeltaRules.FieldColumn)), Uuid(ContentDeltaRules.GroupColumn), null, null),
             ManifestItemKind.Attachment => new ItemAnchor((byte)kind, Required(Uuid(ContentDeltaRules.FieldColumn)), null, null, null),
             ManifestItemKind.RepeatedGroup => new ItemAnchor((byte)kind, null, null, Required(Uuid("group_definition_id")), null),
             ManifestItemKind.RecordHeader => new ItemAnchor((byte)kind, null, null, null, Required(Uuid("form_definition_id"))),
@@ -41,7 +49,7 @@ public static class ContentItemIdentityRules
     public static ItemAnchor Anchor(ContentItemIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        return new ItemAnchor(identity.ManifestItemKindCode, identity.BoundFieldDefinitionId, identity.BoundFormRecordGroupId, identity.BoundGroupDefinitionId, identity.BoundFormDefinitionId);
+        return new ItemAnchor(IdentityClass(identity.ManifestItemKindCode), identity.BoundFieldDefinitionId, identity.BoundFormRecordGroupId, identity.BoundGroupDefinitionId, identity.BoundFormDefinitionId);
     }
 
     /// <summary>
@@ -59,13 +67,13 @@ public static class ContentItemIdentityRules
             throw Reused("ITEM_IDENTITY_DUPLICATE: one item id appears more than once in the candidate");
         }
 
-        var currentByKey = current.ToDictionary(c => ((byte)c.Kind, c.ItemId));
+        var currentByKey = current.GroupBy(c => (IdentityClass((byte)c.Kind), c.ItemId)).ToDictionary(g => g.Key, g => g.First());
         var newIds = new List<Guid>();
         var retained = new List<(Guid ItemId, ItemAnchor Anchor)>();
         foreach (var item in candidate)
         {
             var anchor = Anchor(item.Kind, item.Document);
-            if (currentByKey.TryGetValue(((byte)item.Kind, item.ItemId), out var existing))
+            if (currentByKey.TryGetValue((IdentityClass((byte)item.Kind), item.ItemId), out var existing))
             {
                 if (Anchor(existing.Kind, existing.Document) != anchor)
                 {
@@ -138,7 +146,7 @@ public static class ContentItemIdentityRules
                 ManifestItemId = item.ItemId,
                 OrganizationId = organizationId,
                 FormRecordId = formRecordId,
-                ManifestItemKindCode = anchor.KindCode,
+                ManifestItemKindCode = (byte)item.Kind,
                 BoundFieldDefinitionId = anchor.FieldDefinitionId,
                 BoundFormRecordGroupId = anchor.FormRecordGroupId,
                 BoundGroupDefinitionId = anchor.GroupDefinitionId,
