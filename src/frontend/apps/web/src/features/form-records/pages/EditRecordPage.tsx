@@ -9,6 +9,7 @@ import { ErrorPanel } from "../../support";
 import { isDirty, mergeEdits, withholdUnaccepted, type EditSnapshot, type FieldConflict } from "../components/editMerge";
 import { editableTargets, layoutValues, parseProjectionLayout, toGroupInfos, toGroups, toRendererFields, toValueMap } from "../components/recordModel";
 import { EditLayoutNotice } from "../components/VersionLayoutNotice";
+import { invalidateRecordReadsAfterNewerRevision, recordEditQueryKey, recordSideReads } from "../components/recordCache";
 
 /** The version of the record this editing session is based on: layout, fields and values all come from it (C-31). */
 interface EditBase {
@@ -55,7 +56,7 @@ export function EditRecordPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   // Phase C9: the editor reads the edit layout of the form's version behaviour (Hybrid views and edits with different versions).
-  const projection = useQuery({ queryKey: ["records", "projection", formRecordId, "edit"], queryFn: ({ signal }) => api.records.projection(formRecordId, signal, "edit").then((r) => r.result) });
+  const projection = useQuery({ queryKey: recordEditQueryKey(formRecordId), queryFn: ({ signal }) => api.records.projection(formRecordId, signal, "edit").then((r) => r.result) });
   const [base, setBase] = useState<EditBase | null>(null);
   const [values, setValues] = useState<ValueMap>({});
   const [groups, setGroups] = useState<GroupValueMap>({});
@@ -79,6 +80,21 @@ export function EditRecordPage() {
     }
   }, [projection.data, base]);
 
+  // C12-VF1 review m1: the editor's own load may already show a newer saved revision than the overview holds; mark the other record
+  // reads stale so the overview shows it when the user returns. Review m2: the editor's projection is dropped when the editor closes,
+  // so a later visit starts from a fresh read, never from a cached older base.
+  const loadedRevision = projection.data ? Number(projection.data.record.contentRevision) : null;
+  useEffect(() => {
+    if (loadedRevision === null) {
+      return;
+    }
+    const overview = queryClient.getQueryData<{ record: { contentRevision: number | string } }>(["records", "projection", formRecordId]);
+    if (overview && Number(overview.record.contentRevision) < loadedRevision) {
+      void invalidateRecordReadsAfterNewerRevision(queryClient, formRecordId);
+    }
+  }, [loadedRevision, formRecordId, queryClient]);
+  useEffect(() => () => queryClient.removeQueries({ queryKey: recordEditQueryKey(formRecordId), exact: true }), [formRecordId, queryClient]);
+
   const dirty = base !== null && !revoked && isDirty(base.snapshot, { values, groups });
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -95,11 +111,16 @@ export function EditRecordPage() {
       api.records.update(formRecordId, { expectedContentRevision: payload.revision, expectedLayoutVersionId: payload.layoutVersionId, values: payload.values, groups: payload.groups }).then((r) => r.result),
     onSuccess: async () => {
       leaving.current = true;
-      await queryClient.invalidateQueries({ queryKey: ["records"] });
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["records"] }), ...recordSideReads(formRecordId).map((queryKey) => queryClient.invalidateQueries({ queryKey }))]);
       await navigate({ to: "/app/records/$formRecordId", params: { formRecordId }, search: { saved: true } });
     },
     onError: (error) => {
       const presented = presentError(error);
+      if (presented.kind === "conflict") {
+        // C12-VF1 F2: the saved record has moved on (someone else saved, the layout changed or it was locked). The other views of the
+        // record are refreshed the next time they are shown; this editor and its unsaved changes are untouched.
+        void invalidateRecordReadsAfterNewerRevision(queryClient, formRecordId);
+      }
       // A 403 that names fields (for example a read-only field) is a validation answer, not lost access; so is "editing
       // shared fields is not enabled", which is shown as an error rather than clearing the page.
       if ((presented.kind === "access-denied" || presented.kind === "not-found") && presented.fieldKeys.length === 0 && presented.code !== "CONTRIBUTOR_WRITES_DISABLED") {
@@ -214,6 +235,10 @@ export function EditRecordPage() {
         return;
       }
       const next = baseOf(latest.data);
+      if (Number(latest.data.record.contentRevision) !== Number(base.projection.record.contentRevision)) {
+        // C12-VF1 F2: the overview, list and history still hold the older revision; refresh them when they are shown again.
+        void invalidateRecordReadsAfterNewerRevision(queryClient, formRecordId);
+      }
       if (keepMine) {
         const mine = { values, groups };
         // Phase C9 (D9-5): the latest version may come with another edit layout; what it cannot take is withheld and shown.

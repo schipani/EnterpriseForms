@@ -124,7 +124,11 @@ test.describe("Phase C4 record workspace", () => {
     formBRecord = await createRecord(clerk, formB, { subject_line: `B record ${run}` });
     sharedRecord = recordsA[4]!;
     const readerId = await userId(clerk, /Riley Reader/);
-    await clerk.post(`/api/v1/form-records/${sharedRecord}/shares`, { recipientUserId: readerId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["subject_line"] });
+    // Phase C10 made a share a human share command that needs the step-up (the development-only stand-in here, as the share dialog sends).
+    // The record's content commit may still be settling, so the share is retried until the Authority accepts it.
+    await expect(async () => {
+      await clerk.post(`/api/v1/form-records/${sharedRecord}/shares`, { recipientUserId: readerId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["subject_line"], useDevelopmentStepUp: true });
+    }).toPass({ timeout: 60_000 });
     await signOut(page);
   });
 
