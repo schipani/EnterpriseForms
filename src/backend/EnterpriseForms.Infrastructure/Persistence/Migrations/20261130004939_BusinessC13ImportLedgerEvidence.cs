@@ -22,7 +22,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
         /// <c>import_jobs.outcome_evidence_read_on</c> is set once, on an approved terminal job, when its outcomes were derived from the Authority's
         /// complete evidence; the update that sets it on a job that has already ended may correct the job's committed, registered-only, not-started
         /// and committed document version counts in the evidence direction only (committed and document versions never fall, not started never
-        /// rises, registered-only plus not started never rises, and the three never exceed the job's item count: a business data error that the
+        /// rises, registered-only plus not started never rises, and the three never exceed the job's approved (valid) item count, which is frozen
+        /// on a terminal job, so Invalid and Excluded rows can never be counted (fourth AI review F4): a business data error that the
         /// evidence shows committed under the import may become committed, third AI review minor 3); otherwise a terminal job's counts stay
         /// frozen. The queue index serves both reconciliations. Third AI review: the sweeper's attempt counters are
         /// <c>evidence_reconciliation_attempt_count</c>/<c>_attempted_on</c> (they count both reconciliations; minor 8) and
@@ -85,7 +86,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                                        AND NEW.committed_item_count >= OLD.committed_item_count AND NEW.not_started_item_count <= OLD.not_started_item_count
                                        AND NEW.committed_document_version_count >= OLD.committed_document_version_count
                                        AND NEW.registered_only_item_count + NEW.not_started_item_count <= OLD.registered_only_item_count + OLD.not_started_item_count
-                                       AND NEW.committed_item_count + NEW.registered_only_item_count + NEW.not_started_item_count <= NEW.item_count)
+                                       AND NEW.committed_item_count + NEW.registered_only_item_count + NEW.not_started_item_count <= NEW.valid_item_count)
                            OR NEW.sealed_job_seed_bytes IS DISTINCT FROM OLD.sealed_job_seed_bytes AND NEW.sealed_job_seed_bytes IS NOT NULL
                            OR NEW.job_seed_wrapped_key_bytes IS DISTINCT FROM OLD.job_seed_wrapped_key_bytes AND NEW.job_seed_wrapped_key_bytes IS NOT NULL) THEN
                         RAISE EXCEPTION 'IMPORT_JOB_TERMINAL' USING ERRCODE = 'check_violation';

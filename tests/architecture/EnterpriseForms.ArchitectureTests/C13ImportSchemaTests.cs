@@ -250,7 +250,7 @@ public sealed class C13ImportSchemaTests
             + "                                       AND NEW.committed_item_count >= OLD.committed_item_count AND NEW.not_started_item_count <= OLD.not_started_item_count\n"
             + "                                       AND NEW.committed_document_version_count >= OLD.committed_document_version_count\n"
             + "                                       AND NEW.registered_only_item_count + NEW.not_started_item_count <= OLD.registered_only_item_count + OLD.not_started_item_count\n"
-            + "                                       AND NEW.committed_item_count + NEW.registered_only_item_count + NEW.not_started_item_count <= NEW.item_count)\n";
+            + "                                       AND NEW.committed_item_count + NEW.registered_only_item_count + NEW.not_started_item_count <= NEW.valid_item_count)\n";
         const string RowMacOnce = "                IF OLD.source_key_mac_hex IS NOT NULL AND (NEW.source_key_mac_hex IS DISTINCT FROM OLD.source_key_mac_hex OR NEW.duplicate_mac_key_version IS DISTINCT FROM OLD.duplicate_mac_key_version)\n"
             + "                   AND NOT (NEW.source_key_mac_hex IS NULL AND NEW.duplicate_mac_key_version IS NULL AND NEW.row_outcome_code = OLD.row_outcome_code\n"
             + "                            AND OLD.row_outcome_code IN ('Invalid','Excluded','DataError','NotStarted','RegisteredNotCommitted','ChangedOutsideImport')\n"

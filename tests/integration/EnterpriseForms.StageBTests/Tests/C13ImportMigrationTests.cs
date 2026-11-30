@@ -9,7 +9,8 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// fresh stack (business <c>BusinessC13ImportJobs</c> and, owner decision 2026-11-29 item 4, <c>BusinessC13ImportLedgerEvidence</c>, which
 /// adds the stored source-key MAC, the ledger reconciliation marker and replaced guard functions and, with the duplicate-ledger review
 /// corrections of 4cb8b9ab, the frozen approved keyed-item count, the forward-only reconciliation attempt count and instant, the check
-/// <c>ck_import_jobs_evidence_attempts</c>, the partial indexes <c>ix_import_jobs_ledger_reconciliation</c> and <c>ix_import_job_rows_ledger_mac</c>
+/// <c>ck_import_jobs_evidence_attempts</c>, the partial index <c>ix_import_job_rows_ledger_mac</c> (and the queue index, now
+/// <c>ix_import_jobs_evidence_reconciliation</c>; the earlier name <c>ix_import_jobs_ledger_reconciliation</c> no longer exists)
 /// and the MAC clearing rule and, with the late outcome reconciliation of bf2abf66, the evidence marker <c>outcome_evidence_read_on</c>, its
 /// check <c>ck_import_jobs_outcome_evidence</c>, the queue index renamed <c>ix_import_jobs_evidence_reconciliation</c> with its wider predicate,
 /// the one-time evidence-direction count correction of a terminal job and MAC clearing also requiring the marker; Authority <c>AuthorityC13ImportAuthorizations</c>) — applied (history), exactly the expected tables, columns,
@@ -581,11 +582,20 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Refused(h.RuntimeAfterSetupSql(provisional, $"{Correct} {p}; UPDATE import_job_rows SET row_outcome_code = 'NotStarted' {p} AND row_outcome_code = 'Committed';"), "IMPORT_JOB_ROW_COMMITTED_FINAL"); // a correction never moves a row away from Committed
 
         // Third AI review minor 3: a business data error that the evidence shows committed under the import may become committed in the
-        // correction (committed rises while registered-only plus not started does not; the three never exceed the item count).
+        // correction (committed rises while registered-only plus not started does not; fourth AI review F4: the three never exceed the job's
+        // approved (valid) item count, frozen on a terminal job).
         var dataError = $"ALTER TABLE import_jobs DISABLE TRIGGER USER; UPDATE import_jobs SET outcome_evidence_read_on = NULL, committed_item_count = 0, not_started_item_count = 0 {p}; ALTER TABLE import_jobs ENABLE TRIGGER USER;";
         Accepted(h.RuntimeAfterSetupSql(dataError, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = committed_item_count + 1, import_job_revision = import_job_revision + 1 {p};"));
         Refused(h.RuntimeAfterSetupSql(dataError, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = item_count + 1, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL");
         Refused(h.RuntimeAfterSetupSql(dataError, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = committed_item_count + 1, registered_only_item_count = registered_only_item_count + 1, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL");
+
+        // Fourth AI review F4: with Invalid and Excluded rows in the job (item_count above valid_item_count), a "correction" that counts them as
+        // committed is refused even though it stays within the item count; the legitimate correction of the one approved item is still accepted.
+        var withUnapproved = $"ALTER TABLE import_jobs DISABLE TRIGGER USER; UPDATE import_jobs SET outcome_evidence_read_on = NULL, committed_item_count = 0, not_started_item_count = 0, item_count = valid_item_count + 2, error_item_count = error_item_count + 1, excluded_item_count = excluded_item_count + 1 {p}; ALTER TABLE import_jobs ENABLE TRIGGER USER;";
+        Accepted(h.RuntimeAfterSetupSql(withUnapproved, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = valid_item_count, import_job_revision = import_job_revision + 1 {p};"));
+        Refused(h.RuntimeAfterSetupSql(withUnapproved, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = valid_item_count + error_item_count, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL");
+        Refused(h.RuntimeAfterSetupSql(withUnapproved, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = valid_item_count + excluded_item_count, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL");
+        Refused(h.RuntimeAfterSetupSql(withUnapproved, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = item_count, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL");
 
         // Check constraints hold where the trigger permits the update.
         Refused(Runtime($"UPDATE import_jobs SET owner_subject_kind = 'Team', import_job_revision = import_job_revision + 1 {v};"), "ck_import_jobs_owner");

@@ -867,9 +867,11 @@ tests `C13ImportThirdReviewTests`):
   in the one ordering where the earlier import's rows became visible after the later import had checked (two approvals at the same time:
   the later import's business approval committed while the earlier one was still being approved at the Authority), the earlier approval,
   which now stores its MACs under the organization's import lock, yields each keyed row that such a later import holds not yet registered
-  (a per-item `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`, written at approval; `yieldedItemCount` in the approval audit). Exactly one of two
-  imports therefore imports the key, whatever order their steps run in; the other's report names the code, whose sentence now says to
-  re-import these rows after the other import ends.
+  (a per-item `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`, written at approval; `yieldedItemCount` in the approval audit). Two imports of one key
+  therefore never both import it, whatever order their steps run in. Stated exactly (fourth AI review F1): when neither row is refused by
+  its create path or given up for another reason, exactly one of the two imports the key; a row whose create path refused is always
+  yielded to (it may hold a commit), so with such a refusal the key may be imported by neither import, and the other row's report names the
+  code (whose sentence is in the fourth review's F5 below).
 - **Minors.** (1) The reconciliation queue query adds `terminal_on IS NOT NULL` (and the new stop marker), so its predicate implies the
   partial index's filter exactly. (2) The lookup of other imports' stored MACs casts the MAC array to the column's type
   (`character(64)[]`), so the comparison is `bpchar = bpchar` and `ix_import_job_rows_ledger_mac` is usable whatever type the driver infers;
@@ -877,7 +879,8 @@ tests `C13ImportThirdReviewTests`):
   import becomes `Committed` (only that transition; a data error still never becomes registered-only or changed outside the import). The
   guard's count rule in the update that sets `outcome_evidence_read_on` is relaxed exactly for it: committed and document versions never
   fall, not started never rises, registered-only plus not started never rises (it replaced "their total never rises", since the count moves
-  from the uncounted data errors to committed), and the three never exceed the job's item count. (4) A job whose reconciliation stopped on
+  from the uncounted data errors to committed), and the three never exceed the job's approved (valid) item count (fourth AI review F4; it
+  first said the item count, which includes Invalid and Excluded rows). (4) A job whose reconciliation stopped on
   an integrity failure (the evidence names another authorization, `IMPORT_AUTHORIZATION_REPOINTED`; or its stored duplicate-ledger evidence
   is not whole) is not an outage: `import_jobs.evidence_reconciliation_stopped_on` is set once, in the stop that could not verify the
   evidence (with an incident from the execution or the sweeper's expiry) or by the sweeper's first failed reconciliation (with one
@@ -896,17 +899,59 @@ tests `C13ImportThirdReviewTests`):
   the stop marker, the relaxed count rule, the index filter). A development or sectest database migrated with an earlier version of it must
   be recreated (`down -v`); the upgrade path from `main` is unaffected.
 - **Residuals (minor 10).** (a) A job whose ledger never reconciles (an Authority that stays unavailable, or a reconciliation stopped on an
-  integrity failure) keeps blocking the source keys of its rows for every later import of the organization (`IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`):
-  fail closed, with an incident where integrity is the cause; an operator resolves it (Phase C16). (b) A SQL-capable attacker on BusinessDb
-  can copy stored MACs into the rows of a fake open job and so block those keys for other imports: availability only, never a duplicate
-  record, since a planted row can only make an import yield. (c) A `DataError` row whose record the Authority committed (a refusal of the
-  create path after the commit) is not consulted by other imports' checks until its ledger entry is written from the evidence (the next
-  step, the job's end or the sweeper), as before.
+  integrity failure) keeps blocking the source keys of its rows for every later import of the organization (`IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`,
+  or `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT` for a stopped reconciliation, fourth AI review F5): fail closed, with an incident where
+  integrity is the cause; an operator resolves it (Phase C16). (b) A SQL-capable attacker on BusinessDb can copy stored MACs into the rows
+  of a fake open job and so block those keys for other imports: availability only, never a duplicate record, since a planted row can only
+  make an import yield. (c) Withdrawn by the fourth AI review (F1): a `DataError` row whose record the Authority committed (a refusal of the
+  create path after the commit) was not consulted by other imports' checks until its ledger entry was written, so another import could
+  commit a second record of the key in between; it is now consulted (below).
 - **Test enablement (Stage B).** The import endpoints take the caller's context through the IX-4 rule of `SearchTestingSession`, as the
   export endpoints do: in the `Testing` environment only, a caller without a browser session may name an Authority session of the same
   identity with `X-Testing-Session-Digest`; the header is ignored everywhere else (architecture test
   `C13ImportSchemaTests.TheImportEndpointsHonourTheTestingSessionHeaderOnlyInTheTestingEnvironmentAsTheExportEndpointsDo`). Nothing else
   about authentication changes.
+
+Fourth AI review of the Import Center (one Claude Code subagent, 2026-11-29; not an independent human review; Dev/Test, unreviewed; contract
+tests `C13ImportFourthReviewTests`; Stage B not run):
+
+- **A refused create path that committed (F1, material).** The create path can refuse an item with a 4xx after the Authority committed
+  its content (for example its read-back answers 403 or 404 with a head already accepted). The row became a `DataError` after the guard
+  lock was released, no ledger entry was written (that happens on success only), and other imports' holder lookup skipped every
+  `DataError` row, so until this import's next step backfilled the entry, another import of the same key found neither an entry nor a
+  holder and committed a second record. Two corrections: (a) the holder lookup (`FindImportRowsHoldingLedgerMacAsync`) skips only a
+  `DataError` row that is a yield (its issue codes hold `IMPORT_DUPLICATE_DETECTED`, `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT` or
+  `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`; `ImportErrorCodes.IsDuplicateYield`); any other data error of an open or unreconciled import
+  is a holder that is always yielded to (`MustYieldTo`), since it may hold a commit and its import never commits it again. Two yields
+  never hold each other's key, so the M-C property holds as restated above. This is fail closed: a data error of another kind (for example
+  a value refused at execution time) also keeps its key from other imports until its import ends with a reconciled ledger (availability
+  only). (b) With duplicate detection, the refusal reads the item's Authority evidence (a one-item page at its Authority ordinal) under the
+  organization's import lock before it writes the outcome: a first content head committed under this import makes the row `Committed`
+  and writes its ledger entry from the MAC stored at approval in the same transaction, so the next import's check under the lock meets the
+  entry (`IMPORT_DUPLICATE_DETECTED`); otherwise the row is a data error with the create path's code. When that evidence cannot be read (an
+  outage), the data error stays a holder under (a) and the job's next step, its end or the sweeper derive the commit later. Without
+  duplicate detection the refusal remains a data error corrected from the evidence at the job's end (third review minor 3).
+- **Every retained key version at approval (F2).** The approval's yield to a later import whose approval became visible first looked the
+  other import's rows up under the current MAC key version only; a version added between the two approvals hid them. It now computes each
+  keyed item's MAC under every retained version under the lock, as the commit check does (`ItemMacsAsync`, shared). A retained version
+  that refuses authentication at that point fails the job with an integrity incident and revokes the unbound Authority approval; an
+  unavailable key service answers 503 (approving again replays the identical Authority approval).
+- **Order at storage precision (F3).** The approval passed the Authority's in-memory approval time (100 ns ticks) while other jobs' times
+  come from PostgreSQL (microseconds), so two approvals within one microsecond could be ordered differently by the two imports. The stored
+  approval time is truncated to microseconds when it is written, and the total order (`Precedes`) compares both times at that precision
+  everywhere it is evaluated.
+- **Correction bound (F4).** The guard's evidence-direction correction bounded committed + registered-only + not started by `item_count`,
+  which includes Invalid and Excluded rows; it is now bounded by `valid_item_count` (the approved item count, frozen on a terminal job),
+  in the unmerged migration `BusinessC13ImportLedgerEvidence` (edited in place again; recreate dev and sectest databases), the contract
+  tests' guard emulation, the architecture test and the Stage B migration test (refused cases counting Invalid or Excluded rows).
+- **Accurate duplicate text (F5).** The `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT` sentence now says the other import "has not finished, or whose
+  results are not yet confirmed" and to re-import once it has finished and its results are confirmed. A holder whose import's
+  reconciliation stopped on an integrity failure yields with the distinct `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`, whose sentence routes
+  the importer to a security administrator (no value, no job identity).
+- **Minors.** (F6) The yield loads only the yielding row, by job and item path (`FindImportJobRowAsync`, `uq_import_job_rows_path`), not
+  every row of the job under the organization lock. (F7) Each unexpected per-job sweeper failure is reported with its job id, sweep phase
+  and exception type name (`ImportSweepResult.UnexpectedFailures`; never the message or a payload), and the Worker logs one warning per job
+  besides the count.
 
 ## 4. Revocation and G10
 

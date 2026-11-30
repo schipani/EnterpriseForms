@@ -60,6 +60,26 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     }
 
     /// <summary>
+    /// Fourth AI review F1 (b): the Authority's evidence of one item of the job, as the user: the one-item page at the item's Authority ordinal
+    /// (<paramref name="itemOrdinal"/>, the ordinal its evidence carried), checked against the bound job and authorization as
+    /// <see cref="EvidenceAsync"/> does; when that page holds another item, every page is read and the item found by path. Null when the
+    /// Authority holds no such item.
+    /// </summary>
+    public async Task<AuthorityImportItemEvidence?> ItemEvidenceAsync(RequestContext context, ImportJob job, int itemOrdinal, string itemPath, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(job);
+        var page = await authority.GetEvidenceAsync(context.ToDelegatedUser(), new AuthorityImportEvidenceRequest(job.TenantId, job.ImportJobId, Math.Max(itemOrdinal, 0), 1), cancellationToken).ConfigureAwait(false);
+        if (page.ImportJobId != job.ImportJobId || (job.AuthorityImportAuthorizationId is { } bound && page.ImportAuthorizationId != bound))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false);
+        }
+
+        return page.Items.SingleOrDefault(i => i.ItemPath == itemPath)
+               ?? (await EvidenceAsync(context, job, cancellationToken).ConfigureAwait(false)).SingleOrDefault(i => i.ItemPath == itemPath);
+    }
+
+    /// <summary>
     /// Owner decision 2026-11-29 (item 4; §3.9): stages, in <paramref name="scope"/>, the duplicate-ledger entry of every item the Authority's
     /// evidence shows committed under this import (<c>FirstContentCommittedUnderImport</c>; the record id is the evidence's, the deterministic
     /// derived id) from the keyed source-key MAC stored on its row at approval, and, when any item is committed, the source digest entry from the

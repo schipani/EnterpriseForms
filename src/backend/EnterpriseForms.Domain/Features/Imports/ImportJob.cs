@@ -367,13 +367,13 @@ public static class ImportRowOutcomes
     public static readonly IReadOnlyList<string> All = [Valid, Invalid, Excluded, Committed, RegisteredNotCommitted, NotStarted, DataError, ChangedOutsideImport];
 
     /// <summary>
-    /// Outcomes another import's duplicate check does not yield to: not approved (Invalid, Excluded) or given up or refused before or by the
-    /// create path (DataError; a yielding row is one, so two imports of one key never both yield, third AI review M-C). The row of an open (or
-    /// unreconciled) import in any other outcome may hold, or come to hold, a committed record (M2). A DataError row can hold a record only when
-    /// the create path refused after the Authority committed it; the evidence then makes it Committed and its ledger entry is written from the
-    /// evidence (third AI review minor 3).
+    /// Outcomes another import's duplicate check never yields to: not approved (Invalid, Excluded). Fourth AI review F1: <c>DataError</c> is not
+    /// among them, because the create path may have refused after the Authority committed the record (until the evidence makes the row
+    /// Committed and its ledger entry is written); only a <c>DataError</c> row that is a yield (its issue codes say it gave the key up; the
+    /// Application's <c>ImportErrorCodes.DuplicateYieldCodes</c>) is not a holder, so two imports of one key never yield to each other's yield
+    /// (third AI review M-C). The row of an open (or unreconciled) import in any other outcome may hold, or come to hold, a committed record (M2).
     /// </summary>
-    public static readonly IReadOnlySet<string> NeverCommitted = new HashSet<string>(StringComparer.Ordinal) { Invalid, Excluded, DataError };
+    public static readonly IReadOnlySet<string> NeverCommitted = new HashSet<string>(StringComparer.Ordinal) { Invalid, Excluded };
 
     /// <summary>The final outcomes, once a terminal job's ledger is reconciled, that are not a commit (their stored MACs may be cleared at erasure).</summary>
     public static readonly IReadOnlySet<string> FinalNotCommitted = new HashSet<string>(StringComparer.Ordinal) { Invalid, Excluded, DataError, NotStarted, RegisteredNotCommitted, ChangedOutsideImport };

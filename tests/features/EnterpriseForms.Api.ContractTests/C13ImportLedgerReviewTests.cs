@@ -278,10 +278,12 @@ public sealed class C13ImportLedgerReviewTests
         Assert.Null(Job(world, broken).LedgerReconciledOn);
         Assert.Single(world.Incidents.Observations);
 
-        // An unreconciled job's approved rows keep counting as possible commits for other imports of the keys (fail closed).
+        // An unreconciled job's approved rows keep counting as possible commits for other imports of the keys (fail closed); fourth AI review
+        // F5: since its reconciliation stopped, the yield says so (a security administrator resolves it), not that the other import may finish.
         var later = await ApprovedAsync(world, C13ImportWorld.Csv("name,amount,due,status,key", "again,9,2026-02-01,open,xK1"), "import-key-0003");
         var done = await world.RunToEndAsync(later);
-        Assert.Contains(done.RowIssues, r => r.Codes.Contains(ImportErrorCodes.DuplicateInActiveImport));
+        Assert.Contains(done.RowIssues, r => r.Codes.Contains(ImportErrorCodes.DuplicateHeldByStoppedImport));
+        Assert.DoesNotContain(done.RowIssues, r => r.Codes.Contains(ImportErrorCodes.DuplicateInActiveImport));
     }
 
     [Fact]

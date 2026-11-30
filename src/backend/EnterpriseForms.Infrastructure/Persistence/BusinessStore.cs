@@ -1199,6 +1199,9 @@ WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner} AND 
         public Task<List<Domain.Features.Imports.ImportJobRow>> GetImportJobRowsAsync(Guid importJobId, CancellationToken cancellationToken) =>
             context.ImportJobRows.AsTracking().Where(r => r.ImportJobId == importJobId).OrderBy(r => r.ItemOrdinal).ToListAsync(cancellationToken);
 
+        public Task<Domain.Features.Imports.ImportJobRow?> FindImportJobRowAsync(Guid importJobId, string itemPath, CancellationToken cancellationToken) =>
+            context.ImportJobRows.AsTracking().SingleOrDefaultAsync(r => r.ImportJobId == importJobId && r.ItemPath == itemPath, cancellationToken);
+
         // The lease statements touch only the two lease columns (the job guard lets a lease-only update through without a revision change).
         public async Task<bool> TryAcquireImportJobLeaseAsync(Guid importJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken) =>
             await context.Database.ExecuteSqlInterpolatedAsync($@"UPDATE import_jobs SET job_lease_owner_text = {leaseOwner}, job_lease_expires_on = {leaseExpiresOn}
@@ -1254,10 +1257,14 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
                                join j in context.ImportJobs.AsNoTracking() on r.ImportJobId equals j.ImportJobId
                                where j.TenantId == tenantId && r.ImportJobId != excludedImportJobId && !NeverCommittedImportRowOutcomes.Contains(r.RowOutcomeCode)
                                      && j.DuplicateDetectionEnabled && (!TerminalImportJobStates.Contains(j.ImportJobState) || j.LedgerReconciledOn == null)
-                               select new { r.ImportJobId, j.ApprovedOn, j.ImportJobState, r.RowOutcomeCode, r.DuplicateMacKeyVersion, r.SourceKeyMacHex })
+                               select new { r.ImportJobId, j.ApprovedOn, j.ImportJobState, j.EvidenceReconciliationStoppedOn, r.RowOutcomeCode, r.RowIssueCodesJson, r.DuplicateMacKeyVersion, r.SourceKeyMacHex })
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
-            return [.. found.Where(f => f.DuplicateMacKeyVersion is { } version && wanted.Contains((version, f.SourceKeyMacHex!)))
-                .Select(f => new ImportLedgerMacHolder(f.ImportJobId, f.ApprovedOn, !TerminalImportJobStates.Contains(f.ImportJobState), f.RowOutcomeCode, f.DuplicateMacKeyVersion!.Value, f.SourceKeyMacHex!))];
+
+            // Fourth AI review F1: a data error is a possible holder unless it is a yield (its issue codes, parsed here; the MAC match bounds the rows).
+            return [.. found.Where(f => f.DuplicateMacKeyVersion is { } version && wanted.Contains((version, f.SourceKeyMacHex!))
+                                        && !Application.Features.Imports.ImportErrorCodes.IsDuplicateYield(f.RowOutcomeCode, f.RowIssueCodesJson))
+                .Select(f => new ImportLedgerMacHolder(f.ImportJobId, f.ApprovedOn, !TerminalImportJobStates.Contains(f.ImportJobState), f.RowOutcomeCode, f.DuplicateMacKeyVersion!.Value, f.SourceKeyMacHex!,
+                    f.EvidenceReconciliationStoppedOn is not null))];
         }
 
         public Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken) =>

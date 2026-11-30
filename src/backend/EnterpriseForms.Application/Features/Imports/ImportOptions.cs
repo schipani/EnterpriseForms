@@ -144,10 +144,31 @@ public static class ImportErrorCodes
     public const string DuplicateDetectedAtCommit = "IMPORT_DUPLICATE_DETECTED";
 
     /// <summary>
-    /// A record key that another import of the organization approved for the same form and that it may have committed: that import is still
-    /// open, or ended without a reconciled duplicate ledger (a per-item outcome; never imported twice; duplicate-ledger review M2; no value).
+    /// A record key that another import of the organization approved for the same form and that it may have committed: that import has not
+    /// finished, or it ended and its results are not yet confirmed (its duplicate ledger is not reconciled from the Authority's evidence) (a
+    /// per-item outcome; never imported twice; duplicate-ledger review M2; no value). The rows can be imported again once the other import's
+    /// results are confirmed.
     /// </summary>
     public const string DuplicateInActiveImport = "IMPORT_DUPLICATE_IN_ACTIVE_IMPORT";
+
+    /// <summary>
+    /// Fourth AI review F5: a record key held by another import whose results will not be confirmed automatically, because its evidence
+    /// reconciliation stopped on an integrity failure (an incident was recorded; resolution by a security administrator, Phase C16). A
+    /// per-item outcome; no value, no job identity.
+    /// </summary>
+    public const string DuplicateHeldByStoppedImport = "IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT";
+
+    /// <summary>
+    /// Fourth AI review F1: the issue codes of a row that gave its source key up to another import or to the ledger (a yield; the row did not
+    /// reach the create path afterwards). Only such a <c>DataError</c> row is not a possible holder of a commit in other imports' duplicate
+    /// checks; a data error for any other reason (the create path may have refused after the Authority committed) still holds its key while
+    /// its import is open or its results are not confirmed.
+    /// </summary>
+    public static readonly IReadOnlySet<string> DuplicateYieldCodes = new HashSet<string>(StringComparer.Ordinal) { DuplicateDetectedAtCommit, DuplicateInActiveImport, DuplicateHeldByStoppedImport };
+
+    /// <summary>Fourth AI review F1: whether a row with <paramref name="rowOutcomeCode"/> and <paramref name="rowIssueCodesJson"/> is a yield (see <see cref="DuplicateYieldCodes"/>).</summary>
+    public static bool IsDuplicateYield(string rowOutcomeCode, string? rowIssueCodesJson) =>
+        rowOutcomeCode == ImportRowOutcomes.DataError && Reports.ImportRowIssues.Parse(rowIssueCodesJson).Codes.Any(DuplicateYieldCodes.Contains);
 
     /// <summary>Codes that pause a job retryably (outages); every other stop is final.</summary>
     public static readonly IReadOnlySet<string> Retryable = new HashSet<string>(StringComparer.Ordinal)

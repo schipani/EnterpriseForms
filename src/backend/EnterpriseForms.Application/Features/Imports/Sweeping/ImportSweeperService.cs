@@ -16,14 +16,28 @@ namespace EnterpriseForms.Application.Features.Imports.Sweeping;
 /// What one sweep did. Every failure is confined to its job and counted (third AI review M-B): <c>ExpiryFailures</c>, <c>OpenJobLedgerFailures</c>,
 /// <c>EvidenceReconciliationFailures</c> (also counted on the job) and <c>ErasureFailures</c>; <c>EvidenceReconciliationsStopped</c> counts jobs
 /// whose reconciliation stopped on an integrity failure (minor 4); <c>UnexpectedJobFailures</c> counts the failures among them that are none of
-/// the expected outage, store or integrity kinds (the Worker logs it as a warning).
+/// the expected outage, store or integrity kinds (the Worker logs it as a warning); fourth AI review F7: <c>UnexpectedFailures</c> names each of
+/// them — the job, the sweep phase and the exception's type name, never its message or any payload — and the Worker logs one warning per job.
 /// </summary>
 public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int ErasureFailures, int LedgerReconciledJobs = 0, int OpenJobLedgersStaged = 0, int EvidenceReconciliationFailures = 0,
-    int OutcomesReconciledJobs = 0, int ExpiryFailures = 0, int OpenJobLedgerFailures = 0, int EvidenceReconciliationsStopped = 0, int UnexpectedJobFailures = 0)
+    int OutcomesReconciledJobs = 0, int ExpiryFailures = 0, int OpenJobLedgerFailures = 0, int EvidenceReconciliationsStopped = 0, int UnexpectedJobFailures = 0,
+    IReadOnlyList<ImportSweepUnexpectedFailure>? UnexpectedFailures = null)
 {
     /// <summary>Whether the sweep did or failed anything worth a log line.</summary>
     public bool AnyActivity => ExpiredJobs + ErasedJobs + ErasureFailures + LedgerReconciledJobs + OpenJobLedgersStaged + EvidenceReconciliationFailures + OutcomesReconciledJobs + ExpiryFailures
         + OpenJobLedgerFailures + EvidenceReconciliationsStopped + UnexpectedJobFailures > 0;
+}
+
+/// <summary>Fourth AI review F7: one unexpected per-job sweeper failure (identifiers and the exception's type name only; no message, no payload).</summary>
+public sealed record ImportSweepUnexpectedFailure(Guid ImportJobId, string SweepPhaseName, string ExceptionTypeName);
+
+/// <summary>Fourth AI review F7: the sweep phases an unexpected failure is reported for.</summary>
+public static class ImportSweepPhases
+{
+    public const string Expiry = "Expiry";
+    public const string OpenJobLedger = "OpenJobLedger";
+    public const string EvidenceReconciliation = "EvidenceReconciliation";
+    public const string Erasure = "Erasure";
 }
 
 /// <summary>
@@ -79,7 +93,15 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
 
         var expired = 0;
         var expiryFailures = 0;
-        var unexpected = 0;
+        var unexpected = new List<ImportSweepUnexpectedFailure>();
+        void Unexpected(ImportJob job, string phase, Exception ex)
+        {
+            if (!IsExpectedJobFailure(ex))
+            {
+                unexpected.Add(new ImportSweepUnexpectedFailure(job.ImportJobId, phase, ex.GetType().Name));
+            }
+        }
+
         foreach (var job in due.Where(j => !ImportJobStates.IsTerminal(j.ImportJobState) && j.ExpiresOn <= now))
         {
             try
@@ -91,7 +113,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             {
                 // Retried by the next sweep; the Authority's own expiry bounds the authorization regardless.
                 expiryFailures++;
-                unexpected += IsExpectedJobFailure(ex) ? 0 : 1;
+                Unexpected(job, ImportSweepPhases.Expiry, ex);
             }
         }
 
@@ -122,7 +144,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             {
                 // Retried by the next sweep while the lease stays expired; the job's own next step backfills the same entries.
                 stagingFailures++;
-                unexpected += IsExpectedJobFailure(ex) ? 0 : 1;
+                Unexpected(job, ImportSweepPhases.OpenJobLedger, ex);
             }
         }
 
@@ -168,7 +190,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
                 // Retried by a later sweep: the stored MACs and the Authority's evidence do not expire with the artifacts.
-                unexpected += IsExpectedJobFailure(ex) ? 0 : 1;
+                Unexpected(job, ImportSweepPhases.EvidenceReconciliation, ex);
             }
 
             reconciliationFailures++;
@@ -195,7 +217,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
                 done = false;
-                unexpected += IsExpectedJobFailure(ex) ? 0 : 1;
+                Unexpected(job, ImportSweepPhases.Erasure, ex);
             }
 
             if (done)
@@ -208,7 +230,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
         }
 
-        return new ImportSweepResult(expired, erased, failures, reconciled, staged, reconciliationFailures, outcomesReconciled, expiryFailures, stagingFailures, stopped, unexpected);
+        return new ImportSweepResult(expired, erased, failures, reconciled, staged, reconciliationFailures, outcomesReconciled, expiryFailures, stagingFailures, stopped, unexpected.Count, unexpected);
     }
 
     /// <summary>

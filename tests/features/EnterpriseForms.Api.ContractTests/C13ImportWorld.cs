@@ -622,6 +622,7 @@ internal sealed class C13ImportWorld
                         .Select(p => TrackOne(p, trackedParts)).ToList()),
                     nameof(IBusinessScope.AddImportJobRows) => StageMany(addedRows, (IEnumerable<ImportJobRow>)args[0]!),
                     nameof(IBusinessScope.GetImportJobRowsAsync) => Task.FromResult(Rows.Where(r => r.ImportJobId == (Guid)args[0]!).OrderBy(r => r.ItemOrdinal).Select(r => TrackOne(r, trackedRows)).ToList()),
+                    nameof(IBusinessScope.FindImportJobRowAsync) => Task.FromResult(Rows.SingleOrDefault(r => r.ImportJobId == (Guid)args[0]! && r.ItemPath == (string)args[1]!) is { } one ? TrackOne(one, trackedRows) : null),
                     nameof(IBusinessScope.TryAcquireImportJobLeaseAsync) => Task.FromResult(Lease((Guid)args[0]!, (string)args[1]!, (DateTimeOffset)args[2]!, (DateTimeOffset)args[3]!)),
                     nameof(IBusinessScope.RenewImportJobLeaseAsync) => Task.FromResult(Renew((Guid)args[0]!, (string)args[1]!, (DateTimeOffset)args[2]!, (DateTimeOffset)args[3]!)),
                     nameof(IBusinessScope.ReleaseImportJobLeaseAsync) => Release((Guid)args[0]!, (string)args[1]!),
@@ -642,10 +643,11 @@ internal sealed class C13ImportWorld
                         .OrderBy(j => j.JobLeaseExpiresOn).ThenBy(j => j.ImportJobId).Take((int)args[1]!).Select(Clone).ToList()),
                     nameof(IBusinessScope.FindImportRowsHoldingLedgerMacAsync) => Task.FromResult(Rows.Where(r => r.TenantId == (Guid)args[0]! && r.ItemFormDefinitionId == (Guid)args[1]! && r.ImportJobId != (Guid)args[3]!
                         && r.SourceKeyMacHex != null && r.DuplicateMacKeyVersion is { } version && ((IReadOnlyCollection<(int, string)>)args[2]!).Contains((version, r.SourceKeyMacHex))
-                        && !ImportRowOutcomes.NeverCommitted.Contains(r.RowOutcomeCode)
+                        && !ImportRowOutcomes.NeverCommitted.Contains(r.RowOutcomeCode) && !ImportErrorCodes.IsDuplicateYield(r.RowOutcomeCode, r.RowIssueCodesJson)
                         && Jobs.Single(j => j.ImportJobId == r.ImportJobId) is { DuplicateDetectionEnabled: true } owner && (!ImportJobStates.IsTerminal(owner.ImportJobState) || owner.LedgerReconciledOn == null))
                         .Select(r => Jobs.Single(j => j.ImportJobId == r.ImportJobId) is var owner
-                            ? new ImportLedgerMacHolder(r.ImportJobId, owner.ApprovedOn, !ImportJobStates.IsTerminal(owner.ImportJobState), r.RowOutcomeCode, r.DuplicateMacKeyVersion!.Value, r.SourceKeyMacHex!)
+                            ? new ImportLedgerMacHolder(r.ImportJobId, owner.ApprovedOn, !ImportJobStates.IsTerminal(owner.ImportJobState), r.RowOutcomeCode, r.DuplicateMacKeyVersion!.Value, r.SourceKeyMacHex!,
+                                owner.EvidenceReconciliationStoppedOn is not null)
                             : null!).ToList()),
                     nameof(IBusinessScope.GetImportDuplicateMacKeysAsync) => Task.FromResult(MacKeys.Where(k => k.TenantId == (Guid)args[0]!).OrderBy(k => k.DuplicateMacKeyVersion).ToList()),
                     nameof(IBusinessScope.TryAddImportDuplicateMacKeyAsync) => Task.FromResult(AddMacKey(addedMacKeys, (ImportDuplicateMacKey)args[0]!)),
@@ -715,8 +717,9 @@ internal sealed class C13ImportWorld
 
             // A same-state update of a terminal job: only crypto-erase, the ledger and reconciliation markers, and (WP-0 §3.14) the one
             // evidence-driven count correction made together with outcome_evidence_read_on (committed and document versions never fall, not
-            // started never rises, registered-only plus not started never rises, and the three never exceed the item count: third AI review
-            // minor 3 lets a data error the evidence shows committed become committed); everything else is frozen (IMPORT_JOB_TERMINAL).
+            // started never rises, registered-only plus not started never rises, and the three never exceed the approved (valid) item count,
+            // fourth AI review F4: Invalid and Excluded rows are never counted; third AI review minor 3 lets a data error the evidence shows
+            // committed become committed); everything else is frozen (IMPORT_JOB_TERMINAL).
             if (stored.ImportJobState == updated.ImportJobState && ImportJobStates.IsTerminal(stored.ImportJobState))
             {
                 var counts = (stored.CommittedItemCount, stored.RegisteredOnlyItemCount, stored.NotStartedItemCount, stored.CommittedDocumentVersionCount)
@@ -725,7 +728,7 @@ internal sealed class C13ImportWorld
                     && updated.CommittedItemCount >= stored.CommittedItemCount && updated.NotStartedItemCount <= stored.NotStartedItemCount
                     && updated.CommittedDocumentVersionCount >= stored.CommittedDocumentVersionCount
                     && updated.RegisteredOnlyItemCount + updated.NotStartedItemCount <= stored.RegisteredOnlyItemCount + stored.NotStartedItemCount
-                    && updated.CommittedItemCount + updated.RegisteredOnlyItemCount + updated.NotStartedItemCount <= updated.ItemCount;
+                    && updated.CommittedItemCount + updated.RegisteredOnlyItemCount + updated.NotStartedItemCount <= updated.ValidItemCount;
                 var others = typeof(ImportJob).GetProperties().Where(p => p.CanWrite && !TerminalMutableColumns.Contains(p.Name))
                     .Any(p => JsonSerializer.Serialize(p.GetValue(stored)) != JsonSerializer.Serialize(p.GetValue(updated)));
                 var seed = (updated.SealedJobSeedBytes is not null && JsonSerializer.Serialize(updated.SealedJobSeedBytes) != JsonSerializer.Serialize(stored.SealedJobSeedBytes))
@@ -889,6 +892,9 @@ internal sealed class C13ImportWorld
 
         /// <summary>Third AI review minor 6: added to the approved item count that evidence pages report (an inconsistent answer).</summary>
         public int EvidenceApprovedCountSkew { get; set; }
+
+        /// <summary>Fourth AI review F1: the next this many evidence pages answer an outage (503) once each.</summary>
+        public int FailNextEvidence { get; set; }
 
         /// <summary>When set, the Authority holds another layout digest for the form than the business computes (a BusinessDb layout rewrite).</summary>
         public string? RegisteredLayoutDigestOverride { get; set; }
@@ -1120,6 +1126,11 @@ internal sealed class C13ImportWorld
             Calls.Add("Evidence");
             EvidenceRequests.Add(request);
             ThrowIfUnavailable();
+            if (FailNextEvidence > 0)
+            {
+                FailNextEvidence--;
+                throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true, "the Authority is unavailable");
+            }
 
             // The real GetImportEvidence: the job's single authorization and its requester first, then offset >= 0 and limit 1..250.
             var authorization = Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);

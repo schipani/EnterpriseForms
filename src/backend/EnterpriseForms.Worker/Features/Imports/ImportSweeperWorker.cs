@@ -28,6 +28,12 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
                 {
                     LogUnexpected(logger, result.UnexpectedJobFailures);
                 }
+
+                // Fourth AI review F7: one warning per unexpected job failure, with the job, the phase and the exception's type name only.
+                foreach (var failure in result.UnexpectedFailures ?? [])
+                {
+                    LogUnexpectedJobFailure(logger, failure.ImportJobId, failure.SweepPhaseName, failure.ExceptionTypeName);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -60,6 +66,9 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: {Count} job failures of an unexpected kind (each confined to its job and counted).")]
     private static partial void LogUnexpected(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: unexpected failure of import job {ImportJobId} in {SweepPhase}: {ExceptionType} (confined to the job and counted).")]
+    private static partial void LogUnexpectedJobFailure(ILogger logger, Guid importJobId, string sweepPhase, string exceptionType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweeper transient failure {ExceptionType}.")]
     private static partial void LogLoopError(ILogger logger, string exceptionType);

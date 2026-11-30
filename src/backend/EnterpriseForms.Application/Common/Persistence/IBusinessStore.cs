@@ -63,9 +63,10 @@ public sealed record StorePage<T>(List<T> Items, int TotalCount);
 
 /// <summary>
 /// Third AI review M-C: a row of another import job that holds a stored duplicate-ledger MAC (<see cref="IBusinessScope.FindImportRowsHoldingLedgerMacAsync"/>):
-/// its outcome, and its job's id, approval time and whether the job is open (not terminal).
+/// its outcome, and its job's id, approval time and whether the job is open (not terminal). Fourth AI review F5: <c>ReconciliationStopped</c>
+/// when the job's evidence reconciliation stopped on an integrity failure (its results will not be confirmed automatically).
 /// </summary>
-public sealed record ImportLedgerMacHolder(Guid ImportJobId, DateTimeOffset? ApprovedOn, bool JobOpen, string RowOutcomeCode, int MacKeyVersion, string MacHex);
+public sealed record ImportLedgerMacHolder(Guid ImportJobId, DateTimeOffset? ApprovedOn, bool JobOpen, string RowOutcomeCode, int MacKeyVersion, string MacHex, bool ReconciliationStopped = false);
 
 /// <summary>Upload session state and creation time (statistics only; never the file name).</summary>
 public sealed record UploadSessionStatistic(string SessionState, DateTimeOffset SessionCreatedOn);
@@ -599,6 +600,9 @@ public interface IBusinessScope : IAsyncDisposable
     /// <summary>The job's rows in item-ordinal order (tracked).</summary>
     Task<List<Domain.Features.Imports.ImportJobRow>> GetImportJobRowsAsync(Guid importJobId, CancellationToken cancellationToken);
 
+    /// <summary>Fourth AI review F6: the job's one row with <paramref name="itemPath"/> (tracked; <c>uq_import_job_rows_path</c>), or null.</summary>
+    Task<Domain.Features.Imports.ImportJobRow?> FindImportJobRowAsync(Guid importJobId, string itemPath, CancellationToken cancellationToken);
+
     /// <summary>Takes the job's step lease when it is free, expired or already held by <paramref name="leaseOwner"/> (one UPDATE; true when taken).</summary>
     Task<bool> TryAcquireImportJobLeaseAsync(Guid importJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken);
 
@@ -630,8 +634,10 @@ public interface IBusinessScope : IAsyncDisposable
     /// Duplicate-ledger review M2 (a), third AI review M-C: the rows of other import jobs of the organization than
     /// <paramref name="excludedImportJobId"/>, with duplicate detection, open or terminal without a reconciled ledger, of the form, whose stored
     /// (key version, MAC) is one of <paramref name="candidates"/> and whose outcome is not one that is never a commit
-    /// (<c>ImportRowOutcomes.NeverCommitted</c>), each with its job's approval time, id and whether that job is open; the caller decides whether to
-    /// yield (a deterministic order of the jobs). The MAC parameter is typed as the column (<c>character(64)[]</c>) so the partial index
+    /// (<c>ImportRowOutcomes.NeverCommitted</c>) and that is not a yield (a <c>DataError</c> row with a duplicate yield code,
+    /// <c>ImportErrorCodes.IsDuplicateYield</c>; fourth AI review F1: any other data error may hold a commit the create path refused after),
+    /// each with its job's approval time, id, whether that job is open and whether its evidence reconciliation stopped; the caller decides
+    /// whether to yield (a deterministic order of the jobs). The MAC parameter is typed as the column (<c>character(64)[]</c>) so the partial index
     /// <c>ix_import_job_rows_ledger_mac</c> is usable (third AI review minor 2).
     /// </summary>
     Task<List<ImportLedgerMacHolder>> FindImportRowsHoldingLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId, CancellationToken cancellationToken);
