@@ -3,6 +3,7 @@ using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.Imports;
 using EnterpriseForms.Application.Features.Imports.Execution;
+using EnterpriseForms.Application.Features.Imports.Planning;
 using EnterpriseForms.Application.Features.Imports.Ports;
 using EnterpriseForms.Application.Features.Imports.Sweeping;
 using EnterpriseForms.Contracts.Features;
@@ -228,6 +229,29 @@ public sealed class C13ImportFinalClosureTests
         await world.Sweeper.SweepAsync(Ct);
         Assert.NotNull(Job(world, jobId).OutcomeEvidenceReadOn);
         Assert.Equal(2, Unresolved(world, jobId).Count);
+    }
+
+    // ------------------------------------------------------------------ I-12: ignored ownership columns are reported
+
+    [Fact]
+    public async Task AnIgnoredCsvOwnershipColumnIsReportedOnEveryRowByColumnIndexAndTheRecordIsOwnedByTheImporter()
+    {
+        var world = new C13ImportWorld();
+        var source = C13ImportWorld.Csv("name,amount,due,status,owner_user_id", $"a,1,2026-01-01,open,{C13ImportWorld.Stranger:D}", $"b,2,2026-01-02,open,{C13ImportWorld.Stranger:D}");
+        var mapping = C13ImportWorld.CsvMapping((0, ImportColumnTargets.Field, "name"), (1, ImportColumnTargets.Field, "amount"), (2, ImportColumnTargets.Field, "due"), (3, ImportColumnTargets.Field, "status"),
+            (4, ImportColumnTargets.DoNotImport, null));
+        var dryRun = await world.DryRunAsync(source, mapping);
+        Assert.Equal(ImportJobStates.Validated, dryRun.ImportJobState);
+        Assert.Equal(2, dryRun.ValidItemCount); // a warning, not an error
+        Assert.All(dryRun.RowIssues, r => Assert.Equal((ImportIssueCodes.OwnerClaimIgnored, 4), (Assert.Single(r.Codes), Assert.Single(r.ColumnIndexes))));
+
+        await world.ApproveAsync(dryRun.ImportJobId);
+        var done = await world.RunToEndAsync(dryRun.ImportJobId);
+        Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
+        Assert.All(done.RowIssues, r => Assert.Contains(ImportIssueCodes.OwnerClaimIgnored, r.Codes));
+        Assert.Equal(2, world.Records.Created.Count);
+        Assert.All(world.Records.Created, c => Assert.Null(c.OwnerTeamId)); // owned by the importer, never by the column's user
+        Assert.All(world.Records.Created, c => Assert.DoesNotContain(C13ImportWorld.Stranger.ToString("D"), c.Values.Values));
     }
 
     [Theory]
