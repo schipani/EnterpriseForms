@@ -1,4 +1,10 @@
-# Phase C13 focused Stage B — coverage matrix (prepared, not run)
+# Phase C13 focused Stage B — coverage matrix (executed: C-220 and C-221; Development/Test evidence only)
+
+- **Execution status (C-221, 2026-11-30):** this matrix was prepared before any run (the history below is kept as written). It has since
+  been **executed** on fresh isolated `enterpriseforms-sectest` stacks under the owner's release-testing authorizations (C-131): all 15
+  classes passed at `c05f2f56` (C-220; run ids in WP-0 §17.4), and the C-221 final closure added `C13ImportClosureArchiveTests` and
+  `C13ImportClosureSecurityTests` and re-ran the classes its product corrections affect at the final head (§7 below; WP-0 §18.6). A
+  passing run is Development/Test evidence only — not production, staging, owner acceptance or an independent review.
 
 - **Status:** test-only preparation. Written against `0df3aa88` (`deaf68d5`), then aligned on `c13/import-center` with the four product
   corrections of the owner's decisions of 2026-11-29 (`c70a2595` CheckImportPermission, `ab6feadf` PG-076 form-list copy, `7bb87eb1`
@@ -179,3 +185,13 @@ About 3.5 to 4 hours for the group, plus stack setup and the regression classes;
 last because they stop the Authority or the Worker, kill the API, hold the organization's import lock and build images. Run per class with `--filter-class` (or the `imports` group) on a stack started with
 `docker compose -f compose.yaml -f compose.security-test.yaml --env-file .env up -d --build --wait` (`infrastructure/docker`); check that
 port 5173 belongs to no developer stack before any Playwright step.
+
+## 7. C-221 final closure (2026-11-30): new classes and runs
+
+| Class | Covers | Run ids (passed) |
+|---|---|---|
+| `C13ImportClosureArchiveTests` (8 cases; harness `C13ArchiveForge`: re-signs a downloaded archive with the stack's synthetic seal key or a fresh key) | AC-15 unknown/unpinned signing key (with an accepted synthetic-key control); AC-07 cycle, double parent, self-child behind a valid signature; AC-08/-09 EICAR version rejected by the real scanner, never visible, chain stopped; AC-14 later document versions not processed after a revocation, session end or team removal mid-chain (3 rows); AC-09 repeating-group entries imported in order; AC-20 no value or file name in the API, second API, Worker and Authority logs | `20261130-060625-41a3f300`, `20261130-061607-027f735d` |
+| `C13ImportClosureSecurityTests` (6 cases) | residual review (b) and delta review m2: rewritten job organization and requester authorize nothing more, rows keep their keys (`IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`), incident to the real organization, `IMPORT_RECONCILIATION_UNRESOLVED`, authorization unrevoked but bounded; AC-12 the Authority's own expiry; AC-22 orphans in the record list and search (`RecordsWithoutContent`); AC-18 `IMPORT_RETRIED`; AC-13 the 50-form bound; I-12 ignored CSV ownership columns in both reports | `20261130-060041-e38c001e`, `20261130-061113-2d95c50e`, `20261130-074422-1a9ecedd` |
+
+The remaining gaps of §2 that these classes close are recorded with their classification in WP-0 §18.5; the full list of runs at the
+final head, the F-PACE finding (`C13ImportConcurrencyAndPacingTests`, corrected by `0703bafe`) and the classes re-run are in WP-0 §18.6.
