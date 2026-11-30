@@ -207,7 +207,20 @@ public sealed class FieldProtectionMigrationService(IBusinessStore store, IAutho
                     return Failure(item, "DEPROTECT_AUTHENTICATION_FAILED");
                 }
 
-                converted = FieldValueCodec.CreateRow(field, null, options, wire, value.TenantId, value.FormRecordId, value.FieldValueItemId, value.CreatedOn, value.CreatedByUserId);
+                // OPT-4G1-4 (C-222): the stored value is carried unchanged; a dropdown option the designer has since deactivated is
+                // still the record's value (CLAUDE.md §2.2), so availability is not re-validated here (it would refuse the record
+                // on every attempt and stall the whole migration). The option must still exist for the field.
+                try
+                {
+                    converted = FieldValueCodec.CreateStoredRow(field, null, options, wire, value.TenantId, value.FormRecordId, value.FieldValueItemId, value.CreatedOn, value.CreatedByUserId);
+                }
+                catch (Common.BusinessException)
+                {
+                    // A plaintext the field cannot hold (e.g. an option key the field does not have): this record fails its
+                    // self-check (bounded attempts, then Failed); it never escapes as a worker failure that stalls the migration.
+                    return Failure(item, "DEPROTECT_SELF_CHECK_FAILED");
+                }
+
                 converted.FormRecordGroupId = value.FormRecordGroupId;
                 if (converted is FieldEncryptedValue || FieldValueCodec.Format(converted, optionsById) != wire)
                 {

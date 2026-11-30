@@ -242,7 +242,7 @@ public sealed class FieldProtectionReconciliationService(IBusinessStore store, I
                 foreach (var sealedRow in staged.Rows.OfType<FieldEncryptedValue>().Where(v => v.FieldDefinitionId == field.FieldDefinitionId))
                 {
                     decryptChecked++;
-                    var (decryptsToType, authenticated) = await DecryptsToTheFieldTypeAsync(sealedRow, field, options, optionsById, cancellationToken).ConfigureAwait(false);
+                    var (decryptsToType, authenticated) = await DecryptsToTheFieldTypeAsync(encryption, sealedRow, field, options, optionsById, cancellationToken).ConfigureAwait(false);
                     if (!decryptsToType)
                     {
                         if (authenticated)
@@ -508,7 +508,7 @@ public sealed class FieldProtectionReconciliationService(IBusinessStore store, I
     /// The worker's own check of one target-form ciphertext row: authenticated decryption (AEAD tag; AAD binds tenant, record,
     /// field and item) and a logical type that the field accepts. The plaintext is discarded immediately and never logged.
     /// </summary>
-    private async Task<(bool DecryptsToType, bool Authenticated)> DecryptsToTheFieldTypeAsync(FieldEncryptedValue sealedRow, FieldDefinition field, IReadOnlyList<FieldOption> options, IReadOnlyDictionary<Guid, FieldOption> optionsById, CancellationToken cancellationToken)
+    internal static async Task<(bool DecryptsToType, bool Authenticated)> DecryptsToTheFieldTypeAsync(IFieldEncryptionService encryption, FieldEncryptedValue sealedRow, FieldDefinition field, IReadOnlyList<FieldOption> options, IReadOnlyDictionary<Guid, FieldOption> optionsById, CancellationToken cancellationToken)
     {
         string wire;
         try
@@ -527,7 +527,9 @@ public sealed class FieldProtectionReconciliationService(IBusinessStore store, I
 
         try
         {
-            var typed = FieldValueCodec.CreateRow(field, null, options, wire, sealedRow.TenantId, sealedRow.FormRecordId, sealedRow.FieldValueItemId, sealedRow.CreatedOn, sealedRow.CreatedByUserId);
+            // OPT-4G1-4 (C-222): a logical-type check, not a selection: an option the designer has since deactivated is still a
+            // value of the field's type (it must exist for the field), so availability is not re-validated here.
+            var typed = FieldValueCodec.CreateStoredRow(field, null, options, wire, sealedRow.TenantId, sealedRow.FormRecordId, sealedRow.FieldValueItemId, sealedRow.CreatedOn, sealedRow.CreatedByUserId);
             return (typed is not FieldEncryptedValue && FieldValueCodec.Format(typed, optionsById) == wire, true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not EncryptionUnavailableException)
