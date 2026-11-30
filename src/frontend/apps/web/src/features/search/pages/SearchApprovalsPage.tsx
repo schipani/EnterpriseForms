@@ -3,6 +3,7 @@ import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Card, DataTable, LoadingBlock, StatusMessage } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { RecordImportersCard } from "../../imports";
 import { OrganizationLayout } from "../../organizations";
 import { ErrorPanel } from "../../support";
 import { FieldSearchersCard } from "../components/FieldSearchersCard";
@@ -115,6 +116,7 @@ function FormApprovals({ form, onClose }: { form: FieldSearchAdministrationFormR
         : null}
       <FieldSearchersCard formDefinitionId={form.formDefinitionId} people={users.data ?? []} teams={access.data?.availableTeams ?? []} />
       <RecordExportersCard formDefinitionId={form.formDefinitionId} people={users.data ?? []} />
+      <RecordImportersCard formDefinitionId={form.formDefinitionId} people={users.data ?? []} />
     </section>
   );
 }

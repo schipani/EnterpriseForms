@@ -61,6 +61,13 @@ public sealed record SecurityIncidentFilter(string? IncidentTypeName, string? In
 /// <summary>A page of rows plus the total matching the filter (computed in the same transaction).</summary>
 public sealed record StorePage<T>(List<T> Items, int TotalCount);
 
+/// <summary>
+/// Third AI review M-C: a row of another import job that holds a stored duplicate-ledger MAC (<see cref="IBusinessScope.FindImportRowsHoldingLedgerMacAsync"/>):
+/// its outcome, and its job's id, approval time and whether the job is open (not terminal). Fourth AI review F5: <c>ReconciliationStopped</c>
+/// when the job's evidence reconciliation stopped on an integrity failure (its results will not be confirmed automatically).
+/// </summary>
+public sealed record ImportLedgerMacHolder(Guid ImportJobId, DateTimeOffset? ApprovedOn, bool JobOpen, string RowOutcomeCode, int MacKeyVersion, string MacHex, bool ReconciliationStopped = false);
+
 /// <summary>Upload session state and creation time (statistics only; never the file name).</summary>
 public sealed record UploadSessionStatistic(string SessionState, DateTimeOffset SessionCreatedOn);
 
@@ -288,6 +295,9 @@ public interface IBusinessScope : IAsyncDisposable
 
     /// <summary>Phase C8 M1: active membership projection rows of the organization (all teams, or one when <paramref name="teamId"/> is given). Labels only; confers nothing.</summary>
     Task<List<TeamMembership>> GetActiveTeamMembershipsAsync(Guid tenantId, Guid? teamId, CancellationToken cancellationToken);
+
+    /// <summary>Phase C13 (GET /teams/mine): the active membership projection rows of one person in the organization, filtered in SQL. Confers nothing.</summary>
+    Task<List<TeamMembership>> GetActiveTeamMembershipsOfUserAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
 
     // Audit projection
     void AddAuditEvent(AuditEvent auditEvent);
@@ -551,6 +561,98 @@ public interface IBusinessScope : IAsyncDisposable
 
     /// <summary>Sweeper: unpurged parts of purgeable jobs and uncommitted attempts older than <paramref name="uncommittedBefore"/> (tracked).</summary>
     Task<List<Domain.Features.Exports.ExportJobPart>> GetExportPartsDueForPurgeAsync(DateTimeOffset now, DateTimeOffset uncommittedBefore, IReadOnlyCollection<string> retryableErrorCodes, int limit, CancellationToken cancellationToken);
+
+    // Imports (Phase C13 WP2/WP3; untrusted hints, the Authority holds the approved item set, the bound digests and the evidence)
+
+    /// <summary>Transaction-scoped advisory lock of (organization, user) for imports: serializes the per-user open-job limit (WP-0 §3.6).</summary>
+    Task AcquireImportSubmissionLockAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Transaction-scoped advisory lock of the organization for imports: serializes the organization's pacing reservations (WP-0 §3.6, §8) and
+    /// the duplicate-ledger check and write around a duplicate-detected commit (§3.9).
+    /// </summary>
+    Task AcquireImportOrganizationLockAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>The latest pacing reservation end over the organization's import jobs that is after <paramref name="now"/>, or null.</summary>
+    Task<DateTimeOffset?> GetImportPacingHorizonAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>The user's non-terminal import jobs.</summary>
+    Task<int> CountOpenImportJobsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The user's job created with this Idempotency-Key digest (tracked), or null.</summary>
+    Task<Domain.Features.Imports.ImportJob?> FindImportJobByIdempotencyKeyDigestAsync(Guid tenantId, Guid userId, string idempotencyKeyDigest, CancellationToken cancellationToken);
+
+    /// <summary>The user's own import job (tracked); null for an absent id, another user's or another organization's job.</summary>
+    Task<Domain.Features.Imports.ImportJob?> FindImportJobAsync(Guid tenantId, Guid userId, Guid importJobId, CancellationToken cancellationToken);
+
+    /// <summary>The user's own import jobs, newest first, keyset after (createdOn, id).</summary>
+    Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsOfRequesterAsync(Guid tenantId, Guid userId, DateTimeOffset? beforeCreatedOn, Guid? beforeImportJobId, int limit, CancellationToken cancellationToken);
+
+    void AddImportJob(Domain.Features.Imports.ImportJob job);
+
+    void AddImportJobPart(Domain.Features.Imports.ImportJobPart part);
+
+    /// <summary>Every part of the job (tracked), in kind, sequence, then creation order.</summary>
+    Task<List<Domain.Features.Imports.ImportJobPart>> GetImportJobPartsAsync(Guid importJobId, CancellationToken cancellationToken);
+
+    void AddImportJobRows(IEnumerable<Domain.Features.Imports.ImportJobRow> rows);
+
+    /// <summary>The job's rows in item-ordinal order (tracked).</summary>
+    Task<List<Domain.Features.Imports.ImportJobRow>> GetImportJobRowsAsync(Guid importJobId, CancellationToken cancellationToken);
+
+    /// <summary>Fourth AI review F6: the job's one row with <paramref name="itemPath"/> (tracked; <c>uq_import_job_rows_path</c>), or null.</summary>
+    Task<Domain.Features.Imports.ImportJobRow?> FindImportJobRowAsync(Guid importJobId, string itemPath, CancellationToken cancellationToken);
+
+    /// <summary>Takes the job's step lease when it is free, expired or already held by <paramref name="leaseOwner"/> (one UPDATE; true when taken).</summary>
+    Task<bool> TryAcquireImportJobLeaseAsync(Guid importJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken);
+
+    /// <summary>Extends the step lease only while <paramref name="leaseOwner"/> still holds it unexpired at <paramref name="now"/>.</summary>
+    Task<bool> RenewImportJobLeaseAsync(Guid importJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken);
+
+    Task ReleaseImportJobLeaseAsync(Guid importJobId, string leaseOwner, CancellationToken cancellationToken);
+
+    /// <summary>Sweeper (service identity): open jobs past <c>expires_on</c>, and terminal jobs whose artifacts are due for erasure at <paramref name="erasableTerminalBefore"/> (tracked).</summary>
+    Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsDueForSweepAsync(DateTimeOffset now, DateTimeOffset erasableTerminalBefore, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sweeper (service identity), owner decision 2026-11-29 (item 4) and the late outcome reconciliation (WP-0 §3.14): terminal, approved jobs
+    /// whose outcomes were not yet derived from the Authority's evidence (<c>outcome_evidence_read_on</c> unset: the job ended without readable
+    /// evidence), or, with duplicate detection, whose duplicate ledger has not yet been reconciled (<c>ledger_reconciled_on</c> unset), least
+    /// recently attempted first (never attempted first, then by the last failed attempt), then oldest first (tracked; review M3: a job that keeps
+    /// failing never blocks the others). Independent of erasure. A job whose reconciliation stopped on an integrity failure
+    /// (<c>evidence_reconciliation_stopped_on</c>) is not returned (third AI review minor 4). The predicate is the partial index's filter.
+    /// </summary>
+    Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingEvidenceReconciliationAsync(int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sweeper (service identity), duplicate-ledger review M2 (b): open, approved jobs with duplicate detection whose step lease expired without
+    /// being released (a step that crashed), by lease expiry (not tracked: the sweeper writes only ledger entries and releases that lease).
+    /// </summary>
+    Task<List<Domain.Features.Imports.ImportJob>> GetOpenImportJobsWithExpiredLeaseAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Duplicate-ledger review M2 (a), third AI review M-C: the rows of other import jobs of the organization than
+    /// <paramref name="excludedImportJobId"/>, with duplicate detection, open or terminal without a reconciled ledger, of the form, whose stored
+    /// (key version, MAC) is one of <paramref name="candidates"/> and whose outcome is not one that is never a commit
+    /// (<c>ImportRowOutcomes.NeverCommitted</c>) and that is not a yield (a <c>DataError</c> row with a duplicate yield code,
+    /// <c>ImportErrorCodes.IsDuplicateYield</c>; fourth AI review F1: any other data error may hold a commit the create path refused after),
+    /// each with its job's approval time, id, whether that job is open and whether its evidence reconciliation stopped; the caller decides
+    /// whether to yield (a deterministic order of the jobs). The MAC parameter is typed as the column (<c>character(64)[]</c>) so the partial index
+    /// <c>ix_import_job_rows_ledger_mac</c> is usable (third AI review minor 2).
+    /// </summary>
+    Task<List<ImportLedgerMacHolder>> FindImportRowsHoldingLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId, CancellationToken cancellationToken);
+
+    /// <summary>The organization's duplicate-ledger MAC key versions, ascending.</summary>
+    Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Inserts the key version unless that (organization, version) exists; true when inserted (committed by the caller).</summary>
+    Task<bool> TryAddImportDuplicateMacKeyAsync(Domain.Features.Imports.ImportDuplicateMacKey key, CancellationToken cancellationToken);
+
+    /// <summary>Ledger entries of the form and kind whose (key version, MAC) is in <paramref name="candidates"/>.</summary>
+    Task<List<Domain.Features.Imports.ImportDuplicateKey>> FindImportDuplicateKeysAsync(Guid tenantId, Guid targetFormDefinitionId, string duplicateKeyKindName, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, CancellationToken cancellationToken);
+
+    /// <summary>Inserts the ledger entry unless an equal (organization, form, kind, key version, MAC) entry exists (idempotent).</summary>
+    Task AddImportDuplicateKeyIfAbsentAsync(Domain.Features.Imports.ImportDuplicateKey key, CancellationToken cancellationToken);
 
     Task CommitAsync(CancellationToken cancellationToken);
 }

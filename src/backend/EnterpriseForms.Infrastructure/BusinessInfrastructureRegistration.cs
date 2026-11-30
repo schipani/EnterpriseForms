@@ -57,6 +57,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<ISearchIndexAdministrationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-2 rebuild
         services.AddSingleton<IIndexedSearchAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-3 indexed query (Shadow)
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C12 WP1
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C13 WP1
         services.AddSingleton<IIndexedRecordListAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-6 indexed My Records
         services.AddSingleton<ISecurityAdministratorAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IAuditAccessAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-2 (AC-8.3)
@@ -122,6 +123,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.UserPreferences.PreferenceHandlers>();
         services.AddSingleton<OrganizationOverviewHandler>();
         services.AddSingleton<TeamDirectoryHandlers>();
+        services.AddSingleton<MyTeamsHandler>(); // Phase C13, owner decision 2026-11-29 (item 3)
         services.AddSingleton<DashboardHandler>();
         services.AddSingleton<ISecurityIncidentRecorder, SecurityIncidentRecorder>();
         services.AddSingleton<IDecryptionFailureRecorder, EnterpriseForms.Infrastructure.Features.Audit.DecryptionFailureRecorder>(); // E0-4
@@ -139,11 +141,29 @@ public static class BusinessInfrastructureRegistration
         exportOptions.Validate();
         services.AddSingleton(exportOptions);
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportArtifactCipher, EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportStagingCipher, EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher>(); // Phase C13 WP2
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.IExportRecordSource, EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.ExportJobHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Generation.ExportGenerationService>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Download.ExportDownloadHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Sweeping.ExportSweeperService>();
+
+        // Phase C13 WP2/WP3: personal import jobs (feature Imports). Bounds are validated at startup (WP-0 §3.11, §8, PB-09).
+        var importOptions = configuration.GetSection(EnterpriseForms.Application.Features.Imports.ImportOptions.SectionName).Get<EnterpriseForms.Application.Features.Imports.ImportOptions>() ?? new EnterpriseForms.Application.Features.Imports.ImportOptions();
+        importOptions.Validate();
+        services.AddSingleton(importOptions);
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Staging.ImportSourceStore>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Planning.ImportPlanner>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.DryRun.ImportSourceParser>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.DryRun.ImportPlanningService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.DryRun.ImportDryRunService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Execution.ImportEvidenceReconciler>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportRecordWriter, EnterpriseForms.Application.Features.Imports.Ports.ImportRecordWriter>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportDocumentWriter, EnterpriseForms.Application.Features.Imports.Ports.ImportDocumentWriter>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.ImportJobHandlers>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.Sweeping.ImportSweeperService>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Imports.RecordImporters.RecordImportersHandlers>();
 
         AddDocumentProviders(services, configuration);
         return services;

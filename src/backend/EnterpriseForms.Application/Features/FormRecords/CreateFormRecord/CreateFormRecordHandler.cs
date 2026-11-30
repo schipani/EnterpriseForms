@@ -32,7 +32,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
     public Task<FormRecordResponse> HandleAsync(RequestContext context, Guid formDefinitionId, CreateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return CreateAsync(context, formDefinitionId, request.Values, request.Groups, request.OwnerTeamId, null, idempotencyKey, cancellationToken);
+        return CreateAsync(context, formDefinitionId, request.Values, request.Groups, request.OwnerTeamId, null, idempotencyKey, null, cancellationToken);
     }
 
     /// <summary>Child record creation (B-04): the parent must be owned by the actor; the relationship definition binds the child form.</summary>
@@ -40,12 +40,47 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
+        var (relationship, sortOrder) = await RequireChildPlacementAsync(context, parentFormRecordId, request.FormRelationshipDefinitionId, cancellationToken).ConfigureAwait(false);
+        return await CreateAsync(context, relationship.ChildFormDefinitionId, request.Values, request.Groups, null, (parentFormRecordId, relationship, sortOrder), idempotencyKey, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Phase C13 WP3 (WP-0 §3.6, OD-C13-3 A, OD-C13-4 B): the content commit of one import item, through this create path. The item was
+    /// registered by the import's <c>RegisterImportedRecords</c> batch (the Authority applied the unchanged RegisterRecord rules and bound the
+    /// approved derived record id), so no RegisterRecord command is submitted here; everything else is the interactive creation: the
+    /// expected form version must still be the current one (<c>IMPORT_FORM_VERSION_CHANGED</c>), the values are validated and sealed under the
+    /// field's current policy, the request fingerprint is bound to the idempotency key, a child needs a verified Edit read of its committed,
+    /// editable parent, and the first content revision is committed once (the Authority guard refuses it unless the import is live and the
+    /// actor is the importer). Audit events carry the allowlisted <c>importJobId</c>.
+    /// </summary>
+    public async Task<FormRecordResponse> CreateImportedAsync(RequestContext context, ImportedRecordCreation creation, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(creation);
+        ArgumentException.ThrowIfNullOrWhiteSpace(creation.IdempotencyKey);
+        (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child = null;
+        if (creation.ParentFormRecordId is { } parentId)
+        {
+            var (relationship, sortOrder) = await RequireChildPlacementAsync(context, parentId, creation.FormRelationshipDefinitionId ?? Guid.Empty, cancellationToken).ConfigureAwait(false);
+            if (relationship.ChildFormDefinitionId != creation.FormDefinitionId)
+            {
+                throw new BusinessException("INVALID_REQUEST", 422, "relationship does not apply to this child form");
+            }
+
+            child = (parentId, relationship, sortOrder);
+        }
+
+        return await CreateAsync(context, creation.FormDefinitionId, creation.Values, creation.Groups, child is null ? creation.OwnerTeamId : null, child, creation.IdempotencyKey, creation, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<(FormRelationshipDefinition Relationship, int SortOrder)> RequireChildPlacementAsync(RequestContext context, Guid parentFormRecordId, Guid formRelationshipDefinitionId, CancellationToken cancellationToken)
+    {
         FormRelationshipDefinition relationship;
         Domain.Features.FormRecords.FormRecord parent;
         int existingCount;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            relationship = await scope.FindRelationshipDefinitionAsync(context.OrganizationId, request.FormRelationshipDefinitionId, cancellationToken).ConfigureAwait(false)
+            relationship = await scope.FindRelationshipDefinitionAsync(context.OrganizationId, formRelationshipDefinitionId, cancellationToken).ConfigureAwait(false)
                            ?? throw new BusinessException("NOT_FOUND", 404, "relationship definition not found");
             parent = await scope.FindFormRecordAsync(context.OrganizationId, parentFormRecordId, cancellationToken).ConfigureAwait(false)
                      ?? throw new BusinessException("NOT_FOUND", 404, "parent record not found");
@@ -71,11 +106,10 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
 
         // Phase C6 M1: child items are part of the parent's content, so a Submitted or Archived parent is locked (OD-02).
         Lifecycle.RecordLifecycle.RequireContentEditable(await reader.ReadAsync(context, parentFormRecordId, ProtectedAction.Edit, cancellationToken).ConfigureAwait(false));
-
-        return await CreateAsync(context, relationship.ChildFormDefinitionId, request.Values, request.Groups, null, (parentFormRecordId, relationship, existingCount + 1), idempotencyKey, cancellationToken).ConfigureAwait(false);
+        return (relationship, existingCount + 1);
     }
 
-    private async Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groupValues, Guid? ownerTeamId, (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child, string idempotencyKey, CancellationToken cancellationToken)
+    private async Task<FormRecordResponse> CreateAsync(RequestContext context, Guid formDefinitionId, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groupValues, Guid? ownerTeamId, (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child, string idempotencyKey, ImportedRecordCreation? import, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(values);
@@ -85,7 +119,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         var outcome = "Created";
         try
         {
-            return await CreateCoreAsync(context, formDefinitionId, values, groupValues, ownerTeamId, child, idempotencyKey, timer, cancellationToken).ConfigureAwait(false);
+            return await CreateCoreAsync(context, formDefinitionId, values, groupValues, ownerTeamId, child, idempotencyKey, import, timer, cancellationToken).ConfigureAwait(false);
         }
         catch (BusinessException ex)
         {
@@ -109,11 +143,11 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         }
         finally
         {
-            timer.Complete(child is null ? "CreateRecord" : "CreateChildRecord", context.OrganizationId, outcome);
+            timer.Complete(import is not null ? "CreateImportedRecord" : child is null ? "CreateRecord" : "CreateChildRecord", context.OrganizationId, outcome);
         }
     }
 
-    private async Task<FormRecordResponse> CreateCoreAsync(RequestContext context, Guid formDefinitionId, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groupValues, Guid? ownerTeamId, (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child, string idempotencyKey, OperationPhaseTimer timer, CancellationToken cancellationToken)
+    private async Task<FormRecordResponse> CreateCoreAsync(RequestContext context, Guid formDefinitionId, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groupValues, Guid? ownerTeamId, (Guid ParentId, FormRelationshipDefinition Relationship, int SortOrder)? child, string idempotencyKey, ImportedRecordCreation? import, OperationPhaseTimer timer, CancellationToken cancellationToken)
     {
 
         Domain.Features.FormDefinitions.FormDefinition definition;
@@ -132,6 +166,11 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
 
             version = await scope.FindFormVersionAsync(definition.CurrentFormVersionId.Value, cancellationToken).ConfigureAwait(false)
                       ?? throw new BusinessException("FORM_NOT_PUBLISHED", 422, "published version missing");
+            if (import is not null && version.FormVersionId != import.ExpectedFormVersionId)
+            {
+                // Phase C13 (WP-0 §3.6 "Expected form version"): the import approved another version; nothing is written.
+                throw new BusinessException("IMPORT_FORM_VERSION_CHANGED", 409, "the form was published again since the import was approved");
+            }
             fields = await scope.GetFieldDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false);
             options = await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false);
             groups = await scope.GetGroupDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false);
@@ -162,26 +201,40 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         await RequireSameRequestAsync(context, formRecordId, canonicalRequest, now, cancellationToken).ConfigureAwait(false);
         timer.Mark("request_fingerprint");
 
-        var revisionDecision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ManageOrganization), cancellationToken).ConfigureAwait(false);
-        timer.Mark("permission_revision");
-        var payload = JsonSerializer.SerializeToElement(new
+        Guid commandId;
+        long commandRevision;
+        if (import is not null)
         {
-            form_record_id = formRecordId,
-            form_definition_id = formDefinitionId,
-            owner_team_id = ownerTeamId,
-            parent_form_record_id = child?.ParentId,
-            form_relationship_definition_id = child?.Relationship.FormRelationshipDefinitionId,
-        });
-        // Equivalent to AuthorityCommandAwaiter.SubmitAndAwaitAsync, split so the submit and the Effective wait are timed apart.
-        var submitted = await awaiter.Authority.SubmitSecurityCommandAsync(context.ToDelegatedUser(), new SecurityCommandRequest(
-            context.OrganizationId, SecurityCommandKind.RegisterRecord, new ResourceReference(ProtectedResourceKind.FormRecord, formRecordId), revisionDecision.AuthorizationRevision, payload, child is null ? "create record" : "create child record"),
-            "record:" + idempotencyKey, cancellationToken).ConfigureAwait(false);
-        timer.Mark("command_submit");
-        var command = await awaiter.AwaitAsync(context.ToDelegatedUser(), submitted, cancellationToken, onPoll: timer.Poll).ConfigureAwait(false);
-        timer.Mark("command_effective_wait");
-        if (command.CommandStatus != SecurityCommandStatus.Effective)
+            // Registered by the import's RegisterImportedRecords batch (the Authority bound this derived id to the approved item).
+            commandId = import.RegistrationCommandId;
+            commandRevision = import.RegistrationAuthorizationRevision;
+        }
+        else
         {
-            throw new PendingCommandException(new CommandOutcome(command.CommandId, command.CommandStatus.ToString(), command.AuthorizationRevision, false));
+            var revisionDecision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ManageOrganization), cancellationToken).ConfigureAwait(false);
+            timer.Mark("permission_revision");
+            var payload = JsonSerializer.SerializeToElement(new
+            {
+                form_record_id = formRecordId,
+                form_definition_id = formDefinitionId,
+                owner_team_id = ownerTeamId,
+                parent_form_record_id = child?.ParentId,
+                form_relationship_definition_id = child?.Relationship.FormRelationshipDefinitionId,
+            });
+            // Equivalent to AuthorityCommandAwaiter.SubmitAndAwaitAsync, split so the submit and the Effective wait are timed apart.
+            var submitted = await awaiter.Authority.SubmitSecurityCommandAsync(context.ToDelegatedUser(), new SecurityCommandRequest(
+                context.OrganizationId, SecurityCommandKind.RegisterRecord, new ResourceReference(ProtectedResourceKind.FormRecord, formRecordId), revisionDecision.AuthorizationRevision, payload, child is null ? "create record" : "create child record"),
+                "record:" + idempotencyKey, cancellationToken).ConfigureAwait(false);
+            timer.Mark("command_submit");
+            var command = await awaiter.AwaitAsync(context.ToDelegatedUser(), submitted, cancellationToken, onPoll: timer.Poll).ConfigureAwait(false);
+            timer.Mark("command_effective_wait");
+            if (command.CommandStatus != SecurityCommandStatus.Effective)
+            {
+                throw new PendingCommandException(new CommandOutcome(command.CommandId, command.CommandStatus.ToString(), command.AuthorizationRevision, false));
+            }
+
+            commandId = command.CommandId;
+            commandRevision = command.AuthorizationRevision;
         }
 
         faults.Checkpoint(WriteFaultCheckpoints.RecordRegistered);
@@ -204,7 +257,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
                     ModifiedOn = now,
                     ModifiedByUserId = context.LocalUserId,
                     RecordRevision = 1,
-                    AuthorityCommandId = command.CommandId,
+                    AuthorityCommandId = commandId,
                     ParentFormRecordId = child?.ParentId,
                     FormRelationshipDefinitionId = child?.Relationship.FormRelationshipDefinitionId,
                 });
@@ -219,14 +272,14 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
                         ChildFormRecordId = formRecordId,
                         ListSortOrder = c.SortOrder,
                         LinkLifecycleState = "Active",
-                        AuthorityCommandId = command.CommandId,
+                        AuthorityCommandId = commandId,
                         LinkCreatedOn = now,
                         LinkCreatedByUserId = context.LocalUserId,
                     });
-                    AuditRecorder.Record(scope, context, clock, AuditCategories.Relationship, AuditActions.ChildRecordLinked, "child record created and linked", formRecordId, formDefinitionId, targetEntityType: "form_record", targetEntityId: c.ParentId, metadata: new { relationship = c.Relationship.RelationshipDefinitionKey, commandId = command.CommandId });
+                    AuditRecorder.Record(scope, context, clock, AuditCategories.Relationship, AuditActions.ChildRecordLinked, "child record created and linked", formRecordId, formDefinitionId, targetEntityType: "form_record", targetEntityId: c.ParentId, metadata: new { relationship = c.Relationship.RelationshipDefinitionKey, commandId, importJobId = import?.ImportJobId });
                 }
 
-                AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.RecordCreated, "record registered with the authority", formRecordId, formDefinitionId, metadata: new { commandId = command.CommandId, authorizationRevision = command.AuthorizationRevision, groupChanges = RecordGroupWrites.AuditOf(applied.GroupChanges) });
+                AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.RecordCreated, "record registered with the authority", formRecordId, formDefinitionId, metadata: new { commandId, authorizationRevision = commandRevision, groupChanges = RecordGroupWrites.AuditOf(applied.GroupChanges), importJobId = import?.ImportJobId });
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
@@ -405,3 +458,20 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
             await verified.ToValueResponsesAsync(cancellationToken).ConfigureAwait(false), "Committed(" + verified.Head.ArchiveState + ")", Projection.RecordGroupProjection.Build(verified.Groups, verified.Layout, verified.Occurrences));
     }
 }
+
+/// <summary>
+/// Phase C13 WP3: one import item's creation through <see cref="CreateFormRecordHandler.CreateImportedAsync"/>. The record id is
+/// <c>DeterministicId(IdempotencyKey, "record")</c>, the approved derived id the Authority registered under <see cref="RegistrationCommandId"/>.
+/// </summary>
+public sealed record ImportedRecordCreation(
+    Guid ImportJobId,
+    Guid FormDefinitionId,
+    Guid ExpectedFormVersionId,
+    IReadOnlyDictionary<string, string> Values,
+    IReadOnlyList<RecordGroupValuesRequest>? Groups,
+    Guid? OwnerTeamId,
+    Guid? ParentFormRecordId,
+    Guid? FormRelationshipDefinitionId,
+    Guid RegistrationCommandId,
+    long RegistrationAuthorizationRevision,
+    string IdempotencyKey);

@@ -10,3 +10,5 @@
 *.dump binary
 # Gate evidence is verbatim run output whose digests live in gate-a-evidence.json; never normalize it (A-F18).
 docs/evidence/** -text
+# Vendored Unicode data (C13, WP-0 §3.11): byte-exact, SHA-256 pinned in ImportIdentifierGuard; never normalize.
+src/backend/EnterpriseForms.Application/Features/Imports/Sources/Data/confusables-16.0.0.txt -text

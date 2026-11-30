@@ -91,6 +91,35 @@ public static class AuditActions
     public const string ExportDownloaded = "EXPORT_DOWNLOADED";
     public const string ExportDownloadFailed = "EXPORT_DOWNLOAD_FAILED";
     public const string ExportExpired = "EXPORT_EXPIRED";
+    /// <summary>Phase C13 (OD-C13-2 A): who may import records into the form changed (counts only; the Authority command is the evidence).</summary>
+    public const string RecordImportersChanged = "RECORD_IMPORTERS_CHANGED";
+
+    // Phase C13 WP2/WP3 (WP-0 §3.12): import jobs. Identifiers, counts, codes and digests only (no values, headers or file names).
+    public const string ImportSubmitted = "IMPORT_SUBMITTED";
+    public const string ImportSourceUploaded = "IMPORT_SOURCE_UPLOADED";
+    public const string ImportSourceRejected = "IMPORT_SOURCE_REJECTED";
+    public const string ImportDryRunCompleted = "IMPORT_DRY_RUN_COMPLETED";
+    public const string ImportDuplicatesResolved = "IMPORT_DUPLICATES_RESOLVED";
+    public const string ImportApproved = "IMPORT_APPROVED";
+    public const string ImportSessionRebound = "IMPORT_SESSION_REBOUND";
+    public const string ImportResumed = "IMPORT_RESUMED";
+    public const string ImportRetried = "IMPORT_RETRIED";
+    public const string ImportPaused = "IMPORT_PAUSED";
+    public const string ImportStale = "IMPORT_STALE";
+    public const string ImportDocumentRejected = "IMPORT_DOCUMENT_REJECTED";
+    public const string ImportCompleted = "IMPORT_COMPLETED";
+    public const string ImportPartiallyCompleted = "IMPORT_PARTIALLY_COMPLETED";
+    public const string ImportFailed = "IMPORT_FAILED";
+    public const string ImportCancelled = "IMPORT_CANCELLED";
+    public const string ImportQuarantined = "IMPORT_QUARANTINED";
+    public const string ImportExpired = "IMPORT_EXPIRED";
+    public const string ImportArtifactsErased = "IMPORT_ARTIFACTS_ERASED";
+
+    /// <summary>WP-0 §3.14: a job that ended without readable Authority evidence had its outcomes and counts derived from that evidence later.</summary>
+    public const string ImportOutcomesReconciled = "IMPORT_OUTCOMES_RECONCILED";
+    /// <summary>C-221: an ended import's outcomes or duplicate ledger stay unreconciled (escalation schedule) or its reconciliation stopped.</summary>
+    public const string ImportReconciliationUnresolved = "IMPORT_RECONCILIATION_UNRESOLVED";
+    public const string ImportReportDownloaded = "IMPORT_REPORT_DOWNLOADED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";
 

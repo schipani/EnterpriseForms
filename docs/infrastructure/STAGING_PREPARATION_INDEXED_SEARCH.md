@@ -123,7 +123,7 @@ Both values must come from the separately permissioned Authority release pipelin
 | Setting | Staging value |
 |---|---|
 | Version | **v1.56.2.** The `LookupSubjects`/`LookupResources` exact-snapshot, wildcard and limit behaviour was probed on it (IX5-CT-08/11/12); a different version needs the probes rerun |
-| Schema | Written by the Authority. The IX-39 coupling guard pins SHA-256 `ca6a4efa45e6bc819497801ad4223433f06915c507d4fdc945221b90f6ed89b2` (C12 WP1: `form_definition#record_exporter` added; the Tier 2 derivation reads no form_definition relation) (LF-normalized `authority.schema.zed`). A different schema disables Tier 2 at startup (`SCHEMA_COUPLING_BROKEN`) |
+| Schema | Written by the Authority. The IX-39 coupling guard pins SHA-256 `baa3cb924d80f1ae717cc859adce17b7b8afbc9d3ecfd804f06ab30fbcd76f0d` (C12 WP1: `form_definition#record_exporter` added; C13 WP1: `form_definition#record_importer` added; the Tier 2 derivation reads no form_definition relation) (LF-normalized `authority.schema.zed`). A different schema disables Tier 2 at startup (`SCHEMA_COUPLING_BROKEN`) |
 | `SpiceDb__Endpoint`, `SpiceDb__PresharedKey` | Private endpoint; preshared key from Key Vault, Authority identity only |
 | `SpiceDb__LookupPageSize` | Default unless PERF-01 sizes it |
 | Datastore | Own PostgreSQL, Authority-administered, Canada |

@@ -479,6 +479,9 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public Task<List<TeamMembership>> GetActiveTeamMembershipsAsync(Guid tenantId, Guid? teamId, CancellationToken cancellationToken) =>
             context.TeamMemberships.AsNoTracking().Where(m => m.TenantId == tenantId && m.RemovedOn == null && (teamId == null || m.TeamId == teamId)).OrderBy(m => m.CreatedOn).ToListAsync(cancellationToken);
 
+        public Task<List<TeamMembership>> GetActiveTeamMembershipsOfUserAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
+            context.TeamMemberships.AsNoTracking().Where(m => m.TenantId == tenantId && m.UserId == userId && m.RemovedOn == null).OrderBy(m => m.CreatedOn).ToListAsync(cancellationToken);
+
         public void AddAuditEvent(AuditEvent auditEvent) => context.AuditEvents.Add(auditEvent);
 
         public Task<List<AuditEvent>> GetRecordAuditEventsAsync(Guid tenantId, Guid formRecordId, int limit, CancellationToken cancellationToken) =>
@@ -999,8 +1002,8 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         private const int AccessRequestLockClass = 110_011;
 
         public async Task InsertNotificationIfAbsentAsync(Domain.Features.Notifications.UserNotification n, CancellationToken cancellationToken) =>
-            await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO user_notifications (user_notification_id, tenant_id, recipient_user_id, notification_kind_name, notification_created_on, target_form_record_id, target_upload_session_id, target_export_job_id, source_security_command_id, notification_read_on, notification_dismissed_on)
-VALUES ({n.UserNotificationId}, {n.TenantId}, {n.RecipientUserId}, {n.NotificationKindName}, {n.NotificationCreatedOn}, {n.TargetFormRecordId}, {n.TargetUploadSessionId}, {n.TargetExportJobId}, {n.SourceSecurityCommandId}, NULL, NULL)
+            await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO user_notifications (user_notification_id, tenant_id, recipient_user_id, notification_kind_name, notification_created_on, target_form_record_id, target_upload_session_id, target_export_job_id, target_import_job_id, source_security_command_id, notification_read_on, notification_dismissed_on)
+VALUES ({n.UserNotificationId}, {n.TenantId}, {n.RecipientUserId}, {n.NotificationKindName}, {n.NotificationCreatedOn}, {n.TargetFormRecordId}, {n.TargetUploadSessionId}, {n.TargetExportJobId}, {n.TargetImportJobId}, {n.SourceSecurityCommandId}, NULL, NULL)
 ON CONFLICT DO NOTHING", cancellationToken).ConfigureAwait(false);
 
         public Task<bool> NotificationExistsForCommandAsync(Guid tenantId, Guid recipientUserId, string notificationKindName, Guid sourceSecurityCommandId, CancellationToken cancellationToken) =>
@@ -1118,6 +1121,201 @@ WHERE export_job_id = {exportJobId} AND job_lease_owner_text = {leaseOwner} AND 
                         && (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Cancelled || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Invalidated || j.ExportJobState == Domain.Features.Exports.ExportJobStates.Expired
                             || (j.ExportJobState == Domain.Features.Exports.ExportJobStates.Failed && (j.GenerationDeadlineOn <= now || j.LastErrorCode == null || !retryableErrorCodes.Contains(j.LastErrorCode)))))))
                 .OrderBy(p => p.PartCreatedOn).Take(limit).ToListAsync(cancellationToken);
+
+        // ---- Imports (Phase C13 WP2/WP3) ----
+        private const int ImportSubmissionLockClass = 0x0C13_0001;
+        private const int ImportOrganizationLockClass = 0x0C13_0002;
+
+        private static readonly string[] TerminalImportJobStates =
+        [
+            Domain.Features.Imports.ImportJobStates.Completed, Domain.Features.Imports.ImportJobStates.PartiallyCompleted, Domain.Features.Imports.ImportJobStates.Failed,
+            Domain.Features.Imports.ImportJobStates.Cancelled, Domain.Features.Imports.ImportJobStates.Quarantined, Domain.Features.Imports.ImportJobStates.Stale,
+        ];
+
+        public async Task AcquireImportOrganizationLockAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            // A class of its own: the organization's import pacing and duplicate-guarded commits (a hash collision only serializes two organizations).
+            var key = BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(tenantId.ToByteArray()), 0);
+            await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '20s'", cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ImportOrganizationLockClass}, {key})", cancellationToken).ConfigureAwait(false);
+            }
+            catch (Npgsql.PostgresException ex) when (ex.SqlState == "55P03")
+            {
+                throw new Application.Common.BusinessException("IMPORT_BUSY", 409, "another import step of this organization is in progress; try again");
+            }
+        }
+
+        public async Task<DateTimeOffset?> GetImportPacingHorizonAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken) =>
+            await context.ImportJobs.AsNoTracking().Where(j => j.TenantId == tenantId && j.PacingReservedUntil > now)
+                .MaxAsync(j => j.PacingReservedUntil, cancellationToken).ConfigureAwait(false);
+
+        public async Task AcquireImportSubmissionLockAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken)
+        {
+            // Two-key form, as for exports, with a class of its own for C13 submissions; a collision only serializes two users.
+            var key = BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData([.. tenantId.ToByteArray(), .. userId.ToByteArray()]), 0);
+            await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '20s'", cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ImportSubmissionLockClass}, {key})", cancellationToken).ConfigureAwait(false);
+            }
+            catch (Npgsql.PostgresException ex) when (ex.SqlState == "55P03")
+            {
+                throw new Application.Common.BusinessException("IMPORT_BUSY", 409, "another import submission of this user is in progress; try again");
+            }
+        }
+
+        public Task<int> CountOpenImportJobsAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsNoTracking().CountAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && !TerminalImportJobStates.Contains(j.ImportJobState), cancellationToken);
+
+        public Task<Domain.Features.Imports.ImportJob?> FindImportJobByIdempotencyKeyDigestAsync(Guid tenantId, Guid userId, string idempotencyKeyDigest, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.IdempotencyKeyDigest == idempotencyKeyDigest, cancellationToken);
+
+        public Task<Domain.Features.Imports.ImportJob?> FindImportJobAsync(Guid tenantId, Guid userId, Guid importJobId, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsTracking().FirstOrDefaultAsync(j => j.TenantId == tenantId && j.RequestedByUserId == userId && j.ImportJobId == importJobId, cancellationToken);
+
+        public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsOfRequesterAsync(Guid tenantId, Guid userId, DateTimeOffset? beforeCreatedOn, Guid? beforeImportJobId, int limit, CancellationToken cancellationToken)
+        {
+            var query = context.ImportJobs.AsNoTracking().Where(j => j.TenantId == tenantId && j.RequestedByUserId == userId);
+            if (beforeCreatedOn is { } created && beforeImportJobId is { } id)
+            {
+                query = query.Where(j => j.CreatedOn < created || (j.CreatedOn == created && j.ImportJobId.CompareTo(id) < 0));
+            }
+
+            return query.OrderByDescending(j => j.CreatedOn).ThenByDescending(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+        }
+
+        public void AddImportJob(Domain.Features.Imports.ImportJob job) => context.ImportJobs.Add(job);
+
+        public void AddImportJobPart(Domain.Features.Imports.ImportJobPart part) => context.ImportJobParts.Add(part);
+
+        public Task<List<Domain.Features.Imports.ImportJobPart>> GetImportJobPartsAsync(Guid importJobId, CancellationToken cancellationToken) =>
+            context.ImportJobParts.AsTracking().Where(p => p.ImportJobId == importJobId)
+                .OrderBy(p => p.PartContentKindName).ThenBy(p => p.PartSequenceNumber).ThenBy(p => p.PartCreatedOn).ThenBy(p => p.ImportJobPartId).ToListAsync(cancellationToken);
+
+        public void AddImportJobRows(IEnumerable<Domain.Features.Imports.ImportJobRow> rows) => context.ImportJobRows.AddRange(rows);
+
+        public Task<List<Domain.Features.Imports.ImportJobRow>> GetImportJobRowsAsync(Guid importJobId, CancellationToken cancellationToken) =>
+            context.ImportJobRows.AsTracking().Where(r => r.ImportJobId == importJobId).OrderBy(r => r.ItemOrdinal).ToListAsync(cancellationToken);
+
+        public Task<Domain.Features.Imports.ImportJobRow?> FindImportJobRowAsync(Guid importJobId, string itemPath, CancellationToken cancellationToken) =>
+            context.ImportJobRows.AsTracking().SingleOrDefaultAsync(r => r.ImportJobId == importJobId && r.ItemPath == itemPath, cancellationToken);
+
+        // The lease statements touch only the two lease columns (the job guard lets a lease-only update through without a revision change).
+        public async Task<bool> TryAcquireImportJobLeaseAsync(Guid importJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($@"UPDATE import_jobs SET job_lease_owner_text = {leaseOwner}, job_lease_expires_on = {leaseExpiresOn}
+WHERE import_job_id = {importJobId} AND (job_lease_owner_text IS NULL OR job_lease_expires_on IS NULL OR job_lease_expires_on <= {now} OR job_lease_owner_text = {leaseOwner})", cancellationToken).ConfigureAwait(false) == 1;
+
+        public async Task<bool> RenewImportJobLeaseAsync(Guid importJobId, string leaseOwner, DateTimeOffset now, DateTimeOffset leaseExpiresOn, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($@"UPDATE import_jobs SET job_lease_expires_on = {leaseExpiresOn}
+WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND job_lease_expires_on > {now}", cancellationToken).ConfigureAwait(false) == 1;
+
+        public async Task ReleaseImportJobLeaseAsync(Guid importJobId, string leaseOwner, CancellationToken cancellationToken) =>
+            await context.Database.ExecuteSqlInterpolatedAsync($"UPDATE import_jobs SET job_lease_owner_text = NULL, job_lease_expires_on = NULL WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner}", cancellationToken).ConfigureAwait(false);
+
+        public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsDueForSweepAsync(DateTimeOffset now, DateTimeOffset erasableTerminalBefore, int limit, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsTracking()
+                .Where(j => (!TerminalImportJobStates.Contains(j.ImportJobState) && j.ExpiresOn <= now)
+                            || (TerminalImportJobStates.Contains(j.ImportJobState) && j.ArtifactsErasedOn == null
+                                && (j.TerminalOn <= erasableTerminalBefore || j.StateReasonCode == Application.Features.Imports.ImportErrorCodes.Expired
+                                    || j.LastErrorCode == Application.Features.Imports.ImportErrorCodes.Expired)))
+                // C-221 (delta review m1): least recently modified first, so a job whose end the sweeper deferred (it touches the job) moves behind the
+                // others and cannot keep later expiries and erasures out of the batch.
+                .OrderBy(j => j.JobModifiedOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+
+        public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingEvidenceReconciliationAsync(int limit, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsTracking()
+                // The predicate implies ix_import_jobs_evidence_reconciliation's filter exactly (third AI review minor 1), so the index is usable.
+                .Where(j => TerminalImportJobStates.Contains(j.ImportJobState) && j.TerminalOn != null && j.AuthorityImportAuthorizationId != null && j.EvidenceReconciliationStoppedOn == null
+                            && (j.OutcomeEvidenceReadOn == null || (j.DuplicateDetectionEnabled && j.LedgerReconciledOn == null)))
+                .OrderBy(j => j.EvidenceReconciliationAttemptedOn != null).ThenBy(j => j.EvidenceReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
+                .Take(limit).ToListAsync(cancellationToken);
+
+        public Task<List<Domain.Features.Imports.ImportJob>> GetOpenImportJobsWithExpiredLeaseAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsNoTracking()
+                .Where(j => !TerminalImportJobStates.Contains(j.ImportJobState) && j.DuplicateDetectionEnabled && j.AuthorityImportAuthorizationId != null
+                            && j.JobLeaseOwnerText != null && j.JobLeaseExpiresOn != null && j.JobLeaseExpiresOn <= now)
+                .OrderBy(j => j.JobLeaseExpiresOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+
+        private static readonly string[] NeverCommittedImportRowOutcomes = [.. Domain.Features.Imports.ImportRowOutcomes.NeverCommitted];
+
+        public async Task<List<ImportLedgerMacHolder>> FindImportRowsHoldingLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(candidates);
+            if (candidates.Count == 0)
+            {
+                return [];
+            }
+
+            // Index-backed on (MAC, form) where a MAC is stored: the MAC array is cast to the column's type (character(64)[]), so the comparison is
+            // bpchar = bpchar and ix_import_job_rows_ledger_mac is usable whatever type the driver infers for a string[] parameter (third AI
+            // review minor 2). The exact (version, MAC) pairs are kept in memory.
+            var wanted = candidates.ToHashSet();
+            var macs = wanted.Select(c => c.MacHex).Distinct(StringComparer.Ordinal).ToArray();
+            var rows = context.ImportJobRows.FromSqlInterpolated(
+                $"SELECT * FROM import_job_rows WHERE tenant_id = {tenantId} AND item_form_definition_id = {itemFormDefinitionId} AND source_key_mac_hex IS NOT NULL AND source_key_mac_hex = ANY (CAST({macs} AS character(64)[]))");
+            // C-221 (delta review m2): the rows are keyed on their own tenant (the SQL above), and a row whose job names another tenant (a BusinessDb
+            // rewrite of import_jobs.tenant_id) is a holder whatever its job's state says, reported as a stopped reconciliation (fail closed: it is
+            // always yielded to, IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT), so the rewrite can no longer release the rows' keys in either organization.
+            var found = await (from r in rows.AsNoTracking()
+                               join j in context.ImportJobs.AsNoTracking() on r.ImportJobId equals j.ImportJobId
+                               where r.ImportJobId != excludedImportJobId && !NeverCommittedImportRowOutcomes.Contains(r.RowOutcomeCode)
+                                     && (j.TenantId != tenantId || (j.DuplicateDetectionEnabled && (!TerminalImportJobStates.Contains(j.ImportJobState) || j.LedgerReconciledOn == null)))
+                               select new { r.ImportJobId, j.ApprovedOn, j.ImportJobState, j.EvidenceReconciliationStoppedOn, TenantMismatch = j.TenantId != tenantId, r.RowOutcomeCode, r.RowIssueCodesJson, r.DuplicateMacKeyVersion, r.SourceKeyMacHex })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+            // Fourth AI review F1: a data error is a possible holder unless it is a yield (its issue codes, parsed here; the MAC match bounds the rows).
+            return [.. found.Where(f => f.DuplicateMacKeyVersion is { } version && wanted.Contains((version, f.SourceKeyMacHex!))
+                                        && !Application.Features.Imports.ImportErrorCodes.IsDuplicateYield(f.RowOutcomeCode, f.RowIssueCodesJson))
+                .Select(f => new ImportLedgerMacHolder(f.ImportJobId, f.ApprovedOn, !f.TenantMismatch && !TerminalImportJobStates.Contains(f.ImportJobState), f.RowOutcomeCode, f.DuplicateMacKeyVersion!.Value, f.SourceKeyMacHex!,
+                    f.TenantMismatch || f.EvidenceReconciliationStoppedOn is not null))];
+        }
+
+        public Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            context.ImportDuplicateMacKeys.AsNoTracking().Where(k => k.TenantId == tenantId).OrderBy(k => k.DuplicateMacKeyVersion).ToListAsync(cancellationToken);
+
+        public async Task<bool> TryAddImportDuplicateMacKeyAsync(Domain.Features.Imports.ImportDuplicateMacKey key, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            return await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO import_duplicate_mac_keys (import_duplicate_mac_key_id, tenant_id, duplicate_mac_key_version, wrapped_mac_key_bytes, mac_key_reference, mac_key_created_on)
+VALUES ({key.ImportDuplicateMacKeyId}, {key.TenantId}, {key.DuplicateMacKeyVersion}, {key.WrappedMacKeyBytes}, {key.MacKeyReference}, {key.MacKeyCreatedOn})
+ON CONFLICT (tenant_id, duplicate_mac_key_version) DO NOTHING", cancellationToken).ConfigureAwait(false) == 1;
+        }
+
+        public async Task<List<Domain.Features.Imports.ImportDuplicateKey>> FindImportDuplicateKeysAsync(Guid tenantId, Guid targetFormDefinitionId, string duplicateKeyKindName, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(candidates);
+            if (candidates.Count == 0)
+            {
+                return [];
+            }
+
+            // Filter on the MAC set and the versions (index-backed), then keep only the exact (version, MAC) pairs; chunked to bound the parameters.
+            var wanted = candidates.ToHashSet();
+            var found = new List<Domain.Features.Imports.ImportDuplicateKey>();
+            foreach (var chunk in wanted.Select(c => c.MacHex).Distinct(StringComparer.Ordinal).Chunk(1_000))
+            {
+                var macs = chunk.ToHashSet(StringComparer.Ordinal);
+                var versions = wanted.Where(c => macs.Contains(c.MacHex)).Select(c => c.MacKeyVersion).Distinct().ToArray();
+                var rows = await context.ImportDuplicateKeys.AsNoTracking()
+                    .Where(k => k.TenantId == tenantId && k.TargetFormDefinitionId == targetFormDefinitionId && k.DuplicateKeyKindName == duplicateKeyKindName
+                                && versions.Contains(k.DuplicateMacKeyVersion) && chunk.Contains(k.SourceKeyMacHex))
+                    .ToListAsync(cancellationToken).ConfigureAwait(false);
+                found.AddRange(rows.Where(k => wanted.Contains((k.DuplicateMacKeyVersion, k.SourceKeyMacHex))));
+            }
+
+            return [.. found.OrderBy(k => k.DuplicateKeyCreatedOn).ThenBy(k => k.ImportDuplicateKeyId)];
+        }
+
+        public async Task AddImportDuplicateKeyIfAbsentAsync(Domain.Features.Imports.ImportDuplicateKey key, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            await context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO import_duplicate_keys (import_duplicate_key_id, tenant_id, target_form_definition_id, duplicate_key_kind_name, duplicate_mac_key_version, source_key_mac_hex, import_job_id, form_record_id, duplicate_key_created_on)
+VALUES ({key.ImportDuplicateKeyId}, {key.TenantId}, {key.TargetFormDefinitionId}, {key.DuplicateKeyKindName}, {key.DuplicateMacKeyVersion}, {key.SourceKeyMacHex}, {key.ImportJobId}, {key.FormRecordId}, {key.DuplicateKeyCreatedOn})
+ON CONFLICT (tenant_id, target_form_definition_id, duplicate_key_kind_name, duplicate_mac_key_version, source_key_mac_hex) DO NOTHING", cancellationToken).ConfigureAwait(false);
+        }
 
         public async Task CommitAsync(CancellationToken cancellationToken)
         {

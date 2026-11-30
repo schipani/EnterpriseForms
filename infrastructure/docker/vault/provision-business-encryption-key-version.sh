@@ -4,6 +4,7 @@
 #
 #   ORGANIZATION_ID          the organization (UUID)
 #   KEY_PURPOSE              field-value | document | auditor-reason-note | idempotency-protection | export-artifact
+#                            | import-staging | import-duplicate-mac
 #   EXPECTED_LATEST_VERSION  the key's latest version before this action (guards against a repeated or concurrent run)
 #
 # The application keeps wrapping under the version named by Encryption:VaultTransit (key_version on every encrypt call) until an
@@ -22,7 +23,7 @@ if ! echo "$ORGANIZATION_ID" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA
 fi
 
 case "$KEY_PURPOSE" in
-  field-value|document|auditor-reason-note|idempotency-protection|export-artifact) ;;
+  field-value|document|auditor-reason-note|idempotency-protection|export-artifact|import-staging|import-duplicate-mac) ;;
   *) echo "refusing: KEY_PURPOSE is not a business encryption purpose" >&2; exit 1 ;;
 esac
 

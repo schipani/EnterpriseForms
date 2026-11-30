@@ -35,6 +35,9 @@ export default tseslint.config(
             // the runner hooks from the `exports` public index.
             { regex: "^([.][.]/)+(features/)?exports/runner(/|[.]tsx?)?$", message: "Only the app shell mounts the export runner (features/exports/runner); features import the runner hooks from the exports index." },
             { group: ["**/features/exports/runner", "**/features/exports/runner.*"], message: "Only the app shell mounts the export runner (features/exports/runner); features import the runner hooks from the exports index." },
+            // Phase C13: the same rule for the import runner (`imports/runner`).
+            { regex: "^([.][.]/)+(features/)?imports/runner(/|[.]tsx?)?$", message: "Only the app shell mounts the import runner (features/imports/runner); features import the runner hooks from the imports index." },
+            { group: ["**/features/imports/runner", "**/features/imports/runner.*"], message: "Only the app shell mounts the import runner (features/imports/runner); features import the runner hooks from the imports index." },
             { group: ["@enterpriseforms/*/src/*"], message: "Import package public entrypoints, not src paths." },
           ],
         },

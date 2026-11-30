@@ -33,6 +33,15 @@ public static class TeamEndpoints
             .WithName("ListOrganizationTeams")
             .WithSummary("Display-name directory of the organization's teams (projection; confers nothing).");
 
+        // Phase C13, owner decision 2026-11-29 (item 3): the ownership targets of the PG-076 import owner picker.
+        group.MapGet("/mine", static async Task<Ok<IReadOnlyList<DirectoryTeamResponse>>> (HttpContext http, MyTeamsHandler handler, CancellationToken cancellationToken) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await handler.GetMyTeamsAsync(BusinessAuthentication.RequireContext(http), cancellationToken).ConfigureAwait(false));
+            })
+            .WithName("ListMyTeams")
+            .WithSummary("The active teams of the active organization of which the caller is an active member: ids and names only, nothing about other teams or members (projection of Authority team commands; confers nothing; the Authority validates any team chosen as an owner).");
+
         // Phase C8 M1 (PG-048/049): administrative directory and detail over the projection; owners and Security Administrators read, owners rename (D8-8).
         var administration = endpoints.MapGroup(ApiVersions.V1Prefix + "/organization/teams").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
         administration.MapGet("/", static async Task<Ok<TeamDirectoryResponse>> (HttpContext http, TeamDirectoryHandlers handlers, CancellationToken cancellationToken) =>

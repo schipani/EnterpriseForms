@@ -61,6 +61,13 @@ public interface IAuthorityScope : IAsyncDisposable
     /// </summary>
     IExportAuthorizationStore Exports => throw new NotSupportedException("this scope holds no export authorizations");
 
+    /// <summary>
+    /// Phase C13 WP1: the import authorizations (tables import_authorizations and import_authorization_items), in this scope's
+    /// transaction. Scopes that hold no import state (test doubles of unrelated features) do not implement it: a first content write
+    /// through such a scope fails closed instead of skipping the import guard.
+    /// </summary>
+    IImportAuthorizationStore ImportAuthorizations => throw new NotSupportedException("this scope holds no import authorizations");
+
     /// <summary>SELECT ... FOR UPDATE on the organization state row: serializes every mutation of that organization (A6).</summary>
     Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken);
 

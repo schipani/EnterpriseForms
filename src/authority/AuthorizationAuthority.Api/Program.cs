@@ -156,6 +156,12 @@ public sealed class Program
         // Phase C12 WP1: the export-authorization service (no security command, no revision change) and its separate manifest seal
         // (Exports:ManifestSeal; LocalDevelopment/VaultTransit in Development/Testing only, Unavailable elsewhere; startup refuses a shared key).
         builder.Services.AddExportAuthorization(builder.Configuration, builder.Environment);
+        // Phase C13 WP1: the import-authorization service (no security command, no revision change; Imports section validated at startup).
+        var importOptions = builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationOptions.SectionName).Get<AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationOptions>()
+                            ?? new AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationOptions();
+        AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationOptions.Validate(importOptions);
+        builder.Services.AddSingleton(importOptions);
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.Imports.ImportAuthorizationService>();
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());
         // SEC-BL-01 WP-5a.1: refuse to start before the work loop when D+ would have no durable finding store (Development/Testing).
@@ -243,6 +249,7 @@ public sealed class Program
         app.MapContentEndpoints();
         app.MapCatalogueEndpoints();
         AuthorizationAuthority.Api.Features.Exports.ExportAuthorizationEndpoints.MapExportAuthorizationEndpoints(app); // Phase C12 WP1
+        AuthorizationAuthority.Api.Features.Imports.ImportAuthorizationEndpoints.MapImportAuthorizationEndpoints(app); // Phase C13 WP1
         app.MapOperatorEndpoints();
         AuthorizationAuthority.Api.Features.PlatformOperators.PlatformEndpoints.MapPlatformEndpoints(app);
         AuthorizationAuthority.Api.Features.PlatformOperators.OrganizationOnboardingEndpoints.MapOrganizationOnboardingEndpoints(app);

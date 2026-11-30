@@ -1,6 +1,6 @@
 # Phase C13 WP-0 — Import Center
 
-**Status (2026-11-29, C-215): APPROVED DESIGN; owner decisions OD-C13-1…9 taken (§9.1); not implemented.**
+**Status (2026-11-29, C-215): APPROVED DESIGN; owner decisions OD-C13-1…9 taken (§9.1).** Implementation and verification: §16 (C-218), §17 (C-220), §18 (C-221 final closure); Development/Test only, not accepted.
 - Proposed under C-214. The owner chose OD-C13-1 A, 2 A, 3 A, 4 B, 5 A, 6 A, 7 A, 8 A and 9 A and authorized Development/Test
   implementation in one consolidated PR (C-215). §9.2 records the prerequisite dispositions (DOC-MO1, OPT-4G1).
 - It was corrected after one focused fresh-context AI design review (§14), and after a second focused review of the amended
@@ -220,8 +220,8 @@ Import cards on PG-026 show the state, the counts from Authority evidence and th
   the session digest and the organization.
 - **Staging.** Chunks are written to the existing staging area under `imports/`. Each part is encrypted under `import-staging`, with
   AAD binding the organization, the purpose token, the import job id, the part sequence, the attempt id and an **object kind**
-  (`SourcePart`, `Report`, `JobSeed`), so a sealed seed, a source part and a report key can never be substituted for one another
-  (review 2, m5).
+  (`SourcePart`, `DryRunReport`, `ExecutionReport`, `JobSeed`; the two report kinds are bound separately, §3.14), so a sealed
+  seed, a source part and a report of either kind can never be substituted for one another (review 2, m5).
 - **Parts digest.** At completion the business computes a **parts digest**: the sequence, attempt and ciphertext SHA-256 of every part,
   and the final count. It follows the C12 `artifactPartsDigest` pattern and is bound in the Authority at the dry run (§3.4). A missing,
   extra, truncated or other-attempt part is then detected (finding M1).
@@ -621,6 +621,7 @@ no DELETE.
 - `IMPORT_COMPLETED`, `IMPORT_PARTIALLY_COMPLETED`, `IMPORT_FAILED`, `IMPORT_CANCELLED`, `IMPORT_QUARANTINED`
 - `IMPORT_EXPIRED` (sweeper revocation)
 - `IMPORT_ARTIFACTS_ERASED` (crypto-erase)
+- `IMPORT_OUTCOMES_RECONCILED` (sweeper: outcomes of a job that ended without readable evidence, derived later; §3.14)
 - `IMPORT_REPORT_DOWNLOADED`
 - `RECORD_CREATED` and `CHILD_RECORD_LINKED` with an allowlisted `importJobId`
 
@@ -644,6 +645,543 @@ notifications for rejected documents also go to the importer.
   `RegisterImportedRecords`, and enforces content `Prepare`/`Commit` for import-registered records.
 - **Frontend.** `features/imports` (PG-076 and the runner) and `features/jobs` (import cards).
 
+### 3.14 Implementation clarifications (C-218, 2026-11-29, Dev/Test, unreviewed)
+
+These record how the Development/Test implementation on `c13/import-center` resolved points that the design above left open, after a
+focused AI review of the backend (one Claude Code subagent; not an independent human review). They change no owner decision and are
+not accepted.
+
+- **Staging object kinds (review m8).** The staging AAD binds `DryRunReport` and `ExecutionReport` as separate object kinds, next to
+  `SourcePart` and `JobSeed` (§3.3), so a dry-run report cannot be served as the execution report or the reverse.
+- **Pacing (review M8).** The PB-09 default of §3.6 is implemented as 5 records per second sustained per organization, with a burst of
+  one registration batch (25 items). The reservation is taken under a per-organization advisory lock and kept in
+  `import_jobs.pacing_reserved_until`, so over any t seconds an organization commits at most 5·t + 25 imported records.
+- **Duplicates after approval (review M1).** An execution step does not recompute collision groups from the live ledger. A source record
+  key that another import committed after this approval is a per-item outcome, `IMPORT_DUPLICATE_DETECTED`, checked before registration
+  and again under the organization's import lock at commit; it is not a job failure.
+- **Catalog changes after approval (review M1).** Each step first authenticates the import's own inputs (mapping, presets, exclusions,
+  owner, approved duplicate resolution, digests) against the Authority's dry-run digest; a rewrite fails the job with an integrity
+  incident. A business catalog change after approval (a deactivated relationship, changed fields or options) that no longer reproduces
+  the approved item set makes the job `Stale`, without an integrity incident.
+- **Document resume (review M3).** Document versions resume from the Authority evidence head (committed version + 1). Upload sessions
+  only name the attachment that a deterministic key produced; any disagreement with the evidence fails closed with
+  `IMPORT_DOCUMENT_EVIDENCE_MISMATCH`.
+- **One more internal Authority route.** Besides the six operations of the original §5 inventory, the Authority exposes the read-only
+  `CheckImportPermission` (`POST /import-authorizations/permission`): `import_records` and `create_record` on the named forms, for the
+  business checks at job creation, source completion and dry run, before an approval exists. It records nothing and never advances the
+  authorization revision. **Owner decision (2026-11-29): approved, subject to verification**, now listed in §5. Verified by code reading
+  and the Authority unit tests `ImportPermissionCheckTests`: the caller is the delegated, independently verified principal, bound to the
+  named organization by an enabled identity binding (`ACTOR_NOT_BOUND` otherwise); the decision uses only Authority facts (the
+  organization's desired-state graph and resource registry, behind the organization gate); the authorization revision, the journal, the
+  commands, the edges, the resources and the import authorizations and items are unchanged on success and on refusal; an absent, foreign,
+  inactive or unpermitted form gets one indistinguishable `403 IMPORT_PERMISSION_REQUIRED`, in any position of the request; and a passed
+  check confers nothing, because `ApproveImport`, `CheckImport` and `RegisterImportedRecords` each evaluate `import_records` and
+  `create_record` again (a permission lost after a passed check refuses each of them and registers nothing).
+- **Reopening a job (C-218).** `GET /imports/{id}` (and the other single-job responses) return the job's saved mapping to the importer
+  only, as structure: CSV column targets by index, archive exclusions as field ids, presets, owner and duplicate detection. No value or
+  header is stored or returned; JSON keys marked Do not import are stored only as keyed MACs and are returned as a count. Import
+  notifications carry the import job id, so PG-009 links to `/app/imports/new?job=<id>`.
+
+Second focused AI review (one Claude Code subagent, 2026-11-29; not an independent human review; Dev/Test, unreviewed):
+
+- **Integrity refusals of the existing paths (B1, B3, B4, B5).** A 423 from the document path (Begin, a chunk, Complete or Commit; the
+  verified record reader recorded its incident) stops the job `Failed`, as a 423 of the create path already did; it is never a stopped
+  document chain. A creation `IDEMPOTENCY_CONFLICT` on the deterministic, digest-bound request (`IMPORT_CREATION_FINGERPRINT_MISMATCH`), a
+  create-child `NOT_FOUND` for a parent that the Authority's evidence shows this import committed (`IMPORT_PARENT_MISSING`), the same
+  bound form version id with another layout digest (`IMPORT_LAYOUT_TAMPERED`; published versions are immutable, a new version id stays
+  `Stale`) and an upload session reporting another chunk size than the pipeline's 4 MiB (`IMPORT_DOCUMENT_EVIDENCE_MISMATCH`) are integrity
+  failures with an incident.
+- **Duplicate ledger evidence (B2; owner decision 2026-11-29: the earlier residual is not accepted and is corrected).** The record's
+  commit at the Authority precedes its ledger entry, so a crash or a failure in between leaves a committed record without an entry. The
+  duplicate semantics of §3.9 are unchanged (an entry per committed import item and per committed source, every retained MAC key version
+  checked, an explicit choice per collision, no silent merge, no value matching); what changes is where the entry's evidence lives:
+  - **At approval** (option (b) of the decision), under the organization's current `import-duplicate-mac` key (version 1 is created then if
+    the organization has none, instead of at the first commit), the business computes the keyed source-key MAC of every approved item that
+    carries a source record key and stores it, with its key version, on the item's `import_job_rows` row (`source_key_mac_hex`,
+    `duplicate_mac_key_version`; never the key or the source key); when the dry run computed no keyed source digest, it is computed now and
+    stored on the job. The guard keeps both once set (new migration `BusinessC13ImportLedgerEvidence`). An unavailable MAC key or storage
+    answers the approval 503 before the Authority is asked; nothing is approved.
+  - **Every ledger write** takes the entries from these stored MACs, under the organization's import lock, idempotently. The write right
+    after a commit takes the record from that commit's own success (the derived record id the create path just committed); every other
+    write (at the start of each step, in the transaction that ends the job whatever ends it: completion, cancellation, a stop, the sweeper's
+    expiry; and the sweeper's later passes) takes it from the Authority's evidence (`GetImportEvidence`, `FirstContentCommittedUnderImport`;
+    the ledger's record id is the evidence's deterministic derived id). It needs neither the source, the job seed nor the MAC key, creates no record and calls nothing; so cancellation,
+    expiry and the source's erasure can neither erase nor prevent it, and an unavailable MAC key during cleanup loses nothing. The MAC key
+    is still needed before a commit (the duplicate check of §3.14 "Duplicates after approval"), where its absence pauses the step before
+    anything is created; that check also verifies that the stored MAC is the item's own.
+  - **When the job ends without readable Authority evidence** (a stop whose evidence read failed), `import_jobs.ledger_reconciled_on` stays
+    unset and the sweeper reconciles the job later from the workload's `GetImportEvidence` (the evidence path it already uses; no user
+    impersonation), retrying while the Authority is unavailable. This pass is independent of erasure: erasure keeps its approved windows
+    (§3.12: 7 days after the end, or at once for an abandoned approval) and neither waits for nor prevents the reconciliation.
+  - A stored MAC that is missing for an approved keyed item, or that is not the item's own, can only come from a rewrite outside the runtime
+    role. For an item **not yet committed** the step stops the job (`IMPORT_DIGEST_MISMATCH`, integrity incident) before that item is
+    created: the pre-commit check recomputes the MAC from the source. A stored MAC rewritten to another value **after** its item committed
+    cannot be detected without the source, which the cleanup paths do not read; a removed or added MAC is detected through the count of
+    approved keyed items frozen with the approval (`approved_keyed_item_count`, AI review minor 1 below).
+  - Tests: `C13ImportLedgerEvidenceTests` (crash after create then cancel; then sweeper expiry; MAC key unavailable during both; a job ended
+    without evidence reconciled by the sweeper before and after erasure; a removed or rewritten stored MAC; no MAC without duplicate
+    detection) and `C13ImportSecondReviewTests` (B2). The second B2 test changed with this design: an unavailable MAC key now pauses the step
+    at the pre-commit check with nothing created (it could previously fail the ledger write after a create).
+
+AI review of the duplicate-ledger correction (one Claude Code subagent, 2026-11-29; not an independent human review; Dev/Test, unreviewed;
+contract tests `C13ImportLedgerReviewTests`):
+
+- **The organization lock during a keyed commit (M1).** A keyed commit holds the organization's import lock (a transaction advisory lock on
+  its own connection) around the duplicate check, the create and its ledger entry. A refusal of the create path (a republished form, an
+  integrity refusal, an Authority refusal such as a revocation from another tab, an outage at the failure cap) is now captured and handled
+  only after that lock is released, because ending the job takes the same lock on another connection; the job ends with its own state and
+  error, never `IMPORT_BUSY`. The contract tests' store now models the lock as PostgreSQL does (reentrant within one transaction, released
+  at commit or rollback, a second transaction waits and then times out), so a nested acquisition fails the tests.
+- **Another open import's commit of the key (M2).** A record key that another import of the organization approved for the same form, and
+  may have committed at the Authority before writing its ledger entry (a crash), is a per-item outcome
+  `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT` (no value reported): at the pre-registration check and under the organization's import lock at commit,
+  the stored MACs of the other import's rows are consulted when that import is open, or ended without a reconciled ledger, and the row is
+  not one that can never be a commit (`Invalid`, `Excluded`, `DataError`). Of two open imports of one key, the one that reaches it first
+  under the lock yields it and reports it, so the key is imported at most once (possibly by neither, if the other ends without importing
+  it; the report says which rows to import again). In addition, the sweeper stages the ledger entries of an open job whose step lease
+  expired without being released (a crashed step) from the same stored MACs and workload evidence, without changing the job, and releases
+  that expired lease, which bounds how long a committed record lacks its entry.
+- **The sweeper's reconciliation (M3).** A failed reconciliation is counted on the terminal job (`ledger_reconciliation_attempt_count`,
+  `ledger_reconciliation_attempted_on`, forward-only in the guard; a partial index serves the queue) and the least recently attempted jobs
+  are taken first, so a job that keeps failing never blocks the others. An integrity failure there (evidence re-pointed, stored evidence not
+  whole) records the existing `ConfirmedIntegrityMismatch` incident (source `ImportSweeper`; the recorder folds repeats into one active
+  incident). Each job's expiry, ledger staging, reconciliation and erasure is isolated: an outage, a busy organization lock or an integrity
+  failure of one job never ends the sweep for the others.
+- **Minors.** (1) `import_jobs.approved_keyed_item_count` is set with the approval and frozen by the approval binding; every pass over all
+  of a job's rows (each step, the job's end, the sweeper) requires exactly that many stored MACs, else it is an integrity failure and the
+  ledger is not marked reconciled (the job still ends). (2) After approval an empty MAC key list fails closed (`IMPORT_DIGEST_MISMATCH`).
+  (3) An item without a source record key writes the source-digest entry at its commit. (4) A commit no longer re-reads the job's rows.
+  (5) Data minimization: once a terminal job's ledger is reconciled and its artifacts are erased, the stored MACs of its rows whose final
+  outcome is not a commit are cleared (the row guard allows exactly this, and nothing else; a committed row keeps its MAC). This does not
+  weaken tamper detection: after reconciliation the stored MACs are no longer used, and committed records are in the ledger. The ledger
+  itself and job metadata stay retained under C16. (6) Jobs approved before migration `BusinessC13ImportLedgerEvidence` (no stored MACs,
+  no frozen count) fail at their next step with `IMPORT_DIGEST_MISMATCH` and a `ConfirmedIntegrityMismatch` incident that is a false
+  positive; accepted on this undeployed branch (no such job exists outside Development/Test). (7) `GET /api/v1/teams/mine` reads only the
+  caller's memberships (filtered in SQL); its OpenAPI responses match the other teams routes (none document 401/403), so the artifact is
+  unchanged. (8) The ledger-write wording above was corrected.
+- **An unauthenticated import-duplicate-mac key.** A wrapped duplicate-ledger MAC key version that fails to unwrap or authenticate (a
+  rewritten or substituted `import_duplicate_mac_keys` row) is an integrity failure `IMPORT_DUPLICATE_MAC_KEY_TAMPERED` with an incident:
+  at the dry run and in a step the job fails (never a retryable pause or a 500); at approval the job fails before the Authority is asked, so
+  nothing is bound. An unavailable key service remains the retryable `ENCRYPTION_UNAVAILABLE`.
+- **Pacing hint (B6).** An advance of a `Processing` job whose next work is registering records, while the organization's pacing budget
+  has room for none, does nothing (no lease, CheckImport, evidence read or re-plan) and answers the job with the new optional response
+  field `retryAfterMilliseconds` (OpenAPI and generated client regenerated); the runner waits that long (at most 10 s). The decision uses
+  the job's rows as scheduling hints only.
+- **Import form filtering (f5; owner decision 2026-11-29: approved).** The PG-076 form list offers the forms the person can create
+  records in (`canCreateRecord`); no API exposes the import permission per form. This deviates from §3.2 step 2 ("only forms on which the
+  user has `import_records` and `create_record` are listed") and is approved on the condition that the explicit import permission stays
+  enforced wherever it is required and that the selector does not imply that record creation alone authorizes importing. The PG-076 copy
+  therefore says that the list shows the forms the person can create records in and that importing additionally requires the import
+  permission, granted by a security administrator; the empty state says the same; the `IMPORT_PERMISSION_REQUIRED` sentence is unchanged.
+  The server refuses a person who holds record creation but not `import_records` at job creation, source completion, dry run, approval
+  and the execution step, independently of the UI (contract test
+  `C13ImportJobTests.Ac13CreatingRecordsWithoutTheImportPermissionIsRefusedAtEveryImportStep`; the Authority's own checks in
+  `ImportPermissionCheckTests`, `ImportAuthorizationServiceTests` and `RegisterImportedRecordsTests`).
+- **Owner picker (f5; owner decision 2026-11-29: narrow correction authorized).** The picker offers "Me" and only the teams of which the
+  importer is an active member, the targets eligible under §3.7. Record creation has no owning-team choice in the UI (it sends no owner
+  team) and no endpoint listed a person's own teams, so the `Teams` feature adds the minimal read `GET /api/v1/teams/mine` (`ListMyTeams`,
+  `MyTeamsHandler`): the active teams of the active organization in which the caller's membership projection is active, ids and names only,
+  nothing about other teams or members, `no-store`; OpenAPI and the generated client are regenerated. It confers nothing and is not an
+  authorization control: the Authority remains the final ownership validator and refuses a team the importer is not an active member of at
+  approval, at every check and in `RegisterImportedRecords` (the existing refusal tests are unchanged). Contract tests
+  `C13ImportOwnerTeamsTests`; PG-076 tests for the picker and its empty state.
+- **A file chosen again for a job still receiving its source (f6).** The server records neither a file name nor a digest of a source that
+  is still being sent, and `sourceBytes` is set only at `source/complete`. The tab refuses a file that has fewer 4 MiB chunks than the
+  server already acknowledged; a different file of a compatible size is caught only by `source/complete` (the total size) and the dry
+  run. After `source/complete` a re-chosen file must have exactly `sourceBytes`.
+- **Dry run lane (f7).** The dry-run request is answered (202) only when the whole source is scanned and validated, so the client waits
+  for it (timeout 300 s); it runs on the file-transfer lane, as the export and import steps do, and does not hold one of the two
+  interactive-write slots.
+
+Late outcome reconciliation (C13 accuracy gap, 2026-11-29; Dev/Test, unreviewed; contract tests `C13ImportLateReconcileTests`):
+
+- **The gap.** A job that ended without readable Authority evidence (a stop whose evidence read failed, typically after the failure cap during
+  an Authority outage) took its row outcomes, counts and execution report from empty evidence, so a record committed just before the stop was
+  reported `NotStarted` and never corrected: the sweeper's later pass reconciled the duplicate ledger only. This contradicted §3.6
+  "Evidence-derived results" and the owner requirements of accurate partial completion and authoritative per-row reports.
+- **Provisional outcomes.** `import_jobs.outcome_evidence_read_on` (new, in the unmerged migration `BusinessC13ImportLedgerEvidence`) is set
+  once, on an approved terminal job, when its outcomes were derived from the Authority's complete evidence: in the transaction that ends the
+  job when that evidence was read, otherwise later by the sweeper (check `ck_import_jobs_outcome_evidence`: only on an approved terminal job).
+  Until then the job response carries the additive field `outcomesProvisional` (true only for an approved, ended job without that marker;
+  OpenAPI and the generated client regenerated), PG-076 and the PG-026 card show the counts with the sentence that they and the report are
+  provisional and are corrected automatically (PG-076 then omits "Counts come from the authorization service's evidence"), and the
+  execution report labels the evidence-type outcomes `ProvisionalNoAuthorityEvidence` instead of `AuthorityEvidence` in `outcome_source`.
+- **The sweeper's correction.** Its reconciliation queue (`ix_import_jobs_evidence_reconciliation`, which replaces
+  `ix_import_jobs_ledger_reconciliation`) now holds every approved terminal job whose outcomes are provisional, with or without duplicate
+  detection, besides the unreconciled ledgers. From the workload's `GetImportEvidence` it applies only evidence-driven row changes:
+  `NotStarted` to `RegisteredNotCommitted`, `ChangedOutsideImport` or `Committed`, and `RegisteredNotCommitted` to `ChangedOutsideImport` or
+  `Committed` (`ChangedOutsideImport` is included because it, too, is the evidence of an existing record); never away from `Committed`, never
+  toward `NotStarted`, and a business-derived `DataError` stays one. It recomputes the committed, registered-only, not-started and committed
+  document version counts, adds the report codes (`DOCUMENT_VERSIONS_NOT_IMPORTED`, `CONTENT_HEAD_QUARANTINED`), sets the marker with a
+  revision bump and records `IMPORT_OUTCOMES_RECONCILED` (service actor; job id, corrected row count, the three counts and whether the report
+  was regenerated; no values), in one transaction that also writes the ledger when that is due. The terminal state is not changed (a job can
+  only end without evidence through a stop, which never claimed success; `Failed`, `Cancelled` or `Stale` stay). Idempotent: a second pass
+  finds the marker and does nothing; it creates no record, needs no source, seed or MAC key, and uses only the workload evidence path.
+- **The report.** While the job's artifacts exist, the corrected execution report is written (encrypted under `import-staging`, next
+  sequence) **before** the correction commits; if it cannot be written the job stays provisional, the failed attempt is counted and the
+  sweeper retries, so the latest report served is never older than the outcomes. Once the artifacts are erased (the 7-day window is
+  unchanged and does not wait for the correction), the corrected rows and counts stay readable through the job API, no report is written,
+  and the report endpoint serves none (`IMPORT_REPORT_NOT_READY`; every part is purged). A report that a pass wrote but did not need (a
+  concurrent pass corrected first), or that is left on a job erased meanwhile, is crypto-erased by that pass; the erasure marks a job erased
+  only when no unpurged part remains (otherwise the next sweep erases it first). The correction's and the erasure's job updates are exclusive
+  through the job revision (concurrency token).
+- **Guard.** The `import_jobs` guard keeps a terminal job frozen except for the earlier erasure and reconciliation markers and, in the one
+  update that sets `outcome_evidence_read_on` (set once, `IMPORT_JOB_TIMESTAMP_IMMUTABLE` afterwards), a correction of
+  `committed_item_count`, `registered_only_item_count`, `not_started_item_count` and `committed_document_version_count` in the evidence
+  direction only (committed and document versions never fall, not started never rises, their total never rises); any other count change of
+  a terminal job remains `IMPORT_JOB_TERMINAL`. A `Committed` row stays final (`IMPORT_JOB_ROW_COMMITTED_FINAL`), and clearing a stored MAC now
+  also requires the outcome marker. Residual (unchanged in kind): the runtime role can still write a plausible-looking correction or a
+  non-`Committed` row outcome of a terminal job, because business rows are display hints (§3.6); the Authority's evidence stays the authority,
+  and a SQL-capable attacker cannot make the guard accept a correction away from a committed record or a second correction.
+- **Before this migration.** Jobs that ended before the column existed have no marker and are reconciled once by the sweeper (this branch
+  is undeployed; no such job exists outside Development/Test).
+
+Third AI review of the Import Center (one Claude Code subagent, 2026-11-29; not an independent human review; Dev/Test, unreviewed; contract
+tests `C13ImportThirdReviewTests`):
+
+- **Erasure versus a late correction (M-A).** The erasure's final update loaded the job only after checking that no part was left, so a
+  late correction (on another sweeper instance) could write its corrected report and commit its job update in between; the job was then
+  marked erased while that report kept its wrapped data key, and the report endpoint still served it. The erasure now loads the job first
+  and checks the parts afterwards: either the report is already visible (the job is not marked erased; the next sweep erases the report
+  first), or the correction's job update commits after the load and the erasure's update fails on the job revision (a concurrency token),
+  or the erasure commits first and the correction's update fails (the job stays provisional and erased, and its next pass crypto-erases the
+  report it left). Defence in depth: once `artifacts_erased_on` is set, the job lists no report and the report endpoint answers
+  `IMPORT_REPORT_NOT_READY`, whatever parts remain.
+- **Store failures in the sweeper (M-B).** A concurrency conflict on the job revision, a guard or constraint refusal or a lost connection
+  escaped the per-job handling (the filter listed outage and business types only), ended the sweep and, in the reconciliation queue, was
+  never counted, so the failing job stayed at the head. Every sweeper loop (expiry, open-job ledger staging, reconciliation, erasure) now
+  confines every exception of one job other than a requested cancellation, counts it (`ExpiryFailures`, `OpenJobLedgerFailures`,
+  `EvidenceReconciliationFailures` — also counted on the job — and `ErasureFailures`) and continues; store failures are recognised by type
+  name (`DbUpdateException`, which `DbUpdateConcurrencyException` derives from, and `NpgsqlException`, which `PostgresException` derives
+  from), as `FieldProtectionMigrationService` does, so no exception translation is added to the store and no other catch site changes;
+  failures of any other kind are counted as `UnexpectedJobFailures`, which the Worker logs as a warning. The Worker's log line now also
+  carries the outcome reconciliations, the open-job ledger stagings and the reconciliation failures and stops.
+- **Two imports of one key (M-C).** The pre-registration check ran without the organization's import lock and the yielding row's data
+  error was written after the lock was released, so two open imports of one key could both see the other's row as a possible commit and
+  both give the key up, with reports that blamed each other. The yield is now deterministic: an import yields to another import's row that
+  the business shows registered or committed, and to any row of an import that ended without a reconciled ledger, always; to a row not yet
+  registered (`Valid`, `NotStarted`) of an open import only when that import comes first in a total order (approval time, then job id).
+  The check runs under the organization's import lock at the pre-registration check and at commit, and the yielding row's data error is
+  written and committed in that same transaction, before the lock is released. A later import yields at every check while the earlier one's
+  row is open and not yet registered, so it never commits a key the earlier import may commit, and the earlier import does not yield to it;
+  in the one ordering where the earlier import's rows became visible after the later import had checked (two approvals at the same time:
+  the later import's business approval committed while the earlier one was still being approved at the Authority), the earlier approval,
+  which now stores its MACs under the organization's import lock, yields each keyed row that such a later import holds not yet registered
+  (a per-item `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`, written at approval; `yieldedItemCount` in the approval audit). Two imports of one key
+  therefore never both import it, whatever order their steps run in. Stated exactly (fourth AI review F1): when neither row is refused by
+  its create path or given up for another reason, exactly one of the two imports the key; a row whose create path refused is always
+  yielded to (it may hold a commit), so with such a refusal the key may be imported by neither import, and the other row's report names the
+  code (whose sentence is in the fourth review's F5 below).
+- **Minors.** (1) The reconciliation queue query adds `terminal_on IS NOT NULL` (and the new stop marker), so its predicate implies the
+  partial index's filter exactly. (2) The lookup of other imports' stored MACs casts the MAC array to the column's type
+  (`character(64)[]`), so the comparison is `bpchar = bpchar` and `ix_import_job_rows_ledger_mac` is usable whatever type the driver infers;
+  semantics unchanged. (3) The late correction now agrees with the job's end: a `DataError` row that the evidence shows committed under the
+  import becomes `Committed` (only that transition; a data error still never becomes registered-only or changed outside the import). The
+  guard's count rule in the update that sets `outcome_evidence_read_on` is relaxed exactly for it: committed and document versions never
+  fall, not started never rises, registered-only plus not started never rises (it replaced "their total never rises", since the count moves
+  from the uncounted data errors to committed), and the three never exceed the job's approved (valid) item count (fourth AI review F4; it
+  first said the item count, which includes Invalid and Excluded rows). (4) A job whose reconciliation stopped on
+  an integrity failure (the evidence names another authorization, `IMPORT_AUTHORIZATION_REPOINTED`; or its stored duplicate-ledger evidence
+  is not whole) is not an outage: `import_jobs.evidence_reconciliation_stopped_on` is set once, in the stop that could not verify the
+  evidence (with an incident from the execution or the sweeper's expiry) or by the sweeper's first failed reconciliation (with one
+  incident and one counted attempt), and the job leaves the reconciliation queue (the index filter and the query exclude it), so it is no
+  longer retried with an incident every sweep. Its ledger stays unreconciled, so its rows keep blocking their keys (fail closed; see the
+  residuals). The job response carries the additive `outcomesCorrectionStopped` (OpenAPI and generated client regenerated), and PG-076 and
+  the PG-026 card replace the outage sentence ("corrected automatically") with one that says the counts are provisional and will not be
+  corrected automatically because the records failed a security verification and an incident was recorded. (5) The corrected report is
+  written before the job update that makes the outcomes evidence-derived, so for a moment the newest report already shows the corrected
+  outcomes while the job still says they are provisional; this is harmless (the report is never older than the outcomes, which was the
+  goal) and is not changed. (6) Evidence is complete only when it was read from the Authority and holds exactly the approved item count every
+  page reported, as distinct item paths; any other answer leaves the outcomes provisional (and is retried). (8) The attempt columns are
+  renamed `evidence_reconciliation_attempt_count` / `evidence_reconciliation_attempted_on` (they count both reconciliations), with the check
+  `ck_import_jobs_evidence_attempts` and the guard code `IMPORT_JOB_EVIDENCE_ATTEMPTS_FORWARD_ONLY`.
+- **Migration edited in place (minor 9).** `BusinessC13ImportLedgerEvidence` is unmerged and was edited in place again (renamed columns,
+  the stop marker, the relaxed count rule, the index filter). A development or sectest database migrated with an earlier version of it must
+  be recreated (`down -v`); the upgrade path from `main` is unaffected.
+- **Residuals (minor 10).** (a) A job whose ledger never reconciles (an Authority that stays unavailable, or a reconciliation stopped on an
+  integrity failure) keeps blocking the source keys of its rows for every later import of the organization (`IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`,
+  or `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT` for a stopped reconciliation, fourth AI review F5): fail closed, with an incident where
+  integrity is the cause; an operator resolves it (Phase C16). (b) A SQL-capable attacker on BusinessDb can copy stored MACs into the rows
+  of a fake open job and so block those keys for other imports: availability only, never a duplicate record, since a planted row can only
+  make an import yield. (c) Withdrawn by the fourth AI review (F1): a `DataError` row whose record the Authority committed (a refusal of the
+  create path after the commit) was not consulted by other imports' checks until its ledger entry was written, so another import could
+  commit a second record of the key in between; it is now consulted (below).
+- **Test enablement (Stage B).** The import endpoints take the caller's context through the IX-4 rule of `SearchTestingSession`, as the
+  export endpoints do: in the `Testing` environment only, a caller without a browser session may name an Authority session of the same
+  identity with `X-Testing-Session-Digest`; the header is ignored everywhere else (architecture test
+  `C13ImportSchemaTests.TheImportEndpointsHonourTheTestingSessionHeaderOnlyInTheTestingEnvironmentAsTheExportEndpointsDo`). Nothing else
+  about authentication changes.
+
+Fourth AI review of the Import Center (one Claude Code subagent, 2026-11-29; not an independent human review; Dev/Test, unreviewed; contract
+tests `C13ImportFourthReviewTests`; Stage B not run):
+
+- **A refused create path that committed (F1, material).** The create path can refuse an item with a 4xx after the Authority committed
+  its content (for example its read-back answers 403 or 404 with a head already accepted). The row became a `DataError` after the guard
+  lock was released, no ledger entry was written (that happens on success only), and other imports' holder lookup skipped every
+  `DataError` row, so until this import's next step backfilled the entry, another import of the same key found neither an entry nor a
+  holder and committed a second record. Two corrections: (a) the holder lookup (`FindImportRowsHoldingLedgerMacAsync`) skips only a
+  `DataError` row that is a yield (its issue codes hold `IMPORT_DUPLICATE_DETECTED`, `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT` or
+  `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`; `ImportErrorCodes.IsDuplicateYield`); any other data error of an open or unreconciled import
+  is a holder that is always yielded to (`MustYieldTo`), since it may hold a commit and its import never commits it again. Two yields
+  never hold each other's key, so the M-C property holds as restated above. This is fail closed: a data error of another kind (for example
+  a value refused at execution time) also keeps its key from other imports until its import ends with a reconciled ledger (availability
+  only). (b) With duplicate detection, the refusal reads the item's Authority evidence (a one-item page at its Authority ordinal) under the
+  organization's import lock before it writes the outcome: a first content head committed under this import makes the row `Committed`
+  and writes its ledger entry from the MAC stored at approval in the same transaction, so the next import's check under the lock meets the
+  entry (`IMPORT_DUPLICATE_DETECTED`); otherwise the row is a data error with the create path's code. When that evidence cannot be read (an
+  outage), the data error stays a holder under (a) and the job's next step, its end or the sweeper derive the commit later. Without
+  duplicate detection the refusal remains a data error corrected from the evidence at the job's end (third review minor 3).
+- **Every retained key version at approval (F2).** The approval's yield to a later import whose approval became visible first looked the
+  other import's rows up under the current MAC key version only; a version added between the two approvals hid them. It now computes each
+  keyed item's MAC under every retained version under the lock, as the commit check does (`ItemMacsAsync`, shared). A retained version
+  that refuses authentication at that point fails the job with an integrity incident and revokes the unbound Authority approval; an
+  unavailable key service answers 503 (approving again replays the identical Authority approval).
+- **Order at storage precision (F3).** The approval passed the Authority's in-memory approval time (100 ns ticks) while other jobs' times
+  come from PostgreSQL (microseconds), so two approvals within one microsecond could be ordered differently by the two imports. The stored
+  approval time is truncated to microseconds when it is written, and the total order (`Precedes`) compares both times at that precision
+  everywhere it is evaluated.
+- **Correction bound (F4).** The guard's evidence-direction correction bounded committed + registered-only + not started by `item_count`,
+  which includes Invalid and Excluded rows; it is now bounded by `valid_item_count` (the approved item count, frozen on a terminal job),
+  in the unmerged migration `BusinessC13ImportLedgerEvidence` (edited in place again; recreate dev and sectest databases), the contract
+  tests' guard emulation, the architecture test and the Stage B migration test (refused cases counting Invalid or Excluded rows).
+- **Accurate duplicate text (F5).** The `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT` sentence now says the other import "has not finished, or whose
+  results are not yet confirmed" and to re-import once it has finished and its results are confirmed. A holder whose import's
+  reconciliation stopped on an integrity failure yields with the distinct `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`, whose sentence routes
+  the importer to a security administrator (no value, no job identity).
+- **Minors.** (F6) The yield loads only the yielding row, by job and item path (`FindImportJobRowAsync`, `uq_import_job_rows_path`), not
+  every row of the job under the organization lock. (F7) Each unexpected per-job sweeper failure is reported with its job id, sweep phase
+  and exception type name (`ImportSweepResult.UnexpectedFailures`; never the message or a payload), and the Worker logs one warning per job
+  besides the count.
+
+Fifth AI review of the Import Center (one Claude Code subagent, 2026-11-30; not an independent human review; Dev/Test, unreviewed; contract
+tests `C13ImportFifthReviewTests`; Stage B not run):
+
+- **Completion revokes before the final evidence read (F1-4, verified real).** The completion path read the final evidence and ran
+  `FinalizeAsync` (outcomes from the evidence, ledger marked reconciled, the job no longer a holder) before it revoked the authorization;
+  `StopAsync` revokes first. The Authority checks the import authorization's liveness at Prepare and again at Commit of a first content head,
+  under the organization lock that the revocation also takes (`ImportContentGuard`), but it knows nothing of the business step lease, so a
+  step whose lease expired while it was still inside the create path could land a first commit after the final read: a record with no ledger
+  entry under a reconciled job, which another import of the key would then import again. The completion now revokes first
+  (`RevokeForCompletionAsync`, not best effort: an outage pauses the job, and the next step completes it — corrected by the sixth AI review
+  m1: the revocation's outcome is then unknown, not "still live", since the Authority may have committed it before the answer was lost;
+  an Authority refusal is handled as every other), then reads the evidence it ends with (readable after revocation); if that read fails after
+  the revocation, the job ends with provisional outcomes and an unreconciled ledger, which the sweeper derives later, as after a stop. A
+  late first commit after the revocation is refused (`IMPORT_AUTHORIZATION_NOT_LIVE_BEFORE_COMMIT`). The contract test fails without the
+  change. A stop (`StopAsync`) and the sweeper's expiry still do not wait for the revocation, but a revocation that failed, or whose outcome
+  is unknown, no longer lets the job be reconciled: evidence is final only when read after a confirmed revocation (`FinalizeAsync`'s
+  `revocationConfirmed`; the completion and a cancellation confirm it), so such a job ends with its committed records' ledger entries
+  written but `ledger_reconciled_on` and `outcome_evidence_read_on` unset: it stays a holder of its keys and its outcomes provisional. The
+  expiry also no longer fails when the revocation or the evidence read fails (it used to be retried by the next sweep without ending the job).
+  Every sweeper reconciliation now first revokes through the existing workload route (`RevokeAsWorkloadAsync`, idempotent; an authorization
+  already revoked is acknowledged, an expired one is revocable, and a refusal reporting it revoked or expired counts), and only after that
+  confirmation reads the evidence again and reconciles the outcomes and the ledger; otherwise nothing is reconciled and the attempt is
+  counted. A late first commit that lands in between is therefore in the outcomes and the ledger (contract tests: a stop and an expiry with
+  a failing revocation, a late commit, another import that yields to the job, the sweeper's confirmation, then a later import flagged at its
+  dry run; both fail without the rule). No Worker impersonation was added. Consequence of revoking first (superseded by the sixth AI review
+  m1): when the revocation's answer or the terminal transaction was lost after the revocation committed, the job's next step met a revoked
+  authorization and ended the job `Failed` (`IMPORT_AUTHORIZATION_REVOKED`) instead of `Completed`; it now completes it.
+- **Valid item count in the approval binding (F4-1).** `valid_item_count`, which bounds the late correction (fourth review F4), was not in the
+  `IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE` list, so the runtime role could raise it between approval and the job's end. It is now (unmerged
+  migration `BusinessC13ImportLedgerEvidence` edited in place again; recreate dev and sectest databases), with the contract tests' guard
+  emulation, the architecture test and the Stage B migration test (refused as the runtime role and as the attacker, on an approved and a
+  terminal job; still set by the dry run before approval).
+- **Minors.** (F1-1) The refusal's one-item evidence read no longer falls back to reading every evidence page (up to N/250 Authority calls)
+  under the organization's import lock when the page holds another item: such a page is treated as unreadable and the row stays a data error
+  that holds its key (fail closed), corrected later from the full evidence. (F1-2) The refusal of an item without a source record key takes no
+  organization lock and asks the Authority nothing, as at `CommitItemAsync` (such an item holds no key). (F1-3) A create-path refusal whose
+  code is one of the three yield codes (`IMPORT_DUPLICATE_DETECTED`, `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`,
+  `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`) is recorded as `IMPORT_ITEM_REFUSED`, so a row refused after a commit can never pose as a yield.
+  (F5-1) The `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT` sentence now says that the other import's results could not be verified, and no
+  longer says that its records failed a security verification or that a security incident was recorded (the importer learns nothing about
+  another import's incident). (c7da237d defence in depth) The archive reader's entry-order check also compares the two lists' lengths.
+- **Availability (recorded, unchanged).** A data error that is not a yield, of an open or unreconciled import, blocks its source key for
+  every other import of the organization until that import ends with a reconciled ledger; while its reconciliation is stopped on an
+  integrity failure that is unbounded, until an operator resolves it (Phase C16). Fail closed, availability only.
+
+Sixth AI review of the Import Center (one Claude Code subagent, 2026-11-30; an AI review, not an independent human review; Dev/Test,
+unreviewed; contract tests `C13ImportSixthReviewTests`; Stage B not run; it corrects a regression of 7ac83f9b; its commit 1300d151 was
+reviewed again by a further AI review, whose corrections are recorded at the end of this section and amend the text below):
+
+- **Revoke by job and verify the answer (M1, material).** The sweeper's reconciliation and expiry revoked by the business-held
+  `import_jobs.authority_import_authorization_id`. A BusinessDb rewrite of that id to a nonexistent or another organization's authorization
+  made every revocation answer 404 `IMPORT_AUTHORIZATION_NOT_AVAILABLE`, which counted as an outage: the job was retried every sweep for ever,
+  with no incident, and its own authorization stayed live; a rewrite to another live import of the same organization made the sweeper revoke
+  that import on every pass (the returned ids were never compared). Every RevokeImport of the business now names the job
+  (`ImportRevocations.ForJob`: the Authority finds the job's single authorization in the organization), and the answer must name the job and
+  the bound authorization (`ImportRevocations.RequireOwn`; at approval, the authorization the Authority has just answered). Another answer,
+  or (as corrected by F1 below) the Authority's own `IMPORT_AUTHORIZATION_NOT_AVAILABLE` to the sweeper's workload revocation or evidence
+  read for a job the business shows approved, is an integrity failure (`IMPORT_AUTHORIZATION_REPOINTED`): the incident is recorded and the
+  job's reconciliation stops; it is never a confirmation and never an outage. Since the revocation is by job, the job's own authorization is revoked in that case and the other import's never is. This applies
+  to the sweeper's reconciliation, its expiry and its integrity stop, and to the importer's cancellation, a stop (`StopAsync`), the
+  completion and the two revocations of an unbound approval (integrity failure at approval, stale dry run). Contract tests: a binding
+  rewritten to a nonexistent authorization, to another organization's and to another live import of the same organization, in the
+  reconciliation queue and at expiry, and at a cancellation (incident, reconciliation stopped, the job's own authorization revoked, the other
+  one not); they fail without the change.
+- **A lost completion answer (m1).** The completion's revocation is sent with `CancellationToken.None`, by job, with the reason
+  `COMPLETED` (reserved: `ImportRevocations.Reason` maps it to `STOPPED` for every other path). When its answer is lost (a timeout, a
+  retryable `AUTHORITY_UNAVAILABLE`) the job pauses with the revocation's outcome unknown (the previous comment said "still live", which was
+  wrong). The next step's CheckImport then meets `IMPORT_AUTHORIZATION_REVOKED`; it reads the job's evidence (as the user), whose
+  Authority-held revocation reason (`AuthorizationRevocationReasonCode`, now exposed with `AuthorizationRevokedOn` and the expiry on
+  `ImportEvidenceItems`) is `COMPLETED`, and ends the job `Completed` (or `PartiallyCompleted`) from that evidence with the revocation
+  confirmed, instead of `Failed` with "approval withdrawn", an `ImportFailed` notification and a `Denied` audit. The document counts that
+  decide between the two are the Authority's approved counts (F3 below; at first they came from the rows); any other reason still fails the
+  job. Contract test
+  with a revocation that commits and loses its answer; it fails without the change.
+- **Integrity stops leave the queue only revoked (m2).** A stop or an expiry whose revocation failed and whose evidence then failed
+  integrity marked the reconciliation stopped at once, leaving the job's authorization live until the Authority's expiry. The stop is now
+  marked only with the revocation confirmed (`FinalizeAsync`); otherwise the job stays in the sweeper's queue, which revokes it by job before
+  it marks the reconciliation stopped (idempotent; an answer of another authorization than the bound one is expected there and confirms it;
+  the incident is recorded again on each attempt and folded into one active incident by the recorder's deduplication). An unanswered
+  revocation is retried by the next sweep until the Authority's maximum authorization lifetime has passed since the approval (F7 below; at
+  first a bound of 20 attempts), after which the job is marked stopped all the same.
+- **Minors.** (m3) The sweeper revokes with the job's own state reason, sanitized as every reason is (the Authority keeps the first reason
+  permanently), no longer always `STOPPED`. (m4) The reconciliation reads the evidence first; when the Authority already states the
+  authorization revoked, the evidence is final as read and no revocation (and no Authority organization lock) is taken; otherwise it revokes
+  by job and requires the evidence read afterwards to state the revocation (a refusal reporting it revoked is no longer taken as
+  confirmation by itself). (m5) A data error that the Authority's evidence shows committed under the import (an unkeyed item, or a job without
+  duplicate detection, whose create path refused after the commit) is corrected to `Committed` at the start of the next step, before its
+  documents and children are planned, so its children are no longer reported `ParentNotImported`; the evidence's record must be the planned
+  one (else an integrity failure). (m6) A job whose revocation the sweeper cannot confirm is named in a warning (job id, phase
+  `RevocationConfirmation`, failure kind, attempt count; no payload) after 5 consecutive failed attempts and again at 10, 20, 40, ...
+  (a doubling interval, since an integrity stop may now wait up to the authorization's lifetime; `ImportSweepResult.RevocationEscalations`,
+  logged by the Worker).
+- **Residual (recorded).** A revocation by job names the job's business-held `tenant_id`; a BusinessDb rewrite of that column makes the
+  Authority answer 404, which is now an integrity incident that stops the reconciliation, but the real authorization in the real organization
+  then stays live until the Authority's own expiry (24 h, one bounded extension). Fail closed for reconciliation, bounded for the
+  authorization. *C-221 correction (delta review m2): "the job keeps holding its keys" was not true — the holder query filtered on the job's
+  tenant too, so the rows held their keys in neither organization, and the incident went only to the rewritten tenant; corrected in
+  `0c80d58b` (a row/job tenant mismatch is always a holder; the incident also reaches the rows' organization) and proved on the stack, §18.3
+  (b).*
+
+Corrections of 1300d151 after a further AI review (seventh AI review; one Claude Code subagent, 2026-11-30; not an independent human
+review; Dev/Test, unreviewed; contract tests `C13ImportSeventhReviewTests`, Authority test
+`ImportAuthorizationServiceTests.EvidenceCarriesEachItemsApprovedDocumentEntryCount`; Stage B not run):
+
+- **Only the Authority's own "no authorization" (F1, material, a regression of 1300d151).** 1300d151 took any non-retryable 403/404 as a
+  rewritten binding. The Authority answers 403 `ACTOR_NOT_BOUND` when the importer's identity binding is disabled, and the business client
+  turns an unbodied 403/404 (a proxy or workload misconfiguration) into non-retryable `FORBIDDEN`/`NOT_FOUND`; an importer disabled mid-import
+  therefore made the stop record a false `ConfirmedIntegrityMismatch` incident, take the revocation as confirmed although nothing was revoked,
+  and mark the reconciliation stopped, leaving the authorization live and the job's keys held for ever. Now `IsNoAuthorizationRefusal`
+  matches only `IMPORT_AUTHORIZATION_NOT_AVAILABLE` (the Authority's `AuthorizationNotFound`), and only the sweeper's workload calls (by job,
+  which need no identity binding) treat it as an integrity failure. A user's revocation (stop, cancellation, completion) treats every
+  refusal as "not confirmed": the stop ends the job unreconciled (a holder of its keys, outcomes provisional, no incident), a cancellation
+  returns the refusal to the caller and does not cancel, and the completion handles it as every Authority refusal; the sweeper then revokes
+  as the workload and reconciles. A revocation counts as confirmed only when the Authority answered it (including an answer of another
+  authorization than the bound one, which revoked the job's own) or, for the workload by job, when the Authority holds none of the job in the
+  organization. Contract tests: an importer disabled mid-import (`ACTOR_NOT_BOUND`: no incident, the job ends a holder, the sweeper revokes
+  as the workload and reconciles it), a cancellation refused for that importer, and an unbodied 403 and 404 to the workload revocation (not
+  confirmed, retried, no incident); the rules test now asserts that `FORBIDDEN`, `NOT_FOUND` and `ACTOR_NOT_BOUND` are not such a refusal.
+- **First page only (F2).** The revocation the evidence states is taken from its first page only. A revocation first seen on a later page
+  happened while the earlier pages were read, which may predate a late first commit; the reconciliation then revokes (idempotent) and reads
+  the evidence again. Contract test with 251 items and a late commit plus revocation between the pages.
+- **The Authority's approved document counts (F3; the preferred option was chosen).** The Authority's evidence now carries each item's
+  immutable approved document entry count (`import_authorization_items.document_entry_count`; private contract `ImportItemEvidence`
+  `approved_document_entry_count`, private OpenAPI regenerated; business port `AuthorityImportItemEvidence.ApprovedDocumentEntryCount`).
+  `ApplyEvidence` takes the expected document versions of a committed item from it on every path that ends a job or corrects its outcomes
+  (completion, a completion found from its revocation, cancellation, stop, expiry, late reconciliation); the rows' counts and the step's
+  plan are no longer used for it (the plan's count equals the Authority's, both bound by the approved item set), so a BusinessDb rewrite of
+  the rows' counts no longer decides between Completed and PartiallyCompleted.
+- **Minors.** (F4) An evidence outage while a step tells the completion's revocation apart pauses the step (counted toward the failure
+  limit) instead of escaping without a pause. (F5) When a revocation is answered "already revoked" with the reason `COMPLETED` (the job's
+  own completing step revoked and its answer or terminal transaction was lost), a stop that would fail the job after repeated outages or on
+  the revocation, a cancellation and the sweeper's expiry end the job `Completed` (from the evidence) instead of failing or cancelling it.
+  (F6) Every revocation path revokes by job whenever the job may hold an authorization (a bound id, an approval time, or an approved,
+  processing or paused state), so a BusinessDb rewrite that clears the id no longer makes the stop, the cancellation or the expiry skip the
+  revocation; the Authority's answer then names an authorization the business does not hold, an integrity failure. Contract tests at expiry
+  and at a cancellation. (F7 a) The bound after which an integrity stop is marked stopped without a confirmed revocation is no longer an
+  attempt count (which counted earlier outage attempts); as corrected by the eighth AI review (3, below) it is the Authority-held expiry of
+  the job's own authorization plus one hour of clock skew (at first 49 h after the business-held approval time); no schema change.
+  (F7 b) Recorded: the sweeper revokes a terminal job with that job's own sanitized state reason, which a BusinessDb writer can choose, so a
+  hostile database can choose the Authority's revocation reason label of a terminal job (labels only; never `COMPLETED`, which only the
+  completion sends, and the Authority keeps the first reason it receives). (F7 c) Recorded: m4's evidence-first read adds one evidence read
+  (all pages) to the reconciliation of a job whose authorization is not yet revoked (read, revoke, read again); for an already revoked one it
+  saves the revocation and the Authority's organization lock.
+- **Residuals (recorded).** A BusinessDb rewrite of both the authorization id and the approval time of a job, together with its state
+  rewritten to a terminal state or to a non-executable state before approval (Created, Uploaded, ScanPending, Validated, ReviewRequired),
+  leaves no business trace that the job held an authorization, so no path revokes it: the Authority's own expiry bounds it. An integrity stop
+  whose revocation is never answered keeps the job in the sweeper's queue, retried every sweep, until the Authority states its
+  authorization revoked or expired (eighth AI review 3); the incident is recorded again on each attempt and folded into one active incident
+  by the recorder's deduplication. Pre-existing (recorded here): an approval the Authority answered but the business did not bind (a
+  crash, an outage or a refused business commit between the Authority's ApproveImport and the job's approval transaction) stays a live,
+  unbound authorization until its Authority expiry; nothing can be registered or committed under it without the job's binding and the
+  importer's session, and approving the job again replays the identical approval and binds it.
+
+Eighth AI review of the Import Center (corrections of 08b82ab8; one Claude Code subagent, 2026-11-30; not an independent human review;
+Dev/Test, unreviewed; contract tests `C13ImportEighthReviewTests`, the client wire fixture `C13ImportAuthorizationClientTests` and a vitest
+case in `importText.test.ts`; Stage B not run):
+
+1. **No Completed after an integrity failure (material, narrow).** The stop's conversion of a job whose own completion had revoked it
+   (`COMPLETED`, seventh review F5) to `Completed` was decided before the stop read the evidence, so evidence that then failed integrity left
+   the job `Completed` from BusinessDb rows only (with `ImportCompleted` audit and notification) and its reconciliation stopped, never
+   corrected. It is now decided after the evidence read and only without an integrity failure (of the revocation's answer or of the
+   evidence), as the expiry does; otherwise the job fails. Contract test: a lost completion answer, outages to the failure limit, then
+   evidence of another authorization: the job fails, with the incident.
+2. **An omitted document count is not 0 (fail closed).** The business port's `ApprovedDocumentEntryCount` is now `int?`: an Authority that
+   does not send it (a business deployed before its Authority, PB-05) yields null, never 0. Evidence with a null count is incomplete
+   (`ImportEvidenceItems.IsComplete`): the job never ends `Completed` (at most `PartiallyCompleted`), its outcomes stay provisional and its
+   ledger unreconciled until evidence with the count is read; the row's count then only labels the report. Tests: the wire fixture reads
+   and asserts the count and reads a missing one as null; a job run against such an Authority ends partially completed and provisional,
+   and the sweeper completes the reconciliation once the count is sent. The private Authority contract is unchanged (an `int`).
+3. **The Authority-held expiry bounds an integrity stop.** The bound after which an integrity stop is marked stopped without an answered
+   revocation is the Authority's own statement, read by job as the workload from the job's first evidence page (the page is the job's even
+   when the business-held id was rewritten): revoked, or its Authority-held expiry plus one hour of clock skew passed
+   (`ImportSweeperService.AuthorityExpirySkew`; an expired authorization admits nothing and cannot be rebound). No business-held time is
+   used any more, so backdating the approval cannot stop it early and clearing it cannot keep it for ever; while the Authority cannot be
+   read the job stays in the queue (fail closed, escalated). No schema change.
+4. **A refused evidence read while recognising a completion.** A non-retryable refusal of the user's evidence read that tells a
+   completion's revocation apart (403 `ACTOR_NOT_BOUND`, `IMPORT_AUTHORIZATION_NOT_AVAILABLE`) no longer escapes the step raw: it falls
+   through to the revoked case, so the job stops, and the stop's revocation answer ("already revoked, COMPLETED") still lets it end
+   `Completed` (F5, subject to 1), but only when that revocation is answered (not refused, for example for an importer whose identity
+   binding is disabled: then the job fails unreconciled and the sweeper's workload reconciles it) and the evidence the stop reads is
+   complete (final review F1, below). Contract test for both refusals.
+5. **Cancellation.** A non-retryable refusal of the importer's cancellation is now `IMPORT_CANCEL_REFUSED` (403 when the importer may no
+   longer act, for example `ACTOR_NOT_BOUND`, else 409, including `IMPORT_AUTHORIZATION_NOT_AVAILABLE`, which was shown as "import not
+   found" while the job was on screen), with the text that nothing was cancelled and the approval expires by itself (backend detail and
+   the frontend's `importText.ts`); outages still pass through unchanged. Evidence of another authorization read after the cancellation's
+   revocation is an integrity failure (incident, stop, `INTEGRITY_VERIFICATION_FAILED`), no longer an unhandled exception. Tests for both
+   and a vitest case.
+6. **Erasure at expiry kept immediate.** A job that the sweeper's expiry ends as `Completed` (its own completion had revoked it) keeps the
+   state reason `IMPORT_EXPIRED`, so its artifacts are erased at once like every job that ends through the expiry (§3.12); the user-visible
+   state is the outcome (`Completed`; the page shows no reason for a completed job). Contract test (with the seventh review's F5 at expiry).
+7. **Missing tests and wording.** Added: F5 at the sweeper's expiry (above), the F4 non-retryable branch (4), finding 1, and F6 on the stop
+   path (a binding cleared after the step was admitted is now an integrity failure at the step, whose stop revokes by job; previously the
+   step would have failed with an unhandled null dereference). The residual wording above now includes the non-executable pre-approval
+   states, and the pre-existing unbound live approval residual is recorded.
+
+Final AI review pass of the Import Center (corrections of 65915d3c; one Claude Code subagent, 2026-11-30; not an independent human review;
+Dev/Test, unreviewed; contract tests `C13ImportFinalReviewTests` and vitest cases in `importText.test.ts`; Stage B not run):
+
+- **F1 (material, the outage form of the eighth review's finding 1).** After the Authority answered "already revoked, COMPLETED", an
+  evidence outage (not an integrity failure) left the evidence empty, and the stop and the sweeper's expiry still converted the job to
+  `Completed`, with outcomes decided from BusinessDb rows only (a rewritten `NotStarted` row reads as committed), the `ImportCompleted` audit
+  and notification, and nothing to correct them. The conversion now requires the job's complete evidence (`ImportEvidenceItems
+  { IsComplete: true }`). Otherwise the stop is deferred: the job pauses (`AUTHORITY_UNAVAILABLE`; its authorization is already revoked, so
+  nothing more can be committed) and the next step's completion recognition reads the evidence again; the sweeper's expiry finalizes
+  nothing in that sweep (an expiry failure, retried by the next sweep). Contract tests at the stop's outage limit and at the expiry: not
+  ended until a complete evidence read, then `Completed` from it; both fail without the change. The seventh review's F5 test now reads the
+  complete evidence at the stop.
+- **Minors.** (F3) Evidence that stays incomplete after a confirmed revocation (for example an Authority that omits the document counts) is
+  escalated on the same doubling schedule with its own failure kind (`EvidenceIncomplete`, phase `EvidenceReconciliation`); the Worker's
+  warning now says the job is not reconciled. (F4 b) A job that the expiry ends `Quarantined` keeps `CONTENT_HEAD_QUARANTINED` as its state
+  reason (it used to keep `IMPORT_EXPIRED`); the reason it was ended with stays its last error code, and the immediate erasure keys on
+  either (`EndedThroughExpiry`; the erasure queries, real and emulated, include the last error code). PG-076's retention sentence says the
+  reports and file of an import that ended through the expiry were deleted at once (`importRetentionText`). (F5) `IMPORT_CANCEL_REFUSED` is
+  answered only for a 403 and for the Authority's own 404 `IMPORT_AUTHORIZATION_NOT_AVAILABLE`; 401, 409, 423, 429, 5xx and an unbodied 404
+  pass through unchanged. The cancel endpoint declares 403 and 423 Problem Details (public OpenAPI and TypeScript client regenerated).
+  (F6) The eighth review's item 4 wording is corrected above; contract test with an importer whose identity binding is disabled after the
+  completion's revocation: the job fails unreconciled, without an incident, and the sweeper reconciles it. (F7) Contract test: backdated
+  business approval and end times do not end the integrity stop's wait before the Authority-held expiry plus the skew margin. (F8) An
+  Authority-held expiry that is not a real time (a default value) is treated as unknown and never ends that wait; contract test.
+- **Residuals (recorded, no code change).** (F2) A job that is partially completed only because the Authority omitted the approved
+  document counts (an older Authority) stays `PartiallyCompleted` with the generic partial-completion text, although every record and
+  document may have been imported; its outcomes stay provisional until the count is sent, but the state is not raised to `Completed`
+  afterwards. (F8, second item) An evidence outage after a cancellation's revocation was answered leaves the cancellation's request failing
+  with the outage; the job then ends through a later path (for example the sweeper's expiry, as `Failed`) rather than `Cancelled`. A
+  stop deferred by F1 repeats on every step while the evidence stays unreadable, and an expiry deferred by F1 is retried by every sweep.
+  *C-221 correction (delta review m1): this ended only when complete evidence could be read, so readable-but-incomplete evidence deferred
+  for ever; since `0c80d58b` only an evidence outage defers (incomplete evidence ends the job with provisional outcomes, escalated as
+  `EvidenceIncomplete`), and a deferred expiry is taken last by the next sweeps (§18.2).*
+
 ## 4. Revocation and G10
 
 These events are checked before every step, content commit and document Begin/Commit, and the Authority also enforces them:
@@ -665,7 +1203,15 @@ Content already committed stays committed and is reported; nothing partial becom
   - `sealed_job_seed_bytes`, `job_seed_key_reference`, `authority_import_authorization_id`, `owner_subject_kind`, `owner_team_id`;
   - lease columns, evidence-derived counts, `expires_on`, `idempotency_key_digest`.
 - `import_job_parts`.
-- `import_job_rows`, with `row_number`, `item_path`, `row_outcome_code` and `created_form_record_id`; display hints.
+- `import_job_rows`, with `row_number`, `item_path`, `row_outcome_code` and `created_form_record_id`; display hints. From the approval on,
+  `source_key_mac_hex` and `duplicate_mac_key_version` hold the keyed source-key MAC of an approved keyed item (owner decision 2026-11-29,
+  §3.14), set once (cleared only for a row that did not commit, after its job is reconciled and erased); `import_jobs.ledger_reconciled_on`
+  records that the ledger holds every committed record's entry; `import_jobs.approved_keyed_item_count` is frozen with the approval, and
+  `evidence_reconciliation_attempt_count` / `evidence_reconciliation_attempted_on` (named `ledger_reconciliation_*` before the third AI
+  review) count the sweeper's failed reconciliations (AI review, §3.14); `import_jobs.outcome_evidence_read_on` records that the outcomes
+  come from the Authority's complete evidence (late outcome reconciliation, §3.14; the job response's `outcomesProvisional` is its absence
+  on an approved, ended job); `import_jobs.evidence_reconciliation_stopped_on` records that the job's reconciliation stopped on an integrity
+  failure (third AI review, §3.14; the job response's `outcomesCorrectionStopped`).
 - `import_duplicate_keys`, with `duplicate_mac_key_version` and `source_key_mac_hex`.
 - `import_duplicate_mac_keys` (review 2, M5): one row per organization and key version, with `duplicate_mac_key_version`,
   `wrapped_mac_key_bytes`, `mac_key_reference` (the `import-duplicate-mac` wrap reference) and `mac_key_created_on`; the MAC key is
@@ -707,6 +1253,8 @@ startup distinctness guard.
 - `RevokeImport`
 - `GetImportEvidence`
 - `RegisterImportedRecords`
+- `CheckImportPermission` (read-only; `POST /import-authorizations/permission`; added during implementation and approved by the owner on
+  2026-11-29, §3.14)
 
 ## 6. Acceptance criteria
 
@@ -1070,3 +1618,716 @@ parent ownership and team membership and is reused unchanged). All were confirme
 | m5 | Minor | AAD object kinds and per-use seed labels | Object kind in the staging AAD; HKDF labels per seed use (§3.3, §3.4) |
 | m6 | Minor | Orphans cannot be removed before C16; "dry run's throughput" | Stated (§3.6) |
 | m7 | Minor | Identity mapping of imported user references | I-12: none in C13; assigned to C17 (§7) |
+
+## 16. C13 implementation (C-218; Development/Test; AI-reviewed only; not accepted; Stage B prepared, not run)
+
+One consolidated branch `c13/import-center`, based on `main` `f97e15f5` (design PR #96 and DOC-MO1 PR #97 integrated). All commits
+signed. Nothing here is production evidence, a human review or acceptance.
+
+| Work package | Commits | Content |
+|---|---|---|
+| WP1 Authority | `2a87d95d`, `6cd3d765` | `record_importer` relation and `import_records` permission; import authorizations (approve, check, rebind, revoke, evidence); batched `RegisterImportedRecords`; first-head content guard; migration `AuthorityC13ImportAuthorizations`; read-only `CheckImportPermission` (§3.14) |
+| WP2 intake and dry run | `cd74a8ca`, `e168365e`, `218831a5`, `df5c121c` | `import-staging` / `import-duplicate-mac` purposes; staging envelope; job persistence and guard triggers (migration `BusinessC13ImportJobs`); hardened CSV, JSON and same-organization archive readers (TR39 confusables, ZIP structure checks); mapping; no-write dry run |
+| WP3 execution | `df5c121c` | approval with step-up; session-driven leased steps; deterministic ids and document keys; recovery from Authority evidence; sweeper and crypto-erase; audit and three notification kinds |
+| Contracts | `5a58163e`, `19cb5f20`, `5b47c483` | OpenAPI and generated client; notification `importJobId`; saved mapping on job reads; `retryAfterMilliseconds` |
+| WP4 frontend | `e0445528`, `ce379156` | PG-076 Import Center (`/app/imports/new`), import cards on PG-026, record-importers card, notifications; PG-076 registered (it was unassigned) |
+| Review corrections | `824cedb0`, `5b47c483` | §16.2 |
+| CodeQL remediation | this commit | PR #99 hosted CodeQL `cs/user-controlled-bypass` (high) at `ImportAuthorizationService.GetEvidenceAsync`: a request value selected the lookup (authorization id or job id). Fixed by code change, not dismissed (C-168 precedent): evidence is always found by job (one authorization per job, unique on organization and job); the business compares the returned authorization id with the bound one; private contract `ImportEvidenceRequest` loses `import_authorization_id`. The re-run still flagged the paging check that preceded the requester check; paging is now validated after the authorization and requester checks (PR #88 precedent). Gate rerun: .NET 4,198/4,198, vitest 807, strict validation |
+
+### 16.1 Reuse and extension
+
+Reused without a generic framework: the C12 job pattern (session-driven leased steps, advisory-lock open-job limit, sweeper, envelope v2,
+runner modelled on the export runner), the existing create-record and upload-session paths (scanning, encryption, integrity manifests,
+DOC-MO1 classification extended to the `imports/` prefix), the canonical audit catalogue, notifications and the request coordinator.
+Extended: `CandidateBuilder` (validate without sealing), `CreateFormRecordHandler.CreateImportedAsync`, the upload-manager chunk reader
+export, the record-importers card next to record exporters. Clarifications and deviations: §3.14.
+
+### 16.2 Focused AI implementation reviews (Claude Code subagents, fresh read-only context; not independent human review)
+
+| Review | Range | Result | Disposition |
+|---|---|---|---|
+| First | `f97e15f5..5ddc09d6` (WP1–WP3) | 1 blocking (evidence requests carried both identifiers; every step refused by the real Authority, masked by a lenient test fake), 8 material (false integrity incidents from the live duplicate ledger; document-phase livelock; resume not from Authority evidence; archive bytes not verified before rows; whole-version buffering; stuck jobs on per-item refusals; expired sessions reported as rejected; no pacing), 10 minor | all corrected in `824cedb0` except m7 (no rotation operation: the design requires detection across retained versions, which exists); the test fake now enforces the real Authority's validation |
+| Second | `5ddc09d6..19cb5f20` (fixes, WP4, follow-up) | 0 blocking, 3 material (a 423 in the document path did not end the job; a duplicate after a crash between the record create and the ledger write; the e2e partial job could not reach PartiallyCompleted), 7 backend and 10 frontend minor | corrected in `5b47c483`; f5 recorded as deviations (§3.14); residual: a job cancelled or expired between such a crash and its next step is not backfilled (§3.14) |
+
+### 16.3 Verification (final CI-equivalent checkpoint at `5b47c483`)
+
+- `dotnet build EnterpriseForms.All.slnx`: 0 warnings, 0 errors.
+- `scripts/ci/run_dotnet_tests.py`: 4,421 total, 4,198 executed and passed, 0 failed, 223 authorized skips (Authority 2,318; contract
+  1,533; architecture 251; integrity 73; platform console 23). C13 contract classes 206/206; Authority import tests 45/45. The
+  previously flaky `IndexedFieldSearchEngineTests` did not fail.
+- `npm run check`: lint, typecheck, build, vitest 98 files / 807 tests.
+- `validate-specifications.py --strict`: pass (76 owned pages).
+- Not executed: the migrations' trigger SQL against PostgreSQL (source-text and C# tests only), every C13 Stage B class, the Playwright
+  spec, Azure, production.
+
+### 16.4 Acceptance criteria to tests (contract classes: J `C13ImportJobTests`, A `C13ImportArchiveTests`, R `C13ImportSourceReaderTests`, C `C13ImportStagingCipherTests`, F1 `C13ImportReviewFixTests`, F2 `C13ImportSecondReviewTests`, M `C13ImportSavedMappingTests`; Authority `ImportAuthorizationServiceTests`, `RegisterImportedRecordsTests`, `RecordImportersCommandTests`, `ImportPermissionCheckTests`)
+
+| AC | Contract and unit evidence | Prepared Stage B (not run) |
+|---|---|---|
+| 01 | J dry run writes only §3.5; repeatable | DryRun `TheDryRunWritesNothingOutsideSection35` |
+| 02 | J malformed sources, limits, confusables; R | HostileInput `MalformedOrSpoofedSourcesAreRefusedWhole…`, `ASourceOverTheItemLimitIsRefusedWhole` |
+| 03 | J unknown source keys; A fields not in the target version | — |
+| 04 | J another user's or organization's job; A; R | Authorization `AnotherOrganizationsJobIsOneNotFound` |
+| 05 | J owner, team and role columns; team owner only for members | Authorization `ForgedOwnerColumnsAreIgnored…` |
+| 06 | J crash between registration and commit, after commit, refused batch; F1 per-batch attempts | ExecutionRecovery `AnAuthorityOutagePausesRetryably…` |
+| 07 | J parents before children | ExecutionRecovery `AnImportCompletesWithOneRegistrationCommandPerBatch…` |
+| 08 | J infected source; A rejected version; R | HostileInput `AnInfectedSourceIsRejectedByTheRealScanner` |
+| 09 | A round trip, replayed document steps; F1 resume from Authority evidence, hostile upload-session rewrite | ArchiveAndDocument `ASameOrganizationRoundTrip…` |
+| 10 | J explicit duplicate choice, re-upload, MAC versions; F1 ledger after approval; F2 backfill after a crash | AuditAndDuplicate `DuplicatesNeedAnExplicitChoice…` |
+| 11 | J cancellation after partial success; F1 document incompleteness | ExecutionRecovery `CancellationAtAnItemBoundary…` |
+| 12 | J repeatable dry run, step-up approval, re-pointed authorization; F1 approval recheck | DryRun `AStaleDryRunAndAnotherJobsApprovalCannotImport` |
+| 13 | J without the import permission; Authority `ImportPermissionCheckTests`, `RecordImportersCommandTests` (self-grant) | Authorization `WithoutTheImportPermission…`, `SelfGrantAndTeamSubjectsAreRefused` |
+| 14 | J revocation, registered record without content, republication, outage | ExecutionRecovery `RevocationTeamRemovalSignOutAndRepublication…` |
+| 15 | A mismatching bytes, other organization; F1 dry-run archive hashing; R | ArchiveAndDocument `AnArchiveWithATamperedEntry…`, `AnotherOrganizationsArchiveIsRefused` |
+| 16 | J preset rewrite, re-pointed authorization, rewritten outcomes; F2 layout digest rewrite, creation fingerprint, missing parent | HostileDatabase `ARewriteAfterApproval…`, `ARePointedAuthorizationId…`, `TheRuntimeRoleAndTheGuardTriggers…` |
+| 17 | J one lease per job, open-job limit; F1 pacing | ExecutionRecovery `TwoTabsShareOneLease…` |
+| 18 | J every lifecycle step audited, no values | AuditAndDuplicate `EveryLifecycleEventIsAudited…`, HostileInput `FormulaPayloadsAreNeverEchoed…` |
+| 19 | vitest (keyboard, roles, focus return, independent refresh, organization-keyed queries, pause statement) | Playwright `e2e/c13-pages.spec.ts` (axe at 320/768/1440 px and 200%/400% zoom, live states); manual NVDA/VoiceOver stays C19 |
+| 20 | J ciphertext at rest; C purpose separation; M saved mapping without source text | ArchiveAndDocument `RawStagingBlobsAreCiphertext` |
+| 21 | J deactivated options | DryRun `ADeactivatedOptionIsARowError…` |
+| 22 | J crash between registration and commit | ExecutionRecovery `AnAuthorityOutagePausesRetryably…` |
+| 23 | J mapping rewrite after approval | HostileDatabase `ARewriteAfterApproval…` |
+
+### 16.5 Stage B coverage (group `imports` in `stage-b-groups.json`; built, never run; C-131)
+
+Seven classes, 25 tests, harness `Harness/C13ImportHarness.cs`: `C13ImportDryRunTests` (3), `C13ImportAuthorizationTests` (4),
+`C13ImportExecutionRecoveryTests` (5), `C13ImportHostileInputTests` (4), `C13ImportArchiveAndDocumentTests` (4),
+`C13ImportHostileDatabaseTests` (3), `C13ImportAuditAndDuplicateTests` (2); Playwright `e2e/c13-pages.spec.ts` (7 tests). Some
+assertions name Authority tables and columns not checked against a live stack; a correction pass is expected when Stage B is
+authorized. Running them requires release-testing authorization on a fresh isolated stack.
+
+### 16.6 Outstanding (not done; not claimed)
+
+Owner review and formal acceptance; C13 focused Stage B and the Playwright run; execution of the migrations against PostgreSQL;
+manual screen-reader review (C19); the §3.14 deviations and the backfill residual for owner decision; staging/production evidence
+(PB-09 throughput of pacing, PB-10 residency, PB-12); MigrationPackage and form-definition import (C17, OD-C13-5).
+
+## 17. Focused verification (C-220; owner authorization of 2026-11-29; Development/Test; AI review only; not acceptance)
+
+Executed on `c13/import-center` (PR #99, not merged) from `bbd0f577` to the final head `c05f2f56`, on fresh isolated
+`enterpriseforms-sectest` stacks with the real Authority, SpiceDB, Vault Transit, Azurite, the real scanner and PostgreSQL. All commits
+signed. Nothing here is staging or production evidence, an independent human review or acceptance. The §16 record is not rewritten; the
+status header of `tests/integration/EnterpriseForms.StageBTests/Tests/C13_STAGE_B_COVERAGE.md` ("prepared, not run") predates these runs
+and was not edited in this records commit.
+
+### 17.1 Owner decisions applied (this assignment)
+
+- **C12-VF1** (C-219; C12 WP-0 §20.2). R3: the substitute (a download authorization used from the same person's assertion naming another
+  organization, refused) is approved within its tested scope only; an actual organization switch during a download was not tested and the
+  switching test is a mandatory MO-2 acceptance criterion. F1 (account menu at 400% zoom) corrected in `cba6424a`, F2 (stale record
+  overview) in `ae182c4b`, review corrections `b23ff073`. PR #98 merged into `main` as `577f781b`, pinned to its head `c88196d5` (tree
+  identical; tag `archive/c12-vf1-final-head-c88196d5`), and merged into this branch at `bbd0f577`. C12 formal acceptance remains pending;
+  the R4 retryable `Failed` card is an open decision (§17.2).
+- **The four deviation dispositions of 2026-11-29** (§3.14):
+
+| # | Owner decision | Change | Verification |
+|---|---|---|---|
+| 1 | Read-only `CheckImportPermission` Authority route: approved, subject to verification | `c70a2595` (verification tests; no product change) | Authority `ImportPermissionCheckTests`; Stage B `AuthorityContract.TheReadOnlyImportPermissionCheckBindsThePrincipalAnswersEveryRefusalAlikeAndRecordsNothing` (one indistinguishable 403 in every request position, `ACTOR_NOT_BOUND`, no write and no revision change, the approval re-evaluates) |
+| 2 | PG-076 lists the forms the person can create records in; the import permission stays enforced server-side | `ab6feadf` (copy and contract test) | contract `C13ImportJobTests.Ac13CreatingRecordsWithoutTheImportPermissionIsRefusedAtEveryImportStep`; Stage B `Authorization.RecordCreationWithoutTheImportPermissionIsRefusedAtEveryImportStep` (5 rows: creation, source completion, dry run, approval, step); Playwright PG-076 copy |
+| 3 | Owner picker limited to the importer's active teams (narrow correction) | `7bb87eb1` (`GET /api/v1/teams/mine`) | contract `C13ImportOwnerTeamsTests`; Stage B `Authorization.TheOwnerPickerListsOnlyTheImportersActiveTeamsAndTheAuthorityStillValidatesTheOwner` (the Authority still refuses a foreign or left team) |
+| 4 | Duplicate-ledger residual: **not accepted, corrected** | `d93e13e5` (stored MACs at approval; migration `BusinessC13ImportLedgerEvidence`), then the further corrections `4cb8b9ab` (ledger review M1–M3), `bf2abf66` (late outcome reconciliation), `875e3bea`, `cfe667a4`, `a0ff7774`, `7ac83f9b`, `bb9008d4`, `dff4bc6d`, `577ed445`, `c05f2f56` (§3.14, §17.7) | Stage B `LedgerEvidence`, `CrashRecovery`, `DuplicateLedgerReview`, `LateOutcomeReconciliation`, `HostileDatabase`, `Migration` (§17.4) |
+
+Stage B alignment (test-only) commits: `deaf68d5`, `c9d25f2f`, `329cb582`, `84573de9`, `97d8f7e6`. Product defect found by Stage B:
+`c7da237d` (§17.4).
+
+### 17.2 Outstanding owner decisions
+
+| Item | Requirement / source | Current behaviour | Classification | Recommendation | Estimate (fix + verify) | Blocks C13 |
+|---|---|---|---|---|---|---|
+| OPT-4G1-1 off-layout Carry revalidation | CLAUDE.md §4G ("values hidden outside the effective edit scope do not unexpectedly block saving"), scenario 5; §9.2 | `CandidateBuilder.Carry` revalidates off-layout values; a deactivated option in an invisible field blocks every update, submit and restore of that record | confirmed defect (liveness; fails closed, no bypass) | narrow correction PR (record update scope) | 45–90 min | no (a create carries no stored values) |
+| OPT-4G1-2 contributor path | §4G ("Block the save … even when the user changed only another field", stated for tenant-disabled options) | the shared contributor path does not block an unchanged deactivated value in its editable scope | defect if the §4G rule applies to designer deactivation; otherwise an interpretation for the owner | owner confirms the rule applies to designer-deactivated options, then correct with item 1 | 30–60 min | no |
+| OPT-4G1-3 error detail | §4G ("structured validation error with field path, historical option ID, and reason") | the error carries the field key, not the historical option id | missing requirement (contract detail) | correct with item 1 (additive Problem Details extension) | 15–30 min | no |
+| OPT-4G1-4 protection-migration stall | §4C.2 (resumable migration); G19 | a possible decrypt-direction migration stall on a deactivated option; not verified | unverified potential defect | targeted verification test; fix only if confirmed | 30–60 min | no |
+| I-10 Draft | ADR-PB-013 fidelity; §3.10 | imports create `Draft`; the source status is not reproduced | interpretation | approve (keeps submit validation and workflow authority) | 0 | no |
+| I-11 requester-only archives | §3.10; OD-C13-9 | a signed archive is importable only by its export requester | interpretation (conservative) | approve | 0 | no |
+| I-12 no user-reference mapping | ADR-PB-013 ("imported user references must be mapped to trusted identities") | every owner, team, share and role column can only be ignored; mapping assigned to C17 | interpretation and production dependency | approve for C13; keep the PB-13 production obligation on C17 | 0 | no (the PB-13 production gate: yes) |
+| R4 retryable `Failed` card (C12) | C12 WP-0 §20 R4; the owner's "failure presentation" | the integrity `Failed` card is reached by a hostile superuser delete; the retryable `Failed` (5 consecutive transient failures) is not covered | test-approach interpretation and coverage gap | accept hostile SQL for the integrity `Failed` card (that is how it occurs); add the retryable `Failed` card through a controlled outage | 30–45 min | no (a C12 acceptance item) |
+| DOC-MO1 residual: no Authority record quarantine | CLAUDE.md §4R.3 ("Missing bytes => quarantine the affected record"); §4L.5 | refusal plus a deduplicated integrity incident; other record content stays readable; the document stays listed | production dependency (G14 recovery control plane) | keep open on G14; no business-API quarantine command | n/a (G14) | no (C13 resume uses Authority evidence, not blob presence) |
+
+Residuals recorded in §3.14 by the review rounds that remain open (no code change; for the owner):
+- ledger correction: a stored MAC rewritten **after** its item committed is not detected by the cleanup paths, which do not read the source
+  (a removed or added MAC is detected through `approved_keyed_item_count`); ledger review minor (6): jobs approved before
+  `BusinessC13ImportLedgerEvidence` fail with a false-positive incident (undeployed branch);
+- late outcome reconciliation: the runtime role can still write a plausible correction or a non-`Committed` row outcome of a terminal job
+  (business rows are display hints; Authority evidence stays the authority);
+- third review minor 10 (a) and (b), fifth review "Availability": an unreconciled job, or a non-yield data error of an open or unreconciled
+  import, keeps blocking its source keys (fail closed, availability only; operator resolution in C16); a SQL-capable BusinessDb attacker can
+  block keys with planted rows (availability only);
+- sixth review: a rewrite of the job's `tenant_id` leaves the real authorization live until the Authority's own expiry (C-221: proved
+  availability and detection only, holder semantics corrected, §18.3 b);
+- seventh review: a rewrite of the authorization id, the approval time and the state leaves no business trace (Authority expiry bounds it);
+  an integrity stop whose revocation is never answered stays in the sweeper's queue; an Authority approval answered but not bound stays live
+  until its expiry; F7 b: a hostile database can choose the revocation reason label of a terminal job (never `COMPLETED`);
+- final review: F2 (a job partially completed only because an older Authority omits the approved document counts is not raised to
+  `Completed` afterwards); F8 second item (an evidence outage after a cancellation's answered revocation ends the job through a later
+  path, not as `Cancelled`); stops and expiries deferred by F1 repeat until the evidence is readable;
+- §16.2 m7: no MAC key rotation operation (detection across retained versions exists).
+
+### 17.3 Real PostgreSQL migration verification
+
+The migrations' SQL, which §16.3 recorded as not executed, ran against real PostgreSQL in every focused run; at `c05f2f56`:
+`C13ImportMigrationTests` run `20261130-032639-e294291c` and `C13ImportUpgradeTests` run `20261130-041458-de88ad0b`, both passed.
+
+- **Migrations:** business `20261129200000_BusinessC13ImportJobs` and `20261130004939_BusinessC13ImportLedgerEvidence`; Authority
+  `20261129173220_AuthorityC13ImportAuthorizations`.
+- **`C13ImportMigrationTests`** asserts the migration histories (`public."__EFMigrationsHistory"`, `authority.ef_migrations_history`);
+  tables, column types, nullability and defaults; the exact per-table constraint, index, trigger and runtime UPDATE-grant lists; functions;
+  the guard triggers as the runtime role (`business_api_runtime`, `authority_runtime`) and as the attacker, with their exact refusal codes
+  (set-once MAC and markers, forward-only attempts, the frozen approval binding including `valid_item_count` and
+  `approved_keyed_item_count`, MAC clearing only on a not-committed row of a terminal, erased, reconciled job, the evidence-direction count
+  correction bounded by `valid_item_count`, `Committed` rows final); and the Authority's write-once import evidence.
+- **`C13ImportUpgradeTests`** builds images from `f97e15f5` in a temporary worktree, migrates scratch databases with them, upgrades them
+  with the branch images (two business migrations, one Authority migration) and asserts that the upgraded import schema equals the fresh
+  one object by object. Schema only: no pre-C13 rows are seeded.
+- **In-place edits:** `BusinessC13ImportLedgerEvidence` is unmerged and was edited in place (third review minor 9, fourth review F4, fifth
+  review F4-1). A development or sectest database migrated with an earlier version must be recreated (`down -v`); the upgrade path from
+  `main` is unaffected.
+
+### 17.4 Focused Stage B (group `imports`, 15 classes; under the owner authorization of 2026-11-29; C-131)
+
+Final run at `c05f2f56` on a fresh stack: **all 15 classes passed.**
+
+| Order | Class | Run id | Result |
+|---|---|---|---|
+| 1 | `C13ImportMigrationTests` | `20261130-032639-e294291c` | passed |
+| 2 | `C13ImportAuthorityContractTests` | `20261130-032916-d7a8e9b5` | passed |
+| 3 | `C13ImportDryRunTests` | `20261130-033133-9656a775` | passed |
+| 4 | `C13ImportAuthorizationTests` | `20261130-033359-540d7326` | passed |
+| 5 | `C13ImportHostileInputTests` | `20261130-033540-1b8d8cb2` | passed |
+| 6 | `C13ImportHostileDatabaseTests` | `20261130-033703-44d3fe19` | passed |
+| 7 | `C13ImportExecutionRecoveryTests` | `20261130-033911-df31b6de` | passed |
+| 8 | `C13ImportConcurrencyAndPacingTests` | `20261130-034040-41c4ed14` | passed |
+| 9 | `C13ImportArchiveAndDocumentTests` | `20261130-034131-2b638122` | passed |
+| 10 | `C13ImportAuditAndDuplicateTests` | `20261130-034411-1fdf8932` | passed |
+| 11 | `C13ImportLedgerEvidenceTests` | `20261130-034442-a82f4e15` | passed |
+| 12 | `C13ImportDuplicateLedgerReviewTests` | `20261130-034953-93896d09` | passed |
+| 13 | `C13ImportLateOutcomeReconciliationTests` | `20261130-035758-2efc0df3` | passed |
+| 14 | `C13ImportCrashRecoveryTests` | `20261130-040738-07bdcdc2` | passed |
+| 15 | `C13ImportUpgradeTests` | `20261130-041458-de88ad0b` | passed |
+
+Earlier runs:
+- **Early probe at `f62cb1c9`** (a signed merge of `84573de9` and `main` `577f781b` in a run worktree): Migration
+  `20261129-221835-2e68b914` 2/5, AuthorityContract `20261129-222016-91d1760e` 0/4, DryRun `20261129-222116-7913c524` 0/8. Causes: the
+  import endpoints took the caller's context through `BusinessAuthentication.RequireContext` and not the Testing-only IX-4
+  `SearchTestingSession` hook used by the export endpoints, so every Stage B call was `IMPORT_SESSION_INVALID` (test enablement corrected
+  in `875e3bea`, Testing environment only, architecture test; §3.14); and a `"char"` concatenation in the test's SQL (test defect).
+- **Run 1 at `bbd0f577`:** 7 of 15 classes passed (AuthorityContract `20261129-224114-8f8a61f0`, Authorization `-224541-a200314d`,
+  HostileDatabase `-224852-e90617c9`, ConcurrencyAndPacing `-225239-7a2280f7`, AuditAndDuplicate `-225640-cbc23a83`, CrashRecovery
+  `-230904-193fdc55`, Upgrade `-231646-f033b643`); 8 classes failed with 19 tests (Migration `-223929-c0ac7a17`, DryRun
+  `-224321-e1e9f969`, HostileInput `-224729-2241d9cf`, ExecutionRecovery `-225106-f91a2579`, ArchiveAndDocument `-225335-370380eb`,
+  LedgerEvidence `-225724-87164cde`, DuplicateLedgerReview `-225851-2fdb8a33`, LateOutcome `-230551-0503a1bc`). Triage: **1 product
+  defect** (a signed archive whose entries were consistently reordered was accepted, against AC-C13-15; corrected in `c7da237d`, the
+  entry order is bound to the signed manifest), **13 test or harness defects** (corrected in `97d8f7e6`) and **5 cascade failures**. The
+  failing classes then passed when re-run individually.
+- **Runs 2–4, all 15 classes passed:** at `cfe667a4` (`20261130-002130-c931466e` … `20261130-011320-525c4cbf`), at `7ac83f9b`
+  (`20261130-011844-2d496806` … `20261130-021028-db5f6b75`) and at `dff4bc6d` (`20261130-022558-52e045ff` …
+  `20261130-031850-025d1b62`), each on a fresh stack (first and last run ids shown).
+
+### 17.5 Regression classes
+
+Run at `f62cb1c9` (`84573de9` plus `main` `577f781b`), **not at the final head**; product commits after it (`875e3bea` … `c05f2f56`,
+`c7da237d`) were not re-run against these classes. All passed:
+
+| Class | Run id |
+|---|---|
+| `DocumentTests` | `20261129-215326-7102824f` |
+| `DocumentEncryptionAuditTests` | `20261129-215427-eaf09687` |
+| `DocMo1MissingObjectStageBTests` | `20261129-215549-9c5b9bfd` |
+| `C10DownloadRecheckTests` | `20261129-215728-95d68314` |
+| `RecordCreationIdempotencyTests` | `20261129-220001-882f0dbc` |
+| `ParentChildTests` | `20261129-220256-6e3e9f1c` |
+| `C10ShareLifecycleTests` | `20261129-220327-7096ed28` |
+| `C11NotificationTests` | `20261129-220857-b8e95c61` |
+| `C12ExportArtifactTests` | `20261129-220935-d2f093ce` |
+| `FormVersionPublicationBarrierTests` | `20261129-221613-65d45491` |
+
+`FieldSearchExecutionTests`, named in §12 (revision behaviour under batching), is not among the recorded runs.
+
+### 17.6 Playwright
+
+`src/frontend/e2e/c13-pages.spec.ts` **16/16 passed at `c05f2f56`** (3.0 min); also 16/16 at `dff4bc6d` (2.7 min). At `7ac83f9b` 12
+passed, 1 failed (the Running test met a blank page at `/login`, a Vite infrastructure failure; it passed in both later runs) and 3 did not
+run (serial). Checked: axe (WCAG 2.0/2.1/2.2 A and AA tags) at 320, 768 and 1440 px and at 640 and 320 px for a 1280 px window zoomed to
+200% and 400%, on PG-076 start, Draft, DryRunReady, ReviewRequired, Paused (approved in another session), Running, PartiallyCompleted,
+Completed, Failed and Cancelled, and the PG-026 import cards of two importers; the statement that processing pauses when every tab is
+closed; keyboard operation of the approval (step-up checkbox); one card refreshing on its own; focus after cancel. Not covered: a `Stale`
+state page; no stale cross-tenant data (vitest, organization-keyed queries). Manual NVDA and VoiceOver review remains C19.
+
+### 17.7 AI reviews (Claude Code subagents with fresh, read-only context; not independent human review)
+
+| Round | Commit(s) reviewed | Blocking / material / minor | Corrected in |
+|---|---|---|---|
+| First (C-218, §16.2) | `f97e15f5..5ddc09d6` | 1 / 8 / 10 | `824cedb0` |
+| Second (C-218, §16.2) | `5ddc09d6..19cb5f20` | 0 / 3 / 17 (7 backend, 10 frontend) | `5b47c483` |
+| Deviation corrections (unnumbered, §3.14 "AI review of the duplicate-ledger correction") | `c70a2595`, `ab6feadf`, `7bb87eb1`, `d93e13e5` | 0 / 3 / 8 | `4cb8b9ab` |
+| Third | `4cb8b9ab`, `bf2abf66` | 0 / 3 / 10 | `875e3bea` |
+| Fourth | `875e3bea` | 0 / 1 / 6 | `cfe667a4` |
+| Fifth | `c7da237d`, `cfe667a4` | 0 / 0 / 7 (one minor, F1-4, verified real) | `a0ff7774`, follow-up `7ac83f9b` |
+| Sixth | `a0ff7774`, `7ac83f9b` | 0 / 1 / 6 | `bb9008d4` |
+| Seventh | `bb9008d4` | 0 / 1 / 6 | `dff4bc6d` |
+| Eighth | `dff4bc6d` | 0 / 1 / 6 | `577ed445` |
+| Ninth (final) | `577ed445` | 0 / 1 / 7 | `c05f2f56` |
+
+Reviews of the fourth to ninth rounds ran on fix worktrees; the reviewed and corrected commits were cherry-picked with new hashes, shown
+here as on the branch. No review found an authorization bypass. Ten reviews in total: nine numbered rounds and the unnumbered review of
+the deviation corrections; eight of them in this assignment. The review loop was stopped after the ninth round by decision: its material
+finding and the minors listed in §3.14 were corrected in `c05f2f56`, F2 and the second item of F8 are recorded residuals (§17.2), and
+`c05f2f56` itself was not reviewed again (it was verified by Stage B and Playwright, §17.4, §17.6).
+
+### 17.8 AC-C13-01…23 evidence reconciliation
+
+*Superseded for the result column by §18.7 (C-221); the twelve partially verified criteria are reconciled element by element in §18.5.*
+
+Tested commit for every row: `c05f2f56` (Stage B run ids from §17.4, Playwright §17.6). Contract evidence: §16.4 letters (J, A, R, C, F1,
+F2, M) and the later review classes (`C13ImportLedgerReviewTests`, `C13ImportLateReconcileTests`, `C13ImportThirdReviewTests` …
+`C13ImportFinalReviewTests`, `C13ImportOwnerTeamsTests`). **Passed** means every clause of the criterion was exercised end to end in Stage
+B or Playwright (sub-cases that remain contract-only are listed as limitations); **Partially verified** means at least one clause was not
+exercised end to end.
+
+| AC | Required verification | Evidence (contract; Stage B or Playwright) | Run id(s) | Result | Remaining limitation |
+|---|---|---|---|---|---|
+| 01 | Before/after comparison of every store of §3.5 | J; `DryRun.TheDryRunWritesNothingProhibited…` (21 business and 8 Authority tables, revision, notifications, audits, staging only under `imports/`, repeated dry run), `ADuplicateDetectingDryRunWritesNoLedgerOrMacKey…` | `20261130-033133-9656a775` | Passed | SpiceDB compared through its source, the Authority's `authority_relationship_edges`; search-index writes through their prerequisites (no content head, record or security command) |
+| 02 | Malformed, oversized, over-nested, duplicate keys and headers, spoofing; no partial dry run | J, R; `HostileInput.MalformedOrSpoofed…` (8 rows), `InvalidUtf8AndUnsupportedFormats…`, `EverySection311Limit…` | `20261130-033540-1b8d8cb2` | Passed | JSON token limit (5 M), archive entry count (10,000), documents per record (100), the 2 GiB archive and the scanner's 600M limit are contract/unit-tested only (cost) |
+| 03 | Unknown fields and classification claims; current policy, no downgrade | J, A; `Authorization.FieldRestrictionsUnknownKeysAndSourceClaimsAreRefusedExcludedOrIgnored` | `20261130-033359-540d7326` | Passed | — |
+| 04 | Cross-tenant ids; another organization's archive | J, A, R; `Authorization.CrossTenantTeamsAndFormsConferNothing`, `AnotherOrganizationsJobIsOneNotFound`; `ArchiveAndDocument.AnotherOrganizationsOrAnotherUsersArchiveIsRefused` | `20261130-033359-540d7326`, `20261130-034131-2b638122` | Passed | — |
+| 05 | Forged owner, permission and role columns; owner is the importer or the importer's team | J, `C13ImportOwnerTeamsTests`; `Authorization.ForgedOwnerColumnsAreRefusedOrIgnored…`, `TheOwnerPickerListsOnlyTheImportersActiveTeams…` | `20261130-033359-540d7326` | Passed | a deactivated team is contract-tested only (no deactivation route in the harness) |
+| 06 | Crash after a batch, between registration and commit, during a batch; replay with another composition | J, F1, F2; `CrashRecovery.ACrashInTheMiddleOfABatch…` (2 rows), `ACrashBetweenARecordCommitAndItsLedgerEntry…` (3 rows); `LedgerEvidence.ALostLedgerEntry…` (5 rows); `AuthorityContract.TheRegistrationCommand…ReplaysADifferentCompositionIdempotently`; `ExecutionRecovery.AnAuthorityOutage…` | `20261130-040738-07bdcdc2`, `20261130-034442-a82f4e15`, `20261130-032916-d7a8e9b5`, `20261130-033911-df31b6de` | Passed | a crash inside the Authority's batch command (between its journal and its response) is not injectable from the business side |
+| 07 | Valid tree, parent first; cycles, double parents and unrelated forms refused | J, R; `Authorization.EveryChildFormNeedsTheImportPermissionAndATreeImportsParentsBeforeChildren` (commit order, separate registration commands, links; an unrelated relationship key is a row error) | `20261130-033359-540d7326` | Partially verified | cycles and double parents cannot be expressed in nested JSON and are archive-reader unit tests only |
+| 08 | Scanning; a malware document never visible; bomb and traversal refused; over-limit document refused | J, A, R; `HostileInput.AnInfectedSourceIsRejectedByTheRealScanner`; `ArchiveAndDocument.AnUnchangedRebuild…` (traversal, deflate, nested), `DocumentLimitsOfTheTargetVersionAreRowErrorsAtTheDryRun` | `20261130-033540-1b8d8cb2`, `20261130-034131-2b638122` | Partially verified | a malware (EICAR) document inside a signed archive is not executed: the stack signs only its own exports, the upload path rejects EICAR before export, and forging needs the Authority's export key; the scanner's 600M limit is not exercised |
+| 09 | `document` encryption, versions in order, deterministic keys, resume from evidence, a rejected version stops its chain, authorized download, `Draft` | A, F1; `ArchiveAndDocument.ASameOrganizationRoundTrip…`, `DocumentsResumeFromAuthorityEvidence…`, `ALargeDocumentIsTransferredInBoundedChunks…`, `StagingIsCiphertext…`, `APartialProjectionArchive…` | `20261130-034131-2b638122` | Partially verified | a rejected version stopping its chain needs a malware version (see 08); repeating groups are absent from the Stage B Accused workspace; PB13-14 met for values, child lists and document versions only (I-10) |
+| 10 | Explicit recorded duplicate choice; no silent merge; MAC rotation keeps detection | J, F1, F2, `C13ImportLedgerReviewTests`, `C13ImportThirdReviewTests`; `AuditAndDuplicate.DuplicatesNeedAnExplicitChoiceAndAReUploadIsFlagged`; `DryRun.ADuplicateDetectingDryRun…`, `ATamperedMacKeyFails…`; `CrashRecovery`, `LedgerEvidence`, `DuplicateLedgerReview` | `20261130-034411-1fdf8932`, `20261130-033133-9656a775`, `20261130-040738-07bdcdc2`, `20261130-034442-a82f4e15`, `20261130-034953-93896d09` | Partially verified | no MAC key rotation operation exists (§16.2 m7): detection across retained versions is contract-tested only; a key-provider outage (503 `ENCRYPTION_UNAVAILABLE`) at approval and during cleanup is unreachable on this stack (local keyring; the in-memory Vault serves only the Authority); two open imports racing at the pre-registration check are not forced (contract-tested) |
+| 11 | Cancellation after partial success reported from Authority evidence; no rollback claimed | J, F1; `ExecutionRecovery.CancellationAtAnItemBoundary…`; `CrashRecovery`, `LedgerEvidence` (cancel rows); `AuthorityContract` (cancel of an unregistered job) | `20261130-033911-df31b6de`, `20261130-040738-07bdcdc2`, `20261130-034442-a82f4e15`, `20261130-032916-d7a8e9b5` | Passed | — |
+| 12 | Stale dry run; expired, revoked or other-job approval; approved items at most once | J, F1; `DryRun.AChangedMapping…`, `ARepublishedFormOrARevokedPermission…`, `AChangedSource…`, `AnApprovalIsBoundOnce…`; `HostileDatabase.ARePointedAuthorizationId…`; `AuthorityContract.AnApprovalReplayWithOtherInputs…` | `20261130-033133-9656a775`, `20261130-033703-44d3fe19`, `20261130-032916-d7a8e9b5` | Partially verified | the Authority's own 24 h approval expiry is not waited for (unit-tested); the expiry exercised is the business sweeper's (`expires_on`; LedgerEvidence and CrashRecovery expiry rows) |
+| 13 | Refused without `import_records` or `create_record` (target or child) at creation, dry run and approval; self-grant refused | J; Authority `ImportPermissionCheckTests`, `RecordImportersCommandTests`; `Authorization.WithoutTheImportPermission…`, `RecordCreationWithoutTheImportPermissionIsRefusedAtEveryImportStep` (5 rows), `GrantsNeedASecurityAdministratorWithStepUpAndAreNeverSelfOrTeamGrants`, `EveryChildFormNeedsTheImportPermission…`; `AuthorityContract.TheReadOnlyImportPermissionCheck…` | `20261130-033359-540d7326`, `20261130-033133-9656a775`, `20261130-032916-d7a8e9b5` | Partially verified | indirect self-grant through a team, and `CheckImportPermission`'s 50-form limit and inactive form, are Authority unit-tested only |
+| 14 | Revocation, team removal, session end, republication, Authority outage stop the job before the next item, including a registered record's first content commit; later document versions stopped | J; `ExecutionRecovery.RevocationTeamRemovalSignOutAndRepublication…`, `AnAuthorityOutage…`; `DuplicateLedgerReview.ARefusalDuringAKeyedCommit…` (the Authority's first-content guard after revocation) | `20261130-033911-df31b6de`, `20261130-034953-93896d09` | Partially verified | the business-side stop of later document versions (`CheckImport`, Edit check) is not exercised in Stage B; organization switching does not exist (MO-2) |
+| 15 | Unknown key, another organization's statement, substituted manifest, missing, extra or reordered entry, tampered bytes refused before any row | A, R; `ArchiveAndDocument.AnUnchangedRebuild…` (substituted statement, forged manifest, altered signature, missing, extra, duplicate and reordered entries, tampered document bytes), `AnotherOrganizations…` | `20261130-034131-2b638122` | Partially verified | an unknown signing key needs a second key pair, not configured on the stack; the reordered-entry case found defect `c7da237d` (corrected) |
+| 16 | Hostile BusinessDb rewrites stop the job and create nothing extra; terminal states from Authority evidence | J, F2; `HostileDatabase` (11 bound-input rewrites, re-pointed authorization, forged outcomes, completion and duplicate choice, expanded item set, row index, target version, layout, requester, stored ledger MAC); `LedgerEvidence`; `DryRun` (tampered MAC key); `DuplicateLedgerReview` | `20261130-033703-44d3fe19`, `20261130-034442-a82f4e15`, `20261130-033133-9656a775`, `20261130-034953-93896d09` | Passed | a DBA rewrite of the stored MAC of an already committed row is not detected by the cleanup paths (recorded residual, §17.2) |
+| 17 | One lease per job; concurrent jobs; open-job limit | J, F1; `ConcurrencyAndPacing.TwoTabsOnTwoApiInstancesShareOneLease…`, `PacingHoldsAcrossConcurrentJobs…`; `ExecutionRecovery.IndependentJobs…`; `DuplicateLedgerReview` (organization lock) | `20261130-034040-41c4ed14`, `20261130-033911-df31b6de`, `20261130-034953-93896d09` | Passed | — |
+| 18 | No values or file names in audit and reports; cells neutralized; every retry, resume, duplicate choice, expiry and erase audited | J; `AuditAndDuplicate.EveryLifecycleEventIsAudited…`, `TheExecutionReportIsAuthoritativePerRow…`; `HostileInput.FormulaPayloads…`; `ArchiveAndDocument` round trip; `CrashRecovery`, `AuthorityContract` (expiry, erase) | `20261130-034411-1fdf8932`, `20261130-033540-1b8d8cb2`, `20261130-034131-2b638122`, `20261130-040738-07bdcdc2`, `20261130-032916-d7a8e9b5` | Partially verified | `IMPORT_RETRIED` needs a stale-revision refusal of a batch, which the stack does not produce on demand |
+| 19 | PG-076 and import cards: axe at 320/768/1440 px and 200%/400% zoom in live states, keyboard, independent refresh, no stale cross-tenant data, pause statement | vitest; Playwright `e2e/c13-pages.spec.ts` | Playwright 16/16 at `c05f2f56` (§17.6) | Partially verified | automated axe only; manual NVDA/VoiceOver is C19; no `Stale` state page; no stale cross-tenant data is vitest-only |
+| 20 | Importer-only, `no-store`, rechecked report downloads; ciphertext at rest under `import-staging`; no import content in logs | J, C, M; `AuditAndDuplicate.TheExecutionReportIsAuthoritativePerRow…` (no-store, attachment, 404 for others, sign-out, revocation); `ArchiveAndDocument.StagingIsCiphertext…` | `20261130-034411-1fdf8932`, `20261130-034131-2b638122` | Partially verified | logs were not scanned for import content |
+| 21 | Inactive options are row errors at dry run and execution, never imported or remapped | J; `DryRun.ADeactivatedOptionIsARowErrorAtTheDryRunAndAPerItemDataErrorAtExecution` | `20261130-033133-9656a775` | Passed (designer-deactivated options) | §4G organization availability policies do not exist (OPT-4G1, C14) |
+| 22 | Orphan registrations visible as §3.6 states; resume to the same ids after a rebind | J; `CrashRecovery.ACrashInTheMiddleOfABatch…` (Authority-side visibility, rebind, same ids); `ExecutionRecovery.AnAuthorityOutagePausesRetryablyAndTheJobResumesToTheSameIdsAfterARebind` | `20261130-040738-07bdcdc2`, `20261130-033911-df31b6de` | Partially verified | the business-side visibility of orphans in record lists and search (`RecordsWithoutContent`) is not asserted |
+| 23 | Rewrite of the mapping, a preset, an exclusion, the owner, a parent or the target form after approval stops the job before any registration | J; `HostileDatabase.ARewriteAfterApprovalStopsTheJobBeforeAnyRegistration` (exclusion, preset, column index, zone, digests, owner, duplicate detection, rule set, format), `AnExpandedItemSet…` (target version) | `20261130-033703-44d3fe19` | Passed | a parent rewrite is exercised as a rewrite of the source (the parts digest), not of a JSON tree job's parent link |
+
+### 17.9 Status
+
+Development/Test verification of C13 was executed (§17.3–§17.8). This is **not formal acceptance**: PR #99 is not merged, C13 is not
+accepted, and no review was an independent human review. Remaining before integration and beyond:
+- the owner decisions of §17.2 that the owner may treat as blocking (OPT-4G1 1–4, I-10, I-11, I-12, R4, the DOC-MO1 residual) and the
+  §3.14 residuals;
+- staging and production evidence: PB-09 (throughput of pacing, bulk verification at scale), PB-10 (residency row for `imports/`), PB-12
+  (release evidence), PRD-1, PRD-3;
+- C17 deferrals (`MigrationPackage`, form-definition and historical-version import, record histories, cross-organization migration,
+  identity mapping of user references); C16 operator resolution and retention; manual screen-reader review (C19).
+
+### 17.10 Final checkpoint at the final code head `c05f2f56` (records commit `b05ebb52`)
+
+- **Regression classes at the final head** (fresh isolated stack, all passed): `DocumentTests` `20261130-042936-db879ea0`,
+  `DocumentEncryptionAuditTests` `20261130-043031-33686cac`, `DocMo1MissingObjectStageBTests` `20261130-043127-461aebf0`,
+  `C10DownloadRecheckTests` `20261130-043304-8f02207a`, `RecordCreationIdempotencyTests` `20261130-043523-4a97b53e`, `ParentChildTests`
+  `20261130-043803-ef7bcb6e`, `C10ShareLifecycleTests` `20261130-043831-ab98c863`, `C11NotificationTests` `20261130-044326-020fd549`,
+  `C12ExportArtifactTests` `20261130-044355-32c58679`, `FormVersionPublicationBarrierTests` `20261130-044911-9713614f`,
+  `FieldSearchExecutionTests` `20261130-045046-928a6ee6`. This supersedes the §17.5 caveat (earlier run at `f62cb1c9`).
+- **CI-equivalent gate at `c05f2f56`:** build 0 warnings, 0 errors; .NET 4,330 executed, 4,329 passed, **1 failed on the first run** —
+  `IndexedFieldSearchEngineTests.AChangedSnapshotIsRetriedWithBoundedBackoffThenReported`, the timing-sensitive search test that also failed
+  under load at C13 WP1 (no search code is changed by C13); it passed 5/5 alone and the full contract project then passed on rerun
+  (1,671 total, 1,659 executed and passed, 12 authorized skips). Strict specification validation passed; `npm run check` passed. Recorded
+  as a first-run failure with a passing rerun, not as a clean first pass.
+- **Hosted CI at `b05ebb52`:** every required check passed — .NET build/architecture/contract tests, frontend lint/typecheck/tests/build and
+  generated-client drift, specifications/manifest/integrity vectors, Docker Compose profiles, CodeQL (actions, csharp,
+  javascript-typescript, python) — with 0 open code-scanning alerts.
+
+## 18. C13 final closure (C-221; owner authorization of 2026-11-30; Development/Test; AI-reviewed only; not acceptance)
+
+Executed on `c13/import-center` (PR #99, not merged; not pushed in this assignment) from `95af82f8` (final tested code `c05f2f56`). All
+commits signed. The focused Stage B of this assignment ran on the isolated `enterpriseforms-sectest` stack under the owner's release-testing
+authorization for C13 focused classes (C-131: `-Class` runs only). Nothing here is staging or production evidence, an independent human
+review or acceptance. §17 is not rewritten; where this section supersedes a §17 row it says so.
+
+### 18.1 Owner decisions recorded (2026-11-30)
+
+- **I-10 approved.** Imports create `Draft` records; nothing bypasses validation, submission or publication. Evidence: every imported record
+  goes through the shared create handler, which writes `RecordStatus = "Draft"` (`CreateFormRecordHandler.cs`); submission is the ordinary
+  submit path with its own validation and workflow authority; Stage B asserts `Draft` (`ArchiveAndDocument.ASameOrganizationRoundTrip…`,
+  `ClosureArchive.AnInfectedDocumentVersion…`, `ClosureArchive.RepeatingGroupEntries…`).
+- **I-11 approved for C13.** Only the original exporter may import a signed archive, subject to the current import authorization and every
+  check; broader authorized migration is preserved for C17. Evidence: `ArchiveImportReader` refuses another requester
+  (`IMPORT_ARCHIVE_REQUESTER_MISMATCH`; Stage B `ArchiveAndDocument.AnotherOrganizationsOrAnotherUsersArchiveIsRefused`). **Finding:** the
+  binding was a configuration option "the owner may relax" (`Imports:RequireArchiveRequesterBinding`); with the decision taken, startup now
+  refuses `false` (`2d0b1c54`; contract `C13ImportFinalClosureTests.TheArchiveRequesterBindingCannotBeDisabledByConfiguration`).
+- **I-12 approved for C13.** Trusted identity mapping of imported user references is deferred to **C17**, recorded as an explicit C17
+  obligation in `docs/architecture/FORWARD_ROADMAP_PROPOSAL.md` and as a **PB-13 production-gate obligation**. **C13 does not claim
+  full-fidelity migration.** Ignored owner, team, share and role columns are reported, not silently discarded — verified, and corrected where
+  it was not true:
+  - JSON: every ownership, team, share, role or classification claim is a per-row warning `IMPORT_OWNER_CLAIM_IGNORED` (`ImportPlanner`), in
+    the dry-run response, the dry-run report and the execution report (report column `issue_codes`).
+  - CSV: such a column cannot be mapped (`IMPORT_OWNER_CLAIM_MAPPING_REFUSED`) and must be marked Do not import (a stored, digest-bound
+    mapping decision returned by `GET /imports/{id}`). **Finding:** the reports then said nothing about it. Since `91c1a501` every row
+    carries `IMPORT_OWNER_CLAIM_IGNORED` with the column's index (never the header or a value); contract
+    `C13ImportFinalClosureTests.AnIgnoredCsvOwnershipColumnIsReportedOnEveryRow…`, Stage B
+    `ClosureSecurity.AnIgnoredOwnershipColumnIsReportedInTheDryRunAndExecutionReportsAndConfersNothing` (dry-run response and report,
+    execution report, records owned by the importer, nothing by the column's user).
+  - Signed archives: C12 record entries carry no owner, team, share or role values (identifiers are organization-local; the manifest states
+    `reimportRequiresIdentityMapping`), so there is nothing to ignore; ownership is the importer's choice (§3.7). The source's original
+    ownership and shares are not reproduced — that is the C17 scope this decision records.
+- **DOC-MO1 residual retained as an open G14 production obligation** (no Authority record-level quarantine of a record whose committed object
+  is missing). It does not weaken C13 authorization, integrity or recovery:
+  - **Resume uses Authority evidence, not blob presence.** Document versions resume at the Authority evidence head's committed version + 1
+    (`ImportExecutionService.DocumentsAsync`); upload sessions only name what a deterministic key produced, and any disagreement with the
+    evidence is the integrity failure `IMPORT_DOCUMENT_EVIDENCE_MISMATCH`. The import never reads committed document objects: it streams
+    from its own staged source parts, whose bytes are checked against the signed manifest before and after the transfer
+    (`IMPORT_DOCUMENT_TAMPERED`).
+  - **A missing object is refused with an incident, never substituted.** A missing staged import object is an integrity failure with an
+    incident (`ImportSourceStore`; contract `C13ImportStagingCipherTests.AConfirmedMissingStagedImportObjectIsAnIntegrityFailure`, Stage B
+    `ArchiveAndDocument.StagingIsCiphertextUnderPurposeSeparatedKeysAndMissingStagedObjectsAreIntegrityFailures`); a committed document object confirmed missing at
+    download releases nothing, substitutes no other version and records the integrity incident (`DocumentHandlers.cs`, DOC-MO1; Stage B
+    `DocMo1MissingObjectStageBTests`).
+- **R4 (C12 retryable `Failed` card) and OPT-4G1** are handled in separate PRs by others; nothing here depends on them.
+
+### 18.2 Final fresh-context AI delta review of `c05f2f56` (one Claude Code subagent; not an independent human review)
+
+| Finding | Correction | Tests |
+|---|---|---|
+| **M1 (material).** The job's own completion could end `Completed` without complete evidence: after a successful completion revocation an evidence outage gave empty evidence, and `FinalizeAsync(Completed)` decided the outcomes from BusinessDb rows (a quarantined head missed; a rewritten row read as committed); the late reconciliation never changes the state. The same narrower gap in `CompletedRevocationAsync` and the cancellation's completed branch with read-but-incomplete evidence. | `0c80d58b`: one central guard — `FinalizeAsync` never ends an approved job `Completed` unless the job's complete evidence was read after a confirmed revocation (otherwise `PartiallyCompleted` with provisional outcomes); the completion path defers on an evidence outage (the job pauses; the next step recognises the `COMPLETED` revocation and ends it from complete evidence). | contract `C13ImportFinalClosureTests.M1AnEvidenceOutageAfterTheCompletionRevocation…` (Completed), `M1AQuarantinedHeadSeenOnlyInTheLaterCompleteEvidence…` (Quarantined), `M1TheCentralGuardNeverEndsAJobCompletedFromRewrittenRows…`; `C13ImportFifthReviewTests.F14…` and `C13ImportSixthReviewTests.M4…` updated for the new behaviour. Stage B: not induced — the outage would have to fall between two consecutive Authority calls inside one business step (the revocation and the evidence read), with no business write between them to hold and no Authority-side hold available to the harness; the contract level, which can fail exactly that call, is the right level, and every Stage B class that completes a job re-ran at the final head through the guarded path (§18.6). |
+| **m1.** The F1 deferral never ended when the evidence was readable but incomplete (an older Authority omitting the document counts); such jobs stayed in the sweeper's due batch (ordered by creation) and could crowd out later expiries and erasures. | `0c80d58b`: a stop or expiry defers only when the evidence could not be read; readable-but-incomplete evidence ends the job with provisional outcomes (escalated as `EvidenceIncomplete`); a deferred expiry touches the job and the due query takes the least recently modified jobs first. | contract `M1ReadableButIncompleteEvidenceEndsTheJobProvisionally…`, `M1ADeferredExpiryIsTakenLastSoItCannotStarveTheOtherDueJobs` |
+| **m2.** The tenant-rewrite residual text was inaccurate (rows held their keys in neither organization; the incident went to the attacker-chosen organization). | `0c80d58b`: §18.3 (b). | contract `M2…`; Stage B `ClosureSecurity.ARewrittenJobOrganization…` |
+
+### 18.3 Residual review (§3.14)
+
+**(a) Duplicate-ledger reconciliation fail-closed limitation.** The owner accepts it only under five conditions; each was checked against the
+code at the final head and the tests.
+
+| Condition | Result | Evidence |
+|---|---|---|
+| No duplicate creation is possible | **Met for every non-hostile failure** (crash, outage, cancellation, stop, expiry, revocation, refused create path): a job whose ledger is not reconciled keeps every row that may hold a commit as a holder of its source key (`FindImportRowsHoldingLedgerMacAsync`: open jobs, and terminal jobs with `ledger_reconciled_on` unset, including stopped reconciliations; `MustYieldTo` always yields to a non-open holder; the check runs under the organization's import lock at the pre-registration check and at commit). Since `0c80d58b` this also holds after a BusinessDb rewrite of the job's `tenant_id` (delta review m2: a row whose job names another tenant is always a holder). **Not a guarantee against a hostile BusinessDb writer**: the ledger and the stored MACs are BusinessDb rows (§3.9), so a DBA who deletes ledger entries, or rewrites a committed row's stored MAC before its entry is written, can defeat duplicate *detection*; it cannot create a record beyond the importer's Authority-approved items (every registration is bound by the Authority, §3.4). Duplicate detection is a data-quality control, not an authorization control. | Stage B `DuplicateLedgerReview.AKeyCommittedByACrashedImportIsNotImportedAgain…`, `CrashRecovery.ACrashBetweenARecordCommitAndItsLedgerEntry…` (3 rows), `LedgerEvidence` (all rows), `ClosureSecurity.ARewrittenJobOrganization…` (IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT); contract `C13ImportLedgerReviewTests`, `C13ImportThirdReviewTests` M-C, `C13ImportFourthReviewTests` F1, `C13ImportFinalClosureTests.M2…` |
+| No committed evidence is lost | **Met.** Every ledger write comes from the MACs stored at approval and the Authority's evidence (never from the source, the seed or the MAC key), in the transaction that ends the job whatever ends it, and again in the sweeper's later passes; the guard keeps stored MACs set-once and allows clearing only on rows that did not commit, of a terminal, erased job whose ledger **and** outcomes are reconciled (`IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE`); erasure neither waits for nor prevents the reconciliation; the Authority's evidence (`import_authorization_items`, write-once) is authoritative and is never erased by the business. | Stage B `LedgerEvidence.ALostLedgerEntry…` (5 rows), `AJobThatStopsWhileTheAuthorityIsDown…`, `Migration` (guard as runtime and attacker); contract `C13ImportLedgerEvidenceTests`, `C13ImportLateReconcileTests` |
+| Keys and evidence are appropriately protected | **Met.** The MAC key versions are random 256-bit keys wrapped under the distinct purpose `import-duplicate-mac` (an unwrap or authentication failure is `IMPORT_DUPLICATE_MAC_KEY_TAMPERED`, an integrity incident, never a pause); the stored MACs are keyed (never the key or the source key); the runtime role has column-level UPDATE grants only on the reconciliation columns; the Authority evidence is in AuthorityDb under its own write-once triggers. | Stage B `DryRun.ATamperedMacKeyFails…`, `Migration`; contract `C13ImportStagingCipherTests` |
+| The condition is observable and auditable | **Not fully met before this assignment; corrected in `0c80d58b`.** Before: the importer saw `outcomesProvisional` / `outcomesCorrectionStopped` (PG-076, PG-026), other importers saw `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT` / `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`, an integrity stop recorded a `ConfirmedIntegrityMismatch` incident, and the Worker logged escalations only for an unconfirmed revocation or incomplete evidence; a job left unreconciled by an Authority outage after its revocation was visible in logs only, and nothing was in the audit trail. Now: the catalogued audit event **`IMPORT_RECONCILIATION_UNRESOLVED`** (service actor; job id, condition `RevocationNotConfirmed` / `EvidenceUnavailable` / `EvidenceIncomplete` / `IntegrityStopped`, attempt count; no value) is recorded in the same transaction as the counted attempt on the escalation schedule (5, 10, 20, 40, … failed attempts) whatever the failure, and when a reconciliation stops on an integrity failure (sweeper and execution paths); it is visible in the audit explorer. The sweeper's integrity incident now also reaches every organization the job's rows belong to (delta review m2). | contract `C13ImportFinalClosureTests.AnUnreconciledJobIsRecordedOnTheEscalationScheduleWithItsCondition`, `…TheEscalationScheduleIsFiveThenEachDoubling` (7 rows), `M2ARewrittenJobTenant…` (IntegrityStopped); Stage B `ClosureSecurity.ARewrittenJobOrganization…` (event and incident on the real stack) |
+| C16 explicitly includes authorized operator reconciliation and recovery tooling | **Met.** `docs/architecture/FORWARD_ROADMAP_PROPOSAL.md` Phase C16 row now lists "C13 import operator reconciliation and recovery (C-221, mandatory)": an authorized, audited operator workflow to reconcile or resolve imports with `IMPORT_RECONCILIATION_UNRESOLVED` or a stopped reconciliation, releasing held source keys only from Authority evidence, plus Authority-side abandonment of orphan import registrations (§3.6). | roadmap |
+
+Conclusion: with `0c80d58b`, every condition is met for non-hostile failures. The owner should note one boundary the conditions do not
+state: against a hostile BusinessDb writer, duplicate *detection* can be defeated (never authorization); this is inherent in a
+BusinessDb-resident ledger (§3.9) and is listed in (c) for the owner's explicit acceptance.
+
+**(b) Hostile BusinessDb rewrite of `import_jobs.tenant_id` (sixth AI review residual).** The owner requires proof that the surviving live
+Authority authorization cannot authorize additional record creation, be used by another principal or organization, reopen the approved
+item set, permit unauthorized document commits or bypass cancellation or revocation.
+
+*Reasoning from the Authority code (the Authority's own facts; BusinessDb is not consulted):*
+1. **No additional record creation.** A record can be created under an import only by `RegisterImportedRecords`
+   (`CommandPlanner.RecordImporters.cs`), which requires the authorization to belong to the command's organization and to the bound actor
+   (`authorization.OrganizationId`, `RequestedByAuthorityUserId`), the bound live session (`ImportRules.RequireSessionAsync`,
+   `BoundAuthenticatedSessionId`), liveness (`RequireLive`), current `import_records` and `create_record` on every form, the approved form
+   versions and the owner (`RequireFormsAsync`, `RequireOwnerAsync`), and every item to equal an approved item (path, record id, form, version,
+   relationship, parent, candidate digest); an item already registered is an idempotent no-op. A first content head of an import-registered
+   record needs the importer's live authorization (`ImportContentGuard`). The business cannot drive the job at all after the rewrite: every
+   job route reads it by organization **and** requester (`FindImportJobAsync`), so the importer gets one 404.
+2. **No other principal or organization.** `CheckAsync`, `RebindAsync`, `RegisterImportedRecords`, `GetEvidenceAsync` (as a user),
+   `RevokeAsync` (as a user) and `ImportContentGuard` all compare the Authority-held organization and requester; sessions are bound to the
+   identity binding and organization. A rewrite of the business requester to a user of the chosen organization reaches the Authority with
+   that organization, which holds no such authorization (`IMPORT_AUTHORIZATION_NOT_AVAILABLE`).
+3. **No reopened item set.** Items are created only by `ApproveAsync`, once per job: an identical replay by the same user returns the existing
+   authorization; any other input is `IMPORT_AUTHORIZATION_CONFLICT`; items are immutable (`trg_import_authorization_item_update`).
+4. **No unauthorized document commit.** The import's document versions are committed only by import steps (CheckImport before every Begin and
+   Commit), which the job's own importer can no longer reach; a first head is guarded as in 1; later versions on a committed record need the
+   ordinary record Edit authority of the caller (the importer's own ownership, nothing conferred by the import authorization).
+5. **Cancellation and revocation are bounded, not bypassed.** The importer cannot cancel through the business (404), and the sweeper's revocation
+   by job in the chosen organization is answered `IMPORT_AUTHORIZATION_NOT_AVAILABLE` (an integrity failure: incident, reconciliation stopped).
+   The real authorization therefore stays unrevoked until its Authority-held expiry (24 h; a single 24 h extension needs a step-up rebind from
+   the importer's live session through the job, which the business no longer finds). Every Authority call still evaluates current
+   permissions, team membership and the session, so a revocation of the importer's permission or team or the end of the session refuses
+   everything as before. Nothing can be committed under it meanwhile (1–4).
+
+*Stage B proof* (`C13ImportClosureSecurityTests.ARewrittenJobOrganizationLeavesALiveAuthorizationThatAuthorizesNothingMoreAndKeepsItsKeysHeld`,
+run ids in §18.6): a 40-row duplicate-detecting job partly committed in organization A is moved to organization B by the attacker; the
+importer, another member of A and a member of B get one 404 on step, read and cancel; the Authority's own check passes only for the importer's
+bound session (another member, another organization: refused; another session of the importer: `IMPORT_RESUME_REQUIRED`); direct
+registrations outside the approved set or with an expanded record id are `IMPORT_ITEM_NOT_APPROVED`, from another member or another
+organization `IMPORT_AUTHORIZATION_NOT_AVAILABLE`, a replay of an already registered item registers nothing; the approved item count, the
+single authorization per job, zero authorizations in B and the record counts of A and B are unchanged; another import in A of a key the
+rewritten job has not committed yields with `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`; after a further rewrite of the requester to a member of
+B, that member's step is refused and nothing is registered or created anywhere; the Worker's sweeper records the integrity incident in
+organization A (the rows' organization), stops the reconciliation with `IMPORT_RECONCILIATION_UNRESOLVED`, and the authorization stays
+unrevoked with `authorization_expires_on <= approved_on + 48 h`.
+
+*Finding (material, corrected; delta review m2).* The recorded residual said the job "keeps holding its keys". It did not: the holder query
+filtered on both the row's and the job's tenant, so after the rewrite the rows held their keys in **neither** organization and another
+import in A could import an uncommitted approved key a second time if the original import later resumed; and the integrity incident went
+only to the attacker-chosen organization. This is a duplicate-detection and reporting defect, not an authorization bypass (every record
+remains an importer-approved item). Corrected in `0c80d58b` (holder keyed on the row's tenant; a row/job tenant mismatch is always a holder;
+incident to the job's and the rows' tenants); contract `C13ImportFinalClosureTests.M2…` fails without it; Stage B above. The fresh-context
+AI delta review's independent reading reached the same conclusion on points 1–5 (availability and detection only); it is an AI review, not
+an independent human review.
+
+Conclusion: **availability and detection only, bounded by the Authority's own expiry**; no security violation remains after `0c80d58b`.
+
+**(c) Classification of every remaining §3.14 residual** (categories: accepted limitation — only where the owner accepted it or the design
+says so; availability-only; production dependency; C16; C17; defect; *owner acceptance requested* marks a classification the owner has
+not yet accepted).
+
+| # | Residual (§3.14 / §17.2) | Classification | Basis |
+|---|---|---|---|
+| R1 | A stored MAC rewritten by a DBA **after** its item committed is not detected by the cleanup paths (they do not read the source) | Hostile-BusinessDb limitation of a data-quality control — *owner acceptance requested* | it can only make duplicate detection miss a key (a later import of it is a new, importer-approved Draft record); it creates nothing outside the Authority-approved items; a removed or added MAC is detected (`approved_keyed_item_count`); the ledger is BusinessDb-resident by design (§3.9) |
+| R2 | Jobs approved before migration `BusinessC13ImportLedgerEvidence` fail with a false-positive incident (ledger review minor 6) | Not applicable (no deployed data) | the migration is unmerged; no such job exists outside Development/Test (§17.3 in-place edits: recreate databases) |
+| R3 | The runtime role can write a plausible-looking correction or a non-`Committed` row outcome of a terminal job | Accepted limitation (design) | §3.6 "BusinessDb row outcomes are otherwise display hints only"; the Authority's evidence stays authoritative; the guard refuses a correction away from a committed record or a second correction |
+| R4 | (minor 10 a) An unreconciled job keeps blocking its keys; a stopped reconciliation blocks them until an operator acts | Availability-only (fail closed) + **C16** | owner condition (a) above: observable and auditable since `0c80d58b`; operator reconciliation and recovery recorded on C16 |
+| R5 | (minor 10 b) A SQL-capable BusinessDb attacker can plant rows that hold keys | Availability-only | a planted row can only make an import yield, never create a record |
+| R6 | (sixth review) A rewrite of `import_jobs.tenant_id` leaves the real authorization live until its Authority expiry | Availability-only (bounded by the Authority expiry, detected) | (b) above; the recorded wording ("keeps holding its keys") was wrong — corrected by `0c80d58b` (m2) |
+| R7 | (seventh review) A rewrite of the authorization id, the approval time and the state leaves no business trace; the Authority expiry bounds it | Availability-only | the same Authority bindings as (b) 1–5 apply; nothing can be registered or committed without the job, the importer's session and the approved items |
+| R8 | (seventh review) An integrity stop whose revocation is never answered stays in the sweeper's queue | Availability-only (operational) | retried each sweep until the Authority states the authorization revoked or expired (+1 h skew); now also recorded as `IMPORT_RECONCILIATION_UNRESOLVED` on the escalation schedule |
+| R9 | (seventh review) An approval answered by the Authority but not bound by the business stays live until its expiry | Availability-only | nothing can be registered or committed without the job's binding and the importer's session; approving again replays and binds it |
+| R10 | (seventh review F7 b) A hostile database chooses the revocation **reason label** of a terminal job (never `COMPLETED`) | Accepted limitation (label only) — *owner acceptance requested* | the Authority keeps the first reason it receives; no decision reads the label except `COMPLETED`, which only the completion sends |
+| R11 | (final review F2) A job partially completed only because an older Authority omitted the approved document counts is not raised to `Completed` later | **Production dependency** (PB-05 deployment order: Authority before business) | the outcomes stay provisional and are corrected; only the state label stays `PartiallyCompleted` |
+| R12 | (final review F8, second item) An evidence outage after a cancellation's answered revocation ends the job through a later path (for example the expiry, as `Failed`), not as `Cancelled` | Availability-only (terminal label) | the revocation is final at the Authority; counts and report come from the Authority's evidence |
+| R13 | (final review) Stops and expiries deferred by F1 repeat until the evidence can be read | Availability-only (outage-bound) — **wording corrected** | since `0c80d58b` (delta review m1) only an evidence **outage** defers; readable but incomplete evidence ends the job with provisional outcomes, escalated as `EvidenceIncomplete`; a deferred expiry is taken last (no starvation) |
+| R14 | (§16.2 m7) No MAC key rotation operation (detection across retained versions exists) | **C16** (operator key management) — *owner decision requested* | design §3.9 "Rotation tests are required": multi-version lookup and determinism are contract-tested; the rotation operation itself does not exist in C13 |
+| R15 | DOC-MO1: no Authority record-level quarantine for a missing committed object | **Production dependency (G14)** | §18.2; does not weaken C13 |
+| R16 | (delta review M1) A completion that read no complete evidence ended `Completed` from BusinessDb rows | **Defect — corrected** `0c80d58b` | §18.4 |
+| R17 | (delta review m1) A deferral on readable-but-incomplete evidence never ended; deferred jobs could crowd out other expiries and erasures | **Defect — corrected** `0c80d58b` | §18.4 |
+| R18 | (delta review m2) Tenant-rewrite holder semantics and incident routing | **Defect — corrected** `0c80d58b` | (b) |
+| R19 | (I-12 verification) Ignored CSV ownership columns were not reported in the dry-run or execution report | **Defect — corrected** `91c1a501` | §18.1 |
+| R20 | (I-11) The archive requester binding could be disabled by configuration | **Defect against the approved decision — corrected** `2d0b1c54` | §18.1 |
+| R21 | (F-PACE, found by this assignment's Stage B) Two concurrent imports of one organization: the second failed with `AUTHORITY_NOT_READY` after five consecutive pauses while the first registered batches | **Defect (liveness, availability-only) — corrected** `0703bafe` | reproduced identically at `c05f2f56` on a fresh and on a reused stack the same day (it had passed five times at C-220), so it predates C-221 and is timing-sensitive; §18.6 |
+
+### 18.4 Product corrections of this assignment (signed; each with its own contract tests)
+
+| Commit | Correction |
+|---|---|
+| `0c80d58b` | Delta review M1 (central `Completed` guard; deferral on an evidence outage at completion), m1 (defer only on an outage; no starvation), m2 (tenant-rewrite holders; incident to the rows' organizations); the owner's observability condition (`IMPORT_RECONCILIATION_UNRESOLVED`, catalogued; the audit catalog now holds 124 actions) |
+| `91c1a501` | I-12 verification: ignored CSV ownership columns are reported on every row (`IMPORT_OWNER_CLAIM_IGNORED`, column index) |
+| `2d0b1c54` | I-11: the archive requester binding cannot be disabled by configuration |
+| `0703bafe` | AC-C13-17 liveness: `AUTHORITY_NOT_READY` (the Authority converging) pauses an import but never fails it; outages still fail a job after the 5-in-a-row cap (§18.6, finding F-PACE) |
+
+Tests: `f7aca2d4`, `e5eabd16`, `e083d1f9`, `cc1a4ad8` (contract `C13ImportFinalClosureTests`, 17 cases: 10 facts and 7 theory rows; updated
+`C13ImportFifthReviewTests.F14…`, `C13ImportSixthReviewTests.M4…`, `AuditExplorerTests` count, the contract world's holder and due-query
+emulations); `b7c6980b` (Stage B `C13ImportClosureArchiveTests`, 8 cases; `C13ImportClosureSecurityTests`, 6 cases; harness
+`C13ArchiveForge`; both registered in the `imports` group). No schema, migration, Authority, endpoint or OpenAPI change.
+
+### 18.5 AC reconciliation of the twelve partially verified criteria (§17.8)
+
+Classes of a missing element: **DT** mandatory Development/Test automated verification (implemented and run here as Stage B, or already
+met at contract/unit level where no product route reaches it end to end — then the reason is stated); **C19** manual screen-reader
+acceptance only; **STG** explicitly assigned staging/production verification; **ACC** accepted limitation (owner or design, cited); **N/A**
+not applicable, with the binding justification. No DT element is moved to C19 or to staging.
+
+| AC | Missing element (§17.8) | Class | Disposition and evidence |
+|---|---|---|---|
+| 07 | Cycles and double parents | DT | Stage B `ClosureArchive.ASignedArchiveWithACycleADoubleParentOrASelfChildIsRefusedBeforeAnyRow`: behind a **valid** signature (the stack's synthetic seal key, as a faulty or compromised signer), a cycle, a double parent and a self-child are each `IMPORT_ARCHIVE_INVALID` before any row; the re-signed unchanged control is accepted |
+| 07 | … in nested JSON and CSV | N/A | not expressible: JSON nesting gives each child exactly one parent by construction, CSV has no tree (§3.1) |
+| 08 | An EICAR document inside a signed archive, never visible | DT | Stage B `ClosureArchive.AnInfectedDocumentVersionInASignedArchiveIsRejectedByTheScannerNeverVisibleAndStopsItsChain` (the archive scan covers JSON and manifest entries; documents are scanned by the document pipeline, §3.3): `UploadRejected`, `IMPORT_DOCUMENT_REJECTED`, no attachment version or manifest leaf, the projection shows no document |
+| 08 | The scanner's 600M limit | N/A | unreachable by construction: every scanned import stream is below it — text sources are capped at 100 MiB, archive JSON and manifest entries at 64 MiB (`MaximumArchiveJsonEntryBytes`), documents at the 500 MiB upload limit (`ImportSourceModel.MaximumDocumentBytes`, refused before the pipeline in `ArchiveImportReader`), and smaller field limits are refused as row errors at the dry run (`ArchiveAndDocument.DocumentLimitsOfTheTargetVersionAreRowErrorsAtTheDryRun`); a stream the scanner does not report Clean fails closed (`ImportSourceParser.ScanAsync`). Real-size uploads are PB-09 capacity evidence (STG), not a C13 control |
+| 09 | A rejected version stops its chain | DT | Stage B EICAR test above: version 1 rejected, version 2 never gets an upload session (`DocumentRejected`, `DocumentChainStopped`) |
+| 09 | Repeating groups | DT | Stage B `ClosureArchive.RepeatingGroupEntriesAreImportedInOrderWithTheirValuesAsDraftRecords` (a form with a repeating section; three entries in source order with their values, Draft) |
+| 09 | PB13-14 limited to values, groups, child lists and document versions | ACC | I-10 approved (§18.1): imports create `Draft`; source status, history and identities are C17 |
+| 10 | MAC key rotation | C16 + owner decision | no rotation operation exists (R14); multi-version detection is contract-tested (`C13ImportJobTests.Ac10DuplicatesNeedAnExplicitRecordedChoiceAndTheLedgerSurvivesKeyRotation`, `C13ImportFourthReviewTests.F2AnApprovalYieldsToALaterVisibleImportWhoseMacIsUnderAnotherKeyVersion`); a Stage B rotation needs the operation |
+| 10 | Key-provider outage (503) at approval and during cleanup | DT (contract) + STG | not injectable on the stack without a product seam (the business key provider is the local keyring); contract `C13ImportSecondReviewTests` B2, `C13ImportLedgerReviewTests`; a real Key Vault outage is staging evidence |
+| 10 | Two open imports racing at the pre-registration check | DT | met at contract level with the PostgreSQL-faithful lock model (`C13ImportThirdReviewTests` M-C, `C13ImportFourthReviewTests` F1/F3) and on the stack by the organization-lock serialization (`DuplicateLedgerReview.ARefusalDuringAKeyedCommit…`, `AKeyCommittedByACrashedImport…`); the M2 tenant-rewrite holder case is new Stage B |
+| 12 | The Authority's own approval expiry | DT | Stage B `ClosureSecurity.TheAuthoritysOwnApprovalExpiryStopsTheJobAndRefusesRegistrationAndRebind` (a test-only time shift of the Authority's clock by its administrator): CheckImport `IMPORT_EXPIRED`, a direct registration not Effective, the job `Failed` (`IMPORT_EXPIRED`), rebind refused, counts unchanged |
+| 13 | Indirect self-grant through a team | N/A | not expressible: `record_importer` has user subjects only (the grant route takes user ids; `CommandPlanner.RecordImporters`), so no team can carry the permission; Authority `RecordImportersCommandTests` |
+| 13 | `CheckImportPermission`'s 50-form bound | DT | Stage B `ClosureSecurity.ThePermissionCheckRefusesMoreThanFiftyFormsAndRecordsNothing` (51 forms → 422, no revision change) |
+| 13 | An inactive form | DT (unit) | no product route deactivates a form before Phase C16 (form archive/retire, roadmap R3); Authority `ImportPermissionCheckTests` covers the lifecycle state check, which is the same `ResourceLifecycleState` test Stage B exercises for an absent form |
+| 14 | Business-side stop of later document versions | DT | Stage B `ClosureArchive.LaterDocumentVersionsAreNotProcessedAfterAG10EventInTheMiddleOfTheChain` (revocation, session end, team removal): no further committed version, no new or advanced upload session, no further Authority commit |
+| 14 | Organization switching | N/A | MO-2 does not exist; when it does, the switching test is a mandatory MO-2 acceptance criterion (C-219) |
+| 15 | An unknown signing key | DT | Stage B `ClosureArchive.AnUnknownOrUnpinnedSigningKeyIsRefusedBeforeAnyRowWhileASyntheticKeyControlIsAccepted` (a fresh P-256 key under an unknown key name, and under the pinned name: `IMPORT_ARCHIVE_SIGNATURE_INVALID` before any row) |
+| 18 | `IMPORT_RETRIED` | DT | Stage B `ClosureSecurity.ARegistrationBatchThatNeverReachedTheAuthorityIsRetriedUnderTheNextAttemptAndAudited` (the attempt recorded, the Authority down before the batch is sent; the next step retries under attempt 2, audited once, one Effective registration) |
+| 19 | Manual NVDA and VoiceOver | C19 | manual screen-reader acceptance |
+| 19 | A `Stale` state page | DT (Playwright) | **Playwright gap** (§18.8), owned by the Playwright step |
+| 19 | No stale cross-tenant data | DT (vitest) + N/A (browser) | organization-keyed queries are vitest-tested; a browser cannot hold two organizations' data in one session until MO-2 adds switching (then a mandatory MO-2 criterion) |
+| 20 | Logs scanned for import content | DT | Stage B `ClosureArchive.NoImportValueOrFileNameReachesTheServiceLogs` (API, second API, Worker and Authority logs after an archive import with a sentinel value, file name and document body) |
+| 22 | Business-side visibility of orphans | DT | Stage B `ClosureSecurity.ACrashAfterARegistrationBatchLeavesOrphansVisibleInRecordListsAndSearchAndTheResumeCompletesToTheSameIds`: the record list counts the 10 orphans (`unavailableRecordCount` 10, their ids), the search scope reports `RecordsWithoutContent` 10, no business record row; the resume completes to the same ids without a duplicate |
+
+### 18.6 Focused Stage B of this assignment (fresh-built isolated stack; C-131 `-Class` runs)
+
+All on `enterpriseforms-sectest`, images rebuilt from the worktree at each `-Rebuild`/`-Fresh`; `-ExcludeBenchmarks`; no `-Group`/`-All`.
+
+**1. New classes (first runs).** `C13ImportClosureSecurityTests` at `91c1a501` (fresh stack): `20261130-055022-8aa10682`, 3 of 4
+passed — the crash test's `IMPORT_RETRIED` assertion failed because a crash *after* an Effective batch never re-registers (the resume reads
+the Authority's evidence); test defect, the retry got its own test (`ARegistrationBatchThatNeverReachedTheAuthority…`) and the orphan
+assertions (which had passed) stayed. Then both classes at `e083d1f9` (rebuilt): Security `20261130-060041-e38c001e` 6/6, Archive
+`20261130-060625-41a3f300` 8/8.
+
+**2. Classes affected by the product corrections, at `2d0b1c54` (tests `b7c6980b`; images rebuilt).** `0c80d58b` changes every import's
+completion (the central guard), every duplicate-holder lookup and the sweeper; `91c1a501` every CSV plan. Every C13 class that runs an
+import was therefore re-run; `C13ImportMigrationTests` and `C13ImportUpgradeTests` were not (no schema, migration or Authority change since
+their C-220 runs):
+
+| Class | Run id | Result |
+|---|---|---|
+| `C13ImportClosureSecurityTests` | `20261130-061113-2d95c50e` | 6/6 passed |
+| `C13ImportClosureArchiveTests` | `20261130-061607-027f735d` | 8/8 passed |
+| `C13ImportAuthorityContractTests` | `20261130-061816-d6bf5b4b` | 4/4 passed |
+| `C13ImportDryRunTests` | `20261130-062008-18d218fb` | 8/8 passed |
+| `C13ImportAuthorizationTests` | `20261130-062246-31c43605` | 13/13 passed |
+| `C13ImportHostileInputTests` | `20261130-062436-340b43c9` | 12/12 passed |
+| `C13ImportHostileDatabaseTests` | `20261130-062610-37aea2cc` | 17/17 passed |
+| `C13ImportExecutionRecoveryTests` | `20261130-062831-42a426f2` | 5/5 passed |
+| `C13ImportConcurrencyAndPacingTests` | `20261130-063010-3fceb6da` | **1/2 — failed** (F-PACE, below) |
+| `C13ImportArchiveAndDocumentTests` | `20261130-063106-23837f3b` | 8/8 passed |
+| `C13ImportAuditAndDuplicateTests` | `20261130-063356-988f55d5` | 3/3 passed |
+| `C13ImportLedgerEvidenceTests` | `20261130-063432-5448178a` | 6/6 passed |
+| `C13ImportDuplicateLedgerReviewTests` | `20261130-064028-d9312def` | 4/4 passed |
+| `C13ImportLateOutcomeReconciliationTests` | `20261130-064838-d1b2ab90` | 2/2 passed |
+| `C13ImportCrashRecoveryTests` | `20261130-065827-cfe7f341` | 5/5 passed |
+
+**3. F-PACE (finding, corrected).** `PacingHoldsAcrossConcurrentJobsOfOneOrganization…` failed: one of the two concurrent imports of
+organization A ended `Failed` with `AUTHORITY_NOT_READY` after five consecutive pauses (12–31 records committed). It failed again on the
+same stack (`20261130-070500-42b68749`), at the C-220 head `c05f2f56` on that stack (`20261130-070800-0ff5a742`, temporary worktree), at
+the final head on a fresh stack (`20261130-071044-14a8716a`) and at `c05f2f56` on a fresh stack (`20261130-071256-b0b208c6`): the same
+failure at the code C-220 had passed five times, so it predates C-221 and is timing-sensitive (most likely the Authority's organization gate
+staying closed while its projection catches up after the other job's registration batch, which the runner's short retry turned into five
+failures). `AUTHORITY_NOT_READY` is the Authority converging, not an outage: since `0703bafe` it pauses retryably without ever failing the
+job (contract `C13ImportFinalClosureTests.AnAuthorityThatIsNotReadyPauses…`); outages still fail a job after the cap.
+
+**4. After `0703bafe` (tests `cc1a4ad8`; images rebuilt).** The pause-path change re-ran the pacing class and every class that drives the
+failure cap or an Authority outage:
+
+| Class | Run id | Result |
+|---|---|---|
+| `C13ImportConcurrencyAndPacingTests` | `20261130-071833-b91436cf` | 2/2 passed (80 records of two concurrent jobs over 13.65 s, worst window excess 18.03 ≤ 25; organization B 3.5 s for 10 records) |
+| `C13ImportExecutionRecoveryTests` | `20261130-071951-7e60a947` | 5/5 passed |
+| `C13ImportLateOutcomeReconciliationTests` | `20261130-072132-da853df9` | 2/2 passed |
+| `C13ImportLedgerEvidenceTests` | `20261130-073109-195ca1c2` | 6/6 passed |
+| `C13ImportDuplicateLedgerReviewTests` | `20261130-073616-362c4752` | 4/4 passed |
+| `C13ImportClosureSecurityTests` | `20261130-074422-1a9ecedd` | 6/6 passed |
+
+The other classes of table 2 were not re-run after `0703bafe`: the change only stops counting `AUTHORITY_NOT_READY` toward the failure cap,
+and none of them asserts a job failing on that code.
+
+Regression (non-C13) classes were not re-run: C-221 changes only the `Imports` feature, the audit catalog (one added action) and nothing in
+documents, records, sharing, search or exports; their C-220 runs at `c05f2f56` stand (§17.10).
+
+### 18.7 Final AC table (supersedes the result column of §17.8)
+
+Passed = every clause exercised end to end in Stage B or Playwright; Partially verified = at least one clause is not. Final code head
+`0703bafe` (tests `cc1a4ad8`); Stage B run ids in §18.6, earlier ones in §17.4; Playwright in §17.6 (at `c05f2f56`; no frontend change
+since).
+
+| AC | Result | Evidence added by C-221 | Remaining (classified in §18.5) |
+|---|---|---|---|
+| 01 | Passed | — (re-run `DryRun`) | — |
+| 02 | Passed | — | JSON token limit, archive entry count, documents per record, 2 GiB archive: contract/unit (cost); the scanner limit is unreachable (N/A, §18.5) |
+| 03 | Passed | — | — |
+| 04 | Passed | `ClosureSecurity.ARewrittenJobOrganization…` (another organization confers nothing) | — |
+| 05 | Passed | `ClosureSecurity.AnIgnoredOwnershipColumnIsReported…` (I-12) | an inactive team is contract-tested (no deactivation route) |
+| 06 | Passed | `ClosureSecurity.ACrashAfterARegistrationBatch…` | a crash inside the Authority's batch command is not injectable from the business side |
+| 07 | **Passed** (was partially) | `ClosureArchive.ASignedArchiveWithACycleADoubleParentOrASelfChild…` | JSON/CSV cannot express a cycle (N/A) |
+| 08 | **Passed** (was partially) | `ClosureArchive.AnInfectedDocumentVersionInASignedArchive…` | scanner 600M limit N/A |
+| 09 | **Passed** (was partially) | EICAR chain stop; `ClosureArchive.RepeatingGroupEntries…` | PB13-14 limited per I-10 (approved) |
+| 10 | Partially verified | — | MAC key rotation operation absent (C16; owner decision R14); key-service outage contract + STG |
+| 11 | Passed | — | — |
+| 12 | **Passed** (was partially) | `ClosureSecurity.TheAuthoritysOwnApprovalExpiry…` | — |
+| 13 | **Passed** (was partially) | `ClosureSecurity.ThePermissionCheckRefusesMoreThanFiftyForms…` | team self-grant N/A; inactive form unit-level until C16 form archive |
+| 14 | **Passed** (was partially) | `ClosureArchive.LaterDocumentVersionsAreNotProcessed…` (3 rows) | organization switching N/A (MO-2) |
+| 15 | **Passed** (was partially) | `ClosureArchive.AnUnknownOrUnpinnedSigningKey…` | — |
+| 16 | Passed | tenant and requester rewrites (§18.3 b) | R1 (owner acceptance requested) |
+| 17 | Passed | F-PACE corrected (`0703bafe`); `ConcurrencyAndPacing` re-run | — |
+| 18 | **Passed** (was partially) | `ClosureSecurity.ARegistrationBatchThatNeverReachedTheAuthority…` | — |
+| 19 | Partially verified | — | manual NVDA/VoiceOver (C19); `Stale` state page (Playwright gap §18.8); cross-tenant staleness in a browser needs MO-2 |
+| 20 | **Passed** (was partially) | `ClosureArchive.NoImportValueOrFileNameReachesTheServiceLogs` | — |
+| 21 | Passed (designer-deactivated options) | — | §4G organization policies are C14 (OPT-4G1) |
+| 22 | **Passed** (was partially) | `ClosureSecurity.ACrashAfterARegistrationBatch…` (record list and search) | — |
+| 23 | Passed | — | — |
+
+Totals: **21 Passed, 2 Partially verified (AC-C13-10, AC-C13-19), 0 Not executed, 0 N/A.**
+
+### 18.8 Playwright gaps (owned by the Playwright step; not edited here)
+
+- AC-C13-19: no `Stale` state page is driven in `src/frontend/e2e/c13-pages.spec.ts` (axe at 320/768/1440 px and 200%/400% zoom, the
+  stale-state copy and the new-dry-run action, keyboard). A job becomes `Stale` by republishing the target form after approval (Stage B
+  `RepublishAccusedAsync` pattern) — the spec needs that setup.
+- The new provisional / correction-stopped copy is unchanged by C-221; the new `IMPORT_OWNER_CLAIM_IGNORED` rows of a CSV with a Do not
+  import ownership column are not shown in any Playwright state (the report is a download; PG-076 shows the counts) — optional.
+- No other gap: C-221 changed no frontend code.
+
+### 18.9 Gate and status
+
+Checks at the final code head `0703bafe` (tests `cc1a4ad8`): `dotnet build EnterpriseForms.All.slnx` and the Stage B project, 0 warnings,
+0 errors; contract `C13Import*` 349/349 passed; `AuditExplorerTests` 29/29; architecture tests 253/253; specification manifest regenerated
+and strict validation passed (records commit). The full `scripts/ci/run_dotnet_tests.py` gate, `npm run check` (no frontend change),
+Playwright and hosted CI were not run in this assignment; the branch is not pushed. The isolated stack was left running.
+
+This is **not formal acceptance**: PR #99 is not merged or pushed in this assignment; no review was an independent human review. Open for
+the owner: R1, R10 and R14 (acceptance or decision requested, §18.3 c); AC-C13-10 and AC-C13-19 remain partially verified as classified;
+staging/production evidence (PB-09, PB-10, PB-12, PRD-1, PRD-3, G14); C16 and C17 obligations as recorded in the roadmap.
+
+### 18.10 Closure verification, the delta re-review and integration readiness (C-221, continued 2026-11-30)
+
+**AI delta re-review of the C-221 corrections** (`0c80d58b`, `91c1a501`, `2d0b1c54`, `0703bafe`; one fresh-context Claude Code subagent;
+not an independent human review): no blocking finding; **two material findings**, both in `0703bafe`, corrected in `d3e033fe` (tests
+`696e6b26`):
+- **M-1:** past the Authority's 1..1000 registration attempts a job paused for ever under a literal `AUTHORITY_NOT_READY` (exempt from the
+  outage cap since `0703bafe`), holding its source keys until expiry; it now fails at once with `AUTHORITY_UNAVAILABLE`.
+- **M-2:** `AUTHORITY_NOT_READY` pauses still added to the consecutive-outage count, so one outage after convergence pauses failed the job;
+  a not-ready answer now restarts the count (only five consecutive outages fail a job).
+- Minors corrected in the same commit: m-2 (the `IMPORT_RECONCILIATION_UNRESOLVED` condition after a failed second evidence read is
+  `EvidenceUnavailable`; an integrity stop that could not be marked is `IntegrityStopped`) and m-4 (the 100-row inline issue list puts
+  rows with errors first, so ownership warnings cannot push errors out). Recorded, not changed: m-1 (sweeper ordering: failed erasures
+  and always-touched unreconciled jobs can still crowd a batch; availability only, C16) and m-3 (the incident path loads all job rows to
+  collect tenants; performance only).
+- Each new contract test failed without its correction; `C13Import*` contract tests 353/353.
+- **Targeted AI re-review of `d3e033fe`:** no blocking or material finding. Minors recorded, not changed: the exhausted-attempts failure
+  reuses the outage wording (a dedicated code would be clearer); the M-1 test does not assert the revocation or cover the deferred path;
+  no alternating outage/not-ready test (bounded by the approval's expiry); the m-2 escalation phase can still differ from the condition
+  label in two rare paths; the inline issue table is no longer in row order and its UI caption ("the first n rows") is now approximate;
+  every status poll parses and sorts all issue rows. The review loop was stopped here (owner restriction on review cycles).
+
+**New tests (test code only):** `dce254f8` Stage B `C13ImportMacKeyRotationTests` (AC-C13-10: a simulated operator rotation inserts a
+correctly wrapped version 2 key, the harness first proving its wrapping against the stack's own version 1 row; a key committed under
+version 1 is still detected under version 2, the new import's MACs are version 2, and a version-2 key is detected by a further import);
+`541e8257` Playwright Stale state (AC-C13-19: PG-076 and PG-026, axe at 320/768/1440 px and 200%/400% zoom, stale copy, keyboard reach
+and the new-dry-run action); `f736ae79` corrects a test defect in its Tab helper (a finished import focuses its heading on load, the
+PG-076 focus contract; the helper assumed focus on the body).
+
+**Main brought in by signed merges:** `d7c6adaa` (PR #100, OPT-4G1 and the Authority option-reprotection correction, `17a75178`) and
+`63038818` (PR #101, C12 R4, `8cd83924`). The merged code builds with 0 warnings; Authority tests 2536 (0 failed); architecture tests
+253/253; contract tests: **one first-run failure** outside C13, `FieldSearchRetryPolicyTests.TheWaitHonoursCancellation` (timing under
+full-suite load; code unchanged since C10), which then passed 5/5 run alone; recorded as a first-run failure, not as a clean pass.
+
+**Focused Stage B at `d7c6adaa`** (fresh isolated stack, images rebuilt; C-131 `-Class` runs; every class passed on its first run, no
+rerun). Main's Authority change (value/selection identity class, commit-side pairing) touches every content commit, so every C13 class
+that commits content was run, 104 tests:
+
+| Class | Run id | Result |
+|---|---|---|
+| `C13ImportMacKeyRotationTests` | `20261130-093809-382eef68` | 1/1 |
+| `C13ImportDryRunTests` | `20261130-093902-4b28be85` | 8/8 |
+| `C13ImportAuthorityContractTests` | `20261130-094140-80f3c4ff` | 4/4 |
+| `C13ImportAuthorizationTests` | `20261130-094404-76bcf95d` | 13/13 |
+| `C13ImportHostileInputTests` | `20261130-094551-0dd3ddcb` | 12/12 |
+| `C13ImportHostileDatabaseTests` | `20261130-094720-d712b9d3` | 17/17 |
+| `C13ImportExecutionRecoveryTests` | `20261130-094939-d39071bf` | 5/5 |
+| `C13ImportArchiveAndDocumentTests` | `20261130-095114-cbcf9565` | 8/8 |
+| `C13ImportAuditAndDuplicateTests` | `20261130-095403-ebe265a4` | 3/3 |
+| `C13ImportLedgerEvidenceTests` | `20261130-095437-998550b0` | 6/6 |
+| `C13ImportDuplicateLedgerReviewTests` | `20261130-100016-83befabe` | 4/4 |
+| `C13ImportLateOutcomeReconciliationTests` | `20261130-100822-b8d12e4c` | 2/2 |
+| `C13ImportCrashRecoveryTests` | `20261130-101809-2f556f4a` | 5/5 |
+| `C13ImportConcurrencyAndPacingTests` | `20261130-102429-9348fb10` | 2/2 |
+| `C13ImportClosureArchiveTests` | `20261130-102525-ef4cd8d6` | 8/8 |
+| `C13ImportClosureSecurityTests` | `20261130-102739-bcfd51b6` | 6/6 |
+
+Not re-run, with reason: `C13ImportMigrationTests` and `C13ImportUpgradeTests` (no schema, migration or Authority-schema change since
+their C-220 runs); the non-C13 regression classes of §17.10 (since then C13 changed only the `Imports` feature and one audit action; the
+main changes were verified by PR #100's own focused Stage B).
+
+**Playwright `e2e/c13-pages.spec.ts`** (`chromium-desktop`, same stack, branch head `63038818`; the only difference from the image head is
+documentation and an end-to-end spec): first run 19 passed, **1 failed** (the Stale keyboard test, the test defect above), 1 skipped (the
+serial block stopped); after `f736ae79` the Stale block ran 5/5. All 21 tests (16 earlier states, 5 Stale) have passed at the final code.
+
+**CI-equivalent gate at `f736ae79`:** build `EnterpriseForms.All.slnx` 0 warnings, 0 errors; `scripts/ci/run_dotnet_tests.py` **first run clean**: 4,591 total, 4,368 executed and passed, 0 failed, 223 authorized skips (Authority 2,325 + 211 skips; contract 1,694 + 12 skips; architecture 253; integrity 73; Platform Console 23); strict specification validation passed; `npm run check` (lint, typecheck, unit tests, build) passed.
+
+**Final AC table (supersedes §18.7 for AC-C13-10 and AC-C13-19).** Passed = every Development/Test automated clause exercised, end to end
+in Stage B or Playwright where a product route reaches it, at contract level where none does (stated, as for AC-C13-02).
+- **AC-C13-10: Passed.** Rotation keeps detection: `C13ImportMacKeyRotationTests` (above). The key-provider outage clause is exercised at
+  contract level only (`C13ImportSecondReviewTests` B2, `C13ImportLedgerReviewTests`): the stack's business key provider is the local
+  keyring and injecting its outage needs a product seam; a real Key Vault outage is staging evidence (STG, PB-12). The rotation
+  *operation* stays a C16 obligation (R14).
+- **AC-C13-19: automated clauses Passed; Partially verified overall** until the manual NVDA and VoiceOver review (C19). The Stale state is
+  now covered; cross-tenant staleness in a browser needs MO-2 switching (then a mandatory MO-2 criterion).
+- Totals: **22 Passed, 1 Partially verified (AC-C13-19: manual screen-reader review only, C19), 0 Not executed.**
+
+**Status.** C13 is implemented in Development/Test, AI-reviewed only, ready for integration under the owner's §8 conditions. **Not**
+formal acceptance, not production-ready. Open: R1, R10 and R14 owner acceptance or decision (§18.3 c); manual screen-reader review (C19);
+staging/production evidence (PB-09, PB-10, PB-12, PRD-1, PRD-3, G14 including DOC-MO1); C16 operator reconciliation and recovery and MAC
+key rotation; C17 identity mapping and the other PB-13 production-gate deferrals.

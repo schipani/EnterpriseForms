@@ -86,4 +86,27 @@ public static class NotificationWriter
             TargetExportJobId = exportJobId,
         }, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Phase C13 WP3 (WP-0 §3.12): the importer's own notification about their import job (review required, completed, failed). Identifiers
+    /// and the kind only (no form, record, source or file names). One per kind and job.
+    /// </summary>
+    public static async Task RecordForImportAsync(IBusinessScope scope, Guid tenantId, Guid importerUserId, string kind, Guid importJobId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (!NotificationKinds.TargetsImportJob(kind))
+        {
+            throw new ArgumentException("not an import notification kind", nameof(kind));
+        }
+
+        await scope.InsertNotificationIfAbsentAsync(new UserNotification
+        {
+            UserNotificationId = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            RecipientUserId = importerUserId,
+            NotificationKindName = kind,
+            NotificationCreatedOn = now,
+            TargetImportJobId = importJobId,
+        }, cancellationToken).ConfigureAwait(false);
+    }
 }

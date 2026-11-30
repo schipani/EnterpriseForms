@@ -42,8 +42,11 @@ export interface UploadManagerOptions {
 
 type Listener = (items: readonly UploadItem[]) => void;
 
-/** Reads a chunk; falls back to FileReader where Blob.arrayBuffer is unavailable (older engines, jsdom). */
-function readBytes(blob: Blob): Promise<ArrayBuffer> {
+/**
+ * Reads a chunk; falls back to FileReader where Blob.arrayBuffer is unavailable (older engines, jsdom). Exported as `readFileChunk` for
+ * the Phase C13 import source transfer, which sends its chunks through the same file-transfer transport.
+ */
+export function readBytes(blob: Blob): Promise<ArrayBuffer> {
   if (typeof blob.arrayBuffer === "function") {
     return blob.arrayBuffer();
   }

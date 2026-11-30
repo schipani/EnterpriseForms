@@ -23,8 +23,9 @@ public interface IFileStorageProvider
     Task CommitStagedChunksAsync(string objectKey, int chunkCount, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Opens an object for reading. For the committed areas (<see cref="StorageArea.Documents"/>, <see cref="StorageArea.Exports"/>) a
-    /// confirmed absent object throws <see cref="StoredObjectMissingException"/> (DOC-MO1); every other failure to open is an
+    /// Opens an object for reading. For the committed areas (<see cref="StorageArea.Documents"/>, <see cref="StorageArea.Exports"/>), and for
+    /// staged import objects (<see cref="StorageArea.Staging"/> keys under <c>imports/</c>; Phase C13 WP-0 §3.8), a confirmed absent object
+    /// throws <see cref="StoredObjectMissingException"/> (DOC-MO1); every other failure to open is an
     /// <see cref="IOException"/>. A deletion or overwrite after the stream was opened surfaces from the stream's reads (the download
     /// is aborted; it is not classified as missing bytes).
     /// </summary>
@@ -39,7 +40,7 @@ public interface IFileStorageProvider
 
 /// <summary>
 /// DOC-MO1 (G14, CLAUDE.md 4R item 3): the storage provider confirmed that a committed object (a document ciphertext version or an
-/// export artifact part) does not exist (Azure <c>BlobNotFound</c>). Accepted state references bytes that are gone (data loss, or deletion
+/// export artifact part, and since Phase C13 a staged import object under <c>imports/</c>) does not exist (Azure <c>BlobNotFound</c>). Accepted state references bytes that are gone (data loss, or deletion
 /// by a storage-level writer), so this is an integrity failure, never a transient outage. It is deliberately NOT an
 /// <see cref="IOException"/>, so no retry path absorbs it: callers fail closed, never substitute another version, and record the existing
 /// integrity incident. A transient or otherwise unclassified storage failure (timeouts, 5xx, 403, a missing container) stays an
@@ -135,13 +136,19 @@ public sealed class EncryptionKeyPurpose
     /// <summary>Phase C12 (WP-0 §3.7): the per-part data keys of export artifacts. Distinct from <see cref="Document"/>, so neither can unwrap the other's data keys.</summary>
     public static readonly EncryptionKeyPurpose ExportArtifact = new("ExportArtifact", "export-artifact");
 
+    /// <summary>Phase C13 (WP-0 §2 invariant 8, §3.3): the per-object data keys of staged import objects (source parts, reports, the job seed). Distinct from every other purpose; never a content-row purpose.</summary>
+    public static readonly EncryptionKeyPurpose ImportStaging = new("ImportStaging", "import-staging");
+
+    /// <summary>Phase C13 (WP-0 §3.9): wraps the organization's random duplicate-ledger MAC key versions. A wrap key, never a MAC key; never a content-row purpose.</summary>
+    public static readonly EncryptionKeyPurpose ImportDuplicateMac = new("ImportDuplicateMac", "import-duplicate-mac");
+
     private EncryptionKeyPurpose(string name, string token)
     {
         Name = name;
         Token = token;
     }
 
-    public static IReadOnlyList<EncryptionKeyPurpose> All { get; } = [FieldValue, Document, AuditorReasonNote, IdempotencyProtection, ExportArtifact];
+    public static IReadOnlyList<EncryptionKeyPurpose> All { get; } = [FieldValue, Document, AuditorReasonNote, IdempotencyProtection, ExportArtifact, ImportStaging, ImportDuplicateMac];
 
     /// <summary>Configuration and diagnostic name (for example "FieldValue").</summary>
     public string Name { get; }

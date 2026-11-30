@@ -1,1 +1,1 @@
-export { UploadManager, type UploadItem, type UploadManagerOptions, type UploadPhase } from "./uploadManager";
+export { UploadManager, readBytes as readFileChunk, type UploadItem, type UploadManagerOptions, type UploadPhase } from "./uploadManager";

@@ -231,6 +231,19 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         return await ToResponseAsync(scope, session, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The caller's own session opened with this Idempotency-Key, or null; never opens one (Phase C13: the import resumes a document from
+    /// Authority evidence and needs to know whether a deterministic key was used without creating a session as Begin would).
+    /// </summary>
+    public async Task<UploadSessionResponse?> FindByIdempotencyKeyAsync(RequestContext context, string idempotencyKey, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        var session = await scope.FindUploadSessionByIdempotencyAsync(context.OrganizationId, context.LocalUserId, idempotencyKey, cancellationToken).ConfigureAwait(false);
+        return session is null ? null : await ToResponseAsync(scope, session, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<UploadSessionResponse>> ListMineAsync(RequestContext context, IReadOnlyCollection<string> states, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);

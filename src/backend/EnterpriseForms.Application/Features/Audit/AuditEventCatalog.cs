@@ -351,11 +351,43 @@ public static partial class AuditEventCatalog
             [Id("exportJobId", "Export job"), Code("reasonCode", "Reason code")]);
         Add(AuditActions.ExportExpired, "Export expired", "An export reached its expiry or generation deadline; its authorization was revoked and its parts are purged.",
             [Id("exportJobId", "Export job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.RecordImportersChanged, "Record import permission changed", "Who may import records into the form changed (users only; committed by the Authority).",
+            [Count("grantUsers", "Users granted"), Count("revokeUsers", "Users revoked"), CommandId]);
+        // Imports (Phase C13 WP2/WP3, WP-0 §3.12): ids, counts, codes and digests; never source values, headers or file names.
+        Add(AuditActions.ImportSubmitted, "Import submitted", "An import job was created for a target form.", [Id("importJobId", "Import job")]);
+        Add(AuditActions.ImportSourceUploaded, "Import source uploaded", "The import source was uploaded, encrypted at rest and identified.", [Id("importJobId", "Import job"), Code("sourceFormat", "Format"), Count("partCount", "Parts"), Count("sourceBytes", "Bytes"), Id("partsDigest", "Parts digest")]);
+        Add(AuditActions.ImportSourceRejected, "Import source rejected", "The import source was refused (scan, format or limit).", [Id("importJobId", "Import job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ImportDryRunCompleted, "Import dry run completed", "A no-write dry run validated the import source against the target form.",
+            [Id("importJobId", "Import job"), Count("itemCount", "Items"), Count("validItemCount", "Valid items"), Count("errorItemCount", "Items with errors"), Count("excludedItemCount", "Excluded items"), Count("documentEntryCount", "Documents"), Id("dryRunDigest", "Dry-run digest"), Status("reviewRequired", "Review required")]);
+        Add(AuditActions.ImportDuplicatesResolved, "Import duplicates resolved", "The importer chose explicitly how each duplicate collision group is handled.", [Id("importJobId", "Import job"), Count("excludedGroupCount", "Groups excluded"), Count("importedGroupCount", "Groups imported as new")]);
+        Add(AuditActions.ImportApproved, "Import approved", "The importer approved the dry run with step-up; the Authority bound the approved item set.", [Id("importJobId", "Import job"), Id("importAuthorizationId", "Import authorization"), Count("approvedItemCount", "Approved items"), Id("dryRunDigest", "Dry-run digest")]);
+        Add(AuditActions.ImportSessionRebound, "Import session rebound", "The import authorization was rebound to the importer's new session with step-up.", [Id("importJobId", "Import job"), Id("importAuthorizationId", "Import authorization")]);
+        Add(AuditActions.ImportResumed, "Import resumed", "Processing of an import resumed from its last committed item.", [Id("importJobId", "Import job"), Id("idempotencyKeyDigest", "Idempotency key digest")]);
+        Add(AuditActions.ImportRetried, "Import retried", "A refused registration batch was retried under the next attempt number.", [Id("importJobId", "Import job"), Count("attemptNumber", "Attempt"), Id("idempotencyKeyDigest", "Idempotency key digest")]);
+        Add(AuditActions.ImportPaused, "Import paused", "Processing of an import paused (retryable).", [Id("importJobId", "Import job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ImportStale, "Import stale", "The target form version or layout changed; the import needs a new dry run and approval.", [Id("importJobId", "Import job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ImportDocumentRejected, "Import document rejected", "A document version of an import was rejected by the document pipeline and is never visible.", [Id("importJobId", "Import job"), Id("formRecordId", "Record"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ImportCompleted, "Import completed", "Every approved item of the import was committed (Authority evidence).", [Id("importJobId", "Import job"), Count("committedItemCount", "Committed items")]);
+        Add(AuditActions.ImportPartiallyCompleted, "Import partially completed", "The import ended with per-item data errors or rejected documents (Authority evidence).",
+            [Id("importJobId", "Import job"), Count("committedItemCount", "Committed items"), Count("dataErrorItemCount", "Items with data errors"), Count("rejectedDocumentCount", "Rejected documents")]);
+        Add(AuditActions.ImportFailed, "Import failed", "The import stopped on a security, integrity, permission or Authority failure.", [Id("importJobId", "Import job"), Code("reasonCode", "Reason code"), Count("committedItemCount", "Committed items")]);
+        Add(AuditActions.ImportCancelled, "Import cancelled", "The importer cancelled the import; the Authority revoked its authorization.", [Id("importJobId", "Import job"), Count("committedItemCount", "Committed items")]);
+        Add(AuditActions.ImportQuarantined, "Import quarantined", "The import stopped on an integrity incident.", [Id("importJobId", "Import job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ImportExpired, "Import expired", "The sweeper revoked an expired or abandoned import authorization.", [Id("importJobId", "Import job"), Code("reasonCode", "Reason code")]);
+        Add(AuditActions.ImportArtifactsErased, "Import artifacts erased", "Source parts, reports and the sealed job seed were deleted and their keys erased.", [Id("importJobId", "Import job"), Count("partCount", "Parts")]);
+        Add(AuditActions.ImportOutcomesReconciled, "Import outcomes reconciled", "An import that ended without readable Authority evidence had its row outcomes and counts derived from the Authority's evidence afterwards.",
+            [Id("importJobId", "Import job"), Count("correctedRowCount", "Rows corrected"), Count("committedItemCount", "Committed items"), Count("registeredOnlyItemCount", "Registered only"), Count("notStartedItemCount", "Not started"),
+                Status("reportRegenerated", "Report regenerated")]);
+        // C-221 (owner condition on the duplicate-ledger residual: observable and auditable): an ended import whose outcomes or duplicate ledger
+        // stay unreconciled keeps holding its source keys for other imports; this event names the job and the condition, never values.
+        Add(AuditActions.ImportReconciliationUnresolved, "Import reconciliation unresolved", "An ended import's outcomes or duplicate ledger could not be reconciled from the Authority's evidence; its source record keys stay held for other imports until it is reconciled or an operator resolves it (Phase C16).",
+            [Id("importJobId", "Import job"), Code("conditionCode", "Condition"), Count("attemptCount", "Attempts")]);
+        Add(AuditActions.ImportReportDownloaded, "Import report downloaded", "The importer downloaded an import report.", [Id("importJobId", "Import job"), Code("reportKind", "Report kind")]);
         Add(AuditActions.FormAccessGranted, "Form access granted", "A user or team may now create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
         Add(AuditActions.FormAccessRevoked, "Form access revoked", "A user or team may no longer create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
 
         // Records
-        Add(AuditActions.RecordCreated, "Record created", "A record was registered with the Authorization Authority.", [CommandId, Count("authorizationRevision", "Authorization revision")], [DesignDiff("groupChanges", "Repeating group changes")]);
+        Add(AuditActions.RecordCreated, "Record created", "A record was registered with the Authorization Authority.", [CommandId, Count("authorizationRevision", "Authorization revision"), Id("importJobId", "Import job")], [DesignDiff("groupChanges", "Repeating group changes")]);
         Add(AuditActions.RecordViewed, "Record viewed", "A verified record was read.", [Status("complete", "Complete projection"), ContentRevision]);
         Add(AuditActions.RecordUpdated, "Record edited", "A new accepted content revision of the record was committed.",
             [ContentRevision, Status("complete", "Complete projection"), Status("editBasis", "Edit basis")],
@@ -372,7 +404,7 @@ public static partial class AuditEventCatalog
         Add(AuditActions.RecordVersionRestored, "Earlier record version restored", "An earlier version of the record was restored as a new revision.",
             [ContentRevision, OperationId, Count("sourceContentRevision", "Restored from revision"), Id("sourceOperationId", "Restored from operation"), Status("plaintextAcknowledged", "Plaintext acknowledged")],
             [DesignLabel("changedFieldKeys", "Changed fields"), DesignLabel("clearedFieldKeys", "Cleared fields"), DesignDiff("groupChanges", "Repeating group changes"), Reason], RestoreDescription());
-        Add(AuditActions.ChildRecordLinked, "Child record linked", "A child record was created and linked to a parent record.", [CommandId], [DesignLabel("relationship", "Related list key")]);
+        Add(AuditActions.ChildRecordLinked, "Child record linked", "A child record was created and linked to a parent record.", [CommandId, Id("importJobId", "Import job")], [DesignLabel("relationship", "Related list key")]);
         Add(AuditActions.ChildRecordUnlinked, "Child record unlinked", "A child record was unlinked from its parent; its data is retained.", [CommandId], [Reason]);
         Add(AuditActions.RecordAccessGranted, "Record shared", "A field-scoped share was committed by the Authority.", [Code("role", "Access role"), Id("recipientUserId", "Recipient user"), Id("recipientTeamId", "Recipient team"), CommandId], [Scope("fieldKeys", "Shared fields")]);
         Add(AuditActions.RecordAccessRevoked, "Record share revoked", "A share was revoked at the Authority barrier.", [CommandId]);

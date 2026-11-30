@@ -34,6 +34,9 @@ public sealed partial class DecryptionCallSiteTests
     private const string ExportCipherPort = "EnterpriseForms.Application.Features.Exports.Ports.IExportArtifactCipher";
     private const string ExportCipher = "EnterpriseForms.Infrastructure.Features.Exports.ExportArtifactCipher";
     private const string ExportPartV2 = "EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ExportPartEnvelopeV2";
+    private const string ImportCipherPort = "EnterpriseForms.Application.Features.Imports.Ports.IImportStagingCipher";
+    private const string ImportCipher = "EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher";
+    private const string ImportStagingV2 = "EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ImportStagingEnvelopeV2";
 
     /// <summary>The reviewed call sites ("caller -> operation") and why each is permitted.</summary>
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.Ordinal)
@@ -62,6 +65,16 @@ public sealed partial class DecryptionCallSiteTests
 
         ["EnterpriseForms.Application.Features.Exports.Generation.VerifiedExportRecordSource.OpenDocumentAsync -> IFileEncryptionService.DecryptVerifiedAsync"] =
             "Phase C12 export generation (WP-0 §3.3): only a document version of the Authority-verified, authorized projection read under the requester's own context (current versions: downloadable for partial readers; retained versions: full readers only, each from an earlier operation the Authority verified), streamed straight into the export part cipher (ciphertext-only parts, nothing on disk).",
+        ["EnterpriseForms.Application.Features.Imports.Staging.ImportSourceStore.ReadAsync -> IImportStagingCipher.OpenAsync"] =
+            "Phase C13 import staging read-back (WP-0 §3.3, §3.12): only a committed source part or report of the caller's own job (or the sweeper's erase path never decrypts), its ciphertext SHA-256 checked against the part row first, authenticated under its identity (organization, job, object kind, sequence, attempt); plaintext only in memory, never logged or written to disk.",
+        ["EnterpriseForms.Application.Features.Imports.Staging.ImportSourceStore.OpenSeedAsync -> IImportStagingCipher.OpenAsync"] =
+            "Phase C13 job seed (WP-0 §3.6 deterministic identity): the job's own sealed seed (object kind JobSeed), its ciphertext digest checked first; used in process to derive item keys and digests and zeroed after use; never released.",
+        ["EnterpriseForms.Application.Features.Imports.DryRun.ImportPlanningService.DuplicatesAsync -> IImportStagingCipher.UnwrapDuplicateMacKeyAsync"] =
+            "Phase C13 duplicate detection (WP-0 §3.9): the organization's duplicate-ledger MAC key versions (import-duplicate-mac purpose, random keys, never a wrap key), unwrapped in memory to compute keyed MACs of source record keys and the source digest; zeroed after use; no user content is decrypted.",
+        ["EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService.ItemMacsAsync -> IImportStagingCipher.UnwrapDuplicateMacKeyAsync"] =
+            "Phase C13 duplicate check at commit and at approval (WP-0 §3.9; AI review M1; fourth AI review F2, the call site moved from CollisionAsync into this shared helper): every retained version of the organization's duplicate-ledger MAC key, unwrapped in memory under the organization's import lock to compute the keyed MAC of approved items' source keys and look them up in the ledger and among other imports' stored MACs before registration, before the content commit and in the approval's yield check; zeroed after use; no user content is decrypted.",
+        ["EnterpriseForms.Application.Features.Imports.Execution.ImportExecutionService.ApprovalLedgerMacsAsync -> IImportStagingCipher.UnwrapDuplicateMacKeyAsync"] =
+            "Phase C13 duplicate-ledger evidence at approval (WP-0 §3.9, §3.14; owner decision 2026-11-29, item 4): the organization's current duplicate-ledger MAC key, unwrapped in memory once per approval to compute the keyed MAC of every approved item's source key (and, if the dry run computed none, of the source), stored on the job's rows so every later ledger write (after a commit, at a step, at the job's end, on cancellation, stop or expiry, by the sweeper) needs no key; zeroed after use; no user content is decrypted.",
         ["EnterpriseForms.Application.Features.Exports.ArtifactFormat.ExportArtifactReader.ReadAsync -> IExportArtifactCipher.DecryptPartAsync"] =
             "Phase C12 export artifact read-back (publication index, layout and manifest read-back; the download authentication pass and stream): only committed parts of the caller's own job, each authenticated under its identity (organization, job, sequence, attempt, final flag) and checked against its ciphertext digest; at download only after the Authority consumed a single-use download authorization of this session.",
 
@@ -106,6 +119,14 @@ public sealed partial class DecryptionCallSiteTests
             "Phase C12 export part cipher: unwraps the part attempt's seed with the export-artifact purpose of the organization, only after the stored header equals the expected identity and key reference; zeroed after the part key is derived.",
         ["EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ExportPartEnvelopeV2.DecryptAsync -> AesGcm.Decrypt"] =
             "Phase C12 export part cipher: segment AES-256-GCM with AAD = H0 || commitment || C_exp || segment || final, after the key commitment matched.",
+        ["EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher.OpenAsync -> ImportStagingEnvelopeV2.OpenAsync"] =
+            "Phase C13 import staging cipher: the only product door into the Envelope v2 import staging construction (EnvelopeV2IsolationTests); only after the identity is valid and the key reference names exactly this organization and the import-staging purpose.",
+        ["EnterpriseForms.Infrastructure.Features.Imports.ImportStagingCipher.UnwrapDuplicateMacKeyAsync -> IEncryptionKeyProvider.UnwrapDataKeyAsync"] =
+            "Phase C13 duplicate ledger (WP-0 §3.9): unwraps one random 256-bit duplicate-ledger MAC key version, only under the import-duplicate-mac purpose of this organization and only for a canonical scoped reference of it (never the legacy reference); a MAC key, never user content.",
+        ["EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ImportStagingEnvelopeV2.OpenAsync -> IEncryptionKeyProvider.UnwrapDataKeyAsync"] =
+            "Phase C13 import staging cipher: unwraps the object's seed with the import-staging purpose of the organization, only after the stored header equals the expected identity (organization, job, object kind, sequence, attempt) and key reference; zeroed after the object key is derived.",
+        ["EnterpriseForms.Infrastructure.Features.Documents.EnvelopeV2.ImportStagingEnvelopeV2.DecryptSegments -> AesGcm.Decrypt"] =
+            "Phase C13 import staging cipher: segment AES-256-GCM with AAD = H0 || commitment || C_imp || segment || final, after the key commitment matched; plaintext is released only when every segment authenticates (zeroed otherwise).",
         ["EnterpriseForms.Infrastructure.Features.Documents.LocalDevelopmentKeyProvider.Open -> AesGcm.Decrypt"] =
             "Development/Testing keyring: AES-GCM key unwrap of a scoped or legacy wrapped DEK (refused outside Development/Testing at startup, E0-1).",
 
@@ -139,6 +160,7 @@ public sealed partial class DecryptionCallSiteTests
             (KeyPort or LocalKeys or UnavailableKeys, "UnwrapDataKeyAsync") => Short(type) + ".UnwrapDataKeyAsync",
             (FieldOpenerV2, "OpenAsync") or (DocumentCipherV2, "DecryptAsync") => Short(type) + "." + name,
             (ExportCipherPort or ExportCipher, "DecryptPartAsync") or (ExportPartV2, "DecryptAsync") => Short(type) + "." + name,
+            (ImportCipherPort or ImportCipher, "OpenAsync" or "UnwrapDuplicateMacKeyAsync") or (ImportStagingV2, "OpenAsync") => Short(type) + "." + name,
             _ when type.StartsWith("System.Security.Cryptography.", StringComparison.Ordinal) && (name.StartsWith("Decrypt", StringComparison.Ordinal) || name == "CreateDecryptor") => Short(type) + "." + name,
             _ => null,
         };

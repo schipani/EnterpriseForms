@@ -1,0 +1,68 @@
+using AuthorizationAuthority.Domain.Features.Imports;
+using AuthorizationAuthority.Domain.Features.Organizations;
+using AuthorizationAuthority.Domain.Features.SecurityCommands;
+using AuthorizationAuthority.Domain.Features.Sessions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace AuthorizationAuthority.Infrastructure.Persistence.Configurations;
+
+/// <summary>Phase C13 WP1 (WP-0 §5 "AuthorityDb"): one import authorization per business import job; never a security command.</summary>
+public sealed class ImportAuthorizationConfiguration : IEntityTypeConfiguration<ImportAuthorization>
+{
+    public void Configure(EntityTypeBuilder<ImportAuthorization> builder)
+    {
+        builder.MapSnakeCase("import_authorizations");
+        builder.HasKey(e => e.ImportAuthorizationId);
+        builder.Property(e => e.OwnerSubjectKindName).HasMaxLength(20);
+        builder.Property(e => e.ApprovedFormVersionsJson).HasColumnType("jsonb");
+        builder.Property(e => e.AuthorizationRevocationReasonCode).HasMaxLength(64);
+        builder.Property(e => e.AuthorizationRevokedByName).HasMaxLength(40);
+        builder.HasIndex(e => new { e.OrganizationId, e.ImportJobId }).IsUnique().HasDatabaseName("uq_import_authorization_job");
+        builder.HasIndex(e => new { e.OrganizationId, e.RequestedByAuthorityUserId }).HasDatabaseName("ix_import_authorization_requester");
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_import_authorization_org");
+        builder.HasOne<IdentityBinding>().WithMany().HasForeignKey(e => e.RequestedByIdentityBindingId).HasConstraintName("fk_import_authorization_binding").OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<AuthenticatedSession>().WithMany().HasForeignKey(e => e.BoundAuthenticatedSessionId).HasConstraintName("fk_import_authorization_session").OnDelete(DeleteBehavior.Restrict);
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_import_authorization_digests",
+                "octet_length(bound_session_digest) = 32 AND octet_length(approval_request_digest) = 32 AND octet_length(dry_run_digest) = 32 AND octet_length(parts_digest) = 32"
+                + " AND octet_length(job_seed_digest) = 32 AND octet_length(approved_item_set_digest) = 32");
+            t.HasCheckConstraint("ck_import_authorization_owner", "(owner_subject_kind_name = 'User' AND owner_team_id IS NULL) OR (owner_subject_kind_name = 'Team' AND owner_team_id IS NOT NULL)");
+            t.HasCheckConstraint("ck_import_authorization_counts", "approved_item_count BETWEEN 1 AND 2000 AND approved_document_entry_count BETWEEN 0 AND 10000 AND session_rebind_count >= 0");
+            t.HasCheckConstraint("ck_import_authorization_expiry",
+                "original_expires_on > approved_on AND authorization_expires_on >= original_expires_on AND authorization_expires_on <= original_expires_on + interval '24 hours'"
+                + " AND (expiry_extended_on IS NULL) = (authorization_expires_on = original_expires_on)");
+            t.HasCheckConstraint("ck_import_authorization_revocation", "(authorization_revoked_on IS NULL) = (authorization_revocation_reason_code IS NULL) AND (authorization_revoked_on IS NULL) = (authorization_revoked_by_name IS NULL)");
+        });
+    }
+}
+
+/// <summary>Phase C13 WP1: the approved items of an import authorization; a derived record id is reserved by at most one item per organization.</summary>
+public sealed class ImportAuthorizationItemConfiguration : IEntityTypeConfiguration<ImportAuthorizationItem>
+{
+    public void Configure(EntityTypeBuilder<ImportAuthorizationItem> builder)
+    {
+        builder.MapSnakeCase("import_authorization_items");
+        builder.HasKey(e => e.ImportAuthorizationItemId);
+        builder.Property(e => e.ItemPath).HasMaxLength(256);
+        builder.Property(e => e.ParentItemPath).HasMaxLength(256);
+        builder.Property(e => e.DocumentEntriesJson).HasColumnType("jsonb");
+        builder.HasIndex(e => new { e.ImportAuthorizationId, e.ItemOrdinal }).IsUnique().HasDatabaseName("uq_import_authorization_item_ordinal");
+        builder.HasIndex(e => new { e.ImportAuthorizationId, e.ItemPath }).IsUnique().HasDatabaseName("uq_import_authorization_item_path");
+        builder.HasIndex(e => new { e.OrganizationId, e.DerivedFormRecordId }).IsUnique().HasDatabaseName("uq_import_authorization_item_record");
+        builder.HasOne<ImportAuthorization>().WithMany().HasForeignKey(e => e.ImportAuthorizationId).HasConstraintName("fk_import_authorization_item_authorization").OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<OrganizationAuthorizationState>().WithMany().HasForeignKey(e => e.OrganizationId).HasPrincipalKey(o => o.OrganizationId).HasConstraintName("fk_import_authorization_item_org");
+        builder.HasOne<SecurityCommand>().WithMany().HasForeignKey(e => e.RegisteredBySecurityCommandId).HasConstraintName("fk_import_authorization_item_registered_command").OnDelete(DeleteBehavior.Restrict);
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_import_authorization_item_digest", "octet_length(item_candidate_digest) = 32");
+            t.HasCheckConstraint("ck_import_authorization_item_numbers", "item_ordinal >= 0 AND source_row_number >= 1 AND document_entry_count >= 0");
+            t.HasCheckConstraint("ck_import_authorization_item_parent",
+                "(parent_item_path IS NULL) = (parent_form_record_id IS NULL) AND (parent_item_path IS NULL) = (form_relationship_definition_id IS NULL) AND parent_form_record_id IS DISTINCT FROM derived_form_record_id");
+            t.HasCheckConstraint("ck_import_authorization_item_registration", "(registered_by_security_command_id IS NULL) = (record_registered_on IS NULL)");
+            t.HasCheckConstraint("ck_import_authorization_item_first_content",
+                "(first_content_operation_id IS NULL) = (first_content_committed_on IS NULL) AND (first_content_operation_id IS NULL OR registered_by_security_command_id IS NOT NULL)");
+        });
+    }
+}

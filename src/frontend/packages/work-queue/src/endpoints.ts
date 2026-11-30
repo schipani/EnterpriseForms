@@ -192,6 +192,24 @@ export const ENDPOINTS = {
   "exports.mine": { method: "GET", path: "/api/v1/me/export-jobs" },
   "forms.updateRecordExporters": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/record-exporters" },
   "forms.recordExporters": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/record-exporters" },
+  // Phase C13 (WP-0 §3.2–§3.12, §5): personal import jobs (PG-076, PG-026), the Record importers relation and the team-name directory
+  // used for the import owner choice (the Authority accepts only a team of which the importer is an active member).
+  "imports.create": { method: "POST", path: "/api/v1/imports" },
+  "imports.mine": { method: "GET", path: "/api/v1/imports" },
+  "imports.get": { method: "GET", path: "/api/v1/imports/{importJobId}" },
+  "imports.sourceChunk": { method: "PUT", path: "/api/v1/imports/{importJobId}/source/chunks/{chunkNumber}" },
+  "imports.completeSource": { method: "POST", path: "/api/v1/imports/{importJobId}/source/complete" },
+  "imports.updateMapping": { method: "PUT", path: "/api/v1/imports/{importJobId}/mapping" },
+  "imports.dryRun": { method: "POST", path: "/api/v1/imports/{importJobId}/dry-run" },
+  "imports.resolveDuplicates": { method: "POST", path: "/api/v1/imports/{importJobId}/duplicates" },
+  "imports.approve": { method: "POST", path: "/api/v1/imports/{importJobId}/approve" },
+  "imports.rebind": { method: "POST", path: "/api/v1/imports/{importJobId}/rebind" },
+  "imports.advance": { method: "POST", path: "/api/v1/imports/{importJobId}/advance" },
+  "imports.cancel": { method: "POST", path: "/api/v1/imports/{importJobId}/cancel" },
+  "forms.recordImporters": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/record-importers" },
+  "forms.updateRecordImporters": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/record-importers" },
+  "teams.names": { method: "GET", path: "/api/v1/teams" },
+  "teams.mine": { method: "GET", path: "/api/v1/teams/mine" },
 } as const satisfies Record<string, { method: HttpMethod; path: string }>;
 
 export type EndpointKey = keyof typeof ENDPOINTS;
@@ -208,6 +226,11 @@ export const EXPORT_CONTENT_PATH = "/api/v1/exports/{exportJobId}/content";
 export const EXPORT_MANIFEST_SIGNATURE_PATH = "/api/v1/exports/{exportJobId}/manifest-signature";
 /** Phase C12 (WP-0 §3.8.1): the Authority's pinned export manifest seal keys (fingerprints are also published with release evidence). */
 export const EXPORT_SIGNING_KEYS_PATH = "/api/v1/exports/signing-keys";
+/**
+ * Phase C13 (WP-0 §3.12): an import's dry-run or execution report (`DryRun` or `Execution`), downloaded browser-natively with the session
+ * cookie (no-store, attachment; the server rechecks the session and the permission). Reports carry codes, row numbers and field keys only.
+ */
+export const IMPORT_REPORT_PATH = "/api/v1/imports/{importJobId}/reports/{reportKind}";
 
 export function resolvePath(template: string, params: Record<string, string> | undefined): string {
   return template.replace(/\{(\w+)\}/g, (_match, name: string) => {

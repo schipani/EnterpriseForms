@@ -838,6 +838,37 @@
         }
       }
     },
+    "/internal/v1/record-importers": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C13: the users holding the form's record_importer relation (desired state; users only). administer_security only (403); one 404 for an absent, foreign or inactive form. Read-only: no security command, no revision change.",
+        "operationId": "GetRecordImporters",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordImportersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordImportersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/search/indexed-records": {
       "post": {
         "tags": [
@@ -1898,6 +1929,214 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExportSigningKeys"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-authorizations/approve": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Step-up. Binds the user, session, organization and import job to the dry-run, parts and job-seed digests, the owner subject (the importer or one of the importer's teams), every target form version with its Authority layout digest (C-188 registry; no pending publication) and the approved item set (at most 2,000 items with row number, item path, parent item path, form, version, derived record id, item candidate digest and ordered document entries). Requires import_records and create_record on every form. Once per job: an identical replay returns the authorization; other inputs 409 IMPORT_AUTHORIZATION_CONFLICT. Expires after 24 h. Journal ImportAuthorized; never advances the authorization revision.",
+        "operationId": "ApproveImport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportAuthorizationResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-authorizations/permission": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Phase C13 WP2: import_records and create_record on every named form (at most 50), for the business checks at job creation, source completion and dry run, before an approval exists. One 403 IMPORT_PERMISSION_REQUIRED for any missing permission or inactive form. Read-only: records nothing, never advances the authorization revision.",
+        "operationId": "CheckImportPermission",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckImportPermissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPermissionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-authorizations/{importAuthorizationId}/check": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Every step, content commit and document Begin/Commit: the caller's own authorization from its bound live session, unrevoked and unexpired, import_records and create_record still held on every form, each form's current version and layout digest unchanged, the owner team membership still held. Returns the bound digests and up to 100 requested approved items. Records nothing.",
+        "operationId": "CheckImport",
+        "parameters": [
+          {
+            "name": "importAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportAuthorizationResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-authorizations/{importAuthorizationId}/rebind": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Step-up. Binds a live authorization to the calling session of the same user (after a new sign-in), with the Check conditions; items and digests unchanged; one bounded 24 h extension of the expiry. Journal ImportAuthorizationRebound.",
+        "operationId": "RebindImportSession",
+        "parameters": [
+          {
+            "name": "importAuthorizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RebindImportSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportAuthorizationResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-authorizations/revoke": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Revoke-only and final (cancel, failure, expiry, abandonment), by authorization or job id: the importer (user assertion) or the business workload alone (sweeper). Idempotent; afterwards content Prepare/Commit of its records without a first head is refused. Journal ImportAuthorizationRevoked.",
+        "operationId": "RevokeImport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportAuthorizationRevocation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/import-authorizations/evidence": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Per approved item (ordinal order, at most 250 per page), from Authority tables only: registered or not, the accepted content head or none, whether the first head was committed under this authorization by the importer, and the attachment versions in the accepted head. The importer (user assertion) or the business workload alone. Records nothing.",
+        "operationId": "GetImportEvidence",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportEvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportEvidence"
                 }
               }
             }
@@ -4084,6 +4323,71 @@
   },
   "components": {
     "schemas": {
+      "ApproveImportRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64",
+          "import_job_id",
+          "dry_run_digest_hex",
+          "parts_digest_hex",
+          "job_seed_digest_hex",
+          "owner_subject_kind",
+          "owner_team_id",
+          "form_versions",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "import_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dry_run_digest_hex": {
+            "type": "string"
+          },
+          "parts_digest_hex": {
+            "type": "string"
+          },
+          "job_seed_digest_hex": {
+            "type": "string"
+          },
+          "owner_subject_kind": {
+            "type": "string"
+          },
+          "owner_team_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "form_versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportApprovedFormVersion"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportApprovedItem"
+            }
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AuditAccessDecision": {
         "required": [
           "allowed",
@@ -4514,6 +4818,51 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "CheckImportPermissionRequest": {
+        "required": [
+          "organization_id",
+          "form_definition_ids"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_definition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "CheckImportRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "item_paths": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -6025,6 +6374,643 @@
             "type": "string"
           },
           "subject_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ImportApprovedFormVersion": {
+        "required": [
+          "form_definition_id",
+          "form_version_id",
+          "layout_digest_hex"
+        ],
+        "type": "object",
+        "properties": {
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "layout_digest_hex": {
+            "type": "string"
+          }
+        }
+      },
+      "ImportApprovedItem": {
+        "required": [
+          "row_number",
+          "item_path",
+          "parent_item_path",
+          "form_definition_id",
+          "form_version_id",
+          "form_record_id",
+          "form_relationship_definition_id",
+          "item_candidate_digest_hex",
+          "document_entries"
+        ],
+        "type": "object",
+        "properties": {
+          "row_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "item_path": {
+            "type": "string"
+          },
+          "parent_item_path": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_relationship_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "item_candidate_digest_hex": {
+            "type": "string"
+          },
+          "document_entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportDocumentEntry"
+            }
+          }
+        }
+      },
+      "ImportAttachmentVersionEvidence": {
+        "required": [
+          "attachment_version_item_id",
+          "attachment_version_number"
+        ],
+        "type": "object",
+        "properties": {
+          "attachment_version_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attachment_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ImportAuthorizationResult": {
+        "required": [
+          "import_authorization_id",
+          "import_job_id",
+          "dry_run_digest_hex",
+          "parts_digest_hex",
+          "job_seed_digest_hex",
+          "approved_item_set_digest_hex",
+          "owner_subject_kind",
+          "owner_team_id",
+          "form_versions",
+          "approved_item_count",
+          "approved_document_entry_count",
+          "approved_on",
+          "expires_on",
+          "session_rebind_count",
+          "authorization_revision",
+          "items",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "import_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dry_run_digest_hex": {
+            "type": "string"
+          },
+          "parts_digest_hex": {
+            "type": "string"
+          },
+          "job_seed_digest_hex": {
+            "type": "string"
+          },
+          "approved_item_set_digest_hex": {
+            "type": "string"
+          },
+          "owner_subject_kind": {
+            "type": "string"
+          },
+          "owner_team_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "form_versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportApprovedFormVersion"
+            }
+          },
+          "approved_item_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approved_document_entry_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approved_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "session_rebind_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportAuthorizedItem"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ImportAuthorizationRevocation": {
+        "required": [
+          "import_authorization_id",
+          "import_job_id",
+          "revoked_on",
+          "reason_code",
+          "already_revoked",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "import_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revoked_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "already_revoked": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ImportAuthorizedItem": {
+        "required": [
+          "item_ordinal",
+          "row_number",
+          "item_path",
+          "parent_item_path",
+          "form_definition_id",
+          "form_version_id",
+          "form_record_id",
+          "parent_form_record_id",
+          "form_relationship_definition_id",
+          "item_candidate_digest_hex",
+          "document_entries",
+          "registered"
+        ],
+        "type": "object",
+        "properties": {
+          "item_ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "row_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "item_path": {
+            "type": "string"
+          },
+          "parent_item_path": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parent_form_record_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "form_relationship_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "item_candidate_digest_hex": {
+            "type": "string"
+          },
+          "document_entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportDocumentEntry"
+            }
+          },
+          "registered": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ImportDocumentEntry": {
+        "required": [
+          "attachment_ordinal",
+          "document_version_number",
+          "file_field_definition_id",
+          "manifest_sha256_hex",
+          "document_size_bytes"
+        ],
+        "type": "object",
+        "properties": {
+          "attachment_ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "document_version_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "file_field_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "manifest_sha256_hex": {
+            "type": "string"
+          },
+          "document_size_bytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ImportEvidence": {
+        "required": [
+          "import_authorization_id",
+          "import_job_id",
+          "requested_by_user_id",
+          "expires_on",
+          "revoked_on",
+          "revocation_reason_code",
+          "approved_item_count",
+          "registered_item_count",
+          "first_content_committed_item_count",
+          "items",
+          "next_offset",
+          "authorization_revision",
+          "content_integrity_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "import_authorization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "revocation_reason_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approved_item_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "registered_item_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "first_content_committed_item_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportItemEvidence"
+            }
+          },
+          "next_offset": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "content_integrity_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ImportEvidenceRequest": {
+        "required": [
+          "organization_id",
+          "import_job_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "offset": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 250
+          }
+        }
+      },
+      "ImportItemEvidence": {
+        "required": [
+          "item_ordinal",
+          "row_number",
+          "item_path",
+          "form_record_id",
+          "registered",
+          "registered_by_security_command_id",
+          "committed_content_revision",
+          "committed_operation_id",
+          "first_content_committed_under_import",
+          "first_content_operation_id",
+          "content_head_quarantined",
+          "attachment_versions",
+          "approved_document_entry_count"
+        ],
+        "type": "object",
+        "properties": {
+          "item_ordinal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "row_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "item_path": {
+            "type": "string"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "registered": {
+            "type": "boolean"
+          },
+          "registered_by_security_command_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "committed_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "committed_operation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "first_content_committed_under_import": {
+            "type": "boolean"
+          },
+          "first_content_operation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "content_head_quarantined": {
+            "type": "boolean"
+          },
+          "attachment_versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportAttachmentVersionEvidence"
+            }
+          },
+          "approved_document_entry_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ImportPermissionResult": {
+        "required": [
+          "allowed",
+          "authorization_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
             "type": "string",
             "format": "uuid"
           }
@@ -11971,6 +12957,28 @@
           }
         }
       },
+      "RebindImportSessionRequest": {
+        "required": [
+          "organization_id",
+          "session_digest_base64"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_digest_base64": {
+            "type": "string"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RecordExportersRequest": {
         "required": [
           "organization_id",
@@ -11989,6 +12997,57 @@
         }
       },
       "RecordExportersResponse": {
+        "required": [
+          "form_definition_id",
+          "user_ids",
+          "authorization_revision",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "authorization_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RecordImportersRequest": {
+        "required": [
+          "organization_id",
+          "form_definition_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RecordImportersResponse": {
         "required": [
           "form_definition_id",
           "user_ids",
@@ -12236,6 +13295,38 @@
             "format": "uuid"
           },
           "export_job_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reason_code": {
+            "type": "string"
+          }
+        }
+      },
+      "RevokeImportRequest": {
+        "required": [
+          "organization_id",
+          "import_authorization_id",
+          "import_job_id",
+          "reason_code"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_authorization_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "import_job_id": {
             "type": [
               "null",
               "string"
@@ -13443,7 +14534,9 @@
           "ReplaceOrganizationMembershipRequest",
           "PrepareFormVersionPublication",
           "ResolveFormVersionPublication",
-          "UpdateRecordExporters"
+          "UpdateRecordExporters",
+          "UpdateRecordImporters",
+          "RegisterImportedRecords"
         ]
       },
       "SecurityCommandOutcome": {
@@ -15151,6 +16244,9 @@
     },
     {
       "name": "Catalogue"
+    },
+    {
+      "name": "Imports"
     },
     {
       "name": "SearchIndex"

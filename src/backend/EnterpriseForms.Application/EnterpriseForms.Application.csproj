@@ -11,4 +11,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="EnterpriseForms.Api.ContractTests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Phase C13 (WP-0 §3.11): Unicode confusables.txt 16.0.0, vendored byte-exact; SHA-256 pinned in ImportIdentifierGuard. -->
+    <EmbeddedResource Include="Features/Imports/Sources/Data/confusables-16.0.0.txt" LogicalName="EnterpriseForms.Application.Imports.confusables-16.0.0.txt" />
+  </ItemGroup>
 </Project>

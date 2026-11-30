@@ -21,3 +21,8 @@ trim_trailing_whitespace = false
 dotnet_sort_system_directives_first = true
 csharp_style_namespace_declarations = file_scoped:warning
 dotnet_diagnostic.CA2007.severity = none
+
+# Vendored Unicode data (C13): byte-exact, SHA-256 pinned; editors must not trim or reformat it.
+[src/backend/EnterpriseForms.Application/Features/Imports/Sources/Data/*.txt]
+trim_trailing_whitespace = false
+insert_final_newline = false

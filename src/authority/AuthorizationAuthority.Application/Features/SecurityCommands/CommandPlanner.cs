@@ -116,6 +116,9 @@ public sealed class CommandPlan
 
     /// <summary>C10 M1-WP6/WP9: the share an ExpireShare command converged (journal evidence of the <c>ShareExpired</c> event).</summary>
     internal ShareExpiryEvidence? ShareExpiry { get; set; }
+
+    /// <summary>Phase C13 WP1: tracked approved import items this command registers (stamped with the command when applied).</summary>
+    internal List<Domain.Features.Imports.ImportAuthorizationItem> RegisteredImportItems { get; } = [];
 }
 
 /// <summary>C10 M1-WP6: what an ExpireShare command converged and under whose decision (WP-0 Section 4 "Journal attribution").</summary>
@@ -190,6 +193,8 @@ public static partial class CommandPlanner
             SecurityCommandKind.WithdrawFieldSearch => await WithdrawFieldSearchAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.UpdateFieldSearchers => await UpdateFieldSearchersAsync(scope, organizationId, actor, request, graph, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.UpdateRecordExporters => await UpdateRecordExportersAsync(scope, organizationId, actor, request, graph, humanGate, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.UpdateRecordImporters => await UpdateRecordImportersAsync(scope, organizationId, actor, request, graph, humanGate, cancellationToken).ConfigureAwait(false),
+            SecurityCommandKind.RegisterImportedRecords => await RegisterImportedRecordsAsync(scope, organizationId, actor, request, graph, at, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.GrantSystemRole => await SecurityAdministratorAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, appoint: true, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.RevokeSystemRole => await SecurityAdministratorAsync(scope, organizationId, actor, request, graph, approvalGate ?? FieldSearchApprovalGate.Unavailable, appoint: false, cancellationToken).ConfigureAwait(false),
             SecurityCommandKind.GrantOrganizationRole => await OrganizationRoleAsync(scope, organizationId, actor, request, graph, gate, at, grant: true, cancellationToken).ConfigureAwait(false),
@@ -818,6 +823,18 @@ public static partial class CommandPlanner
     {
         var payload = CanonicalJson.Deserialize<RegisterRecordPayload>(request.CommandPayload);
         RequireResource(request, ResourceKind.FormRecord, payload.FormRecordId);
+        var plan = new CommandPlan { NormalizedPayloadJson = CanonicalJson.Serialize(payload) };
+        await PlanRecordRegistrationAsync(scope, organizationId, actor, payload, graph, plan, cancellationToken).ConfigureAwait(false);
+        return plan;
+    }
+
+    /// <summary>
+    /// The RegisterRecord rules for one record, appended to <paramref name="plan"/>: an active form, <c>create_record</c>, an unregistered
+    /// id, and either a child of a parent the actor effectively owns (parent edge, no owner team) or a root owned by the actor or a team the
+    /// actor belongs to. Shared unchanged by RegisterRecord and by every item of RegisterImportedRecords (Phase C13 WP1, OD-C13-4 B).
+    /// </summary>
+    private static async Task PlanRecordRegistrationAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, RegisterRecordPayload payload, DesiredStateGraph graph, CommandPlan plan, CancellationToken cancellationToken)
+    {
         await RequireActiveResourceAsync(scope, organizationId, ResourceTypeNames.FormDefinition, payload.FormDefinitionId, cancellationToken).ConfigureAwait(false);
         if (!graph.CanCreateRecord(actor.AuthorityUserId, payload.FormDefinitionId))
         {
@@ -829,7 +846,6 @@ public static partial class CommandPlanner
             throw AuthorityException.Invalid("record already registered");
         }
 
-        var plan = new CommandPlan { NormalizedPayloadJson = CanonicalJson.Serialize(payload) };
         plan.RegisterResources.Add(NewResource(organizationId, ResourceTypeNames.FormRecord, payload.FormRecordId, payload.FormDefinitionId));
         plan.AddEdges.Add((ResourceTypeNames.FormRecord, payload.FormRecordId, "organization", ResourceTypeNames.Organization, organizationId, string.Empty));
         if ((payload.ParentFormRecordId is null) != (payload.FormRelationshipDefinitionId is null))
@@ -857,7 +873,7 @@ public static partial class CommandPlanner
             }
 
             plan.AddEdges.Add((ResourceTypeNames.FormRecord, payload.FormRecordId, "parent", ResourceTypeNames.FormRecord, parentId, string.Empty));
-            return plan;
+            return;
         }
 
         if (payload.OwnerTeamId is { } teamId)
@@ -874,8 +890,6 @@ public static partial class CommandPlanner
         {
             plan.AddEdges.Add((ResourceTypeNames.FormRecord, payload.FormRecordId, "owner", ResourceTypeNames.User, actor.AuthorityUserId, string.Empty));
         }
-
-        return plan;
     }
 
     private static async Task<CommandPlan> UnlinkChildRecordAsync(IAuthorityScope scope, Guid organizationId, BoundActor actor, SecurityCommandRequest request, DesiredStateGraph graph, CancellationToken cancellationToken)
