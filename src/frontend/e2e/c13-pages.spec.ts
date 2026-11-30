@@ -335,19 +335,28 @@ async function publishLayout(api: Api, formId: string, layoutJson: string, expec
 
 /**
  * Keyboard reachability from a freshly loaded page: the first Tab lands on the skip link, Enter moves into main, and Tab alone then reaches
- * every target (each counted once it has had focus).
+ * every target (each counted once it has had focus). A page that itself moves focus into main on load (a finished import focuses its
+ * "Import finished" heading, the PG-076 focus contract) is tabbed from that heading instead.
  */
 async function expectReachableWithTab(page: Page, targets: { label: string; locator: Locator }[], limit = 400) {
   for (const target of targets) {
     await expect(target.locator, target.label).toBeVisible();
   }
-  await expect(async () => {
-    if (await page.evaluate(() => document.activeElement === document.body || document.activeElement === null)) {
-      await page.keyboard.press("Tab");
-    }
-    await expect(page.locator(":focus")).toHaveText(/Skip to main content/, { timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
-  await page.keyboard.press("Enter");
+  const focusedInMain = await page.evaluate(() => {
+    const active = document.activeElement;
+    return active !== null && active !== document.body && active.closest("main") !== null;
+  });
+  if (focusedInMain) {
+    await expect(page.getByRole("main").locator(":focus")).toHaveCount(1);
+  } else {
+    await expect(async () => {
+      if (await page.evaluate(() => document.activeElement === document.body || document.activeElement === null)) {
+        await page.keyboard.press("Tab");
+      }
+      await expect(page.locator(":focus")).toHaveText(/Skip to main content/, { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    await page.keyboard.press("Enter");
+  }
   const pending = new Set(targets.map((target) => target.label));
   for (let press = 0; press < limit && pending.size > 0; press++) {
     await page.keyboard.press("Tab");
