@@ -4402,6 +4402,8 @@ export interface components {
             retryAfterMilliseconds?: null | number | string;
             /** @default false */
             outcomesProvisional: boolean;
+            /** @default false */
+            outcomesCorrectionStopped: boolean;
         };
         ImportParsingPresets: {
             /** @default yyyy-MM-dd */

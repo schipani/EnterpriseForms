@@ -538,7 +538,7 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     /// <summary>The job's failed ledger reconciliation attempts (duplicate-ledger review M3) and the last attempt instant ('' when none).</summary>
     public (int Count, string AttemptedOn) LedgerAttempts(Guid job)
     {
-        var parts = BusinessScalar($"SELECT ledger_reconciliation_attempt_count || '|' || coalesce(to_char(ledger_reconciliation_attempted_on AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), '') FROM import_jobs WHERE import_job_id = '{job:D}';").Split('|');
+        var parts = BusinessScalar($"SELECT evidence_reconciliation_attempt_count || '|' || coalesce(to_char(evidence_reconciliation_attempted_on AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), '') FROM import_jobs WHERE import_job_id = '{job:D}';").Split('|');
         return (int.Parse(parts[0], CultureInfo.InvariantCulture), parts[1]);
     }
 

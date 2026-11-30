@@ -41,9 +41,10 @@ public sealed class ImportJobConfiguration : IEntityTypeConfiguration<ImportJob>
         builder.HasIndex(j => new { j.ImportJobState, j.ExpiresOn }).HasDatabaseName("ix_import_jobs_state");
         builder.HasIndex(j => j.TerminalOn).HasFilter("terminal_on IS NOT NULL AND artifacts_erased_on IS NULL").HasDatabaseName("ix_import_jobs_erasure");
         // Duplicate-ledger review M3 and the late outcome reconciliation (WP-0 §3.14): the sweeper's evidence reconciliation queue (approved
-        // terminal jobs whose outcomes are still provisional or whose duplicate ledger is not reconciled, least recently attempted first).
-        builder.HasIndex(j => new { j.LedgerReconciliationAttemptedOn, j.TerminalOn, j.ImportJobId })
-            .HasFilter("terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL AND (outcome_evidence_read_on IS NULL OR (duplicate_detection_enabled AND ledger_reconciled_on IS NULL))")
+        // terminal jobs whose outcomes are still provisional or whose duplicate ledger is not reconciled, least recently attempted first; a job whose
+        // reconciliation stopped on an integrity failure is not retried, third AI review minor 4).
+        builder.HasIndex(j => new { j.EvidenceReconciliationAttemptedOn, j.TerminalOn, j.ImportJobId })
+            .HasFilter("terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL AND evidence_reconciliation_stopped_on IS NULL AND (outcome_evidence_read_on IS NULL OR (duplicate_detection_enabled AND ledger_reconciled_on IS NULL))")
             .HasDatabaseName("ix_import_jobs_evidence_reconciliation");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(j => j.TenantId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_import_jobs_tenant");
         builder.HasOne<User>().WithMany().HasForeignKey(j => j.RequestedByUserId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_import_jobs_requester");
@@ -75,9 +76,10 @@ public sealed class ImportJobConfiguration : IEntityTypeConfiguration<ImportJob>
             t.HasCheckConstraint("ck_import_jobs_erased", "artifacts_erased_on IS NULL OR (terminal_on IS NOT NULL AND sealed_job_seed_bytes IS NULL)");
             t.HasCheckConstraint("ck_import_jobs_ledger_reconciled", "ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL");
             t.HasCheckConstraint("ck_import_jobs_outcome_evidence", "outcome_evidence_read_on IS NULL OR (terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL)");
-            t.HasCheckConstraint("ck_import_jobs_ledger_attempts",
-                "ledger_reconciliation_attempt_count >= 0 AND (ledger_reconciliation_attempted_on IS NULL) = (ledger_reconciliation_attempt_count = 0)"
-                + " AND (ledger_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0)");
+            t.HasCheckConstraint("ck_import_jobs_evidence_attempts",
+                "evidence_reconciliation_attempt_count >= 0 AND (evidence_reconciliation_attempted_on IS NULL) = (evidence_reconciliation_attempt_count = 0)"
+                + " AND (evidence_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0)"
+                + " AND (evidence_reconciliation_stopped_on IS NULL OR (terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL))");
         });
     }
 }

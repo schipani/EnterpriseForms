@@ -366,6 +366,18 @@ internal sealed class C13ImportWorld
         public List<string> Calls { get; } = [];
 
         /// <summary>
+        /// Third AI review M-A: runs before the next matching scope call (method name, arguments), synchronously, to interleave another process
+        /// at an exact point (a concurrent sweeper between the erasure's job load and its commit). Returning null skips it.
+        /// </summary>
+        public Func<string, object?[], Func<Task>?>? BeforeCall { get; set; }
+
+        /// <summary>
+        /// Third AI review M-B: at commit, for each changed tracked job, the store failure to raise instead of committing (a concurrency conflict,
+        /// a guard refusal, a lost connection), as EF Core and Npgsql raise them; null commits.
+        /// </summary>
+        public Func<ImportJob, Exception?>? JobCommitFault { get; set; }
+
+        /// <summary>
         /// Review M1: the organization import lock as PostgreSQL's <c>pg_advisory_xact_lock</c> behaves. It is held by one open scope (a
         /// transaction) and is reentrant within it; it is released when that scope commits or is disposed (rolled back); a second scope that
         /// asks while another scope holds it waits, first come first served, and gets IMPORT_BUSY after <see cref="OrganizationLockTimeout"/>.
@@ -491,7 +503,13 @@ internal sealed class C13ImportWorld
                         var changed = !SameState(stored, clone);
                         if (changed && stored.ImportJobRevision != revision)
                         {
-                            throw new InvalidOperationException("concurrency conflict (import job revision)");
+                            // As EF Core reports a concurrency-token mismatch (import_job_revision).
+                            throw new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException("concurrency conflict (import job revision)");
+                        }
+
+                        if (changed && world.Store.JobCommitFault?.Invoke(clone) is { } fault)
+                        {
+                            throw fault;
                         }
 
                         if (changed && clone.ImportJobRevision <= revision)
@@ -581,6 +599,11 @@ internal sealed class C13ImportWorld
                     Calls.Add(method.Name);
                 }
 
+                if (BeforeCall?.Invoke(method.Name, args) is { } interleave)
+                {
+                    interleave().GetAwaiter().GetResult();
+                }
+
                 return method.Name switch
                 {
                     nameof(IBusinessScope.EnsureTenantAndUserProjectionAsync) => Task.CompletedTask,
@@ -609,18 +632,21 @@ internal sealed class C13ImportWorld
                         .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId)
                         .Take((int)args[2]!).Select(Track).ToList()),
                     // The real query (BusinessStore.GetImportJobsAwaitingEvidenceReconciliationAsync; owner decision 2026-11-29, item 4; WP-0 §3.14).
-                    nameof(IBusinessScope.GetImportJobsAwaitingEvidenceReconciliationAsync) => Task.FromResult(Jobs.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.AuthorityImportAuthorizationId != null
-                            && (j.OutcomeEvidenceReadOn == null || (j.DuplicateDetectionEnabled && j.LedgerReconciledOn == null)))
-                        .OrderBy(j => j.LedgerReconciliationAttemptedOn != null).ThenBy(j => j.LedgerReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
+                    nameof(IBusinessScope.GetImportJobsAwaitingEvidenceReconciliationAsync) => Task.FromResult(Jobs.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.TerminalOn != null && j.AuthorityImportAuthorizationId != null
+                            && j.EvidenceReconciliationStoppedOn == null && (j.OutcomeEvidenceReadOn == null || (j.DuplicateDetectionEnabled && j.LedgerReconciledOn == null)))
+                        .OrderBy(j => j.EvidenceReconciliationAttemptedOn != null).ThenBy(j => j.EvidenceReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
                         .Take((int)args[0]!).Select(Track).ToList()),
-                    // The real queries (BusinessStore.GetOpenImportJobsWithExpiredLeaseAsync, AnyOpenImportRowWithLedgerMacAsync; review M2).
+                    // The real queries (BusinessStore.GetOpenImportJobsWithExpiredLeaseAsync, FindImportRowsHoldingLedgerMacAsync; review M2, third AI review M-C).
                     nameof(IBusinessScope.GetOpenImportJobsWithExpiredLeaseAsync) => Task.FromResult(Jobs.Where(j => !ImportJobStates.IsTerminal(j.ImportJobState) && j.DuplicateDetectionEnabled
                             && j.AuthorityImportAuthorizationId != null && j.JobLeaseOwnerText != null && j.JobLeaseExpiresOn != null && j.JobLeaseExpiresOn <= (DateTimeOffset)args[0]!)
                         .OrderBy(j => j.JobLeaseExpiresOn).ThenBy(j => j.ImportJobId).Take((int)args[1]!).Select(Clone).ToList()),
-                    nameof(IBusinessScope.AnyOpenImportRowWithLedgerMacAsync) => Task.FromResult(Rows.Any(r => r.TenantId == (Guid)args[0]! && r.ItemFormDefinitionId == (Guid)args[1]! && r.ImportJobId != (Guid)args[3]!
+                    nameof(IBusinessScope.FindImportRowsHoldingLedgerMacAsync) => Task.FromResult(Rows.Where(r => r.TenantId == (Guid)args[0]! && r.ItemFormDefinitionId == (Guid)args[1]! && r.ImportJobId != (Guid)args[3]!
                         && r.SourceKeyMacHex != null && r.DuplicateMacKeyVersion is { } version && ((IReadOnlyCollection<(int, string)>)args[2]!).Contains((version, r.SourceKeyMacHex))
                         && !ImportRowOutcomes.NeverCommitted.Contains(r.RowOutcomeCode)
-                        && Jobs.Single(j => j.ImportJobId == r.ImportJobId) is { DuplicateDetectionEnabled: true } owner && (!ImportJobStates.IsTerminal(owner.ImportJobState) || owner.LedgerReconciledOn == null))),
+                        && Jobs.Single(j => j.ImportJobId == r.ImportJobId) is { DuplicateDetectionEnabled: true } owner && (!ImportJobStates.IsTerminal(owner.ImportJobState) || owner.LedgerReconciledOn == null))
+                        .Select(r => Jobs.Single(j => j.ImportJobId == r.ImportJobId) is var owner
+                            ? new ImportLedgerMacHolder(r.ImportJobId, owner.ApprovedOn, !ImportJobStates.IsTerminal(owner.ImportJobState), r.RowOutcomeCode, r.DuplicateMacKeyVersion!.Value, r.SourceKeyMacHex!)
+                            : null!).ToList()),
                     nameof(IBusinessScope.GetImportDuplicateMacKeysAsync) => Task.FromResult(MacKeys.Where(k => k.TenantId == (Guid)args[0]!).OrderBy(k => k.DuplicateMacKeyVersion).ToList()),
                     nameof(IBusinessScope.TryAddImportDuplicateMacKeyAsync) => Task.FromResult(AddMacKey(addedMacKeys, (ImportDuplicateMacKey)args[0]!)),
                     nameof(IBusinessScope.FindImportDuplicateKeysAsync) => Task.FromResult(DuplicateKeys.Where(k => k.TenantId == (Guid)args[0]! && k.TargetFormDefinitionId == (Guid)args[1]! && k.DuplicateKeyKindName == (string)args[2]!
@@ -655,7 +681,8 @@ internal sealed class C13ImportWorld
             }
 
             if ((stored.LedgerReconciledOn is { } reconciled && updated.LedgerReconciledOn != reconciled) || (stored.OutcomeEvidenceReadOn is { } read && updated.OutcomeEvidenceReadOn != read)
-                || (stored.TerminalOn is { } ended && updated.TerminalOn != ended) || (stored.ArtifactsErasedOn is { } erased && updated.ArtifactsErasedOn != erased))
+                || (stored.TerminalOn is { } ended && updated.TerminalOn != ended) || (stored.ArtifactsErasedOn is { } erased && updated.ArtifactsErasedOn != erased)
+                || (stored.EvidenceReconciliationStoppedOn is { } stopped && updated.EvidenceReconciliationStoppedOn != stopped))
             {
                 throw new InvalidOperationException("IMPORT_JOB_TIMESTAMP_IMMUTABLE");
             }
@@ -665,15 +692,20 @@ internal sealed class C13ImportWorld
                 throw new InvalidOperationException("ck_import_jobs_outcome_evidence");
             }
 
+            if (updated.EvidenceReconciliationStoppedOn is not null && (updated.TerminalOn is null || updated.AuthorityImportAuthorizationId is null))
+            {
+                throw new InvalidOperationException("ck_import_jobs_evidence_attempts");
+            }
+
             if (stored.AuthorityImportAuthorizationId is not null && updated.ApprovedKeyedItemCount != stored.ApprovedKeyedItemCount)
             {
                 throw new InvalidOperationException("IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE");
             }
 
-            if (updated.LedgerReconciliationAttemptCount < stored.LedgerReconciliationAttemptCount
-                || (stored.LedgerReconciliationAttemptedOn is { } attempted && (updated.LedgerReconciliationAttemptedOn is not { } next || next < attempted)))
+            if (updated.EvidenceReconciliationAttemptCount < stored.EvidenceReconciliationAttemptCount
+                || (stored.EvidenceReconciliationAttemptedOn is { } attempted && (updated.EvidenceReconciliationAttemptedOn is not { } next || next < attempted)))
             {
-                throw new InvalidOperationException("IMPORT_JOB_LEDGER_ATTEMPTS_FORWARD_ONLY");
+                throw new InvalidOperationException("IMPORT_JOB_EVIDENCE_ATTEMPTS_FORWARD_ONLY");
             }
 
             if (stored.ImportJobState != updated.ImportJobState && !ImportJobStates.CanTransition(stored.ImportJobState, updated.ImportJobState))
@@ -683,7 +715,8 @@ internal sealed class C13ImportWorld
 
             // A same-state update of a terminal job: only crypto-erase, the ledger and reconciliation markers, and (WP-0 §3.14) the one
             // evidence-driven count correction made together with outcome_evidence_read_on (committed and document versions never fall, not
-            // started never rises, their total never rises); everything else is frozen (IMPORT_JOB_TERMINAL).
+            // started never rises, registered-only plus not started never rises, and the three never exceed the item count: third AI review
+            // minor 3 lets a data error the evidence shows committed become committed); everything else is frozen (IMPORT_JOB_TERMINAL).
             if (stored.ImportJobState == updated.ImportJobState && ImportJobStates.IsTerminal(stored.ImportJobState))
             {
                 var counts = (stored.CommittedItemCount, stored.RegisteredOnlyItemCount, stored.NotStartedItemCount, stored.CommittedDocumentVersionCount)
@@ -691,7 +724,8 @@ internal sealed class C13ImportWorld
                 var correction = stored.OutcomeEvidenceReadOn is null && updated.OutcomeEvidenceReadOn is not null
                     && updated.CommittedItemCount >= stored.CommittedItemCount && updated.NotStartedItemCount <= stored.NotStartedItemCount
                     && updated.CommittedDocumentVersionCount >= stored.CommittedDocumentVersionCount
-                    && updated.CommittedItemCount + updated.RegisteredOnlyItemCount + updated.NotStartedItemCount <= stored.CommittedItemCount + stored.RegisteredOnlyItemCount + stored.NotStartedItemCount;
+                    && updated.RegisteredOnlyItemCount + updated.NotStartedItemCount <= stored.RegisteredOnlyItemCount + stored.NotStartedItemCount
+                    && updated.CommittedItemCount + updated.RegisteredOnlyItemCount + updated.NotStartedItemCount <= updated.ItemCount;
                 var others = typeof(ImportJob).GetProperties().Where(p => p.CanWrite && !TerminalMutableColumns.Contains(p.Name))
                     .Any(p => JsonSerializer.Serialize(p.GetValue(stored)) != JsonSerializer.Serialize(p.GetValue(updated)));
                 var seed = (updated.SealedJobSeedBytes is not null && JsonSerializer.Serialize(updated.SealedJobSeedBytes) != JsonSerializer.Serialize(stored.SealedJobSeedBytes))
@@ -706,8 +740,8 @@ internal sealed class C13ImportWorld
         /// <summary>The columns a same-state update of a terminal job may change (the import_jobs guard's exclusion list).</summary>
         private static readonly string[] TerminalMutableColumns =
         [
-            nameof(ImportJob.ImportJobRevision), nameof(ImportJob.JobModifiedOn), nameof(ImportJob.ArtifactsErasedOn), nameof(ImportJob.LedgerReconciledOn), nameof(ImportJob.LedgerReconciliationAttemptCount),
-            nameof(ImportJob.LedgerReconciliationAttemptedOn), nameof(ImportJob.OutcomeEvidenceReadOn), nameof(ImportJob.CommittedItemCount), nameof(ImportJob.RegisteredOnlyItemCount),
+            nameof(ImportJob.ImportJobRevision), nameof(ImportJob.JobModifiedOn), nameof(ImportJob.ArtifactsErasedOn), nameof(ImportJob.LedgerReconciledOn), nameof(ImportJob.EvidenceReconciliationAttemptCount),
+            nameof(ImportJob.EvidenceReconciliationAttemptedOn), nameof(ImportJob.EvidenceReconciliationStoppedOn), nameof(ImportJob.OutcomeEvidenceReadOn), nameof(ImportJob.CommittedItemCount), nameof(ImportJob.RegisteredOnlyItemCount),
             nameof(ImportJob.NotStartedItemCount), nameof(ImportJob.CommittedDocumentVersionCount), nameof(ImportJob.SealedJobSeedBytes), nameof(ImportJob.JobSeedWrappedKeyBytes),
             nameof(ImportJob.JobLeaseOwnerText), nameof(ImportJob.JobLeaseExpiresOn),
         ];
@@ -849,6 +883,12 @@ internal sealed class C13ImportWorld
         public string? RefuseNextRegistration { get; set; }
 
         public bool Unavailable { get; set; }
+
+        /// <summary>Third AI review minor 4: while true, evidence pages name another authorization than the job's (a re-pointed binding).</summary>
+        public bool EvidenceRepointed { get; set; }
+
+        /// <summary>Third AI review minor 6: added to the approved item count that evidence pages report (an inconsistent answer).</summary>
+        public int EvidenceApprovedCountSkew { get; set; }
 
         /// <summary>When set, the Authority holds another layout digest for the form than the business computes (a BusinessDb layout rewrite).</summary>
         public string? RegisteredLayoutDigestOverride { get; set; }
@@ -1096,8 +1136,9 @@ internal sealed class C13ImportWorld
             var page = authorization.Items.Skip(request.Offset).Take(request.Limit).Select(i => new AuthorityImportItemEvidence(i.Ordinal, i.Approved.RowNumber, i.Approved.ItemPath, i.Approved.FormRecordId,
                 i.RegisteredBy is not null, i.RegisteredBy, i.ContentRevision, null, i.FirstHeadUnderImport, null, i.HeadQuarantined, i.Attachments.OrderBy(a => a.AttachmentVersionItemId).ToList())).ToList();
             var next = request.Offset + page.Count < authorization.Items.Count ? request.Offset + page.Count : (int?)null;
-            return Task.FromResult(new AuthorityImportEvidence(authorization.Id, authorization.JobId, authorization.UserId, authorization.ExpiresOn, authorization.RevokedOn, authorization.RevocationReason,
-                authorization.Items.Count, authorization.Items.Count(i => i.RegisteredBy is not null), authorization.Items.Count(i => i.FirstHeadUnderImport), page, next, revision, 0, Guid.CreateVersion7()));
+            return Task.FromResult(new AuthorityImportEvidence(EvidenceRepointed ? Guid.CreateVersion7() : authorization.Id, authorization.JobId, authorization.UserId, authorization.ExpiresOn, authorization.RevokedOn,
+                authorization.RevocationReason, authorization.Items.Count + EvidenceApprovedCountSkew, authorization.Items.Count(i => i.RegisteredBy is not null), authorization.Items.Count(i => i.FirstHeadUnderImport), page, next,
+                revision, 0, Guid.CreateVersion7()));
         }
 
         public Task<AuthorityRecordImporters> GetRecordImportersAsync(DelegatedUserContext user, RecordImportersQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();

@@ -836,6 +836,78 @@ Late outcome reconciliation (C13 accuracy gap, 2026-11-29; Dev/Test, unreviewed;
 - **Before this migration.** Jobs that ended before the column existed have no marker and are reconciled once by the sweeper (this branch
   is undeployed; no such job exists outside Development/Test).
 
+Third AI review of the Import Center (one Claude Code subagent, 2026-11-29; not an independent human review; Dev/Test, unreviewed; contract
+tests `C13ImportThirdReviewTests`):
+
+- **Erasure versus a late correction (M-A).** The erasure's final update loaded the job only after checking that no part was left, so a
+  late correction (on another sweeper instance) could write its corrected report and commit its job update in between; the job was then
+  marked erased while that report kept its wrapped data key, and the report endpoint still served it. The erasure now loads the job first
+  and checks the parts afterwards: either the report is already visible (the job is not marked erased; the next sweep erases the report
+  first), or the correction's job update commits after the load and the erasure's update fails on the job revision (a concurrency token),
+  or the erasure commits first and the correction's update fails (the job stays provisional and erased, and its next pass crypto-erases the
+  report it left). Defence in depth: once `artifacts_erased_on` is set, the job lists no report and the report endpoint answers
+  `IMPORT_REPORT_NOT_READY`, whatever parts remain.
+- **Store failures in the sweeper (M-B).** A concurrency conflict on the job revision, a guard or constraint refusal or a lost connection
+  escaped the per-job handling (the filter listed outage and business types only), ended the sweep and, in the reconciliation queue, was
+  never counted, so the failing job stayed at the head. Every sweeper loop (expiry, open-job ledger staging, reconciliation, erasure) now
+  confines every exception of one job other than a requested cancellation, counts it (`ExpiryFailures`, `OpenJobLedgerFailures`,
+  `EvidenceReconciliationFailures` — also counted on the job — and `ErasureFailures`) and continues; store failures are recognised by type
+  name (`DbUpdateException`, which `DbUpdateConcurrencyException` derives from, and `NpgsqlException`, which `PostgresException` derives
+  from), as `FieldProtectionMigrationService` does, so no exception translation is added to the store and no other catch site changes;
+  failures of any other kind are counted as `UnexpectedJobFailures`, which the Worker logs as a warning. The Worker's log line now also
+  carries the outcome reconciliations, the open-job ledger stagings and the reconciliation failures and stops.
+- **Two imports of one key (M-C).** The pre-registration check ran without the organization's import lock and the yielding row's data
+  error was written after the lock was released, so two open imports of one key could both see the other's row as a possible commit and
+  both give the key up, with reports that blamed each other. The yield is now deterministic: an import yields to another import's row that
+  the business shows registered or committed, and to any row of an import that ended without a reconciled ledger, always; to a row not yet
+  registered (`Valid`, `NotStarted`) of an open import only when that import comes first in a total order (approval time, then job id).
+  The check runs under the organization's import lock at the pre-registration check and at commit, and the yielding row's data error is
+  written and committed in that same transaction, before the lock is released. A later import yields at every check while the earlier one's
+  row is open and not yet registered, so it never commits a key the earlier import may commit, and the earlier import does not yield to it;
+  in the one ordering where the earlier import's rows became visible after the later import had checked (two approvals at the same time:
+  the later import's business approval committed while the earlier one was still being approved at the Authority), the earlier approval,
+  which now stores its MACs under the organization's import lock, yields each keyed row that such a later import holds not yet registered
+  (a per-item `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`, written at approval; `yieldedItemCount` in the approval audit). Exactly one of two
+  imports therefore imports the key, whatever order their steps run in; the other's report names the code, whose sentence now says to
+  re-import these rows after the other import ends.
+- **Minors.** (1) The reconciliation queue query adds `terminal_on IS NOT NULL` (and the new stop marker), so its predicate implies the
+  partial index's filter exactly. (2) The lookup of other imports' stored MACs casts the MAC array to the column's type
+  (`character(64)[]`), so the comparison is `bpchar = bpchar` and `ix_import_job_rows_ledger_mac` is usable whatever type the driver infers;
+  semantics unchanged. (3) The late correction now agrees with the job's end: a `DataError` row that the evidence shows committed under the
+  import becomes `Committed` (only that transition; a data error still never becomes registered-only or changed outside the import). The
+  guard's count rule in the update that sets `outcome_evidence_read_on` is relaxed exactly for it: committed and document versions never
+  fall, not started never rises, registered-only plus not started never rises (it replaced "their total never rises", since the count moves
+  from the uncounted data errors to committed), and the three never exceed the job's item count. (4) A job whose reconciliation stopped on
+  an integrity failure (the evidence names another authorization, `IMPORT_AUTHORIZATION_REPOINTED`; or its stored duplicate-ledger evidence
+  is not whole) is not an outage: `import_jobs.evidence_reconciliation_stopped_on` is set once, in the stop that could not verify the
+  evidence (with an incident from the execution or the sweeper's expiry) or by the sweeper's first failed reconciliation (with one
+  incident and one counted attempt), and the job leaves the reconciliation queue (the index filter and the query exclude it), so it is no
+  longer retried with an incident every sweep. Its ledger stays unreconciled, so its rows keep blocking their keys (fail closed; see the
+  residuals). The job response carries the additive `outcomesCorrectionStopped` (OpenAPI and generated client regenerated), and PG-076 and
+  the PG-026 card replace the outage sentence ("corrected automatically") with one that says the counts are provisional and will not be
+  corrected automatically because the records failed a security verification and an incident was recorded. (5) The corrected report is
+  written before the job update that makes the outcomes evidence-derived, so for a moment the newest report already shows the corrected
+  outcomes while the job still says they are provisional; this is harmless (the report is never older than the outcomes, which was the
+  goal) and is not changed. (6) Evidence is complete only when it was read from the Authority and holds exactly the approved item count every
+  page reported, as distinct item paths; any other answer leaves the outcomes provisional (and is retried). (8) The attempt columns are
+  renamed `evidence_reconciliation_attempt_count` / `evidence_reconciliation_attempted_on` (they count both reconciliations), with the check
+  `ck_import_jobs_evidence_attempts` and the guard code `IMPORT_JOB_EVIDENCE_ATTEMPTS_FORWARD_ONLY`.
+- **Migration edited in place (minor 9).** `BusinessC13ImportLedgerEvidence` is unmerged and was edited in place again (renamed columns,
+  the stop marker, the relaxed count rule, the index filter). A development or sectest database migrated with an earlier version of it must
+  be recreated (`down -v`); the upgrade path from `main` is unaffected.
+- **Residuals (minor 10).** (a) A job whose ledger never reconciles (an Authority that stays unavailable, or a reconciliation stopped on an
+  integrity failure) keeps blocking the source keys of its rows for every later import of the organization (`IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`):
+  fail closed, with an incident where integrity is the cause; an operator resolves it (Phase C16). (b) A SQL-capable attacker on BusinessDb
+  can copy stored MACs into the rows of a fake open job and so block those keys for other imports: availability only, never a duplicate
+  record, since a planted row can only make an import yield. (c) A `DataError` row whose record the Authority committed (a refusal of the
+  create path after the commit) is not consulted by other imports' checks until its ledger entry is written from the evidence (the next
+  step, the job's end or the sweeper), as before.
+- **Test enablement (Stage B).** The import endpoints take the caller's context through the IX-4 rule of `SearchTestingSession`, as the
+  export endpoints do: in the `Testing` environment only, a caller without a browser session may name an Authority session of the same
+  identity with `X-Testing-Session-Digest`; the header is ignored everywhere else (architecture test
+  `C13ImportSchemaTests.TheImportEndpointsHonourTheTestingSessionHeaderOnlyInTheTestingEnvironmentAsTheExportEndpointsDo`). Nothing else
+  about authentication changes.
+
 ## 4. Revocation and G10
 
 These events are checked before every step, content commit and document Begin/Commit, and the Authority also enforces them:
@@ -861,9 +933,11 @@ Content already committed stays committed and is reported; nothing partial becom
   `source_key_mac_hex` and `duplicate_mac_key_version` hold the keyed source-key MAC of an approved keyed item (owner decision 2026-11-29,
   §3.14), set once (cleared only for a row that did not commit, after its job is reconciled and erased); `import_jobs.ledger_reconciled_on`
   records that the ledger holds every committed record's entry; `import_jobs.approved_keyed_item_count` is frozen with the approval, and
-  `ledger_reconciliation_attempt_count` / `ledger_reconciliation_attempted_on` count the sweeper's failed reconciliations (AI review, §3.14);
-  `import_jobs.outcome_evidence_read_on` records that the outcomes come from the Authority's complete evidence (late outcome
-  reconciliation, §3.14; the job response's `outcomesProvisional` is its absence on an approved, ended job).
+  `evidence_reconciliation_attempt_count` / `evidence_reconciliation_attempted_on` (named `ledger_reconciliation_*` before the third AI
+  review) count the sweeper's failed reconciliations (AI review, §3.14); `import_jobs.outcome_evidence_read_on` records that the outcomes
+  come from the Authority's complete evidence (late outcome reconciliation, §3.14; the job response's `outcomesProvisional` is its absence
+  on an approved, ended job); `import_jobs.evidence_reconciliation_stopped_on` records that the job's reconciliation stopped on an integrity
+  failure (third AI review, §3.14; the job response's `outcomesCorrectionStopped`).
 - `import_duplicate_keys`, with `duplicate_mac_key_version` and `source_key_mac_hex`.
 - `import_duplicate_mac_keys` (review 2, M5): one row per organization and key version, with `duplicate_mac_key_version`,
   `wrapped_mac_key_bytes`, `mac_key_reference` (the `import-duplicate-mac` wrap reference) and `mac_key_created_on`; the MAC key is

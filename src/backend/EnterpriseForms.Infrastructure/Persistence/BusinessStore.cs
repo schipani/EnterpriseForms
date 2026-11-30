@@ -1220,9 +1220,10 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
 
         public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingEvidenceReconciliationAsync(int limit, CancellationToken cancellationToken) =>
             context.ImportJobs.AsTracking()
-                .Where(j => TerminalImportJobStates.Contains(j.ImportJobState) && j.AuthorityImportAuthorizationId != null
+                // The predicate implies ix_import_jobs_evidence_reconciliation's filter exactly (third AI review minor 1), so the index is usable.
+                .Where(j => TerminalImportJobStates.Contains(j.ImportJobState) && j.TerminalOn != null && j.AuthorityImportAuthorizationId != null && j.EvidenceReconciliationStoppedOn == null
                             && (j.OutcomeEvidenceReadOn == null || (j.DuplicateDetectionEnabled && j.LedgerReconciledOn == null)))
-                .OrderBy(j => j.LedgerReconciliationAttemptedOn != null).ThenBy(j => j.LedgerReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
+                .OrderBy(j => j.EvidenceReconciliationAttemptedOn != null).ThenBy(j => j.EvidenceReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
                 .Take(limit).ToListAsync(cancellationToken);
 
         public Task<List<Domain.Features.Imports.ImportJob>> GetOpenImportJobsWithExpiredLeaseAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken) =>
@@ -1233,25 +1234,30 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
 
         private static readonly string[] NeverCommittedImportRowOutcomes = [.. Domain.Features.Imports.ImportRowOutcomes.NeverCommitted];
 
-        public async Task<bool> AnyOpenImportRowWithLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId, CancellationToken cancellationToken)
+        public async Task<List<ImportLedgerMacHolder>> FindImportRowsHoldingLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(candidates);
             if (candidates.Count == 0)
             {
-                return false;
+                return [];
             }
 
-            // Index-backed on (tenant, form, MAC) where a MAC is stored; the exact (version, MAC) pairs are kept in memory.
+            // Index-backed on (MAC, form) where a MAC is stored: the MAC array is cast to the column's type (character(64)[]), so the comparison is
+            // bpchar = bpchar and ix_import_job_rows_ledger_mac is usable whatever type the driver infers for a string[] parameter (third AI
+            // review minor 2). The exact (version, MAC) pairs are kept in memory.
             var wanted = candidates.ToHashSet();
             var macs = wanted.Select(c => c.MacHex).Distinct(StringComparer.Ordinal).ToArray();
-            var found = await (from r in context.ImportJobRows.AsNoTracking()
+            var rows = context.ImportJobRows.FromSqlInterpolated(
+                $"SELECT * FROM import_job_rows WHERE tenant_id = {tenantId} AND item_form_definition_id = {itemFormDefinitionId} AND source_key_mac_hex IS NOT NULL AND source_key_mac_hex = ANY (CAST({macs} AS character(64)[]))");
+            var found = await (from r in rows.AsNoTracking()
                                join j in context.ImportJobs.AsNoTracking() on r.ImportJobId equals j.ImportJobId
-                               where r.TenantId == tenantId && j.TenantId == tenantId && r.ItemFormDefinitionId == itemFormDefinitionId && r.ImportJobId != excludedImportJobId
-                                     && r.SourceKeyMacHex != null && macs.Contains(r.SourceKeyMacHex) && !NeverCommittedImportRowOutcomes.Contains(r.RowOutcomeCode)
+                               where j.TenantId == tenantId && r.ImportJobId != excludedImportJobId && !NeverCommittedImportRowOutcomes.Contains(r.RowOutcomeCode)
                                      && j.DuplicateDetectionEnabled && (!TerminalImportJobStates.Contains(j.ImportJobState) || j.LedgerReconciledOn == null)
-                               select new { r.DuplicateMacKeyVersion, r.SourceKeyMacHex })
+                               select new { r.ImportJobId, j.ApprovedOn, j.ImportJobState, r.RowOutcomeCode, r.DuplicateMacKeyVersion, r.SourceKeyMacHex })
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
-            return found.Any(f => f.DuplicateMacKeyVersion is { } version && wanted.Contains((version, f.SourceKeyMacHex!)));
+            return [.. found.Where(f => f.DuplicateMacKeyVersion is { } version && wanted.Contains((version, f.SourceKeyMacHex!)))
+                .Select(f => new ImportLedgerMacHolder(f.ImportJobId, f.ApprovedOn, !TerminalImportJobStates.Contains(f.ImportJobState), f.RowOutcomeCode, f.DuplicateMacKeyVersion!.Value, f.SourceKeyMacHex!))];
         }
 
         public Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken) =>

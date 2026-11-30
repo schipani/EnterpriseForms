@@ -173,6 +173,13 @@ public sealed class ImportExecutionService(
         var stale = false;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
+            if (ledgerMacs is not null)
+            {
+                // Third AI review M-C: the MACs become visible to other imports' commit checks in this transaction, under the organization's
+                // import lock (taken first), so the yield order below and at every commit is decided over one serialized view.
+                await scope.AcquireImportOrganizationLockAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+            }
+
             var tracked = await scope.FindImportJobAsync(context.OrganizationId, context.LocalUserId, importJobId, cancellationToken).ConfigureAwait(false) ?? throw ImportErrorCodes.JobNotFound();
             if (tracked.AuthorityImportAuthorizationId is null)
             {
@@ -192,9 +199,11 @@ public sealed class ImportExecutionService(
                 else
                 {
                     var now = clock.GetUtcNow();
+                    var yieldedAtApproval = 0;
                     if (ledgerMacs is not null)
                     {
-                        foreach (var row in await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false))
+                        var approvalRows = await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false);
+                        foreach (var row in approvalRows)
                         {
                             if (row.SourceKeyMacHex is null && ledgerMacs.Items.TryGetValue(row.ItemPath, out var mac))
                             {
@@ -203,6 +212,8 @@ public sealed class ImportExecutionService(
                                 row.RowModifiedOn = now;
                             }
                         }
+
+                        yieldedAtApproval = await YieldToLaterVisibleImportsAsync(scope, tracked, authorization.ApprovedOn, approvalRows, ledgerMacs.KeyVersion, now, cancellationToken).ConfigureAwait(false);
 
                         if (tracked.SourceKeyedDigestHex is null && ledgerMacs.SourceDigestHex is not null)
                         {
@@ -219,7 +230,7 @@ public sealed class ImportExecutionService(
                     tracked.ExpiresOn = authorization.ExpiresOn;
                     ImportJobLifecycle.Move(tracked, ImportJobStates.Approved, now);
                     reconciler.Record(scope, context, tracked, AuditActions.ImportApproved, "import approved with step-up; the Authority bound the approved item set",
-                        new { importJobId, importAuthorizationId = authorization.ImportAuthorizationId, approvedItemCount = authorization.ApprovedItemCount, dryRunDigest = authorization.DryRunDigestHex });
+                        new { importJobId, importAuthorizationId = authorization.ImportAuthorizationId, approvedItemCount = authorization.ApprovedItemCount, dryRunDigest = authorization.DryRunDigestHex, yieldedItemCount = yieldedAtApproval });
                     await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -536,20 +547,25 @@ public sealed class ImportExecutionService(
                         continue;
                     }
 
-                    // AI review M1, review M2: a record key another import committed after this approval, or that another open import may
-                    // have committed, is not registered (the commit checks again under the organization's import lock, which closes the race
-                    // between two imports).
+                    // AI review M1, review M2: a record key another import committed after this approval, or that another import must be left
+                    // to import (third AI review M-C: the deterministic yield of CollisionAsync), is not registered. The check and the yielding
+                    // row's data error are one transaction under the organization's import lock, as at commit, so another import's check sees the
+                    // yield (the commit checks again under the lock).
                     if (job.DuplicateDetectionEnabled && item.SourceRecordKey is { Length: > 0 })
                     {
                         string? collision;
                         await using (var probe = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
                         {
+                            await probe.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
                             collision = await CollisionAsync(probe, job, item, ledgerRows.GetValueOrDefault(item.ItemPath), cancellationToken).ConfigureAwait(false);
+                            if (collision is not null)
+                            {
+                                await YieldRowAsync(probe, job, item.ItemPath, collision, cancellationToken).ConfigureAwait(false);
+                            }
                         }
 
                         if (collision is not null)
                         {
-                            await DataErrorAsync(job, item, [new ImportIssue(collision)], cancellationToken).ConfigureAwait(false);
                             dataErrors.Add(item.ItemPath);
                             continue;
                         }
@@ -845,6 +861,12 @@ public sealed class ImportExecutionService(
                 guard = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
                 await guard.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
                 collision = await CollisionAsync(guard, job, item, ledgerRow, cancellationToken).ConfigureAwait(false);
+                if (collision is not null)
+                {
+                    // Third AI review M-C: the yielding row's data error commits in the guard transaction, before the lock is released, so the
+                    // next import's check under the lock sees that this one gave the key up.
+                    await YieldRowAsync(guard, job, item.ItemPath, collision, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             if (collision is null)
@@ -882,8 +904,7 @@ public sealed class ImportExecutionService(
 
         if (collision is not null)
         {
-            await DataErrorAsync(job, item, [new ImportIssue(collision)], cancellationToken).ConfigureAwait(false);
-            return false;
+            return false; // the data error was written under the lock
         }
 
         if (refusal is not null)
@@ -951,12 +972,14 @@ public sealed class ImportExecutionService(
     /// A record key collision that appeared after approval, or null. AI review M1: an entry of another import for the same form and key under
     /// any retained MAC key version (<see cref="ImportErrorCodes.DuplicateDetectedAtCommit"/>); entries that were already there at approval are
     /// the ones the importer chose to import anyway (an ImportAsNew ledger group of this row), so only those are accepted, and for any other row
-    /// every entry of another import is a collision. Review M2 (a): the stored MAC of another import that is still open, or ended without a
-    /// reconciled ledger, for the same form and key, on a row whose outcome is not one that is never a commit
-    /// (<see cref="ImportErrorCodes.DuplicateInActiveImport"/>): that import may have committed the key at the Authority without having written
-    /// its ledger entry yet (a crash), so this one does not import it. At commit, under the organization's import lock, both checks are
-    /// serialized with every other import's commit and ledger write; of two open imports of one key the one that reaches it first under the
-    /// lock yields it, so the key is imported at most once.
+    /// every entry of another import is a collision. Review M2 (a), third AI review M-C: the stored MAC of another import for the same form and
+    /// key, on a row whose outcome is not one that is never a commit, that this import must yield to
+    /// (<see cref="ImportErrorCodes.DuplicateInActiveImport"/>; <see cref="MustYieldTo"/>): the other import may have committed the key at the
+    /// Authority without having written its ledger entry yet (a crash). The yield is deterministic, so two imports of one key never both give
+    /// it up: a row of an import that ended without a reconciled ledger, or that the business rows show registered or committed, is always
+    /// yielded to; a row not yet registered only when its import comes first in the total order (approval time, then job id). The checks run
+    /// under the organization's import lock (at the pre-registration check and at commit) and the yielding row's data error is written in the
+    /// same transaction, so they are serialized with every other import's check, commit and ledger write; the key is imported at most once.
     /// </summary>
     private async Task<string?> CollisionAsync(IBusinessScope scope, ImportJob job, ImportPlannedItem item, ImportJobRow? row, CancellationToken cancellationToken)
     {
@@ -1014,9 +1037,93 @@ public sealed class ImportExecutionService(
             }
         }
 
-        return await scope.AnyOpenImportRowWithLedgerMacAsync(job.TenantId, item.FormDefinitionId, macs, job.ImportJobId, cancellationToken).ConfigureAwait(false)
-            ? ImportErrorCodes.DuplicateInActiveImport
-            : null;
+        var holders = await scope.FindImportRowsHoldingLedgerMacAsync(job.TenantId, item.FormDefinitionId, macs, job.ImportJobId, cancellationToken).ConfigureAwait(false);
+        return holders.Any(h => MustYieldTo(job.ApprovedOn, job.ImportJobId, h)) ? ImportErrorCodes.DuplicateInActiveImport : null;
+    }
+
+    /// <summary>
+    /// Third AI review M-C: whether a job approved at <paramref name="approvedOn"/> with id <paramref name="importJobId"/> must leave a source key
+    /// to the other import's row <paramref name="holder"/>. Always to an import that ended without a reconciled ledger (any of its rows may hold a
+    /// commit) and to a row the business shows registered or committed. To a row not yet registered (<c>Valid</c>, <c>NotStarted</c>) of an open
+    /// import only when that import comes first in the total order (approval time, then job id): the later one yields, so exactly one of two open
+    /// imports keeps the key whatever order their steps run in. The earlier import's row cannot already hold a commit of the later one: a later
+    /// import yields at every check while the earlier one's row is open and not yet registered, and the approval of the earlier one yields to a
+    /// later import whose approval became visible first (<see cref="YieldToLaterVisibleImportsAsync"/>). Without an approval time it yields (fail
+    /// closed).
+    /// </summary>
+    internal static bool MustYieldTo(DateTimeOffset? approvedOn, Guid importJobId, ImportLedgerMacHolder holder)
+    {
+        ArgumentNullException.ThrowIfNull(holder);
+        if (!holder.JobOpen || holder.RowOutcomeCode is ImportRowOutcomes.Committed or ImportRowOutcomes.RegisteredNotCommitted or ImportRowOutcomes.ChangedOutsideImport)
+        {
+            return true;
+        }
+
+        return Precedes(holder.ApprovedOn, holder.ImportJobId, approvedOn, importJobId);
+    }
+
+    /// <summary>The total order of approved imports: approval time, then job id; a job without an approval time comes first (fail closed).</summary>
+    internal static bool Precedes(DateTimeOffset? firstApprovedOn, Guid firstJobId, DateTimeOffset? secondApprovedOn, Guid secondJobId)
+    {
+        if (firstApprovedOn is not { } first || secondApprovedOn is not { } second)
+        {
+            return true;
+        }
+
+        return first < second || (first == second && firstJobId.CompareTo(secondJobId) < 0);
+    }
+
+    /// <summary>
+    /// Third AI review M-C, at approval under the organization's import lock: an open import that comes later in the total order but whose
+    /// stored MACs were visible before this approval's (its business approval committed first, while this one was being approved at the
+    /// Authority) may have checked this key before this import's rows existed and committed it; so this import yields each keyed row that such
+    /// an import holds not yet registered (a per-item <c>IMPORT_DUPLICATE_IN_ACTIVE_IMPORT</c>, written now). Rows of imports that come first,
+    /// or that are registered, committed or ended unreconciled, are decided at commit. Returns the number of rows yielded.
+    /// </summary>
+    private static async Task<int> YieldToLaterVisibleImportsAsync(IBusinessScope scope, ImportJob job, DateTimeOffset approvedOn, IReadOnlyList<ImportJobRow> rows, int keyVersion, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var yielded = 0;
+        foreach (var form in rows.Where(r => r.SourceKeyMacHex is { Length: 64 } && r.DuplicateMacKeyVersion == keyVersion).GroupBy(r => r.ItemFormDefinitionId))
+        {
+            var holders = await scope.FindImportRowsHoldingLedgerMacAsync(job.TenantId, form.Key, form.Select(r => (keyVersion, r.SourceKeyMacHex!)).Distinct().ToList(), job.ImportJobId, cancellationToken).ConfigureAwait(false);
+            var inverted = holders.Where(h => h.JobOpen && h.RowOutcomeCode is ImportRowOutcomes.Valid or ImportRowOutcomes.NotStarted && !Precedes(h.ApprovedOn, h.ImportJobId, approvedOn, job.ImportJobId))
+                .Select(h => (h.MacKeyVersion, h.MacHex)).ToHashSet();
+            foreach (var row in form.Where(r => inverted.Contains((r.DuplicateMacKeyVersion!.Value, r.SourceKeyMacHex!))))
+            {
+                MarkYielded(row, ImportErrorCodes.DuplicateInActiveImport, now);
+                yielded++;
+            }
+        }
+
+        return yielded;
+    }
+
+    /// <summary>
+    /// Third AI review M-C: the yielding row's data error, written in <paramref name="scope"/> (the transaction that holds the organization's import
+    /// lock and made the check) and committed with it, so the lock is released only once the yield is visible.
+    /// </summary>
+    private async Task YieldRowAsync(IBusinessScope scope, ImportJob job, string itemPath, string code, CancellationToken cancellationToken)
+    {
+        var row = (await scope.GetImportJobRowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).SingleOrDefault(r => r.ItemPath == itemPath);
+        if (row is not null)
+        {
+            MarkYielded(row, code, clock.GetUtcNow());
+        }
+
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void MarkYielded(ImportJobRow row, string code, DateTimeOffset now)
+    {
+        if (row.RowOutcomeCode == ImportRowOutcomes.Committed)
+        {
+            return;
+        }
+
+        row.RowOutcomeCode = ImportRowOutcomes.DataError;
+        row.RowIssueCodesJson = ImportRowIssues.From([new ImportIssue(code)]).Serialize();
+        row.RowModifiedOn = now;
     }
 
     // ------------------------------------------------------------------ documents (§3.8)
@@ -1649,20 +1756,32 @@ public sealed class ImportExecutionService(
     }
 
     /// <summary>A final stop (Failed, Stale, Quarantined): the Authority revokes, and the evidence-derived report is written.</summary>
+    /// <remarks>
+    /// Third AI review minor 4: when the evidence read itself fails an integrity verification (the Authority's evidence is not the job's), that is
+    /// not an outage: the incident is recorded and the job's evidence reconciliation is marked stopped with its end, so its provisional outcomes
+    /// are shown as not correctable automatically and the sweeper does not retry it every sweep.
+    /// </remarks>
     private async Task StopAsync(RequestContext context, ImportJob job, string to, string code, CancellationToken cancellationToken)
     {
         await RevokeQuietlyAsync(context, job, code, CancellationToken.None).ConfigureAwait(false);
         List<AuthorityImportItemEvidence> evidence;
+        var evidenceIntegrityFailed = false;
         try
         {
             evidence = job.AuthorityImportAuthorizationId is null ? [] : await reconciler.EvidenceAsync(context, job, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException or ImportIntegrityException)
+        catch (ImportIntegrityException ex)
+        {
+            evidence = [];
+            evidenceIntegrityFailed = true;
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, null, "ImportExecution", ex.ReasonCode), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
         {
             evidence = [];
         }
 
-        await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, to, code, CancellationToken.None).ConfigureAwait(false);
+        await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, to, code, CancellationToken.None, evidenceIntegrityFailed: evidenceIntegrityFailed).ConfigureAwait(false);
         _ = cancellationToken;
     }
 

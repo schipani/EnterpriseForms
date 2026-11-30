@@ -3656,13 +3656,17 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ledger_reconciled_on");
 
-                    b.Property<int>("LedgerReconciliationAttemptCount")
+                    b.Property<int>("EvidenceReconciliationAttemptCount")
                         .HasColumnType("integer")
-                        .HasColumnName("ledger_reconciliation_attempt_count");
+                        .HasColumnName("evidence_reconciliation_attempt_count");
 
-                    b.Property<DateTimeOffset?>("LedgerReconciliationAttemptedOn")
+                    b.Property<DateTimeOffset?>("EvidenceReconciliationAttemptedOn")
                         .HasColumnType("timestamp with time zone")
-                        .HasColumnName("ledger_reconciliation_attempted_on");
+                        .HasColumnName("evidence_reconciliation_attempted_on");
+
+                    b.Property<DateTimeOffset?>("EvidenceReconciliationStoppedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("evidence_reconciliation_stopped_on");
 
                     b.Property<string>("MappingConfigurationJson")
                         .HasColumnType("jsonb")
@@ -3785,9 +3789,9 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasIndex("ImportJobState", "ExpiresOn")
                         .HasDatabaseName("ix_import_jobs_state");
 
-                    b.HasIndex("LedgerReconciliationAttemptedOn", "TerminalOn", "ImportJobId")
+                    b.HasIndex("EvidenceReconciliationAttemptedOn", "TerminalOn", "ImportJobId")
                         .HasDatabaseName("ix_import_jobs_evidence_reconciliation")
-                        .HasFilter("terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL AND (outcome_evidence_read_on IS NULL OR (duplicate_detection_enabled AND ledger_reconciled_on IS NULL))");
+                        .HasFilter("terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL AND evidence_reconciliation_stopped_on IS NULL AND (outcome_evidence_read_on IS NULL OR (duplicate_detection_enabled AND ledger_reconciled_on IS NULL))");
 
                     b.HasIndex("TenantId", "RequestedByUserId", "IdempotencyKeyDigest")
                         .IsUnique()
@@ -3811,7 +3815,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_import_jobs_format", "import_source_format IS NULL OR import_source_format IN ('Csv','Json','JsonArchive')");
 
-                            t.HasCheckConstraint("ck_import_jobs_ledger_attempts", "ledger_reconciliation_attempt_count >= 0 AND (ledger_reconciliation_attempted_on IS NULL) = (ledger_reconciliation_attempt_count = 0) AND (ledger_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0)");
+                            t.HasCheckConstraint("ck_import_jobs_evidence_attempts", "evidence_reconciliation_attempt_count >= 0 AND (evidence_reconciliation_attempted_on IS NULL) = (evidence_reconciliation_attempt_count = 0) AND (evidence_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0) AND (evidence_reconciliation_stopped_on IS NULL OR (terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL))");
 
                             t.HasCheckConstraint("ck_import_jobs_ledger_reconciled", "ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL");
 

@@ -59,6 +59,7 @@ function importJob(state: string, revision: number, overrides: Partial<ImportJob
     collisionGroups: [],
     rowIssues: [],
     outcomesProvisional: false,
+    outcomesCorrectionStopped: false,
     ...overrides,
   };
 }
@@ -457,8 +458,15 @@ describe("PG-076 review, approval and run", () => {
     const { unmount } = renderPage();
     expect(await screen.findByText("Counts not confirmed yet")).toBeInTheDocument();
     expect(screen.getByText(/these counts and the report are provisional/)).toBeInTheDocument();
+    expect(screen.getByText(/corrected automatically from the authorization service/)).toBeInTheDocument();
     expect(screen.queryByText(/Counts come from the authorization service/)).toBeNull();
     unmount();
+    // Third AI review minor 4: evidence that failed a security verification is not an outage; the page does not promise a correction.
+    withJob(importJob("Failed", 34, { approvedOn: "2026-11-29T10:06:00Z", lastErrorCode: "IMPORT_AUTHORIZATION_REPOINTED", terminalOn: "2026-11-29T11:00:00Z", outcomesProvisional: true, outcomesCorrectionStopped: true }));
+    const stopped = renderPage();
+    expect(await screen.findByText(/will not be corrected automatically/)).toBeInTheDocument();
+    expect(screen.queryByText(/corrected automatically from the authorization service/)).toBeNull();
+    stopped.unmount();
     withJob(importJob("Failed", 33, { approvedOn: "2026-11-29T10:06:00Z", lastErrorCode: "AUTHORITY_UNAVAILABLE", terminalOn: "2026-11-29T11:00:00Z", outcomesProvisional: false }));
     renderPage();
     expect(await screen.findByText(/Counts come from the authorization service/)).toBeInTheDocument();

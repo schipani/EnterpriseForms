@@ -159,13 +159,23 @@ public sealed class ImportJob
     public int? ApprovedKeyedItemCount { get; set; }
 
     /// <summary>
-    /// Duplicate-ledger review correction (M3): the sweeper's failed attempts to reconcile this terminal job's duplicate ledger, counted up
-    /// (never down); the sweeper takes the least recently attempted jobs first, so a job that keeps failing never blocks the others.
+    /// Duplicate-ledger review correction (M3; third AI review minor 8: renamed, it counts both reconciliations): the sweeper's failed attempts
+    /// to reconcile this terminal job from the Authority's evidence (its duplicate ledger and/or its provisional outcomes), counted up (never
+    /// down); the sweeper takes the least recently attempted jobs first, so a job that keeps failing never blocks the others.
     /// </summary>
-    public int LedgerReconciliationAttemptCount { get; set; }
+    public int EvidenceReconciliationAttemptCount { get; set; }
 
-    /// <summary>When the sweeper last failed to reconcile this terminal job's duplicate ledger (null: no failed attempt).</summary>
-    public DateTimeOffset? LedgerReconciliationAttemptedOn { get; set; }
+    /// <summary>When the sweeper last failed to reconcile this terminal job from the Authority's evidence (null: no failed attempt).</summary>
+    public DateTimeOffset? EvidenceReconciliationAttemptedOn { get; set; }
+
+    /// <summary>
+    /// Third AI review minor 4 (WP-0 §3.14): set once, on an approved terminal job, when its evidence reconciliation stopped because of an
+    /// integrity failure (the Authority's evidence is not the job's, or the job's stored duplicate-ledger evidence is not whole), at the job's
+    /// end or by the sweeper; an integrity incident was recorded then. It is not an outage: the sweeper does not retry it (one incident, not one
+    /// per sweep), its outcomes, if still provisional, are never corrected automatically, and its duplicate ledger stays unreconciled, so its
+    /// rows keep blocking their source keys for other imports (fail closed) until an operator resolves the incident.
+    /// </summary>
+    public DateTimeOffset? EvidenceReconciliationStoppedOn { get; set; }
 
     public DateTimeOffset JobModifiedOn { get; set; }
 }
@@ -357,8 +367,11 @@ public static class ImportRowOutcomes
     public static readonly IReadOnlyList<string> All = [Valid, Invalid, Excluded, Committed, RegisteredNotCommitted, NotStarted, DataError, ChangedOutsideImport];
 
     /// <summary>
-    /// Outcomes that are never a commit, whatever the evidence later shows: not approved (Invalid, Excluded) or refused before or by the create
-    /// path (DataError). The row of an open (or unreconciled) import in any other outcome may hold, or come to hold, a committed record (M2).
+    /// Outcomes another import's duplicate check does not yield to: not approved (Invalid, Excluded) or given up or refused before or by the
+    /// create path (DataError; a yielding row is one, so two imports of one key never both yield, third AI review M-C). The row of an open (or
+    /// unreconciled) import in any other outcome may hold, or come to hold, a committed record (M2). A DataError row can hold a record only when
+    /// the create path refused after the Authority committed it; the evidence then makes it Committed and its ledger entry is written from the
+    /// evidence (third AI review minor 3).
     /// </summary>
     public static readonly IReadOnlySet<string> NeverCommitted = new HashSet<string>(StringComparer.Ordinal) { Invalid, Excluded, DataError };
 

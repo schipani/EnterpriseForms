@@ -84,7 +84,7 @@ public sealed class C13ImportLateReconcileTests
         var created = world.Records.Created.Count;
         var swept = await world.Sweeper.SweepAsync(Ct);
         Assert.Equal(1, swept.OutcomesReconciledJobs);
-        Assert.Equal(0, swept.LedgerReconciliationFailures);
+        Assert.Equal(0, swept.EvidenceReconciliationFailures);
 
         var rows = Rows(world, jobId);
         var row = rows.Single(r => r.ItemPath == committedPath);
@@ -191,9 +191,9 @@ public sealed class C13ImportLateReconcileTests
 
         var failed = await world.Sweeper.SweepAsync(Ct);
         Assert.Equal(0, failed.OutcomesReconciledJobs);
-        Assert.Equal(1, failed.LedgerReconciliationFailures);
+        Assert.Equal(1, failed.EvidenceReconciliationFailures);
         Assert.Null(Job(world, jobId).OutcomeEvidenceReadOn);
-        Assert.Equal(1, Job(world, jobId).LedgerReconciliationAttemptCount);
+        Assert.Equal(1, Job(world, jobId).EvidenceReconciliationAttemptCount);
         Assert.NotEqual(ImportRowOutcomes.Committed, Rows(world, jobId).Single(r => r.ItemPath == committedPath).RowOutcomeCode);
         Assert.True((await world.Jobs.GetAsync(Importer, jobId, Ct)).OutcomesProvisional);
 
@@ -277,17 +277,21 @@ public sealed class C13ImportLateReconcileTests
 
         var totals = ImportEvidenceReconciler.ApplyEvidence(rows, evidence, null, correctionOnly: true, now: now);
 
+        // Third AI review minor 3: a data error that the evidence shows committed under the import becomes Committed, as at the job's end.
         Assert.Equal(
-            new[] { ImportRowOutcomes.Committed, ImportRowOutcomes.DataError, ImportRowOutcomes.Committed, ImportRowOutcomes.RegisteredNotCommitted, ImportRowOutcomes.ChangedOutsideImport, ImportRowOutcomes.Committed,
+            new[] { ImportRowOutcomes.Committed, ImportRowOutcomes.Committed, ImportRowOutcomes.Committed, ImportRowOutcomes.RegisteredNotCommitted, ImportRowOutcomes.ChangedOutsideImport, ImportRowOutcomes.Committed,
                 ImportRowOutcomes.Invalid, ImportRowOutcomes.RegisteredNotCommitted },
             rows.Select(r => r.RowOutcomeCode));
-        Assert.Equal(4, totals.CorrectedRowCount);
-        Assert.Equal(3, totals.CommittedItemCount);
+        Assert.Equal(5, totals.CorrectedRowCount);
+        Assert.Equal(4, totals.CommittedItemCount);
         Assert.Equal(2, totals.RegisteredOnlyItemCount);
         Assert.Equal(0, totals.NotStartedItemCount);
         Assert.False(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.Committed, ImportRowOutcomes.NotStarted));
         Assert.False(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.RegisteredNotCommitted, ImportRowOutcomes.NotStarted));
-        Assert.False(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.DataError, ImportRowOutcomes.Committed));
+        Assert.True(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.DataError, ImportRowOutcomes.Committed));
+        Assert.False(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.DataError, ImportRowOutcomes.RegisteredNotCommitted));
+        Assert.False(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.DataError, ImportRowOutcomes.ChangedOutsideImport));
+        Assert.False(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.DataError, ImportRowOutcomes.NotStarted));
         Assert.False(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.ChangedOutsideImport, ImportRowOutcomes.Committed));
         Assert.True(ImportEvidenceReconciler.IsEvidenceCorrection(ImportRowOutcomes.NotStarted, ImportRowOutcomes.Committed));
     }

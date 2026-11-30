@@ -192,7 +192,12 @@ public static class ImportEndpoints
         return endpoints;
     }
 
-    private static RequestContext Context(HttpContext http) => BusinessAuthentication.RequireContext(http);
+    /// <summary>
+    /// The caller's context. Imports need a browser session (the Authority binds the approval and every step to it); in the <c>Testing</c>
+    /// environment only, the integration harness names an Authority session of the same identity with <c>X-Testing-Session-Digest</c>
+    /// (the IX-4 rule of <see cref="Search.SearchTestingSession"/>, as the export endpoints use it; ignored everywhere else).
+    /// </summary>
+    private static RequestContext Context(HttpContext http) => Search.SearchTestingSession.Context(http);
 
     private static Ok<ImportJobResponse> Ok(HttpContext http, ImportJobResponse response)
     {

@@ -61,6 +61,12 @@ public sealed record SecurityIncidentFilter(string? IncidentTypeName, string? In
 /// <summary>A page of rows plus the total matching the filter (computed in the same transaction).</summary>
 public sealed record StorePage<T>(List<T> Items, int TotalCount);
 
+/// <summary>
+/// Third AI review M-C: a row of another import job that holds a stored duplicate-ledger MAC (<see cref="IBusinessScope.FindImportRowsHoldingLedgerMacAsync"/>):
+/// its outcome, and its job's id, approval time and whether the job is open (not terminal).
+/// </summary>
+public sealed record ImportLedgerMacHolder(Guid ImportJobId, DateTimeOffset? ApprovedOn, bool JobOpen, string RowOutcomeCode, int MacKeyVersion, string MacHex);
+
 /// <summary>Upload session state and creation time (statistics only; never the file name).</summary>
 public sealed record UploadSessionStatistic(string SessionState, DateTimeOffset SessionCreatedOn);
 
@@ -609,7 +615,8 @@ public interface IBusinessScope : IAsyncDisposable
     /// whose outcomes were not yet derived from the Authority's evidence (<c>outcome_evidence_read_on</c> unset: the job ended without readable
     /// evidence), or, with duplicate detection, whose duplicate ledger has not yet been reconciled (<c>ledger_reconciled_on</c> unset), least
     /// recently attempted first (never attempted first, then by the last failed attempt), then oldest first (tracked; review M3: a job that keeps
-    /// failing never blocks the others). Independent of erasure.
+    /// failing never blocks the others). Independent of erasure. A job whose reconciliation stopped on an integrity failure
+    /// (<c>evidence_reconciliation_stopped_on</c>) is not returned (third AI review minor 4). The predicate is the partial index's filter.
     /// </summary>
     Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingEvidenceReconciliationAsync(int limit, CancellationToken cancellationToken);
 
@@ -620,11 +627,14 @@ public interface IBusinessScope : IAsyncDisposable
     Task<List<Domain.Features.Imports.ImportJob>> GetOpenImportJobsWithExpiredLeaseAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Duplicate-ledger review M2 (a): whether another import job of the organization than <paramref name="excludedImportJobId"/>, with duplicate
-    /// detection, open or terminal without a reconciled ledger, holds a row of the form whose stored (key version, MAC) is one of
-    /// <paramref name="candidates"/> and whose outcome is not one that is never a commit (<c>ImportRowOutcomes.NeverCommitted</c>).
+    /// Duplicate-ledger review M2 (a), third AI review M-C: the rows of other import jobs of the organization than
+    /// <paramref name="excludedImportJobId"/>, with duplicate detection, open or terminal without a reconciled ledger, of the form, whose stored
+    /// (key version, MAC) is one of <paramref name="candidates"/> and whose outcome is not one that is never a commit
+    /// (<c>ImportRowOutcomes.NeverCommitted</c>), each with its job's approval time, id and whether that job is open; the caller decides whether to
+    /// yield (a deterministic order of the jobs). The MAC parameter is typed as the column (<c>character(64)[]</c>) so the partial index
+    /// <c>ix_import_job_rows_ledger_mac</c> is usable (third AI review minor 2).
     /// </summary>
-    Task<bool> AnyOpenImportRowWithLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId, CancellationToken cancellationToken);
+    Task<List<ImportLedgerMacHolder>> FindImportRowsHoldingLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId, CancellationToken cancellationToken);
 
     /// <summary>The organization's duplicate-ledger MAC key versions, ascending.</summary>
     Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken);

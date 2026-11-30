@@ -66,6 +66,8 @@ public sealed record ImportCollisionGroupResponse(int CollisionGroup, string Col
 /// <c>OutcomesProvisional</c> (WP-0 §3.14) is true for an approved import that ended while the Authority's evidence could not be read: its
 /// counts, row outcomes and report are provisional (a record committed just before the end may show as not started) until the sweeper reads
 /// the evidence and corrects them; false once they come from the evidence, and for every job that has not ended or was never approved.
+/// <c>OutcomesCorrectionStopped</c> (third AI review minor 4) is true for a provisional import whose evidence failed an integrity verification
+/// (a security incident was recorded): its outcomes are not corrected automatically. False otherwise.
 /// </summary>
 public sealed record ImportJobResponse(
     Guid ImportJobId,
@@ -106,7 +108,8 @@ public sealed record ImportJobResponse(
     IReadOnlyList<ImportRowIssueResponse> RowIssues,
     ImportSavedMappingResponse? SavedMapping = null,
     int? RetryAfterMilliseconds = null,
-    bool OutcomesProvisional = false);
+    bool OutcomesProvisional = false,
+    bool OutcomesCorrectionStopped = false);
 
 /// <summary>
 /// The job's saved mapping, returned to the importer only (a job of another user answers 404), so PG-076 can reopen the mapping step where it

@@ -55,6 +55,7 @@ function importJob(state: string, revision: number, overrides: Partial<ImportJob
     collisionGroups: [],
     rowIssues: [],
     outcomesProvisional: false,
+    outcomesCorrectionStopped: false,
     ...overrides,
   };
 }
@@ -164,6 +165,10 @@ describe("PG-026 import card", () => {
     expect(screen.getByText("Counts not confirmed yet")).toBeInTheDocument();
     expect(screen.getByText(/these counts and the report are provisional/)).toBeInTheDocument();
     unmount();
+    const stopped = renderCard(importJob("Failed", 26, { lastErrorCode: "IMPORT_AUTHORIZATION_REPOINTED", terminalOn: "2026-11-29T11:00:00Z", outcomesProvisional: true, outcomesCorrectionStopped: true }));
+    expect(screen.getByText(/will not be corrected automatically/)).toBeInTheDocument();
+    expect(screen.queryByText(/corrected automatically from the authorization service/)).toBeNull();
+    stopped.unmount();
     renderCard(importJob("Failed", 25, { lastErrorCode: "AUTHORITY_UNAVAILABLE", terminalOn: "2026-11-29T11:00:00Z", outcomesProvisional: false }));
     expect(screen.queryByText("Counts not confirmed yet")).toBeNull();
   });

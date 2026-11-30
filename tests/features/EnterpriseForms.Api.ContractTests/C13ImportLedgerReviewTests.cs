@@ -234,6 +234,10 @@ public sealed class C13ImportLedgerReviewTests
         return jobId;
     }
 
+    /// <remarks>
+    /// Third AI review minor 4 changed the second half: an integrity failure is not an outage, so the broken job's reconciliation is marked
+    /// stopped with its first (counted) attempt and its one incident; it leaves the queue instead of being retried with an incident every sweep.
+    /// </remarks>
     [Fact]
     public async Task M3AJobThatKeepsFailingIsCountedRecordsTheIncidentAndNeverBlocksTheOthers()
     {
@@ -249,9 +253,12 @@ public sealed class C13ImportLedgerReviewTests
 
         var first = await world.Sweeper.SweepAsync(Ct);
         Assert.Equal(0, first.LedgerReconciledJobs);
-        Assert.Equal(1, first.LedgerReconciliationFailures);
-        Assert.Equal(1, Job(world, broken).LedgerReconciliationAttemptCount);
-        Assert.NotNull(Job(world, broken).LedgerReconciliationAttemptedOn);
+        Assert.Equal(0, first.EvidenceReconciliationFailures);
+        Assert.Equal(1, first.EvidenceReconciliationsStopped);
+        Assert.Equal(1, first.OutcomesReconciledJobs); // its outcomes came from the evidence before the ledger evidence was found broken
+        Assert.Equal(1, Job(world, broken).EvidenceReconciliationAttemptCount);
+        Assert.NotNull(Job(world, broken).EvidenceReconciliationAttemptedOn);
+        Assert.NotNull(Job(world, broken).EvidenceReconciliationStoppedOn);
         var incident = Assert.Single(world.Incidents.Observations);
         Assert.Equal(SecurityIncidentTypes.ConfirmedIntegrityMismatch, incident.IncidentTypeName);
         Assert.Equal(ImportSweeperService.DetectionSource, incident.DetectionSourceName);
@@ -263,11 +270,13 @@ public sealed class C13ImportLedgerReviewTests
         Assert.NotNull(Job(world, healthy).LedgerReconciledOn);
         Assert.Single(Entries(world, healthy));
 
-        // The broken job keeps being retried and counted; its repeated observations share one incident key (deduplicated by the recorder).
-        Assert.Equal(1, (await world.Sweeper.SweepAsync(Ct)).LedgerReconciliationFailures);
-        Assert.Equal(2, Job(world, broken).LedgerReconciliationAttemptCount);
+        // The broken job is not retried: no further attempt, no further incident; its ledger stays unreconciled.
+        var third = await world.Sweeper.SweepAsync(Ct);
+        Assert.Equal(0, third.EvidenceReconciliationFailures);
+        Assert.Equal(0, third.EvidenceReconciliationsStopped);
+        Assert.Equal(1, Job(world, broken).EvidenceReconciliationAttemptCount);
         Assert.Null(Job(world, broken).LedgerReconciledOn);
-        Assert.Single(world.Incidents.Observations.Select(o => o.DeduplicationKey).Distinct());
+        Assert.Single(world.Incidents.Observations);
 
         // An unreconciled job's approved rows keep counting as possible commits for other imports of the keys (fail closed).
         var later = await ApprovedAsync(world, C13ImportWorld.Csv("name,amount,due,status,key", "again,9,2026-02-01,open,xK1"), "import-key-0003");
@@ -289,8 +298,8 @@ public sealed class C13ImportLedgerReviewTests
         var busy = await world.Sweeper.SweepAsync(Ct); // IMPORT_BUSY in the expiry and the reconciliation never escapes
 
         Assert.Equal(0, busy.ExpiredJobs);
-        Assert.Equal(1, busy.LedgerReconciliationFailures);
-        Assert.Equal(1, Job(world, unreconciled).LedgerReconciliationAttemptCount);
+        Assert.Equal(1, busy.EvidenceReconciliationFailures);
+        Assert.Equal(1, Job(world, unreconciled).EvidenceReconciliationAttemptCount);
         Assert.False(ImportJobStates.IsTerminal(Job(world, expiring).ImportJobState));
         Assert.Equal(1, busy.ErasedJobs); // the unreconciled job's artifacts were still erased in the same sweep (erasure takes no lock)
         Assert.Empty(world.Incidents.Observations);

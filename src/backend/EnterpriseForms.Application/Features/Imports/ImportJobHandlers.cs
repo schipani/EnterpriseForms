@@ -338,6 +338,13 @@ public sealed class ImportJobHandlers(
             throw ImportErrorCodes.JobNotFound();
         }
 
+        // Third AI review M-A (defence in depth): once a job's artifacts are erased no report is served, even if a part were left unpurged (the
+        // 7-day crypto-erasure, WP-0 §3.12, §3.14).
+        if (job.ArtifactsErasedOn is not null)
+        {
+            throw new BusinessException(ImportErrorCodes.ReportNotReady, 409, "this report is not available");
+        }
+
         ImportJobPart? part;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -435,7 +442,7 @@ public sealed class ImportJobHandlers(
         var parts = await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
         var rows = await scope.GetImportJobRowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
         var received = parts.Where(p => p.PartContentKindName == ImportPartKinds.SourcePart && p.PartCommittedOn is not null && p.PartPurgedOn is null).Select(p => p.PartSequenceNumber).Distinct().Order().ToList();
-        var reports = parts.Where(p => p.PartContentKindName == ImportPartKinds.Report && p.PartCommittedOn is not null && p.PartPurgedOn is null).Select(p => p.ReportKindName!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        var reports = parts.Where(p => job.ArtifactsErasedOn is null && p.PartContentKindName == ImportPartKinds.Report && p.PartCommittedOn is not null && p.PartPurgedOn is null).Select(p => p.ReportKindName!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var issues = rows.Where(r => r.RowOutcomeCode != ImportRowOutcomes.Valid && r.RowOutcomeCode != ImportRowOutcomes.Committed
                 || (r.RowIssueCodesJson is not null && (ImportRowIssues.Parse(r.RowIssueCodesJson) is var hinted) && (hinted.Codes.Count > 0 || hinted.FieldKeys.Count > 0 || hinted.ColumnIndexes.Count > 0)))
             .Take(ResponseIssueLimit)
@@ -487,7 +494,7 @@ public sealed class ImportJobHandlers(
             job.LastErrorCode, job.StateReasonCode, (job.ImportJobState is ImportJobStates.Paused or ImportJobStates.ScanPending) || (!ImportJobStates.IsTerminal(job.ImportJobState) && ImportErrorCodes.IsRetryable(job.LastErrorCode)),
             job.CreatedOn, job.DryRunCompletedOn, job.ApprovedOn, job.ExpiresOn, job.TerminalOn, true, reports,
             CollisionGroups(job).Select(g => new ImportCollisionGroupResponse(g.CollisionGroup, g.CollisionKind, g.RowNumbers, g.Choice)).ToList(), issues,
-            OutcomesProvisional: Execution.ImportEvidenceReconciler.OutcomesProvisional(job));
+            OutcomesProvisional: Execution.ImportEvidenceReconciler.OutcomesProvisional(job), OutcomesCorrectionStopped: Execution.ImportEvidenceReconciler.OutcomesCorrectionStopped(job));
 
     private static string Cursor(ImportJob job) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(job.CreatedOn.UtcTicks.ToString(CultureInfo.InvariantCulture) + ":" + job.ImportJobId.ToString("N"))).TrimEnd('=').Replace('+', '-').Replace('/', '_');

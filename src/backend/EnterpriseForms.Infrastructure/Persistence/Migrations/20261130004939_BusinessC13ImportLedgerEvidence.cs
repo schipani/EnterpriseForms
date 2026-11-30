@@ -16,14 +16,20 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
         /// <c>import_jobs.ledger_reconciled_on</c> is set once when the ledger holds every committed record's entry; it may be set on a terminal
         /// job (the sweeper's later reconciliation). Duplicate-ledger review corrections: <c>approved_keyed_item_count</c> is set with the approval
         /// and frozen by the approval binding (minor 1); the sweeper's failed reconciliation attempts are counted forward-only on a terminal job
-        /// (<c>ledger_reconciliation_attempt_count</c>, <c>ledger_reconciliation_attempted_on</c>; M3) and its queue is indexed; another open
+        /// (<c>evidence_reconciliation_attempt_count</c>, <c>evidence_reconciliation_attempted_on</c>; M3) and its queue is indexed; another open
         /// import's stored MAC is looked up at commit (M2); a stored MAC may be cleared only for a row whose final outcome is not a commit, once its
         /// job is terminal, erased and reconciled (minor 5, data minimization). Late outcome reconciliation (WP-0 §3.14):
         /// <c>import_jobs.outcome_evidence_read_on</c> is set once, on an approved terminal job, when its outcomes were derived from the Authority's
         /// complete evidence; the update that sets it on a job that has already ended may correct the job's committed, registered-only, not-started
         /// and committed document version counts in the evidence direction only (committed and document versions never fall, not started never
-        /// rises, their total never rises); otherwise a terminal job's counts stay frozen. The queue index serves both reconciliations. The two
-        /// guard functions are replaced (CREATE OR REPLACE) and restored on Down.
+        /// rises, registered-only plus not started never rises, and the three never exceed the job's item count: a business data error that the
+        /// evidence shows committed under the import may become committed, third AI review minor 3); otherwise a terminal job's counts stay
+        /// frozen. The queue index serves both reconciliations. Third AI review: the sweeper's attempt counters are
+        /// <c>evidence_reconciliation_attempt_count</c>/<c>_attempted_on</c> (they count both reconciliations; minor 8) and
+        /// <c>evidence_reconciliation_stopped_on</c> is set once, on an approved terminal job, when its reconciliation stopped on an integrity
+        /// failure (minor 4; such a job leaves the queue). This migration was edited in place on the unmerged branch: a development or sectest
+        /// database migrated with an earlier version must be recreated. The two guard functions are replaced (CREATE OR REPLACE) and restored
+        /// on Down.
         /// </summary>
         private const string GuardUpSql = """
             CREATE OR REPLACE FUNCTION public.import_jobs_guard() RETURNS trigger
@@ -58,27 +64,28 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                        OR NEW.job_seed_wrapped_key_bytes IS DISTINCT FROM OLD.job_seed_wrapped_key_bytes AND NEW.job_seed_wrapped_key_bytes IS NOT NULL) THEN
                     RAISE EXCEPTION 'IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE' USING ERRCODE = 'check_violation';
                 END IF;
-                IF NEW.ledger_reconciliation_attempt_count < OLD.ledger_reconciliation_attempt_count
-                   OR OLD.ledger_reconciliation_attempted_on IS NOT NULL AND (NEW.ledger_reconciliation_attempted_on IS NULL OR NEW.ledger_reconciliation_attempted_on < OLD.ledger_reconciliation_attempted_on) THEN
-                    RAISE EXCEPTION 'IMPORT_JOB_LEDGER_ATTEMPTS_FORWARD_ONLY' USING ERRCODE = 'check_violation';
+                IF NEW.evidence_reconciliation_attempt_count < OLD.evidence_reconciliation_attempt_count
+                   OR OLD.evidence_reconciliation_attempted_on IS NOT NULL AND (NEW.evidence_reconciliation_attempted_on IS NULL OR NEW.evidence_reconciliation_attempted_on < OLD.evidence_reconciliation_attempted_on) THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_EVIDENCE_ATTEMPTS_FORWARD_ONLY' USING ERRCODE = 'check_violation';
                 END IF;
                 IF OLD.terminal_on IS NOT NULL AND NEW.terminal_on IS DISTINCT FROM OLD.terminal_on
                    OR OLD.artifacts_erased_on IS NOT NULL AND NEW.artifacts_erased_on IS DISTINCT FROM OLD.artifacts_erased_on
                    OR OLD.ledger_reconciled_on IS NOT NULL AND NEW.ledger_reconciled_on IS DISTINCT FROM OLD.ledger_reconciled_on
-                   OR OLD.outcome_evidence_read_on IS NOT NULL AND NEW.outcome_evidence_read_on IS DISTINCT FROM OLD.outcome_evidence_read_on THEN
+                   OR OLD.outcome_evidence_read_on IS NOT NULL AND NEW.outcome_evidence_read_on IS DISTINCT FROM OLD.outcome_evidence_read_on
+                   OR OLD.evidence_reconciliation_stopped_on IS NOT NULL AND NEW.evidence_reconciliation_stopped_on IS DISTINCT FROM OLD.evidence_reconciliation_stopped_on THEN
                     RAISE EXCEPTION 'IMPORT_JOB_TIMESTAMP_IMMUTABLE' USING ERRCODE = 'check_violation';
                 END IF;
                 IF NEW.import_job_state = OLD.import_job_state THEN
                     IF OLD.import_job_state IN ('Completed','PartiallyCompleted','Failed','Cancelled','Quarantined','Stale') AND (
-                           (to_jsonb(NEW) - ARRAY['import_job_revision','job_modified_on','artifacts_erased_on','ledger_reconciled_on','ledger_reconciliation_attempt_count','ledger_reconciliation_attempted_on','outcome_evidence_read_on','committed_item_count','registered_only_item_count','not_started_item_count','committed_document_version_count','sealed_job_seed_bytes','job_seed_wrapped_key_bytes','job_lease_owner_text','job_lease_expires_on'])
-                           <> (to_jsonb(OLD) - ARRAY['import_job_revision','job_modified_on','artifacts_erased_on','ledger_reconciled_on','ledger_reconciliation_attempt_count','ledger_reconciliation_attempted_on','outcome_evidence_read_on','committed_item_count','registered_only_item_count','not_started_item_count','committed_document_version_count','sealed_job_seed_bytes','job_seed_wrapped_key_bytes','job_lease_owner_text','job_lease_expires_on'])
+                           (to_jsonb(NEW) - ARRAY['import_job_revision','job_modified_on','artifacts_erased_on','ledger_reconciled_on','evidence_reconciliation_attempt_count','evidence_reconciliation_attempted_on','evidence_reconciliation_stopped_on','outcome_evidence_read_on','committed_item_count','registered_only_item_count','not_started_item_count','committed_document_version_count','sealed_job_seed_bytes','job_seed_wrapped_key_bytes','job_lease_owner_text','job_lease_expires_on'])
+                           <> (to_jsonb(OLD) - ARRAY['import_job_revision','job_modified_on','artifacts_erased_on','ledger_reconciled_on','evidence_reconciliation_attempt_count','evidence_reconciliation_attempted_on','evidence_reconciliation_stopped_on','outcome_evidence_read_on','committed_item_count','registered_only_item_count','not_started_item_count','committed_document_version_count','sealed_job_seed_bytes','job_seed_wrapped_key_bytes','job_lease_owner_text','job_lease_expires_on'])
                            OR (NEW.committed_item_count, NEW.registered_only_item_count, NEW.not_started_item_count, NEW.committed_document_version_count)
                               IS DISTINCT FROM (OLD.committed_item_count, OLD.registered_only_item_count, OLD.not_started_item_count, OLD.committed_document_version_count)
                               AND NOT (OLD.outcome_evidence_read_on IS NULL AND NEW.outcome_evidence_read_on IS NOT NULL
                                        AND NEW.committed_item_count >= OLD.committed_item_count AND NEW.not_started_item_count <= OLD.not_started_item_count
                                        AND NEW.committed_document_version_count >= OLD.committed_document_version_count
-                                       AND NEW.committed_item_count + NEW.registered_only_item_count + NEW.not_started_item_count
-                                           <= OLD.committed_item_count + OLD.registered_only_item_count + OLD.not_started_item_count)
+                                       AND NEW.registered_only_item_count + NEW.not_started_item_count <= OLD.registered_only_item_count + OLD.not_started_item_count
+                                       AND NEW.committed_item_count + NEW.registered_only_item_count + NEW.not_started_item_count <= NEW.item_count)
                            OR NEW.sealed_job_seed_bytes IS DISTINCT FROM OLD.sealed_job_seed_bytes AND NEW.sealed_job_seed_bytes IS NOT NULL
                            OR NEW.job_seed_wrapped_key_bytes IS DISTINCT FROM OLD.job_seed_wrapped_key_bytes AND NEW.job_seed_wrapped_key_bytes IS NOT NULL) THEN
                         RAISE EXCEPTION 'IMPORT_JOB_TERMINAL' USING ERRCODE = 'check_violation';
@@ -242,14 +249,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<int>(
-                name: "ledger_reconciliation_attempt_count",
+                name: "evidence_reconciliation_attempt_count",
                 table: "import_jobs",
                 type: "integer",
                 nullable: false,
                 defaultValue: 0);
 
             migrationBuilder.AddColumn<DateTimeOffset>(
-                name: "ledger_reconciliation_attempted_on",
+                name: "evidence_reconciliation_attempted_on",
                 table: "import_jobs",
                 type: "timestamp with time zone",
                 nullable: true);
@@ -260,11 +267,17 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 type: "timestamp with time zone",
                 nullable: true);
 
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "evidence_reconciliation_stopped_on",
+                table: "import_jobs",
+                type: "timestamp with time zone",
+                nullable: true);
+
             migrationBuilder.CreateIndex(
                 name: "ix_import_jobs_evidence_reconciliation",
                 table: "import_jobs",
-                columns: new[] { "ledger_reconciliation_attempted_on", "terminal_on", "import_job_id" },
-                filter: "terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL AND (outcome_evidence_read_on IS NULL OR (duplicate_detection_enabled AND ledger_reconciled_on IS NULL))");
+                columns: new[] { "evidence_reconciliation_attempted_on", "terminal_on", "import_job_id" },
+                filter: "terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL AND evidence_reconciliation_stopped_on IS NULL AND (outcome_evidence_read_on IS NULL OR (duplicate_detection_enabled AND ledger_reconciled_on IS NULL))");
 
             migrationBuilder.CreateIndex(
                 name: "ix_import_job_rows_ledger_mac",
@@ -273,9 +286,9 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 filter: "source_key_mac_hex IS NOT NULL");
 
             migrationBuilder.AddCheckConstraint(
-                name: "ck_import_jobs_ledger_attempts",
+                name: "ck_import_jobs_evidence_attempts",
                 table: "import_jobs",
-                sql: "ledger_reconciliation_attempt_count >= 0 AND (ledger_reconciliation_attempted_on IS NULL) = (ledger_reconciliation_attempt_count = 0) AND (ledger_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0)");
+                sql: "evidence_reconciliation_attempt_count >= 0 AND (evidence_reconciliation_attempted_on IS NULL) = (evidence_reconciliation_attempt_count = 0) AND (evidence_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0) AND (evidence_reconciliation_stopped_on IS NULL OR (terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL))");
 
             migrationBuilder.AddCheckConstraint(
                 name: "ck_import_jobs_ledger_reconciled",
@@ -309,7 +322,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 table: "import_job_rows");
 
             migrationBuilder.DropCheckConstraint(
-                name: "ck_import_jobs_ledger_attempts",
+                name: "ck_import_jobs_evidence_attempts",
                 table: "import_jobs");
 
             migrationBuilder.DropCheckConstraint(
@@ -329,11 +342,11 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 table: "import_jobs");
 
             migrationBuilder.DropColumn(
-                name: "ledger_reconciliation_attempt_count",
+                name: "evidence_reconciliation_attempt_count",
                 table: "import_jobs");
 
             migrationBuilder.DropColumn(
-                name: "ledger_reconciliation_attempted_on",
+                name: "evidence_reconciliation_attempted_on",
                 table: "import_jobs");
 
             migrationBuilder.DropColumn(
@@ -342,6 +355,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropColumn(
                 name: "outcome_evidence_read_on",
+                table: "import_jobs");
+
+            migrationBuilder.DropColumn(
+                name: "evidence_reconciliation_stopped_on",
                 table: "import_jobs");
 
             migrationBuilder.DropColumn(

@@ -12,8 +12,19 @@ using EnterpriseForms.Domain.Features.SecurityOperations;
 
 namespace EnterpriseForms.Application.Features.Imports.Sweeping;
 
-public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int ErasureFailures, int LedgerReconciledJobs = 0, int OpenJobLedgersStaged = 0, int LedgerReconciliationFailures = 0,
-    int OutcomesReconciledJobs = 0);
+/// <summary>
+/// What one sweep did. Every failure is confined to its job and counted (third AI review M-B): <c>ExpiryFailures</c>, <c>OpenJobLedgerFailures</c>,
+/// <c>EvidenceReconciliationFailures</c> (also counted on the job) and <c>ErasureFailures</c>; <c>EvidenceReconciliationsStopped</c> counts jobs
+/// whose reconciliation stopped on an integrity failure (minor 4); <c>UnexpectedJobFailures</c> counts the failures among them that are none of
+/// the expected outage, store or integrity kinds (the Worker logs it as a warning).
+/// </summary>
+public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int ErasureFailures, int LedgerReconciledJobs = 0, int OpenJobLedgersStaged = 0, int EvidenceReconciliationFailures = 0,
+    int OutcomesReconciledJobs = 0, int ExpiryFailures = 0, int OpenJobLedgerFailures = 0, int EvidenceReconciliationsStopped = 0, int UnexpectedJobFailures = 0)
+{
+    /// <summary>Whether the sweep did or failed anything worth a log line.</summary>
+    public bool AnyActivity => ExpiredJobs + ErasedJobs + ErasureFailures + LedgerReconciledJobs + OpenJobLedgersStaged + EvidenceReconciliationFailures + OutcomesReconciledJobs + ExpiryFailures
+        + OpenJobLedgerFailures + EvidenceReconciliationsStopped + UnexpectedJobFailures > 0;
+}
 
 /// <summary>
 /// Phase C13 WP3 (WP-0 §3.12 "Retention", §4): the Worker's import sweeper. It makes no user decision: it revokes the Authority import
@@ -34,6 +45,14 @@ public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int Eras
 /// lock, an integrity failure) never ends the sweep for the others (M3 c); a failed reconciliation is counted on the job, and the least recently
 /// attempted jobs are taken first (M3 a); an integrity failure records the existing integrity incident (M3 b; one active incident absorbs
 /// repeats). After erasure, the stored MACs of a reconciled job's rows that did not commit are cleared (minor 5, data minimization).
+/// </para>
+/// <para>
+/// Third AI review: (M-B) every exception of one job other than a requested cancellation — an outage, a store failure such as a concurrency
+/// conflict on the job revision or a guard refusal, an integrity failure or anything unexpected — is confined to that job in every loop and
+/// counted (a failed reconciliation is also counted on the job, so it cannot stay at the head of the queue); store failures are recognised by
+/// type name, as <c>FieldProtectionMigrationService</c> does, so no other catch site changes. (M-A) The erasure's final update loads the job
+/// first (its revision fences a concurrent late correction) and only then checks that no part is left. (minor 4) An integrity failure of a
+/// reconciliation records the incident once and marks the job's reconciliation stopped; it leaves the queue.
 /// </para>
 /// <para>
 /// Late outcome reconciliation (WP-0 §3.6 "Evidence-derived results", §3.14): an approved job that ended without readable Authority evidence
@@ -59,6 +78,8 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         }
 
         var expired = 0;
+        var expiryFailures = 0;
+        var unexpected = 0;
         foreach (var job in due.Where(j => !ImportJobStates.IsTerminal(j.ImportJobState) && j.ExpiresOn <= now))
         {
             try
@@ -69,11 +90,14 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
                 // Retried by the next sweep; the Authority's own expiry bounds the authorization regardless.
+                expiryFailures++;
+                unexpected += IsExpectedJobFailure(ex) ? 0 : 1;
             }
         }
 
         // Review M2 (b): open jobs whose step crashed (an expired, unreleased lease) get the ledger entries of their committed records now.
         var staged = 0;
+        var stagingFailures = 0;
         List<ImportJob> crashed;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -92,14 +116,18 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             catch (ImportIntegrityException ex)
             {
                 await IntegrityIncidentAsync(job, ex).ConfigureAwait(false);
+                stagingFailures++;
             }
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
                 // Retried by the next sweep while the lease stays expired; the job's own next step backfills the same entries.
+                stagingFailures++;
+                unexpected += IsExpectedJobFailure(ex) ? 0 : 1;
             }
         }
 
         var reconciled = 0;
+        var stopped = 0;
         var outcomesReconciled = 0;
         var reconciliationFailures = 0;
         List<ImportJob> unreconciled;
@@ -112,9 +140,15 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         {
             try
             {
-                var (ledger, outcomes) = await ReconcileAsync(job, cancellationToken).ConfigureAwait(false);
+                var (ledger, outcomes, ledgerBroken) = await ReconcileAsync(job, cancellationToken).ConfigureAwait(false);
                 reconciled += ledger ? 1 : 0;
                 outcomesReconciled += outcomes ? 1 : 0;
+                if (ledgerBroken)
+                {
+                    // The job's stored duplicate-ledger evidence is not whole (its outcomes may have been corrected in this pass).
+                    throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+                }
+
                 if (ledger || outcomes)
                 {
                     continue;
@@ -122,11 +156,19 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
             catch (ImportIntegrityException ex)
             {
+                // Third AI review minor 4: not an outage. The incident is recorded once and the job's reconciliation is marked stopped (it
+                // leaves the queue); its ledger stays unreconciled, so its rows keep blocking their keys (fail closed).
                 await IntegrityIncidentAsync(job, ex).ConfigureAwait(false);
+                if (await StopReconciliationAsync(job, cancellationToken).ConfigureAwait(false))
+                {
+                    stopped++;
+                    continue;
+                }
             }
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
                 // Retried by a later sweep: the stored MACs and the Authority's evidence do not expire with the artifacts.
+                unexpected += IsExpectedJobFailure(ex) ? 0 : 1;
             }
 
             reconciliationFailures++;
@@ -153,6 +195,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
                 done = false;
+                unexpected += IsExpectedJobFailure(ex) ? 0 : 1;
             }
 
             if (done)
@@ -165,13 +208,43 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
         }
 
-        return new ImportSweepResult(expired, erased, failures, reconciled, staged, reconciliationFailures, outcomesReconciled);
+        return new ImportSweepResult(expired, erased, failures, reconciled, staged, reconciliationFailures, outcomesReconciled, expiryFailures, stagingFailures, stopped, unexpected);
     }
 
-    /// <summary>A failure confined to one job: the sweep continues with the next one (review M3 c). A requested cancellation is not one.</summary>
-    private static bool IsJobFailure(Exception ex, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// A failure confined to one job: the sweep continues with the next one (review M3 c; third AI review M-B). Every exception is one, except a
+    /// requested cancellation (the Worker is stopping), so neither a store failure nor an unexpected exception of one job ends the sweep or keeps
+    /// the job from being counted.
+    /// </summary>
+    private static bool IsJobFailure(Exception ex, CancellationToken cancellationToken) => !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested);
+
+    /// <summary>
+    /// The failures the sweeper expects of one job: an outage (the Authority, storage, the key service, a timeout), a business refusal (a busy
+    /// organization lock), an integrity failure, or a store failure — a concurrency conflict on the job revision (another sweeper or a step
+    /// updated the job), a guard or constraint refusal, a lost connection — recognised by type name (EF Core's <c>DbUpdateException</c>, which
+    /// <c>DbUpdateConcurrencyException</c> derives from, and Npgsql's <c>NpgsqlException</c>, which <c>PostgresException</c> derives from) because
+    /// Application references neither (the precedent of <c>FieldProtectionMigrationService</c>; no exception translation is added to the store,
+    /// so no other catch site changes). Anything else is still confined and counted, as unexpected.
+    /// </summary>
+    internal static bool IsExpectedJobFailure(Exception ex) =>
         ex is AuthorityClientException or HttpRequestException or IOException or ImportIntegrityException or BusinessException or Documents.Ports.EncryptionUnavailableException
-        || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested);
+            or OperationCanceledException or TimeoutException
+        || IsStoreFailure(ex);
+
+    /// <summary>Whether <paramref name="ex"/> is a database store failure (by type name; see <see cref="IsExpectedJobFailure"/>).</summary>
+    internal static bool IsStoreFailure(Exception ex)
+    {
+        ArgumentNullException.ThrowIfNull(ex);
+        for (var type = ex.GetType(); type is not null; type = type.BaseType)
+        {
+            if (type.Name is "DbUpdateException" or "NpgsqlException")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The evidence reconciliation of a terminal, approved job, from the workload's evidence (item 4, review minor 1, and WP-0 §3.14):
@@ -184,17 +257,18 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     /// written by this pass, or by a concurrent one that lost the race) is crypto-erased in this transaction, and a report this pass wrote that
     /// is no longer needed (another pass reconciled the outcomes first) is crypto-erased too.</item>
     /// <item>Duplicate detection with an unreconciled ledger: the ledger entries of the committed records, then the job is marked reconciled;
-    /// stored evidence that is not whole is an integrity failure (thrown after the outcome correction commits; the ledger stays unreconciled).</item>
+    /// stored evidence that is not whole is reported (<c>LedgerBroken</c>, after the outcome correction commits; the ledger stays unreconciled)
+    /// and handled by the caller as an integrity failure.</item>
     /// </list>
     /// When the artifacts are already erased, the MACs of the job's rows that did not commit are cleared afterwards (minor 5). Returns which of
     /// the two reconciliations this pass completed.
     /// </summary>
-    private async Task<(bool Ledger, bool Outcomes)> ReconcileAsync(ImportJob job, CancellationToken cancellationToken)
+    private async Task<(bool Ledger, bool Outcomes, bool LedgerBroken)> ReconcileAsync(ImportJob job, CancellationToken cancellationToken)
     {
         var evidence = await reconciler.EvidenceAsync(null, job, cancellationToken).ConfigureAwait(false);
         if (!ImportEvidenceReconciler.IsCompleteEvidence(job, evidence))
         {
-            return (false, false);
+            return (false, false, false);
         }
 
         ImportJobPart? report = null;
@@ -225,7 +299,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
             if (tracked is null || !ImportJobStates.IsTerminal(tracked.ImportJobState) || tracked.AuthorityImportAuthorizationId != job.AuthorityImportAuthorizationId)
             {
-                return (false, false);
+                return (false, false, false);
             }
 
             var now = clock.GetUtcNow();
@@ -297,17 +371,12 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
         }
 
-        if (ledgerBroken)
-        {
-            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
-        }
-
         if (erased && (ledgerDone || outcomesDone))
         {
             await ClearUncommittedMacsAsync(job, cancellationToken).ConfigureAwait(false);
         }
 
-        return (ledgerDone, outcomesDone);
+        return (ledgerDone, outcomesDone, ledgerBroken);
     }
 
     /// <summary>
@@ -361,14 +430,48 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
 
             var now = clock.GetUtcNow();
-            tracked.LedgerReconciliationAttemptCount++;
-            tracked.LedgerReconciliationAttemptedOn = tracked.LedgerReconciliationAttemptedOn is { } last && last > now ? last : now;
+            tracked.EvidenceReconciliationAttemptCount++;
+            tracked.EvidenceReconciliationAttemptedOn = tracked.EvidenceReconciliationAttemptedOn is { } last && last > now ? last : now;
             ImportJobLifecycle.Touch(tracked, now);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
         {
-            // The attempt is not counted; the job keeps its place and is retried.
+            // The attempt is not counted (most often a concurrent update of the job, which is then the newer state); the job is retried.
+        }
+    }
+
+    /// <summary>
+    /// Third AI review minor 4: marks a terminal job's evidence reconciliation stopped after an integrity failure (set once, with the failed attempt
+    /// counted), so the sweeper does not retry it every sweep; true when the job is marked (or already was).
+    /// </summary>
+    private async Task<bool> StopReconciliationAsync(ImportJob job, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+            var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
+            if (tracked is null || !ImportJobStates.IsTerminal(tracked.ImportJobState) || tracked.AuthorityImportAuthorizationId is null)
+            {
+                return false;
+            }
+
+            if (tracked.EvidenceReconciliationStoppedOn is not null)
+            {
+                return true;
+            }
+
+            var now = clock.GetUtcNow();
+            tracked.EvidenceReconciliationAttemptCount++;
+            tracked.EvidenceReconciliationAttemptedOn = tracked.EvidenceReconciliationAttemptedOn is { } last && last > now ? last : now;
+            tracked.EvidenceReconciliationStoppedOn = now;
+            ImportJobLifecycle.Touch(tracked, now);
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
+        {
+            return false; // counted as a failed attempt instead; the next sweep records the (deduplicated) incident again and retries the stop
         }
     }
 
@@ -419,8 +522,22 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         if (job.AuthorityImportAuthorizationId is { } authorizationId)
         {
             await authority.RevokeAsWorkloadAsync(new AuthorityRevokeImportRequest(job.TenantId, authorizationId, null, "EXPIRED"), cancellationToken).ConfigureAwait(false);
-            var evidence = await reconciler.EvidenceAsync(null, job, cancellationToken).ConfigureAwait(false);
-            await reconciler.FinalizeAsync(null, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, ImportJobStates.Failed, ImportErrorCodes.Expired, cancellationToken).ConfigureAwait(false);
+            List<AuthorityImportItemEvidence> evidence;
+            var integrityFailed = false;
+            try
+            {
+                evidence = await reconciler.EvidenceAsync(null, job, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ImportIntegrityException ex)
+            {
+                // Third AI review minor 4: the job still expires; its outcomes stay provisional and its reconciliation is marked stopped.
+                await IntegrityIncidentAsync(job, ex).ConfigureAwait(false);
+                evidence = [];
+                integrityFailed = true;
+            }
+
+            await reconciler.FinalizeAsync(null, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, ImportJobStates.Failed, ImportErrorCodes.Expired, cancellationToken,
+                evidenceIntegrityFailed: integrityFailed).ConfigureAwait(false);
             return;
         }
 
@@ -479,15 +596,17 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         var reconciled = false;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            // A late outcome reconciliation may have written a corrected report meanwhile (WP-0 §3.14): the job is marked erased only when no
-            // part is left; otherwise the next sweep erases that report first. (A report written after this check finds the job erased, or loses
-            // its job update to this one, and is crypto-erased by the reconciliation itself.)
+            // Third AI review M-A: the job is loaded first, then the parts are checked. A late outcome reconciliation writes its corrected report
+            // (a part) before it commits its job update (WP-0 §3.14), so either that report is already visible here (the job is not marked
+            // erased; the next sweep erases the report first), or the reconciliation's job update commits after this load and this update then
+            // fails on the job revision (a concurrency token; the next sweep erases the report first), or this update commits first and the
+            // reconciliation's update fails (the job stays provisional and erased, and its next pass crypto-erases the report it left).
+            var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
             if ((await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).Any(p => p.PartPurgedOn is null))
             {
                 return false;
             }
 
-            var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
             if (tracked is not null && tracked.ArtifactsErasedOn is null)
             {
                 tracked.SealedJobSeedBytes = null;

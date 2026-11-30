@@ -21,6 +21,14 @@ export const IMPORT_PAUSE_STATEMENT =
 export const IMPORT_OUTCOMES_PROVISIONAL =
   "The import ended while the authorization service could not be reached, so these counts and the report are provisional: a record imported just before the end may still show as not started. They are corrected automatically from the authorization service's records once it is available again.";
 
+/**
+ * Third AI review minor 4 (WP-0 §3.14): provisional counts whose correction stopped because the authorization service's records for this import
+ * failed a security verification (`outcomesCorrectionStopped`; a security incident was recorded). Not an outage: they are not corrected
+ * automatically, so the outage sentence above would be wrong.
+ */
+export const IMPORT_OUTCOMES_CORRECTION_STOPPED =
+  "These counts and the report are provisional and will not be corrected automatically: the authorization service's records for this import failed a security verification, and a security incident was recorded. A record imported just before the end may still show as not started. Ask a security administrator before importing these rows again.";
+
 export const IMPORT_FORM_LIST_HELP =
   "This list shows the forms you can create records in. Importing also requires the import permission on the form, which a security administrator grants: being able to create records does not by itself allow importing them. The import permission is checked when you start and at every later step. Records are created in the form's current published version.";
 
@@ -213,7 +221,7 @@ const ISSUE_TEXT: Record<string, string> = {
   EXCLUDED_BY_MAPPING: "Values marked Do not import were left out",
   DUPLICATE_EXCLUDED: "Left out as a duplicate, as you chose",
   IMPORT_DUPLICATE_DETECTED: "Not imported: another import already imported a record with this source key",
-  IMPORT_DUPLICATE_IN_ACTIVE_IMPORT: "Not imported: another import that has not finished may already have imported a record with this source key",
+  IMPORT_DUPLICATE_IN_ACTIVE_IMPORT: "Not imported: another import that has not finished has this source key and may import, or may already have imported, its record. Re-import these rows after the other import ends",
   FORM_NOT_IMPORTABLE: "Its form cannot be imported into",
   FIELD_NOT_IMPORTABLE: "A field cannot receive imported values",
   DOCUMENT_NOT_PERMITTED: "A document is not allowed in this field",

@@ -18,9 +18,15 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
             try
             {
                 var result = await sweeper.SweepAsync(stoppingToken).ConfigureAwait(false);
-                if (result.ExpiredJobs + result.ErasedJobs + result.ErasureFailures + result.LedgerReconciledJobs > 0)
+                if (result.AnyActivity)
                 {
-                    LogSwept(logger, result.ExpiredJobs, result.ErasedJobs, result.ErasureFailures, result.LedgerReconciledJobs);
+                    LogSwept(logger, result.ExpiredJobs, result.ExpiryFailures, result.ErasedJobs, result.ErasureFailures, result.LedgerReconciledJobs, result.OutcomesReconciledJobs,
+                        result.EvidenceReconciliationFailures, result.EvidenceReconciliationsStopped, result.OpenJobLedgersStaged, result.OpenJobLedgerFailures);
+                }
+
+                if (result.UnexpectedJobFailures > 0)
+                {
+                    LogUnexpected(logger, result.UnexpectedJobFailures);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -48,8 +54,12 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
     [LoggerMessage(Level = LogLevel.Information, Message = "Import sweeper started (interval {IntervalSeconds} s).")]
     private static partial void LogStarted(ILogger logger, int intervalSeconds);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Import sweep: {Expired} expired, {Erased} erased, {Failures} erasure failures, {Reconciled} duplicate ledgers reconciled.")]
-    private static partial void LogSwept(ILogger logger, int expired, int erased, int failures, int reconciled);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Import sweep: {Expired} expired ({ExpiryFailures} failed), {Erased} erased ({ErasureFailures} failed), {LedgersReconciled} duplicate ledgers and {OutcomesReconciled} outcomes reconciled ({ReconciliationFailures} failed, {ReconciliationsStopped} stopped on an integrity failure), {OpenLedgersStaged} open-job ledgers staged ({OpenLedgerFailures} failed).")]
+    private static partial void LogSwept(ILogger logger, int expired, int expiryFailures, int erased, int erasureFailures, int ledgersReconciled, int outcomesReconciled, int reconciliationFailures,
+        int reconciliationsStopped, int openLedgersStaged, int openLedgerFailures);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: {Count} job failures of an unexpected kind (each confined to its job and counted).")]
+    private static partial void LogUnexpected(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweeper transient failure {ExceptionType}.")]
     private static partial void LogLoopError(ILogger logger, string exceptionType);

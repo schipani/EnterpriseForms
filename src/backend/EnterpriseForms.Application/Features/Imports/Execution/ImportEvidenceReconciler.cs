@@ -29,11 +29,14 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Every evidence page of the job's authorization, as the user (or, for the sweeper, as the business workload).</summary>
-    public async Task<List<AuthorityImportItemEvidence>> EvidenceAsync(RequestContext? context, ImportJob job, CancellationToken cancellationToken)
+    /// <summary>
+    /// Every evidence page of the job's authorization, as the user (or, for the sweeper, as the business workload), with the approved item count
+    /// the Authority reported (third AI review minor 6: the evidence is complete only when it holds exactly that many distinct items).
+    /// </summary>
+    public async Task<ImportEvidenceItems> EvidenceAsync(RequestContext? context, ImportJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        var items = new List<AuthorityImportItemEvidence>();
+        var items = new ImportEvidenceItems();
         int? offset = 0;
         while (offset is { } next)
         {
@@ -49,6 +52,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             }
 
             items.AddRange(page.Items);
+            items.ObserveApprovedItemCount(page.ApprovedItemCount);
             offset = page.NextOffset is { } n && n > next ? n : null;
         }
 
@@ -130,12 +134,16 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         return job.ApprovedKeyedItemCount is { } expected && stored == expected && job.SourceKeyedDigestHex is { Length: 64 } && job.SourceDigestMacKeyVersion is >= 1;
     }
 
-    /// <summary>Whether <paramref name="evidence"/> is the job's complete evidence: an approved job has at least one approved item, so an empty list means the evidence could not be read.</summary>
+    /// <summary>
+    /// Whether <paramref name="evidence"/> is the job's complete evidence: read through <see cref="EvidenceAsync"/>, and holding exactly the
+    /// approved item count every page reported, as distinct items (third AI review minor 6; an approved job has at least one approved item, so an
+    /// empty list, or a list that was not read from the Authority, is never complete). Only then are the outcomes marked evidence-derived.
+    /// </summary>
     public static bool IsCompleteEvidence(ImportJob job, IReadOnlyCollection<AuthorityImportItemEvidence> evidence)
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(evidence);
-        return job.AuthorityImportAuthorizationId is null || evidence.Count > 0;
+        return job.AuthorityImportAuthorizationId is null || evidence is ImportEvidenceItems { IsComplete: true };
     }
 
     /// <summary>
@@ -150,15 +158,27 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     }
 
     /// <summary>
+    /// Third AI review minor 4: whether a job's provisional outcomes will never be corrected automatically, because its evidence reconciliation
+    /// stopped on an integrity failure (the Authority's evidence is not the job's; an incident was recorded). Not an outage.
+    /// </summary>
+    public static bool OutcomesCorrectionStopped(ImportJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return OutcomesProvisional(job) && job.EvidenceReconciliationStoppedOn is not null;
+    }
+
+    /// <summary>
     /// The row outcome changes a late reconciliation may make on a job that has already ended: only toward the evidence's "the record exists" outcomes
     /// (a not-started item that the Authority shows registered, committed under the import or committed otherwise; a registered item that the
-    /// Authority shows committed). Never away from <c>Committed</c>, never toward <c>NotStarted</c>, and a business-derived <c>DataError</c>
-    /// (refused before or by the create path) stays one.
+    /// Authority shows committed). Never away from <c>Committed</c> and never toward <c>NotStarted</c>. A business-derived <c>DataError</c>
+    /// (refused before or by the create path) stays one, unless the Authority shows the record committed under this import: then it is
+    /// <c>Committed</c>, as the job's end derives it (<see cref="OutcomeOf"/>; third AI review minor 3: the late correction agrees with the end).
     /// </summary>
     public static bool IsEvidenceCorrection(string recordedOutcome, string derivedOutcome) =>
         recordedOutcome == derivedOutcome
         || (recordedOutcome == ImportRowOutcomes.NotStarted && derivedOutcome is ImportRowOutcomes.RegisteredNotCommitted or ImportRowOutcomes.ChangedOutsideImport or ImportRowOutcomes.Committed)
-        || (recordedOutcome == ImportRowOutcomes.RegisteredNotCommitted && derivedOutcome is ImportRowOutcomes.ChangedOutsideImport or ImportRowOutcomes.Committed);
+        || (recordedOutcome == ImportRowOutcomes.RegisteredNotCommitted && derivedOutcome is ImportRowOutcomes.ChangedOutsideImport or ImportRowOutcomes.Committed)
+        || (recordedOutcome == ImportRowOutcomes.DataError && derivedOutcome == ImportRowOutcomes.Committed);
 
     /// <summary>
     /// Applies <paramref name="evidence"/> to <paramref name="rows"/> (outcomes, committed document versions, the report codes) and returns the
@@ -274,8 +294,10 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     /// corrects them from the evidence later.
     /// </para>
     /// </summary>
+    /// <param name="evidenceIntegrityFailed">The evidence read failed an integrity verification (third AI review minor 4): the caller recorded the
+    /// incident; the job's evidence reconciliation is marked stopped in the terminal transaction, so the sweeper does not retry it.</param>
     public async Task FinalizeAsync(RequestContext? context, Guid importJobId, Guid tenantId, Guid requesterUserId, IReadOnlyList<AuthorityImportItemEvidence> evidence, string terminalState, string? reasonCode, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, int>? expectedDocuments = null)
+        IReadOnlyDictionary<string, int>? expectedDocuments = null, bool evidenceIntegrityFailed = false)
     {
         ImportJob? job;
         List<ImportJobRow> rows;
@@ -378,6 +400,10 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             {
                 tracked.OutcomeEvidenceReadOn = now;
             }
+            else if (tracked.AuthorityImportAuthorizationId is not null && evidenceIntegrityFailed)
+            {
+                tracked.EvidenceReconciliationStoppedOn = now;
+            }
 
             if (reasonCode is not null)
             {
@@ -444,3 +470,30 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
 /// <summary>The evidence-derived counts of a job's rows (<see cref="ImportEvidenceReconciler.ApplyEvidence"/>), and how many row outcomes changed.</summary>
 public sealed record ImportEvidenceTotals(int CommittedItemCount, int RegisteredOnlyItemCount, int NotStartedItemCount, int RejectedDocumentCount, int CommittedDocumentVersionCount,
     int DocumentVersionsMissing, int QuarantinedHeadCount, int CorrectedRowCount);
+
+/// <summary>
+/// The evidence items of one job as <see cref="ImportEvidenceReconciler.EvidenceAsync"/> read them from the Authority, with the approved item count
+/// its pages reported (third AI review minor 6). Complete only when every page reported the same count and the items are exactly that many
+/// distinct item paths.
+/// </summary>
+#pragma warning disable CA1710 // An evidence list: the name says what it holds.
+public sealed class ImportEvidenceItems : List<AuthorityImportItemEvidence>
+#pragma warning restore CA1710
+{
+    private bool consistent = true;
+
+    /// <summary>The approved item count the Authority reported (null before the first page).</summary>
+    public int? ApprovedItemCount { get; private set; }
+
+    public bool IsComplete => consistent && ApprovedItemCount is > 0 && Count == ApprovedItemCount && this.Select(e => e.ItemPath).Distinct(StringComparer.Ordinal).Count() == Count;
+
+    internal void ObserveApprovedItemCount(int approvedItemCount)
+    {
+        if (ApprovedItemCount is { } seen && seen != approvedItemCount)
+        {
+            consistent = false;
+        }
+
+        ApprovedItemCount ??= approvedItemCount;
+    }
+}

@@ -14395,6 +14395,10 @@
           "outcomesProvisional": {
             "type": "boolean",
             "default": false
+          },
+          "outcomesCorrectionStopped": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
