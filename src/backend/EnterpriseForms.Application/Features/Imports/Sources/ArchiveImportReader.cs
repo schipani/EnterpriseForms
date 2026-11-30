@@ -608,6 +608,15 @@ public static class ArchiveImportReader
         // archive rebuilt in any other order (even with consistent headers, CRCs and contiguous data) is refused.
         var expectedOrder = manifest.Entries.Select(e => e.EntryName).Append(ExportEntryNames.Manifest).Append(ExportEntryNames.ManifestSignature).ToList();
         var actualOrder = entries.OrderBy(e => e.Index).ToList();
+
+        // Fifth AI review (defence in depth for c7da237d): the two lists have the same length too, so the positional comparison below covers
+        // every expected entry (the checks above already imply it: each listed entry is present once, and the manifest and its signature are
+        // found earlier).
+        if (actualOrder.Count != expectedOrder.Count)
+        {
+            throw Invalid("the archive's entries are not in the signed manifest's order");
+        }
+
         for (var position = 0; position < actualOrder.Count; position++)
         {
             if (position >= expectedOrder.Count || !string.Equals(actualOrder[position].Name, expectedOrder[position], StringComparison.Ordinal))

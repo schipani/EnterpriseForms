@@ -640,11 +640,28 @@ public sealed class ImportExecutionService(
                     return; // a registration without a head, or an item still waiting for its parent: the next step continues
                 }
 
+                // Fifth AI review F1-4: the Authority revokes the authorization before the evidence the job ends with is read, as StopAsync
+                // does. A first content head is committed only under a live authorization, checked under the Authority's organization lock that
+                // the revocation also takes, so after it no step whose lease expired while it was still inside the create path can commit a
+                // record that the final evidence, the outcomes and the ledger reconciliation would miss. A revocation that cannot be made (an
+                // outage) pauses the job with its authorization still live: nothing has ended, and the next step completes it.
+                await RevokeForCompletionAsync(context, job, cancellationToken).ConfigureAwait(false);
+                ImportEvidenceItems closed;
+                try
+                {
+                    closed = await reconciler.EvidenceAsync(context, job, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+                {
+                    // Revoked, but the evidence could not be read: the job ends with provisional outcomes and an unreconciled ledger (its rows keep
+                    // holding their keys), and the sweeper derives both from the evidence later, as after a stop.
+                    closed = [];
+                }
+
                 // B2 and item 4: FinalizeAsync writes the final evidence's committed records, and the source digest entry, to the ledger in the
                 // same transaction as the terminal state.
-                await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, final, ImportJobStates.Completed, null, cancellationToken,
+                await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, closed, ImportJobStates.Completed, null, CancellationToken.None,
                     items.Values.ToDictionary(i => i.ItemPath, i => i.Documents.Count, StringComparer.Ordinal)).ConfigureAwait(false);
-                await RevokeQuietlyAsync(context, job, "COMPLETED", cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -991,7 +1008,7 @@ public sealed class ImportExecutionService(
         }
         catch (BusinessException ex)
         {
-            return await RefusedItemAsync(context, job, item, evidenceOrdinal, [new ImportIssue(CodeOf(ex.ErrorCode))], cancellationToken).ConfigureAwait(false);
+            return await RefusedItemAsync(context, job, item, evidenceOrdinal, [new ImportIssue(CreatePathIssueCode(ex.ErrorCode))], cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex)
         {
@@ -1013,8 +1030,10 @@ public sealed class ImportExecutionService(
     /// </summary>
     private async Task<bool> RefusedItemAsync(RequestContext context, ImportJob job, ImportPlannedItem item, int evidenceOrdinal, IReadOnlyList<ImportIssue> issues, CancellationToken cancellationToken)
     {
-        if (!job.DuplicateDetectionEnabled)
+        if (!job.DuplicateDetectionEnabled || item.SourceRecordKey is not { Length: > 0 })
         {
+            // Fifth AI review F1-2: an item without a source record key holds no key for other imports (it has no stored MAC), so, as at
+            // CommitItemAsync, its refusal takes no organization lock and asks the Authority nothing.
             await DataErrorAsync(job, item, issues, cancellationToken).ConfigureAwait(false);
             return false;
         }
@@ -1647,6 +1666,14 @@ public sealed class ImportExecutionService(
     private static string CodeOf(string? code) =>
         code is { Length: > 0 and <= 64 } && code.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_') ? code : ImportErrorCodes.ItemRefused;
 
+    /// <summary>
+    /// Fifth AI review F1-3: the issue code of a create path's refusal (<see cref="CodeOf"/>), except that a duplicate yield code
+    /// (<see cref="ImportErrorCodes.DuplicateYieldCodes"/>) becomes <see cref="ImportErrorCodes.ItemRefused"/>: only the import's own yield
+    /// writes those codes, so a row whose create path refused (possibly after the Authority committed) can never pose as a yield and stop
+    /// holding its key for other imports.
+    /// </summary>
+    internal static string CreatePathIssueCode(string? code) => CodeOf(code) is var known && ImportErrorCodes.DuplicateYieldCodes.Contains(known) ? ImportErrorCodes.ItemRefused : known;
+
     private static string RetryableCode(string? code) => CodeOf(code) is var known && known != ImportErrorCodes.ItemRefused ? known : ImportErrorCodes.StorageUnavailable;
 
     /// <summary>The approval's ledger MACs (item 4): the key version, the MAC of every approved keyed item by item path, and the source digest.</summary>
@@ -1938,6 +1965,24 @@ public sealed class ImportExecutionService(
 
         await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, to, code, CancellationToken.None, evidenceIntegrityFailed: evidenceIntegrityFailed).ConfigureAwait(false);
         _ = cancellationToken;
+    }
+
+    /// <summary>
+    /// Fifth AI review F1-4: the revocation that precedes the evidence a completed job ends with. Unlike <see cref="RevokeQuietlyAsync"/> it is
+    /// not best effort: an outage pauses the job (its authorization stays live, so the next step completes it) and an Authority refusal is
+    /// handled as every other Authority refusal of the import (<see cref="CheckRefusedAsync"/>). An authorization already revoked is
+    /// acknowledged by the Authority as such.
+    /// </summary>
+    private async Task RevokeForCompletionAsync(RequestContext context, ImportJob job, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, job.AuthorityImportAuthorizationId!.Value, null, "COMPLETED"), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task RevokeQuietlyAsync(RequestContext context, ImportJob job, string reasonCode, CancellationToken cancellationToken)

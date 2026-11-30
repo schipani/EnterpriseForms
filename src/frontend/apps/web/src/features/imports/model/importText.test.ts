@@ -13,5 +13,10 @@ describe("importIssueText duplicate yields (fourth AI review F5)", () => {
     expect(text).toMatch(/will not be confirmed automatically/);
     expect(text).toMatch(/Ask a security administrator/);
     expect(text).not.toMatch(/after the other import ends/);
+    // Fifth AI review F5-1: the importer learns only that the other import's results could not be verified, never that another import
+    // failed a security verification or had a security incident.
+    expect(text).toMatch(/its results could not be verified/);
+    expect(text).not.toMatch(/security verification/);
+    expect(text).not.toMatch(/incident/);
   });
 });

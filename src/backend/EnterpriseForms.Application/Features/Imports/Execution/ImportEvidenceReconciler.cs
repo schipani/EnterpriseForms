@@ -62,8 +62,9 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     /// <summary>
     /// Fourth AI review F1 (b): the Authority's evidence of one item of the job, as the user: the one-item page at the item's Authority ordinal
     /// (<paramref name="itemOrdinal"/>, the ordinal its evidence carried), checked against the bound job and authorization as
-    /// <see cref="EvidenceAsync"/> does; when that page holds another item, every page is read and the item found by path. Null when the
-    /// Authority holds no such item.
+    /// <see cref="EvidenceAsync"/> does. Null when that page does not hold the item (fifth AI review F1-1: a page that holds another item is
+    /// treated as unreadable, never answered by a scan of every page, since the caller holds the organization's import lock; the row then stays
+    /// a data error that holds its key, fail closed, and the job's next step, its end or the sweeper derive a commit from the full evidence).
     /// </summary>
     public async Task<AuthorityImportItemEvidence?> ItemEvidenceAsync(RequestContext context, ImportJob job, int itemOrdinal, string itemPath, CancellationToken cancellationToken)
     {
@@ -75,8 +76,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             throw new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false);
         }
 
-        return page.Items.SingleOrDefault(i => i.ItemPath == itemPath)
-               ?? (await EvidenceAsync(context, job, cancellationToken).ConfigureAwait(false)).SingleOrDefault(i => i.ItemPath == itemPath);
+        return page.Items.Count == 1 && page.Items[0].ItemPath == itemPath ? page.Items[0] : null;
     }
 
     /// <summary>

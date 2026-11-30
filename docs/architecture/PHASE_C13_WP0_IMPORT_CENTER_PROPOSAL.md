@@ -953,6 +953,41 @@ tests `C13ImportFourthReviewTests`; Stage B not run):
   and exception type name (`ImportSweepResult.UnexpectedFailures`; never the message or a payload), and the Worker logs one warning per job
   besides the count.
 
+Fifth AI review of the Import Center (one Claude Code subagent, 2026-11-30; not an independent human review; Dev/Test, unreviewed; contract
+tests `C13ImportFifthReviewTests`; Stage B not run):
+
+- **Completion revokes before the final evidence read (F1-4, verified real).** The completion path read the final evidence and ran
+  `FinalizeAsync` (outcomes from the evidence, ledger marked reconciled, the job no longer a holder) before it revoked the authorization;
+  `StopAsync` revokes first. The Authority checks the import authorization's liveness at Prepare and again at Commit of a first content head,
+  under the organization lock that the revocation also takes (`ImportContentGuard`), but it knows nothing of the business step lease, so a
+  step whose lease expired while it was still inside the create path could land a first commit after the final read: a record with no ledger
+  entry under a reconciled job, which another import of the key would then import again. The completion now revokes first
+  (`RevokeForCompletionAsync`, not best effort: an outage pauses the job with its authorization still live, and the next step completes it;
+  an Authority refusal is handled as every other), then reads the evidence it ends with (readable after revocation); if that read fails after
+  the revocation, the job ends with provisional outcomes and an unreconciled ledger, which the sweeper derives later, as after a stop. A
+  late first commit after the revocation is refused (`IMPORT_AUTHORIZATION_NOT_LIVE_BEFORE_COMMIT`). The contract test fails without the
+  change. Not changed (recorded): `StopAsync` and the sweeper's expiry still revoke best effort, so when the revocation itself fails at a stop
+  the same window exists until the authorization expires. Consequence of revoking first (expected, not tested): when the terminal
+  transaction itself fails after the revocation (a database failure), the job's next step meets a revoked authorization and ends the job
+  `Failed` (`IMPORT_AUTHORIZATION_REVOKED`) instead of `Completed`, with the outcomes and the ledger still derived from the evidence.
+- **Valid item count in the approval binding (F4-1).** `valid_item_count`, which bounds the late correction (fourth review F4), was not in the
+  `IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE` list, so the runtime role could raise it between approval and the job's end. It is now (unmerged
+  migration `BusinessC13ImportLedgerEvidence` edited in place again; recreate dev and sectest databases), with the contract tests' guard
+  emulation, the architecture test and the Stage B migration test (refused as the runtime role and as the attacker, on an approved and a
+  terminal job; still set by the dry run before approval).
+- **Minors.** (F1-1) The refusal's one-item evidence read no longer falls back to reading every evidence page (up to N/250 Authority calls)
+  under the organization's import lock when the page holds another item: such a page is treated as unreadable and the row stays a data error
+  that holds its key (fail closed), corrected later from the full evidence. (F1-2) The refusal of an item without a source record key takes no
+  organization lock and asks the Authority nothing, as at `CommitItemAsync` (such an item holds no key). (F1-3) A create-path refusal whose
+  code is one of the three yield codes (`IMPORT_DUPLICATE_DETECTED`, `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT`,
+  `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT`) is recorded as `IMPORT_ITEM_REFUSED`, so a row refused after a commit can never pose as a yield.
+  (F5-1) The `IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT` sentence now says that the other import's results could not be verified, and no
+  longer says that its records failed a security verification or that a security incident was recorded (the importer learns nothing about
+  another import's incident). (c7da237d defence in depth) The archive reader's entry-order check also compares the two lists' lengths.
+- **Availability (recorded, unchanged).** A data error that is not a yield, of an open or unreconciled import, blocks its source key for
+  every other import of the organization until that import ends with a reconciled ledger; while its reconciliation is stopped on an
+  integrity failure that is unbounded, until an operator resolves it (Phase C16). Fail closed, availability only.
+
 ## 4. Revocation and G10
 
 These events are checked before every step, content commit and document Begin/Commit, and the Authority also enforces them:

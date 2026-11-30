@@ -22,7 +22,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
         /// <c>import_jobs.outcome_evidence_read_on</c> is set once, on an approved terminal job, when its outcomes were derived from the Authority's
         /// complete evidence; the update that sets it on a job that has already ended may correct the job's committed, registered-only, not-started
         /// and committed document version counts in the evidence direction only (committed and document versions never fall, not started never
-        /// rises, registered-only plus not started never rises, and the three never exceed the job's approved (valid) item count, which is frozen
+        /// rises, registered-only plus not started never rises, and the three never exceed the job's approved (valid) item count, which the approval binding freezes from the approval on (fifth AI review F4-1) and is frozen
         /// on a terminal job, so Invalid and Excluded rows can never be counted (fourth AI review F4): a business data error that the
         /// evidence shows committed under the import may become committed, third AI review minor 3); otherwise a terminal job's counts stay
         /// frozen. The queue index serves both reconciliations. Third AI review: the sweeper's attempt counters are
@@ -61,6 +61,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                        OR NEW.validator_rule_set_version IS DISTINCT FROM OLD.validator_rule_set_version OR NEW.job_seed_key_reference IS DISTINCT FROM OLD.job_seed_key_reference
                        OR NEW.job_seed_attempt_id IS DISTINCT FROM OLD.job_seed_attempt_id OR NEW.approved_on IS DISTINCT FROM OLD.approved_on
                        OR NEW.approved_keyed_item_count IS DISTINCT FROM OLD.approved_keyed_item_count
+                       OR NEW.valid_item_count IS DISTINCT FROM OLD.valid_item_count
                        OR NEW.sealed_job_seed_bytes IS DISTINCT FROM OLD.sealed_job_seed_bytes AND NEW.sealed_job_seed_bytes IS NOT NULL
                        OR NEW.job_seed_wrapped_key_bytes IS DISTINCT FROM OLD.job_seed_wrapped_key_bytes AND NEW.job_seed_wrapped_key_bytes IS NOT NULL) THEN
                     RAISE EXCEPTION 'IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE' USING ERRCODE = 'check_violation';

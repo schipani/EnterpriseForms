@@ -258,7 +258,10 @@ public sealed class C13ImportSchemaTests
             + "                                        AND j.artifacts_erased_on IS NOT NULL AND j.ledger_reconciled_on IS NOT NULL AND j.outcome_evidence_read_on IS NOT NULL)) THEN\n"
             + "                    RAISE EXCEPTION 'IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE' USING ERRCODE = 'check_violation';\n"
             + "                END IF;\n";
-        const string KeyedCountBound = "                       OR NEW.approved_keyed_item_count IS DISTINCT FROM OLD.approved_keyed_item_count\n";
+        // The approved keyed item count and (fifth AI review F4-1) the approved (valid) item count that bounds the late correction are frozen
+        // by the approval binding.
+        const string KeyedCountBound = "                       OR NEW.approved_keyed_item_count IS DISTINCT FROM OLD.approved_keyed_item_count\n"
+            + "                       OR NEW.valid_item_count IS DISTINCT FROM OLD.valid_item_count\n";
         const string AttemptsForwardOnly = "                IF NEW.evidence_reconciliation_attempt_count < OLD.evidence_reconciliation_attempt_count\n"
             + "                   OR OLD.evidence_reconciliation_attempted_on IS NOT NULL AND (NEW.evidence_reconciliation_attempted_on IS NULL OR NEW.evidence_reconciliation_attempted_on < OLD.evidence_reconciliation_attempted_on) THEN\n"
             + "                    RAISE EXCEPTION 'IMPORT_JOB_EVIDENCE_ATTEMPTS_FORWARD_ONLY' USING ERRCODE = 'check_violation';\n"

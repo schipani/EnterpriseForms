@@ -534,6 +534,16 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Accepted(Runtime($"UPDATE import_jobs SET approved_keyed_item_count = 1, import_job_revision = import_job_revision + 1 {v};"));
         Refused(Runtime($"UPDATE import_jobs SET approved_keyed_item_count = -1, import_job_revision = import_job_revision + 1 {v};"), "ck_import_jobs_evidence_attempts");
 
+        // Fifth AI review F4-1: the approved (valid) item count, which bounds the late correction, is part of the approval binding too: the
+        // runtime cannot raise it between approval and the job's end (or lower it), nor together with a correction, and neither can a DBA with
+        // the triggers enabled; before approval the dry run still sets it.
+        Refused(Runtime($"UPDATE import_jobs SET valid_item_count = valid_item_count + 1, import_job_revision = import_job_revision + 1 {a};"), "IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE");
+        Refused(Runtime($"UPDATE import_jobs SET valid_item_count = 0, import_job_revision = import_job_revision + 1 {a};"), "IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE");
+        Refused(Runtime($"UPDATE import_jobs SET valid_item_count = valid_item_count + 1, import_job_revision = import_job_revision + 1 {c};"), "IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE");
+        Refused(Attacker($"UPDATE import_jobs SET valid_item_count = valid_item_count + 1, import_job_revision = import_job_revision + 1 {a};"), "IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE");
+        Refused(Attacker($"UPDATE import_jobs SET valid_item_count = valid_item_count + 1, import_job_revision = import_job_revision + 1 {c};"), "IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE");
+        Accepted(Runtime($"UPDATE import_jobs SET valid_item_count = valid_item_count + 1, import_job_revision = import_job_revision + 1 {v};"));
+
         // Review minor 5: a stored MAC may be cleared (both columns, the outcome unchanged) only on a row whose outcome is not a commit, of a job
         // that is terminal, erased and reconciled. A committed row's MAC is never cleared; nor is any MAC before erasure, or of an unreconciled
         // job (a DBA unsets the marker in the same transaction), nor partly cleared, rewritten or cleared together with an outcome change.

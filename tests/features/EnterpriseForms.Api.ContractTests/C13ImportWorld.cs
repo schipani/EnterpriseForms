@@ -699,7 +699,8 @@ internal sealed class C13ImportWorld
                 throw new InvalidOperationException("ck_import_jobs_evidence_attempts");
             }
 
-            if (stored.AuthorityImportAuthorizationId is not null && updated.ApprovedKeyedItemCount != stored.ApprovedKeyedItemCount)
+            // The approved keyed item count and (fifth AI review F4-1) the approved (valid) item count are part of the approval binding.
+            if (stored.AuthorityImportAuthorizationId is not null && (updated.ApprovedKeyedItemCount != stored.ApprovedKeyedItemCount || updated.ValidItemCount != stored.ValidItemCount))
             {
                 throw new InvalidOperationException("IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE");
             }
@@ -895,6 +896,12 @@ internal sealed class C13ImportWorld
 
         /// <summary>Fourth AI review F1: the next this many evidence pages answer an outage (503) once each.</summary>
         public int FailNextEvidence { get; set; }
+
+        /// <summary>Fifth AI review F1-4: the next n RevokeImport calls answer 503 (an Authority outage at the revocation).</summary>
+        public int FailNextRevoke { get; set; }
+
+        /// <summary>Fifth AI review F1-4: runs once after the next successful RevokeImport, before it answers.</summary>
+        public Action? AfterNextRevoke { get; set; }
 
         /// <summary>When set, the Authority holds another layout digest for the form than the business computes (a BusinessDb layout rewrite).</summary>
         public string? RegisteredLayoutDigestOverride { get; set; }
@@ -1100,6 +1107,12 @@ internal sealed class C13ImportWorld
         private Task<AuthorityImportRevocation> Revoke(Guid? userId, AuthorityRevokeImportRequest request)
         {
             Calls.Add("Revoke");
+            if (FailNextRevoke > 0)
+            {
+                FailNextRevoke--;
+                throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true, "the Authority is unavailable");
+            }
+
             if ((request.ImportAuthorizationId is null) == (request.ImportJobId is null) || !ReasonCode().IsMatch(request.ReasonCode ?? string.Empty))
             {
                 throw Refusal("INVALID_COMMAND", 422);
@@ -1114,6 +1127,12 @@ internal sealed class C13ImportWorld
             var already = authorization.RevokedOn is not null;
             authorization.RevokedOn ??= world.Clock.GetUtcNow();
             authorization.RevocationReason ??= request.ReasonCode;
+            if (AfterNextRevoke is { } after)
+            {
+                AfterNextRevoke = null;
+                after();
+            }
+
             return Task.FromResult(new AuthorityImportRevocation(authorization.Id, authorization.JobId, authorization.RevokedOn.Value, authorization.RevocationReason!, already, Guid.CreateVersion7()));
         }
 

@@ -153,8 +153,9 @@ public static class ImportErrorCodes
 
     /// <summary>
     /// Fourth AI review F5: a record key held by another import whose results will not be confirmed automatically, because its evidence
-    /// reconciliation stopped on an integrity failure (an incident was recorded; resolution by a security administrator, Phase C16). A
-    /// per-item outcome; no value, no job identity.
+    /// reconciliation stopped on an integrity failure (resolution by a security administrator, Phase C16). A per-item outcome; no value, no
+    /// job identity. Fifth AI review F5-1: the importer's text says only that the other import's results could not be verified; it never
+    /// says that another import failed a security verification or that a security incident was recorded.
     /// </summary>
     public const string DuplicateHeldByStoppedImport = "IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT";
 
