@@ -435,6 +435,17 @@ public sealed class ImportJobHandlers(
         _ = cancellationToken;
     }
 
+    private static int IssuePriority(ImportJobRow row)
+    {
+        if (row.RowOutcomeCode != ImportRowOutcomes.Valid && row.RowOutcomeCode != ImportRowOutcomes.Committed)
+        {
+            return 0;
+        }
+
+        var parsed = ImportRowIssues.Parse(row.RowIssueCodesJson);
+        return parsed.FieldKeys.Count > 0 || parsed.Codes.Any(c => c != ImportIssueCodes.OwnerClaimIgnored) ? 1 : 2;
+    }
+
     public static async Task<ImportJobResponse> ToResponseAsync(IBusinessScope scope, ImportJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -445,6 +456,7 @@ public sealed class ImportJobHandlers(
         var reports = parts.Where(p => job.ArtifactsErasedOn is null && p.PartContentKindName == ImportPartKinds.Report && p.PartCommittedOn is not null && p.PartPurgedOn is null).Select(p => p.ReportKindName!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var issues = rows.Where(r => r.RowOutcomeCode != ImportRowOutcomes.Valid && r.RowOutcomeCode != ImportRowOutcomes.Committed
                 || (r.RowIssueCodesJson is not null && (ImportRowIssues.Parse(r.RowIssueCodesJson) is var hinted) && (hinted.Codes.Count > 0 || hinted.FieldKeys.Count > 0 || hinted.ColumnIndexes.Count > 0)))
+            .OrderBy(IssuePriority) // C-221 re-review m-4: stable; errors first, then other hints, then rows whose only hint is an ignored ownership column
             .Take(ResponseIssueLimit)
             .Select(r =>
             {

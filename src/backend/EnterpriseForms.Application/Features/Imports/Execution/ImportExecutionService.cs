@@ -971,7 +971,10 @@ public sealed class ImportExecutionService(
             var attempt = updated.RegistrationAttemptNumber;
             if (attempt > 1000)
             {
-                throw await PauseAsync(context, job, "AUTHORITY_NOT_READY", cancellationToken).ConfigureAwait(false);
+                // C-221 re-review M-1: the attempt number only grows (it is part of the idempotency key and is reset only by an effective batch, which
+                // can no longer happen past the Authority's 1..1000), so the job can never register again: it fails now instead of pausing for ever
+                // as a converging Authority would.
+                throw await PauseAsync(context, job, ImportErrorCodes.AuthorityUnavailable, cancellationToken, failNow: true).ConfigureAwait(false);
             }
 
             var key = ImportDigests.BatchIdempotencyKey(authorizationId, tuples, attempt);
@@ -2049,7 +2052,9 @@ public sealed class ImportExecutionService(
     /// state moved during the check — the normal condition while another import of the organization registers a batch) pauses but never fails
     /// the job, as a session to rebind does not; nothing is committed while it lasts, and the approval's expiry bounds it.
     /// </summary>
-    private async Task<Exception> PauseAsync(RequestContext context, ImportJob job, string code, CancellationToken cancellationToken, int status = 503, string? detail = null)
+    /// <remarks>C-221 re-review M-2: a converging Authority answered, so it ends a run of outages (the count restarts at 0) instead of adding to
+    /// it; only consecutive outages fail a job. <paramref name="failNow"/>: the job can never progress (registration attempts exhausted).</remarks>
+    private async Task<Exception> PauseAsync(RequestContext context, ImportJob job, string code, CancellationToken cancellationToken, int status = 503, string? detail = null, bool failNow = false)
     {
         var failed = false;
         await using (var scope = await store.BeginScopeAsync(CancellationToken.None).ConfigureAwait(false))
@@ -2058,8 +2063,9 @@ public sealed class ImportExecutionService(
             if (tracked is not null && !ImportJobStates.IsTerminal(tracked.ImportJobState))
             {
                 tracked.LastErrorCode = code;
-                tracked.ConsecutiveFailureCount++;
-                failed = tracked.ConsecutiveFailureCount >= options.MaximumConsecutiveFailures && code is not (AuthorityImportErrorCodes.ResumeRequired or AuthorityImportErrorCodes.SessionInvalid or AuthorityNotReady);
+                tracked.ConsecutiveFailureCount = code is AuthorityNotReady ? 0 : tracked.ConsecutiveFailureCount + 1;
+                failed = failNow || (tracked.ConsecutiveFailureCount >= options.MaximumConsecutiveFailures
+                    && code is not (AuthorityImportErrorCodes.ResumeRequired or AuthorityImportErrorCodes.SessionInvalid or AuthorityNotReady));
                 if (!failed && tracked.ImportJobState != ImportJobStates.Paused && ImportJobStates.CanTransition(tracked.ImportJobState, ImportJobStates.Paused))
                 {
                     ImportJobLifecycle.Move(tracked, ImportJobStates.Paused, clock.GetUtcNow(), code);

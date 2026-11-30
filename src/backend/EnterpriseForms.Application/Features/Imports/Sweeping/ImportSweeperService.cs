@@ -225,6 +225,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         {
             var progress = new ReconciliationProgress();
             string failureKind;
+            string? integrityCondition = null;
             try
             {
                 var (ledger, outcomes, ledgerBroken) = await ReconcileAsync(job, progress, cancellationToken).ConfigureAwait(false);
@@ -257,6 +258,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
                 }
 
                 failureKind = ImportSweepPhases.RevocationNotConfirmed;
+                integrityCondition = progress.RevocationConfirmed ? ImportSweepPhases.IntegrityStopped : null; // C-221 re-review m-2
             }
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
@@ -266,8 +268,8 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
 
             reconciliationFailures++;
-            var condition = progress.EvidenceIncomplete ? ImportSweepPhases.EvidenceIncomplete
-                : progress.EvidenceRead && !progress.RevocationConfirmed ? ImportSweepPhases.RevocationNotConfirmed : ImportSweepPhases.EvidenceUnavailable;
+            var condition = integrityCondition ?? (progress.EvidenceIncomplete ? ImportSweepPhases.EvidenceIncomplete
+                : progress.EvidenceRead && !progress.RevocationConfirmed ? ImportSweepPhases.RevocationNotConfirmed : ImportSweepPhases.EvidenceUnavailable);
             var attempts = await RecordReconciliationAttemptAsync(job, condition, cancellationToken).ConfigureAwait(false);
 
             // Sixth AI review m6: a revocation that cannot be confirmed is escalated per job, at RevocationEscalationAttempts attempts and then at
@@ -398,7 +400,10 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
                 return (false, false, false);
             }
 
+            // C-221 re-review m-2: a failure of this second read is an evidence outage, not an unconfirmed revocation.
+            progress.EvidenceRead = false;
             evidence = await WorkloadEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
+            progress.EvidenceRead = true;
             if (evidence.AuthorizationRevokedOn is null)
             {
                 return (false, false, false);
