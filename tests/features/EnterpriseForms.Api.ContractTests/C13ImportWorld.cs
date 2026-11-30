@@ -78,7 +78,7 @@ internal sealed class C13ImportWorld
         Jobs = new ImportJobHandlers(Store, Authority, new Sessions(this), Sources, Incidents, Clock, Options);
         DryRun = new ImportDryRunService(Store, Authority, Planning, Sources, Incidents, Clock);
         Execution = new ImportExecutionService(Store, Authority, awaiter, Planning, planner, Sources, Reconciler, Records, Documents, new MacKeyOutageCipher(this, Cipher), Incidents, Clock, Options);
-        Sweeper = new ImportSweeperService(Store, Authority, Reconciler, Sources, Clock, Options);
+        Sweeper = new ImportSweeperService(Store, Authority, Reconciler, Sources, Incidents, Clock, Options);
     }
 
     public ImportOptions Options { get; }
@@ -125,6 +125,12 @@ internal sealed class C13ImportWorld
 
     /// <summary>While this returns true, the execution's duplicate-ledger MAC key can be neither wrapped nor unwrapped (a key service outage).</summary>
     public Func<bool>? MacKeyUnavailable { get; set; }
+
+    /// <summary>
+    /// How long a scope waits for the organization's import lock that another open scope holds before the store answers IMPORT_BUSY, as
+    /// PostgreSQL's 20 s <c>lock_timeout</c> does (review M1: shortened for the tests).
+    /// </summary>
+    public TimeSpan OrganizationLockTimeout { get; set; } = TimeSpan.FromSeconds(2);
 
     public static RequestContext As(Guid user, string? session = SessionA, Guid? organization = null) =>
         new(organization ?? Organization, user, "https://issuer.invalid", "subject-" + user.ToString("N"), "Person", "assertion-" + user.ToString("N"), Guid.CreateVersion7()) { SessionDigestBase64 = session };
@@ -359,6 +365,89 @@ internal sealed class C13ImportWorld
         /// <summary>Every IBusinessScope method name called (the no-write proof lists what the dry run touched).</summary>
         public List<string> Calls { get; } = [];
 
+        /// <summary>
+        /// Review M1: the organization import lock as PostgreSQL's <c>pg_advisory_xact_lock</c> behaves. It is held by one open scope (a
+        /// transaction) and is reentrant within it; it is released when that scope commits or is disposed (rolled back); a second scope that
+        /// asks while another scope holds it waits, first come first served, and gets IMPORT_BUSY after <see cref="OrganizationLockTimeout"/>.
+        /// A waiter's continuation runs synchronously on release, so the tests stay deterministic.
+        /// </summary>
+        private readonly Dictionary<Guid, OrganizationLock> organizationLocks = [];
+
+        private sealed class OrganizationLock
+        {
+            public object? Holder { get; set; }
+
+            public List<(object Scope, TaskCompletionSource Granted)> Waiters { get; } = [];
+        }
+
+        /// <summary>How many times a scope had to wait for an organization lock another open scope held.</summary>
+        public int OrganizationLockWaits { get; private set; }
+
+        private Task AcquireOrganizationLock(Guid tenantId, object scope)
+        {
+            TaskCompletionSource granted;
+            lock (organizationLocks)
+            {
+                if (!organizationLocks.TryGetValue(tenantId, out var held))
+                {
+                    organizationLocks[tenantId] = held = new OrganizationLock();
+                }
+
+                if (held.Holder is null || ReferenceEquals(held.Holder, scope))
+                {
+                    held.Holder = scope;
+                    return Task.CompletedTask;
+                }
+
+                OrganizationLockWaits++;
+                granted = new TaskCompletionSource();
+                held.Waiters.Add((scope, granted));
+            }
+
+            var timeout = new CancellationTokenSource(world.OrganizationLockTimeout);
+            timeout.Token.Register(() =>
+            {
+                lock (organizationLocks)
+                {
+                    if (organizationLocks[tenantId].Waiters.RemoveAll(w => ReferenceEquals(w.Granted, granted)) == 0)
+                    {
+                        return; // granted meanwhile
+                    }
+                }
+
+                granted.TrySetException(new BusinessException("IMPORT_BUSY", 409, "another import step of this organization is in progress; try again"));
+            });
+            _ = granted.Task.ContinueWith(_ => timeout.Dispose(), TaskScheduler.Default);
+            return granted.Task;
+        }
+
+        private void ReleaseOrganizationLocks(object scope)
+        {
+            var grants = new List<TaskCompletionSource>();
+            lock (organizationLocks)
+            {
+                foreach (var held in organizationLocks.Values.Where(l => ReferenceEquals(l.Holder, scope)))
+                {
+                    if (held.Waiters.Count > 0)
+                    {
+                        var next = held.Waiters[0];
+                        held.Waiters.RemoveAt(0);
+                        held.Holder = next.Scope;
+                        grants.Add(next.Granted);
+                    }
+                    else
+                    {
+                        held.Holder = null;
+                    }
+                }
+            }
+
+            foreach (var grant in grants)
+            {
+                grant.TrySetResult();
+            }
+        }
+
         public Task<IBusinessScope> BeginScopeAsync(CancellationToken cancellationToken) => Task.FromResult(NewScope());
 
         private static T Clone<T>(T value) where T : class => (T)typeof(T).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(value, null)!;
@@ -367,6 +456,7 @@ internal sealed class C13ImportWorld
 
         private IBusinessScope NewScope()
         {
+            var scopeToken = new object();
             var trackedJobs = new List<(ImportJob Clone, long Revision)>();
             var trackedParts = new List<ImportJobPart>();
             var trackedRows = new List<ImportJobRow>();
@@ -431,7 +521,15 @@ internal sealed class C13ImportWorld
 
                         if (stored.SourceKeyMacHex is not null && (clone.SourceKeyMacHex != stored.SourceKeyMacHex || clone.DuplicateMacKeyVersion != stored.DuplicateMacKeyVersion))
                         {
-                            throw new InvalidOperationException("IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
+                            // The guard's one exception (review minor 5): clearing the MAC of a row whose final outcome is not a commit, once
+                            // its job is terminal, erased and reconciled (the job's committed state, as the trigger reads it).
+                            var owner = Jobs.Single(j => j.ImportJobId == stored.ImportJobId);
+                            var clearing = clone.SourceKeyMacHex is null && clone.DuplicateMacKeyVersion is null && clone.RowOutcomeCode == stored.RowOutcomeCode
+                                && ImportRowOutcomes.FinalNotCommitted.Contains(stored.RowOutcomeCode) && owner is { TerminalOn: not null, ArtifactsErasedOn: not null, LedgerReconciledOn: not null };
+                            if (!clearing)
+                            {
+                                throw new InvalidOperationException("IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
+                            }
                         }
 
                         Copy(clone, stored);
@@ -465,7 +563,14 @@ internal sealed class C13ImportWorld
                     notices.Clear();
                 }
 
+                ReleaseOrganizationLocks(scopeToken); // the transaction ended
                 return Task.CompletedTask;
+            }
+
+            object Dispose()
+            {
+                ReleaseOrganizationLocks(scopeToken); // rolled back
+                return ValueTask.CompletedTask;
             }
 
             var catalog = world.Catalog;
@@ -480,7 +585,7 @@ internal sealed class C13ImportWorld
                 {
                     nameof(IBusinessScope.EnsureTenantAndUserProjectionAsync) => Task.CompletedTask,
                     nameof(IBusinessScope.AcquireImportSubmissionLockAsync) => Task.CompletedTask,
-                    nameof(IBusinessScope.AcquireImportOrganizationLockAsync) => Task.CompletedTask,
+                    nameof(IBusinessScope.AcquireImportOrganizationLockAsync) => AcquireOrganizationLock((Guid)args[0]!, scopeToken),
                     nameof(IBusinessScope.GetImportPacingHorizonAsync) => Task.FromResult(Jobs.Where(j => j.TenantId == (Guid)args[0]! && j.PacingReservedUntil > (DateTimeOffset)args[1]!).Max(j => j.PacingReservedUntil)),
                     nameof(IBusinessScope.CountOpenImportJobsAsync) => Task.FromResult(Jobs.Count(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && ImportJobStates.IsOpen(j.ImportJobState))),
                     nameof(IBusinessScope.FindImportJobByIdempotencyKeyDigestAsync) => Task.FromResult(Jobs.FirstOrDefault(j => j.TenantId == (Guid)args[0]! && j.RequestedByUserId == (Guid)args[1]! && j.IdempotencyKeyDigest == (string)args[2]!) is { } k ? Track(k) : null),
@@ -506,7 +611,16 @@ internal sealed class C13ImportWorld
                     // The real query (BusinessStore.GetImportJobsAwaitingLedgerReconciliationAsync; owner decision 2026-11-29, item 4).
                     nameof(IBusinessScope.GetImportJobsAwaitingLedgerReconciliationAsync) => Task.FromResult(Jobs.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.DuplicateDetectionEnabled
                             && j.AuthorityImportAuthorizationId != null && j.LedgerReconciledOn == null)
-                        .OrderBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId).Take((int)args[0]!).Select(Track).ToList()),
+                        .OrderBy(j => j.LedgerReconciliationAttemptedOn != null).ThenBy(j => j.LedgerReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
+                        .Take((int)args[0]!).Select(Track).ToList()),
+                    // The real queries (BusinessStore.GetOpenImportJobsWithExpiredLeaseAsync, AnyOpenImportRowWithLedgerMacAsync; review M2).
+                    nameof(IBusinessScope.GetOpenImportJobsWithExpiredLeaseAsync) => Task.FromResult(Jobs.Where(j => !ImportJobStates.IsTerminal(j.ImportJobState) && j.DuplicateDetectionEnabled
+                            && j.AuthorityImportAuthorizationId != null && j.JobLeaseOwnerText != null && j.JobLeaseExpiresOn != null && j.JobLeaseExpiresOn <= (DateTimeOffset)args[0]!)
+                        .OrderBy(j => j.JobLeaseExpiresOn).ThenBy(j => j.ImportJobId).Take((int)args[1]!).Select(Clone).ToList()),
+                    nameof(IBusinessScope.AnyOpenImportRowWithLedgerMacAsync) => Task.FromResult(Rows.Any(r => r.TenantId == (Guid)args[0]! && r.ItemFormDefinitionId == (Guid)args[1]! && r.ImportJobId != (Guid)args[3]!
+                        && r.SourceKeyMacHex != null && r.DuplicateMacKeyVersion is { } version && ((IReadOnlyCollection<(int, string)>)args[2]!).Contains((version, r.SourceKeyMacHex))
+                        && !ImportRowOutcomes.NeverCommitted.Contains(r.RowOutcomeCode)
+                        && Jobs.Single(j => j.ImportJobId == r.ImportJobId) is { DuplicateDetectionEnabled: true } owner && (!ImportJobStates.IsTerminal(owner.ImportJobState) || owner.LedgerReconciledOn == null))),
                     nameof(IBusinessScope.GetImportDuplicateMacKeysAsync) => Task.FromResult(MacKeys.Where(k => k.TenantId == (Guid)args[0]!).OrderBy(k => k.DuplicateMacKeyVersion).ToList()),
                     nameof(IBusinessScope.TryAddImportDuplicateMacKeyAsync) => Task.FromResult(AddMacKey(addedMacKeys, (ImportDuplicateMacKey)args[0]!)),
                     nameof(IBusinessScope.FindImportDuplicateKeysAsync) => Task.FromResult(DuplicateKeys.Where(k => k.TenantId == (Guid)args[0]! && k.TargetFormDefinitionId == (Guid)args[1]! && k.DuplicateKeyKindName == (string)args[2]!
@@ -521,7 +635,7 @@ internal sealed class C13ImportWorld
                     nameof(IBusinessScope.GetGroupDefinitionsAsync) => Task.FromResult(catalog.Groups.Where(g => g.FormDefinitionId == (Guid)args[0]!).ToList()),
                     nameof(IBusinessScope.GetRelationshipDefinitionsAsync) => Task.FromResult(catalog.Relationships.Where(r => r.TenantId == (Guid)args[0]! && (args[1] is not Guid parent || r.ParentFormDefinitionId == parent)).ToList()),
                     nameof(IBusinessScope.CommitAsync) => Commit(),
-                    nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
+                    nameof(IAsyncDisposable.DisposeAsync) => Dispose(),
                     _ => throw new NotSupportedException("the import feature must not call " + method.Name),
                 };
             });
@@ -543,6 +657,17 @@ internal sealed class C13ImportWorld
             if (stored.LedgerReconciledOn is { } reconciled && updated.LedgerReconciledOn != reconciled)
             {
                 throw new InvalidOperationException("IMPORT_JOB_TIMESTAMP_IMMUTABLE");
+            }
+
+            if (stored.AuthorityImportAuthorizationId is not null && updated.ApprovedKeyedItemCount != stored.ApprovedKeyedItemCount)
+            {
+                throw new InvalidOperationException("IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE");
+            }
+
+            if (updated.LedgerReconciliationAttemptCount < stored.LedgerReconciliationAttemptCount
+                || (stored.LedgerReconciliationAttemptedOn is { } attempted && (updated.LedgerReconciliationAttemptedOn is not { } next || next < attempted)))
+            {
+                throw new InvalidOperationException("IMPORT_JOB_LEDGER_ATTEMPTS_FORWARD_ONLY");
             }
 
             if (stored.ImportJobState != updated.ImportJobState && !ImportJobStates.CanTransition(stored.ImportJobState, updated.ImportJobState))
@@ -1302,9 +1427,21 @@ internal sealed class C13ImportWorld
         /// <summary>The create path's own refusal of a creation (for example RECORD_NOT_EDITABLE for a child of a parent submitted meanwhile).</summary>
         public Func<ImportedRecordCreation, BusinessException?>? Refuse { get; set; }
 
+        /// <summary>Runs once at the start of the next creation (another tab acting meanwhile); a returned exception is the create path's answer.</summary>
+        public Func<ImportedRecordCreation, Exception?>? DuringNext { get; set; }
+
         public Task<FormRecordResponse> CreateAsync(RequestContext context, ImportedRecordCreation creation, CancellationToken cancellationToken)
         {
             Attempts.Add(creation.IdempotencyKey);
+            if (DuringNext is { } during)
+            {
+                DuringNext = null;
+                if (during(creation) is { } answer)
+                {
+                    throw answer;
+                }
+            }
+
             if (Refuse?.Invoke(creation) is { } refusal)
             {
                 throw refusal;

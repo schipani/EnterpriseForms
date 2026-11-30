@@ -289,6 +289,9 @@ public interface IBusinessScope : IAsyncDisposable
     /// <summary>Phase C8 M1: active membership projection rows of the organization (all teams, or one when <paramref name="teamId"/> is given). Labels only; confers nothing.</summary>
     Task<List<TeamMembership>> GetActiveTeamMembershipsAsync(Guid tenantId, Guid? teamId, CancellationToken cancellationToken);
 
+    /// <summary>Phase C13 (GET /teams/mine): the active membership projection rows of one person in the organization, filtered in SQL. Confers nothing.</summary>
+    Task<List<TeamMembership>> GetActiveTeamMembershipsOfUserAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken);
+
     // Audit projection
     void AddAuditEvent(AuditEvent auditEvent);
 
@@ -603,9 +606,24 @@ public interface IBusinessScope : IAsyncDisposable
 
     /// <summary>
     /// Sweeper (service identity), owner decision 2026-11-29 (item 4): terminal, approved jobs with duplicate detection whose duplicate ledger has
-    /// not yet been reconciled with the Authority's evidence (<c>ledger_reconciled_on</c> unset), oldest first (tracked). Independent of erasure.
+    /// not yet been reconciled with the Authority's evidence (<c>ledger_reconciled_on</c> unset), least recently attempted first (never attempted
+    /// first, then by the last failed attempt), then oldest first (tracked; review M3: a job that keeps failing never blocks the others).
+    /// Independent of erasure.
     /// </summary>
     Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingLedgerReconciliationAsync(int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sweeper (service identity), duplicate-ledger review M2 (b): open, approved jobs with duplicate detection whose step lease expired without
+    /// being released (a step that crashed), by lease expiry (not tracked: the sweeper writes only ledger entries and releases that lease).
+    /// </summary>
+    Task<List<Domain.Features.Imports.ImportJob>> GetOpenImportJobsWithExpiredLeaseAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Duplicate-ledger review M2 (a): whether another import job of the organization than <paramref name="excludedImportJobId"/>, with duplicate
+    /// detection, open or terminal without a reconciled ledger, holds a row of the form whose stored (key version, MAC) is one of
+    /// <paramref name="candidates"/> and whose outcome is not one that is never a commit (<c>ImportRowOutcomes.NeverCommitted</c>).
+    /// </summary>
+    Task<bool> AnyOpenImportRowWithLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId, CancellationToken cancellationToken);
 
     /// <summary>The organization's duplicate-ledger MAC key versions, ascending.</summary>
     Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken);

@@ -479,6 +479,9 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public Task<List<TeamMembership>> GetActiveTeamMembershipsAsync(Guid tenantId, Guid? teamId, CancellationToken cancellationToken) =>
             context.TeamMemberships.AsNoTracking().Where(m => m.TenantId == tenantId && m.RemovedOn == null && (teamId == null || m.TeamId == teamId)).OrderBy(m => m.CreatedOn).ToListAsync(cancellationToken);
 
+        public Task<List<TeamMembership>> GetActiveTeamMembershipsOfUserAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken) =>
+            context.TeamMemberships.AsNoTracking().Where(m => m.TenantId == tenantId && m.UserId == userId && m.RemovedOn == null).OrderBy(m => m.CreatedOn).ToListAsync(cancellationToken);
+
         public void AddAuditEvent(AuditEvent auditEvent) => context.AuditEvents.Add(auditEvent);
 
         public Task<List<AuditEvent>> GetRecordAuditEventsAsync(Guid tenantId, Guid formRecordId, int limit, CancellationToken cancellationToken) =>
@@ -1218,7 +1221,37 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
         public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingLedgerReconciliationAsync(int limit, CancellationToken cancellationToken) =>
             context.ImportJobs.AsTracking()
                 .Where(j => TerminalImportJobStates.Contains(j.ImportJobState) && j.DuplicateDetectionEnabled && j.AuthorityImportAuthorizationId != null && j.LedgerReconciledOn == null)
-                .OrderBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+                .OrderBy(j => j.LedgerReconciliationAttemptedOn != null).ThenBy(j => j.LedgerReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
+                .Take(limit).ToListAsync(cancellationToken);
+
+        public Task<List<Domain.Features.Imports.ImportJob>> GetOpenImportJobsWithExpiredLeaseAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken) =>
+            context.ImportJobs.AsNoTracking()
+                .Where(j => !TerminalImportJobStates.Contains(j.ImportJobState) && j.DuplicateDetectionEnabled && j.AuthorityImportAuthorizationId != null
+                            && j.JobLeaseOwnerText != null && j.JobLeaseExpiresOn != null && j.JobLeaseExpiresOn <= now)
+                .OrderBy(j => j.JobLeaseExpiresOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+
+        private static readonly string[] NeverCommittedImportRowOutcomes = [.. Domain.Features.Imports.ImportRowOutcomes.NeverCommitted];
+
+        public async Task<bool> AnyOpenImportRowWithLedgerMacAsync(Guid tenantId, Guid itemFormDefinitionId, IReadOnlyCollection<(int MacKeyVersion, string MacHex)> candidates, Guid excludedImportJobId, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(candidates);
+            if (candidates.Count == 0)
+            {
+                return false;
+            }
+
+            // Index-backed on (tenant, form, MAC) where a MAC is stored; the exact (version, MAC) pairs are kept in memory.
+            var wanted = candidates.ToHashSet();
+            var macs = wanted.Select(c => c.MacHex).Distinct(StringComparer.Ordinal).ToArray();
+            var found = await (from r in context.ImportJobRows.AsNoTracking()
+                               join j in context.ImportJobs.AsNoTracking() on r.ImportJobId equals j.ImportJobId
+                               where r.TenantId == tenantId && j.TenantId == tenantId && r.ItemFormDefinitionId == itemFormDefinitionId && r.ImportJobId != excludedImportJobId
+                                     && r.SourceKeyMacHex != null && macs.Contains(r.SourceKeyMacHex) && !NeverCommittedImportRowOutcomes.Contains(r.RowOutcomeCode)
+                                     && j.DuplicateDetectionEnabled && (!TerminalImportJobStates.Contains(j.ImportJobState) || j.LedgerReconciledOn == null)
+                               select new { r.DuplicateMacKeyVersion, r.SourceKeyMacHex })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            return found.Any(f => f.DuplicateMacKeyVersion is { } version && wanted.Contains((version, f.SourceKeyMacHex!)));
+        }
 
         public Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken) =>
             context.ImportDuplicateMacKeys.AsNoTracking().Where(k => k.TenantId == tenantId).OrderBy(k => k.DuplicateMacKeyVersion).ToListAsync(cancellationToken);

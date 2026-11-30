@@ -95,6 +95,8 @@ public sealed class C13ImportOwnerTeamsTests
 
         Assert.Empty(await Handler.GetMyTeamsAsync(As(Me), Ct));
         Assert.DoesNotContain(nameof(IBusinessScope.GetTeamsAsync), calls);
+        Assert.DoesNotContain(nameof(IBusinessScope.GetActiveTeamMembershipsAsync), calls);
+        Assert.Contains(nameof(IBusinessScope.GetActiveTeamMembershipsOfUserAsync), calls);
     }
 
     private sealed class Store(C13ImportOwnerTeamsTests test) : IBusinessStore
@@ -104,9 +106,10 @@ public sealed class C13ImportOwnerTeamsTests
             test.calls.Add(method.Name);
             return method.Name switch
             {
-                // The real queries (BusinessStore): the organization's teams, and its memberships that are not removed.
+                // The real queries (BusinessStore): the organization's teams, and one person's memberships that are not removed (filtered in
+                // SQL; review minor 7: the organization's other memberships are never read, so the organization-wide query is not served here).
                 nameof(IBusinessScope.GetTeamsAsync) => Task.FromResult(test.teams.Where(t => t.TenantId == (Guid)args[0]!).OrderBy(t => t.TeamName, StringComparer.Ordinal).ToList()),
-                nameof(IBusinessScope.GetActiveTeamMembershipsAsync) => Task.FromResult(test.memberships.Where(m => m.TenantId == (Guid)args[0]! && m.RemovedOn == null && (args[1] is not Guid team || m.TeamId == team)).ToList()),
+                nameof(IBusinessScope.GetActiveTeamMembershipsOfUserAsync) => Task.FromResult(test.memberships.Where(m => m.TenantId == (Guid)args[0]! && m.UserId == (Guid)args[1]! && m.RemovedOn == null).ToList()),
                 nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
                 _ => throw new NotSupportedException("the my-teams read must not call " + method.Name),
             };

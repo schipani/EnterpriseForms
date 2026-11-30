@@ -110,6 +110,26 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         return staged;
     }
 
+    /// <summary>
+    /// Review minor 1: whether the job's stored duplicate-ledger evidence is whole, read over <b>all</b> of its rows: exactly the number of rows
+    /// frozen with the approval (<see cref="ImportJob.ApprovedKeyedItemCount"/>) hold a MAC, and the job its keyed source digest. A row whose MAC
+    /// was removed, or a MAC planted on another row, outside the runtime role is detected here. A stored MAC <i>rewritten</i> to another value
+    /// cannot be detected without the source (which the cleanup paths do not read); for an item not yet committed the pre-commit check
+    /// recomputes it from the source and stops the job. Without duplicate detection, or before approval, there is nothing to check.
+    /// </summary>
+    public static bool LedgerEvidenceIntact(ImportJob job, IReadOnlyCollection<ImportJobRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(rows);
+        if (!job.DuplicateDetectionEnabled || job.AuthorityImportAuthorizationId is null)
+        {
+            return true;
+        }
+
+        var stored = rows.Count(r => r.ImportJobId == job.ImportJobId && r.SourceKeyMacHex is { Length: 64 } && r.DuplicateMacKeyVersion is >= 1);
+        return job.ApprovedKeyedItemCount is { } expected && stored == expected && job.SourceKeyedDigestHex is { Length: 64 } && job.SourceDigestMacKeyVersion is >= 1;
+    }
+
     /// <summary>Whether <paramref name="evidence"/> is the job's complete evidence: an approved job has at least one approved item, so an empty list means the evidence could not be read.</summary>
     public static bool IsCompleteEvidence(ImportJob job, IReadOnlyCollection<AuthorityImportItemEvidence> evidence)
     {
@@ -249,8 +269,10 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
 
             // Owner decision 2026-11-29 (item 4): whatever ends the job (completion, cancellation, a stop, the sweeper's expiry), the ledger
             // entry of every record the evidence shows committed by this import is written in the same transaction as the terminal state, from
-            // the MACs stored at approval. Without complete evidence (the Authority could not be read) the sweeper reconciles it later.
-            if (tracked.DuplicateDetectionEnabled && tracked.AuthorityImportAuthorizationId is not null && IsCompleteEvidence(tracked, evidence))
+            // the MACs stored at approval. Without complete evidence (the Authority could not be read), or with stored evidence that is not whole
+            // (review minor 1: the job still ends; the sweeper's reconciliation then records the integrity incident and keeps the ledger
+            // unreconciled, so other imports of these keys keep treating the job's rows as possible commits), it is not marked reconciled.
+            if (tracked.DuplicateDetectionEnabled && tracked.AuthorityImportAuthorizationId is not null && IsCompleteEvidence(tracked, evidence) && LedgerEvidenceIntact(tracked, storedRows))
             {
                 await StageLedgerEntriesAsync(scope, tracked, storedRows, evidence, now, cancellationToken).ConfigureAwait(false);
                 tracked.LedgerReconciledOn = now;

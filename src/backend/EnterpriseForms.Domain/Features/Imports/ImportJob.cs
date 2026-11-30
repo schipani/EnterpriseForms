@@ -143,6 +143,22 @@ public sealed class ImportJob
     /// </summary>
     public DateTimeOffset? LedgerReconciledOn { get; set; }
 
+    /// <summary>
+    /// Duplicate-ledger review correction (minor 1): the number of approved items that carry a source record key, set once at approval with
+    /// their stored MACs (the approval binding keeps it). Every ledger reconciliation that reads every row (a step, the job's end, the sweeper)
+    /// checks that exactly this many rows hold a MAC; a mismatch is an integrity failure and the ledger is not marked reconciled.
+    /// </summary>
+    public int? ApprovedKeyedItemCount { get; set; }
+
+    /// <summary>
+    /// Duplicate-ledger review correction (M3): the sweeper's failed attempts to reconcile this terminal job's duplicate ledger, counted up
+    /// (never down); the sweeper takes the least recently attempted jobs first, so a job that keeps failing never blocks the others.
+    /// </summary>
+    public int LedgerReconciliationAttemptCount { get; set; }
+
+    /// <summary>When the sweeper last failed to reconcile this terminal job's duplicate ledger (null: no failed attempt).</summary>
+    public DateTimeOffset? LedgerReconciliationAttemptedOn { get; set; }
+
     public DateTimeOffset JobModifiedOn { get; set; }
 }
 
@@ -331,6 +347,15 @@ public static class ImportRowOutcomes
     public const string ChangedOutsideImport = "ChangedOutsideImport";
 
     public static readonly IReadOnlyList<string> All = [Valid, Invalid, Excluded, Committed, RegisteredNotCommitted, NotStarted, DataError, ChangedOutsideImport];
+
+    /// <summary>
+    /// Outcomes that are never a commit, whatever the evidence later shows: not approved (Invalid, Excluded) or refused before or by the create
+    /// path (DataError). The row of an open (or unreconciled) import in any other outcome may hold, or come to hold, a committed record (M2).
+    /// </summary>
+    public static readonly IReadOnlySet<string> NeverCommitted = new HashSet<string>(StringComparer.Ordinal) { Invalid, Excluded, DataError };
+
+    /// <summary>The final outcomes, once a terminal job's ledger is reconciled, that are not a commit (their stored MACs may be cleared at erasure).</summary>
+    public static readonly IReadOnlySet<string> FinalNotCommitted = new HashSet<string>(StringComparer.Ordinal) { Invalid, Excluded, DataError, NotStarted, RegisteredNotCommitted, ChangedOutsideImport };
 }
 
 /// <summary>

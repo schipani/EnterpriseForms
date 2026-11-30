@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using EnterpriseForms.Application.Common;
@@ -126,6 +127,13 @@ public sealed class ImportExecutionService(
             {
                 ledgerMacs = await ApprovalLedgerMacsAsync(job, plan, cancellationToken).ConfigureAwait(false);
             }
+            catch (ImportIntegrityException ex)
+            {
+                // A MAC key version that refuses authentication, or source parts that fail verification while the source digest is computed:
+                // the Authority is not asked, nothing is bound; the job fails with an integrity incident.
+                await IntegrityAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
+                throw IntegrityFailure();
+            }
             catch (EncryptionUnavailableException)
             {
                 throw new BusinessException(ImportErrorCodes.EncryptionUnavailable, 503, "encryption is unavailable; approve the import again");
@@ -201,6 +209,9 @@ public sealed class ImportExecutionService(
                             tracked.SourceKeyedDigestHex = ledgerMacs.SourceDigestHex;
                             tracked.SourceDigestMacKeyVersion = ledgerMacs.KeyVersion;
                         }
+
+                        // Review minor 1: how many rows must hold a MAC, frozen with the approval (the guard's approval binding keeps it).
+                        tracked.ApprovedKeyedItemCount = ledgerMacs.Items.Count;
                     }
 
                     tracked.AuthorityImportAuthorizationId = authorization.ImportAuthorizationId;
@@ -457,7 +468,7 @@ public sealed class ImportExecutionService(
                 await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
                 var pendingItem = items[pending.ItemPath];
                 var parentCommitted = pendingItem.Parent is { } pendingParent && byPath.GetValueOrDefault(pendingParent.ItemPath)?.FirstContentCommittedUnderImport == true;
-                if (await CommitItemAsync(context, job, session, pendingItem, pending, parentCommitted, lease, cancellationToken).ConfigureAwait(false))
+                if (await CommitItemAsync(context, job, session, pendingItem, pending, parentCommitted, ledgerRows.GetValueOrDefault(pending.ItemPath), lease, cancellationToken).ConfigureAwait(false))
                 {
                     byPath[pending.ItemPath] = pending with { FirstContentCommittedUnderImport = true, CommittedContentRevision = 1 };
                 }
@@ -525,19 +536,20 @@ public sealed class ImportExecutionService(
                         continue;
                     }
 
-                    // AI review M1: a record key another import committed after this approval is not registered (the commit checks again
-                    // under the organization's import lock, which closes the race between two imports).
+                    // AI review M1, review M2: a record key another import committed after this approval, or that another open import may
+                    // have committed, is not registered (the commit checks again under the organization's import lock, which closes the race
+                    // between two imports).
                     if (job.DuplicateDetectionEnabled && item.SourceRecordKey is { Length: > 0 })
                     {
-                        bool collides;
+                        string? collision;
                         await using (var probe = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
                         {
-                            collides = await CollidesAsync(probe, job, item, ledgerRows.GetValueOrDefault(item.ItemPath), cancellationToken).ConfigureAwait(false);
+                            collision = await CollisionAsync(probe, job, item, ledgerRows.GetValueOrDefault(item.ItemPath), cancellationToken).ConfigureAwait(false);
                         }
 
-                        if (collides)
+                        if (collision is not null)
                         {
-                            await DataErrorAsync(job, item, [new ImportIssue(ImportErrorCodes.DuplicateDetectedAtCommit)], cancellationToken).ConfigureAwait(false);
+                            await DataErrorAsync(job, item, [new ImportIssue(collision)], cancellationToken).ConfigureAwait(false);
                             dataErrors.Add(item.ItemPath);
                             continue;
                         }
@@ -559,7 +571,7 @@ public sealed class ImportExecutionService(
 
                         await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
                         var registered = new AuthorityImportItemEvidence(0, item.RowNumber, item.ItemPath, item.FormRecordId, true, registration.CommandId, 0, null, false, null, false, []);
-                        if (!await CommitItemAsync(context, job, session, item, registered, item.Parent is not null, lease, cancellationToken, registration).ConfigureAwait(false))
+                        if (!await CommitItemAsync(context, job, session, item, registered, item.Parent is not null, ledgerRows.GetValueOrDefault(item.ItemPath), lease, cancellationToken, registration).ConfigureAwait(false))
                         {
                             dataErrors.Add(item.ItemPath);
                         }
@@ -806,8 +818,14 @@ public sealed class ImportExecutionService(
     /// </summary>
     /// <param name="parentCommittedUnderImport">The Authority's evidence shows this import committed the item's parent (always so for a child the
     /// step reaches: children are registered only after their parent's commit).</param>
+    /// <param name="ledgerRow">The item's row as the step read it, with its stored source-key MAC (review minor 4: not read again per commit).</param>
+    /// <remarks>
+    /// Review M1: a refusal of the create path is captured and handled only after the guard scope, and with it the organization's import lock,
+    /// is released, because a stop or a pause ends the job through <see cref="ImportEvidenceReconciler.FinalizeAsync"/>, which takes that lock
+    /// on a connection of its own.
+    /// </remarks>
     private async Task<bool> CommitItemAsync(RequestContext context, ImportJob job, string session, ImportPlannedItem item, AuthorityImportItemEvidence evidence, bool parentCommittedUnderImport,
-        ImportStepLease lease, CancellationToken cancellationToken, (Guid CommandId, long AuthorizationRevision)? registration = null)
+        ImportJobRow? ledgerRow, ImportStepLease lease, CancellationToken cancellationToken, (Guid CommandId, long AuthorizationRevision)? registration = null)
     {
         var check = await CheckAsync(context, job, session, [item.ItemPath], cancellationToken).ConfigureAwait(false);
         var approved = check.Items.SingleOrDefault(i => i.ItemPath == item.ItemPath);
@@ -817,73 +835,42 @@ public sealed class ImportExecutionService(
             throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
         }
 
+        string? collision = null;
+        Exception? refusal = null;
         IBusinessScope? guard = null;
-        var ledgerRow = job.DuplicateDetectionEnabled && item.SourceRecordKey is { Length: > 0 }
-            ? (await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).SingleOrDefault(r => r.ItemPath == item.ItemPath)
-            : null;
         try
         {
             if (job.DuplicateDetectionEnabled && item.SourceRecordKey is { Length: > 0 })
             {
                 guard = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
                 await guard.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
-                if (await CollidesAsync(guard, job, item, ledgerRow, cancellationToken).ConfigureAwait(false))
+                collision = await CollisionAsync(guard, job, item, ledgerRow, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (collision is null)
+            {
+                var commandId = registration?.CommandId ?? evidence.RegisteredBySecurityCommandId ?? Guid.Empty;
+                try
                 {
-                    await DataErrorAsync(job, item, [new ImportIssue(ImportErrorCodes.DuplicateDetectedAtCommit)], cancellationToken).ConfigureAwait(false);
-                    return false;
+                    await records.CreateAsync(context, new ImportedRecordCreation(job.ImportJobId, item.FormDefinitionId, item.FormVersionId, item.Values, item.GroupRequests(),
+                        item.Parent is null && job.OwnerSubjectKind == ImportOwnerSubjectKinds.Team ? job.OwnerTeamId : null, item.Parent?.FormRecordId, item.Relationship?.FormRelationshipDefinitionId,
+                        commandId, registration?.AuthorizationRevision ?? check.AuthorizationRevision, item.IdempotencyKey), cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is BusinessException or AuthorityClientException)
+                {
+                    refusal = ex; // handled below, once the organization's import lock is released (review M1)
+                }
+
+                if (refusal is null)
+                {
+                    await UpdateRowAsync(job.ImportJobId, item.ItemPath, r => r.RowOutcomeCode = ImportRowOutcomes.Committed, cancellationToken).ConfigureAwait(false);
+
+                    // A crash or a failure here (a lost connection, a database failure) leaves the record committed without its ledger entry; the
+                    // next step, the job's end, a cancellation, a stop or the sweeper writes it from the MAC stored at approval (B2; item 4), and
+                    // meanwhile another import's commit of the same key meets this job's stored MAC (review M2).
+                    await LedgerAsync(job, item, ledgerRow, guard, cancellationToken).ConfigureAwait(false);
                 }
             }
-
-            var commandId = registration?.CommandId ?? evidence.RegisteredBySecurityCommandId ?? Guid.Empty;
-            try
-            {
-                await records.CreateAsync(context, new ImportedRecordCreation(job.ImportJobId, item.FormDefinitionId, item.FormVersionId, item.Values, item.GroupRequests(),
-                    item.Parent is null && job.OwnerSubjectKind == ImportOwnerSubjectKinds.Team ? job.OwnerTeamId : null, item.Parent?.FormRecordId, item.Relationship?.FormRelationshipDefinitionId,
-                    commandId, registration?.AuthorizationRevision ?? check.AuthorizationRevision, item.IdempotencyKey), cancellationToken).ConfigureAwait(false);
-            }
-            catch (BusinessException ex) when (ex.ErrorCode == AuthorityImportErrorCodes.FormVersionChanged)
-            {
-                await StopAsync(context, job, ImportJobStates.Stale, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
-                throw;
-            }
-            catch (BusinessException ex) when (ex.HttpStatusCode >= 500)
-            {
-                throw await PauseAsync(context, job, RetryableCode(ex.ErrorCode), cancellationToken).ConfigureAwait(false);
-            }
-            catch (BusinessException ex) when (ex.HttpStatusCode == 423)
-            {
-                // The create path's own integrity verification failed (it recorded its incident): the job stops, nothing further is created.
-                await IntegrityRefusalAsync(context, job, ex).ConfigureAwait(false);
-                throw;
-            }
-            catch (BusinessException ex) when (ex.ErrorCode == "IDEMPOTENCY_CONFLICT")
-            {
-                // Second AI review B3: the creation request is deterministic and digest-bound (values, groups, owner, parent and relationship
-                // come from the verified plan), so a sealed creation fingerprint that no longer matches it means the business rows were
-                // rewritten: a security failure, never a per-item data error.
-                throw new ImportIntegrityException(ImportErrorCodes.CreationFingerprintMismatch, quarantine: false, ex);
-            }
-            catch (BusinessException ex) when (ex.ErrorCode == "NOT_FOUND" && item.Parent is not null && parentCommittedUnderImport)
-            {
-                // Second AI review B3: the Authority's evidence shows this import committed the parent, so a create-child path that cannot
-                // find it (its row, its relationship or the importer's Edit on it) means business rows changed underneath: a security failure.
-                throw new ImportIntegrityException(ImportErrorCodes.ParentMissing, quarantine: false, ex);
-            }
-            catch (BusinessException ex)
-            {
-                await DataErrorAsync(job, item, [new ImportIssue(CodeOf(ex.ErrorCode))], cancellationToken).ConfigureAwait(false);
-                return false;
-            }
-            catch (AuthorityClientException ex)
-            {
-                throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
-            }
-
-            await UpdateRowAsync(job.ImportJobId, item.ItemPath, r => r.RowOutcomeCode = ImportRowOutcomes.Committed, cancellationToken).ConfigureAwait(false);
-
-            // A crash or a failure here (a lost connection, a database failure) leaves the record committed without its ledger entry; the next
-            // step, the job's end, a cancellation, a stop or the sweeper writes it from the MAC stored at approval (B2; item 4).
-            await LedgerAsync(job, item, ledgerRow, guard, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -893,27 +880,114 @@ public sealed class ImportExecutionService(
             }
         }
 
+        if (collision is not null)
+        {
+            await DataErrorAsync(job, item, [new ImportIssue(collision)], cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        if (refusal is not null)
+        {
+            return await CreateRefusedAsync(context, job, item, refusal, parentCommittedUnderImport, cancellationToken).ConfigureAwait(false);
+        }
+
         await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
     /// <summary>
-    /// A record key collision that appeared after approval (AI review M1): an entry of another import for the same form and key under any
-    /// retained MAC key version. Entries that were already there at approval are the ones the importer chose to import anyway (an
-    /// ImportAsNew ledger group of this row), so only those are accepted; for any other row every entry of another import is a collision.
+    /// A refusal of the create path for one item, handled outside the organization's import lock (review M1): a republished form makes the job
+    /// Stale, an outage pauses, an integrity refusal and every Authority refusal stop the job, and any other refusal of this item is a per-item
+    /// data error (false). A stop rethrows the original error.
     /// </summary>
-    private async Task<bool> CollidesAsync(IBusinessScope scope, ImportJob job, ImportPlannedItem item, ImportJobRow? row, CancellationToken cancellationToken)
+    private async Task<bool> CreateRefusedAsync(RequestContext context, ImportJob job, ImportPlannedItem item, Exception refusal, bool parentCommittedUnderImport, CancellationToken cancellationToken)
     {
+        try
+        {
+            ExceptionDispatchInfo.Capture(refusal).Throw();
+        }
+        catch (BusinessException ex) when (ex.ErrorCode == AuthorityImportErrorCodes.FormVersionChanged)
+        {
+            await StopAsync(context, job, ImportJobStates.Stale, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+        catch (BusinessException ex) when (ex.HttpStatusCode >= 500)
+        {
+            throw await PauseAsync(context, job, RetryableCode(ex.ErrorCode), cancellationToken).ConfigureAwait(false);
+        }
+        catch (BusinessException ex) when (ex.HttpStatusCode == 423)
+        {
+            // The create path's own integrity verification failed (it recorded its incident): the job stops, nothing further is created.
+            await IntegrityRefusalAsync(context, job, ex).ConfigureAwait(false);
+            throw;
+        }
+        catch (BusinessException ex) when (ex.ErrorCode == "IDEMPOTENCY_CONFLICT")
+        {
+            // Second AI review B3: the creation request is deterministic and digest-bound (values, groups, owner, parent and relationship
+            // come from the verified plan), so a sealed creation fingerprint that no longer matches it means the business rows were
+            // rewritten: a security failure, never a per-item data error.
+            throw new ImportIntegrityException(ImportErrorCodes.CreationFingerprintMismatch, quarantine: false, ex);
+        }
+        catch (BusinessException ex) when (ex.ErrorCode == "NOT_FOUND" && item.Parent is not null && parentCommittedUnderImport)
+        {
+            // Second AI review B3: the Authority's evidence shows this import committed the parent, so a create-child path that cannot
+            // find it (its row, its relationship or the importer's Edit on it) means business rows changed underneath: a security failure.
+            throw new ImportIntegrityException(ImportErrorCodes.ParentMissing, quarantine: false, ex);
+        }
+        catch (BusinessException ex)
+        {
+            await DataErrorAsync(job, item, [new ImportIssue(CodeOf(ex.ErrorCode))], cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        catch (AuthorityClientException ex)
+        {
+            throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
+        }
+
+        throw new UnreachableException();
+    }
+
+    /// <summary>
+    /// A record key collision that appeared after approval, or null. AI review M1: an entry of another import for the same form and key under
+    /// any retained MAC key version (<see cref="ImportErrorCodes.DuplicateDetectedAtCommit"/>); entries that were already there at approval are
+    /// the ones the importer chose to import anyway (an ImportAsNew ledger group of this row), so only those are accepted, and for any other row
+    /// every entry of another import is a collision. Review M2 (a): the stored MAC of another import that is still open, or ended without a
+    /// reconciled ledger, for the same form and key, on a row whose outcome is not one that is never a commit
+    /// (<see cref="ImportErrorCodes.DuplicateInActiveImport"/>): that import may have committed the key at the Authority without having written
+    /// its ledger entry yet (a crash), so this one does not import it. At commit, under the organization's import lock, both checks are
+    /// serialized with every other import's commit and ledger write; of two open imports of one key the one that reaches it first under the
+    /// lock yields it, so the key is imported at most once.
+    /// </summary>
+    private async Task<string?> CollisionAsync(IBusinessScope scope, ImportJob job, ImportPlannedItem item, ImportJobRow? row, CancellationToken cancellationToken)
+    {
+        // Item 4: the MAC stored at approval is the one this commit's ledger entry is written from; it must be the item's own (the rows' guard
+        // keeps it once set, so a missing or another value means the rows were rewritten outside the runtime role).
+        if (row is not { SourceKeyMacHex: { Length: 64 } stored, DuplicateMacKeyVersion: { } storedVersion })
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+        }
+
+        // Review minor 2: the approval created or used a MAC key version and versions are insert-only, so none means the organization's ledger
+        // keys were removed: fail closed rather than skip the check.
         var macKeys = await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
         if (macKeys.Count == 0)
         {
-            return false;
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
         }
 
         var macs = new List<(int, string)>();
         foreach (var macKey in macKeys)
         {
-            var key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, macKey.MacKeyReference, macKey.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
+            byte[] key;
+            try
+            {
+                key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, macKey.MacKeyReference, macKey.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ImportStagingAuthenticationException ex)
+            {
+                throw ImportErrorCodes.MacKeyTampered(ex); // the step stops as an integrity failure, with an incident
+            }
+
             try
             {
                 macs.Add((macKey.DuplicateMacKeyVersion, ImportDigests.RecordKeyMac(key, item.FormDefinitionId, item.SourceRecordKey!)));
@@ -924,22 +998,25 @@ public sealed class ImportExecutionService(
             }
         }
 
-        // Item 4: the MAC stored at approval is the one this commit's ledger entry is written from; it must be the item's own (the rows' guard
-        // keeps it once set, so another value means the rows were rewritten outside the runtime role).
-        if (row is not { SourceKeyMacHex: { } stored, DuplicateMacKeyVersion: { } storedVersion } || !macs.Contains((storedVersion, stored)))
+        if (!macs.Contains((storedVersion, stored)))
         {
             throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
         }
 
         var others = (await scope.FindImportDuplicateKeysAsync(job.TenantId, item.FormDefinitionId, ImportDuplicateKeyKinds.RecordKey, macs, cancellationToken).ConfigureAwait(false))
             .Where(k => k.ImportJobId != job.ImportJobId).ToList();
-        if (others.Count == 0)
+        if (others.Count > 0)
         {
-            return false;
+            var acceptedAtApproval = ImportJobHandlers.CollisionGroups(job).Any(g => g.CollisionKind == ImportCollisionKinds.Ledger && g.Choice == ImportDuplicateChoices.ImportAsNew && g.RowNumbers.Contains(item.RowNumber));
+            if (!acceptedAtApproval || others.Any(k => job.ApprovedOn is not { } approvedOn || k.DuplicateKeyCreatedOn >= approvedOn))
+            {
+                return ImportErrorCodes.DuplicateDetectedAtCommit;
+            }
         }
 
-        var acceptedAtApproval = ImportJobHandlers.CollisionGroups(job).Any(g => g.CollisionKind == ImportCollisionKinds.Ledger && g.Choice == ImportDuplicateChoices.ImportAsNew && g.RowNumbers.Contains(item.RowNumber));
-        return !acceptedAtApproval || others.Any(k => job.ApprovedOn is not { } approvedOn || k.DuplicateKeyCreatedOn >= approvedOn);
+        return await scope.AnyOpenImportRowWithLedgerMacAsync(job.TenantId, item.FormDefinitionId, macs, job.ImportJobId, cancellationToken).ConfigureAwait(false)
+            ? ImportErrorCodes.DuplicateInActiveImport
+            : null;
     }
 
     // ------------------------------------------------------------------ documents (§3.8)
@@ -1334,7 +1411,16 @@ public sealed class ImportExecutionService(
             }
         }
 
-        var key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, current.MacKeyReference, current.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
+        byte[] key;
+        try
+        {
+            key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, current.MacKeyReference, current.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ImportStagingAuthenticationException ex)
+        {
+            throw ImportErrorCodes.MacKeyTampered(ex);
+        }
+
         try
         {
             var items = plan.Plan.Items.Where(i => approved.Contains(i.ItemPath) && i.SourceRecordKey is { Length: > 0 })
@@ -1402,6 +1488,11 @@ public sealed class ImportExecutionService(
         }
 
         var rows = await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
+        if (!ImportEvidenceReconciler.LedgerEvidenceIntact(job, rows))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+        }
+
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
         if (await ImportEvidenceReconciler.StageLedgerEntriesAsync(scope, job, rows, evidence, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false) > 0)
@@ -1412,8 +1503,9 @@ public sealed class ImportExecutionService(
 
     /// <summary>
     /// Item 4: every approved item that carries a source record key has its keyed MAC stored on its row at approval, and the job its keyed source
-    /// digest (the guard triggers keep both once set). A missing one means rows were rewritten outside the runtime role: the job stops (integrity
-    /// failure) instead of committing a record whose duplicate-prevention evidence could not be preserved.
+    /// digest (the guard triggers keep both once set), and exactly the number of rows frozen with the approval hold one (review minor 1). A
+    /// missing or extra one means rows were rewritten outside the runtime role: the job stops (integrity failure) instead of committing a record
+    /// whose duplicate-prevention evidence could not be preserved.
     /// </summary>
     private static void RequireLedgerMacs(ImportJob job, IEnumerable<ImportPlannedItem> items, IReadOnlyList<ImportJobRow> rows)
     {
@@ -1423,7 +1515,7 @@ public sealed class ImportExecutionService(
         }
 
         var stored = rows.Where(r => r.SourceKeyMacHex is { Length: 64 } && r.DuplicateMacKeyVersion is >= 1).Select(r => r.ItemPath).ToHashSet(StringComparer.Ordinal);
-        if (job.SourceKeyedDigestHex is null || items.Any(i => i.SourceRecordKey is { Length: > 0 } && !stored.Contains(i.ItemPath)))
+        if (!ImportEvidenceReconciler.LedgerEvidenceIntact(job, rows) || items.Any(i => i.SourceRecordKey is { Length: > 0 } && !stored.Contains(i.ItemPath)))
         {
             throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
         }
@@ -1431,11 +1523,14 @@ public sealed class ImportExecutionService(
 
     /// <summary>
     /// §3.9: the ledger is written only on commit, from the MAC stored on the item's row at approval and the job's stored source digest (item 4),
-    /// in <paramref name="guard"/> (which holds the organization's import lock) or a scope of its own. No MAC key is needed after a commit.
+    /// in <paramref name="guard"/> (which holds the organization's import lock) or a scope of its own under that lock. No MAC key is needed
+    /// after a commit. An item without a source record key (no row MAC; <paramref name="row"/> null) still writes the source digest entry at its
+    /// commit (review minor 3). The entry's evidence is this commit's success (the derived record id the create path just committed), not a
+    /// fresh <c>GetImportEvidence</c> read; the later backfills use the Authority's evidence.
     /// </summary>
     private async Task LedgerAsync(ImportJob job, ImportPlannedItem item, ImportJobRow? row, IBusinessScope? guard, CancellationToken cancellationToken)
     {
-        if (!job.DuplicateDetectionEnabled || row is null)
+        if (!job.DuplicateDetectionEnabled)
         {
             return;
         }
@@ -1449,8 +1544,8 @@ public sealed class ImportExecutionService(
                 await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
             }
 
-            var committed = new AuthorityImportItemEvidence(row.ItemOrdinal, row.RowNumber, row.ItemPath, item.FormRecordId, true, null, 1, null, true, null, false, []);
-            await ImportEvidenceReconciler.StageLedgerEntriesAsync(scope, job, [row], [committed], clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            var committed = new AuthorityImportItemEvidence(row?.ItemOrdinal ?? item.Ordinal, item.RowNumber, item.ItemPath, item.FormRecordId, true, null, 1, null, true, null, false, []);
+            await ImportEvidenceReconciler.StageLedgerEntriesAsync(scope, job, row is null ? [] : [row], [committed], clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally

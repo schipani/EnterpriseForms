@@ -3519,6 +3519,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("import_job_id");
 
+                    b.Property<int?>("ApprovedKeyedItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_keyed_item_count");
+
                     b.Property<DateTimeOffset?>("ApprovedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approved_on");
@@ -3649,6 +3653,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ledger_reconciled_on");
 
+                    b.Property<int>("LedgerReconciliationAttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("ledger_reconciliation_attempt_count");
+
+                    b.Property<DateTimeOffset?>("LedgerReconciliationAttemptedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ledger_reconciliation_attempted_on");
+
                     b.Property<string>("MappingConfigurationJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("mapping_configuration_json");
@@ -3766,6 +3778,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasIndex("ImportJobState", "ExpiresOn")
                         .HasDatabaseName("ix_import_jobs_state");
 
+                    b.HasIndex("LedgerReconciliationAttemptedOn", "TerminalOn", "ImportJobId")
+                        .HasDatabaseName("ix_import_jobs_ledger_reconciliation")
+                        .HasFilter("ledger_reconciled_on IS NULL AND terminal_on IS NOT NULL AND duplicate_detection_enabled AND authority_import_authorization_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "RequestedByUserId", "IdempotencyKeyDigest")
                         .IsUnique()
                         .HasDatabaseName("uq_import_jobs_idempotency");
@@ -3787,6 +3803,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_jobs_erased", "artifacts_erased_on IS NULL OR (terminal_on IS NOT NULL AND sealed_job_seed_bytes IS NULL)");
 
                             t.HasCheckConstraint("ck_import_jobs_format", "import_source_format IS NULL OR import_source_format IN ('Csv','Json','JsonArchive')");
+
+                            t.HasCheckConstraint("ck_import_jobs_ledger_attempts", "ledger_reconciliation_attempt_count >= 0 AND (ledger_reconciliation_attempted_on IS NULL) = (ledger_reconciliation_attempt_count = 0) AND (ledger_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0)");
 
                             t.HasCheckConstraint("ck_import_jobs_ledger_reconciled", "ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL");
 
@@ -4005,6 +4023,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasIndex("ImportJobId", "ItemPath")
                         .IsUnique()
                         .HasDatabaseName("uq_import_job_rows_path");
+
+                    b.HasIndex("SourceKeyMacHex", "ItemFormDefinitionId")
+                        .HasDatabaseName("ix_import_job_rows_ledger_mac")
+                        .HasFilter("source_key_mac_hex IS NOT NULL");
 
                     b.ToTable("import_job_rows", null, t =>
                         {

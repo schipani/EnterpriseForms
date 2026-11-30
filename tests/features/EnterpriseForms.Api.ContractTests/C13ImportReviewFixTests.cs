@@ -71,19 +71,27 @@ public sealed class C13ImportReviewFixTests
         Assert.Equal(ImportJobStates.Validated, first.ImportJobState);
         await world.ApproveAsync(first.ImportJobId);
 
-        // Another import commits K2 after the first was approved.
+        // Another import of K2 is approved after the first and reaches K2 first. Duplicate-ledger review M2 (a): the first import is still open
+        // and its approved row of K2 may yet commit (or may have committed before a crash), so the second does not import K2: a per-item outcome.
         var second = await world.DryRunAsync(C13ImportWorld.Csv("name,amount,due,status,key", "c,3,2026-01-03,open,K2"), C13ImportWorld.StandardCsvMapping(duplicates: true), key: "import-key-0002");
         Assert.Equal(ImportJobStates.Validated, second.ImportJobState);
         await world.ApproveAsync(second.ImportJobId);
-        Assert.Equal(ImportJobStates.Completed, (await world.RunToEndAsync(second.ImportJobId)).ImportJobState);
+        var yielded = await world.RunToEndAsync(second.ImportJobId);
+        Assert.Equal(ImportJobStates.PartiallyCompleted, yielded.ImportJobState);
+        Assert.Equal(0, yielded.CommittedItemCount);
+        Assert.Contains(yielded.RowIssues, r => r.RowNumber == 1 && r.Codes.Contains(ImportErrorCodes.DuplicateInActiveImport));
 
+        // The second import ended without committing K2, so the first imports it; K2 exists once.
         var done = await world.RunToEndAsync(first.ImportJobId);
-        Assert.Equal(ImportJobStates.PartiallyCompleted, done.ImportJobState);
-        Assert.Equal(1, done.CommittedItemCount);
-        Assert.Contains(done.RowIssues, r => r.RowNumber == 2 && r.Codes.Contains(ImportErrorCodes.DuplicateDetectedAtCommit));
+        Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
+        Assert.Equal(2, done.CommittedItemCount);
         Assert.Empty(world.Incidents.Observations);
-        Assert.Single(world.Records.Created, c => c.Values["name"] == "c"); // K2 exists once
-        Assert.DoesNotContain(world.Records.Created, c => c.Values["name"] == "b");
+        Assert.Single(world.Records.Created, c => c.Values["name"] == "b"); // K2 exists once
+        Assert.DoesNotContain(world.Records.Created, c => c.Values["name"] == "c");
+
+        // A third import of K2 approved now meets the first import's ledger entry, written after its approval: a per-item outcome too.
+        var third = await world.DryRunAsync(C13ImportWorld.Csv("name,amount,due,status,key", "d,4,2026-01-04,open,K2"), C13ImportWorld.StandardCsvMapping(duplicates: true), key: "import-key-0003");
+        Assert.Equal(ImportJobStates.ReviewRequired, third.ImportJobState); // the dry run sees the ledger entry
     }
 
     [Fact]
@@ -94,14 +102,19 @@ public sealed class C13ImportReviewFixTests
         await world.ApproveAsync(first.ImportJobId);
         var second = await world.DryRunAsync(C13ImportWorld.StandardCsv(2), C13ImportWorld.StandardCsvMapping(duplicates: true), key: "import-key-0002");
         await world.ApproveAsync(second.ImportJobId);
-        Assert.Equal(ImportJobStates.Completed, (await world.RunToEndAsync(second.ImportJobId)).ImportJobState);
+
+        // Review M2 (a): the re-upload reaches the keys while the first import, which approved them, is still open: it imports none of them.
+        var yielded = await world.RunToEndAsync(second.ImportJobId);
+        Assert.Equal(ImportJobStates.PartiallyCompleted, yielded.ImportJobState);
+        Assert.Equal(0, yielded.CommittedItemCount);
+        Assert.All(yielded.RowIssues, r => Assert.Contains(ImportErrorCodes.DuplicateInActiveImport, r.Codes));
+        Assert.DoesNotContain(world.Authority.Authorizations.Single(a => a.JobId == second.ImportJobId).Items, i => i.RegisteredBy is not null); // never registered
 
         var done = await world.RunToEndAsync(first.ImportJobId);
-        Assert.Equal(ImportJobStates.PartiallyCompleted, done.ImportJobState);
-        Assert.Equal(0, done.CommittedItemCount);
+        Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
+        Assert.Equal(2, done.CommittedItemCount);
         Assert.Empty(world.Incidents.Observations);
-        Assert.Equal(2, world.Records.Created.Count);
-        Assert.DoesNotContain(world.Authority.Authorizations.Single(a => a.JobId == first.ImportJobId).Items, i => i.RegisteredBy is not null); // never registered
+        Assert.Equal(2, world.Records.Created.Count); // each key once
     }
 
     [Fact]

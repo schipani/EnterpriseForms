@@ -162,12 +162,14 @@ public sealed class C13ImportSecondReviewTests
         var world = new C13ImportWorld();
         var first = await world.DryRunAsync(C13ImportWorld.Csv("name,amount,due,status,key", "a,1,2026-01-01,open,K1", "b,2,2026-01-02,open,K2"), C13ImportWorld.StandardCsvMapping(duplicates: true));
         await world.ApproveAsync(first.ImportJobId);
+        world.Records.CrashAfterNext = new HttpRequestException("connection lost");
+        await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, first.ImportJobId));
+
+        // The crash left K1 committed without a ledger entry, so a second import's dry run does not see it and the second is approved
+        // before the first job's backfill (the second's commit check meets the first job's stored MAC or, after the backfill, its entry).
         var second = await world.DryRunAsync(C13ImportWorld.Csv("name,amount,due,status,key", "c,3,2026-01-03,open,K1"), C13ImportWorld.StandardCsvMapping(duplicates: true), key: "import-key-0002");
         Assert.Equal(ImportJobStates.Validated, second.ImportJobState);
         await world.ApproveAsync(second.ImportJobId);
-
-        world.Records.CrashAfterNext = new HttpRequestException("connection lost");
-        await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, first.ImportJobId));
         Assert.Equal(ImportJobStates.Completed, (await world.RunToEndAsync(first.ImportJobId)).ImportJobState);
 
         var done = await world.RunToEndAsync(second.ImportJobId);

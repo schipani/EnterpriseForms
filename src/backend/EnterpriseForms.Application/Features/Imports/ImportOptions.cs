@@ -3,6 +3,7 @@ using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Imports.Ports;
 using EnterpriseForms.Application.Features.Imports.Sources;
+using EnterpriseForms.Application.Features.Imports.Staging;
 using EnterpriseForms.Domain.Features.Imports;
 using EnterpriseForms.Integrity.Exports;
 
@@ -49,6 +50,9 @@ public sealed class ImportOptions
 
     public int SweepIntervalSeconds { get; set; } = 60;
 
+    /// <summary>Jobs the sweeper takes per pass for each kind of work (expiry, ledger reconciliation, erasure).</summary>
+    public int SweepBatchSize { get; set; } = 50;
+
     /// <summary>Consecutive transient failures before a processing job fails.</summary>
     public int MaximumConsecutiveFailures { get; set; } = 5;
 
@@ -68,7 +72,7 @@ public sealed class ImportOptions
         if (MaximumTextSourceBytes is < 1024 or > 100L * 1024 * 1024 || MaximumArchiveBytes is < 1024 or > 2L * 1024 * 1024 * 1024 || MaximumItems is < 1 or > 2000
             || MaximumOpenJobsPerUser is < 1 or > 3 || StepItemLimit is < 1 or > 25 || StepByteLimit is < 1024 or > 64L * 1024 * 1024 || StepTimeLimitSeconds is < 1 or > 10
             || LeaseSeconds is < 30 or > 600 || MaximumRecordsPerSecond is < 1 or > 5 || AbandonmentHours is < 1 or > 24 || ArtifactRetentionDays is < 1 or > 7 || SweepIntervalSeconds is < 5 or > 600
-            || MaximumConsecutiveFailures is < 1 or > 5 || TrustedSealKeyFingerprints.Any(f => !ExportManifestSealV1.IsDigestHex(f)))
+            || SweepBatchSize is < 1 or > 50 || MaximumConsecutiveFailures is < 1 or > 5 || TrustedSealKeyFingerprints.Any(f => !ExportManifestSealV1.IsDigestHex(f)))
         {
             throw new InvalidOperationException("Imports: bounds outside the WP-0 §3.11/§8 defaults (never larger), or a trusted seal fingerprint that is not lower-case SHA-256 hex; refusing to start.");
         }
@@ -126,8 +130,24 @@ public static class ImportErrorCodes
     /// <summary>A bound form version's business layout no longer has the Authority's layout digest: published versions are immutable (B4).</summary>
     public const string LayoutTampered = "IMPORT_LAYOUT_TAMPERED";
 
+    /// <summary>
+    /// A wrapped duplicate-ledger MAC key version of the organization could not be unwrapped or authenticated (a rewritten or substituted
+    /// <c>import_duplicate_mac_keys</c> row): an integrity failure at the dry run, at approval (before the Authority is asked) and in a step,
+    /// never a retryable outage (an unavailable key service is <c>ENCRYPTION_UNAVAILABLE</c>).
+    /// </summary>
+    public const string DuplicateMacKeyTampered = "IMPORT_DUPLICATE_MAC_KEY_TAMPERED";
+
+    /// <summary>The import-duplicate-mac key version refused authentication (<see cref="ImportStagingAuthenticationException"/>): an integrity failure.</summary>
+    public static ImportIntegrityException MacKeyTampered(Exception inner) => new(DuplicateMacKeyTampered, quarantine: false, inner);
+
     /// <summary>A record key committed by another import after this approval (a per-item outcome; never imported twice; AI review M1).</summary>
     public const string DuplicateDetectedAtCommit = "IMPORT_DUPLICATE_DETECTED";
+
+    /// <summary>
+    /// A record key that another import of the organization approved for the same form and that it may have committed: that import is still
+    /// open, or ended without a reconciled duplicate ledger (a per-item outcome; never imported twice; duplicate-ledger review M2; no value).
+    /// </summary>
+    public const string DuplicateInActiveImport = "IMPORT_DUPLICATE_IN_ACTIVE_IMPORT";
 
     /// <summary>Codes that pause a job retryably (outages); every other stop is final.</summary>
     public static readonly IReadOnlySet<string> Retryable = new HashSet<string>(StringComparer.Ordinal)

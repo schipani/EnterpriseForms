@@ -18,7 +18,8 @@ public sealed class MyTeamsHandler(IBusinessStore store)
     {
         ArgumentNullException.ThrowIfNull(context);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var mine = (await scope.GetActiveTeamMembershipsAsync(context.OrganizationId, null, cancellationToken).ConfigureAwait(false))
+        // Only the caller's own memberships are read (filtered in SQL); the checks below repeat the filter over what was returned.
+        var mine = (await scope.GetActiveTeamMembershipsOfUserAsync(context.OrganizationId, context.LocalUserId, cancellationToken).ConfigureAwait(false))
             .Where(m => m.TenantId == context.OrganizationId && m.UserId == context.LocalUserId && m.RemovedOn is null)
             .Select(m => m.TeamId)
             .ToHashSet();

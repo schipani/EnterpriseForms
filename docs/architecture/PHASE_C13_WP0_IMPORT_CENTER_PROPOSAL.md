@@ -700,10 +700,11 @@ Second focused AI review (one Claude Code subagent, 2026-11-29; not an independe
     `duplicate_mac_key_version`; never the key or the source key); when the dry run computed no keyed source digest, it is computed now and
     stored on the job. The guard keeps both once set (new migration `BusinessC13ImportLedgerEvidence`). An unavailable MAC key or storage
     answers the approval 503 before the Authority is asked; nothing is approved.
-  - **Every ledger write** (after a commit, at the start of each step, and in the transaction that ends the job, whatever ends it:
-    completion, cancellation, a stop, the sweeper's expiry) takes the entries from these stored MACs and the Authority's evidence
-    (`FirstContentCommittedUnderImport`; the ledger's record id is the evidence's deterministic derived id), under the organization's import
-    lock, idempotently. It needs neither the source, the job seed nor the MAC key, creates no record and calls nothing; so cancellation,
+  - **Every ledger write** takes the entries from these stored MACs, under the organization's import lock, idempotently. The write right
+    after a commit takes the record from that commit's own success (the derived record id the create path just committed); every other
+    write (at the start of each step, in the transaction that ends the job whatever ends it: completion, cancellation, a stop, the sweeper's
+    expiry; and the sweeper's later passes) takes it from the Authority's evidence (`GetImportEvidence`, `FirstContentCommittedUnderImport`;
+    the ledger's record id is the evidence's deterministic derived id). It needs neither the source, the job seed nor the MAC key, creates no record and calls nothing; so cancellation,
     expiry and the source's erasure can neither erase nor prevent it, and an unavailable MAC key during cleanup loses nothing. The MAC key
     is still needed before a commit (the duplicate check of §3.14 "Duplicates after approval"), where its absence pauses the step before
     anything is created; that check also verifies that the stored MAC is the item's own.
@@ -712,11 +713,55 @@ Second focused AI review (one Claude Code subagent, 2026-11-29; not an independe
     impersonation), retrying while the Authority is unavailable. This pass is independent of erasure: erasure keeps its approved windows
     (§3.12: 7 days after the end, or at once for an abandoned approval) and neither waits for nor prevents the reconciliation.
   - A stored MAC that is missing for an approved keyed item, or that is not the item's own, can only come from a rewrite outside the runtime
-    role; the step stops the job (`IMPORT_DIGEST_MISMATCH`, integrity incident) before anything is created.
+    role. For an item **not yet committed** the step stops the job (`IMPORT_DIGEST_MISMATCH`, integrity incident) before that item is
+    created: the pre-commit check recomputes the MAC from the source. A stored MAC rewritten to another value **after** its item committed
+    cannot be detected without the source, which the cleanup paths do not read; a removed or added MAC is detected through the count of
+    approved keyed items frozen with the approval (`approved_keyed_item_count`, AI review minor 1 below).
   - Tests: `C13ImportLedgerEvidenceTests` (crash after create then cancel; then sweeper expiry; MAC key unavailable during both; a job ended
     without evidence reconciled by the sweeper before and after erasure; a removed or rewritten stored MAC; no MAC without duplicate
     detection) and `C13ImportSecondReviewTests` (B2). The second B2 test changed with this design: an unavailable MAC key now pauses the step
     at the pre-commit check with nothing created (it could previously fail the ledger write after a create).
+
+AI review of the duplicate-ledger correction (one Claude Code subagent, 2026-11-29; not an independent human review; Dev/Test, unreviewed;
+contract tests `C13ImportLedgerReviewTests`):
+
+- **The organization lock during a keyed commit (M1).** A keyed commit holds the organization's import lock (a transaction advisory lock on
+  its own connection) around the duplicate check, the create and its ledger entry. A refusal of the create path (a republished form, an
+  integrity refusal, an Authority refusal such as a revocation from another tab, an outage at the failure cap) is now captured and handled
+  only after that lock is released, because ending the job takes the same lock on another connection; the job ends with its own state and
+  error, never `IMPORT_BUSY`. The contract tests' store now models the lock as PostgreSQL does (reentrant within one transaction, released
+  at commit or rollback, a second transaction waits and then times out), so a nested acquisition fails the tests.
+- **Another open import's commit of the key (M2).** A record key that another import of the organization approved for the same form, and
+  may have committed at the Authority before writing its ledger entry (a crash), is a per-item outcome
+  `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT` (no value reported): at the pre-registration check and under the organization's import lock at commit,
+  the stored MACs of the other import's rows are consulted when that import is open, or ended without a reconciled ledger, and the row is
+  not one that can never be a commit (`Invalid`, `Excluded`, `DataError`). Of two open imports of one key, the one that reaches it first
+  under the lock yields it and reports it, so the key is imported at most once (possibly by neither, if the other ends without importing
+  it; the report says which rows to import again). In addition, the sweeper stages the ledger entries of an open job whose step lease
+  expired without being released (a crashed step) from the same stored MACs and workload evidence, without changing the job, and releases
+  that expired lease, which bounds how long a committed record lacks its entry.
+- **The sweeper's reconciliation (M3).** A failed reconciliation is counted on the terminal job (`ledger_reconciliation_attempt_count`,
+  `ledger_reconciliation_attempted_on`, forward-only in the guard; a partial index serves the queue) and the least recently attempted jobs
+  are taken first, so a job that keeps failing never blocks the others. An integrity failure there (evidence re-pointed, stored evidence not
+  whole) records the existing `ConfirmedIntegrityMismatch` incident (source `ImportSweeper`; the recorder folds repeats into one active
+  incident). Each job's expiry, ledger staging, reconciliation and erasure is isolated: an outage, a busy organization lock or an integrity
+  failure of one job never ends the sweep for the others.
+- **Minors.** (1) `import_jobs.approved_keyed_item_count` is set with the approval and frozen by the approval binding; every pass over all
+  of a job's rows (each step, the job's end, the sweeper) requires exactly that many stored MACs, else it is an integrity failure and the
+  ledger is not marked reconciled (the job still ends). (2) After approval an empty MAC key list fails closed (`IMPORT_DIGEST_MISMATCH`).
+  (3) An item without a source record key writes the source-digest entry at its commit. (4) A commit no longer re-reads the job's rows.
+  (5) Data minimization: once a terminal job's ledger is reconciled and its artifacts are erased, the stored MACs of its rows whose final
+  outcome is not a commit are cleared (the row guard allows exactly this, and nothing else; a committed row keeps its MAC). This does not
+  weaken tamper detection: after reconciliation the stored MACs are no longer used, and committed records are in the ledger. The ledger
+  itself and job metadata stay retained under C16. (6) Jobs approved before migration `BusinessC13ImportLedgerEvidence` (no stored MACs,
+  no frozen count) fail at their next step with `IMPORT_DIGEST_MISMATCH` and a `ConfirmedIntegrityMismatch` incident that is a false
+  positive; accepted on this undeployed branch (no such job exists outside Development/Test). (7) `GET /api/v1/teams/mine` reads only the
+  caller's memberships (filtered in SQL); its OpenAPI responses match the other teams routes (none document 401/403), so the artifact is
+  unchanged. (8) The ledger-write wording above was corrected.
+- **An unauthenticated import-duplicate-mac key.** A wrapped duplicate-ledger MAC key version that fails to unwrap or authenticate (a
+  rewritten or substituted `import_duplicate_mac_keys` row) is an integrity failure `IMPORT_DUPLICATE_MAC_KEY_TAMPERED` with an incident:
+  at the dry run and in a step the job fails (never a retryable pause or a 500); at approval the job fails before the Authority is asked, so
+  nothing is bound. An unavailable key service remains the retryable `ENCRYPTION_UNAVAILABLE`.
 - **Pacing hint (B6).** An advance of a `Processing` job whose next work is registering records, while the organization's pacing budget
   has room for none, does nothing (no lease, CheckImport, evidence read or re-plan) and answers the job with the new optional response
   field `retryAfterMilliseconds` (OpenAPI and generated client regenerated); the runner waits that long (at most 10 s). The decision uses
@@ -770,7 +815,9 @@ Content already committed stays committed and is reported; nothing partial becom
 - `import_job_parts`.
 - `import_job_rows`, with `row_number`, `item_path`, `row_outcome_code` and `created_form_record_id`; display hints. From the approval on,
   `source_key_mac_hex` and `duplicate_mac_key_version` hold the keyed source-key MAC of an approved keyed item (owner decision 2026-11-29,
-  §3.14), set once; `import_jobs.ledger_reconciled_on` records that the ledger holds every committed record's entry.
+  §3.14), set once (cleared only for a row that did not commit, after its job is reconciled and erased); `import_jobs.ledger_reconciled_on`
+  records that the ledger holds every committed record's entry; `import_jobs.approved_keyed_item_count` is frozen with the approval, and
+  `ledger_reconciliation_attempt_count` / `ledger_reconciliation_attempted_on` count the sweeper's failed reconciliations (AI review, §3.14).
 - `import_duplicate_keys`, with `duplicate_mac_key_version` and `source_key_mac_hex`.
 - `import_duplicate_mac_keys` (review 2, M5): one row per organization and key version, with `duplicate_mac_key_version`,
   `wrapped_mac_key_bytes`, `mac_key_reference` (the `import-duplicate-mac` wrap reference) and `mac_key_created_on`; the MAC key is

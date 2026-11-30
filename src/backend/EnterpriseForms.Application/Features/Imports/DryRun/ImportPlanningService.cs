@@ -297,7 +297,14 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
         {
             foreach (var macKey in macKeys.OrderBy(k => k.DuplicateMacKeyVersion))
             {
-                keys.Add((macKey.DuplicateMacKeyVersion, await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, macKey.MacKeyReference, macKey.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false)));
+                try
+                {
+                    keys.Add((macKey.DuplicateMacKeyVersion, await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, macKey.MacKeyReference, macKey.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false)));
+                }
+                catch (ImportStagingAuthenticationException ex)
+                {
+                    throw ImportErrorCodes.MacKeyTampered(ex); // the dry run stops as an integrity failure, with an incident
+                }
             }
 
             var candidates = plan.Items.Where(i => i.IsValid && i.SourceRecordKey is { Length: > 0 }).ToList();
