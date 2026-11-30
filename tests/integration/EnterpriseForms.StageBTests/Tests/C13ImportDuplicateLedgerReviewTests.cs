@@ -128,6 +128,7 @@ public sealed class C13ImportDuplicateLedgerReviewTests(StageBFixture fixture)
             Assert.NotEqual("IMPORT_BUSY", h.LastError(job));
             Assert.True(elapsed < TimeSpan.FromSeconds(12), $"the step ended {elapsed.TotalSeconds:F1} s after the lock was released (a 20 s lock wait means IMPORT_BUSY)");
             Assert.NotEqual(string.Empty, h.LedgerReconciledOn(job)); // ended with complete, whole evidence: reconciled in its terminal transaction
+            Assert.NotEqual(string.Empty, h.OutcomeEvidenceReadOn(job)); // and its outcomes are not provisional (bf2abf66)
             Assert.NotEqual(string.Empty, RevokedOn(h, job));
             if (refusal == "republish")
             {

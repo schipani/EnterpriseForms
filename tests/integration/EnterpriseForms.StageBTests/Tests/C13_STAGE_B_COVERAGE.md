@@ -3,17 +3,14 @@
 - **Status:** test-only preparation. Written against `0df3aa88` (`deaf68d5`), then aligned on `c13/import-center` with the four product
   corrections of the owner's decisions of 2026-11-29 (`c70a2595` CheckImportPermission, `ab6feadf` PG-076 form-list copy, `7bb87eb1`
   `GET /api/v1/teams/mine`, `d93e13e5` duplicate-ledger evidence; see §4), and in a second pass with the duplicate-ledger review
-  corrections `4cb8b9ab` (M1–M3 and minors; see §4a). Nothing here has been executed: Stage B runs only under an explicit
-  release-testing authorization (C-131) on a fresh isolated security-test stack. The classes were built with 0 warnings; no Docker,
-  Stage B or Playwright run was made in this step. A passing run is evidence for Development/Test only, not production, owner acceptance
-  or independent review.
-- **Not yet aligned:** the late outcome reconciliation correction (`outcome_evidence_read_on`, the renamed queue index
-  `ix_import_jobs_evidence_reconciliation`, `ck_import_jobs_outcome_evidence`, the one-time evidence-direction count correction of a
-  terminal job, and MAC clearing additionally requiring `outcome_evidence_read_on`) was uncommitted work in progress when this pass was
-  committed; the exact-list assertions of `C13ImportMigrationTests` and the upgrade comparison follow `4cb8b9ab` and will fail against it
-  until aligned (see §4b).
-- **Group:** `imports` in `stage-b-groups.json` (14 classes, 93 test cases including theory rows; `C13ImportDuplicateLedgerReviewTests`
-  added in the second pass).
+  corrections `4cb8b9ab` (M1–M3 and minors; see §4a), and in a third pass with the late outcome reconciliation `bf2abf66` (see §4b).
+  Nothing here has been executed: Stage B runs only under an explicit release-testing authorization (C-131) on a fresh isolated
+  security-test stack. The classes were built with 0 warnings; no Docker, Stage B or Playwright run was made in this step. A passing run
+  is evidence for Development/Test only, not production, owner acceptance or independent review.
+- **Still to come (no Stage B change planned):** the sweeper's translation of EF concurrency conflicts (a correction racing an erasure no
+  longer aborts the sweep); Stage B does not force that race (see §4b).
+- **Group:** `imports` in `stage-b-groups.json` (15 classes, 95 test cases including theory rows; `C13ImportDuplicateLedgerReviewTests`
+  added in the second pass, `C13ImportLateOutcomeReconciliationTests` in the third).
 - **Harness:** `Harness/C13ImportHarness.cs` (import steps including chunk upload and source completion separately, both API instances,
   Authority oracle reads including the raw CheckImportPermission route, `teams/mine`, prohibited-write snapshots now including
   `import_duplicate_mac_keys`, ledger-evidence reads, the DBA ledger deletion and MAC-key tampering (one byte flipped), crash injection
@@ -47,6 +44,7 @@
 | an unwrappable MAC key at approval or in a step is a 500 (recorded, not asserted) | `IMPORT_DUPLICATE_MAC_KEY_TAMPERED`: 423 `INTEGRITY_VERIFICATION_FAILED`, the job Failed, a ConfirmedIntegrityMismatch incident (`ImportExecution`, or `ImportDryRun` for a dry run); the approval fails before the Authority is asked. Repeats without a record share one active incident per code (`service:` + code), so occurrences are counted rather than incident rows | DryRun, LedgerEvidence |
 | two open duplicate-detecting imports of one key both commit it | at most once: the later commit of a key that another open or unreconciled import holds on a row not in Invalid/Excluded/DataError is the per-item `IMPORT_DUPLICATE_IN_ACTIVE_IMPORT` (pre-registration and under the lock). `Rows(n, …)` keys are positional (K1, K2, …), so classes that keep such jobs open side by side use `KeyedRows(n, prefix, keyPrefix)`; none of the earlier classes did (each earlier pair of keyed jobs is sequential, the first terminal and reconciled) | DuplicateLedgerReview, DryRun |
 | an integrity failure is recorded only by execution and dry run | the sweeper also records ConfirmedIntegrityMismatch (`ImportSweeper`) when a terminal job's stored evidence is not whole; a cleared MAC now also leaves the stop unreconciled | DuplicateLedgerReview, HostileDatabase |
+| `import_jobs` of `4cb8b9ab` (third pass) | `bf2abf66` adds `outcome_evidence_read_on` (timestamptz, nullable; set once when the outcomes come from the Authority's complete evidence) with its UPDATE grant and the check `ck_import_jobs_outcome_evidence`; `ix_import_jobs_ledger_reconciliation` is renamed `ix_import_jobs_evidence_reconciliation` and also holds approved terminal jobs with provisional outcomes, with or without duplicate detection; the jobs guard allows a terminal job's counts to change only with the marker, in the evidence direction; MAC clearing also needs the marker; `ImportJobResponse.outcomesProvisional`; audit action `IMPORT_OUTCOMES_RECONCILED`; report `outcome_source` `ProvisionalNoAuthorityEvidence` / `AuthorityEvidence` | Migration, Upgrade, LateOutcomeReconciliation, LedgerEvidence |
 | Authority error body | `{ error_code, correlation_id, retryable, detail }` (snake_case) | AuthorityContract |
 | `GET /api/v1/teams/mine` | array of `{ teamId, teamName }`, `Cache-Control: no-store`, bearer API (no browser session) | Authorization |
 
@@ -129,17 +127,15 @@ key unwrap.
 | MAC key that fails to unwrap → `IMPORT_DUPLICATE_MAC_KEY_TAMPERED` | DryRun.ATamperedMacKeyFailsTheApprovalAStepAndADryRunClosedAsAnIntegrityFailure (approval before the Authority is asked: no import authorization, no security command, no revision change; a step: nothing registered or created, the authorization revoked; a dry run: its job Failed; one incident, occurrences 1→2→3; no new key version; with the key restored a new import of the same source is approved) | — |
 | schema (columns, check, indexes, grants, guard codes) | Migration (exact per-table constraint, index, trigger and runtime UPDATE-grant lists; exact guard refusal codes of the two replaced functions; column types, nullability and default); Upgrade (the upgraded import schema equals the fresh one object by object) | — |
 
-## 4b. Not yet aligned (in progress when this pass was committed)
+## 4b. Late outcome reconciliation (`bf2abf66`) → Stage B (third pass)
 
-The late outcome reconciliation correction was uncommitted work in `src/` when this pass was committed; nothing here asserts it. When it
-lands: add `outcome_evidence_read_on` to the `import_jobs` column list; replace `ix_import_jobs_ledger_reconciliation` by
-`ix_import_jobs_evidence_reconciliation` (and its partial predicate) in the exact index list and the predicate assertions; add
-`ck_import_jobs_outcome_evidence` to the constraint list; add the column to the runtime UPDATE-grant list if it is granted; extend the
-guard tests (the timestamp set once; the one-time evidence-direction count correction of a terminal job — committed and document versions
-never fall, not started never rises, their total never rises — and refusals otherwise; MAC clearing additionally requiring
-`outcome_evidence_read_on`, which changes the `Accepted` MAC-clearing rows of `C13ImportMigrationTests`); assert the column on the
-terminal jobs of LedgerEvidence, CrashRecovery and DuplicateLedgerReview; and add a Stage B case for a terminal job whose outcomes were
-derived without complete evidence and are corrected later by the sweeper.
+| Change | Stage B tests | Remaining gap |
+|---|---|---|
+| a job that ends without readable Authority evidence is provisional | LateOutcomeReconciliation.AJobThatEndsWithoutAuthorityEvidence… (2 rows): a one-row job commits its record at the Authority and the API is killed while its row update is held (row stays Valid); after the dead lease the Authority is stopped and steps pause until the consecutive-failure cap fails the job (the Worker stopped throughout) → `outcome_evidence_read_on` NULL, row NotStarted, counts 0/0/1; with the Authority back `outcomesProvisional` true and the execution report's row `NotStarted` / `ProvisionalNoAuthorityEvidence`. LedgerEvidence.AJobThatStopsWhileTheAuthorityIsDown… (marker NULL after the integrity stop with the Authority down) | the failure cap's last error code is recorded, not asserted |
+| the sweeper corrects outcomes, counts and the report from the evidence, once | row `artifacts`: marker set, state still Failed, row Committed, counts 1/0/0 equal the row counts, `outcomesProvisional` false, the newest Execution report `Committed` / `AuthorityEvidence` with the derived record id, exactly one `IMPORT_OUTCOMES_RECONCILED` (correctedRowCount 1, counts, reportRegenerated true; ids and counts only, no source value), nothing created; two later sweeps (each proven by a sentinel job's erasure) leave the revision and the event count unchanged. LedgerEvidence Authority-down test (in the ledger's pass: counts committed / registered only / not started equal the rows, one event, reportRegenerated false) | the correction/erasure race (and the coming EF concurrency translation) is not forced |
+| erased first | row `erased-first`: with the Authority down again and the retention window passed, the sweeper's attempt fails (counted) and it erases (no unpurged part); with the Authority back it corrects without a report (reportRegenerated false), no part left, the report endpoint answers `IMPORT_REPORT_NOT_READY` | — |
+| guard and schema | Migration: column (nullable timestamptz) and grant, `ck_import_jobs_outcome_evidence`, `ix_import_jobs_evidence_reconciliation` with its predicate (the old name gone), the rows guard's marker condition; on a provisional terminal job (a DBA unsets the marker of the completed plain job inside the rolled-back transaction) one runtime UPDATE setting the marker with committed+1, not_started−1 and a revision bump is Accepted; not_started+1 with the marker, committed+5 with the marker, a count change without the marker, another column changed with the correction, a second correction after it and a count change on a job whose marker is set are `IMPORT_JOB_TERMINAL`; the marker without a revision is `IMPORT_JOB_REVISION_NOT_INCREASED`; changing or clearing a set marker (runtime and DBA) is `IMPORT_JOB_TIMESTAMP_IMMUTABLE`; the marker on an Approved or Validated job is `ck_import_jobs_outcome_evidence`; Committed → NotStarted after a correction is still `IMPORT_JOB_ROW_COMMITTED_FINAL`; MAC clearing with the marker unset is refused (the Accepted clearing rows rely on the cancellation having set it). Upgrade: column, check, rule, renamed index (the object-by-object comparison covers the rest) | document version count corrections (a job with documents ending provisional) are not exercised |
+| the marker on ordinary endings | LedgerEvidence.ALostLedgerEntry… (every row), DuplicateLedgerReview M1, Migration (completed, plain, cancelled jobs) | — |
 
 ## 5. Observations recorded rather than asserted
 
@@ -175,9 +171,10 @@ derived without complete evidence and are corrected later by the sweeper.
 | 11 | C13ImportLedgerEvidenceTests | 6 | 25 min (40-row jobs, two sweeper expiries, Authority stop/start with two sweeper waits) |
 | 12 | C13ImportCrashRecoveryTests | 5 | 22 min (API kill/restart, 120 s dead lease, sweeper) |
 | 13 | C13ImportDuplicateLedgerReviewTests | 4 | 25 min (two M1 rows with lock holds; M2 API kill/restart, Worker stop/start, dead lease and sweeper; M3 several sweeper passes and a > 25 s lock hold) |
-| 14 | C13ImportUpgradeTests | 1 | 10–20 min (two image builds from `f97e15f5`) |
+| 14 | C13ImportLateOutcomeReconciliationTests | 2 | 22 min (per row: API kill/restart, dead lease, Authority stop/start once or twice, Worker stop/start, failure cap, sweeper passes; the artifacts row waits for two sentinel erasures) |
+| 15 | C13ImportUpgradeTests | 1 | 10–20 min (two image builds from `f97e15f5`) |
 
-About 3 to 3.5 hours for the group, plus stack setup and the regression classes; the ledger-evidence, crash, review and upgrade classes are
+About 3.5 to 4 hours for the group, plus stack setup and the regression classes; the ledger-evidence, crash, review and upgrade classes are
 last because they stop the Authority or the Worker, kill the API, hold the organization's import lock and build images. Run per class with `--filter-class` (or the `imports` group) on a stack started with
 `docker compose -f compose.yaml -f compose.security-test.yaml --env-file .env up -d --build --wait` (`infrastructure/docker`); check that
 port 5173 belongs to no developer stack before any Playwright step.

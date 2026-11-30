@@ -14,6 +14,7 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// 2026-11-29 item 4: the stored source-key MAC, the ledger reconciliation marker and the replaced guard functions), Authority
 /// <c>AuthorityC13ImportAuthorizations</c> — and leave the complete C13 schema with its guards. With the duplicate-ledger review corrections
 /// (4cb8b9ab: approved keyed-item count, forward-only reconciliation attempts, <c>ck_import_jobs_ledger_attempts</c>, two partial indexes,
+/// and bf2abf66: the outcome evidence marker, <c>ck_import_jobs_outcome_evidence</c>, the renamed queue index,
 /// replaced guard functions) the upgraded business import schema is compared, object by object, with the stack's freshly migrated one:
 /// columns with types, nullability and defaults; constraint definitions; index definitions; user triggers; guard function sources; the
 /// runtime role's table and column grants. The scratch databases, the worktree
@@ -115,9 +116,17 @@ public sealed class C13ImportUpgradeTests(StageBFixture fixture)
             // indexes, the forward-only rule and the clearable-MAC rule in the replaced guards.
             Assert.Equal("3", Business("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'import_jobs' AND column_name IN ('approved_keyed_item_count', 'ledger_reconciliation_attempt_count', 'ledger_reconciliation_attempted_on');"));
             Assert.Equal("1", Business("SELECT count(*) FROM pg_constraint WHERE conname = 'ck_import_jobs_ledger_attempts' AND connamespace = 'public'::regnamespace;"));
-            Assert.Equal("2", Business("SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('ix_import_jobs_ledger_reconciliation', 'ix_import_job_rows_ledger_mac');"));
+            Assert.Equal("2", Business("SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('ix_import_jobs_evidence_reconciliation', 'ix_import_job_rows_ledger_mac');"));
             Assert.Contains("IMPORT_JOB_LEDGER_ATTEMPTS_FORWARD_ONLY", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_jobs_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
             Assert.Contains("RegisteredNotCommitted", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_job_rows_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
+
+            // Late outcome reconciliation (bf2abf66): the evidence marker, its check, the evidence-direction count rule and the marker in the
+            // MAC clearing rule; the renamed queue index replaces the old one.
+            Assert.Equal("1", Business("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'import_jobs' AND column_name = 'outcome_evidence_read_on';"));
+            Assert.Equal("1", Business("SELECT count(*) FROM pg_constraint WHERE conname = 'ck_import_jobs_outcome_evidence' AND connamespace = 'public'::regnamespace;"));
+            Assert.Equal("0", Business("SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ix_import_jobs_ledger_reconciliation';"));
+            Assert.Contains("OLD.outcome_evidence_read_on IS NULL AND NEW.outcome_evidence_read_on IS NOT NULL", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_jobs_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
+            Assert.Contains("j.outcome_evidence_read_on IS NOT NULL", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_job_rows_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
 
             // The upgraded business import schema equals the stack's freshly migrated one, object by object.
             const string Tables = "('import_jobs','import_job_parts','import_job_rows','import_duplicate_keys','import_duplicate_mac_keys')";

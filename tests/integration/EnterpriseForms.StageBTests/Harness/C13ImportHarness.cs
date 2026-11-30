@@ -552,6 +552,34 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     public string RowOutcome(Guid job, int itemOrdinal) => BusinessScalar($"SELECT row_outcome_code || '|' || coalesce(row_issue_codes_json::text, '') FROM import_job_rows WHERE import_job_id = '{job:D}' AND item_ordinal = {itemOrdinal};");
 
     /// <summary>
+    /// Late outcome reconciliation (bf2abf66, WP-0 §3.14): when the job's outcomes were derived from the Authority's complete evidence ('' while
+    /// they are provisional: the job ended without readable evidence).
+    /// </summary>
+    public string OutcomeEvidenceReadOn(Guid job) => BusinessScalar($"SELECT coalesce(outcome_evidence_read_on::text, '') FROM import_jobs WHERE import_job_id = '{job:D}';");
+
+    /// <summary>The job's committed|registered-only|not-started counts.</summary>
+    public string JobCounts(Guid job) => BusinessScalar($"SELECT committed_item_count || '|' || registered_only_item_count || '|' || not_started_item_count FROM import_jobs WHERE import_job_id = '{job:D}';");
+
+    /// <summary>The same three counts derived from the job's rows (Committed|RegisteredNotCommitted|NotStarted).</summary>
+    public string RowCounts(Guid job) => BusinessScalar($"SELECT count(*) FILTER (WHERE row_outcome_code = 'Committed') || '|' || count(*) FILTER (WHERE row_outcome_code = 'RegisteredNotCommitted') || '|' || count(*) FILTER (WHERE row_outcome_code = 'NotStarted') FROM import_job_rows WHERE import_job_id = '{job:D}';");
+
+    /// <summary>The organization's audit events of <paramref name="action"/> whose metadata names the job.</summary>
+    public int JobAuditEvents(Guid job, string action) => BusinessCount($"SELECT count(*) FROM audit_events WHERE tenant_id = '{Scenario.OrganizationId:D}' AND event_action = '{action}' AND event_metadata_json->>'importJobId' = '{job:D}';");
+
+    /// <summary>The job's revision.</summary>
+    public long Revision(Guid job) => long.Parse(BusinessScalar($"SELECT import_job_revision FROM import_jobs WHERE import_job_id = '{job:D}';"), CultureInfo.InvariantCulture);
+
+    /// <summary>The job's staged parts (sources and reports) whose data key is not yet erased.</summary>
+    public int UnpurgedParts(Guid job) => BusinessCount($"SELECT count(*) FROM import_job_parts WHERE import_job_id = '{job:D}' AND part_purged_on IS NULL;");
+
+    /// <summary>
+    /// Superuser <paramref name="setup"/> (user triggers may be disabled and re-enabled inside it), then <paramref name="sql"/> as the business
+    /// runtime role in the same transaction, rolled back; returns psql output including the error text.
+    /// </summary>
+    public string RuntimeAfterSetupSql(string setup, string sql) =>
+        Fixture.Stack.AttackerSql($"BEGIN; {setup} SET LOCAL ROLE {C12ExportHarness.BusinessRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);
+
+    /// <summary>
     /// Approves a 40-row duplicate-detecting Accused job and advances it until the Authority shows at least one record committed under it; a
     /// step's budget leaves the job running (as <c>CancellationAtAnItemBoundary…</c> relies on). Asserts the ordinary path's ledger entries and
     /// returns the job and the committed record ids.

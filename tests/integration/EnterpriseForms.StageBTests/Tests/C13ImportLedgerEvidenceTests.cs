@@ -132,6 +132,7 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
             }
 
             Assert.Equal((0, string.Empty), h.LedgerAttempts(job)); // reconciled by the terminal transaction, never by a failed sweep
+            Assert.NotEqual(string.Empty, h.OutcomeEvidenceReadOn(job)); // bf2abf66: outcomes from complete evidence at the end
 
             // Nothing was created or registered to repair the ledger.
             if (recovery != "resume")
@@ -223,6 +224,7 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
             Assert.True(h.ImportIncidents() >= 1);
             Assert.Equal(string.Empty, h.LedgerReconciledOn(job));
             Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}';"));
+            Assert.Equal(string.Empty, h.OutcomeEvidenceReadOn(job)); // bf2abf66: the outcomes are provisional (no evidence at the stop)
 
             // Erasure does not wait for the ledger: with the retention window passed, the sweeper erases while the Authority is still down.
             var parts = h.Parts(job);
@@ -262,6 +264,15 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
         Assert.Equal(registered, h.AuthorityRegistered(job));
         await AssertLedgerKeptAndASecondImportIsFlaggedAsync(h, job, committed, "Down");
         Assert.Equal(marker, h.LedgerReconciledOn(job)); // set once
+
+        // Late outcome reconciliation (bf2abf66), in the same pass as the ledger and after the erasure: the outcomes and counts are derived from
+        // the evidence (registered items no longer reported as not started), one IMPORT_OUTCOMES_RECONCILED event, no report regenerated.
+        Assert.NotEqual(string.Empty, h.OutcomeEvidenceReadOn(job));
+        Assert.Equal(h.RowCounts(job), h.JobCounts(job));
+        Assert.Equal($"{committed.Count}|{registered - committed.Count}|{40 - registered}", h.JobCounts(job));
+        Assert.Equal(1, h.JobAuditEvents(job, "IMPORT_OUTCOMES_RECONCILED"));
+        Assert.Equal("false", h.BusinessScalar($"SELECT event_metadata_json->>'reportRegenerated' FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'IMPORT_OUTCOMES_RECONCILED' AND event_metadata_json->>'importJobId' = '{job:D}';"));
+        Assert.Equal(0, h.UnpurgedParts(job));
 
         // Review minor 5: the job was already erased when it was reconciled, so the MACs of its rows that did not commit are cleared; the
         // committed rows keep theirs. The failed attempts stay counted (forward-only); no sweeper integrity incident was recorded.

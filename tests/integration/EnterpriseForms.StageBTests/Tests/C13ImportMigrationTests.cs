@@ -10,7 +10,9 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// adds the stored source-key MAC, the ledger reconciliation marker and replaced guard functions and, with the duplicate-ledger review
 /// corrections of 4cb8b9ab, the frozen approved keyed-item count, the forward-only reconciliation attempt count and instant, the check
 /// <c>ck_import_jobs_ledger_attempts</c>, the partial indexes <c>ix_import_jobs_ledger_reconciliation</c> and <c>ix_import_job_rows_ledger_mac</c>
-/// and the MAC clearing rule; Authority <c>AuthorityC13ImportAuthorizations</c>) — applied (history), exactly the expected tables, columns,
+/// and the MAC clearing rule and, with the late outcome reconciliation of bf2abf66, the evidence marker <c>outcome_evidence_read_on</c>, its
+/// check <c>ck_import_jobs_outcome_evidence</c>, the queue index renamed <c>ix_import_jobs_evidence_reconciliation</c> with its wider predicate,
+/// the one-time evidence-direction count correction of a terminal job and MAC clearing also requiring the marker; Authority <c>AuthorityC13ImportAuthorizations</c>) — applied (history), exactly the expected tables, columns,
 /// constraints, indexes, triggers, guard refusal codes and runtime column grants (pg_catalog), the runtime
 /// roles' grants (no DELETE, insert-only ledgers, column-level UPDATE only), and every guard trigger exercised against real rows as the
 /// business runtime role and, where the threat model gives a DBA the write (WP-0 §3.4 "Hostile BusinessDb"), as the attacker with triggers
@@ -66,7 +68,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
                 "error_item_count", "excluded_item_count", "document_entry_count", "committed_item_count", "registered_only_item_count", "not_started_item_count", "rejected_document_count",
                 "committed_document_version_count", "last_error_code", "state_reason_code", "consecutive_failure_count", "created_on", "dry_run_completed_on", "approved_on", "expires_on",
                 "terminal_on", "artifacts_erased_on", "ledger_reconciled_on", "approved_keyed_item_count", "ledger_reconciliation_attempt_count",
-                "ledger_reconciliation_attempted_on", "job_modified_on",
+                "ledger_reconciliation_attempted_on", "outcome_evidence_read_on", "job_modified_on",
             ],
             ["import_job_parts"] =
             [
@@ -100,7 +102,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
             ["import_jobs"] =
             [
                 "PK_import_jobs", "ck_import_jobs_approval", "ck_import_jobs_codes", "ck_import_jobs_counts", "ck_import_jobs_digests", "ck_import_jobs_erased", "ck_import_jobs_format",
-                "ck_import_jobs_ledger_attempts", "ck_import_jobs_ledger_reconciled", "ck_import_jobs_owner", "ck_import_jobs_seed", "ck_import_jobs_source_digest", "ck_import_jobs_state",
+                "ck_import_jobs_ledger_attempts", "ck_import_jobs_ledger_reconciled", "ck_import_jobs_outcome_evidence", "ck_import_jobs_owner", "ck_import_jobs_seed", "ck_import_jobs_source_digest", "ck_import_jobs_state",
                 "ck_import_jobs_terminal", "fk_import_jobs_form", "fk_import_jobs_form_version", "fk_import_jobs_requester", "fk_import_jobs_tenant",
             ],
             ["import_job_parts"] =
@@ -157,12 +159,24 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         var rowsGuard = Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_job_rows_guard' AND pronamespace = 'public'::regnamespace;");
         Assert.Equal("IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE,IMPORT_JOB_AUTHORIZATION_IMMUTABLE,IMPORT_JOB_IDENTITY_IMMUTABLE,IMPORT_JOB_LEDGER_ATTEMPTS_FORWARD_ONLY,IMPORT_JOB_REVISION_NOT_INCREASED,IMPORT_JOB_TERMINAL,IMPORT_JOB_TIMESTAMP_IMMUTABLE,IMPORT_JOB_TRANSITION_REFUSED", Codes(jobsGuard));
         Assert.Equal("IMPORT_JOB_ROW_APPROVED_IMMUTABLE,IMPORT_JOB_ROW_COMMITTED_FINAL,IMPORT_JOB_ROW_IMMUTABLE,IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE", Codes(rowsGuard));
-        foreach (var column in new[] { "ledger_reconciled_on", "approved_keyed_item_count", "ledger_reconciliation_attempt_count", "ledger_reconciliation_attempted_on" })
+        foreach (var column in new[] { "ledger_reconciled_on", "approved_keyed_item_count", "ledger_reconciliation_attempt_count", "ledger_reconciliation_attempted_on", "outcome_evidence_read_on" })
         {
             Assert.Contains(column, jobsGuard, StringComparison.Ordinal);
         }
 
         Assert.Contains("'Invalid','Excluded','DataError','NotStarted','RegisteredNotCommitted','ChangedOutsideImport'", rowsGuard, StringComparison.Ordinal); // the clearable outcomes
+        Assert.Contains("j.outcome_evidence_read_on IS NOT NULL", rowsGuard, StringComparison.Ordinal); // MAC clearing also needs evidence-derived outcomes
+
+        // Late outcome reconciliation (bf2abf66): the evidence marker (nullable timestamptz) and its check (only an approved terminal job).
+        Assert.Equal("outcome_evidence_read_on:timestamp with time zone:YES:", Business(
+            "SELECT column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '') FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'import_jobs' AND column_name = 'outcome_evidence_read_on';"));
+        var evidenceCheck = Business("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_import_jobs_outcome_evidence';");
+        foreach (var part in new[] { "outcome_evidence_read_on IS NULL", "terminal_on IS NOT NULL", "authority_import_authorization_id IS NOT NULL" })
+        {
+            Assert.Contains(part, evidenceCheck, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("ix_import_jobs_ledger_reconciliation", Business("SELECT coalesce(string_agg(indexname, ','), '') FROM pg_indexes WHERE schemaname = 'public';"), StringComparison.Ordinal); // renamed
 
         // Exactly these indexes per import table (PostgreSQL's names: the EF foreign-key indexes keep their IX_ names), unique where marked.
         var indexes = new Dictionary<string, (string Name, bool Unique)[]>(StringComparer.Ordinal)
@@ -170,7 +184,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
             ["import_jobs"] =
             [
                 ("PK_import_jobs", true), ("IX_import_jobs_requested_by_user_id", false), ("IX_import_jobs_target_form_definition_id", false), ("IX_import_jobs_target_form_version_id", false),
-                ("ix_import_jobs_erasure", false), ("ix_import_jobs_ledger_reconciliation", false), ("ix_import_jobs_requester", false), ("ix_import_jobs_state", false), ("uq_import_jobs_idempotency", true),
+                ("ix_import_jobs_erasure", false), ("ix_import_jobs_evidence_reconciliation", false), ("ix_import_jobs_requester", false), ("ix_import_jobs_state", false), ("uq_import_jobs_idempotency", true),
             ],
             ["import_job_parts"] =
             [
@@ -200,8 +214,8 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
 
         // Review M3: the sweeper's reconciliation queue, least recently attempted first, over unreconciled terminal duplicate-detecting
         // approved jobs only; review M2 (a): another open import's stored MAC, led by the selective MAC, only where one is stored.
-        var queue = Business("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_import_jobs_ledger_reconciliation';");
-        foreach (var part in new[] { "(ledger_reconciliation_attempted_on, terminal_on, import_job_id)", "ledger_reconciled_on IS NULL", "terminal_on IS NOT NULL", "duplicate_detection_enabled", "authority_import_authorization_id IS NOT NULL" })
+        var queue = Business("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_import_jobs_evidence_reconciliation';");
+        foreach (var part in new[] { "(ledger_reconciliation_attempted_on, terminal_on, import_job_id)", "terminal_on IS NOT NULL", "authority_import_authorization_id IS NOT NULL", "outcome_evidence_read_on IS NULL", "duplicate_detection_enabled", "ledger_reconciled_on IS NULL" })
         {
             Assert.Contains(part, queue, StringComparison.Ordinal);
         }
@@ -250,7 +264,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
             ("import_job_parts", "part_purged_on", true), ("import_job_parts", "storage_object_key", false), ("import_job_parts", "part_sequence_number", false), ("import_job_parts", "import_job_id", false),
             ("import_job_rows", "row_outcome_code", true), ("import_job_rows", "item_path", false), ("import_job_rows", "row_number", false), ("import_job_rows", "item_ordinal", false),
             ("import_jobs", "ledger_reconciled_on", true), ("import_job_rows", "source_key_mac_hex", true), ("import_job_rows", "duplicate_mac_key_version", true),
-            ("import_jobs", "approved_keyed_item_count", true), ("import_jobs", "ledger_reconciliation_attempt_count", true), ("import_jobs", "ledger_reconciliation_attempted_on", true),
+            ("import_jobs", "approved_keyed_item_count", true), ("import_jobs", "ledger_reconciliation_attempt_count", true), ("import_jobs", "ledger_reconciliation_attempted_on", true), ("import_jobs", "outcome_evidence_read_on", true),
         })
         {
             Assert.Equal(updatable ? "t" : "f", Business($"SELECT CASE WHEN has_column_privilege('{BusinessRuntime}', 'public.{table}', '{column}', 'UPDATE') THEN 't' ELSE 'f' END;"));
@@ -267,7 +281,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
                 "duplicate_resolution_json", "job_lease_owner_text", "job_lease_expires_on", "registration_attempt_number", "pacing_reserved_until", "item_count", "valid_item_count", "error_item_count",
                 "excluded_item_count", "document_entry_count", "committed_item_count", "registered_only_item_count", "not_started_item_count", "rejected_document_count",
                 "committed_document_version_count", "last_error_code", "state_reason_code", "consecutive_failure_count", "dry_run_completed_on", "approved_on", "expires_on", "terminal_on",
-                "artifacts_erased_on", "ledger_reconciled_on", "approved_keyed_item_count", "ledger_reconciliation_attempt_count", "ledger_reconciliation_attempted_on", "job_modified_on",
+                "artifacts_erased_on", "ledger_reconciled_on", "approved_keyed_item_count", "ledger_reconciliation_attempt_count", "ledger_reconciliation_attempted_on", "outcome_evidence_read_on", "job_modified_on",
             ],
             ["import_job_parts"] = ["wrapped_data_key_bytes", "encryption_key_reference", "ciphertext_byte_length", "plaintext_byte_length", "ciphertext_sha256_hex", "part_committed_on", "part_purged_on"],
             ["import_job_rows"] =
@@ -515,6 +529,38 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Refused(Runtime($"{erase} {c}; UPDATE import_job_rows SET source_key_mac_hex = NULL, duplicate_mac_key_version = NULL {keyed};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE"); // committed rows
         Refused(Attacker($"{erase} {c}; UPDATE import_job_rows SET source_key_mac_hex = NULL, duplicate_mac_key_version = NULL {keyed};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
         Refused(Attacker($"ALTER TABLE import_jobs DISABLE TRIGGER USER; UPDATE import_jobs SET ledger_reconciled_on = NULL, sealed_job_seed_bytes = NULL, job_seed_wrapped_key_bytes = NULL, artifacts_erased_on = now() {k}; ALTER TABLE import_jobs ENABLE TRIGGER USER; UPDATE import_job_rows SET source_key_mac_hex = NULL, duplicate_mac_key_version = NULL {k};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE"); // unreconciled
+        Refused(h.RuntimeAfterSetupSql($"ALTER TABLE import_jobs DISABLE TRIGGER USER; UPDATE import_jobs SET outcome_evidence_read_on = NULL, sealed_job_seed_bytes = NULL, job_seed_wrapped_key_bytes = NULL, artifacts_erased_on = now() {k}; ALTER TABLE import_jobs ENABLE TRIGGER USER;",
+            $"UPDATE import_job_rows SET source_key_mac_hex = NULL, duplicate_mac_key_version = NULL {k};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE"); // bf2abf66: outcomes still provisional
+
+        // Late outcome reconciliation (bf2abf66): the evidence marker is set once; on a terminal job the committed, registered-only, not-started
+        // and document version counts change only in the update that sets it, in the evidence direction (committed and document versions never
+        // fall, not started never rises, their total never rises); the marker needs an approved terminal job. The provisional job is made by a
+        // DBA in the same rolled-back transaction (the completed plain job's marker unset and its one committed item counted as not started),
+        // then every write runs as the runtime role.
+        foreach (var (job, name) in new[] { (completed, "completed"), (plain, "plain"), (cancelledKeyed, "cancelled") })
+        {
+            Assert.True(h.OutcomeEvidenceReadOn(job).Length > 0, "outcomes from complete evidence at the end of the " + name + " job");
+        }
+
+        Assert.Equal("1|0|0", h.JobCounts(plain));
+        var provisional = $"ALTER TABLE import_jobs DISABLE TRIGGER USER; UPDATE import_jobs SET outcome_evidence_read_on = NULL, committed_item_count = 0, not_started_item_count = 1 {p}; ALTER TABLE import_jobs ENABLE TRIGGER USER;";
+        const string Correct = "UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = committed_item_count + 1, not_started_item_count = not_started_item_count - 1, import_job_revision = import_job_revision + 1";
+        Accepted(h.RuntimeAfterSetupSql(provisional, $"{Correct} {p};"));
+        Refused(h.RuntimeAfterSetupSql(provisional, $"{Correct} {p}; UPDATE import_jobs SET outcome_evidence_read_on = clock_timestamp(), import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TIMESTAMP_IMMUTABLE"); // set once
+        Refused(h.RuntimeAfterSetupSql(provisional, $"{Correct} {p}; {Correct} {p};"), "IMPORT_JOB_TERMINAL"); // a second correction (same marker value) changes frozen counts
+        Refused(h.RuntimeAfterSetupSql(provisional, $"{Correct} {p}; UPDATE import_jobs SET committed_item_count = committed_item_count + 1, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL"); // frozen once set
+        Refused(h.RuntimeAfterSetupSql(provisional, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), not_started_item_count = not_started_item_count + 1, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL");
+        Refused(h.RuntimeAfterSetupSql(provisional, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = committed_item_count + 5, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL");
+        Refused(h.RuntimeAfterSetupSql(provisional, $"UPDATE import_jobs SET committed_item_count = committed_item_count + 1, not_started_item_count = not_started_item_count - 1, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL"); // no marker
+        Refused(h.RuntimeAfterSetupSql(provisional, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = committed_item_count + 1, not_started_item_count = not_started_item_count - 1, last_error_code = 'X', import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL"); // nothing else changes
+        Refused(h.RuntimeAfterSetupSql(provisional, $"UPDATE import_jobs SET outcome_evidence_read_on = now(), committed_item_count = committed_item_count + 1, not_started_item_count = not_started_item_count - 1 {p};"), "IMPORT_JOB_REVISION_NOT_INCREASED");
+        Refused(Runtime($"UPDATE import_jobs SET committed_item_count = committed_item_count - 1, not_started_item_count = not_started_item_count + 1, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL"); // marker already set
+        Refused(Runtime($"UPDATE import_jobs SET outcome_evidence_read_on = outcome_evidence_read_on + interval '1 minute', import_job_revision = import_job_revision + 1 {c};"), "IMPORT_JOB_TIMESTAMP_IMMUTABLE");
+        Refused(Runtime($"UPDATE import_jobs SET outcome_evidence_read_on = NULL, import_job_revision = import_job_revision + 1 {c};"), "IMPORT_JOB_TIMESTAMP_IMMUTABLE");
+        Refused(Attacker($"UPDATE import_jobs SET outcome_evidence_read_on = NULL, import_job_revision = import_job_revision + 1 {c};"), "IMPORT_JOB_TIMESTAMP_IMMUTABLE");
+        Refused(Runtime($"UPDATE import_jobs SET outcome_evidence_read_on = now(), import_job_revision = import_job_revision + 1 {a};"), "ck_import_jobs_outcome_evidence"); // not terminal
+        Refused(Runtime($"UPDATE import_jobs SET outcome_evidence_read_on = now(), import_job_revision = import_job_revision + 1 {v};"), "ck_import_jobs_outcome_evidence"); // not approved either
+        Refused(h.RuntimeAfterSetupSql(provisional, $"{Correct} {p}; UPDATE import_job_rows SET row_outcome_code = 'NotStarted' {p} AND row_outcome_code = 'Committed';"), "IMPORT_JOB_ROW_COMMITTED_FINAL"); // a correction never moves a row away from Committed
 
         // Check constraints hold where the trigger permits the update.
         Refused(Runtime($"UPDATE import_jobs SET owner_subject_kind = 'Team', import_job_revision = import_job_revision + 1 {v};"), "ck_import_jobs_owner");
@@ -530,6 +576,8 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Assert.Equal("2", h.BusinessScalar($"SELECT approved_keyed_item_count FROM import_jobs WHERE import_job_id = '{completed:D}';"));
         Assert.Equal(2, h.RowsWithLedgerMac(cancelledKeyed));
         Assert.Equal(string.Empty, h.ArtifactsErasedOn(cancelledKeyed));
+        Assert.Equal("1|0|0", h.JobCounts(plain));
+        Assert.NotEqual(string.Empty, h.OutcomeEvidenceReadOn(plain));
         Assert.Equal("1", h.BusinessScalar("SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.import_jobs'::regclass AND NOT tgisinternal AND tgenabled = 'O';"));
     }
 
