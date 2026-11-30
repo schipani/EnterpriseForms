@@ -962,7 +962,8 @@ tests `C13ImportFifthReviewTests`; Stage B not run):
   under the organization lock that the revocation also takes (`ImportContentGuard`), but it knows nothing of the business step lease, so a
   step whose lease expired while it was still inside the create path could land a first commit after the final read: a record with no ledger
   entry under a reconciled job, which another import of the key would then import again. The completion now revokes first
-  (`RevokeForCompletionAsync`, not best effort: an outage pauses the job with its authorization still live, and the next step completes it;
+  (`RevokeForCompletionAsync`, not best effort: an outage pauses the job, and the next step completes it — corrected by the sixth AI review
+  m1: the revocation's outcome is then unknown, not "still live", since the Authority may have committed it before the answer was lost;
   an Authority refusal is handled as every other), then reads the evidence it ends with (readable after revocation); if that read fails after
   the revocation, the job ends with provisional outcomes and an unreconciled ledger, which the sweeper derives later, as after a stop. A
   late first commit after the revocation is refused (`IMPORT_AUTHORIZATION_NOT_LIVE_BEFORE_COMMIT`). The contract test fails without the
@@ -976,9 +977,9 @@ tests `C13ImportFifthReviewTests`; Stage B not run):
   confirmation reads the evidence again and reconciles the outcomes and the ledger; otherwise nothing is reconciled and the attempt is
   counted. A late first commit that lands in between is therefore in the outcomes and the ledger (contract tests: a stop and an expiry with
   a failing revocation, a late commit, another import that yields to the job, the sweeper's confirmation, then a later import flagged at its
-  dry run; both fail without the rule). No Worker impersonation was added. Consequence of revoking first (expected, not tested): when the terminal
-  transaction itself fails after the revocation (a database failure), the job's next step meets a revoked authorization and ends the job
-  `Failed` (`IMPORT_AUTHORIZATION_REVOKED`) instead of `Completed`, with the outcomes and the ledger still derived from the evidence.
+  dry run; both fail without the rule). No Worker impersonation was added. Consequence of revoking first (superseded by the sixth AI review
+  m1): when the revocation's answer or the terminal transaction was lost after the revocation committed, the job's next step met a revoked
+  authorization and ended the job `Failed` (`IMPORT_AUTHORIZATION_REVOKED`) instead of `Completed`; it now completes it.
 - **Valid item count in the approval binding (F4-1).** `valid_item_count`, which bounds the late correction (fourth review F4), was not in the
   `IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE` list, so the runtime role could raise it between approval and the job's end. It is now (unmerged
   migration `BusinessC13ImportLedgerEvidence` edited in place again; recreate dev and sectest databases), with the contract tests' guard
@@ -996,6 +997,55 @@ tests `C13ImportFifthReviewTests`; Stage B not run):
 - **Availability (recorded, unchanged).** A data error that is not a yield, of an open or unreconciled import, blocks its source key for
   every other import of the organization until that import ends with a reconciled ledger; while its reconciliation is stopped on an
   integrity failure that is unbounded, until an operator resolves it (Phase C16). Fail closed, availability only.
+
+Sixth AI review of the Import Center (one Claude Code subagent, 2026-11-30; an AI review, not an independent human review; Dev/Test,
+unreviewed; contract tests `C13ImportSixthReviewTests`; Stage B not run; it corrects a regression of 7ac83f9b):
+
+- **Revoke by job and verify the answer (M1, material).** The sweeper's reconciliation and expiry revoked by the business-held
+  `import_jobs.authority_import_authorization_id`. A BusinessDb rewrite of that id to a nonexistent or another organization's authorization
+  made every revocation answer 404 `IMPORT_AUTHORIZATION_NOT_AVAILABLE`, which counted as an outage: the job was retried every sweep for ever,
+  with no incident, and its own authorization stayed live; a rewrite to another live import of the same organization made the sweeper revoke
+  that import on every pass (the returned ids were never compared). Every RevokeImport of the business now names the job
+  (`ImportRevocations.ForJob`: the Authority finds the job's single authorization in the organization), and the answer must name the job and
+  the bound authorization (`ImportRevocations.RequireOwn`; at approval, the authorization the Authority has just answered). Another answer,
+  or a non-retryable 403/404 refusal for a job the business shows approved (also at the sweeper's evidence read), is an integrity failure
+  (`IMPORT_AUTHORIZATION_REPOINTED`): the incident is recorded and the job's reconciliation stops; it is never a confirmation and never an
+  outage. Since the revocation is by job, the job's own authorization is revoked in that case and the other import's never is. This applies
+  to the sweeper's reconciliation, its expiry and its integrity stop, and to the importer's cancellation, a stop (`StopAsync`), the
+  completion and the two revocations of an unbound approval (integrity failure at approval, stale dry run). Contract tests: a binding
+  rewritten to a nonexistent authorization, to another organization's and to another live import of the same organization, in the
+  reconciliation queue and at expiry, and at a cancellation (incident, reconciliation stopped, the job's own authorization revoked, the other
+  one not); they fail without the change.
+- **A lost completion answer (m1).** The completion's revocation is sent with `CancellationToken.None`, by job, with the reason
+  `COMPLETED` (reserved: `ImportRevocations.Reason` maps it to `STOPPED` for every other path). When its answer is lost (a timeout, a
+  retryable `AUTHORITY_UNAVAILABLE`) the job pauses with the revocation's outcome unknown (the previous comment said "still live", which was
+  wrong). The next step's CheckImport then meets `IMPORT_AUTHORIZATION_REVOKED`; it reads the job's evidence (as the user), whose
+  Authority-held revocation reason (`AuthorizationRevocationReasonCode`, now exposed with `AuthorizationRevokedOn` and the expiry on
+  `ImportEvidenceItems`) is `COMPLETED`, and ends the job `Completed` (or `PartiallyCompleted`) from that evidence with the revocation
+  confirmed, instead of `Failed` with "approval withdrawn", an `ImportFailed` notification and a `Denied` audit. The document counts that
+  decide between the two come from the rows there (the verified plan is not rebuilt); any other reason still fails the job. Contract test
+  with a revocation that commits and loses its answer; it fails without the change.
+- **Integrity stops leave the queue only revoked (m2).** A stop or an expiry whose revocation failed and whose evidence then failed
+  integrity marked the reconciliation stopped at once, leaving the job's authorization live until the Authority's expiry. The stop is now
+  marked only with the revocation confirmed (`FinalizeAsync`); otherwise the job stays in the sweeper's queue, which revokes it by job before
+  it marks the reconciliation stopped (idempotent; an answer of another authorization than the bound one is expected there and confirms it;
+  the incident is recorded again on each attempt and folded into one active incident by the recorder's deduplication). An unanswered
+  revocation is retried by the next sweep, and after 20 attempts (`IntegrityStopRevocationAttemptLimit`) the job is marked stopped all the
+  same (the Authority's own expiry bounds the authorization).
+- **Minors.** (m3) The sweeper revokes with the job's own state reason, sanitized as every reason is (the Authority keeps the first reason
+  permanently), no longer always `STOPPED`. (m4) The reconciliation reads the evidence first; when the Authority already states the
+  authorization revoked, the evidence is final as read and no revocation (and no Authority organization lock) is taken; otherwise it revokes
+  by job and requires the evidence read afterwards to state the revocation (a refusal reporting it revoked is no longer taken as
+  confirmation by itself). (m5) A data error that the Authority's evidence shows committed under the import (an unkeyed item, or a job without
+  duplicate detection, whose create path refused after the commit) is corrected to `Committed` at the start of the next step, before its
+  documents and children are planned, so its children are no longer reported `ParentNotImported`; the evidence's record must be the planned
+  one (else an integrity failure). (m6) A job whose revocation the sweeper cannot confirm is named in a warning (job id, phase
+  `RevocationConfirmation`, failure kind, attempt count; no payload) after 5 consecutive failed attempts and every 5 after that
+  (`ImportSweepResult.RevocationEscalations`, logged by the Worker).
+- **Residual (recorded).** A revocation by job names the job's business-held `tenant_id`; a BusinessDb rewrite of that column makes the
+  Authority answer 404, which is now an integrity incident that stops the reconciliation, but the real authorization in the real organization
+  then stays live until the Authority's own expiry (24 h, one bounded extension). Fail closed for reconciliation (the job keeps holding its
+  keys), bounded for the authorization.
 
 ## 4. Revocation and G10
 

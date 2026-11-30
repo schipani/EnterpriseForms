@@ -53,6 +53,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
 
             items.AddRange(page.Items);
             items.ObserveApprovedItemCount(page.ApprovedItemCount);
+            items.ObserveAuthorizationState(page);
             offset = page.NextOffset is { } n && n > next ? n : null;
         }
 
@@ -315,7 +316,8 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     /// </para>
     /// </summary>
     /// <param name="evidenceIntegrityFailed">The evidence read failed an integrity verification (third AI review minor 4): the caller recorded the
-    /// incident; the job's evidence reconciliation is marked stopped in the terminal transaction, so the sweeper does not retry it.</param>
+    /// incident; the job's evidence reconciliation is marked stopped in the terminal transaction, so the sweeper does not retry it, provided the
+    /// revocation is confirmed (sixth AI review m2; otherwise the sweeper revokes the job's authorization by job first).</param>
     /// <param name="revocationConfirmed">The Authority confirmed the revocation of the job's import authorization before
     /// <paramref name="evidence"/> was read (fifth AI review F1-4). Only then is the evidence final: a first content commit is accepted only under
     /// a live authorization, so none can follow it. Otherwise (a stop or an expiry whose revocation failed or whose outcome is unknown; the
@@ -429,8 +431,10 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             {
                 tracked.OutcomeEvidenceReadOn = now;
             }
-            else if (tracked.AuthorityImportAuthorizationId is not null && evidenceIntegrityFailed)
+            else if (tracked.AuthorityImportAuthorizationId is not null && evidenceIntegrityFailed && revocationConfirmed)
             {
+                // Sixth AI review m2: only once the job's own authorization is known revoked (or absent at the Authority). Otherwise the job
+                // stays in the sweeper's queue, which revokes it by job before it marks the reconciliation stopped.
                 tracked.EvidenceReconciliationStoppedOn = now;
             }
 
@@ -515,6 +519,37 @@ public sealed class ImportEvidenceItems : List<AuthorityImportItemEvidence>
     public int? ApprovedItemCount { get; private set; }
 
     public bool IsComplete => consistent && ApprovedItemCount is > 0 && Count == ApprovedItemCount && this.Select(e => e.ItemPath).Distinct(StringComparer.Ordinal).Count() == Count;
+
+    /// <summary>
+    /// Sixth AI review m1/m4: when the Authority revoked the job's authorization (its first page's statement; null when not revoked), and the
+    /// first reason it keeps (the Authority keeps the first reason permanently). Read from the Authority's evidence, never from BusinessDb.
+    /// </summary>
+    public DateTimeOffset? AuthorizationRevokedOn { get; private set; }
+
+    /// <summary>Sixth AI review m1: the first revocation reason the Authority holds (null when not revoked).</summary>
+    public string? AuthorizationRevocationReasonCode { get; private set; }
+
+    /// <summary>Sixth AI review: the authorization's expiry as the Authority holds it (from the first page).</summary>
+    public DateTimeOffset? AuthorizationExpiresOn { get; private set; }
+
+    private bool authorizationObserved;
+
+    internal void ObserveAuthorizationState(AuthorityImportEvidence page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (authorizationObserved)
+        {
+            // Every page is read after the first: a revocation seen on any page is kept (it is final at the Authority).
+            AuthorizationRevokedOn ??= page.RevokedOn;
+            AuthorizationRevocationReasonCode ??= page.RevokedOn is null ? null : page.RevocationReasonCode;
+            return;
+        }
+
+        authorizationObserved = true;
+        AuthorizationRevokedOn = page.RevokedOn;
+        AuthorizationRevocationReasonCode = page.RevokedOn is null ? null : page.RevocationReasonCode;
+        AuthorizationExpiresOn = page.ExpiresOn;
+    }
 
     internal void ObserveApprovedItemCount(int approvedItemCount)
     {

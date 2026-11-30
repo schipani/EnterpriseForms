@@ -18,10 +18,13 @@ namespace EnterpriseForms.Application.Features.Imports.Sweeping;
 /// whose reconciliation stopped on an integrity failure (minor 4); <c>UnexpectedJobFailures</c> counts the failures among them that are none of
 /// the expected outage, store or integrity kinds (the Worker logs it as a warning); fourth AI review F7: <c>UnexpectedFailures</c> names each of
 /// them — the job, the sweep phase and the exception's type name, never its message or any payload — and the Worker logs one warning per job.
+/// Sixth AI review m6: <c>RevocationEscalations</c> names each job whose revocation the sweeper has failed to confirm for
+/// <see cref="ImportSweeperService.RevocationEscalationAttempts"/> consecutive attempts (and every as many attempts after that); the Worker logs
+/// one warning per job (identifiers, phase, failure kind and attempt count only).
 /// </summary>
 public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int ErasureFailures, int LedgerReconciledJobs = 0, int OpenJobLedgersStaged = 0, int EvidenceReconciliationFailures = 0,
     int OutcomesReconciledJobs = 0, int ExpiryFailures = 0, int OpenJobLedgerFailures = 0, int EvidenceReconciliationsStopped = 0, int UnexpectedJobFailures = 0,
-    IReadOnlyList<ImportSweepUnexpectedFailure>? UnexpectedFailures = null)
+    IReadOnlyList<ImportSweepUnexpectedFailure>? UnexpectedFailures = null, IReadOnlyList<ImportSweepRevocationEscalation>? RevocationEscalations = null)
 {
     /// <summary>Whether the sweep did or failed anything worth a log line.</summary>
     public bool AnyActivity => ExpiredJobs + ErasedJobs + ErasureFailures + LedgerReconciledJobs + OpenJobLedgersStaged + EvidenceReconciliationFailures + OutcomesReconciledJobs + ExpiryFailures
@@ -31,6 +34,12 @@ public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int Eras
 /// <summary>Fourth AI review F7: one unexpected per-job sweeper failure (identifiers and the exception's type name only; no message, no payload).</summary>
 public sealed record ImportSweepUnexpectedFailure(Guid ImportJobId, string SweepPhaseName, string ExceptionTypeName);
 
+/// <summary>
+/// Sixth AI review m6: a job whose revocation the sweeper could not confirm for <paramref name="AttemptCount"/> consecutive attempts
+/// (<paramref name="FailureKindName"/> is <see cref="ImportSweepPhases.RevocationNotConfirmed"/> or an exception's type name; no message, no payload).
+/// </summary>
+public sealed record ImportSweepRevocationEscalation(Guid ImportJobId, string SweepPhaseName, string FailureKindName, int AttemptCount);
+
 /// <summary>Fourth AI review F7: the sweep phases an unexpected failure is reported for.</summary>
 public static class ImportSweepPhases
 {
@@ -38,6 +47,12 @@ public static class ImportSweepPhases
     public const string OpenJobLedger = "OpenJobLedger";
     public const string EvidenceReconciliation = "EvidenceReconciliation";
     public const string Erasure = "Erasure";
+
+    /// <summary>Sixth AI review m6: the phase of a revocation escalation.</summary>
+    public const string RevocationConfirmation = "RevocationConfirmation";
+
+    /// <summary>Sixth AI review m6: the failure kind of a revocation the Authority did not confirm (an outage or another refusal).</summary>
+    public const string RevocationNotConfirmed = "RevocationNotConfirmed";
 }
 
 /// <summary>
@@ -80,6 +95,28 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
 {
     /// <summary>The incident detection source of the sweeper's integrity failures.</summary>
     public const string DetectionSource = "ImportSweeper";
+
+    /// <summary>
+    /// Sixth AI review m6: consecutive failed reconciliation attempts of a job whose revocation was not confirmed (the job's attempt counter)
+    /// after which, and every as many attempts after that, a warning names the job.
+    /// </summary>
+    public const int RevocationEscalationAttempts = 5;
+
+    /// <summary>
+    /// Sixth AI review m2: attempts after which a job whose reconciliation must stop on an integrity failure is marked stopped although the
+    /// Authority never confirmed the revocation of its authorization (the Authority's own expiry bounds that authorization regardless).
+    /// </summary>
+    public const int IntegrityStopRevocationAttemptLimit = 20;
+
+    /// <summary>What one reconciliation pass of a job established before it ended or failed.</summary>
+    private sealed class ReconciliationProgress
+    {
+        /// <summary>
+        /// The job's own Authority authorization is known revoked: the Authority's evidence states it, or a revocation by job answered (a
+        /// revocation of the job whose authorization id is not the bound one revoked the job's own; one refused as absent leaves nothing).
+        /// </summary>
+        public bool RevocationConfirmed { get; set; }
+    }
 
     public async Task<ImportSweepResult> SweepAsync(CancellationToken cancellationToken)
     {
@@ -158,11 +195,14 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             unreconciled = await scope.GetImportJobsAwaitingEvidenceReconciliationAsync(batch, cancellationToken).ConfigureAwait(false);
         }
 
+        var escalations = new List<ImportSweepRevocationEscalation>();
         foreach (var job in unreconciled)
         {
+            var progress = new ReconciliationProgress();
+            string failureKind;
             try
             {
-                var (ledger, outcomes, ledgerBroken) = await ReconcileAsync(job, cancellationToken).ConfigureAwait(false);
+                var (ledger, outcomes, ledgerBroken) = await ReconcileAsync(job, progress, cancellationToken).ConfigureAwait(false);
                 reconciled += ledger ? 1 : 0;
                 outcomesReconciled += outcomes ? 1 : 0;
                 if (ledgerBroken)
@@ -175,26 +215,39 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
                 {
                     continue;
                 }
+
+                failureKind = ImportSweepPhases.RevocationNotConfirmed;
             }
             catch (ImportIntegrityException ex)
             {
-                // Third AI review minor 4: not an outage. The incident is recorded once and the job's reconciliation is marked stopped (it
-                // leaves the queue); its ledger stays unreconciled, so its rows keep blocking their keys (fail closed).
+                // Third AI review minor 4: not an outage. The incident is recorded (the recorder folds repeats into one active incident) and the
+                // job's reconciliation is marked stopped (it leaves the queue); its ledger stays unreconciled, so its rows keep blocking their
+                // keys (fail closed). Sixth AI review m2: it is marked only once the job's own authorization is known revoked, so it never leaves
+                // the queue with that authorization live; until then each sweep revokes it by job again.
                 await IntegrityIncidentAsync(job, ex).ConfigureAwait(false);
-                if (await StopReconciliationAsync(job, cancellationToken).ConfigureAwait(false))
+                if (await StopReconciliationAsync(job, progress, cancellationToken).ConfigureAwait(false))
                 {
                     stopped++;
                     continue;
                 }
+
+                failureKind = ImportSweepPhases.RevocationNotConfirmed;
             }
             catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
             {
                 // Retried by a later sweep: the stored MACs and the Authority's evidence do not expire with the artifacts.
                 Unexpected(job, ImportSweepPhases.EvidenceReconciliation, ex);
+                failureKind = ex.GetType().Name;
             }
 
             reconciliationFailures++;
-            await RecordReconciliationAttemptAsync(job, cancellationToken).ConfigureAwait(false);
+            var attempts = await RecordReconciliationAttemptAsync(job, cancellationToken).ConfigureAwait(false);
+
+            // Sixth AI review m6: a revocation that cannot be confirmed is escalated per job (not each sweep: at every RevocationEscalationAttempts).
+            if (!progress.RevocationConfirmed && attempts is { } count && count >= RevocationEscalationAttempts && count % RevocationEscalationAttempts == 0)
+            {
+                escalations.Add(new ImportSweepRevocationEscalation(job.ImportJobId, ImportSweepPhases.RevocationConfirmation, failureKind, count));
+            }
         }
 
         var erased = 0;
@@ -230,7 +283,8 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
         }
 
-        return new ImportSweepResult(expired, erased, failures, reconciled, staged, reconciliationFailures, outcomesReconciled, expiryFailures, stagingFailures, stopped, unexpected.Count, unexpected);
+        return new ImportSweepResult(expired, erased, failures, reconciled, staged, reconciliationFailures, outcomesReconciled, expiryFailures, stagingFailures, stopped, unexpected.Count, unexpected,
+            escalations);
     }
 
     /// <summary>
@@ -285,18 +339,41 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     /// When the artifacts are already erased, the MACs of the job's rows that did not commit are cleared afterwards (minor 5). Returns which of
     /// the two reconciliations this pass completed.
     /// </summary>
-    private async Task<(bool Ledger, bool Outcomes, bool LedgerBroken)> ReconcileAsync(ImportJob job, CancellationToken cancellationToken)
+    private async Task<(bool Ledger, bool Outcomes, bool LedgerBroken)> ReconcileAsync(ImportJob job, ReconciliationProgress progress, CancellationToken cancellationToken)
     {
         // Fifth AI review F1-4: the evidence is final only once the job's authorization can admit no further first commit. A stop or an expiry
-        // whose revocation failed left it possibly live, so every reconciliation first revokes as the workload (idempotent: an authorization
-        // already revoked is acknowledged as such) and reads the evidence only after the Authority confirmed it; otherwise nothing is
-        // reconciled (a counted attempt) and the job stays a holder of its keys.
-        if (!await ConfirmRevokedAsync(job, cancellationToken).ConfigureAwait(false))
+        // whose revocation failed left it possibly live. Sixth AI review m4: the evidence is read first (by job, as the workload; its ids must be
+        // the bound ones) and, when the Authority states the authorization revoked, it is final as read (no revocation, no Authority
+        // organization lock). Otherwise the sweeper revokes it by job (M1; the answer must be of the bound authorization; m3: with the job's own
+        // reason) and reads the evidence again, which must then state the revocation; without it nothing is reconciled (a counted attempt) and
+        // the job stays a holder of its keys.
+        var evidence = await WorkloadEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
+        if (evidence.AuthorizationRevokedOn is null)
         {
-            return (false, false, false);
+            bool confirmed;
+            try
+            {
+                confirmed = await ConfirmRevokedAsync(job, SweeperRevocationReason(job), cancellationToken).ConfigureAwait(false);
+            }
+            catch (ImportIntegrityException)
+            {
+                progress.RevocationConfirmed = true; // the revocation by job revoked the job's own authorization (or none exists)
+                throw;
+            }
+
+            if (!confirmed)
+            {
+                return (false, false, false);
+            }
+
+            evidence = await WorkloadEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
+            if (evidence.AuthorizationRevokedOn is null)
+            {
+                return (false, false, false);
+            }
         }
 
-        var evidence = await reconciler.EvidenceAsync(null, job, cancellationToken).ConfigureAwait(false);
+        progress.RevocationConfirmed = true;
         if (!ImportEvidenceReconciler.IsCompleteEvidence(job, evidence))
         {
             return (false, false, false);
@@ -447,8 +524,11 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         return staged > 0;
     }
 
-    /// <summary>Review M3 (a): a failed reconciliation is counted on the terminal job, which moves it behind the jobs attempted less recently.</summary>
-    private async Task RecordReconciliationAttemptAsync(ImportJob job, CancellationToken cancellationToken)
+    /// <summary>
+    /// Review M3 (a): a failed reconciliation is counted on the terminal job, which moves it behind the jobs attempted less recently. Returns the
+    /// job's attempt count after this one (null when it was not counted).
+    /// </summary>
+    private async Task<int?> RecordReconciliationAttemptAsync(ImportJob job, CancellationToken cancellationToken)
     {
         try
         {
@@ -457,7 +537,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             if (tracked is null || !ImportJobStates.IsTerminal(tracked.ImportJobState)
                 || (tracked.OutcomeEvidenceReadOn is not null && (!tracked.DuplicateDetectionEnabled || tracked.LedgerReconciledOn is not null)))
             {
-                return;
+                return null;
             }
 
             var now = clock.GetUtcNow();
@@ -465,19 +545,53 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             tracked.EvidenceReconciliationAttemptedOn = tracked.EvidenceReconciliationAttemptedOn is { } last && last > now ? last : now;
             ImportJobLifecycle.Touch(tracked, now);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return tracked.EvidenceReconciliationAttemptCount;
         }
         catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
         {
             // The attempt is not counted (most often a concurrent update of the job, which is then the newer state); the job is retried.
+            return null;
         }
     }
 
     /// <summary>
     /// Third AI review minor 4: marks a terminal job's evidence reconciliation stopped after an integrity failure (set once, with the failed attempt
     /// counted), so the sweeper does not retry it every sweep; true when the job is marked (or already was).
+    /// <para>
+    /// Sixth AI review m2: a job leaves the queue only with its own Authority authorization known revoked. When this pass did not establish it
+    /// (the integrity failure came before any revocation: for example evidence of another authorization than the bound one), the job's
+    /// authorization is revoked by job first (idempotent; an answer of another authorization than the bound one, or a refusal saying the
+    /// Authority holds none of the job, is expected here and confirms it in substance; no further incident). A revocation that is not answered
+    /// leaves the job in the queue (false: a counted attempt, retried by the next sweep) until
+    /// <see cref="IntegrityStopRevocationAttemptLimit"/> attempts, after which it is marked stopped all the same (the Authority's own expiry
+    /// bounds the authorization).
+    /// </para>
     /// </summary>
-    private async Task<bool> StopReconciliationAsync(ImportJob job, CancellationToken cancellationToken)
+    private async Task<bool> StopReconciliationAsync(ImportJob job, ReconciliationProgress progress, CancellationToken cancellationToken)
     {
+        if (!progress.RevocationConfirmed && job.AuthorityImportAuthorizationId is not null)
+        {
+            bool confirmed;
+            try
+            {
+                confirmed = await ConfirmRevokedAsync(job, SweeperRevocationReason(job), cancellationToken).ConfigureAwait(false);
+            }
+            catch (ImportIntegrityException)
+            {
+                confirmed = true;
+            }
+            catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
+            {
+                confirmed = false;
+            }
+
+            progress.RevocationConfirmed = confirmed;
+            if (!confirmed && job.EvidenceReconciliationAttemptCount + 1 < IntegrityStopRevocationAttemptLimit)
+            {
+                return false;
+            }
+        }
+
         try
         {
             await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -555,27 +669,48 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             // Fifth AI review F1-4: the expiry is not blocked by a revocation that fails (or whose outcome is unknown), nor by evidence that
             // cannot be read; without a confirmed revocation the job ends unreconciled, a holder of its keys, until a later reconciliation
             // (ReconcileAsync) has revoked and read the evidence again.
-            var revoked = await ConfirmRevokedAsync(job, cancellationToken, "EXPIRED").ConfigureAwait(false);
-            List<AuthorityImportItemEvidence> evidence;
-            var integrityFailed = false;
+            // Sixth AI review M1: the revocation names the job (never the business-held authorization id) and its answer must be of the bound
+            // authorization; an answer of another one (the job's own was revoked) or a refusal saying the Authority holds none of the job is an
+            // integrity failure: the incident is recorded, the job expires with its reconciliation stopped, and no evidence is used.
+            List<AuthorityImportItemEvidence> evidence = [];
+            ImportIntegrityException? integrity = null;
+            bool revoked;
             try
             {
-                evidence = await reconciler.EvidenceAsync(null, job, cancellationToken).ConfigureAwait(false);
+                revoked = await ConfirmRevokedAsync(job, "EXPIRED", cancellationToken).ConfigureAwait(false);
             }
             catch (ImportIntegrityException ex)
             {
-                // Third AI review minor 4: the job still expires; its outcomes stay provisional and its reconciliation is marked stopped.
-                await IntegrityIncidentAsync(job, ex).ConfigureAwait(false);
-                evidence = [];
-                integrityFailed = true;
+                revoked = true;
+                integrity = ex;
             }
-            catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+
+            if (integrity is null)
             {
-                evidence = []; // provisional outcomes and an unreconciled ledger, derived by a later reconciliation
+                try
+                {
+                    evidence = await WorkloadEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
+                }
+                catch (ImportIntegrityException ex)
+                {
+                    // Third AI review minor 4: the job still expires; its outcomes stay provisional and its reconciliation is marked stopped
+                    // (sixth AI review m2: once its revocation is confirmed; otherwise the queue revokes it by job first).
+                    integrity = ex;
+                }
+                catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+                {
+                    evidence = []; // provisional outcomes and an unreconciled ledger, derived by a later reconciliation
+                }
+            }
+
+            if (integrity is not null)
+            {
+                await IntegrityIncidentAsync(job, integrity).ConfigureAwait(false);
+                evidence = [];
             }
 
             await reconciler.FinalizeAsync(null, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, ImportJobStates.Failed, ImportErrorCodes.Expired, cancellationToken,
-                evidenceIntegrityFailed: integrityFailed, revocationConfirmed: revoked).ConfigureAwait(false);
+                evidenceIntegrityFailed: integrity is not null, revocationConfirmed: revoked).ConfigureAwait(false);
             return;
         }
 
@@ -595,28 +730,62 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     /// <summary>
     /// Fifth AI review F1-4: revokes the job's import authorization through the existing workload route and answers whether the Authority
     /// confirmed that it can admit no further first content commit: a successful revocation (an authorization already revoked is acknowledged
-    /// as such, and an expired one is revocable) or a refusal reporting it revoked or expired. An outage or any other refusal is no
-    /// confirmation (fail closed: the caller reconciles nothing final).
+    /// as such, and an expired one is revocable). An outage or any other refusal is no confirmation (fail closed: the caller reconciles nothing
+    /// final; a later evidence read that states the revocation is).
+    /// <para>
+    /// Sixth AI review M1: the request names the job (<see cref="ImportRevocations.ForJob"/>), never the business-held authorization id, so a
+    /// rewritten binding can neither keep the job's own authorization live (a nonexistent or another organization's id answered 404, which
+    /// used to be retried every sweep without an incident) nor revoke another live import of the organization. The answer must name the job
+    /// and its bound authorization, and a refusal saying the Authority holds no authorization of the job (403/404) is not a confirmation: both
+    /// throw <see cref="ImportIntegrityException"/> (<see cref="ImportErrorCodes.AuthorizationRepointed"/>; the caller records the incident and
+    /// stops the job's reconciliation).
+    /// </para>
     /// </summary>
-    private async Task<bool> ConfirmRevokedAsync(ImportJob job, CancellationToken cancellationToken, string reasonCode = "STOPPED")
+    private async Task<bool> ConfirmRevokedAsync(ImportJob job, string reasonCode, CancellationToken cancellationToken)
     {
-        if (job.AuthorityImportAuthorizationId is not { } authorizationId)
+        if (job.AuthorityImportAuthorizationId is null)
         {
             return true;
         }
 
+        AuthorityImportRevocation revocation;
         try
         {
-            await authority.RevokeAsWorkloadAsync(new AuthorityRevokeImportRequest(job.TenantId, authorizationId, null, reasonCode), cancellationToken).ConfigureAwait(false);
-            return true;
+            revocation = await authority.RevokeAsWorkloadAsync(ImportRevocations.ForJob(job.TenantId, job, reasonCode), cancellationToken).ConfigureAwait(false);
         }
-        catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityImportErrorCodes.AuthorizationRevoked or AuthorityImportErrorCodes.Expired)
+        catch (AuthorityClientException ex) when (ImportRevocations.IsNoAuthorizationRefusal(ex))
         {
-            return true;
+            throw new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false, ex);
         }
         catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
         {
             return false;
+        }
+
+        ImportRevocations.RequireOwn(job, revocation, job.AuthorityImportAuthorizationId);
+        return true;
+    }
+
+    /// <summary>
+    /// Sixth AI review m3: the reason the sweeper revokes a terminal job with: its own state reason, sanitized as every revocation reason is
+    /// (<see cref="ImportRevocations.Reason"/>; the Authority keeps the first reason it receives, permanently), never <c>COMPLETED</c>.
+    /// </summary>
+    private static string SweeperRevocationReason(ImportJob job) => ImportRevocations.Reason(job.StateReasonCode);
+
+    /// <summary>
+    /// The job's evidence as the workload (by job; the ids must be the bound ones, <see cref="ImportEvidenceReconciler.EvidenceAsync"/>). Sixth AI
+    /// review M1: a refusal saying the Authority holds no authorization of a job the business shows approved (403/404) is an integrity failure,
+    /// never an outage retried every sweep.
+    /// </summary>
+    private async Task<ImportEvidenceItems> WorkloadEvidenceAsync(ImportJob job, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await reconciler.EvidenceAsync(null, job, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ImportRevocations.IsNoAuthorizationRefusal(ex))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false, ex);
         }
     }
 

@@ -34,6 +34,12 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
                 {
                     LogUnexpectedJobFailure(logger, failure.ImportJobId, failure.SweepPhaseName, failure.ExceptionTypeName);
                 }
+
+                // Sixth AI review m6: one warning per job whose revocation could not be confirmed after repeated attempts (ids, phase, kind, count).
+                foreach (var escalation in result.RevocationEscalations ?? [])
+                {
+                    LogRevocationNotConfirmed(logger, escalation.ImportJobId, escalation.SweepPhaseName, escalation.FailureKindName, escalation.AttemptCount);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -69,6 +75,9 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: unexpected failure of import job {ImportJobId} in {SweepPhase}: {ExceptionType} (confined to the job and counted).")]
     private static partial void LogUnexpectedJobFailure(ILogger logger, Guid importJobId, string sweepPhase, string exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweep: the revocation of import job {ImportJobId} is still not confirmed in {SweepPhase} ({FailureKind}) after {AttemptCount} attempts.")]
+    private static partial void LogRevocationNotConfirmed(ILogger logger, Guid importJobId, string sweepPhase, string failureKind, int attemptCount);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweeper transient failure {ExceptionType}.")]
     private static partial void LogLoopError(ILogger logger, string exceptionType);

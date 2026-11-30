@@ -258,11 +258,13 @@ public sealed class ImportExecutionService(
         {
             try
             {
-                await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, authorization.ImportAuthorizationId, null, RevocationReason(approvalIntegrity.ReasonCode)), CancellationToken.None).ConfigureAwait(false);
+                // Sixth AI review M1: by job, and the answer must be of the authorization the Authority just approved for this job.
+                await RevokeApprovalAsync(context, job, authorization, approvalIntegrity.ReasonCode).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+            catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException or ImportIntegrityException)
             {
-                // The Authority's expiry bounds an unbound approval regardless; nothing can be registered under it without this job's binding.
+                // The Authority's expiry bounds an unbound approval regardless; nothing can be registered under it without this job's binding (an
+                // answer of another authorization is this integrity failure's incident, recorded below).
             }
 
             await IntegrityAsync(context, job, approvalIntegrity, CancellationToken.None).ConfigureAwait(false);
@@ -273,7 +275,13 @@ public sealed class ImportExecutionService(
         {
             try
             {
-                await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, authorization.ImportAuthorizationId, null, "DRY_RUN_STALE"), CancellationToken.None).ConfigureAwait(false);
+                await RevokeApprovalAsync(context, job, authorization, "DRY_RUN_STALE").ConfigureAwait(false);
+            }
+            catch (ImportIntegrityException ex)
+            {
+                // Sixth AI review M1: the Authority answered the revocation of this job with another authorization than the one it approved.
+                await IntegrityAsync(context, job, ex, CancellationToken.None).ConfigureAwait(false);
+                throw IntegrityFailure();
             }
             catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
             {
@@ -343,11 +351,24 @@ public sealed class ImportExecutionService(
             throw new BusinessException(ImportErrorCodes.NotCancellable, 409, "the import has already ended");
         }
 
-        if (job.AuthorityImportAuthorizationId is { } authorizationId)
+        if (job.AuthorityImportAuthorizationId is not null)
         {
             try
             {
-                await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, authorizationId, null, "CANCELLED"), cancellationToken).ConfigureAwait(false);
+                // Sixth AI review M1: by job; the Authority's answer must be of the job and of its bound authorization.
+                ImportRevocations.RequireOwn(job, await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, "CANCELLED"), cancellationToken).ConfigureAwait(false),
+                    job.AuthorityImportAuthorizationId);
+            }
+            catch (ImportIntegrityException ex)
+            {
+                await IntegrityAsync(context, job, ex, CancellationToken.None).ConfigureAwait(false);
+                throw IntegrityFailure();
+            }
+            catch (AuthorityClientException ex) when (ImportRevocations.IsNoAuthorizationRefusal(ex))
+            {
+                // The business shows the job approved but the Authority holds no authorization of it for this requester: a rewritten binding.
+                await IntegrityAsync(context, job, new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false, ex), CancellationToken.None).ConfigureAwait(false);
+                throw IntegrityFailure();
             }
             catch (AuthorityClientException ex)
             {
@@ -415,6 +436,10 @@ public sealed class ImportExecutionService(
 
             await StepAsync(context, job, session, lease, cancellationToken).ConfigureAwait(false);
             await ResetFailuresAsync(context, importJobId, lease, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ImportCompletedByRevocationException)
+        {
+            // Sixth AI review m1: the job ended (completed) from the Authority-held COMPLETED revocation; the step has nothing left to do.
         }
         catch (ImportIntegrityException ex)
         {
@@ -494,6 +519,29 @@ public sealed class ImportExecutionService(
 
         var byPath = evidence.ToDictionary(e => e.ItemPath, StringComparer.Ordinal);
         var rows = (await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ItemPath, StringComparer.Ordinal);
+
+        // Sixth AI review m5: a data error that the Authority's evidence shows committed under this import (a create path that refused after the
+        // Authority committed, for an item that holds no source key or of a job without duplicate detection, whose refusal reads no evidence)
+        // is the commit it is, as the job's end would derive it: the row is corrected before the step plans its documents and its children, so
+        // the children are not blocked as ParentNotImported although the parent was imported. Its ledger entry, when it has a key, was written
+        // above (BackfillLedgerAsync). The evidence's record must be the planned one.
+        foreach (var refused in rows.Values.Where(r => r.RowOutcomeCode == ImportRowOutcomes.DataError && byPath.GetValueOrDefault(r.ItemPath) is { FirstContentCommittedUnderImport: true }).ToList())
+        {
+            if (!items.TryGetValue(refused.ItemPath, out var planned) || byPath[refused.ItemPath].FormRecordId != planned.FormRecordId)
+            {
+                throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+            }
+
+            await UpdateRowAsync(job.ImportJobId, refused.ItemPath, r =>
+            {
+                if (r.RowOutcomeCode == ImportRowOutcomes.DataError)
+                {
+                    r.RowOutcomeCode = ImportRowOutcomes.Committed;
+                }
+            }, cancellationToken).ConfigureAwait(false);
+            refused.RowOutcomeCode = ImportRowOutcomes.Committed;
+        }
+
         var dataErrors = rows.Values.Where(r => r.RowOutcomeCode == ImportRowOutcomes.DataError).Select(r => r.ItemPath).ToHashSet(StringComparer.Ordinal);
         var budget = options.StepItemLimit;
         var seed = await sources.OpenSeedAsync(job, cancellationToken).ConfigureAwait(false);
@@ -643,8 +691,9 @@ public sealed class ImportExecutionService(
                 // Fifth AI review F1-4: the Authority revokes the authorization before the evidence the job ends with is read, as StopAsync
                 // does. A first content head is committed only under a live authorization, checked under the Authority's organization lock that
                 // the revocation also takes, so after it no step whose lease expired while it was still inside the create path can commit a
-                // record that the final evidence, the outcomes and the ledger reconciliation would miss. A revocation that cannot be made (an
-                // outage) pauses the job with its authorization still live: nothing has ended, and the next step completes it.
+                // record that the final evidence, the outcomes and the ledger reconciliation would miss. Sixth AI review m1: a revocation whose
+                // answer is an outage pauses the job with its outcome unknown (the Authority may have committed it); the next step revokes again
+                // and completes the job, or meets the revocation and completes it from the Authority-held COMPLETED reason.
                 await RevokeForCompletionAsync(context, job, cancellationToken).ConfigureAwait(false);
                 ImportEvidenceItems closed;
                 try
@@ -784,6 +833,13 @@ public sealed class ImportExecutionService(
 
     private async Task<Exception> CheckRefusedAsync(RequestContext context, ImportJob job, AuthorityClientException ex, CancellationToken cancellationToken)
     {
+        // Sixth AI review m1: a revocation the job's own completing step made (its answer, or its terminal transaction, was lost) completes the
+        // job from the Authority's evidence instead of failing it.
+        if (ex.ErrorCode == AuthorityImportErrorCodes.AuthorizationRevoked && await CompletedRevocationAsync(context, job).ConfigureAwait(false))
+        {
+            return new ImportCompletedByRevocationException();
+        }
+
         switch (ex.ErrorCode)
         {
             case AuthorityImportErrorCodes.ResumeRequired:
@@ -1948,22 +2004,42 @@ public sealed class ImportExecutionService(
         // Fifth AI review F1-4 follow-up: the stop is not blocked by a revocation that fails, but then the evidence read below is not final (the
         // authorization may still admit a late first commit), so the job ends without its ledger or outcomes marked reconciled and stays a holder
         // of its keys until the sweeper has confirmed the revocation and read the evidence again.
-        var revoked = await RevokeQuietlyAsync(context, job, code, CancellationToken.None).ConfigureAwait(false);
-        List<AuthorityImportItemEvidence> evidence;
-        var evidenceIntegrityFailed = false;
+        List<AuthorityImportItemEvidence> evidence = [];
+        ImportIntegrityException? integrity = null;
+        bool revoked;
         try
         {
-            evidence = job.AuthorityImportAuthorizationId is null ? [] : await reconciler.EvidenceAsync(context, job, CancellationToken.None).ConfigureAwait(false);
+            revoked = await RevokeQuietlyAsync(context, job, code, CancellationToken.None).ConfigureAwait(false);
         }
         catch (ImportIntegrityException ex)
         {
-            evidence = [];
-            evidenceIntegrityFailed = true;
-            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, null, "ImportExecution", ex.ReasonCode), CancellationToken.None).ConfigureAwait(false);
+            // Sixth AI review M1: the revocation by job answered another authorization than the bound one (it revoked the job's own), or the
+            // Authority holds none of the job (nothing is left to revoke): the revocation is confirmed in substance, the binding is not.
+            revoked = true;
+            integrity = ex;
         }
-        catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+
+        if (integrity is null && job.AuthorityImportAuthorizationId is not null)
+        {
+            try
+            {
+                evidence = await reconciler.EvidenceAsync(context, job, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (ImportIntegrityException ex)
+            {
+                integrity = ex;
+            }
+            catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+            {
+                evidence = [];
+            }
+        }
+
+        var evidenceIntegrityFailed = integrity is not null;
+        if (integrity is not null)
         {
             evidence = [];
+            await incidents.RecordAsync(SecurityIncidentObservation.For(context, SecurityIncidentTypes.ConfirmedIntegrityMismatch, null, "ImportExecution", integrity.ReasonCode), CancellationToken.None).ConfigureAwait(false);
         }
 
         await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, to, code, CancellationToken.None, evidenceIntegrityFailed: evidenceIntegrityFailed,
@@ -1973,44 +2049,101 @@ public sealed class ImportExecutionService(
 
     /// <summary>
     /// Fifth AI review F1-4: the revocation that precedes the evidence a completed job ends with. Unlike <see cref="RevokeQuietlyAsync"/> it is
-    /// not best effort: an outage pauses the job (its authorization stays live, so the next step completes it) and an Authority refusal is
-    /// handled as every other Authority refusal of the import (<see cref="CheckRefusedAsync"/>). An authorization already revoked is
-    /// acknowledged by the Authority as such.
+    /// not best effort: an outage pauses the job, and an Authority refusal is handled as every other Authority refusal of the import
+    /// (<see cref="CheckRefusedAsync"/>). An authorization already revoked is acknowledged by the Authority as such.
+    /// <para>
+    /// Sixth AI review m1: it is sent with <see cref="CancellationToken.None"/> (a cancelled request must not abandon a revocation the Authority
+    /// may already have committed), by job (M1; the answer must be of the bound authorization), with the completion's own reason
+    /// <see cref="ImportRevocations.Completed"/>. An outage, or a lost answer, pauses the job with the revocation's outcome unknown: the
+    /// authorization may be live or already revoked. The next step either revokes again (idempotent) and completes the job, or meets
+    /// <c>IMPORT_AUTHORIZATION_REVOKED</c> at its CheckImport and then, from the Authority-held revocation reason, completes the job instead of
+    /// failing it (<see cref="CompletedRevocationAsync"/>).
+    /// </para>
     /// </summary>
     private async Task RevokeForCompletionAsync(RequestContext context, ImportJob job, CancellationToken cancellationToken)
     {
+        AuthorityImportRevocation revocation;
         try
         {
-            await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, job.AuthorityImportAuthorizationId!.Value, null, "COMPLETED"), cancellationToken).ConfigureAwait(false);
+            revocation = await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, null, job.ImportJobId, ImportRevocations.Completed), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ImportRevocations.IsNoAuthorizationRefusal(ex))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false, ex);
         }
         catch (AuthorityClientException ex)
         {
             throw await CheckRefusedAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
         }
+
+        ImportRevocations.RequireOwn(job, revocation, job.AuthorityImportAuthorizationId);
     }
+
+    /// <summary>
+    /// Sixth AI review m1: a step met <c>IMPORT_AUTHORIZATION_REVOKED</c>. When the Authority-held revocation reason (its evidence, read as the
+    /// user; never a business value) is the completion's own (<see cref="ImportRevocations.Completed"/>), the job's completing step revoked
+    /// and then lost the answer or its terminal transaction: every record that step decided on is committed, so the job ends from that evidence
+    /// as completed (or partially completed), with the revocation confirmed, instead of failing with "approval withdrawn". True when it did.
+    /// An evidence outage propagates (the step pauses; the next one asks again); evidence of another authorization is an integrity failure.
+    /// </summary>
+    private async Task<bool> CompletedRevocationAsync(RequestContext context, ImportJob job)
+    {
+        if (job.AuthorityImportAuthorizationId is null)
+        {
+            return false;
+        }
+
+        var evidence = await reconciler.EvidenceAsync(context, job, CancellationToken.None).ConfigureAwait(false);
+        if (evidence.AuthorizationRevokedOn is null || evidence.AuthorizationRevocationReasonCode != ImportRevocations.Completed)
+        {
+            return false;
+        }
+
+        // The document counts each committed item must hold come from the rows (the step's verified plan is not rebuilt here); they only decide
+        // between Completed and PartiallyCompleted.
+        await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, ImportJobStates.Completed, null, CancellationToken.None, revocationConfirmed: true).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Sixth AI review M1: the revocation of an approval the Authority has just answered for this job but that the business did not bind (an
+    /// integrity failure at approval or a stale dry run): by job, and the answer must be of that authorization.
+    /// </summary>
+    private async Task RevokeApprovalAsync(RequestContext context, ImportJob job, AuthorityImportAuthorization authorization, string reasonCode) =>
+        ImportRevocations.RequireOwn(job, await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, reasonCode), CancellationToken.None).ConfigureAwait(false),
+            authorization.ImportAuthorizationId);
 
     /// <summary>
     /// A best-effort revocation at a stop: true when the Authority confirmed it (or the job has no authorization), false when it failed or its
     /// outcome is unknown. The stop goes on either way; on false the job is not reconciled, and the sweeper revokes as the workload and
-    /// reconciles it afterwards (<see cref="ImportEvidenceReconciler.FinalizeAsync"/>, <c>revocationConfirmed</c>).
+    /// reconciles it afterwards (<see cref="ImportEvidenceReconciler.FinalizeAsync"/>, <c>revocationConfirmed</c>). Sixth AI review M1: by job;
+    /// an answer of another authorization than the bound one, or a refusal saying the Authority holds no authorization of the job, throws
+    /// <see cref="ImportIntegrityException"/> (the caller records the incident and stops the job's reconciliation).
     /// </summary>
     private async Task<bool> RevokeQuietlyAsync(RequestContext context, ImportJob job, string reasonCode, CancellationToken cancellationToken)
     {
-        if (job.AuthorityImportAuthorizationId is not { } authorizationId)
+        if (job.AuthorityImportAuthorizationId is null)
         {
             return true;
         }
 
+        AuthorityImportRevocation revocation;
         try
         {
-            await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, authorizationId, null, RevocationReason(reasonCode)), cancellationToken).ConfigureAwait(false);
-            return true;
+            revocation = await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, reasonCode), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ImportRevocations.IsNoAuthorizationRefusal(ex))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.AuthorizationRepointed, quarantine: false, ex);
         }
         catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
         {
             // Best effort: the sweeper revokes it as the workload before it reconciles the job, and the Authority expiry bounds it regardless.
             return false;
         }
+
+        ImportRevocations.RequireOwn(job, revocation, job.AuthorityImportAuthorizationId);
+        return true;
     }
 
     private async Task IntegrityAsync(RequestContext context, ImportJob job, ImportIntegrityException ex, CancellationToken cancellationToken)
@@ -2033,10 +2166,6 @@ public sealed class ImportExecutionService(
         reconciler.Record(scope, context, job, auditAction, "import ended", new { importJobId, reasonCode = code, committedItemCount = 0 });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
-
-    /// <summary>The Authority accepts upper-case reason codes (^[A-Z][A-Z0-9_]{0,63}$); anything else is reported as STOPPED.</summary>
-    private static string RevocationReason(string code) =>
-        code.Length is > 0 and <= 64 && code[0] is >= 'A' and <= 'Z' && code.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_') ? code : "STOPPED";
 
     private static BusinessException IntegrityFailure() => new("INTEGRITY_VERIFICATION_FAILED", 423, "the import failed a security or integrity verification and stopped; nothing further is created");
 

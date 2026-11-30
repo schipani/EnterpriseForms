@@ -903,6 +903,12 @@ internal sealed class C13ImportWorld
         /// <summary>Fifth AI review F1-4: runs once after the next successful RevokeImport, before it answers.</summary>
         public Action? AfterNextRevoke { get; set; }
 
+        /// <summary>Sixth AI review m1: the next n RevokeImport calls commit the revocation and then lose the answer (a timeout: retryable 503).</summary>
+        public int LoseNextRevokeAnswer { get; set; }
+
+        /// <summary>Sixth AI review M1: every RevokeImport request, in order (by authorization id or by job).</summary>
+        public List<AuthorityRevokeImportRequest> RevokeRequests { get; } = [];
+
         /// <summary>When set, the Authority holds another layout digest for the form than the business computes (a BusinessDb layout rewrite).</summary>
         public string? RegisteredLayoutDigestOverride { get; set; }
 
@@ -911,6 +917,9 @@ internal sealed class C13ImportWorld
             public Guid Id { get; init; }
 
             public Guid JobId { get; init; }
+
+            /// <summary>Sixth AI review M1: the organization the authorization belongs to (the Authority answers 404 to any other).</summary>
+            public Guid OrganizationId { get; init; } = Organization;
 
             public Guid UserId { get; init; }
 
@@ -1107,6 +1116,7 @@ internal sealed class C13ImportWorld
         private Task<AuthorityImportRevocation> Revoke(Guid? userId, AuthorityRevokeImportRequest request)
         {
             Calls.Add("Revoke");
+            RevokeRequests.Add(request);
             if (FailNextRevoke > 0)
             {
                 FailNextRevoke--;
@@ -1118,8 +1128,9 @@ internal sealed class C13ImportWorld
                 throw Refusal("INVALID_COMMAND", 422);
             }
 
-            var authorization = Authorizations.FirstOrDefault(a => a.Id == request.ImportAuthorizationId || a.JobId == request.ImportJobId) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
-            if (userId is { } id && authorization.UserId != id)
+            // The real RevokeImport: by authorization id, or by job within the organization; another organization's is not found.
+            var authorization = Authorizations.FirstOrDefault(a => a.Id == request.ImportAuthorizationId || (request.ImportJobId is { } job && a.JobId == job && a.OrganizationId == request.OrganizationId));
+            if (authorization is null || authorization.OrganizationId != request.OrganizationId || (userId is { } id && authorization.UserId != id))
             {
                 throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
             }
@@ -1131,6 +1142,12 @@ internal sealed class C13ImportWorld
             {
                 AfterNextRevoke = null;
                 after();
+            }
+
+            if (LoseNextRevokeAnswer > 0)
+            {
+                LoseNextRevokeAnswer--;
+                throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true, "the Authority's answer was lost");
             }
 
             return Task.FromResult(new AuthorityImportRevocation(authorization.Id, authorization.JobId, authorization.RevokedOn.Value, authorization.RevocationReason!, already, Guid.CreateVersion7()));
@@ -1152,7 +1169,7 @@ internal sealed class C13ImportWorld
             }
 
             // The real GetImportEvidence: the job's single authorization and its requester first, then offset >= 0 and limit 1..250.
-            var authorization = Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
+            var authorization = Authorizations.FirstOrDefault(a => a.JobId == request.ImportJobId && a.OrganizationId == request.OrganizationId) ?? throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
             if (userId is { } id && authorization.UserId != id)
             {
                 throw Refusal(AuthorityImportErrorCodes.AuthorizationNotAvailable, 404);
