@@ -813,6 +813,39 @@ their dispositions are in §9.2.
   - the error carries the field key but not the historical option id;
   - a possible decrypt-direction protection-migration stall on a deactivated option (not verified).
   None of them affects C13 import correctness (a create carries no stored values).
+  They were corrected afterwards under their own owner authorization (OPT-4G1-1…4, C-222, §9.2.1).
+
+#### 9.2.1 OPT-4G1 corrections (C-222, 2026-11-30; Development/Test; AI review pending; not acceptance)
+
+Owner decisions OPT-4G1-1…4 (2026-11-30) authorized a narrow correction PR, independent of C13 (branch
+`fix/opt-4g1-option-policy`). §4G organization option-availability policies remain unimplemented (D8-9, Phase C14); everything
+below concerns designer-deactivated options (`FieldOption.IsActive`), which C-06 already treats with the §4G rule ("a stored
+selection that is no longer selectable … blocks a save that still contains it until replaced").
+
+**Effective editable submission scope (§4G "document this scope deterministically").** A stored option that is no longer
+available blocks a save only when its field is changed, or when the field is in the scope: placed in the edit layout (a field or a
+repeating section no longer placed is outside), shown in the form (`showInForm`), not read-only for a user write, visible under
+the candidate's rules, and — for a share editor — one of the editor's editable fields. This is the same definition the record
+form already uses for what it submits (`recordModel.ts` `layoutValues`). Outside the scope the value is carried unchanged (same
+item, same option id) and never blocks a save, submission or restore. Any change of such a field, and any new selection of a
+deactivated option, is still refused.
+
+| Item | Finding | Decision / ambiguity | Change | Evidence (contract) |
+|---|---|---|---|---|
+| OPT-4G1-1 | Confirmed: `CandidateBuilder.Carry` re-validated every carried option, so a deactivated option in a field or section no longer placed blocked every owner update, submission and restore | Fix authorized | `Carry` keeps an unavailable stored option (`FieldValueCodec.CreateStoredRow`: the option must exist for the field) and records it; after the rules ran, it is refused only when its field changed or lies in the scope above | `OptionAvailabilityCorrectionTests` (6 record-write tests; failed before the fix) |
+| OPT-4G1-2 | Confirmed: the share-editor path never checked unchanged values, so it saved where the owner path refused | Not ambiguous: C-06 (approved) applies the §4G rule to designer-deactivated options, and the owner path implements it; the share-editor path now applies it to the editor's own editable scope. **Interpretation recorded for owner review:** read-only, not-shown and rule-hidden fields are outside the scope (they cannot be changed in that submission); this narrows the previous owner-path behaviour, which also refused them | `SharedFieldWriteBuilder` refuses an unchanged unavailable option in an editable, shown, visible field; it decrypts only fields the editor can read (eligibility rule R1). Contributor writes stay off by default (D10, unchanged) | `PhaseC5SharedEditTests` (3 new; failed before the fix) |
+| OPT-4G1-3 | The refusal named the field, not the historical option | Fix authorized | `OptionUnavailableException` (code unchanged, 422) adds the Problem Details extension `unavailable_options: [{ field_key, field_option_id, reason }]`, built only for fields in the caller's scope (readable by construction). A refused new selection keeps its previous shape. Additive: the OpenAPI `ProblemDetails` schema is open, so the Release build produced no contract or client change | `OptionAvailabilityCorrectionTests` (Problem Details) |
+| OPT-4G1-4 | Confirmed: the decrypt-direction migration re-encoded a deactivated option with full validation; the refusal escaped the per-record outcome handling, parked the migration as `Blocked/UNEXPECTED_WORKER_FAILURE` without recording the item and repeated on every retry (a stall). Same defect class, also confirmed: the encrypt-direction reconciliation's logical-type check reported `LOGICAL_TYPE_MISMATCH` for a deactivated option, so the migration could not complete | Fix authorized (correct only if confirmed) | Both use `CreateStoredRow` (carry as stored; an unknown option still fails). No change to leases, attempts, the Authority reprotection contract or the reconciliation attestation | `OptionAvailabilityCorrectionTests` (migration with stubbed store and Authority; reconciliation check); both failed before the fix |
+
+The client mirror (`form-renderer` `validateElement`) now also skips not-shown fields, as it already skipped read-only and
+rule-hidden ones, so the form does not refuse what the server accepts.
+
+**Prepared, not run (shared stack in use; release-testing authorization per C-131):** Stage B
+`OptionAvailabilityCorrectionTests` (new, group `records-lifecycle`, 2 tests: owner save/submit/restore and refusal shape;
+share editor), `FieldProtectionDowngradeTests.ReleasingADropdownWhoseRecordHoldsADeactivatedOptionCompletesAndKeepsTheStoredOption`,
+`FieldProtectionMigrationTests.StrengtheningADropdownWhoseRecordHoldsADeactivatedOptionCompletesAndKeepsTheStoredOption`;
+regressions `DropdownTests`, `ContributorWriteTests`, `RecordRestoreTests`, `RecordLifecycleTests`, `RulesTests`,
+`RepeatingGroupsTests`, `DesignerTests`.
 
 ## 10. Implementation work packages (one consolidated implementation PR)
 
