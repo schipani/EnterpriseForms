@@ -16,7 +16,7 @@
     {
       "name": "records-lifecycle",
       "title": "Records, Sharing and Lifecycle",
-      "classes": ["RecordCreationIdempotencyTests", "RecordLifecycleTests", "RecordRestoreTests", "RecordHistoryTests", "RecordLookupTests", "RecordWorkspaceTests", "SharingTests", "ContributorWriteTests", "Ix6RecordListStackTests", "SharingWorkloadMeasurementTests", "C10ShareLifecycleTests", "C10DatabaseVerificationTests", "C10DownloadRecheckTests", "C11AccessRequestTests", "C11NotificationTests", "C12ExportAuthorizationTests", "C12ExportRevocationTests", "C12ExportArtifactTests", "C12ExportHostileDatabaseTests", "C12ExportFailureRecoveryTests", "C12ExportFormatAndAuditTests", "C12VerificationFollowUpTests"]
+      "classes": ["RecordCreationIdempotencyTests", "RecordLifecycleTests", "RecordRestoreTests", "RecordHistoryTests", "RecordLookupTests", "RecordWorkspaceTests", "SharingTests", "ContributorWriteTests", "Ix6RecordListStackTests", "SharingWorkloadMeasurementTests", "C10ShareLifecycleTests", "C10DatabaseVerificationTests", "C10DownloadRecheckTests", "C11AccessRequestTests", "C11NotificationTests", "C12ExportAuthorizationTests", "C12ExportRevocationTests", "C12ExportArtifactTests", "C12ExportHostileDatabaseTests", "C12ExportFailureRecoveryTests", "C12ExportFormatAndAuditTests", "C12VerificationFollowUpTests", "OptionAvailabilityCorrectionTests"]
     },
     {
       "name": "administration-membership",

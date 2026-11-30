@@ -437,6 +437,15 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         var mutations = candidateLeaves.ToDictionary(l => Convert.ToHexStringLower(l.ManifestItemKey), l => l.MutationKindName, StringComparer.Ordinal);
         foreach (var removed in currentLeaves.Where(c => !candidateLeaves.Any(l => l.ManifestItemKey.AsSpan().SequenceEqual(c.ManifestItemKey))))
         {
+            if (reprotection is not null && candidateLeaves.Any(l => l.ManifestItemId == removed.ManifestItemId
+                && ((l.MutationKindName == ContentMutationKinds.Reprotect && removed.ManifestItemKindCode == (byte)ManifestItemKind.FieldSelection && l.ManifestItemKindCode == (byte)ManifestItemKind.FieldValue)
+                    || (l.MutationKindName == ContentMutationKinds.Deprotect && removed.ManifestItemKindCode == (byte)ManifestItemKind.FieldValue && l.ManifestItemKindCode == (byte)ManifestItemKind.FieldSelection))))
+            {
+                // C-222 (OPT-4G1-4): an option field's selection leaf and its encrypted value leaf are one item under two manifest kinds;
+                // Prepare paired and consumed it (ReprotectionRules), so the old leaf is the converted item, not a removal.
+                continue;
+            }
+
             mutations[Convert.ToHexStringLower(removed.ManifestItemKey)] = ContentMutationKinds.Remove;
         }
 

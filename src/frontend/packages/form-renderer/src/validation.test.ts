@@ -33,6 +33,18 @@ describe("client validation mirrors the server rules", () => {
     expect(validateValues(layout, fields, { given_name: "Ava", status: "active" })).toEqual({});
   });
 
+  it("does not block on a deactivated option held outside the editable scope (OPT-4G1): not in the form, read-only or hidden by a rule", () => {
+    const outside = (patch: Record<string, unknown>): FormLayout => ({
+      ...layout,
+      sections: [{ ...layout.sections[0]!, elements: [layout.sections[0]!.elements[0]!, { ...layout.sections[0]!.elements[1]!, ...patch } as FormLayout["sections"][number]["elements"][number]] }],
+    });
+    expect(validateValues(outside({ showInForm: false }), fields, { given_name: "Ava", status: "retired" }, "edit")).toEqual({});
+    expect(validateValues(outside({ readOnly: true }), fields, { given_name: "Ava", status: "retired" }, "edit")).toEqual({});
+    expect(validateValues(outside({ visibleWhen: { op: "equals", fieldDefinitionId: fieldId, value: "nobody" } }), fields, { given_name: "Ava", status: "retired" }, "edit")).toEqual({});
+    // In the editable scope it still blocks until replaced.
+    expect(validateValues(layout, fields, { given_name: "Ava", status: "retired" }, "edit")).toEqual({ status: "Status: the selected option is no longer available; choose another" });
+  });
+
   it("does not demand untouched required fields in edit scope", () => {
     expect(validateValues(layout, fields, {}, "edit")).toEqual({});
   });

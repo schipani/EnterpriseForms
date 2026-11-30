@@ -43,6 +43,15 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                     problem.Extensions["field_keys"] = ex.FieldKeys;
                 }
 
+                if (ex is Application.Features.FormRecords.Values.OptionUnavailableException unavailable)
+                {
+                    // OPT-4G1 (C-222), CLAUDE.md §4G: field path, historical option id and reason for each stored selection that is no
+                    // longer available. Built only for fields in the caller's effective editable scope, which the caller can read.
+                    problem.Extensions["unavailable_options"] = unavailable.UnavailableOptions
+                        .Select(o => new Dictionary<string, string>(StringComparer.Ordinal) { ["field_key"] = o.FieldPath, ["field_option_id"] = o.FieldOptionId.ToString("D"), ["reason"] = unavailable.ErrorCode })
+                        .ToList();
+                }
+
                 break;
             case AuthorityClientException ex when EnvelopeCapabilityRefusal.Is(ex):
                 // E3-M2f-2 (CAP-E3): a service-unavailable condition without the Authority's code or detail; not retryable.

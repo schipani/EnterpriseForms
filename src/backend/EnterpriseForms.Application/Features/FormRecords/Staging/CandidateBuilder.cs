@@ -142,7 +142,9 @@ public static class CandidateBuilder
     /// The write rules of a record, in order: (1) every supplied key names a known field of its scope (top level, or the
     /// occurrence's repeating section); (2) occurrence ids are the record's own, each listed once; adding, removing and
     /// reordering entries follow the section's settings and entry bounds; (3) each changed value validates against the layout
-    /// and option catalog and is protected per the field's policy; (4) a read-only field cannot be changed by a user write
+    /// and option catalog and is protected per the field's policy, and a stored option that is no longer available blocks the
+    /// save only when its field is changed or lies in the effective editable submission scope (OPT-4G1, C-222; a value outside
+    /// that scope is carried unchanged); (4) a read-only field cannot be changed by a user write
     /// (create, and a new entry, may only receive its configured default); (5) conditional rules are evaluated per scope — the
     /// top level on top-level values, each occurrence on the top-level values plus its own — a field hidden by a rule cannot be
     /// changed (its stored value is retained, or cleared only when the designer opted in with clear-when-hidden), a visible
@@ -388,6 +390,40 @@ public static class CandidateBuilder
 
         // Values of removed occurrences are not carried: they leave the next accepted revision (earlier revisions are untouched).
 
+        // Rule states of the candidate: the top level on top-level values, each occurrence on the top-level values plus its own.
+        var topStates = FormRules.Evaluate(layout, fieldById, top.Wire);
+        var scopeStates = new List<IReadOnlyDictionary<Guid, FieldRuleState>>(scopes.Count);
+        foreach (var (result, _, _) in scopes)
+        {
+            var merged = new Dictionary<Guid, string>(top.Wire);
+            foreach (var (id, wire) in result.Wire)
+            {
+                merged[id] = wire;
+            }
+
+            scopeStates.Add(FormRules.Evaluate(layout, fieldById, merged));
+        }
+
+        // ---- OPT-4G1 (C-222): stored selections that are no longer available (CLAUDE.md §4G historical values and save blocking) ----
+        // A carried unavailable option blocks the save only inside the effective editable submission scope or when its field is
+        // changed; occurrences of sections no longer placed are outside the scope by definition (carried unchanged above). Checked
+        // after the read-only and hidden-by-rule refusals (a change of such a field is refused for that reason first) and before
+        // the dependent-dropdown and requiredness refusals.
+        void EnforceUnavailableOptions()
+        {
+            var unavailable = new List<UnavailableOptionReference>();
+            EnforceHeldUnavailableOptions(context, top, topStates, unavailable);
+            for (var index = 0; index < scopes.Count; index++)
+            {
+                EnforceHeldUnavailableOptions(context, scopes[index].Result, scopeStates[index], unavailable);
+            }
+
+            if (unavailable.Count > 0)
+            {
+                throw new OptionUnavailableException(unavailable);
+            }
+        }
+
         // ---- Read-only (user writes only): the server, not the form, is what keeps the value fixed ----
         if (origin == RecordWriteOrigin.User)
         {
@@ -404,20 +440,20 @@ public static class CandidateBuilder
         {
             var missing = new List<string>();
             var dependencyErrors = new List<string>();
-            var topStates = FormRules.Evaluate(layout, fieldById, top.Wire);
             EnforceRules(context, top, topStates, null, top.Wire, cleared, missing, dependencyErrors);
-            foreach (var (result, occurrence, _) in scopes)
+            for (var index = 0; index < scopes.Count; index++)
             {
+                var (result, occurrence, _) = scopes[index];
                 var merged = new Dictionary<Guid, string>(top.Wire);
                 foreach (var (id, wire) in result.Wire)
                 {
                     merged[id] = wire;
                 }
 
-                var states = FormRules.Evaluate(layout, fieldById, merged);
-                EnforceRules(context, result, states, occurrence.GroupDefinitionId, merged, cleared, missing, dependencyErrors);
+                EnforceRules(context, result, scopeStates[index], occurrence.GroupDefinitionId, merged, cleared, missing, dependencyErrors);
             }
 
+            EnforceUnavailableOptions();
             if (dependencyErrors.Count > 0)
             {
                 throw new BusinessException("DEPENDENT_OPTION_INVALID", 422, "selections not allowed for the chosen parent value: " + string.Join(", ", dependencyErrors)) { FieldKeys = dependencyErrors };
@@ -427,6 +463,10 @@ public static class CandidateBuilder
             {
                 throw new BusinessException("VALIDATION_FAILED", 422, "required fields missing: " + string.Join(", ", missing)) { FieldKeys = missing };
             }
+        }
+        else
+        {
+            EnforceUnavailableOptions();
         }
 
         // Protection is applied to every surviving row, in order, after validation (so it cannot be skipped by a client).
@@ -472,6 +512,9 @@ public static class CandidateBuilder
         public Dictionary<Guid, string> Wire { get; } = [];
 
         public HashSet<Guid> Changed { get; } = [];
+
+        /// <summary>OPT-4G1: carried rows whose stored option is no longer available (decided after the rules ran).</summary>
+        public List<(Guid FieldDefinitionId, Guid FieldValueItemId, FieldOption Option)> HeldUnavailable { get; } = [];
     }
 
     /// <summary>
@@ -518,10 +561,24 @@ public static class CandidateBuilder
         }
 
         // An unchanged value is carried forward under the field's current protection (a legacy plaintext value of a field
-        // strengthened since the last save is re-sealed here), still validated against the current layout and option catalog:
-        // a deactivated option or a tightened rule blocks the save.
-        void Carry(FieldDefinition field, LayoutElement? element, FieldValueRowBase existing, string wire) =>
-            Emit(field, FieldValueCodec.CreateRow(field, element, options, wire, c.TenantId, c.FormRecordId, existing.FieldValueItemId, existing.CreatedOn, existing.CreatedByUserId), wire);
+        // strengthened since the last save is re-sealed here), still validated against the current layout (a tightened rule
+        // blocks the save). OPT-4G1 (C-222): a stored option that is no longer available is carried as stored and recorded;
+        // it blocks the save only when its field is changed or lies in the effective editable submission scope (CLAUDE.md §4G),
+        // which is decided once the candidate's rule states are known (EnforceHeldUnavailableOptions).
+        void Carry(FieldDefinition field, LayoutElement? element, FieldValueRowBase existing, string wire)
+        {
+            var held = field.FieldDataType == FieldDataTypes.Option
+                ? options.FirstOrDefault(o => o.FieldDefinitionId == field.FieldDefinitionId && string.Equals(o.OptionKey, wire, StringComparison.Ordinal) && !o.IsActive)
+                : null;
+            if (held is null)
+            {
+                Emit(field, FieldValueCodec.CreateRow(field, element, options, wire, c.TenantId, c.FormRecordId, existing.FieldValueItemId, existing.CreatedOn, existing.CreatedByUserId), wire);
+                return;
+            }
+
+            scope.HeldUnavailable.Add((field.FieldDefinitionId, existing.FieldValueItemId, held));
+            Emit(field, FieldValueCodec.CreateStoredRow(field, element, options, wire, c.TenantId, c.FormRecordId, existing.FieldValueItemId, existing.CreatedOn, existing.CreatedByUserId), wire);
+        }
 
         foreach (var group in currentValues.GroupBy(v => v.FieldDefinitionId))
         {
@@ -654,6 +711,33 @@ public static class CandidateBuilder
             }
         }
     }
+
+    /// <summary>
+    /// OPT-4G1 (C-222), CLAUDE.md §4G: a stored selection that is no longer available stays stored and visible; the save is
+    /// refused while it remains in the <b>effective editable submission scope</b>, or when its field is changed (an edit never
+    /// keeps or re-selects it). The scope is deterministic and equals the record form's own notion of an editable field
+    /// (<c>recordModel.ts</c> <c>layoutValues</c>): the field is placed in the edit layout (a field or a repeating section no
+    /// longer placed is outside it), shown in the form, not read-only for a user write, visible under the candidate's rules,
+    /// and, for an item-scoped write, one of the caller's editable items. Values outside the scope are carried unchanged and
+    /// never make the record uneditable; a refusal names only fields inside the scope, which the caller can read.
+    /// </summary>
+    private static void EnforceHeldUnavailableOptions(ScopeContext c, ScopeResult scope, IReadOnlyDictionary<Guid, FieldRuleState> states, List<UnavailableOptionReference> unavailable)
+    {
+        foreach (var (fieldId, itemId, option) in scope.HeldUnavailable)
+        {
+            if (scope.Changed.Contains(fieldId) || InEditableSubmissionScope(c, fieldId, itemId, states))
+            {
+                unavailable.Add(new UnavailableOptionReference(scope.Path + c.FieldById[fieldId].FieldKey, option.FieldOptionId, option.OptionKey));
+            }
+        }
+    }
+
+    private static bool InEditableSubmissionScope(ScopeContext c, Guid fieldId, Guid itemId, IReadOnlyDictionary<Guid, FieldRuleState> states) =>
+        c.ElementByField.TryGetValue(fieldId, out var element)
+        && element.ShowInForm
+        && !(element.ReadOnly && c.Origin == RecordWriteOrigin.User)
+        && (!states.TryGetValue(fieldId, out var state) || state.Visible)
+        && (c.EditableItems is null || c.EditableItems.Contains(itemId));
 
     private static void EnforceRules(ScopeContext c, ScopeResult scope, IReadOnlyDictionary<Guid, FieldRuleState> states, Guid? groupId, IReadOnlyDictionary<Guid, string> readable, List<string> cleared, List<string> missing, List<string> dependencyErrors)
     {
