@@ -36,7 +36,8 @@ public sealed record ImportArchiveExpectations(
 /// (<see cref="ExportSealVerification.Verify"/>); its format is <c>JsonArchive</c>, its <c>manifestSha256</c> is the SHA-256 of the
 /// manifest bytes, its organization and (when bound) requester are the expected ones.</item>
 /// <item><b>Integrity.</b> The manifest (strict C12 parser) belongs to the statement; every other entry is listed in the manifest with an
-/// equal size (and, for JSON entries, an equal SHA-256 recomputed when read) and every listed entry exists — all before any record is
+/// equal size (and, for JSON entries, an equal SHA-256 recomputed when read), every listed entry exists and the entries are in the manifest's
+/// order followed by <c>manifest.json</c> and <c>manifest.signature.json</c> (AC-C13-15: a reordered entry is refused) — all before any record is
 /// produced. With <c>verifyDocumentBytes</c> (the dry run; AI review M4, AC-C13-15) every document entry is also streamed in bounded windows
 /// and its SHA-256 compared with the signed manifest's before the source is accepted; the executor checks the bytes again when it streams
 /// them from <see cref="ImportSourceDocumentVersion.DataOffset"/>.</item>
@@ -600,6 +601,19 @@ public static class ArchiveImportReader
         if (present != listed.Count)
         {
             throw Invalid("the manifest lists an entry the archive does not contain");
+        }
+
+        // AC-C13-15 ("a missing, extra or reordered entry … refused before any row"): the signed manifest binds the entry order too. C12
+        // (ExportDownloadHandlers) writes the listed entries in the manifest's order, then manifest.json, then manifest.signature.json; an
+        // archive rebuilt in any other order (even with consistent headers, CRCs and contiguous data) is refused.
+        var expectedOrder = manifest.Entries.Select(e => e.EntryName).Append(ExportEntryNames.Manifest).Append(ExportEntryNames.ManifestSignature).ToList();
+        var actualOrder = entries.OrderBy(e => e.Index).ToList();
+        for (var position = 0; position < actualOrder.Count; position++)
+        {
+            if (position >= expectedOrder.Count || !string.Equals(actualOrder[position].Name, expectedOrder[position], StringComparison.Ordinal))
+            {
+                throw Invalid("the archive's entries are not in the signed manifest's order", actualOrder[position].Index);
+            }
         }
 
         return listed;

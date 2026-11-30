@@ -724,6 +724,12 @@ public sealed class C13ImportSourceReaderTests
         Assert.Equal(ImportSourceErrorCodes.ArchiveInvalid, await RefusedCodeAsync(w, new ArchiveSpec { EntriesEdit = l => [.. l, (ExportEntryNames.Document(Guid.CreateVersion7(), 1, "x.bin"), [1, 2, 3])] }));
         Assert.Equal(ImportSourceErrorCodes.ArchiveInvalid, await RefusedCodeAsync(w, new ArchiveSpec { EntriesEdit = l => [.. l, (ExportEntryNames.Record(Guid.CreateVersion7()), "{}"u8.ToArray())] }));
         Assert.Equal(ImportSourceErrorCodes.ArchiveInvalid, await RefusedCodeAsync(w, new ArchiveSpec { EntriesEdit = l => [l[0], .. l] }));
+        // AC-C13-15: a reordered entry in a consistently rebuilt archive (headers, CRCs, contiguous data) — the signed manifest binds the order:
+        // two listed entries swapped, a listed entry moved after the others, the manifest and signature first, and the two swapped at the end.
+        Assert.Equal(ImportSourceErrorCodes.ArchiveInvalid, await RefusedCodeAsync(w, new ArchiveSpec { EntriesEdit = l => [l[1], l[0], .. l.Skip(2)] }));
+        Assert.Equal(ImportSourceErrorCodes.ArchiveInvalid, await RefusedCodeAsync(w, new ArchiveSpec { EntriesEdit = l => [.. l.Skip(1).Take(l.Count - 3), l[0], .. l.TakeLast(2)] }));
+        Assert.Equal(ImportSourceErrorCodes.ArchiveInvalid, await RefusedCodeAsync(w, new ArchiveSpec { EntriesEdit = l => [.. l.TakeLast(2), .. l.Take(l.Count - 2)] }));
+        Assert.Equal(ImportSourceErrorCodes.ArchiveInvalid, await RefusedCodeAsync(w, new ArchiveSpec { EntriesEdit = l => [.. l.Take(l.Count - 2), l[^1], l[^2]] }));
         // A changed document of equal length passes the container and listing checks; its bytes are verified by the executor.
         var changed = await ReadAsync(await ZipAsync(Entries(w, new ArchiveSpec
         {
