@@ -665,10 +665,17 @@ not accepted.
 - **Document resume (review M3).** Document versions resume from the Authority evidence head (committed version + 1). Upload sessions
   only name the attachment that a deterministic key produced; any disagreement with the evidence fails closed with
   `IMPORT_DOCUMENT_EVIDENCE_MISMATCH`.
-- **One more internal Authority route.** Besides the six operations listed in §5, the Authority exposes the read-only
+- **One more internal Authority route.** Besides the six operations of the original §5 inventory, the Authority exposes the read-only
   `CheckImportPermission` (`POST /import-authorizations/permission`): `import_records` and `create_record` on the named forms, for the
   business checks at job creation, source completion and dry run, before an approval exists. It records nothing and never advances the
-  authorization revision.
+  authorization revision. **Owner decision (2026-11-29): approved, subject to verification**, now listed in §5. Verified by code reading
+  and the Authority unit tests `ImportPermissionCheckTests`: the caller is the delegated, independently verified principal, bound to the
+  named organization by an enabled identity binding (`ACTOR_NOT_BOUND` otherwise); the decision uses only Authority facts (the
+  organization's desired-state graph and resource registry, behind the organization gate); the authorization revision, the journal, the
+  commands, the edges, the resources and the import authorizations and items are unchanged on success and on refusal; an absent, foreign,
+  inactive or unpermitted form gets one indistinguishable `403 IMPORT_PERMISSION_REQUIRED`, in any position of the request; and a passed
+  check confers nothing, because `ApproveImport`, `CheckImport` and `RegisterImportedRecords` each evaluate `import_records` and
+  `create_record` again (a permission lost after a passed check refuses each of them and registers nothing).
 - **Reopening a job (C-218).** `GET /imports/{id}` (and the other single-job responses) return the job's saved mapping to the importer
   only, as structure: CSV column targets by index, archive exclusions as field ids, presets, owner and duplicate detection. No value or
   header is stored or returned; JSON keys marked Do not import are stored only as keyed MACs and are returned as a count. Import
@@ -768,6 +775,8 @@ startup distinctness guard.
 - `RevokeImport`
 - `GetImportEvidence`
 - `RegisterImportedRecords`
+- `CheckImportPermission` (read-only; `POST /import-authorizations/permission`; added during implementation and approved by the owner on
+  2026-11-29, §3.14)
 
 ## 6. Acceptance criteria
 
