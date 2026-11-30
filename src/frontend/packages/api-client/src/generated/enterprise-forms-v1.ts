@@ -4400,6 +4400,8 @@ export interface components {
             savedMapping?: null | components["schemas"]["ImportSavedMappingResponse"];
             /** Format: int32 */
             retryAfterMilliseconds?: null | number | string;
+            /** @default false */
+            outcomesProvisional: boolean;
         };
         ImportParsingPresets: {
             /** @default yyyy-MM-dd */

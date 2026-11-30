@@ -14391,6 +14391,10 @@
               "string"
             ],
             "format": "int32"
+          },
+          "outcomesProvisional": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

@@ -3,13 +3,16 @@ import { Button, Card, Checkbox, Dialog, ProgressBar, StatusMessage, useFormatte
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState, type RefObject } from "react";
 import type { ImportRunnerEntry } from "../model/importRunner";
-import { IMPORT_PAUSE_STATEMENT, importErrorMessage, importRunnerStopText } from "../model/importText";
+import { IMPORT_OUTCOMES_PROVISIONAL, IMPORT_PAUSE_STATEMENT, importErrorMessage, importRunnerStopText } from "../model/importText";
 import { useImportRunner } from "./ImportRunnerProvider";
 
 /** Runner phases in which this tab (or another tab of this browser) is importing, so the job is not paused here. */
 export const ACTIVE_IMPORT_PHASES = new Set<ImportRunnerEntry["phase"]>(["queued", "waiting-for-other-tab", "advancing", "backing-off"]);
 
-/** The execution counts from Authority evidence (§3.6, finding M9). */
+/**
+ * The execution counts from Authority evidence (§3.6, finding M9). An import that ended while that evidence could not be read says that its
+ * counts are provisional until they are corrected (§3.14).
+ */
 export function ExecutionCounts({ job }: { job: ImportJobResponse }) {
   const items: [string, number | string][] = [
     ["Imported", job.committedItemCount],
@@ -19,14 +22,21 @@ export function ExecutionCounts({ job }: { job: ImportJobResponse }) {
     ["Documents rejected", job.rejectedDocumentCount],
   ];
   return (
-    <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-5">
-      {items.map(([label, value]) => (
-        <div key={label}>
-          <dt className="text-muted">{label}</dt>
-          <dd className="font-semibold">{String(value)}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      {job.outcomesProvisional ? (
+        <StatusMessage announce={false} tone="warning" title="Counts not confirmed yet">
+          {IMPORT_OUTCOMES_PROVISIONAL}
+        </StatusMessage>
+      ) : null}
+      <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-5">
+        {items.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-muted">{label}</dt>
+            <dd className="font-semibold">{String(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 

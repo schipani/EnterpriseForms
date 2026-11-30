@@ -525,7 +525,7 @@ internal sealed class C13ImportWorld
                             // its job is terminal, erased and reconciled (the job's committed state, as the trigger reads it).
                             var owner = Jobs.Single(j => j.ImportJobId == stored.ImportJobId);
                             var clearing = clone.SourceKeyMacHex is null && clone.DuplicateMacKeyVersion is null && clone.RowOutcomeCode == stored.RowOutcomeCode
-                                && ImportRowOutcomes.FinalNotCommitted.Contains(stored.RowOutcomeCode) && owner is { TerminalOn: not null, ArtifactsErasedOn: not null, LedgerReconciledOn: not null };
+                                && ImportRowOutcomes.FinalNotCommitted.Contains(stored.RowOutcomeCode) && owner is { TerminalOn: not null, ArtifactsErasedOn: not null, LedgerReconciledOn: not null, OutcomeEvidenceReadOn: not null };
                             if (!clearing)
                             {
                                 throw new InvalidOperationException("IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
@@ -608,9 +608,9 @@ internal sealed class C13ImportWorld
                             || (ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn == null && (j.TerminalOn <= (DateTimeOffset)args[1]! || j.StateReasonCode == ImportErrorCodes.Expired)))
                         .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId)
                         .Take((int)args[2]!).Select(Track).ToList()),
-                    // The real query (BusinessStore.GetImportJobsAwaitingLedgerReconciliationAsync; owner decision 2026-11-29, item 4).
-                    nameof(IBusinessScope.GetImportJobsAwaitingLedgerReconciliationAsync) => Task.FromResult(Jobs.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.DuplicateDetectionEnabled
-                            && j.AuthorityImportAuthorizationId != null && j.LedgerReconciledOn == null)
+                    // The real query (BusinessStore.GetImportJobsAwaitingEvidenceReconciliationAsync; owner decision 2026-11-29, item 4; WP-0 §3.14).
+                    nameof(IBusinessScope.GetImportJobsAwaitingEvidenceReconciliationAsync) => Task.FromResult(Jobs.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.AuthorityImportAuthorizationId != null
+                            && (j.OutcomeEvidenceReadOn == null || (j.DuplicateDetectionEnabled && j.LedgerReconciledOn == null)))
                         .OrderBy(j => j.LedgerReconciliationAttemptedOn != null).ThenBy(j => j.LedgerReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
                         .Take((int)args[0]!).Select(Track).ToList()),
                     // The real queries (BusinessStore.GetOpenImportJobsWithExpiredLeaseAsync, AnyOpenImportRowWithLedgerMacAsync; review M2).
@@ -654,9 +654,15 @@ internal sealed class C13ImportWorld
                 throw new InvalidOperationException("IMPORT_JOB_AUTHORIZATION_IMMUTABLE");
             }
 
-            if (stored.LedgerReconciledOn is { } reconciled && updated.LedgerReconciledOn != reconciled)
+            if ((stored.LedgerReconciledOn is { } reconciled && updated.LedgerReconciledOn != reconciled) || (stored.OutcomeEvidenceReadOn is { } read && updated.OutcomeEvidenceReadOn != read)
+                || (stored.TerminalOn is { } ended && updated.TerminalOn != ended) || (stored.ArtifactsErasedOn is { } erased && updated.ArtifactsErasedOn != erased))
             {
                 throw new InvalidOperationException("IMPORT_JOB_TIMESTAMP_IMMUTABLE");
+            }
+
+            if (updated.OutcomeEvidenceReadOn is not null && (updated.TerminalOn is null || updated.AuthorityImportAuthorizationId is null))
+            {
+                throw new InvalidOperationException("ck_import_jobs_outcome_evidence");
             }
 
             if (stored.AuthorityImportAuthorizationId is not null && updated.ApprovedKeyedItemCount != stored.ApprovedKeyedItemCount)
@@ -674,7 +680,37 @@ internal sealed class C13ImportWorld
             {
                 throw new InvalidOperationException("IMPORT_JOB_TRANSITION_REFUSED " + stored.ImportJobState + " -> " + updated.ImportJobState);
             }
+
+            // A same-state update of a terminal job: only crypto-erase, the ledger and reconciliation markers, and (WP-0 §3.14) the one
+            // evidence-driven count correction made together with outcome_evidence_read_on (committed and document versions never fall, not
+            // started never rises, their total never rises); everything else is frozen (IMPORT_JOB_TERMINAL).
+            if (stored.ImportJobState == updated.ImportJobState && ImportJobStates.IsTerminal(stored.ImportJobState))
+            {
+                var counts = (stored.CommittedItemCount, stored.RegisteredOnlyItemCount, stored.NotStartedItemCount, stored.CommittedDocumentVersionCount)
+                    != (updated.CommittedItemCount, updated.RegisteredOnlyItemCount, updated.NotStartedItemCount, updated.CommittedDocumentVersionCount);
+                var correction = stored.OutcomeEvidenceReadOn is null && updated.OutcomeEvidenceReadOn is not null
+                    && updated.CommittedItemCount >= stored.CommittedItemCount && updated.NotStartedItemCount <= stored.NotStartedItemCount
+                    && updated.CommittedDocumentVersionCount >= stored.CommittedDocumentVersionCount
+                    && updated.CommittedItemCount + updated.RegisteredOnlyItemCount + updated.NotStartedItemCount <= stored.CommittedItemCount + stored.RegisteredOnlyItemCount + stored.NotStartedItemCount;
+                var others = typeof(ImportJob).GetProperties().Where(p => p.CanWrite && !TerminalMutableColumns.Contains(p.Name))
+                    .Any(p => JsonSerializer.Serialize(p.GetValue(stored)) != JsonSerializer.Serialize(p.GetValue(updated)));
+                var seed = (updated.SealedJobSeedBytes is not null && JsonSerializer.Serialize(updated.SealedJobSeedBytes) != JsonSerializer.Serialize(stored.SealedJobSeedBytes))
+                    || (updated.JobSeedWrappedKeyBytes is not null && JsonSerializer.Serialize(updated.JobSeedWrappedKeyBytes) != JsonSerializer.Serialize(stored.JobSeedWrappedKeyBytes));
+                if (others || seed || (counts && !correction))
+                {
+                    throw new InvalidOperationException("IMPORT_JOB_TERMINAL");
+                }
+            }
         }
+
+        /// <summary>The columns a same-state update of a terminal job may change (the import_jobs guard's exclusion list).</summary>
+        private static readonly string[] TerminalMutableColumns =
+        [
+            nameof(ImportJob.ImportJobRevision), nameof(ImportJob.JobModifiedOn), nameof(ImportJob.ArtifactsErasedOn), nameof(ImportJob.LedgerReconciledOn), nameof(ImportJob.LedgerReconciliationAttemptCount),
+            nameof(ImportJob.LedgerReconciliationAttemptedOn), nameof(ImportJob.OutcomeEvidenceReadOn), nameof(ImportJob.CommittedItemCount), nameof(ImportJob.RegisteredOnlyItemCount),
+            nameof(ImportJob.NotStartedItemCount), nameof(ImportJob.CommittedDocumentVersionCount), nameof(ImportJob.SealedJobSeedBytes), nameof(ImportJob.JobSeedWrappedKeyBytes),
+            nameof(ImportJob.JobLeaseOwnerText), nameof(ImportJob.JobLeaseExpiresOn),
+        ];
 
         private static bool SameState(ImportJob a, ImportJob b) =>
             typeof(ImportJob).GetProperties().Where(p => p.CanWrite && !LeaseColumns.Contains(p.Name)).All(p => JsonSerializer.Serialize(p.GetValue(a)) == JsonSerializer.Serialize(p.GetValue(b)));

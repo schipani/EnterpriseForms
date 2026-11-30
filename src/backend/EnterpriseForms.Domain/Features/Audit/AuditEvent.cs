@@ -114,6 +114,9 @@ public static class AuditActions
     public const string ImportQuarantined = "IMPORT_QUARANTINED";
     public const string ImportExpired = "IMPORT_EXPIRED";
     public const string ImportArtifactsErased = "IMPORT_ARTIFACTS_ERASED";
+
+    /// <summary>WP-0 §3.14: a job that ended without readable Authority evidence had its outcomes and counts derived from that evidence later.</summary>
+    public const string ImportOutcomesReconciled = "IMPORT_OUTCOMES_RECONCILED";
     public const string ImportReportDownloaded = "IMPORT_REPORT_DOWNLOADED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";

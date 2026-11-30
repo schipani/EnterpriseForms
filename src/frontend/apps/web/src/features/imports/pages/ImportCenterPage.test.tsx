@@ -58,6 +58,7 @@ function importJob(state: string, revision: number, overrides: Partial<ImportJob
     availableReports: [],
     collisionGroups: [],
     rowIssues: [],
+    outcomesProvisional: false,
     ...overrides,
   };
 }
@@ -449,6 +450,19 @@ describe("PG-076 review, approval and run", () => {
     withJob(importJob("Completed", 31, { approvedOn: "2026-11-29T10:06:00Z", committedItemCount: 2 }));
     renderPage();
     expect(await screen.findByText("The import completed")).toBeInTheDocument();
+  });
+
+  it("an import that ended without the authorization service's evidence says its counts are provisional instead of evidence-derived (WP-0 §3.14)", async () => {
+    withJob(importJob("Failed", 32, { approvedOn: "2026-11-29T10:06:00Z", lastErrorCode: "AUTHORITY_UNAVAILABLE", terminalOn: "2026-11-29T11:00:00Z", outcomesProvisional: true }));
+    const { unmount } = renderPage();
+    expect(await screen.findByText("Counts not confirmed yet")).toBeInTheDocument();
+    expect(screen.getByText(/these counts and the report are provisional/)).toBeInTheDocument();
+    expect(screen.queryByText(/Counts come from the authorization service/)).toBeNull();
+    unmount();
+    withJob(importJob("Failed", 33, { approvedOn: "2026-11-29T10:06:00Z", lastErrorCode: "AUTHORITY_UNAVAILABLE", terminalOn: "2026-11-29T11:00:00Z", outcomesProvisional: false }));
+    renderPage();
+    expect(await screen.findByText(/Counts come from the authorization service/)).toBeInTheDocument();
+    expect(screen.queryByText("Counts not confirmed yet")).toBeNull();
   });
 
   it("another person's import (or another organization's) is a plain not-found with a way to start again", async () => {

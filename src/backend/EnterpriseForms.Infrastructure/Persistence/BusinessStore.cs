@@ -1218,9 +1218,10 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
                                 && (j.TerminalOn <= erasableTerminalBefore || j.StateReasonCode == Application.Features.Imports.ImportErrorCodes.Expired)))
                 .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
 
-        public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingLedgerReconciliationAsync(int limit, CancellationToken cancellationToken) =>
+        public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingEvidenceReconciliationAsync(int limit, CancellationToken cancellationToken) =>
             context.ImportJobs.AsTracking()
-                .Where(j => TerminalImportJobStates.Contains(j.ImportJobState) && j.DuplicateDetectionEnabled && j.AuthorityImportAuthorizationId != null && j.LedgerReconciledOn == null)
+                .Where(j => TerminalImportJobStates.Contains(j.ImportJobState) && j.AuthorityImportAuthorizationId != null
+                            && (j.OutcomeEvidenceReadOn == null || (j.DuplicateDetectionEnabled && j.LedgerReconciledOn == null)))
                 .OrderBy(j => j.LedgerReconciliationAttemptedOn != null).ThenBy(j => j.LedgerReconciliationAttemptedOn).ThenBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId)
                 .Take(limit).ToListAsync(cancellationToken);
 

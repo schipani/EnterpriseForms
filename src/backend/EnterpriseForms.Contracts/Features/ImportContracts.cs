@@ -63,6 +63,9 @@ public sealed record ImportCollisionGroupResponse(int CollisionGroup, string Col
 /// <summary>
 /// An import job as its requester sees it. <c>RetryAfterMilliseconds</c> is set only on an advance answer that did no work because the organization's import pacing budget is spent
 /// (WP-0 §3.6, §8; second AI review B6): the runner waits that long before the next step. Absent everywhere else.
+/// <c>OutcomesProvisional</c> (WP-0 §3.14) is true for an approved import that ended while the Authority's evidence could not be read: its
+/// counts, row outcomes and report are provisional (a record committed just before the end may show as not started) until the sweeper reads
+/// the evidence and corrects them; false once they come from the evidence, and for every job that has not ended or was never approved.
 /// </summary>
 public sealed record ImportJobResponse(
     Guid ImportJobId,
@@ -102,7 +105,8 @@ public sealed record ImportJobResponse(
     IReadOnlyList<ImportCollisionGroupResponse> CollisionGroups,
     IReadOnlyList<ImportRowIssueResponse> RowIssues,
     ImportSavedMappingResponse? SavedMapping = null,
-    int? RetryAfterMilliseconds = null);
+    int? RetryAfterMilliseconds = null,
+    bool OutcomesProvisional = false);
 
 /// <summary>
 /// The job's saved mapping, returned to the importer only (a job of another user answers 404), so PG-076 can reopen the mapping step where it

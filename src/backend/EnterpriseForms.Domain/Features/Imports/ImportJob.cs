@@ -144,6 +144,14 @@ public sealed class ImportJob
     public DateTimeOffset? LedgerReconciledOn { get; set; }
 
     /// <summary>
+    /// Late outcome reconciliation (WP-0 §3.6, §3.14): set once, on an approved terminal job, when its row outcomes, counts and execution report
+    /// were derived from the Authority's complete evidence — when the job ended, or later by the sweeper when it ended without readable evidence
+    /// (an Authority outage at the stop). Until then the job's outcomes are provisional (the job API says so) and the sweeper reads the evidence
+    /// again; the guard permits exactly one evidence-driven correction of a terminal job's counts, in the update that sets this marker.
+    /// </summary>
+    public DateTimeOffset? OutcomeEvidenceReadOn { get; set; }
+
+    /// <summary>
     /// Duplicate-ledger review correction (minor 1): the number of approved items that carry a source record key, set once at approval with
     /// their stored MACs (the approval binding keeps it). Every ledger reconciliation that reads every row (a step, the job's end, the sweeper)
     /// checks that exactly this many rows hold a MAC; a mismatch is an integrity failure and the ledger is not marked reconciled.

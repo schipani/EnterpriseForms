@@ -605,12 +605,13 @@ public interface IBusinessScope : IAsyncDisposable
     Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsDueForSweepAsync(DateTimeOffset now, DateTimeOffset erasableTerminalBefore, int limit, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Sweeper (service identity), owner decision 2026-11-29 (item 4): terminal, approved jobs with duplicate detection whose duplicate ledger has
-    /// not yet been reconciled with the Authority's evidence (<c>ledger_reconciled_on</c> unset), least recently attempted first (never attempted
-    /// first, then by the last failed attempt), then oldest first (tracked; review M3: a job that keeps failing never blocks the others).
-    /// Independent of erasure.
+    /// Sweeper (service identity), owner decision 2026-11-29 (item 4) and the late outcome reconciliation (WP-0 §3.14): terminal, approved jobs
+    /// whose outcomes were not yet derived from the Authority's evidence (<c>outcome_evidence_read_on</c> unset: the job ended without readable
+    /// evidence), or, with duplicate detection, whose duplicate ledger has not yet been reconciled (<c>ledger_reconciled_on</c> unset), least
+    /// recently attempted first (never attempted first, then by the last failed attempt), then oldest first (tracked; review M3: a job that keeps
+    /// failing never blocks the others). Independent of erasure.
     /// </summary>
-    Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingLedgerReconciliationAsync(int limit, CancellationToken cancellationToken);
+    Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingEvidenceReconciliationAsync(int limit, CancellationToken cancellationToken);
 
     /// <summary>
     /// Sweeper (service identity), duplicate-ledger review M2 (b): open, approved jobs with duplicate detection whose step lease expired without

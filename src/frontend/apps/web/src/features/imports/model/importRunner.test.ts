@@ -52,6 +52,7 @@ function importJob(state: string, revision: number, overrides: Partial<ImportJob
     availableReports: [],
     collisionGroups: [],
     rowIssues: [],
+    outcomesProvisional: false,
     ...overrides,
   };
 }

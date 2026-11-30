@@ -138,6 +138,101 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         return job.AuthorityImportAuthorizationId is null || evidence.Count > 0;
     }
 
+    /// <summary>
+    /// WP-0 §3.14 (late outcome reconciliation): whether an approved job ended without its outcomes having been derived from the Authority's
+    /// complete evidence (its evidence read failed at the stop). Its row outcomes and counts are then provisional — a record committed just before
+    /// the stop may still show as not started — until the sweeper reads the evidence and corrects them.
+    /// </summary>
+    public static bool OutcomesProvisional(ImportJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return ImportJobStates.IsTerminal(job.ImportJobState) && job.AuthorityImportAuthorizationId is not null && job.OutcomeEvidenceReadOn is null;
+    }
+
+    /// <summary>
+    /// The row outcome changes a late reconciliation may make on a job that has already ended: only toward the evidence's "the record exists" outcomes
+    /// (a not-started item that the Authority shows registered, committed under the import or committed otherwise; a registered item that the
+    /// Authority shows committed). Never away from <c>Committed</c>, never toward <c>NotStarted</c>, and a business-derived <c>DataError</c>
+    /// (refused before or by the create path) stays one.
+    /// </summary>
+    public static bool IsEvidenceCorrection(string recordedOutcome, string derivedOutcome) =>
+        recordedOutcome == derivedOutcome
+        || (recordedOutcome == ImportRowOutcomes.NotStarted && derivedOutcome is ImportRowOutcomes.RegisteredNotCommitted or ImportRowOutcomes.ChangedOutsideImport or ImportRowOutcomes.Committed)
+        || (recordedOutcome == ImportRowOutcomes.RegisteredNotCommitted && derivedOutcome is ImportRowOutcomes.ChangedOutsideImport or ImportRowOutcomes.Committed);
+
+    /// <summary>
+    /// Applies <paramref name="evidence"/> to <paramref name="rows"/> (outcomes, committed document versions, the report codes) and returns the
+    /// evidence-derived counts. When the job ends (<paramref name="correctionOnly"/> false) every derived outcome is taken; the sweeper's late
+    /// reconciliation of a job that ended without evidence takes only <see cref="IsEvidenceCorrection"/> changes. <paramref name="now"/>, when
+    /// given, stamps the rows that changed.
+    /// </summary>
+    public static ImportEvidenceTotals ApplyEvidence(IReadOnlyList<ImportJobRow> rows, IReadOnlyCollection<AuthorityImportItemEvidence> evidence, IReadOnlyDictionary<string, int>? expectedDocuments,
+        bool correctionOnly, DateTimeOffset? now)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(evidence);
+        var byPath = evidence.ToDictionary(e => e.ItemPath, StringComparer.Ordinal);
+        var documentsMissing = 0;
+        var quarantinedHeads = 0;
+        var committedDocuments = 0;
+        var correctedRows = 0;
+        foreach (var row in rows.Where(r => r.RowOutcomeCode is not (ImportRowOutcomes.Invalid or ImportRowOutcomes.Excluded)))
+        {
+            var item = byPath.GetValueOrDefault(row.ItemPath);
+            var derived = OutcomeOf(item, row.RowOutcomeCode);
+            if (correctionOnly && !IsEvidenceCorrection(row.RowOutcomeCode, derived))
+            {
+                derived = row.RowOutcomeCode;
+            }
+
+            var changed = derived != row.RowOutcomeCode;
+            if (changed)
+            {
+                correctedRows++;
+                row.RowOutcomeCode = derived;
+            }
+
+            var issues = ImportRowIssues.Parse(row.RowIssueCodesJson);
+            var codes = issues.Codes.ToList();
+            var documentVersions = row.CommittedDocumentVersionCount;
+            if (item is { FirstContentCommittedUnderImport: true } && row.RowOutcomeCode == ImportRowOutcomes.Committed)
+            {
+                var expected = expectedDocuments?.GetValueOrDefault(row.ItemPath) ?? row.DocumentEntryCount;
+                documentVersions = Math.Min(item.AttachmentVersions.Sum(a => a.AttachmentVersionNumber), expected);
+                committedDocuments += documentVersions;
+                if (documentVersions < expected)
+                {
+                    documentsMissing += expected - documentVersions;
+                    codes.Add(DocumentVersionsNotImported);
+                }
+            }
+
+            if (item is { ContentHeadQuarantined: true })
+            {
+                quarantinedHeads++;
+                codes.Add(ContentHeadQuarantined);
+            }
+
+            var json = (issues with { Codes = codes.Distinct(StringComparer.Ordinal).ToList() }).Serialize();
+            if (changed || json != row.RowIssueCodesJson || documentVersions != row.CommittedDocumentVersionCount)
+            {
+                row.RowIssueCodesJson = json;
+                row.CommittedDocumentVersionCount = documentVersions;
+                if (now is { } stamp)
+                {
+                    row.RowModifiedOn = stamp;
+                }
+            }
+        }
+
+        return new ImportEvidenceTotals(
+            rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.Committed),
+            rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.RegisteredNotCommitted),
+            rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.NotStarted),
+            rows.Sum(r => ImportRowIssues.Parse(r.RowIssueCodesJson).RejectedAttachmentOrdinals?.Count ?? 0),
+            committedDocuments, documentsMissing, quarantinedHeads, correctedRows);
+    }
+
     public static string OutcomeOf(AuthorityImportItemEvidence? evidence, string currentOutcome)
     {
         if (evidence is null)
@@ -173,6 +268,11 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     /// item from the step's verified plan (its document entries are bound in the Authority's approved item set); without it (cancellation,
     /// stop, sweeper) the rows' counts are used, which only label the report, since such a job never ends Completed.
     /// </para>
+    /// <para>
+    /// Late outcome reconciliation (WP-0 §3.14): with the Authority's complete evidence the job's <c>outcome_evidence_read_on</c> is set in the same
+    /// transaction; without it (the evidence read failed at a stop) the outcomes stay provisional, the report labels them so, and the sweeper
+    /// corrects them from the evidence later.
+    /// </para>
     /// </summary>
     public async Task FinalizeAsync(RequestContext? context, Guid importJobId, Guid tenantId, Guid requesterUserId, IReadOnlyList<AuthorityImportItemEvidence> evidence, string terminalState, string? reasonCode, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, int>? expectedDocuments = null)
@@ -190,51 +290,25 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             rows = await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false);
         }
 
-        var byPath = evidence.ToDictionary(e => e.ItemPath, StringComparer.Ordinal);
-        var documentsMissing = 0;
-        var quarantinedHeads = 0;
-        var committedDocuments = 0;
-        foreach (var row in rows.Where(r => r.RowOutcomeCode is not (ImportRowOutcomes.Invalid or ImportRowOutcomes.Excluded)))
-        {
-            var item = byPath.GetValueOrDefault(row.ItemPath);
-            row.RowOutcomeCode = OutcomeOf(item, row.RowOutcomeCode);
-            var issues = ImportRowIssues.Parse(row.RowIssueCodesJson);
-            var codes = issues.Codes.ToList();
-            if (item is { FirstContentCommittedUnderImport: true })
-            {
-                var expected = expectedDocuments?.GetValueOrDefault(row.ItemPath) ?? row.DocumentEntryCount;
-                var versions = Math.Min(item.AttachmentVersions.Sum(a => a.AttachmentVersionNumber), expected);
-                row.CommittedDocumentVersionCount = versions;
-                committedDocuments += versions;
-                if (versions < expected)
-                {
-                    documentsMissing += expected - versions;
-                    codes.Add(DocumentVersionsNotImported);
-                }
-            }
-
-            if (item is { ContentHeadQuarantined: true })
-            {
-                quarantinedHeads++;
-                codes.Add(ContentHeadQuarantined);
-            }
-
-            row.RowIssueCodesJson = (issues with { Codes = codes.Distinct(StringComparer.Ordinal).ToList() }).Serialize();
-        }
-
-        var committed = rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.Committed);
-        var rejectedDocuments = rows.Sum(r => ImportRowIssues.Parse(r.RowIssueCodesJson).RejectedAttachmentOrdinals?.Count ?? 0);
+        var totals = ApplyEvidence(rows, evidence, expectedDocuments, correctionOnly: false, now: null);
+        var committed = totals.CommittedItemCount;
+        var rejectedDocuments = totals.RejectedDocumentCount;
+        var committedDocuments = totals.CommittedDocumentVersionCount;
         var incomplete = rows.Any(r => r.RowOutcomeCode is ImportRowOutcomes.DataError or ImportRowOutcomes.RegisteredNotCommitted or ImportRowOutcomes.NotStarted or ImportRowOutcomes.ChangedOutsideImport)
-            || rejectedDocuments > 0 || documentsMissing > 0;
+            || rejectedDocuments > 0 || totals.DocumentVersionsMissing > 0;
         var to = terminalState == ImportJobStates.Completed && incomplete ? ImportJobStates.PartiallyCompleted : terminalState;
-        if (quarantinedHeads > 0 && to is ImportJobStates.Completed or ImportJobStates.PartiallyCompleted)
+        if (totals.QuarantinedHeadCount > 0 && to is ImportJobStates.Completed or ImportJobStates.PartiallyCompleted)
         {
             // The Authority holds an imported record's content head in quarantine (an integrity incident on that record): the import does not
             // claim success for it; the report names the rows (CONTENT_HEAD_QUARANTINED).
             to = ImportJobStates.Quarantined;
             reasonCode ??= ContentHeadQuarantined;
         }
-        var report = ImportReportWriter.Write(rows);
+
+        // WP-0 §3.14 (late outcome reconciliation): an approved job that ends without the Authority's evidence (its read failed at the stop) has
+        // provisional outcomes; its report labels them so, and the sweeper derives them from the evidence later.
+        var evidenceRead = job.AuthorityImportAuthorizationId is not null && IsCompleteEvidence(job, evidence);
+        var report = ImportReportWriter.Write(rows, provisional: job.AuthorityImportAuthorizationId is not null && !evidenceRead);
         int reportSequence;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -296,10 +370,15 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             }
 
             tracked.CommittedItemCount = committed;
-            tracked.RegisteredOnlyItemCount = rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.RegisteredNotCommitted);
-            tracked.NotStartedItemCount = rows.Count(r => r.RowOutcomeCode == ImportRowOutcomes.NotStarted);
+            tracked.RegisteredOnlyItemCount = totals.RegisteredOnlyItemCount;
+            tracked.NotStartedItemCount = totals.NotStartedItemCount;
             tracked.RejectedDocumentCount = rejectedDocuments;
             tracked.CommittedDocumentVersionCount = committedDocuments;
+            if (tracked.AuthorityImportAuthorizationId is not null && IsCompleteEvidence(tracked, evidence))
+            {
+                tracked.OutcomeEvidenceReadOn = now;
+            }
+
             if (reasonCode is not null)
             {
                 tracked.LastErrorCode = reasonCode;
@@ -361,3 +440,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         });
     }
 }
+
+/// <summary>The evidence-derived counts of a job's rows (<see cref="ImportEvidenceReconciler.ApplyEvidence"/>), and how many row outcomes changed.</summary>
+public sealed record ImportEvidenceTotals(int CommittedItemCount, int RegisteredOnlyItemCount, int NotStartedItemCount, int RejectedDocumentCount, int CommittedDocumentVersionCount,
+    int DocumentVersionsMissing, int QuarantinedHeadCount, int CorrectedRowCount);

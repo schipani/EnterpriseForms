@@ -621,6 +621,7 @@ no DELETE.
 - `IMPORT_COMPLETED`, `IMPORT_PARTIALLY_COMPLETED`, `IMPORT_FAILED`, `IMPORT_CANCELLED`, `IMPORT_QUARANTINED`
 - `IMPORT_EXPIRED` (sweeper revocation)
 - `IMPORT_ARTIFACTS_ERASED` (crypto-erase)
+- `IMPORT_OUTCOMES_RECONCILED` (sweeper: outcomes of a job that ended without readable evidence, derived later; §3.14)
 - `IMPORT_REPORT_DOWNLOADED`
 - `RECORD_CREATED` and `CHILD_RECORD_LINKED` with an allowlisted `importJobId`
 
@@ -792,6 +793,49 @@ contract tests `C13ImportLedgerReviewTests`):
   for it (timeout 300 s); it runs on the file-transfer lane, as the export and import steps do, and does not hold one of the two
   interactive-write slots.
 
+Late outcome reconciliation (C13 accuracy gap, 2026-11-29; Dev/Test, unreviewed; contract tests `C13ImportLateReconcileTests`):
+
+- **The gap.** A job that ended without readable Authority evidence (a stop whose evidence read failed, typically after the failure cap during
+  an Authority outage) took its row outcomes, counts and execution report from empty evidence, so a record committed just before the stop was
+  reported `NotStarted` and never corrected: the sweeper's later pass reconciled the duplicate ledger only. This contradicted §3.6
+  "Evidence-derived results" and the owner requirements of accurate partial completion and authoritative per-row reports.
+- **Provisional outcomes.** `import_jobs.outcome_evidence_read_on` (new, in the unmerged migration `BusinessC13ImportLedgerEvidence`) is set
+  once, on an approved terminal job, when its outcomes were derived from the Authority's complete evidence: in the transaction that ends the
+  job when that evidence was read, otherwise later by the sweeper (check `ck_import_jobs_outcome_evidence`: only on an approved terminal job).
+  Until then the job response carries the additive field `outcomesProvisional` (true only for an approved, ended job without that marker;
+  OpenAPI and the generated client regenerated), PG-076 and the PG-026 card show the counts with the sentence that they and the report are
+  provisional and are corrected automatically (PG-076 then omits "Counts come from the authorization service's evidence"), and the
+  execution report labels the evidence-type outcomes `ProvisionalNoAuthorityEvidence` instead of `AuthorityEvidence` in `outcome_source`.
+- **The sweeper's correction.** Its reconciliation queue (`ix_import_jobs_evidence_reconciliation`, which replaces
+  `ix_import_jobs_ledger_reconciliation`) now holds every approved terminal job whose outcomes are provisional, with or without duplicate
+  detection, besides the unreconciled ledgers. From the workload's `GetImportEvidence` it applies only evidence-driven row changes:
+  `NotStarted` to `RegisteredNotCommitted`, `ChangedOutsideImport` or `Committed`, and `RegisteredNotCommitted` to `ChangedOutsideImport` or
+  `Committed` (`ChangedOutsideImport` is included because it, too, is the evidence of an existing record); never away from `Committed`, never
+  toward `NotStarted`, and a business-derived `DataError` stays one. It recomputes the committed, registered-only, not-started and committed
+  document version counts, adds the report codes (`DOCUMENT_VERSIONS_NOT_IMPORTED`, `CONTENT_HEAD_QUARANTINED`), sets the marker with a
+  revision bump and records `IMPORT_OUTCOMES_RECONCILED` (service actor; job id, corrected row count, the three counts and whether the report
+  was regenerated; no values), in one transaction that also writes the ledger when that is due. The terminal state is not changed (a job can
+  only end without evidence through a stop, which never claimed success; `Failed`, `Cancelled` or `Stale` stay). Idempotent: a second pass
+  finds the marker and does nothing; it creates no record, needs no source, seed or MAC key, and uses only the workload evidence path.
+- **The report.** While the job's artifacts exist, the corrected execution report is written (encrypted under `import-staging`, next
+  sequence) **before** the correction commits; if it cannot be written the job stays provisional, the failed attempt is counted and the
+  sweeper retries, so the latest report served is never older than the outcomes. Once the artifacts are erased (the 7-day window is
+  unchanged and does not wait for the correction), the corrected rows and counts stay readable through the job API, no report is written,
+  and the report endpoint serves none (`IMPORT_REPORT_NOT_READY`; every part is purged). A report that a pass wrote but did not need (a
+  concurrent pass corrected first), or that is left on a job erased meanwhile, is crypto-erased by that pass; the erasure marks a job erased
+  only when no unpurged part remains (otherwise the next sweep erases it first). The correction's and the erasure's job updates are exclusive
+  through the job revision (concurrency token).
+- **Guard.** The `import_jobs` guard keeps a terminal job frozen except for the earlier erasure and reconciliation markers and, in the one
+  update that sets `outcome_evidence_read_on` (set once, `IMPORT_JOB_TIMESTAMP_IMMUTABLE` afterwards), a correction of
+  `committed_item_count`, `registered_only_item_count`, `not_started_item_count` and `committed_document_version_count` in the evidence
+  direction only (committed and document versions never fall, not started never rises, their total never rises); any other count change of
+  a terminal job remains `IMPORT_JOB_TERMINAL`. A `Committed` row stays final (`IMPORT_JOB_ROW_COMMITTED_FINAL`), and clearing a stored MAC now
+  also requires the outcome marker. Residual (unchanged in kind): the runtime role can still write a plausible-looking correction or a
+  non-`Committed` row outcome of a terminal job, because business rows are display hints (§3.6); the Authority's evidence stays the authority,
+  and a SQL-capable attacker cannot make the guard accept a correction away from a committed record or a second correction.
+- **Before this migration.** Jobs that ended before the column existed have no marker and are reconciled once by the sweeper (this branch
+  is undeployed; no such job exists outside Development/Test).
+
 ## 4. Revocation and G10
 
 These events are checked before every step, content commit and document Begin/Commit, and the Authority also enforces them:
@@ -817,7 +861,9 @@ Content already committed stays committed and is reported; nothing partial becom
   `source_key_mac_hex` and `duplicate_mac_key_version` hold the keyed source-key MAC of an approved keyed item (owner decision 2026-11-29,
   §3.14), set once (cleared only for a row that did not commit, after its job is reconciled and erased); `import_jobs.ledger_reconciled_on`
   records that the ledger holds every committed record's entry; `import_jobs.approved_keyed_item_count` is frozen with the approval, and
-  `ledger_reconciliation_attempt_count` / `ledger_reconciliation_attempted_on` count the sweeper's failed reconciliations (AI review, §3.14).
+  `ledger_reconciliation_attempt_count` / `ledger_reconciliation_attempted_on` count the sweeper's failed reconciliations (AI review, §3.14);
+  `import_jobs.outcome_evidence_read_on` records that the outcomes come from the Authority's complete evidence (late outcome
+  reconciliation, §3.14; the job response's `outcomesProvisional` is its absence on an approved, ended job).
 - `import_duplicate_keys`, with `duplicate_mac_key_version` and `source_key_mac_hex`.
 - `import_duplicate_mac_keys` (review 2, M5): one row per organization and key version, with `duplicate_mac_key_version`,
   `wrapped_mac_key_bytes`, `mac_key_reference` (the `import-duplicate-mac` wrap reference) and `mac_key_created_on`; the MAC key is

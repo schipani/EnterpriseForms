@@ -507,7 +507,7 @@ function ImportOutcome({ job }: { job: ImportJobResponse }) {
       </StatusMessage>
       <Card title={executed ? "What was imported" : "Dry-run results"}>
         {executed ? <ExecutionCounts job={job} /> : <DryRunSummary job={job} />}
-        {executed ? <p className="text-sm text-muted">Counts come from the authorization service&apos;s evidence. Imported records are drafts you can find in My Records.</p> : null}
+        {executed && !job.outcomesProvisional ? <p className="text-sm text-muted">Counts come from the authorization service&apos;s evidence. Imported records are drafts you can find in My Records.</p> : null}
         {job.rowIssues.length > 0 ? <RowIssuesTable issues={job.rowIssues} total={job.rowIssues.length} /> : null}
         <ImportReportLinks job={job} />
         {job.terminalOn ? <p className="text-sm text-muted">Reports and the stored file are deleted 7 days after the import ended.</p> : null}

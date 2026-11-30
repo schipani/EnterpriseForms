@@ -375,6 +375,9 @@ public static partial class AuditEventCatalog
         Add(AuditActions.ImportQuarantined, "Import quarantined", "The import stopped on an integrity incident.", [Id("importJobId", "Import job"), Code("reasonCode", "Reason code")]);
         Add(AuditActions.ImportExpired, "Import expired", "The sweeper revoked an expired or abandoned import authorization.", [Id("importJobId", "Import job"), Code("reasonCode", "Reason code")]);
         Add(AuditActions.ImportArtifactsErased, "Import artifacts erased", "Source parts, reports and the sealed job seed were deleted and their keys erased.", [Id("importJobId", "Import job"), Count("partCount", "Parts")]);
+        Add(AuditActions.ImportOutcomesReconciled, "Import outcomes reconciled", "An import that ended without readable Authority evidence had its row outcomes and counts derived from the Authority's evidence afterwards.",
+            [Id("importJobId", "Import job"), Count("correctedRowCount", "Rows corrected"), Count("committedItemCount", "Committed items"), Count("registeredOnlyItemCount", "Registered only"), Count("notStartedItemCount", "Not started"),
+                Status("reportRegenerated", "Report regenerated")]);
         Add(AuditActions.ImportReportDownloaded, "Import report downloaded", "The importer downloaded an import report.", [Id("importJobId", "Import job"), Code("reportKind", "Report kind")]);
         Add(AuditActions.FormAccessGranted, "Form access granted", "A user or team may now create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
         Add(AuditActions.FormAccessRevoked, "Form access revoked", "A user or team may no longer create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);

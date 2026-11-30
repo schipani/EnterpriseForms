@@ -54,6 +54,7 @@ function importJob(state: string, revision: number, overrides: Partial<ImportJob
     availableReports: ["DryRun"],
     collisionGroups: [],
     rowIssues: [],
+    outcomesProvisional: false,
     ...overrides,
   };
 }
@@ -156,6 +157,15 @@ describe("PG-026 import card", () => {
     }
     renderCard(cases[0]![0]);
     expect(screen.getByRole("link", { name: /import report/ })).toHaveAttribute("href", `/api/v1/imports/${JOB}/reports/Execution`);
+  });
+
+  it("an import that ended without the authorization service's evidence says its counts are provisional (WP-0 §3.14)", () => {
+    const { unmount } = renderCard(importJob("Failed", 24, { lastErrorCode: "AUTHORITY_UNAVAILABLE", stateReasonCode: "AUTHORITY_UNAVAILABLE", terminalOn: "2026-11-29T11:00:00Z", outcomesProvisional: true, committedItemCount: 0 }));
+    expect(screen.getByText("Counts not confirmed yet")).toBeInTheDocument();
+    expect(screen.getByText(/these counts and the report are provisional/)).toBeInTheDocument();
+    unmount();
+    renderCard(importJob("Failed", 25, { lastErrorCode: "AUTHORITY_UNAVAILABLE", terminalOn: "2026-11-29T11:00:00Z", outcomesProvisional: false }));
+    expect(screen.queryByText("Counts not confirmed yet")).toBeNull();
   });
 
   it("refreshes only its own import", async () => {

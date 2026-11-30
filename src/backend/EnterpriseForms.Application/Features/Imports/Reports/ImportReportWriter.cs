@@ -38,13 +38,20 @@ public sealed record ImportRowIssues(IReadOnlyList<string> Codes, IReadOnlyList<
 /// Phase C13 WP2/WP3 (WP-0 §3.11 "Reports", §3.12): the dry-run and execution reports as CSV. They carry codes, row numbers, item paths,
 /// target field keys and source columns by index only — never a source value, header or file name — and every cell is neutralized with the
 /// C12 <see cref="ExportCsv"/> rules (formula prefixes, quoting). The execution report's outcomes come from Authority evidence; data errors
-/// are labelled as business-derived.
+/// are labelled as business-derived. An execution report written when the job ended without the Authority's evidence (WP-0 §3.14) labels
+/// those outcomes <c>ProvisionalNoAuthorityEvidence</c>; the sweeper replaces it with an evidence-derived report once it reads the evidence.
 /// </summary>
 public static class ImportReportWriter
 {
+    /// <summary>The <c>outcome_source</c> of an outcome that comes from Authority evidence.</summary>
+    public const string AuthorityEvidenceSource = "AuthorityEvidence";
+
+    /// <summary>The <c>outcome_source</c> of such an outcome while the evidence could not be read (the job ended during an Authority outage).</summary>
+    public const string ProvisionalSource = "ProvisionalNoAuthorityEvidence";
+
     private static readonly string[] Header = ["row_number", "item_path", "parent_item_path", "outcome", "outcome_source", "issue_codes", "target_field_keys", "source_column_indexes", "form_record_id", "committed_document_versions"];
 
-    public static byte[] Write(IEnumerable<ImportJobRow> rows)
+    public static byte[] Write(IEnumerable<ImportJobRow> rows, bool provisional = false)
     {
         ArgumentNullException.ThrowIfNull(rows);
         var builder = new StringBuilder();
@@ -53,7 +60,7 @@ public static class ImportReportWriter
         {
             var issues = ImportRowIssues.Parse(row.RowIssueCodesJson);
             var source = row.RowOutcomeCode is ImportRowOutcomes.Committed or ImportRowOutcomes.RegisteredNotCommitted or ImportRowOutcomes.NotStarted or ImportRowOutcomes.ChangedOutsideImport
-                ? "AuthorityEvidence" : "BusinessValidation";
+                ? (provisional ? ProvisionalSource : AuthorityEvidenceSource) : "BusinessValidation";
             builder.Append(ExportCsv.Row(new[]
             {
                 row.RowNumber.ToString(CultureInfo.InvariantCulture), row.ItemPath, row.ParentItemPath ?? string.Empty, row.RowOutcomeCode, source,

@@ -206,7 +206,9 @@ public sealed class C13ImportSchemaTests
     /// same-state update may set), restores the originals on Down, and the stored MAC is 64 lowercase hex with its key version. Duplicate-ledger
     /// review corrections add exactly: the approved keyed item count in the approval binding (minor 1), forward-only reconciliation attempts
     /// that a terminal job's same-state update may record (M3), and the one permitted clearing of a stored MAC (a row whose final outcome is not
-    /// a commit, of a terminal, erased and reconciled job; minor 5).
+    /// a commit, of a terminal, erased and reconciled job; minor 5). The late outcome reconciliation (WP-0 §3.14) adds exactly: the set-once
+    /// <c>outcome_evidence_read_on</c>, which a terminal job's same-state update may set, together with the one evidence-direction correction of
+    /// its committed, registered-only, not-started and document version counts (otherwise frozen), and that marker in the MAC clearing rule.
     /// </summary>
     [Fact]
     public void TheLedgerEvidenceMigrationOnlyAddsTheSetOnceRulesToTheGuards()
@@ -218,12 +220,20 @@ public sealed class C13ImportSchemaTests
         var up = migration[..migration.IndexOf("GuardDownSql", StringComparison.Ordinal)];
         var down = migration[migration.IndexOf("GuardDownSql", StringComparison.Ordinal)..];
 
-        const string ReconciledOnce = "\n                   OR OLD.ledger_reconciled_on IS NOT NULL AND NEW.ledger_reconciled_on IS DISTINCT FROM OLD.ledger_reconciled_on THEN";
+        const string ReconciledOnce = "\n                   OR OLD.ledger_reconciled_on IS NOT NULL AND NEW.ledger_reconciled_on IS DISTINCT FROM OLD.ledger_reconciled_on"
+            + "\n                   OR OLD.outcome_evidence_read_on IS NOT NULL AND NEW.outcome_evidence_read_on IS DISTINCT FROM OLD.outcome_evidence_read_on THEN";
+        const string CountCorrection = "                           OR (NEW.committed_item_count, NEW.registered_only_item_count, NEW.not_started_item_count, NEW.committed_document_version_count)\n"
+            + "                              IS DISTINCT FROM (OLD.committed_item_count, OLD.registered_only_item_count, OLD.not_started_item_count, OLD.committed_document_version_count)\n"
+            + "                              AND NOT (OLD.outcome_evidence_read_on IS NULL AND NEW.outcome_evidence_read_on IS NOT NULL\n"
+            + "                                       AND NEW.committed_item_count >= OLD.committed_item_count AND NEW.not_started_item_count <= OLD.not_started_item_count\n"
+            + "                                       AND NEW.committed_document_version_count >= OLD.committed_document_version_count\n"
+            + "                                       AND NEW.committed_item_count + NEW.registered_only_item_count + NEW.not_started_item_count\n"
+            + "                                           <= OLD.committed_item_count + OLD.registered_only_item_count + OLD.not_started_item_count)\n";
         const string RowMacOnce = "                IF OLD.source_key_mac_hex IS NOT NULL AND (NEW.source_key_mac_hex IS DISTINCT FROM OLD.source_key_mac_hex OR NEW.duplicate_mac_key_version IS DISTINCT FROM OLD.duplicate_mac_key_version)\n"
             + "                   AND NOT (NEW.source_key_mac_hex IS NULL AND NEW.duplicate_mac_key_version IS NULL AND NEW.row_outcome_code = OLD.row_outcome_code\n"
             + "                            AND OLD.row_outcome_code IN ('Invalid','Excluded','DataError','NotStarted','RegisteredNotCommitted','ChangedOutsideImport')\n"
             + "                            AND EXISTS (SELECT 1 FROM public.import_jobs j WHERE j.import_job_id = OLD.import_job_id AND j.terminal_on IS NOT NULL\n"
-            + "                                        AND j.artifacts_erased_on IS NOT NULL AND j.ledger_reconciled_on IS NOT NULL)) THEN\n"
+            + "                                        AND j.artifacts_erased_on IS NOT NULL AND j.ledger_reconciled_on IS NOT NULL AND j.outcome_evidence_read_on IS NOT NULL)) THEN\n"
             + "                    RAISE EXCEPTION 'IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE' USING ERRCODE = 'check_violation';\n"
             + "                END IF;\n";
         const string KeyedCountBound = "                       OR NEW.approved_keyed_item_count IS DISTINCT FROM OLD.approved_keyed_item_count\n";
@@ -231,14 +241,15 @@ public sealed class C13ImportSchemaTests
             + "                   OR OLD.ledger_reconciliation_attempted_on IS NOT NULL AND (NEW.ledger_reconciliation_attempted_on IS NULL OR NEW.ledger_reconciliation_attempted_on < OLD.ledger_reconciliation_attempted_on) THEN\n"
             + "                    RAISE EXCEPTION 'IMPORT_JOB_LEDGER_ATTEMPTS_FORWARD_ONLY' USING ERRCODE = 'check_violation';\n"
             + "                END IF;\n";
-        const string TerminalMayRecord = "'ledger_reconciled_on','ledger_reconciliation_attempt_count','ledger_reconciliation_attempted_on',";
+        const string TerminalMayRecord = "'ledger_reconciled_on','ledger_reconciliation_attempt_count','ledger_reconciliation_attempted_on','outcome_evidence_read_on','committed_item_count','registered_only_item_count','not_started_item_count','committed_document_version_count',";
         var jobs = Replaced(up, "import_jobs_guard");
         Assert.Contains(ReconciledOnce, jobs, StringComparison.Ordinal);
         Assert.Contains(KeyedCountBound, jobs, StringComparison.Ordinal);
         Assert.Contains(AttemptsForwardOnly, jobs, StringComparison.Ordinal);
+        Assert.Contains(CountCorrection, jobs, StringComparison.Ordinal);
         Assert.Equal(2, Regex.Count(jobs, "'artifacts_erased_on'," + TerminalMayRecord));
         Assert.Equal(Guard(original, "import_jobs_guard"), jobs.Replace(ReconciledOnce, " THEN", StringComparison.Ordinal).Replace(KeyedCountBound, string.Empty, StringComparison.Ordinal)
-            .Replace(AttemptsForwardOnly, string.Empty, StringComparison.Ordinal).Replace(TerminalMayRecord, "'ledger_reconciled_on',", StringComparison.Ordinal).Replace("'ledger_reconciled_on',", string.Empty, StringComparison.Ordinal));
+            .Replace(AttemptsForwardOnly, string.Empty, StringComparison.Ordinal).Replace(CountCorrection, string.Empty, StringComparison.Ordinal).Replace(TerminalMayRecord, "'ledger_reconciled_on',", StringComparison.Ordinal).Replace("'ledger_reconciled_on',", string.Empty, StringComparison.Ordinal));
         var rows = Replaced(up, "import_job_rows_guard");
         Assert.Contains(RowMacOnce, rows, StringComparison.Ordinal);
         Assert.Equal(Guard(original, "import_job_rows_guard"), rows.Replace(RowMacOnce, string.Empty, StringComparison.Ordinal));
@@ -255,12 +266,14 @@ public sealed class C13ImportSchemaTests
         var attempts = Model.FindEntityType(typeof(ImportJob))!.GetCheckConstraints().Single(c => c.Name == "ck_import_jobs_ledger_attempts").Sql;
         Assert.Contains("(ledger_reconciliation_attempted_on IS NULL) = (ledger_reconciliation_attempt_count = 0)", attempts, StringComparison.Ordinal);
         Assert.Contains("approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0", attempts, StringComparison.Ordinal);
-        Assert.Equal("ledger_reconciled_on IS NULL AND terminal_on IS NOT NULL AND duplicate_detection_enabled AND authority_import_authorization_id IS NOT NULL",
-            Model.FindEntityType(typeof(ImportJob))!.GetIndexes().Single(i => i.GetDatabaseName() == "ix_import_jobs_ledger_reconciliation").GetFilter());
+        Assert.Equal("outcome_evidence_read_on IS NULL OR (terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL)",
+            Model.FindEntityType(typeof(ImportJob))!.GetCheckConstraints().Single(c => c.Name == "ck_import_jobs_outcome_evidence").Sql);
+        Assert.Equal("terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL AND (outcome_evidence_read_on IS NULL OR (duplicate_detection_enabled AND ledger_reconciled_on IS NULL))",
+            Model.FindEntityType(typeof(ImportJob))!.GetIndexes().Single(i => i.GetDatabaseName() == "ix_import_jobs_evidence_reconciliation").GetFilter());
         Assert.Equal("source_key_mac_hex IS NOT NULL", row.GetIndexes().Single(i => i.GetDatabaseName() == "ix_import_job_rows_ledger_mac").GetFilter());
         var upMethod = migration[migration.IndexOf("protected override void Up", StringComparison.Ordinal)..migration.IndexOf("protected override void Down", StringComparison.Ordinal)];
         var downMethod = migration[migration.IndexOf("protected override void Down", StringComparison.Ordinal)..];
-        foreach (var name in new[] { "ix_import_jobs_ledger_reconciliation", "ix_import_job_rows_ledger_mac", "ck_import_jobs_ledger_attempts", "approved_keyed_item_count", "ledger_reconciliation_attempt_count", "ledger_reconciliation_attempted_on" })
+        foreach (var name in new[] { "ix_import_jobs_evidence_reconciliation", "ix_import_job_rows_ledger_mac", "ck_import_jobs_ledger_attempts", "ck_import_jobs_outcome_evidence", "approved_keyed_item_count", "ledger_reconciliation_attempt_count", "ledger_reconciliation_attempted_on", "outcome_evidence_read_on" })
         {
             Assert.Contains("\"" + name + "\"", upMethod, StringComparison.Ordinal);
             Assert.Contains("\"" + name + "\"", downMethod, StringComparison.Ordinal);

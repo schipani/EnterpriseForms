@@ -14,6 +14,13 @@ export const IMPORT_PAUSE_STATEMENT =
  * so its copy must say so and must not imply that being able to create records authorizes importing them. The server and the Authority refuse a
  * form without the import permission at every step (IMPORT_PERMISSION_REQUIRED).
  */
+/**
+ * WP-0 §3.14 (late outcome reconciliation): an approved import that ended while the authorization service could not be read has provisional
+ * counts (`outcomesProvisional`); shown with the counts on PG-076 and on the PG-026 card until the sweeper corrects them from the evidence.
+ */
+export const IMPORT_OUTCOMES_PROVISIONAL =
+  "The import ended while the authorization service could not be reached, so these counts and the report are provisional: a record imported just before the end may still show as not started. They are corrected automatically from the authorization service's records once it is available again.";
+
 export const IMPORT_FORM_LIST_HELP =
   "This list shows the forms you can create records in. Importing also requires the import permission on the form, which a security administrator grants: being able to create records does not by itself allow importing them. The import permission is checked when you start and at every later step. Records are created in the form's current published version.";
 

@@ -3,6 +3,7 @@ using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Imports.Execution;
 using EnterpriseForms.Application.Features.Imports.Ports;
+using EnterpriseForms.Application.Features.Imports.Reports;
 using EnterpriseForms.Application.Features.Imports.Staging;
 using EnterpriseForms.Application.Features.SecurityOperations.Incidents;
 using EnterpriseForms.Domain.Features.Audit;
@@ -11,7 +12,8 @@ using EnterpriseForms.Domain.Features.SecurityOperations;
 
 namespace EnterpriseForms.Application.Features.Imports.Sweeping;
 
-public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int ErasureFailures, int LedgerReconciledJobs = 0, int OpenJobLedgersStaged = 0, int LedgerReconciliationFailures = 0);
+public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int ErasureFailures, int LedgerReconciledJobs = 0, int OpenJobLedgersStaged = 0, int LedgerReconciliationFailures = 0,
+    int OutcomesReconciledJobs = 0);
 
 /// <summary>
 /// Phase C13 WP3 (WP-0 §3.12 "Retention", §4): the Worker's import sweeper. It makes no user decision: it revokes the Authority import
@@ -32,6 +34,13 @@ public sealed record ImportSweepResult(int ExpiredJobs, int ErasedJobs, int Eras
 /// lock, an integrity failure) never ends the sweep for the others (M3 c); a failed reconciliation is counted on the job, and the least recently
 /// attempted jobs are taken first (M3 a); an integrity failure records the existing integrity incident (M3 b; one active incident absorbs
 /// repeats). After erasure, the stored MACs of a reconciled job's rows that did not commit are cleared (minor 5, data minimization).
+/// </para>
+/// <para>
+/// Late outcome reconciliation (WP-0 §3.6 "Evidence-derived results", §3.14): an approved job that ended without readable Authority evidence
+/// (its outcomes are provisional) has its row outcomes, counts and execution report derived from the workload's evidence in the same pass,
+/// whether or not it uses duplicate detection: only evidence-driven corrections are taken (toward a registered or committed record, never away
+/// from <c>Committed</c>), the corrected report is written first while the artifacts exist (after erasure the corrected rows and counts stay
+/// readable through the job API and no report is served), and an <c>IMPORT_OUTCOMES_RECONCILED</c> event records it (ids and counts only).
 /// </para>
 /// </summary>
 public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizationAuthority authority, ImportEvidenceReconciler reconciler, ImportSourceStore sources, ISecurityIncidentRecorder incidents, TimeProvider clock, ImportOptions options)
@@ -91,20 +100,23 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         }
 
         var reconciled = 0;
+        var outcomesReconciled = 0;
         var reconciliationFailures = 0;
         List<ImportJob> unreconciled;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            unreconciled = await scope.GetImportJobsAwaitingLedgerReconciliationAsync(batch, cancellationToken).ConfigureAwait(false);
+            unreconciled = await scope.GetImportJobsAwaitingEvidenceReconciliationAsync(batch, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var job in unreconciled)
         {
             try
             {
-                if (await ReconcileLedgerAsync(job, cancellationToken).ConfigureAwait(false))
+                var (ledger, outcomes) = await ReconcileAsync(job, cancellationToken).ConfigureAwait(false);
+                reconciled += ledger ? 1 : 0;
+                outcomesReconciled += outcomes ? 1 : 0;
+                if (ledger || outcomes)
                 {
-                    reconciled++;
                     continue;
                 }
             }
@@ -153,7 +165,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
         }
 
-        return new ImportSweepResult(expired, erased, failures, reconciled, staged, reconciliationFailures);
+        return new ImportSweepResult(expired, erased, failures, reconciled, staged, reconciliationFailures, outcomesReconciled);
     }
 
     /// <summary>A failure confined to one job: the sweep continues with the next one (review M3 c). A requested cancellation is not one.</summary>
@@ -162,48 +174,140 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested);
 
     /// <summary>
-    /// Item 4, review minor 1: the ledger entries of a terminal job's committed records from the workload's evidence, then the job is marked
-    /// reconciled; when its artifacts are already erased, the MACs of its rows that did not commit are cleared (minor 5). Stored evidence that
-    /// is not whole is an integrity failure (thrown; the job stays unreconciled).
+    /// The evidence reconciliation of a terminal, approved job, from the workload's evidence (item 4, review minor 1, and WP-0 §3.14):
+    /// <list type="bullet">
+    /// <item>Outcomes still provisional (the job ended without readable evidence): the evidence-driven corrections of its row outcomes and the
+    /// counts derived from them are committed with <c>outcome_evidence_read_on</c> and an <c>IMPORT_OUTCOMES_RECONCILED</c> event. While the
+    /// job's artifacts exist, the corrected execution report is written <i>before</i> that commit (a failed write leaves the job provisional and
+    /// is retried), so the latest report is never older than the outcomes. The job update and the erasure's final update are exclusive (the
+    /// job revision is a concurrency token) and the erasure re-checks its parts there: a part left on a job that is erased by then (a report
+    /// written by this pass, or by a concurrent one that lost the race) is crypto-erased in this transaction, and a report this pass wrote that
+    /// is no longer needed (another pass reconciled the outcomes first) is crypto-erased too.</item>
+    /// <item>Duplicate detection with an unreconciled ledger: the ledger entries of the committed records, then the job is marked reconciled;
+    /// stored evidence that is not whole is an integrity failure (thrown after the outcome correction commits; the ledger stays unreconciled).</item>
+    /// </list>
+    /// When the artifacts are already erased, the MACs of the job's rows that did not commit are cleared afterwards (minor 5). Returns which of
+    /// the two reconciliations this pass completed.
     /// </summary>
-    private async Task<bool> ReconcileLedgerAsync(ImportJob job, CancellationToken cancellationToken)
+    private async Task<(bool Ledger, bool Outcomes)> ReconcileAsync(ImportJob job, CancellationToken cancellationToken)
     {
         var evidence = await reconciler.EvidenceAsync(null, job, cancellationToken).ConfigureAwait(false);
         if (!ImportEvidenceReconciler.IsCompleteEvidence(job, evidence))
         {
-            return false;
+            return (false, false);
         }
 
-        bool erased;
+        ImportJobPart? report = null;
+        if (job.OutcomeEvidenceReadOn is null && job.ArtifactsErasedOn is null)
+        {
+            List<ImportJobRow> preview;
+            int sequence;
+            await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+            {
+                preview = await scope.GetImportJobRowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
+                sequence = (await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).Count(p => p.PartContentKindName == ImportPartKinds.Report) + 1;
+            }
+
+            ImportEvidenceReconciler.ApplyEvidence(preview, evidence, null, correctionOnly: true, now: null);
+            report = await sources.WriteReportAsync(job, ImportReportKinds.Execution, sequence, ImportReportWriter.Write(preview), cancellationToken).ConfigureAwait(false);
+        }
+
+        bool ledgerDone = false, outcomesDone = false, ledgerBroken = false, erased;
+        var leftovers = new List<ImportJobPart>();
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
-            var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
-            if (tracked is null || !ImportJobStates.IsTerminal(tracked.ImportJobState) || tracked.LedgerReconciledOn is not null || tracked.AuthorityImportAuthorizationId != job.AuthorityImportAuthorizationId)
+            if (job.DuplicateDetectionEnabled)
             {
-                return false;
+                // Every ledger write is made under the organization's import lock (taken first).
+                await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
+            }
+
+            var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
+            if (tracked is null || !ImportJobStates.IsTerminal(tracked.ImportJobState) || tracked.AuthorityImportAuthorizationId != job.AuthorityImportAuthorizationId)
+            {
+                return (false, false);
             }
 
             var now = clock.GetUtcNow();
             var rows = await scope.GetImportJobRowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
-            if (!ImportEvidenceReconciler.LedgerEvidenceIntact(tracked, rows))
+            var regenerated = tracked.OutcomeEvidenceReadOn is null && tracked.ArtifactsErasedOn is null && report is not null;
+            if (tracked.OutcomeEvidenceReadOn is null)
             {
-                throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+                var totals = ImportEvidenceReconciler.ApplyEvidence(rows, evidence, null, correctionOnly: true, now: now);
+                tracked.CommittedItemCount = totals.CommittedItemCount;
+                tracked.RegisteredOnlyItemCount = totals.RegisteredOnlyItemCount;
+                tracked.NotStartedItemCount = totals.NotStartedItemCount;
+                tracked.CommittedDocumentVersionCount = totals.CommittedDocumentVersionCount;
+                tracked.OutcomeEvidenceReadOn = now;
+                reconciler.Record(scope, null, tracked, AuditActions.ImportOutcomesReconciled, "the outcomes of an import that ended without readable Authority evidence were derived from that evidence", new
+                {
+                    importJobId = tracked.ImportJobId, correctedRowCount = totals.CorrectedRowCount, committedItemCount = totals.CommittedItemCount, registeredOnlyItemCount = totals.RegisteredOnlyItemCount,
+                    notStartedItemCount = totals.NotStartedItemCount, reportRegenerated = regenerated,
+                });
+                outcomesDone = true;
             }
 
-            await ImportEvidenceReconciler.StageLedgerEntriesAsync(scope, tracked, rows, evidence, now, cancellationToken).ConfigureAwait(false);
-            tracked.LedgerReconciledOn = now;
-            ImportJobLifecycle.Touch(tracked, now);
+            if (tracked.DuplicateDetectionEnabled && tracked.LedgerReconciledOn is null)
+            {
+                if (ImportEvidenceReconciler.LedgerEvidenceIntact(tracked, rows))
+                {
+                    await ImportEvidenceReconciler.StageLedgerEntriesAsync(scope, tracked, rows, evidence, now, cancellationToken).ConfigureAwait(false);
+                    tracked.LedgerReconciledOn = now;
+                    ledgerDone = true;
+                }
+                else
+                {
+                    ledgerBroken = true;
+                }
+            }
+
+            if (tracked.ArtifactsErasedOn is not null || (report is not null && !regenerated))
+            {
+                // Parts left on an erased job, or this pass's report when it was not needed: crypto-erased here, their blobs deleted below.
+                foreach (var part in (await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false))
+                    .Where(p => p.PartPurgedOn is null && (tracked.ArtifactsErasedOn is not null || p.ImportJobPartId == report!.ImportJobPartId)))
+                {
+                    part.WrappedDataKeyBytes = null;
+                    part.PartPurgedOn = now;
+                    leftovers.Add(part);
+                }
+            }
+
+            if (outcomesDone || ledgerDone)
+            {
+                ImportJobLifecycle.Touch(tracked, now);
+            }
+
             erased = tracked.ArtifactsErasedOn is not null;
-            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            if (outcomesDone || ledgerDone || leftovers.Count > 0)
+            {
+                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
-        if (erased)
+        foreach (var part in leftovers)
+        {
+            try
+            {
+                await sources.DeleteAsync(part, cancellationToken).ConfigureAwait(false);
+            }
+            catch (IOException)
+            {
+                // Its data key is already erased, so the remaining ciphertext cannot be read.
+            }
+        }
+
+        if (ledgerBroken)
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+        }
+
+        if (erased && (ledgerDone || outcomesDone))
         {
             await ClearUncommittedMacsAsync(job, cancellationToken).ConfigureAwait(false);
         }
 
-        return true;
+        return (ledgerDone, outcomesDone);
     }
 
     /// <summary>
@@ -250,7 +354,8 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         {
             await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
             var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
-            if (tracked is null || !ImportJobStates.IsTerminal(tracked.ImportJobState) || tracked.LedgerReconciledOn is not null)
+            if (tracked is null || !ImportJobStates.IsTerminal(tracked.ImportJobState)
+                || (tracked.OutcomeEvidenceReadOn is not null && (!tracked.DuplicateDetectionEnabled || tracked.LedgerReconciledOn is not null)))
             {
                 return;
             }
@@ -285,7 +390,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
-        if (tracked is not { TerminalOn: not null, ArtifactsErasedOn: not null, LedgerReconciledOn: not null })
+        if (tracked is not { TerminalOn: not null, ArtifactsErasedOn: not null, LedgerReconciledOn: not null, OutcomeEvidenceReadOn: not null })
         {
             return;
         }
@@ -374,6 +479,14 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         var reconciled = false;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
+            // A late outcome reconciliation may have written a corrected report meanwhile (WP-0 §3.14): the job is marked erased only when no
+            // part is left; otherwise the next sweep erases that report first. (A report written after this check finds the job erased, or loses
+            // its job update to this one, and is crypto-erased by the reconciliation itself.)
+            if ((await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).Any(p => p.PartPurgedOn is null))
+            {
+                return false;
+            }
+
             var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
             if (tracked is not null && tracked.ArtifactsErasedOn is null)
             {

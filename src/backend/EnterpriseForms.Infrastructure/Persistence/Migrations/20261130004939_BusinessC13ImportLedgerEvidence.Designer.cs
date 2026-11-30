@@ -3672,6 +3672,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("not_started_item_count");
 
+                    b.Property<DateTimeOffset?>("OutcomeEvidenceReadOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("outcome_evidence_read_on");
+
                     b.Property<string>("OwnerSubjectKind")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -3782,8 +3786,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_import_jobs_state");
 
                     b.HasIndex("LedgerReconciliationAttemptedOn", "TerminalOn", "ImportJobId")
-                        .HasDatabaseName("ix_import_jobs_ledger_reconciliation")
-                        .HasFilter("ledger_reconciled_on IS NULL AND terminal_on IS NOT NULL AND duplicate_detection_enabled AND authority_import_authorization_id IS NOT NULL");
+                        .HasDatabaseName("ix_import_jobs_evidence_reconciliation")
+                        .HasFilter("terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL AND (outcome_evidence_read_on IS NULL OR (duplicate_detection_enabled AND ledger_reconciled_on IS NULL))");
 
                     b.HasIndex("TenantId", "RequestedByUserId", "IdempotencyKeyDigest")
                         .IsUnique()
@@ -3810,6 +3814,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_jobs_ledger_attempts", "ledger_reconciliation_attempt_count >= 0 AND (ledger_reconciliation_attempted_on IS NULL) = (ledger_reconciliation_attempt_count = 0) AND (ledger_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0)");
 
                             t.HasCheckConstraint("ck_import_jobs_ledger_reconciled", "ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_import_jobs_outcome_evidence", "outcome_evidence_read_on IS NULL OR (terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_import_jobs_owner", "(owner_subject_kind = 'User' AND owner_team_id IS NULL) OR (owner_subject_kind = 'Team' AND owner_team_id IS NOT NULL)");
 

@@ -486,7 +486,8 @@ public sealed class ImportJobHandlers(
             job.NotStartedItemCount, job.RejectedDocumentCount, job.CommittedDocumentVersionCount, job.OwnerSubjectKind, job.OwnerTeamId, job.DuplicateDetectionEnabled, job.MappingConfigurationJson is not null,
             job.LastErrorCode, job.StateReasonCode, (job.ImportJobState is ImportJobStates.Paused or ImportJobStates.ScanPending) || (!ImportJobStates.IsTerminal(job.ImportJobState) && ImportErrorCodes.IsRetryable(job.LastErrorCode)),
             job.CreatedOn, job.DryRunCompletedOn, job.ApprovedOn, job.ExpiresOn, job.TerminalOn, true, reports,
-            CollisionGroups(job).Select(g => new ImportCollisionGroupResponse(g.CollisionGroup, g.CollisionKind, g.RowNumbers, g.Choice)).ToList(), issues);
+            CollisionGroups(job).Select(g => new ImportCollisionGroupResponse(g.CollisionGroup, g.CollisionKind, g.RowNumbers, g.Choice)).ToList(), issues,
+            OutcomesProvisional: Execution.ImportEvidenceReconciler.OutcomesProvisional(job));
 
     private static string Cursor(ImportJob job) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(job.CreatedOn.UtcTicks.ToString(CultureInfo.InvariantCulture) + ":" + job.ImportJobId.ToString("N"))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
