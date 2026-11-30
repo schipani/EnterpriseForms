@@ -254,6 +254,35 @@ public sealed class C13ImportFinalClosureTests
         Assert.All(world.Records.Created, c => Assert.DoesNotContain(C13ImportWorld.Stranger.ToString("D"), c.Values.Values));
     }
 
+    // ------------------------------------------------------------------ AC-C13-17: a converging Authority never fails a job
+
+    [Fact]
+    public async Task AnAuthorityThatIsNotReadyPausesTheJobAnyNumberOfTimesButNeverFailsItWhileAnOutageStillDoes()
+    {
+        var world = new C13ImportWorld();
+        var jobId = await ApprovedAsync(world);
+        for (var attempt = 0; attempt < 2 * world.Options.MaximumConsecutiveFailures; attempt++)
+        {
+            world.Authority.FailNextCheck = new AuthorityClientException("AUTHORITY_NOT_READY", 503, true, "the organization's projection is catching up");
+            await Assert.ThrowsAnyAsync<Exception>(() => AdvanceAsync(world, jobId));
+            Assert.Equal(ImportJobStates.Paused, Job(world, jobId).ImportJobState);
+        }
+
+        Assert.Equal(2 * world.Options.MaximumConsecutiveFailures, Job(world, jobId).ConsecutiveFailureCount);
+        var done = await world.RunToEndAsync(jobId);
+        Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
+
+        // An outage still fails a job after the cap.
+        var outage = await ApprovedAsync(world, "K2", "import-key-0002");
+        for (var attempt = 0; attempt < world.Options.MaximumConsecutiveFailures; attempt++)
+        {
+            world.Authority.FailNextCheck = new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true, "the Authority is unavailable");
+            await Assert.ThrowsAnyAsync<Exception>(() => AdvanceAsync(world, outage));
+        }
+
+        Assert.Equal(ImportJobStates.Failed, Job(world, outage).ImportJobState);
+    }
+
     // ------------------------------------------------------------------ I-11: the requester binding cannot be relaxed
 
     [Fact]
