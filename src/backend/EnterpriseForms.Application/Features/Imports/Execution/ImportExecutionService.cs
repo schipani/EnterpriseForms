@@ -931,6 +931,9 @@ public sealed class ImportExecutionService(
             _ => ex,
         };
 
+    /// <summary>The Authority's converging answer (its gate is closed or its state moved during a check); retryable, never a job failure.</summary>
+    private const string AuthorityNotReady = "AUTHORITY_NOT_READY";
+
     /// <summary>Final AI review F1: the answer of a stop that was deferred (the job paused until its evidence can be read completely).</summary>
     private static BusinessException Deferred() =>
         new(ImportErrorCodes.AuthorityUnavailable, 503, "the import paused; it resumes from the last committed item when the service is available");
@@ -2040,7 +2043,12 @@ public sealed class ImportExecutionService(
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>A retryable pause (outage, session to rebind): Processing/Approved → Paused; after 5 in a row the job fails.</summary>
+    /// <summary>
+    /// A retryable pause (outage, session to rebind): Processing/Approved → Paused; after 5 in a row the job fails. C-221: an Authority that is
+    /// converging (<c>AUTHORITY_NOT_READY</c>: its organization gate is closed until the projection catches up after a security command, or its
+    /// state moved during the check — the normal condition while another import of the organization registers a batch) pauses but never fails
+    /// the job, as a session to rebind does not; nothing is committed while it lasts, and the approval's expiry bounds it.
+    /// </summary>
     private async Task<Exception> PauseAsync(RequestContext context, ImportJob job, string code, CancellationToken cancellationToken, int status = 503, string? detail = null)
     {
         var failed = false;
@@ -2051,7 +2059,7 @@ public sealed class ImportExecutionService(
             {
                 tracked.LastErrorCode = code;
                 tracked.ConsecutiveFailureCount++;
-                failed = tracked.ConsecutiveFailureCount >= options.MaximumConsecutiveFailures && code is not (AuthorityImportErrorCodes.ResumeRequired or AuthorityImportErrorCodes.SessionInvalid);
+                failed = tracked.ConsecutiveFailureCount >= options.MaximumConsecutiveFailures && code is not (AuthorityImportErrorCodes.ResumeRequired or AuthorityImportErrorCodes.SessionInvalid or AuthorityNotReady);
                 if (!failed && tracked.ImportJobState != ImportJobStates.Paused && ImportJobStates.CanTransition(tracked.ImportJobState, ImportJobStates.Paused))
                 {
                     ImportJobLifecycle.Move(tracked, ImportJobStates.Paused, clock.GetUtcNow(), code);
