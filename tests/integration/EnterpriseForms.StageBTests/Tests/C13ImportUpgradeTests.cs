@@ -1,0 +1,114 @@
+using EnterpriseForms.SecurityTests.Harness;
+using EnterpriseForms.StageBTests.Harness;
+using Xunit;
+
+namespace EnterpriseForms.StageBTests.Tests;
+
+/// <summary>
+/// Phase C13 focused Stage B (WP-0 §5): the upgrade from the integrated pre-C13 schema. The stack itself is built from this branch, so its
+/// databases are migrated from empty in order (<see cref="C13ImportMigrationTests"/>). This class exercises the separate upgrade path: the
+/// business and Authority images of the pre-C13 integration commit (<c>f97e15f5</c>, main after PR #96/#97) are built from a temporary git
+/// worktree and migrate a scratch database inside the stack's own PostgreSQL servers; then the branch's images (the stack's
+/// <c>enterpriseforms/api:local</c> and <c>enterpriseforms/authority:local</c>) migrate the same database. The C13 migration must be the only
+/// one applied by the second run, last in order, and leave the complete C13 schema with its guards. The scratch databases, the worktree
+/// and the pre-C13 images are removed afterwards. Only the schema is upgraded (no pre-C13 rows are seeded); the constraint rewrite of
+/// <c>user_notifications</c> over existing rows is therefore not exercised here. Release-testing only (C-131); the image builds make this
+/// the slowest C13 class (several minutes on a warm Docker cache).
+/// </summary>
+[Collection(StageBStackCollectionDefinition.Name)]
+public sealed class C13ImportUpgradeTests(StageBFixture fixture)
+{
+    private const string PreC13Commit = "f97e15f5";
+
+    private string Network(string service)
+    {
+        var container = fixture.Stack.Compose($"ps -q {service}").Trim();
+        var networks = ComposeStack.Run("docker", $"inspect --format \"{{{{range $k, $v := .NetworkSettings.Networks}}}}{{{{$k}}}} {{{{end}}}}\" {container}", 30);
+        return networks.Split(' ', StringSplitOptions.RemoveEmptyEntries).First(n => n.EndsWith(service == "business-db" ? "business-net" : "authority-net", StringComparison.Ordinal));
+    }
+
+    private static List<string> History(Func<string, string> query, string table) =>
+        query($"SELECT coalesce(string_agg(j.value, ',' ORDER BY j.value), '') FROM {table} h, json_each_text(row_to_json(h)) j WHERE j.value ~ '^[0-9]{{14}}_';")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
+
+    [Fact]
+    public void ThePreC13SchemasUpgradeToC13WithOnlyTheC13MigrationsAppliedLast()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..10];
+        var worktree = Path.Combine(Path.GetTempPath(), "c13-upgrade-" + suffix);
+        var preApi = "enterpriseforms/api:c13-upgrade-pre-" + suffix;
+        var preAuthority = "enterpriseforms/authority:c13-upgrade-pre-" + suffix;
+        var businessDb = "c13_upgrade_business_" + suffix;
+        var authorityDb = "c13_upgrade_authority_" + suffix;
+        var businessAdmin = C13ImportHarness.StackSetting("BUSINESS_DB_ADMIN_USER");
+        var businessPassword = C13ImportHarness.StackSetting("BUSINESS_DB_ADMIN_PASSWORD");
+        var authorityAdmin = C13ImportHarness.StackSetting("AUTHORITY_DB_ADMIN_USER");
+        var authorityPassword = C13ImportHarness.StackSetting("AUTHORITY_DB_ADMIN_PASSWORD");
+        var businessRuntime = C13ImportHarness.StackSetting("BUSINESS_RUNTIME_USER");
+        var authorityRuntime = C13ImportHarness.StackSetting("AUTHORITY_RUNTIME_USER");
+        string Business(string sql) =>
+            fixture.Stack.AttackerShell($"echo {Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(sql))} | base64 -d | psql -d {businessDb} -v ON_ERROR_STOP=1 -qAt").Trim();
+        string AuthorityScratch(string sql)
+        {
+            var encoded = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(sql));
+            var shell = $"echo {encoded} | base64 -d | PGPASSWORD=\"$POSTGRES_PASSWORD\" psql -U \"$POSTGRES_USER\" -d {authorityDb} -v ON_ERROR_STOP=1 -qAt";
+            var encodedShell = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(shell));
+            return fixture.Stack.Compose($"exec -T authority-db sh -c \"echo {encodedShell} | base64 -d | sh\"", 60).Trim();
+        }
+
+        void Migrate(string image, string network, string variable, string connection, string runtime) =>
+            ComposeStack.Run("docker", $"run --rm --network {network} -e \"{variable}={connection}\" -e \"Database__RuntimeRoleName={runtime}\" {image} --migrate", 600);
+
+        try
+        {
+            ComposeStack.Run("git", $"worktree add --detach \"{worktree}\" {PreC13Commit}", 300);
+            ComposeStack.Run("docker", $"build -f \"{Path.Combine(worktree, "infrastructure", "docker", "Dockerfile.api")}\" -t {preApi} \"{worktree}\"", 1800);
+            ComposeStack.Run("docker", $"build -f \"{Path.Combine(worktree, "infrastructure", "docker", "Dockerfile.authority")}\" -t {preAuthority} \"{worktree}\"", 1800);
+            fixture.Stack.AttackerSql($"CREATE DATABASE {businessDb};");
+            fixture.Stack.AuthorityAdministratorSql($"CREATE DATABASE {authorityDb};");
+            var businessConnection = $"Host=business-db;Database={businessDb};Username={businessAdmin};Password={businessPassword}";
+            var authorityConnection = $"Host=authority-db;Database={authorityDb};Username={authorityAdmin};Password={authorityPassword}";
+
+            // 1. The pre-C13 images migrate the scratch databases: the latest migrations are C12's and no C13 table exists.
+            Migrate(preApi, Network("business-db"), "ConnectionStrings__BusinessDbMigration", businessConnection, businessRuntime);
+            Migrate(preAuthority, Network("authority-db"), "ConnectionStrings__AuthorityDbMigration", authorityConnection, authorityRuntime);
+            var businessBefore = History(Business, "public.\"__EFMigrationsHistory\"");
+            var authorityBefore = History(AuthorityScratch, "authority.ef_migrations_history");
+            Assert.Equal("20261129040000_BusinessC12ExportJobs", businessBefore[^1]);
+            Assert.Equal("20261129024351_AuthorityC12ExportAuthorizations", authorityBefore[^1]);
+            Assert.Equal("0", Business("SELECT count(*) FROM pg_tables WHERE tablename LIKE 'import_%';"));
+            Assert.Equal("0", AuthorityScratch("SELECT count(*) FROM pg_tables WHERE schemaname = 'authority' AND tablename LIKE 'import_%';"));
+
+            // 2. The branch images upgrade them: exactly the C13 migration is added, last.
+            Migrate("enterpriseforms/api:local", Network("business-db"), "ConnectionStrings__BusinessDbMigration", businessConnection, businessRuntime);
+            Migrate("enterpriseforms/authority:local", Network("authority-db"), "ConnectionStrings__AuthorityDbMigration", authorityConnection, authorityRuntime);
+            var businessAfter = History(Business, "public.\"__EFMigrationsHistory\"");
+            var authorityAfter = History(AuthorityScratch, "authority.ef_migrations_history");
+            Assert.Equal(["20261129200000_BusinessC13ImportJobs"], businessAfter.Except(businessBefore).ToList());
+            Assert.Equal("20261129200000_BusinessC13ImportJobs", businessAfter[^1]);
+            Assert.Equal(["20261129173220_AuthorityC13ImportAuthorizations"], authorityAfter.Except(authorityBefore).ToList());
+            Assert.Equal("20261129173220_AuthorityC13ImportAuthorizations", authorityAfter[^1]);
+
+            // 3. The upgraded schema is the C13 schema: tables, guards and the runtime grants (no DELETE).
+            Assert.Equal("5", Business("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('import_jobs','import_job_parts','import_job_rows','import_duplicate_keys','import_duplicate_mac_keys');"));
+            Assert.Equal("5", Business("SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_import_jobs_guard','trg_import_job_parts_guard','trg_import_job_rows_guard','trg_import_duplicate_keys_guard','trg_import_duplicate_mac_keys_guard');"));
+            Assert.Equal("f", Business($"SELECT CASE WHEN has_table_privilege('{businessRuntime}', 'public.import_jobs', 'DELETE') THEN 't' ELSE 'f' END;"));
+            Assert.Contains("ImportFailed", Business("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_user_notifications_kind';"), StringComparison.Ordinal);
+            Assert.Equal("2", AuthorityScratch("SELECT count(*) FROM pg_tables WHERE schemaname = 'authority' AND tablename IN ('import_authorizations','import_authorization_items');"));
+            Assert.Equal("2", AuthorityScratch("SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_import_authorization_update','trg_import_authorization_item_update');"));
+            Assert.Equal("f", AuthorityScratch($"SELECT CASE WHEN has_table_privilege('{authorityRuntime}', 'authority.import_authorizations', 'DELETE') THEN 't' ELSE 'f' END;"));
+
+            // 4. A second run of the branch migrators is a no-op (idempotent upgrade).
+            Migrate("enterpriseforms/api:local", Network("business-db"), "ConnectionStrings__BusinessDbMigration", businessConnection, businessRuntime);
+            Assert.Equal(businessAfter, History(Business, "public.\"__EFMigrationsHistory\""));
+            C13ImportHarness.Note($"upgrade: business {businessBefore.Count} -> {businessAfter.Count} migrations, authority {authorityBefore.Count} -> {authorityAfter.Count}");
+        }
+        finally
+        {
+            fixture.Stack.AttackerSql($"DROP DATABASE IF EXISTS {businessDb} WITH (FORCE);", throwOnError: false);
+            fixture.Stack.AuthorityAdministratorSql($"DROP DATABASE IF EXISTS {authorityDb} WITH (FORCE);", throwOnError: false);
+            ComposeStack.Run("docker", $"image rm -f {preApi} {preAuthority}", 120, throwOnError: false);
+            ComposeStack.Run("git", $"worktree remove --force \"{worktree}\"", 120, throwOnError: false);
+        }
+    }
+}

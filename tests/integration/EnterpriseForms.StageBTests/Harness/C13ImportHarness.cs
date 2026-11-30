@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using EnterpriseForms.SecurityTests.Harness;
@@ -10,10 +12,28 @@ namespace EnterpriseForms.StageBTests.Harness;
 /// Phase C13 focused Stage B harness (WP-0 §12): import calls on the real stack. Imports need a browser session; the harness reuses the C12
 /// session registration (<c>X-Testing-Session-Digest</c>, Testing environment only). Stage B runs only under an explicit release-testing
 /// authorization (C-131); these classes are prepared, not yet executed.
+/// <para>
+/// Identifiers used here were checked against the EF migrations and configurations (BusinessDb <c>20261129200000_BusinessC13ImportJobs</c>,
+/// AuthorityDb <c>20261129173220_AuthorityC13ImportAuthorizations</c>, the model snapshots and the runtime grant lists) and the compose stack
+/// (runtime roles from <c>infrastructure/docker/.env</c>, the second API instance <c>api-secondary</c> on 5181, the staging container
+/// <c>upload-staging</c>). Authority tables live in schema <c>authority</c> (the observer's search path).
+/// </para>
 /// </summary>
 public sealed class C13ImportHarness(StageBScenario s) : IDisposable
 {
+    /// <summary>The second business API instance of the security-test stack (compose service <c>api-secondary</c>).</summary>
+    public const string SecondaryApiBaseAddress = "http://127.0.0.1:5181";
+
+    /// <summary>Blob container of the staging area (<c>Storage:StagingContainerName</c> default); import objects are under <c>imports/</c>.</summary>
+    public const string StagingContainer = "upload-staging";
+
+    public static readonly string[] TerminalStates = ["Completed", "PartiallyCompleted", "Failed", "Cancelled", "Quarantined", "Stale"];
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
     private readonly HttpClient http = new() { BaseAddress = new Uri(StageBFixture.ApiBaseAddress), Timeout = TimeSpan.FromMinutes(5) };
+
+    private readonly HttpClient secondary = new() { BaseAddress = new Uri(SecondaryApiBaseAddress), Timeout = TimeSpan.FromMinutes(5) };
 
     public C12ExportHarness Exports { get; } = new(s);
 
@@ -26,28 +46,89 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     public Task<HttpResult> SendAsync(HttpMethod method, string path, TestUser user, string? session, object? body, string? idempotencyKey = null, string? ifMatch = null) =>
         Exports.SendAsync(method, path, user, session, body, idempotencyKey, ifMatch);
 
+    /// <summary>The same request through the second API instance (one database, one lease table, one key ring).</summary>
+    public async Task<HttpResult> SendSecondaryAsync(HttpMethod method, string path, TestUser user, string? session, object? body, string? idempotencyKey = null, string? ifMatch = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Scenario.Token(user));
+        if (session is not null)
+        {
+            request.Headers.Add("X-Testing-Session-Digest", session);
+        }
+
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body, options: Json);
+        }
+
+        using var response = await secondary.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        JsonDocument? document = null;
+        try
+        {
+            document = text.Length > 0 ? JsonDocument.Parse(text) : null;
+        }
+        catch (JsonException)
+        {
+        }
+
+        return new HttpResult(response.StatusCode, text, document);
+    }
+
     public int BusinessCount(string sql) => Exports.BusinessCount(sql);
 
     public string BusinessScalar(string sql) => Exports.BusinessScalar(sql);
 
     public string HostileSql(string sql, params string[] tables) => Exports.HostileSql(sql, tables);
 
+    /// <summary>A read of the independently administered AuthorityDb (test oracle; schema <c>authority</c> on the search path).</summary>
+    public string Authority(string sql) => Fixture.Stack.AuthorityObserverSql(sql).Trim();
+
+    public int AuthorityCount(string sql) => int.Parse(Authority(sql), CultureInfo.InvariantCulture);
+
+    public static void Note(string text) => TestContext.Current.TestOutputHelper?.WriteLine(text);
+
+    // ------------------------------------------------------------------ grants
+
     /// <summary>Grants the form's record import permission (a Security Administrator, step-up; never a self-grant).</summary>
     public async Task GrantImporterAsync(Guid formDefinitionId, params TestUser[] users)
     {
-        var granted = await Fixture.Api.SendAsync(HttpMethod.Put, $"/api/v1/form-definitions/{formDefinitionId:D}/record-importers", Scenario.Token(Scenario.Administrator),
-            new { grantUserIds = users.Select(u => u.AuthorityUserId).ToArray(), revokeUserIds = Array.Empty<Guid>(), useDevelopmentStepUp = true }, Guid.NewGuid().ToString("N"));
+        var granted = await UpdateImportersAsync(formDefinitionId, users, [], stepUp: true);
         Assert.True(granted.IsSuccess, granted.Body);
         await Scenario.WaitGateReadyAsync(TimeSpan.FromSeconds(40));
     }
 
     public async Task RevokeImporterAsync(Guid formDefinitionId, params TestUser[] users)
     {
-        var revoked = await Fixture.Api.SendAsync(HttpMethod.Put, $"/api/v1/form-definitions/{formDefinitionId:D}/record-importers", Scenario.Token(Scenario.Administrator),
-            new { grantUserIds = Array.Empty<Guid>(), revokeUserIds = users.Select(u => u.AuthorityUserId).ToArray(), useDevelopmentStepUp = true }, Guid.NewGuid().ToString("N"));
+        var revoked = await UpdateImportersAsync(formDefinitionId, [], users, stepUp: true);
         Assert.True(revoked.IsSuccess, revoked.Body);
         await Scenario.WaitGateReadyAsync(TimeSpan.FromSeconds(40));
     }
+
+    public Task<HttpResult> UpdateImportersAsync(Guid formDefinitionId, TestUser[] grant, TestUser[] revoke, bool stepUp, TestUser? actor = null) =>
+        Fixture.Api.SendAsync(HttpMethod.Put, $"/api/v1/form-definitions/{formDefinitionId:D}/record-importers", Scenario.Token(actor ?? Scenario.Administrator),
+            new { grantUserIds = grant.Select(u => u.AuthorityUserId).ToArray(), revokeUserIds = revoke.Select(u => u.AuthorityUserId).ToArray(), useDevelopmentStepUp = stepUp }, Guid.NewGuid().ToString("N"));
+
+    /// <summary>Makes a user a form user (create_record) of a form (the Designer; FormAccessTests' route).</summary>
+    public async Task GrantFormUserAsync(Guid formDefinitionId, TestUser user)
+    {
+        var granted = await Fixture.Api.PostAsync($"/api/v1/form-definitions/{formDefinitionId:D}/access", Scenario.Token(Scenario.Designer),
+            new { grantUserIds = new[] { user.AuthorityUserId }, grantTeamIds = Array.Empty<Guid>(), revokeUserIds = Array.Empty<Guid>(), revokeTeamIds = Array.Empty<Guid>(), changeReason = "C13 Stage B" });
+        Assert.True(granted.IsSuccess, granted.Body);
+        await Scenario.WaitGateReadyAsync(TimeSpan.FromSeconds(40));
+    }
+
+    // ------------------------------------------------------------------ job steps
 
     public Task<HttpResult> CreateAsync(TestUser user, string session, Guid formDefinitionId, string? key = null) =>
         SendAsync(HttpMethod.Post, "/api/v1/imports", user, session, new { targetFormDefinitionId = formDefinitionId }, key ?? "c13-" + Guid.NewGuid().ToString("N"));
@@ -73,7 +154,7 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
 
     public async Task<string> ETagAsync(TestUser user, string session, Guid job)
     {
-        var current = await SendAsync(HttpMethod.Get, $"/api/v1/imports/{job:D}", user, session, null);
+        var current = await GetAsync(user, session, job);
         Assert.True(current.IsSuccess, current.Body);
         return current.Root.GetProperty("eTag").GetString()!;
     }
@@ -90,32 +171,99 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
 
     public Task<HttpResult> AdvanceAsync(TestUser user, string session, Guid job) => SendAsync(HttpMethod.Post, $"/api/v1/imports/{job:D}/advance", user, session, new { });
 
+    public Task<HttpResult> AdvanceSecondaryAsync(TestUser user, string session, Guid job) => SendSecondaryAsync(HttpMethod.Post, $"/api/v1/imports/{job:D}/advance", user, session, new { });
+
     public Task<HttpResult> CancelAsync(TestUser user, string session, Guid job) => SendAsync(HttpMethod.Post, $"/api/v1/imports/{job:D}/cancel", user, session, new { });
+
+    public Task<HttpResult> GetAsync(TestUser user, string session, Guid job) => SendAsync(HttpMethod.Get, $"/api/v1/imports/{job:D}", user, session, null);
 
     public string State(Guid job) => BusinessScalar($"SELECT import_job_state FROM import_jobs WHERE import_job_id = '{job:D}';");
 
+    public string LastError(Guid job) => BusinessScalar($"SELECT coalesce(last_error_code, '') FROM import_jobs WHERE import_job_id = '{job:D}';");
+
     /// <summary>Advances until terminal (the runner's loop, with a short wait while the Worker scans documents); returns the last job response.</summary>
-    public async Task<HttpResult> RunAsync(TestUser user, string session, Guid job, int maximumSteps = 300)
+    public async Task<HttpResult> RunAsync(TestUser user, string session, Guid job, int maximumSteps = 300, bool viaSecondary = false)
     {
-        var last = await SendAsync(HttpMethod.Get, $"/api/v1/imports/{job:D}", user, session, null);
+        var last = await GetAsync(user, session, job);
         for (var i = 0; i < maximumSteps; i++)
         {
             var state = last.IsSuccess ? last.Root.GetProperty("importJobState").GetString() : null;
-            if (state is null or "Completed" or "PartiallyCompleted" or "Failed" or "Cancelled" or "Quarantined" or "Stale")
+            if (state is null || TerminalStates.Contains(state))
             {
                 return last;
             }
 
-            var advanced = await AdvanceAsync(user, session, job);
-            last = advanced.IsSuccess ? advanced : await SendAsync(HttpMethod.Get, $"/api/v1/imports/{job:D}", user, session, null);
+            var advanced = viaSecondary ? await AdvanceSecondaryAsync(user, session, job) : await AdvanceAsync(user, session, job);
+            last = advanced.IsSuccess ? advanced : await GetAsync(user, session, job);
             if (!advanced.IsSuccess && advanced.ErrorCode is not ("IMPORT_STEP_IN_PROGRESS" or "STORAGE_UNAVAILABLE" or "AUTHORITY_UNAVAILABLE" or "AUTHORITY_NOT_READY"))
             {
                 return advanced;
             }
 
             // A step the organization's pacing budget held back did nothing and says when the next one can register (second AI review B6).
-            var wait = advanced.IsSuccess && advanced.Root.TryGetProperty("retryAfterMilliseconds", out var hint) && hint.ValueKind == System.Text.Json.JsonValueKind.Number ? hint.GetInt32() : 0;
-            await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(wait, 250, 10_000)));
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(RetryAfter(advanced), 250, 10_000)));
+        }
+
+        return last;
+    }
+
+    public static int RetryAfter(HttpResult advanced) =>
+        advanced.IsSuccess && advanced.Root.TryGetProperty("retryAfterMilliseconds", out var hint) && hint.ValueKind == JsonValueKind.Number ? hint.GetInt32() : 0;
+
+    /// <summary>
+    /// After a killed step: the dead step's lease (120 s, <c>Imports:LeaseSeconds</c>) must expire first, so this keeps running the runner's loop
+    /// while the answer is <c>IMPORT_STEP_IN_PROGRESS</c> (or the job is not terminal yet), up to <paramref name="timeout"/>.
+    /// </summary>
+    public async Task<HttpResult> RunPastDeadLeaseAsync(TestUser user, string session, Guid job, TimeSpan timeout)
+    {
+        var until = DateTimeOffset.UtcNow + timeout;
+        HttpResult last;
+        do
+        {
+            last = await RunAsync(user, session, job);
+            var running = last.IsSuccess && !TerminalStates.Contains(last.Root.GetProperty("importJobState").GetString());
+            if (last.ErrorCode != "IMPORT_STEP_IN_PROGRESS" && !running)
+            {
+                return last;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+        while (DateTimeOffset.UtcNow < until);
+        return last;
+    }
+
+    /// <summary>Waits until the job's lease (held by a killed step) has expired, so that the next step's outcome is not just the lease refusal.</summary>
+    public async Task WaitLeaseExpiredAsync(Guid job, TimeSpan timeout)
+    {
+        var until = DateTimeOffset.UtcNow + timeout;
+        while (BusinessCount($"SELECT count(*) FROM import_jobs WHERE import_job_id = '{job:D}' AND job_lease_expires_on IS NOT NULL AND job_lease_expires_on > now();") > 0)
+        {
+            Assert.True(DateTimeOffset.UtcNow < until, "the dead step's lease never expired");
+            await Task.Delay(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>Advances one step at a time until <paramref name="done"/> holds (or a terminal state / refusal); returns the last response.</summary>
+    public async Task<HttpResult> RunUntilAsync(TestUser user, string session, Guid job, Func<bool> done, int maximumSteps = 300)
+    {
+        var last = await GetAsync(user, session, job);
+        for (var i = 0; i < maximumSteps && !done(); i++)
+        {
+            var state = last.IsSuccess ? last.Root.GetProperty("importJobState").GetString() : null;
+            if (state is null || TerminalStates.Contains(state))
+            {
+                return last;
+            }
+
+            var advanced = await AdvanceAsync(user, session, job);
+            last = advanced.IsSuccess ? advanced : await GetAsync(user, session, job);
+            if (!advanced.IsSuccess && advanced.ErrorCode is not ("IMPORT_STEP_IN_PROGRESS" or "STORAGE_UNAVAILABLE" or "AUTHORITY_UNAVAILABLE" or "AUTHORITY_NOT_READY"))
+            {
+                return advanced;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(RetryAfter(advanced), 250, 10_000)));
         }
 
         return last;
@@ -134,14 +282,22 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
         return (job, await DryRunAsync(user, session, job));
     }
 
-    /// <summary>Prepared, approved and run to the end; asserts the expected terminal state.</summary>
-    public async Task<Guid> ImportedAsync(TestUser user, string session, Guid formDefinitionId, byte[] source, object mapping, string expected = "Completed")
+    /// <summary>Prepared and approved (asserts both); returns the job id.</summary>
+    public async Task<Guid> ApprovedAsync(TestUser user, string session, Guid formDefinitionId, byte[] source, object mapping)
     {
         var (job, dryRun) = await PreparedAsync(user, session, formDefinitionId, source, mapping);
         Assert.True(dryRun.IsSuccess, dryRun.Body);
         var approved = await ApproveAsync(user, session, job);
         Assert.True(approved.IsSuccess, approved.Body);
+        return job;
+    }
+
+    /// <summary>Prepared, approved and run to the end; asserts the expected terminal state.</summary>
+    public async Task<Guid> ImportedAsync(TestUser user, string session, Guid formDefinitionId, byte[] source, object mapping, string expected = "Completed")
+    {
+        var job = await ApprovedAsync(user, session, formDefinitionId, source, mapping);
         var ran = await RunAsync(user, session, job);
+        Assert.True(ran.IsSuccess, ran.Body);
         Assert.Equal(expected, ran.Root.GetProperty("importJobState").GetString());
         return job;
     }
@@ -155,12 +311,26 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
         return ((int)response.StatusCode, response.Headers.CacheControl?.ToString(), response.Content.Headers.ContentDisposition?.ToString(), await response.Content.ReadAsByteArrayAsync());
     }
 
-    /// <summary>The Accused CSV: given_name, family_name, date_of_birth, case_status, plus an ignored column.</summary>
+    /// <summary>
+    /// The execution or dry-run report as CSV records (header first; the leading byte order mark removed). The report's cells are
+    /// codes, numbers, item paths and ids (ExportCsv-neutralized), so a quoted cell never holds a comma; quotes are stripped.
+    /// </summary>
+    public static List<string[]> CsvRows(byte[] report)
+    {
+        var text = Encoding.UTF8.GetString(report).TrimStart('﻿');
+        return text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r').Split(',').Select(c => c.Trim('"')).ToArray()).ToList();
+    }
+
+    // ------------------------------------------------------------------ sources and mappings
+
+    /// <summary>The Accused CSV: given_name, family_name, date_of_birth, case_status, plus a source_key column.</summary>
     public static byte[] AccusedCsv(params (string Given, string Family, string Status)[] rows) =>
         Encoding.UTF8.GetBytes(string.Join("\r\n", new[] { "given_name,family_name,date_of_birth,case_status,source_key" }
             .Concat(rows.Select((r, i) => $"{r.Given},{r.Family},1990-01-0{(i % 9) + 1},{r.Status},K{i + 1}"))) + "\r\n");
 
-    public static object AccusedCsvMapping(bool duplicates = false, string owner = "User", Guid? team = null) => new
+    public static byte[] Rows(int count, string prefix = "Given") => AccusedCsv(Enumerable.Range(1, count).Select(i => (prefix + i, "Family" + i, "open")).ToArray());
+
+    public static object AccusedCsvMapping(bool duplicates = false, string owner = "User", Guid? team = null, bool omitSourceKeyColumn = false) => new
     {
         columns = new object[]
         {
@@ -169,7 +339,7 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
             new { columnIndex = 2, target = "Field", fieldKey = "date_of_birth" },
             new { columnIndex = 3, target = "Field", fieldKey = "case_status" },
             new { columnIndex = 4, target = duplicates ? "SourceRecordKey" : "DoNotImport", fieldKey = (string?)null },
-        },
+        }.Take(omitSourceKeyColumn ? 4 : 5).ToArray(),
         excludedSourceKeys = (string[]?)null,
         excludeFieldsNotInTargetVersion = false,
         presets = new { dateFormat = "yyyy-MM-dd", numberFormat = "Invariant", timeZone = "America/Toronto" },
@@ -178,16 +348,36 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
         duplicateDetection = duplicates,
     };
 
-    public static object KeyMapping(string[]? excluded = null, bool excludeNotInVersion = false) => new
+    public static object KeyMapping(string[]? excluded = null, bool excludeNotInVersion = false, string owner = "User", Guid? team = null, bool duplicates = false) => new
     {
         columns = (object[]?)null,
         excludedSourceKeys = excluded,
         excludeFieldsNotInTargetVersion = excludeNotInVersion,
         presets = new { dateFormat = "yyyy-MM-dd", numberFormat = "Invariant", timeZone = "Etc/UTC" },
-        ownerSubjectKind = "User",
-        ownerTeamId = (Guid?)null,
-        duplicateDetection = false,
+        ownerSubjectKind = owner,
+        ownerTeamId = team,
+        duplicateDetection = duplicates,
     };
+
+    /// <summary>A JSON source (<c>enterpriseforms.import.records.v1</c>) of Accused roots, each with Address children under <paramref name="relationshipKey"/>.</summary>
+    public static byte[] AccusedJson(int roots, int childrenPerRoot, string relationshipKey = "accused_address_list") =>
+        Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            format = "enterpriseforms.import.records.v1",
+            records = Enumerable.Range(1, roots).Select(r => new Dictionary<string, object>
+            {
+                ["recordKey"] = "root-" + r,
+                ["values"] = new Dictionary<string, object> { ["given_name"] = "Root" + r, ["family_name"] = "Tree" + r, ["case_status"] = "open" },
+                ["children"] = new Dictionary<string, object>
+                {
+                    [relationshipKey] = Enumerable.Range(1, childrenPerRoot).Select(c => new Dictionary<string, object>
+                    {
+                        ["recordKey"] = $"root-{r}-child-{c}",
+                        ["values"] = new Dictionary<string, object> { ["street_address"] = $"{c} Synthetic Way", ["city_name"] = "Toronto", ["address_kind"] = "home" },
+                    }).ToArray(),
+                },
+            }).ToArray(),
+        }));
 
     /// <summary>Designer deactivation of one option of an Option field (the option keeps its id; existing values keep it).</summary>
     public async Task DeactivateOptionAsync(Guid formId, string fieldKey, string optionKey)
@@ -200,14 +390,167 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
         Assert.True(changed.IsSuccess, changed.Body);
     }
 
+    /// <summary>Publishes a new Accused version (a saved draft with a changed document limit; the CSV-mapped fields are unchanged).</summary>
+    public async Task RepublishAccusedAsync(string reason, int maxFiles = 4, long maxFileSizeBytes = 20L * 1024 * 1024)
+    {
+        await Scenario.SaveDraftAsync(Scenario.AccusedFormId, Scenario.AccusedLayout(maxFiles, maxFileSizeBytes));
+        await Scenario.PublishAsync(Scenario.AccusedFormId, reason);
+    }
+
+    // ------------------------------------------------------------------ business and Authority evidence
+
     /// <summary>A record count of the organization's Accused form (business rows; a hint only, used to prove that nothing was written).</summary>
     public int AccusedRecordCount() => BusinessCount($"SELECT count(*) FROM form_records WHERE tenant_id = '{Scenario.OrganizationId:D}' AND form_definition_id = '{Scenario.AccusedFormId:D}';");
+
+    /// <summary>The record ids the dry run derived for the job's approvable rows, in item order.</summary>
+    public List<Guid> DerivedRecordIds(Guid job) => BusinessScalar($"SELECT coalesce(string_agg(created_form_record_id::text, ',' ORDER BY item_ordinal), '') FROM import_job_rows WHERE import_job_id = '{job:D}' AND created_form_record_id IS NOT NULL;")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToList();
+
+    public string AuthorizationId(Guid job) => Authority($"SELECT coalesce(max(import_authorization_id::text), '') FROM import_authorizations WHERE organization_id = '{Scenario.OrganizationId:D}' AND import_job_id = '{job:D}';");
+
+    /// <summary>Approved items the Authority registered for the job (registered_by_security_command_id set once).</summary>
+    public int AuthorityRegistered(Guid job) => AuthorityCount($"SELECT count(*) FROM import_authorization_items i JOIN import_authorizations a ON a.import_authorization_id = i.import_authorization_id WHERE a.import_job_id = '{job:D}' AND i.registered_by_security_command_id IS NOT NULL;");
+
+    /// <summary>Approved items whose first content head the Authority recorded as committed under the job's authorization.</summary>
+    public int AuthorityCommitted(Guid job) => AuthorityCount($"SELECT count(*) FROM import_authorization_items i JOIN import_authorizations a ON a.import_authorization_id = i.import_authorization_id WHERE a.import_job_id = '{job:D}' AND i.first_content_operation_id IS NOT NULL;");
+
+    public int AuthorityApproved(Guid job) => AuthorityCount($"SELECT coalesce(max(a.approved_item_count), 0) FROM import_authorizations a WHERE a.import_job_id = '{job:D}';");
+
+    /// <summary>RegisterImportedRecords commands of the organization that became Effective.</summary>
+    public int EffectiveRegistrationCommands() => AuthorityCount($"SELECT count(*) FROM security_commands WHERE organization_id = '{Scenario.OrganizationId:D}' AND command_kind_name = 'RegisterImportedRecords' AND command_state_name = 'Effective';");
+
+    /// <summary>The largest item count of one Effective RegisterImportedRecords command (the journalled payload lists the items).</summary>
+    public int LargestRegistrationBatch() => AuthorityCount($"SELECT coalesce(max(jsonb_array_length(command_payload_json->'items')), 0) FROM security_commands WHERE organization_id = '{Scenario.OrganizationId:D}' AND command_kind_name = 'RegisterImportedRecords' AND command_state_name = 'Effective';");
+
+    /// <summary>Import integrity incidents of the organization (the execution, dry-run and report-download detection sources).</summary>
+    public int ImportIncidents() => BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{Scenario.OrganizationId:D}' AND detection_source_name LIKE 'Import%';");
+
+    /// <summary>Raw GetImportEvidence on the real Authority internal endpoint, with the business workload credential and (optionally) the user's assertion.</summary>
+    public Task<HttpResult> RawEvidenceAsync(object body, TestUser? asUser) =>
+        Fixture.Authority.SendAsync(HttpMethod.Post, "/internal/v1/import-authorizations/evidence", TestIdentity.WorkloadToken(), body, asUser is null ? null : Scenario.Token(asUser));
+
+    /// <summary>
+    /// A before/after picture of every table the dry run must not write (WP-0 §3.5): business records, values, groups, relationships,
+    /// attachments, upload sessions, document jobs, the ledger, notifications other than import ones and record shares; Authority security
+    /// commands, edges, resources, content heads and operations, import authorizations and the security journal.
+    /// </summary>
+    public Dictionary<string, string> ProhibitedWriteSnapshot()
+    {
+        var org = Scenario.OrganizationId.ToString("D");
+        var business = new[]
+        {
+            "form_records", "field_string_values", "field_integer_values", "field_decimal_values", "field_date_values", "field_date_time_values", "field_boolean_values", "field_guid_values",
+            "field_option_values", "field_encrypted_values", "form_record_revisions", "form_record_group_revisions", "form_record_creation_attempts", "form_record_relationships",
+            "file_attachments", "file_attachment_versions", "upload_sessions", "document_processing_jobs", "import_duplicate_keys", "record_shares", "authority_command_operations",
+        };
+        var picture = business.ToDictionary(t => "business." + t, t => BusinessScalar($"SELECT count(*) FROM {t} WHERE tenant_id = '{org}';"), StringComparer.Ordinal);
+        picture["business.user_notifications(non-import)"] = BusinessScalar($"SELECT count(*) FROM user_notifications WHERE tenant_id = '{org}' AND target_import_job_id IS NULL;");
+        picture["business.audit_events(non-IMPORT)"] = BusinessScalar($"SELECT count(*) FROM audit_events WHERE tenant_id = '{org}' AND event_action NOT LIKE 'IMPORT_%';");
+        foreach (var table in new[] { "security_commands", "authority_relationship_edges", "authority_resources", "record_content_heads", "content_change_operations", "import_authorizations", "import_authorization_items", "security_journal_entries" })
+        {
+            picture["authority." + table] = Authority($"SELECT count(*) FROM {table} WHERE organization_id = '{org}';");
+        }
+
+        picture["authority.authorization_revision"] = Authority($"SELECT authorization_revision FROM organization_authorization_states WHERE organization_id = '{org}';");
+        return picture;
+    }
+
+    public static void AssertSameSnapshot(Dictionary<string, string> before, Dictionary<string, string> after)
+    {
+        var changed = before.Where(kv => after[kv.Key] != kv.Value).Select(kv => $"{kv.Key}: {kv.Value} -> {after[kv.Key]}").ToList();
+        Assert.True(changed.Count == 0, "prohibited state changed: " + string.Join("; ", changed));
+    }
+
+    /// <summary>The job's committed staged import objects (source parts and reports): object key, key reference, part kind.</summary>
+    public List<(string Key, string KeyReference, string Kind)> Parts(Guid job) => BusinessScalar($"SELECT coalesce(string_agg(storage_object_key || '|' || coalesce(encryption_key_reference, '') || '|' || part_content_kind_name, ',' ORDER BY part_content_kind_name, part_sequence_number), '') FROM import_job_parts WHERE import_job_id = '{job:D}' AND part_committed_on IS NOT NULL;")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('|')).Select(p => (p[0], p[1], p[2])).ToList();
+
+    // ------------------------------------------------------------------ crash injection (test-only; no product seam)
+
+    /// <summary>
+    /// A superuser BEFORE INSERT trigger that holds (pg_sleep 300 s) an insert into <paramref name="table"/> matching
+    /// <paramref name="condition"/> (a PL/pgSQL expression over NEW), so that the API can be killed with that transaction uncommitted
+    /// (the C12-VF1 R1 pattern).
+    /// </summary>
+    public void HoldInsert(string name, string table, string condition) =>
+        Fixture.Stack.AttackerSql(
+            $"CREATE OR REPLACE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF {condition} THEN PERFORM pg_sleep(300); END IF; RETURN NEW; END $$; " +
+            $"DROP TRIGGER IF EXISTS {name} ON {table}; CREATE TRIGGER {name} BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION {name}();");
+
+    public int SleepingBackends() => BusinessCount("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';");
+
+    /// <summary>Waits until a business backend sleeps in a hold trigger; fails when <paramref name="pending"/> ends first (the hold never fired).</summary>
+    public async Task WaitHeldAsync(Task<HttpResult> pending, TimeSpan timeout, string what)
+    {
+        var until = DateTimeOffset.UtcNow + timeout;
+        while (SleepingBackends() == 0)
+        {
+            if (pending.IsCompleted)
+            {
+                var detail = pending.IsCompletedSuccessfully ? pending.Result.Status + " " + pending.Result.Body : pending.Status.ToString();
+                Assert.Fail($"the step ended before the hold ({what}) fired: {detail}");
+            }
+
+            Assert.True(DateTimeOffset.UtcNow < until, "the hold never fired: " + what);
+            await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>Kills the primary API (the step dies mid-transaction), ends the sleeping backend (its transaction rolls back) and removes the hold.</summary>
+    public async Task KillApiAndReleaseAsync(string name, string table, Task pending)
+    {
+        try
+        {
+            Fixture.Stack.Compose("kill api", 60);
+            try
+            {
+                await pending;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+            {
+            }
+        }
+        finally
+        {
+            DropHold(name, table);
+        }
+    }
+
+    public void RestartApi() => Fixture.Stack.Compose("up -d --no-deps --wait api", 240);
+
+    /// <summary>Ends sleeping backends and removes a hold (also a finally for tests that fail before the kill).</summary>
+    public void DropHold(string name, string table)
+    {
+        Fixture.Stack.AttackerSql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid();");
+        Fixture.Stack.AttackerSql($"DROP TRIGGER IF EXISTS {name} ON {table}; DROP FUNCTION IF EXISTS {name}();");
+    }
+
+    /// <summary>Waits (Worker import sweeper, <c>Imports:SweepIntervalSeconds</c> 60 s on this stack) until <paramref name="done"/> holds.</summary>
+    public static async Task WaitSweeperAsync(Func<bool> done, TimeSpan timeout, string what)
+    {
+        var until = DateTimeOffset.UtcNow + timeout;
+        while (!done())
+        {
+            Assert.True(DateTimeOffset.UtcNow < until, "the Worker's import sweeper did not " + what);
+            await Task.Delay(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>A stack setting (infrastructure/docker/.env, or env.example on hosted runners).</summary>
+    public static string StackSetting(string name)
+    {
+        var envFile = Path.Combine(ComposeStack.DockerDirectory, File.Exists(Path.Combine(ComposeStack.DockerDirectory, ".env")) ? ".env" : "env.example");
+        var line = File.ReadAllLines(envFile).Select(l => l.Trim()).LastOrDefault(l => l.StartsWith(name + "=", StringComparison.Ordinal))
+            ?? throw new InvalidOperationException(name + " is not set in " + envFile);
+        return line[(name.Length + 1)..].Trim('"');
+    }
 
     public static JsonElement Parse(byte[] utf8) => JsonDocument.Parse(utf8).RootElement.Clone();
 
     public void Dispose()
     {
         http.Dispose();
+        secondary.Dispose();
         Exports.Dispose();
     }
 }

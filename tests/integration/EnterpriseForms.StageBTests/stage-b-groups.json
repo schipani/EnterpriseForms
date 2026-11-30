@@ -20,8 +20,8 @@
     },
     {
       "name": "imports",
-      "title": "Import Center (Phase C13 focused Stage B, prepared; WP-0 §12)",
-      "classes": ["C13ImportDryRunTests", "C13ImportAuthorizationTests", "C13ImportExecutionRecoveryTests", "C13ImportHostileInputTests", "C13ImportArchiveAndDocumentTests", "C13ImportHostileDatabaseTests", "C13ImportAuditAndDuplicateTests"]
+      "title": "Import Center (Phase C13 focused Stage B; WP-0 §12; release-testing only, C-131)",
+      "classes": ["C13ImportDryRunTests", "C13ImportAuthorizationTests", "C13ImportExecutionRecoveryTests", "C13ImportHostileInputTests", "C13ImportArchiveAndDocumentTests", "C13ImportHostileDatabaseTests", "C13ImportAuditAndDuplicateTests", "C13ImportMigrationTests", "C13ImportUpgradeTests", "C13ImportAuthorityContractTests", "C13ImportCrashRecoveryTests", "C13ImportConcurrencyAndPacingTests"]
     },
     {
       "name": "administration-membership",

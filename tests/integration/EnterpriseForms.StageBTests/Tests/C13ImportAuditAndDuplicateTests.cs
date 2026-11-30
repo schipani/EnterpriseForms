@@ -5,7 +5,7 @@ using Xunit;
 namespace EnterpriseForms.StageBTests.Tests;
 
 /// <summary>
-/// Phase C13 focused Stage B (WP-0 §12 C13ImportAuditAndDuplicateTests; AC-C13-10, -18): every IMPORT_* event without values, importJobId
+/// Phase C13 focused Stage B (WP-0 §12 C13ImportAuditAndDuplicateTests; AC-C13-10, -11, -18, -20): every IMPORT_* event without values, importJobId
 /// on RECORD_CREATED, notifications to the importer only, duplicate collisions with an explicit choice, re-upload flagging. Prepared, not
 /// executed (C-131).
 /// </summary>
@@ -60,8 +60,73 @@ public sealed class C13ImportAuditAndDuplicateTests(StageBFixture fixture)
         Assert.Equal("Completed", (await h.RunAsync(s.Clerk, session, job)).Root.GetProperty("importJobState").GetString());
         Assert.True(h.BusinessCount($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'IMPORT_DUPLICATES_RESOLVED';") >= 1);
 
-        var (_, reupload) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, System.Text.Encoding.UTF8.GetBytes(csv), C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM user_notifications WHERE tenant_id = '{s.OrganizationId:D}' AND notification_kind_name = 'ImportReviewRequired' AND target_import_job_id = '{job:D}' AND recipient_user_id = '{s.Clerk.AuthorityUserId:D}';"));
+        Assert.Equal(2, h.AccusedRecordCount());
+        Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = 'RecordKey';")); // one key, one entry (unique per MAC)
+        Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = 'SourceDigest';"));
+
+        // Re-uploading the same file is flagged (the keyed source digest and the ledger), never merged; excluding every collision leaves nothing.
+        var (reuploadJob, reupload) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, System.Text.Encoding.UTF8.GetBytes(csv), C13ImportHarness.AccusedCsvMapping(duplicates: true));
         Assert.True(reupload.IsSuccess, reupload.Body);
-        Assert.Contains(reupload.Root.GetProperty("collisionGroups").EnumerateArray(), g => g.GetProperty("collisionKind").GetString() is "SourceReupload" or "Ledger");
+        Assert.Equal("ReviewRequired", reupload.Root.GetProperty("importJobState").GetString());
+        var kinds = reupload.Root.GetProperty("collisionGroups").EnumerateArray().Select(g => g.GetProperty("collisionKind").GetString()).ToList();
+        Assert.Contains(kinds, k => k is "SourceReupload" or "Ledger");
+        var choices = reupload.Root.GetProperty("collisionGroups").EnumerateArray().Select(g => new { collisionGroup = g.GetProperty("collisionGroup").GetInt32(), choice = "Exclude" }).ToArray();
+        var excluded = await h.SendAsync(HttpMethod.Post, $"/api/v1/imports/{reuploadJob:D}/duplicates", s.Clerk, session, new { choices });
+        Assert.True(excluded.IsSuccess, excluded.Body);
+        var approval = await h.ApproveAsync(s.Clerk, session, reuploadJob);
+        Assert.False(approval.IsSuccess && h.AuthorityRegistered(reuploadJob) > 0, approval.Body);
+        if (approval.IsSuccess)
+        {
+            await h.RunAsync(s.Clerk, session, reuploadJob);
+        }
+
+        Assert.Equal(2, h.AccusedRecordCount()); // no silent merge and no second copy
+        Assert.True(h.BusinessCount($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'IMPORT_DUPLICATES_RESOLVED';") >= 2);
+    }
+
+    [Fact]
+    public async Task TheExecutionReportIsAuthoritativePerRowAndReportsAreImporterOnlyRecheckedAndAudited()
+    {
+        var (h, session) = await WorkspaceAsync("c13-audit-reports");
+        using var _ = h;
+        var s = h.Scenario;
+        var csv = System.Text.Encoding.UTF8.GetBytes(string.Join("\r\n", "given_name,family_name,date_of_birth,case_status,source_key", "Ada,Lovelace,1990-01-01,open,R1", "Alan,Turing,not-a-date,open,R2", "Grace,Hopper,1990-01-03,open,R3", string.Empty));
+        var job = await h.ImportedAsync(s.Clerk, session, s.AccusedFormId, csv, C13ImportHarness.AccusedCsvMapping());
+
+        // Each committed row names the record the Authority's evidence shows committed under this import; the invalid row is labelled as a
+        // business validation result. The report carries codes, numbers, paths and ids only.
+        var (status, cache, disposition, report) = await h.ReportAsync(s.Clerk, session, job, "Execution");
+        Assert.Equal(200, status);
+        Assert.Contains("no-store", cache ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains("attachment", disposition ?? string.Empty, StringComparison.Ordinal);
+        var rows = C13ImportHarness.CsvRows(report);
+        int Column(string name) => Array.IndexOf(rows[0], name);
+        var committed = rows.Skip(1).Where(r => r[Column("outcome")] == "Committed").ToList();
+        var authorization = h.AuthorizationId(job);
+        Assert.Equal(h.Authority($"SELECT string_agg(derived_form_record_id::text, ',' ORDER BY item_ordinal) FROM import_authorization_items WHERE import_authorization_id = '{authorization}' AND first_content_operation_id IS NOT NULL;"),
+            string.Join(",", committed.Select(r => r[Column("form_record_id")])));
+        Assert.All(committed, r => Assert.Equal("AuthorityEvidence", r[Column("outcome_source")]));
+        var invalid = Assert.Single(rows.Skip(1), r => r[Column("outcome")] == "Invalid");
+        Assert.Equal("BusinessValidation", invalid[Column("outcome_source")]);
+        var text = System.Text.Encoding.UTF8.GetString(report);
+        Assert.DoesNotContain("Lovelace", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("not-a-date", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("given_name,family_name", text, StringComparison.Ordinal); // source headers by index only
+        Assert.True(h.BusinessCount($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'IMPORT_REPORT_DOWNLOADED';") >= 1);
+
+        // Importer only: another member gets one 404; after sign-out the importer's session is rechecked and nothing is released.
+        var readerSession = await h.SessionAsync(s.Reader);
+        Assert.Equal(404, (await h.ReportAsync(s.Reader, readerSession, job, "Execution")).Status);
+        await h.Exports.RevokeSessionAsync(s.Clerk, session);
+        var afterSignOut = await h.ReportAsync(s.Clerk, session, job, "Execution");
+        Assert.Contains(afterSignOut.Status, new[] { 401, 403 });
+        Assert.DoesNotContain("Committed", System.Text.Encoding.UTF8.GetString(afterSignOut.Bytes), StringComparison.Ordinal);
+
+        // And after the import permission is revoked (CONS-23-style recheck): one 404.
+        var fresh = await h.SessionAsync(s.Clerk);
+        await h.RevokeImporterAsync(s.AccusedFormId, s.Clerk);
+        Assert.Equal(404, (await h.ReportAsync(s.Clerk, fresh, job, "Execution")).Status);
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM user_notifications WHERE tenant_id = '{s.OrganizationId:D}' AND target_import_job_id IS NOT NULL AND recipient_user_id <> '{s.Clerk.AuthorityUserId:D}';"));
     }
 }
