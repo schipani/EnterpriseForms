@@ -2331,3 +2331,18 @@ in Stage B or Playwright where a product route reaches it, at contract level whe
 formal acceptance, not production-ready. Open: R1, R10 and R14 owner acceptance or decision (§18.3 c); manual screen-reader review (C19);
 staging/production evidence (PB-09, PB-10, PB-12, PRD-1, PRD-3, G14 including DOC-MO1); C16 operator reconciliation and recovery and MAC
 key rotation; C17 identity mapping and the other PB-13 production-gate deferrals.
+
+### 18.11 Integration record (C-224, 2026-11-30)
+
+- **Integrated:** PR #99 squash-merged into `main` as `37e0d5dd` (`--match-head-commit 2171dcd8`), under the owner's §8 conditions;
+  the tree of `main` equals the tree of the verified head `2171dcd8`. The signed branch history is preserved by the signed tag
+  `archive/c13-final-head-2171dcd8`.
+- **Prerequisites integrated first:** PR #100 (OPT-4G1, C-222) as `17a75178` and PR #101 (C12 R4, C-223) as `8cd83924`, each squash-merged
+  pinned to its verified head with an identical tree, and each brought into the C13 branch by a signed merge before its final verification.
+- **Conditions at merge:** hosted CI (.NET, frontend, specifications and manifest, Docker Compose profiles) and CodeQL (actions, C#,
+  JavaScript/TypeScript, Python) passed at `2171dcd8` with 0 open code-scanning alerts; all 59 branch commits signed and verified; the three
+  merge commits verified by GitHub; A-24 repository protection effective (17 PASS, 0 FAIL, 7 DEFERRED under A-21); strict specification
+  validation passed; generated-client drift check passed.
+- **Post-merge CI on `main` `37e0d5dd`:** `ci` (.NET, frontend, specifications and manifest, Docker Compose profiles) and CodeQL (`Push on main`) both completed successfully.
+- **Status:** C13 is **implemented and integrated in Development/Test; formal acceptance pending; not production-ready.** The open items
+  of §18.10 stay open and assigned.
