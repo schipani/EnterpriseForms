@@ -429,6 +429,11 @@ internal sealed class C13ImportWorld
                             throw new InvalidOperationException("a Committed row is final (the database trigger refuses it)");
                         }
 
+                        if (stored.SourceKeyMacHex is not null && (clone.SourceKeyMacHex != stored.SourceKeyMacHex || clone.DuplicateMacKeyVersion != stored.DuplicateMacKeyVersion))
+                        {
+                            throw new InvalidOperationException("IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
+                        }
+
                         Copy(clone, stored);
                     }
 
@@ -498,6 +503,10 @@ internal sealed class C13ImportWorld
                             || (ImportJobStates.IsTerminal(j.ImportJobState) && j.ArtifactsErasedOn == null && (j.TerminalOn <= (DateTimeOffset)args[1]! || j.StateReasonCode == ImportErrorCodes.Expired)))
                         .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId)
                         .Take((int)args[2]!).Select(Track).ToList()),
+                    // The real query (BusinessStore.GetImportJobsAwaitingLedgerReconciliationAsync; owner decision 2026-11-29, item 4).
+                    nameof(IBusinessScope.GetImportJobsAwaitingLedgerReconciliationAsync) => Task.FromResult(Jobs.Where(j => ImportJobStates.IsTerminal(j.ImportJobState) && j.DuplicateDetectionEnabled
+                            && j.AuthorityImportAuthorizationId != null && j.LedgerReconciledOn == null)
+                        .OrderBy(j => j.TerminalOn).ThenBy(j => j.ImportJobId).Take((int)args[0]!).Select(Track).ToList()),
                     nameof(IBusinessScope.GetImportDuplicateMacKeysAsync) => Task.FromResult(MacKeys.Where(k => k.TenantId == (Guid)args[0]!).OrderBy(k => k.DuplicateMacKeyVersion).ToList()),
                     nameof(IBusinessScope.TryAddImportDuplicateMacKeyAsync) => Task.FromResult(AddMacKey(addedMacKeys, (ImportDuplicateMacKey)args[0]!)),
                     nameof(IBusinessScope.FindImportDuplicateKeysAsync) => Task.FromResult(DuplicateKeys.Where(k => k.TenantId == (Guid)args[0]! && k.TargetFormDefinitionId == (Guid)args[1]! && k.DuplicateKeyKindName == (string)args[2]!
@@ -529,6 +538,11 @@ internal sealed class C13ImportWorld
             if (stored.AuthorityImportAuthorizationId is { } bound && updated.AuthorityImportAuthorizationId != bound)
             {
                 throw new InvalidOperationException("IMPORT_JOB_AUTHORIZATION_IMMUTABLE");
+            }
+
+            if (stored.LedgerReconciledOn is { } reconciled && updated.LedgerReconciledOn != reconciled)
+            {
+                throw new InvalidOperationException("IMPORT_JOB_TIMESTAMP_IMMUTABLE");
             }
 
             if (stored.ImportJobState != updated.ImportJobState && !ImportJobStates.CanTransition(stored.ImportJobState, updated.ImportJobState))

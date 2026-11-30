@@ -115,6 +115,27 @@ public sealed class ImportExecutionService(
         }
 
         var mapping = ImportMappingConfiguration.Parse(job.MappingConfigurationJson);
+
+        // Owner decision 2026-11-29 (item 4): the keyed source-key MAC of every approved keyed item and the keyed source digest are computed now,
+        // under the organization's current duplicate-ledger MAC key, and stored with the approval, so the ledger entry of a record this import
+        // commits can always be written from Authority evidence alone (after a crash, a cancellation, an expiry or the source's erasure).
+        LedgerMacs? ledgerMacs = null;
+        if (job.DuplicateDetectionEnabled)
+        {
+            try
+            {
+                ledgerMacs = await ApprovalLedgerMacsAsync(job, plan, cancellationToken).ConfigureAwait(false);
+            }
+            catch (EncryptionUnavailableException)
+            {
+                throw new BusinessException(ImportErrorCodes.EncryptionUnavailable, 503, "encryption is unavailable; approve the import again");
+            }
+            catch (IOException)
+            {
+                throw new BusinessException(ImportErrorCodes.StorageUnavailable, 503, "storage is unavailable; approve the import again");
+            }
+        }
+
         var approval = new AuthorityApproveImportRequest(context.OrganizationId, session, job.ImportJobId, plan.DryRunDigestHex, job.PartsDigestHex!, job.JobSeedDigestHex!, mapping.OwnerSubjectKind, mapping.OwnerTeamId,
             plan.BoundForms.Select(f => new AuthorityImportFormVersion(f.FormDefinitionId, f.FormVersionId, f.LayoutDigestHex)).ToList(),
             plan.ApprovedItems.Select(i => new AuthorityImportApprovedItem(i.RowNumber, i.ItemPath, i.ParentItemPath, i.FormDefinitionId, i.FormVersionId, i.FormRecordId, i.FormRelationshipDefinitionId,
@@ -163,6 +184,25 @@ public sealed class ImportExecutionService(
                 else
                 {
                     var now = clock.GetUtcNow();
+                    if (ledgerMacs is not null)
+                    {
+                        foreach (var row in await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false))
+                        {
+                            if (row.SourceKeyMacHex is null && ledgerMacs.Items.TryGetValue(row.ItemPath, out var mac))
+                            {
+                                row.DuplicateMacKeyVersion = ledgerMacs.KeyVersion;
+                                row.SourceKeyMacHex = mac;
+                                row.RowModifiedOn = now;
+                            }
+                        }
+
+                        if (tracked.SourceKeyedDigestHex is null && ledgerMacs.SourceDigestHex is not null)
+                        {
+                            tracked.SourceKeyedDigestHex = ledgerMacs.SourceDigestHex;
+                            tracked.SourceDigestMacKeyVersion = ledgerMacs.KeyVersion;
+                        }
+                    }
+
                     tracked.AuthorityImportAuthorizationId = authorization.ImportAuthorizationId;
                     tracked.ApprovedOn = authorization.ApprovedOn;
                     tracked.ExpiresOn = authorization.ExpiresOn;
@@ -379,10 +419,12 @@ public sealed class ImportExecutionService(
 
         var items = plan.Plan.Items.Where(i => approvedPaths.Contains(i.ItemPath)).ToDictionary(i => i.ItemPath, StringComparer.Ordinal);
 
-        // Second AI review B2: every record the Authority's evidence shows committed by this import has its duplicate-ledger entry before
-        // anything else is committed (a crash or a ledger failure after a record's commit left it without one). An unavailable MAC key
-        // pauses the step here, so nothing further is committed until the ledger is complete.
-        await BackfillLedgerAsync(job, items, evidence, includeSourceDigest: false, cancellationToken).ConfigureAwait(false);
+        // Second AI review B2, owner decision 2026-11-29 (item 4): every record the Authority's evidence shows committed by this import has its
+        // duplicate-ledger entry before anything else is committed (a crash or a ledger failure after a record's commit left it without one),
+        // written from the MACs stored at approval; every approved keyed item must have one.
+        var ledgerRows = job.DuplicateDetectionEnabled ? (await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.ItemPath, StringComparer.Ordinal) : [];
+        RequireLedgerMacs(job, items.Values, ledgerRows.Values.ToList());
+        await BackfillLedgerAsync(job, evidence, cancellationToken).ConfigureAwait(false);
 
         if (job.ImportJobState is ImportJobStates.Approved or ImportJobStates.Paused)
         {
@@ -490,7 +532,7 @@ public sealed class ImportExecutionService(
                         bool collides;
                         await using (var probe = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
                         {
-                            collides = await CollidesAsync(probe, job, item, cancellationToken).ConfigureAwait(false);
+                            collides = await CollidesAsync(probe, job, item, ledgerRows.GetValueOrDefault(item.ItemPath), cancellationToken).ConfigureAwait(false);
                         }
 
                         if (collides)
@@ -537,8 +579,8 @@ public sealed class ImportExecutionService(
                     return; // a registration without a head, or an item still waiting for its parent: the next step continues
                 }
 
-                // B2: the final evidence's committed records, and the source digest entry, are in the ledger before the job ends.
-                await BackfillLedgerAsync(job, items, final, includeSourceDigest: true, cancellationToken).ConfigureAwait(false);
+                // B2 and item 4: FinalizeAsync writes the final evidence's committed records, and the source digest entry, to the ledger in the
+                // same transaction as the terminal state.
                 await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, final, ImportJobStates.Completed, null, cancellationToken,
                     items.Values.ToDictionary(i => i.ItemPath, i => i.Documents.Count, StringComparer.Ordinal)).ConfigureAwait(false);
                 await RevokeQuietlyAsync(context, job, "COMPLETED", cancellationToken).ConfigureAwait(false);
@@ -776,13 +818,16 @@ public sealed class ImportExecutionService(
         }
 
         IBusinessScope? guard = null;
+        var ledgerRow = job.DuplicateDetectionEnabled && item.SourceRecordKey is { Length: > 0 }
+            ? (await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false)).SingleOrDefault(r => r.ItemPath == item.ItemPath)
+            : null;
         try
         {
             if (job.DuplicateDetectionEnabled && item.SourceRecordKey is { Length: > 0 })
             {
                 guard = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
                 await guard.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
-                if (await CollidesAsync(guard, job, item, cancellationToken).ConfigureAwait(false))
+                if (await CollidesAsync(guard, job, item, ledgerRow, cancellationToken).ConfigureAwait(false))
                 {
                     await DataErrorAsync(job, item, [new ImportIssue(ImportErrorCodes.DuplicateDetectedAtCommit)], cancellationToken).ConfigureAwait(false);
                     return false;
@@ -836,9 +881,9 @@ public sealed class ImportExecutionService(
 
             await UpdateRowAsync(job.ImportJobId, item.ItemPath, r => r.RowOutcomeCode = ImportRowOutcomes.Committed, cancellationToken).ConfigureAwait(false);
 
-            // A crash or a failure here (the MAC key not unwrappable, a lost connection) leaves the record committed without its ledger entry;
-            // the next step's backfill writes it before anything else is committed (second AI review B2).
-            await LedgerAsync(job, [item], guard, cancellationToken).ConfigureAwait(false);
+            // A crash or a failure here (a lost connection, a database failure) leaves the record committed without its ledger entry; the next
+            // step, the job's end, a cancellation, a stop or the sweeper writes it from the MAC stored at approval (B2; item 4).
+            await LedgerAsync(job, item, ledgerRow, guard, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -857,7 +902,7 @@ public sealed class ImportExecutionService(
     /// retained MAC key version. Entries that were already there at approval are the ones the importer chose to import anyway (an
     /// ImportAsNew ledger group of this row), so only those are accepted; for any other row every entry of another import is a collision.
     /// </summary>
-    private async Task<bool> CollidesAsync(IBusinessScope scope, ImportJob job, ImportPlannedItem item, CancellationToken cancellationToken)
+    private async Task<bool> CollidesAsync(IBusinessScope scope, ImportJob job, ImportPlannedItem item, ImportJobRow? row, CancellationToken cancellationToken)
     {
         var macKeys = await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
         if (macKeys.Count == 0)
@@ -877,6 +922,13 @@ public sealed class ImportExecutionService(
             {
                 CryptographicOperations.ZeroMemory(key);
             }
+        }
+
+        // Item 4: the MAC stored at approval is the one this commit's ledger entry is written from; it must be the item's own (the rows' guard
+        // keeps it once set, so another value means the rows were rewritten outside the runtime role).
+        if (row is not { SourceKeyMacHex: { } stored, DuplicateMacKeyVersion: { } storedVersion } || !macs.Contains((storedVersion, stored)))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
         }
 
         var others = (await scope.FindImportDuplicateKeysAsync(job.TenantId, item.FormDefinitionId, ImportDuplicateKeyKinds.RecordKey, macs, cancellationToken).ConfigureAwait(false))
@@ -1258,85 +1310,132 @@ public sealed class ImportExecutionService(
 
     private static string RetryableCode(string? code) => CodeOf(code) is var known && known != ImportErrorCodes.ItemRefused ? known : ImportErrorCodes.StorageUnavailable;
 
+    /// <summary>The approval's ledger MACs (item 4): the key version, the MAC of every approved keyed item by item path, and the source digest.</summary>
+    private sealed record LedgerMacs(int KeyVersion, IReadOnlyDictionary<string, string> Items, string? SourceDigestHex);
+
     /// <summary>
-    /// Second AI review B2: <c>records.CreateAsync</c> commits at the Authority before the ledger entry is written, so a crash or a ledger
-    /// failure in between leaves a committed record without one, and a resumed job never revisits a committed item. This idempotent backfill
-    /// writes, under the organization's import lock, the entry of every record the Authority's evidence shows committed by this import whose
-    /// record key MAC is in the ledger under no retained key version (an entry of another import for the same key is enough: a later import
-    /// collides with it either way). With <paramref name="includeSourceDigest"/> (the job's end) the source digest entry is checked too.
-    /// The MAC key not being unwrappable throws (the step pauses), so no further item is committed until the ledger is complete.
+    /// Owner decision 2026-11-29 (item 4): at approval, under the organization's current duplicate-ledger MAC key (version 1 is created here if
+    /// the organization has none yet, as the first commit used to), the keyed source-key MAC of every approved item that carries a source record
+    /// key and, when the dry run computed none, the keyed digest of the source. Nothing is written to the ledger itself; the key row is
+    /// insert-only and needed by the first commit anyway.
     /// </summary>
-    private async Task BackfillLedgerAsync(ImportJob job, IReadOnlyDictionary<string, ImportPlannedItem> items, IEnumerable<AuthorityImportItemEvidence> evidence, bool includeSourceDigest, CancellationToken cancellationToken)
+    private async Task<LedgerMacs> ApprovalLedgerMacsAsync(ImportJob job, ImportPlanResult plan, CancellationToken cancellationToken)
     {
-        if (!job.DuplicateDetectionEnabled)
+        var approved = plan.ApprovedItems.Select(i => i.ItemPath).ToHashSet(StringComparer.Ordinal);
+        ImportDuplicateMacKey current;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            return;
-        }
-
-        var committed = evidence.Where(e => e.FirstContentCommittedUnderImport).Select(e => items.GetValueOrDefault(e.ItemPath)).OfType<ImportPlannedItem>().ToList();
-        var keyed = committed.Where(i => i.SourceRecordKey is { Length: > 0 }).ToList();
-        if (committed.Count == 0 || (keyed.Count == 0 && !includeSourceDigest))
-        {
-            return;
-        }
-
-        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
-        var macKeys = await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
-        var missing = keyed;
-        var sourceMissing = includeSourceDigest;
-        if (macKeys.Count > 0)
-        {
-            var unwrapped = new List<(int Version, byte[] Key)>();
-            try
+            await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
+            bool created;
+            (current, created) = await CurrentMacKeyAsync(scope, job, cancellationToken).ConfigureAwait(false);
+            if (created)
             {
-                foreach (var macKey in macKeys)
-                {
-                    unwrapped.Add((macKey.DuplicateMacKeyVersion, await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, macKey.MacKeyReference, macKey.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false)));
-                }
-
-                missing = [];
-                foreach (var form in keyed.GroupBy(i => i.FormDefinitionId))
-                {
-                    var candidates = form.ToDictionary(i => i, i => unwrapped.Select(k => (k.Version, ImportDigests.RecordKeyMac(k.Key, i.FormDefinitionId, i.SourceRecordKey!))).ToList());
-                    var present = (await scope.FindImportDuplicateKeysAsync(job.TenantId, form.Key, ImportDuplicateKeyKinds.RecordKey, candidates.Values.SelectMany(m => m).Distinct().ToList(), cancellationToken).ConfigureAwait(false))
-                        .Select(k => (k.DuplicateMacKeyVersion, k.SourceKeyMacHex)).ToHashSet();
-                    missing.AddRange(form.Where(i => !candidates[i].Any(present.Contains)));
-                }
-
-                if (includeSourceDigest)
-                {
-                    var parts = await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
-                    var digests = new List<(int, string)>();
-                    foreach (var (version, key) in unwrapped)
-                    {
-                        digests.Add((version, await planning.SourceDigestAsync(job, parts, key, cancellationToken).ConfigureAwait(false)));
-                    }
-
-                    sourceMissing = (await scope.FindImportDuplicateKeysAsync(job.TenantId, job.TargetFormDefinitionId, ImportDuplicateKeyKinds.SourceDigest, digests, cancellationToken).ConfigureAwait(false)).Count == 0;
-                }
-            }
-            finally
-            {
-                foreach (var (_, key) in unwrapped)
-                {
-                    CryptographicOperations.ZeroMemory(key);
-                }
+                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
 
-        if (missing.Count == 0 && !sourceMissing)
+        var key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, current.MacKeyReference, current.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
+        try
         {
-            return; // nothing staged: the scope ends without a commit and the lock is released
+            var items = plan.Plan.Items.Where(i => approved.Contains(i.ItemPath) && i.SourceRecordKey is { Length: > 0 })
+                .ToDictionary(i => i.ItemPath, i => ImportDigests.RecordKeyMac(key, i.FormDefinitionId, i.SourceRecordKey!), StringComparer.Ordinal);
+            var source = job.SourceKeyedDigestHex is null
+                ? await planning.SourceDigestAsync(job, await PartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false), key, cancellationToken).ConfigureAwait(false)
+                : null;
+            return new LedgerMacs(current.DuplicateMacKeyVersion, items, source);
         }
-
-        await LedgerAsync(job, missing, scope, cancellationToken).ConfigureAwait(false);
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
     }
 
-    /// <summary>§3.9: the ledger is written only on commit (record key MACs under the current organization key version; the source digest once).</summary>
-    private async Task LedgerAsync(ImportJob job, IReadOnlyList<ImportPlannedItem> committed, IBusinessScope? guard, CancellationToken cancellationToken)
+    /// <summary>The organization's current (highest) duplicate-ledger MAC key version, creating version 1 (random 256 bits, wrapped) when there is none.</summary>
+    private async Task<(ImportDuplicateMacKey Key, bool Created)> CurrentMacKeyAsync(IBusinessScope scope, ImportJob job, CancellationToken cancellationToken)
+    {
+        var keys = await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
+        if (keys.Count > 0)
+        {
+            return (keys.OrderByDescending(k => k.DuplicateMacKeyVersion).First(), false);
+        }
+
+        var macKey = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var wrapped = await cipher.WrapDuplicateMacKeyAsync(job.TenantId, macKey, cancellationToken).ConfigureAwait(false);
+            var current = new ImportDuplicateMacKey
+            {
+                ImportDuplicateMacKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, DuplicateMacKeyVersion = 1, WrappedMacKeyBytes = wrapped.WrappedKeyBytes, MacKeyReference = wrapped.KeyReference,
+                MacKeyCreatedOn = clock.GetUtcNow(),
+            };
+            if (await scope.TryAddImportDuplicateMacKeyAsync(current, cancellationToken).ConfigureAwait(false))
+            {
+                return (current, true);
+            }
+
+            return ((await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false)).OrderByDescending(k => k.DuplicateMacKeyVersion).First(), false);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(macKey);
+        }
+    }
+
+    private async Task<List<ImportJobPart>> PartsAsync(Guid importJobId, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        return await scope.GetImportJobPartsAsync(importJobId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 4; second AI review B2): <c>records.CreateAsync</c> commits at the Authority before the ledger entry is
+    /// written, so a crash or a failure in between leaves a committed record without one. Every step, before it commits anything, writes under the
+    /// organization's import lock the entry of every record the Authority's evidence shows committed by this import, from the MAC stored on its
+    /// row at approval (<see cref="ImportEvidenceReconciler.StageLedgerEntriesAsync"/>). It needs no MAC key and no source; the job's end, a
+    /// cancellation, a stop and the sweeper do the same.
+    /// </summary>
+    private async Task BackfillLedgerAsync(ImportJob job, IReadOnlyCollection<AuthorityImportItemEvidence> evidence, CancellationToken cancellationToken)
+    {
+        if (!job.DuplicateDetectionEnabled || !evidence.Any(e => e.FirstContentCommittedUnderImport))
+        {
+            return;
+        }
+
+        var rows = await RowsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
+        if (await ImportEvidenceReconciler.StageLedgerEntriesAsync(scope, job, rows, evidence, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false) > 0)
+        {
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Item 4: every approved item that carries a source record key has its keyed MAC stored on its row at approval, and the job its keyed source
+    /// digest (the guard triggers keep both once set). A missing one means rows were rewritten outside the runtime role: the job stops (integrity
+    /// failure) instead of committing a record whose duplicate-prevention evidence could not be preserved.
+    /// </summary>
+    private static void RequireLedgerMacs(ImportJob job, IEnumerable<ImportPlannedItem> items, IReadOnlyList<ImportJobRow> rows)
     {
         if (!job.DuplicateDetectionEnabled)
+        {
+            return;
+        }
+
+        var stored = rows.Where(r => r.SourceKeyMacHex is { Length: 64 } && r.DuplicateMacKeyVersion is >= 1).Select(r => r.ItemPath).ToHashSet(StringComparer.Ordinal);
+        if (job.SourceKeyedDigestHex is null || items.Any(i => i.SourceRecordKey is { Length: > 0 } && !stored.Contains(i.ItemPath)))
+        {
+            throw new ImportIntegrityException(ImportErrorCodes.DigestMismatch, quarantine: false);
+        }
+    }
+
+    /// <summary>
+    /// §3.9: the ledger is written only on commit, from the MAC stored on the item's row at approval and the job's stored source digest (item 4),
+    /// in <paramref name="guard"/> (which holds the organization's import lock) or a scope of its own. No MAC key is needed after a commit.
+    /// </summary>
+    private async Task LedgerAsync(ImportJob job, ImportPlannedItem item, ImportJobRow? row, IBusinessScope? guard, CancellationToken cancellationToken)
+    {
+        if (!job.DuplicateDetectionEnabled || row is null)
         {
             return;
         }
@@ -1345,59 +1444,14 @@ public sealed class ImportExecutionService(
         var scope = guard ?? (owned = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false));
         try
         {
-            var keys = await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
-            ImportDuplicateMacKey current;
-            if (keys.Count == 0)
+            if (guard is null)
             {
-                var macKey = RandomNumberGenerator.GetBytes(32);
-                try
-                {
-                    var wrapped = await cipher.WrapDuplicateMacKeyAsync(job.TenantId, macKey, cancellationToken).ConfigureAwait(false);
-                    current = new ImportDuplicateMacKey { ImportDuplicateMacKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, DuplicateMacKeyVersion = 1, WrappedMacKeyBytes = wrapped.WrappedKeyBytes, MacKeyReference = wrapped.KeyReference, MacKeyCreatedOn = clock.GetUtcNow() };
-                    if (!await scope.TryAddImportDuplicateMacKeyAsync(current, cancellationToken).ConfigureAwait(false))
-                    {
-                        current = (await scope.GetImportDuplicateMacKeysAsync(job.TenantId, cancellationToken).ConfigureAwait(false)).OrderByDescending(k => k.DuplicateMacKeyVersion).First();
-                    }
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(macKey);
-                }
-            }
-            else
-            {
-                current = keys.OrderByDescending(k => k.DuplicateMacKeyVersion).First();
+                await scope.AcquireImportOrganizationLockAsync(job.TenantId, cancellationToken).ConfigureAwait(false);
             }
 
-            var key = await cipher.UnwrapDuplicateMacKeyAsync(job.TenantId, current.MacKeyReference, current.WrappedMacKeyBytes, cancellationToken).ConfigureAwait(false);
-            try
-            {
-                foreach (var item in committed)
-                {
-                    if (item.SourceRecordKey is { Length: > 0 } sourceKey)
-                    {
-                        await scope.AddImportDuplicateKeyIfAbsentAsync(new ImportDuplicateKey
-                        {
-                            ImportDuplicateKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, TargetFormDefinitionId = item.FormDefinitionId, DuplicateKeyKindName = ImportDuplicateKeyKinds.RecordKey,
-                            DuplicateMacKeyVersion = current.DuplicateMacKeyVersion, SourceKeyMacHex = ImportDigests.RecordKeyMac(key, item.FormDefinitionId, sourceKey), ImportJobId = job.ImportJobId,
-                            FormRecordId = item.FormRecordId, DuplicateKeyCreatedOn = clock.GetUtcNow(),
-                        }, cancellationToken).ConfigureAwait(false);
-                    }
-                }
-
-                List<ImportJobPart> parts = await scope.GetImportJobPartsAsync(job.ImportJobId, cancellationToken).ConfigureAwait(false);
-                await scope.AddImportDuplicateKeyIfAbsentAsync(new ImportDuplicateKey
-                {
-                    ImportDuplicateKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, TargetFormDefinitionId = job.TargetFormDefinitionId, DuplicateKeyKindName = ImportDuplicateKeyKinds.SourceDigest,
-                    DuplicateMacKeyVersion = current.DuplicateMacKeyVersion, SourceKeyMacHex = await planning.SourceDigestAsync(job, parts, key, cancellationToken).ConfigureAwait(false), ImportJobId = job.ImportJobId,
-                    DuplicateKeyCreatedOn = clock.GetUtcNow(),
-                }, cancellationToken).ConfigureAwait(false);
-                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(key);
-            }
+            var committed = new AuthorityImportItemEvidence(row.ItemOrdinal, row.RowNumber, row.ItemPath, item.FormRecordId, true, null, 1, null, true, null, false, []);
+            await ImportEvidenceReconciler.StageLedgerEntriesAsync(scope, job, [row], [committed], clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {

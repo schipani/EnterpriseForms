@@ -18,9 +18,9 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
             try
             {
                 var result = await sweeper.SweepAsync(stoppingToken).ConfigureAwait(false);
-                if (result.ExpiredJobs + result.ErasedJobs + result.ErasureFailures > 0)
+                if (result.ExpiredJobs + result.ErasedJobs + result.ErasureFailures + result.LedgerReconciledJobs > 0)
                 {
-                    LogSwept(logger, result.ExpiredJobs, result.ErasedJobs, result.ErasureFailures);
+                    LogSwept(logger, result.ExpiredJobs, result.ErasedJobs, result.ErasureFailures, result.LedgerReconciledJobs);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -48,8 +48,8 @@ public sealed partial class ImportSweeperWorker(ImportSweeperService sweeper, Im
     [LoggerMessage(Level = LogLevel.Information, Message = "Import sweeper started (interval {IntervalSeconds} s).")]
     private static partial void LogStarted(ILogger logger, int intervalSeconds);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Import sweep: {Expired} expired, {Erased} erased, {Failures} erasure failures.")]
-    private static partial void LogSwept(ILogger logger, int expired, int erased, int failures);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Import sweep: {Expired} expired, {Erased} erased, {Failures} erasure failures, {Reconciled} duplicate ledgers reconciled.")]
+    private static partial void LogSwept(ILogger logger, int expired, int erased, int failures, int reconciled);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Import sweeper transient failure {ExceptionType}.")]
     private static partial void LogLoopError(ILogger logger, string exceptionType);

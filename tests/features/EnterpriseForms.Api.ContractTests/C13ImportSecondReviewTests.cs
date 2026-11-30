@@ -101,25 +101,29 @@ public sealed class C13ImportSecondReviewTests
         Assert.Contains(second.CollisionGroups, g => g.CollisionKind == ImportCollisionKinds.Ledger && g.RowNumbers.SequenceEqual([1]));
     }
 
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 4) changed this scenario: the MAC key is created at approval and the ledger entry is written after a
+    /// commit from the MAC stored at approval, so an unavailable MAC key can no longer fail a ledger write after a create. It now pauses the
+    /// step at the pre-commit duplicate check, before anything is created, and nothing is created while it stays unavailable.
+    /// </summary>
     [Fact]
-    public async Task B2ALedgerFailureAfterTheCreatePausesAndNothingFurtherIsCommittedUntilTheLedgerIsBackfilled()
+    public async Task B2AnUnavailableMacKeyPausesTheStepBeforeAnyCreationAndNothingIsCommittedUntilItReturns()
     {
         var world = new C13ImportWorld();
         var job = await world.DryRunAsync(C13ImportWorld.StandardCsv(3), C13ImportWorld.StandardCsvMapping(duplicates: true));
         await world.ApproveAsync(job.ImportJobId);
+        Assert.Single(world.Store.MacKeys);
         var outage = true;
         world.MacKeyUnavailable = () => outage;
 
-        // The first record commits; its ledger entry cannot be written (the MAC key cannot be wrapped): the step pauses.
         var paused = await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, job.ImportJobId));
         Assert.Equal(ImportErrorCodes.EncryptionUnavailable, paused.ErrorCode);
-        Assert.Single(world.Records.Created);
+        Assert.Empty(world.Records.Created);
         Assert.Equal(ImportJobStates.Paused, world.Store.Jobs.Single().ImportJobState);
 
-        // While the key stays unavailable, the backfill pauses the next step before anything else is committed.
         var again = await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, job.ImportJobId));
         Assert.Equal(ImportErrorCodes.EncryptionUnavailable, again.ErrorCode);
-        Assert.Single(world.Records.Created);
+        Assert.Empty(world.Records.Created);
         Assert.Empty(RecordKeys(world, job.ImportJobId));
 
         outage = false;
@@ -127,6 +131,29 @@ public sealed class C13ImportSecondReviewTests
         Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
         Assert.Equal(3, world.Records.Created.Count);
         Assert.Equal(3, RecordKeys(world, job.ImportJobId).Count);
+    }
+
+    /// <summary>
+    /// Item 4: a record committed before a crash gets its ledger entry at the next step even while the MAC key is unavailable (the entry is
+    /// written from the MAC stored at approval); the step then pauses at the next item's duplicate check and creates nothing further.
+    /// </summary>
+    [Fact]
+    public async Task B2ACrashThenAnUnavailableMacKeyStillBackfillsTheCommittedRecordAndCreatesNothingFurther()
+    {
+        var world = new C13ImportWorld();
+        var job = await world.DryRunAsync(C13ImportWorld.StandardCsv(3), C13ImportWorld.StandardCsvMapping(duplicates: true));
+        await world.ApproveAsync(job.ImportJobId);
+        world.Records.CrashAfterNext = new HttpRequestException("connection lost");
+        await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, job.ImportJobId));
+        Assert.Single(world.Records.Created);
+        Assert.Empty(RecordKeys(world, job.ImportJobId));
+
+        world.MacKeyUnavailable = () => true;
+        var paused = await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, job.ImportJobId));
+        Assert.Equal(ImportErrorCodes.EncryptionUnavailable, paused.ErrorCode);
+        Assert.Single(world.Records.Created);
+        var entry = Assert.Single(RecordKeys(world, job.ImportJobId));
+        Assert.Equal(world.Authority.Authorizations.Single().Items.Single(i => i.FirstHeadUnderImport).Approved.FormRecordId, entry.FormRecordId);
     }
 
     [Fact]

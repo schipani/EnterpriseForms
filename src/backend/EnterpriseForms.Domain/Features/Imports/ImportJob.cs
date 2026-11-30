@@ -136,6 +136,13 @@ public sealed class ImportJob
     /// <summary>When source parts, reports and the sealed seed were crypto-erased by the sweeper.</summary>
     public DateTimeOffset? ArtifactsErasedOn { get; set; }
 
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 4): set once when the duplicate ledger holds the entry of every record the Authority's evidence shows
+    /// committed by this import (written from the MACs stored on the rows at approval, never from the source). Until then the sweeper keeps
+    /// reconciling the terminal job from Authority evidence, independently of artifact erasure.
+    /// </summary>
+    public DateTimeOffset? LedgerReconciledOn { get; set; }
+
     public DateTimeOffset JobModifiedOn { get; set; }
 }
 
@@ -213,6 +220,18 @@ public sealed class ImportJobRow
     public Guid? CreatedFormRecordId { get; set; }
 
     public string? ItemCandidateDigestHex { get; set; }
+
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 4): the duplicate-ledger MAC key version of <see cref="SourceKeyMacHex"/>; with it, set once at approval for
+    /// an approved item that carries a source record key (duplicate detection only).
+    /// </summary>
+    public int? DuplicateMacKeyVersion { get; set; }
+
+    /// <summary>
+    /// The item's keyed source-key MAC (§3.9, <c>ImportDigests.RecordKeyMac</c>; never the key or the source key), so the item's ledger entry can be
+    /// written from Authority evidence alone after a crash, a cancellation, an expiry or the erasure of the source.
+    /// </summary>
+    public string? SourceKeyMacHex { get; set; }
 
     public int DocumentEntryCount { get; set; }
 

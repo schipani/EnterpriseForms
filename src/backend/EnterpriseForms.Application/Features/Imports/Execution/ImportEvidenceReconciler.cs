@@ -55,6 +55,69 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         return items;
     }
 
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 4; §3.9): stages, in <paramref name="scope"/>, the duplicate-ledger entry of every item the Authority's
+    /// evidence shows committed under this import (<c>FirstContentCommittedUnderImport</c>; the record id is the evidence's, the deterministic
+    /// derived id) from the keyed source-key MAC stored on its row at approval, and, when any item is committed, the source digest entry from the
+    /// job's stored keyed source digest. It needs neither the source, nor the job seed, nor the MAC key, so a crash between a record's commit and
+    /// its ledger entry is repaired by a later step, the job's end, a cancellation, a stop, the sweeper's expiry or its later reconciliation,
+    /// before or after the source is erased. Inserts are idempotent (an identical entry, of this or another import, is kept). It creates no
+    /// record and calls nothing. The caller holds the organization's import lock and commits. Returns the number of entries staged.
+    /// </summary>
+    public static async Task<int> StageLedgerEntriesAsync(IBusinessScope scope, ImportJob job, IEnumerable<ImportJobRow> rows, IReadOnlyCollection<AuthorityImportItemEvidence> evidence, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(evidence);
+        if (!job.DuplicateDetectionEnabled)
+        {
+            return 0;
+        }
+
+        var committed = evidence.Where(e => e.FirstContentCommittedUnderImport).ToDictionary(e => e.ItemPath, StringComparer.Ordinal);
+        if (committed.Count == 0)
+        {
+            return 0;
+        }
+
+        var staged = 0;
+        foreach (var row in rows.Where(r => r.ImportJobId == job.ImportJobId && r.SourceKeyMacHex is { Length: 64 } && r.DuplicateMacKeyVersion is >= 1).OrderBy(r => r.ItemOrdinal))
+        {
+            if (committed.TryGetValue(row.ItemPath, out var item))
+            {
+                await scope.AddImportDuplicateKeyIfAbsentAsync(new ImportDuplicateKey
+                {
+                    ImportDuplicateKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, TargetFormDefinitionId = row.ItemFormDefinitionId, DuplicateKeyKindName = ImportDuplicateKeyKinds.RecordKey,
+                    DuplicateMacKeyVersion = row.DuplicateMacKeyVersion!.Value, SourceKeyMacHex = row.SourceKeyMacHex!, ImportJobId = job.ImportJobId, FormRecordId = item.FormRecordId,
+                    DuplicateKeyCreatedOn = now,
+                }, cancellationToken).ConfigureAwait(false);
+                staged++;
+            }
+        }
+
+        if (job.SourceKeyedDigestHex is { Length: 64 } sourceDigest && job.SourceDigestMacKeyVersion is { } sourceVersion)
+        {
+            await scope.AddImportDuplicateKeyIfAbsentAsync(new ImportDuplicateKey
+            {
+                ImportDuplicateKeyId = Guid.CreateVersion7(), TenantId = job.TenantId, TargetFormDefinitionId = job.TargetFormDefinitionId, DuplicateKeyKindName = ImportDuplicateKeyKinds.SourceDigest,
+                DuplicateMacKeyVersion = sourceVersion, SourceKeyMacHex = sourceDigest, ImportJobId = job.ImportJobId, DuplicateKeyCreatedOn = now,
+            }, cancellationToken).ConfigureAwait(false);
+            staged++;
+        }
+
+        return staged;
+    }
+
+    /// <summary>Whether <paramref name="evidence"/> is the job's complete evidence: an approved job has at least one approved item, so an empty list means the evidence could not be read.</summary>
+    public static bool IsCompleteEvidence(ImportJob job, IReadOnlyCollection<AuthorityImportItemEvidence> evidence)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(evidence);
+        return job.AuthorityImportAuthorizationId is null || evidence.Count > 0;
+    }
+
     public static string OutcomeOf(AuthorityImportItemEvidence? evidence, string currentOutcome)
     {
         if (evidence is null)
@@ -169,6 +232,12 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
 
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
+            if (job.DuplicateDetectionEnabled)
+            {
+                // The ledger entries below are written under the organization's import lock, as every ledger write is (taken first).
+                await scope.AcquireImportOrganizationLockAsync(tenantId, cancellationToken).ConfigureAwait(false);
+            }
+
             var tracked = await scope.FindImportJobAsync(tenantId, requesterUserId, importJobId, cancellationToken).ConfigureAwait(false);
             if (tracked is null || ImportJobStates.IsTerminal(tracked.ImportJobState))
             {
@@ -176,7 +245,18 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             }
 
             var now = clock.GetUtcNow();
-            foreach (var stored in await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false))
+            var storedRows = await scope.GetImportJobRowsAsync(importJobId, cancellationToken).ConfigureAwait(false);
+
+            // Owner decision 2026-11-29 (item 4): whatever ends the job (completion, cancellation, a stop, the sweeper's expiry), the ledger
+            // entry of every record the evidence shows committed by this import is written in the same transaction as the terminal state, from
+            // the MACs stored at approval. Without complete evidence (the Authority could not be read) the sweeper reconciles it later.
+            if (tracked.DuplicateDetectionEnabled && tracked.AuthorityImportAuthorizationId is not null && IsCompleteEvidence(tracked, evidence))
+            {
+                await StageLedgerEntriesAsync(scope, tracked, storedRows, evidence, now, cancellationToken).ConfigureAwait(false);
+                tracked.LedgerReconciledOn = now;
+            }
+
+            foreach (var stored in storedRows)
             {
                 var updated = rows.First(r => r.ImportJobRowId == stored.ImportJobRowId);
                 if (stored.RowOutcomeCode != updated.RowOutcomeCode && stored.RowOutcomeCode != ImportRowOutcomes.Committed)

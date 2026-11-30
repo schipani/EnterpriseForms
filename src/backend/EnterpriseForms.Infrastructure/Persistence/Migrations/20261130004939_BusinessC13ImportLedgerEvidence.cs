@@ -1,0 +1,251 @@
+﻿using System;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace EnterpriseForms.Infrastructure.Persistence.Migrations
+{
+    /// <inheritdoc />
+    public partial class BusinessC13ImportLedgerEvidence : Migration
+    {
+        /// <summary>
+        /// Phase C13, owner decision 2026-11-29 (item 4; WP-0 §3.9, §3.14): durable duplicate-prevention evidence independent of the job's fate.
+        /// <c>import_job_rows.source_key_mac_hex</c> and <c>duplicate_mac_key_version</c> hold, from the approval on, the keyed source-key MAC of an
+        /// approved item that carries a source record key (never the key or the source key), so its ledger entry can be written from Authority
+        /// evidence alone after a crash, a cancellation, an expiry or the source's erasure; the guard keeps them once set.
+        /// <c>import_jobs.ledger_reconciled_on</c> is set once when the ledger holds every committed record's entry; it may be set on a terminal
+        /// job (the sweeper's later reconciliation). The two guard functions are replaced (CREATE OR REPLACE) and restored on Down.
+        /// </summary>
+        private const string GuardUpSql = """
+            CREATE OR REPLACE FUNCTION public.import_jobs_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
+            BEGIN
+                IF NEW.import_job_id IS DISTINCT FROM OLD.import_job_id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+                   OR NEW.requested_by_user_id IS DISTINCT FROM OLD.requested_by_user_id OR NEW.target_form_definition_id IS DISTINCT FROM OLD.target_form_definition_id
+                   OR NEW.idempotency_key_digest IS DISTINCT FROM OLD.idempotency_key_digest OR NEW.request_digest_hex IS DISTINCT FROM OLD.request_digest_hex
+                   OR NEW.created_on IS DISTINCT FROM OLD.created_on THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_IDENTITY_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF (to_jsonb(NEW) - ARRAY['job_lease_owner_text','job_lease_expires_on']) = (to_jsonb(OLD) - ARRAY['job_lease_owner_text','job_lease_expires_on']) THEN
+                    RETURN NEW;
+                END IF;
+                IF NEW.import_job_revision <= OLD.import_job_revision THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_REVISION_NOT_INCREASED' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.authority_import_authorization_id IS NOT NULL AND NEW.authority_import_authorization_id IS DISTINCT FROM OLD.authority_import_authorization_id THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_AUTHORIZATION_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.authority_import_authorization_id IS NOT NULL AND (
+                       NEW.dry_run_digest_hex IS DISTINCT FROM OLD.dry_run_digest_hex OR NEW.parts_digest_hex IS DISTINCT FROM OLD.parts_digest_hex
+                       OR NEW.mapping_configuration_json IS DISTINCT FROM OLD.mapping_configuration_json OR NEW.job_seed_digest_hex IS DISTINCT FROM OLD.job_seed_digest_hex
+                       OR NEW.owner_subject_kind IS DISTINCT FROM OLD.owner_subject_kind OR NEW.owner_team_id IS DISTINCT FROM OLD.owner_team_id
+                       OR NEW.target_form_version_id IS DISTINCT FROM OLD.target_form_version_id OR NEW.import_source_format IS DISTINCT FROM OLD.import_source_format
+                       OR NEW.duplicate_resolution_json IS DISTINCT FROM OLD.duplicate_resolution_json OR NEW.duplicate_detection_enabled IS DISTINCT FROM OLD.duplicate_detection_enabled
+                       OR NEW.source_keyed_digest_hex IS DISTINCT FROM OLD.source_keyed_digest_hex OR NEW.source_digest_mac_key_version IS DISTINCT FROM OLD.source_digest_mac_key_version
+                       OR NEW.validator_rule_set_version IS DISTINCT FROM OLD.validator_rule_set_version OR NEW.job_seed_key_reference IS DISTINCT FROM OLD.job_seed_key_reference
+                       OR NEW.job_seed_attempt_id IS DISTINCT FROM OLD.job_seed_attempt_id OR NEW.approved_on IS DISTINCT FROM OLD.approved_on
+                       OR NEW.sealed_job_seed_bytes IS DISTINCT FROM OLD.sealed_job_seed_bytes AND NEW.sealed_job_seed_bytes IS NOT NULL
+                       OR NEW.job_seed_wrapped_key_bytes IS DISTINCT FROM OLD.job_seed_wrapped_key_bytes AND NEW.job_seed_wrapped_key_bytes IS NOT NULL) THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.terminal_on IS NOT NULL AND NEW.terminal_on IS DISTINCT FROM OLD.terminal_on
+                   OR OLD.artifacts_erased_on IS NOT NULL AND NEW.artifacts_erased_on IS DISTINCT FROM OLD.artifacts_erased_on
+                   OR OLD.ledger_reconciled_on IS NOT NULL AND NEW.ledger_reconciled_on IS DISTINCT FROM OLD.ledger_reconciled_on THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_TIMESTAMP_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF NEW.import_job_state = OLD.import_job_state THEN
+                    IF OLD.import_job_state IN ('Completed','PartiallyCompleted','Failed','Cancelled','Quarantined','Stale') AND (
+                           (to_jsonb(NEW) - ARRAY['import_job_revision','job_modified_on','artifacts_erased_on','ledger_reconciled_on','sealed_job_seed_bytes','job_seed_wrapped_key_bytes','job_lease_owner_text','job_lease_expires_on'])
+                           <> (to_jsonb(OLD) - ARRAY['import_job_revision','job_modified_on','artifacts_erased_on','ledger_reconciled_on','sealed_job_seed_bytes','job_seed_wrapped_key_bytes','job_lease_owner_text','job_lease_expires_on'])
+                           OR NEW.sealed_job_seed_bytes IS DISTINCT FROM OLD.sealed_job_seed_bytes AND NEW.sealed_job_seed_bytes IS NOT NULL
+                           OR NEW.job_seed_wrapped_key_bytes IS DISTINCT FROM OLD.job_seed_wrapped_key_bytes AND NEW.job_seed_wrapped_key_bytes IS NOT NULL) THEN
+                        RAISE EXCEPTION 'IMPORT_JOB_TERMINAL' USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END IF;
+                IF (OLD.import_job_state, NEW.import_job_state) NOT IN (
+                    ('Created','Uploaded'), ('Created','Failed'), ('Created','Cancelled'),
+                    ('Uploaded','ScanPending'), ('Uploaded','Validated'), ('Uploaded','ReviewRequired'), ('Uploaded','Failed'), ('Uploaded','Cancelled'), ('Uploaded','Quarantined'), ('Uploaded','Stale'),
+                    ('ScanPending','Uploaded'), ('ScanPending','Validated'), ('ScanPending','ReviewRequired'), ('ScanPending','Failed'), ('ScanPending','Cancelled'), ('ScanPending','Quarantined'),
+                    ('Validated','ReviewRequired'), ('Validated','Approved'), ('Validated','Uploaded'), ('Validated','Failed'), ('Validated','Cancelled'), ('Validated','Quarantined'), ('Validated','Stale'),
+                    ('ReviewRequired','Validated'), ('ReviewRequired','Uploaded'), ('ReviewRequired','Failed'), ('ReviewRequired','Cancelled'), ('ReviewRequired','Quarantined'), ('ReviewRequired','Stale'),
+                    ('Approved','Processing'), ('Approved','Paused'), ('Approved','Failed'), ('Approved','Cancelled'), ('Approved','Stale'), ('Approved','Quarantined'),
+                    ('Processing','Paused'), ('Processing','Completed'), ('Processing','PartiallyCompleted'), ('Processing','Failed'), ('Processing','Cancelled'), ('Processing','Quarantined'), ('Processing','Stale'),
+                    ('Paused','Processing'), ('Paused','Failed'), ('Paused','Cancelled'), ('Paused','Quarantined'), ('Paused','Stale'), ('Paused','Completed'), ('Paused','PartiallyCompleted')) THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_TRANSITION_REFUSED' USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END
+            $guard$;
+
+            CREATE OR REPLACE FUNCTION public.import_job_rows_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
+            BEGIN
+                IF NEW.import_job_row_id IS DISTINCT FROM OLD.import_job_row_id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.import_job_id IS DISTINCT FROM OLD.import_job_id
+                   OR NEW.item_ordinal IS DISTINCT FROM OLD.item_ordinal OR NEW.row_number IS DISTINCT FROM OLD.row_number
+                   OR NEW.item_path IS DISTINCT FROM OLD.item_path OR NEW.parent_item_path IS DISTINCT FROM OLD.parent_item_path
+                   OR NEW.item_form_definition_id IS DISTINCT FROM OLD.item_form_definition_id THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_ROW_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF (OLD.created_form_record_id IS NOT NULL AND NEW.created_form_record_id IS DISTINCT FROM OLD.created_form_record_id
+                    OR OLD.item_candidate_digest_hex IS NOT NULL AND NEW.item_candidate_digest_hex IS DISTINCT FROM OLD.item_candidate_digest_hex)
+                   AND EXISTS (SELECT 1 FROM public.import_jobs j WHERE j.import_job_id = OLD.import_job_id AND j.authority_import_authorization_id IS NOT NULL) THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_ROW_APPROVED_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.source_key_mac_hex IS NOT NULL AND (NEW.source_key_mac_hex IS DISTINCT FROM OLD.source_key_mac_hex OR NEW.duplicate_mac_key_version IS DISTINCT FROM OLD.duplicate_mac_key_version) THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.row_outcome_code = 'Committed' AND NEW.row_outcome_code IS DISTINCT FROM 'Committed' THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_ROW_COMMITTED_FINAL' USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END
+            $guard$;
+            """;
+
+        private const string GuardDownSql = """
+            CREATE OR REPLACE FUNCTION public.import_jobs_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
+            BEGIN
+                IF NEW.import_job_id IS DISTINCT FROM OLD.import_job_id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+                   OR NEW.requested_by_user_id IS DISTINCT FROM OLD.requested_by_user_id OR NEW.target_form_definition_id IS DISTINCT FROM OLD.target_form_definition_id
+                   OR NEW.idempotency_key_digest IS DISTINCT FROM OLD.idempotency_key_digest OR NEW.request_digest_hex IS DISTINCT FROM OLD.request_digest_hex
+                   OR NEW.created_on IS DISTINCT FROM OLD.created_on THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_IDENTITY_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF (to_jsonb(NEW) - ARRAY['job_lease_owner_text','job_lease_expires_on']) = (to_jsonb(OLD) - ARRAY['job_lease_owner_text','job_lease_expires_on']) THEN
+                    RETURN NEW;
+                END IF;
+                IF NEW.import_job_revision <= OLD.import_job_revision THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_REVISION_NOT_INCREASED' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.authority_import_authorization_id IS NOT NULL AND NEW.authority_import_authorization_id IS DISTINCT FROM OLD.authority_import_authorization_id THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_AUTHORIZATION_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.authority_import_authorization_id IS NOT NULL AND (
+                       NEW.dry_run_digest_hex IS DISTINCT FROM OLD.dry_run_digest_hex OR NEW.parts_digest_hex IS DISTINCT FROM OLD.parts_digest_hex
+                       OR NEW.mapping_configuration_json IS DISTINCT FROM OLD.mapping_configuration_json OR NEW.job_seed_digest_hex IS DISTINCT FROM OLD.job_seed_digest_hex
+                       OR NEW.owner_subject_kind IS DISTINCT FROM OLD.owner_subject_kind OR NEW.owner_team_id IS DISTINCT FROM OLD.owner_team_id
+                       OR NEW.target_form_version_id IS DISTINCT FROM OLD.target_form_version_id OR NEW.import_source_format IS DISTINCT FROM OLD.import_source_format
+                       OR NEW.duplicate_resolution_json IS DISTINCT FROM OLD.duplicate_resolution_json OR NEW.duplicate_detection_enabled IS DISTINCT FROM OLD.duplicate_detection_enabled
+                       OR NEW.source_keyed_digest_hex IS DISTINCT FROM OLD.source_keyed_digest_hex OR NEW.source_digest_mac_key_version IS DISTINCT FROM OLD.source_digest_mac_key_version
+                       OR NEW.validator_rule_set_version IS DISTINCT FROM OLD.validator_rule_set_version OR NEW.job_seed_key_reference IS DISTINCT FROM OLD.job_seed_key_reference
+                       OR NEW.job_seed_attempt_id IS DISTINCT FROM OLD.job_seed_attempt_id OR NEW.approved_on IS DISTINCT FROM OLD.approved_on
+                       OR NEW.sealed_job_seed_bytes IS DISTINCT FROM OLD.sealed_job_seed_bytes AND NEW.sealed_job_seed_bytes IS NOT NULL
+                       OR NEW.job_seed_wrapped_key_bytes IS DISTINCT FROM OLD.job_seed_wrapped_key_bytes AND NEW.job_seed_wrapped_key_bytes IS NOT NULL) THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_APPROVAL_BINDING_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.terminal_on IS NOT NULL AND NEW.terminal_on IS DISTINCT FROM OLD.terminal_on
+                   OR OLD.artifacts_erased_on IS NOT NULL AND NEW.artifacts_erased_on IS DISTINCT FROM OLD.artifacts_erased_on THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_TIMESTAMP_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF NEW.import_job_state = OLD.import_job_state THEN
+                    IF OLD.import_job_state IN ('Completed','PartiallyCompleted','Failed','Cancelled','Quarantined','Stale') AND (
+                           (to_jsonb(NEW) - ARRAY['import_job_revision','job_modified_on','artifacts_erased_on','sealed_job_seed_bytes','job_seed_wrapped_key_bytes','job_lease_owner_text','job_lease_expires_on'])
+                           <> (to_jsonb(OLD) - ARRAY['import_job_revision','job_modified_on','artifacts_erased_on','sealed_job_seed_bytes','job_seed_wrapped_key_bytes','job_lease_owner_text','job_lease_expires_on'])
+                           OR NEW.sealed_job_seed_bytes IS DISTINCT FROM OLD.sealed_job_seed_bytes AND NEW.sealed_job_seed_bytes IS NOT NULL
+                           OR NEW.job_seed_wrapped_key_bytes IS DISTINCT FROM OLD.job_seed_wrapped_key_bytes AND NEW.job_seed_wrapped_key_bytes IS NOT NULL) THEN
+                        RAISE EXCEPTION 'IMPORT_JOB_TERMINAL' USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END IF;
+                IF (OLD.import_job_state, NEW.import_job_state) NOT IN (
+                    ('Created','Uploaded'), ('Created','Failed'), ('Created','Cancelled'),
+                    ('Uploaded','ScanPending'), ('Uploaded','Validated'), ('Uploaded','ReviewRequired'), ('Uploaded','Failed'), ('Uploaded','Cancelled'), ('Uploaded','Quarantined'), ('Uploaded','Stale'),
+                    ('ScanPending','Uploaded'), ('ScanPending','Validated'), ('ScanPending','ReviewRequired'), ('ScanPending','Failed'), ('ScanPending','Cancelled'), ('ScanPending','Quarantined'),
+                    ('Validated','ReviewRequired'), ('Validated','Approved'), ('Validated','Uploaded'), ('Validated','Failed'), ('Validated','Cancelled'), ('Validated','Quarantined'), ('Validated','Stale'),
+                    ('ReviewRequired','Validated'), ('ReviewRequired','Uploaded'), ('ReviewRequired','Failed'), ('ReviewRequired','Cancelled'), ('ReviewRequired','Quarantined'), ('ReviewRequired','Stale'),
+                    ('Approved','Processing'), ('Approved','Paused'), ('Approved','Failed'), ('Approved','Cancelled'), ('Approved','Stale'), ('Approved','Quarantined'),
+                    ('Processing','Paused'), ('Processing','Completed'), ('Processing','PartiallyCompleted'), ('Processing','Failed'), ('Processing','Cancelled'), ('Processing','Quarantined'), ('Processing','Stale'),
+                    ('Paused','Processing'), ('Paused','Failed'), ('Paused','Cancelled'), ('Paused','Quarantined'), ('Paused','Stale'), ('Paused','Completed'), ('Paused','PartiallyCompleted')) THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_TRANSITION_REFUSED' USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END
+            $guard$;
+
+            CREATE OR REPLACE FUNCTION public.import_job_rows_guard() RETURNS trigger
+            LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
+            BEGIN
+                IF NEW.import_job_row_id IS DISTINCT FROM OLD.import_job_row_id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.import_job_id IS DISTINCT FROM OLD.import_job_id
+                   OR NEW.item_ordinal IS DISTINCT FROM OLD.item_ordinal OR NEW.row_number IS DISTINCT FROM OLD.row_number
+                   OR NEW.item_path IS DISTINCT FROM OLD.item_path OR NEW.parent_item_path IS DISTINCT FROM OLD.parent_item_path
+                   OR NEW.item_form_definition_id IS DISTINCT FROM OLD.item_form_definition_id THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_ROW_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF (OLD.created_form_record_id IS NOT NULL AND NEW.created_form_record_id IS DISTINCT FROM OLD.created_form_record_id
+                    OR OLD.item_candidate_digest_hex IS NOT NULL AND NEW.item_candidate_digest_hex IS DISTINCT FROM OLD.item_candidate_digest_hex)
+                   AND EXISTS (SELECT 1 FROM public.import_jobs j WHERE j.import_job_id = OLD.import_job_id AND j.authority_import_authorization_id IS NOT NULL) THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_ROW_APPROVED_IMMUTABLE' USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD.row_outcome_code = 'Committed' AND NEW.row_outcome_code IS DISTINCT FROM 'Committed' THEN
+                    RAISE EXCEPTION 'IMPORT_JOB_ROW_COMMITTED_FINAL' USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END
+            $guard$;
+            """;
+
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "ledger_reconciled_on",
+                table: "import_jobs",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<int>(
+                name: "duplicate_mac_key_version",
+                table: "import_job_rows",
+                type: "integer",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "source_key_mac_hex",
+                table: "import_job_rows",
+                type: "character(64)",
+                fixedLength: true,
+                maxLength: 64,
+                nullable: true);
+
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_import_jobs_ledger_reconciled",
+                table: "import_jobs",
+                sql: "ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL");
+
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_import_job_rows_ledger_mac",
+                table: "import_job_rows",
+                sql: "(source_key_mac_hex IS NULL) = (duplicate_mac_key_version IS NULL) AND (source_key_mac_hex IS NULL OR (source_key_mac_hex ~ '^[0-9a-f]{64}$' AND duplicate_mac_key_version >= 1))");
+
+            migrationBuilder.Sql(GuardUpSql);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql(GuardDownSql);
+
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_import_jobs_ledger_reconciled",
+                table: "import_jobs");
+
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_import_job_rows_ledger_mac",
+                table: "import_job_rows");
+
+            migrationBuilder.DropColumn(
+                name: "ledger_reconciled_on",
+                table: "import_jobs");
+
+            migrationBuilder.DropColumn(
+                name: "duplicate_mac_key_version",
+                table: "import_job_rows");
+
+            migrationBuilder.DropColumn(
+                name: "source_key_mac_hex",
+                table: "import_job_rows");
+        }
+    }
+}

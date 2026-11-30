@@ -50,7 +50,7 @@ public sealed class C13ImportSchemaTests
                 "last_error_code", "mapping_configuration_json", "owner_subject_kind", "parts_digest_hex", "request_digest_hex", "source_keyed_digest_hex", "state_reason_code"],
             StringColumns<ImportJob>());
         Assert.Equal(["ciphertext_sha256_hex", "encryption_key_reference", "part_content_kind_name", "report_kind_name", "storage_object_key"], StringColumns<ImportJobPart>());
-        Assert.Equal(["item_candidate_digest_hex", "item_path", "parent_item_path", "row_issue_codes_json", "row_outcome_code"], StringColumns<ImportJobRow>());
+        Assert.Equal(["item_candidate_digest_hex", "item_path", "parent_item_path", "row_issue_codes_json", "row_outcome_code", "source_key_mac_hex"], StringColumns<ImportJobRow>());
         Assert.Equal(["duplicate_key_kind_name", "source_key_mac_hex"], StringColumns<ImportDuplicateKey>());
         Assert.Equal(["mac_key_reference"], StringColumns<ImportDuplicateMacKey>());
         foreach (var type in new[] { typeof(ImportJob), typeof(ImportJobPart), typeof(ImportJobRow), typeof(ImportDuplicateKey), typeof(ImportDuplicateMacKey) })
@@ -198,6 +198,44 @@ public sealed class C13ImportSchemaTests
         Assert.Equal(4, Regex.Count(migration, @"REVOKE ALL ON FUNCTION public\.import_[a-z_]+\(\) FROM PUBLIC;"));
         Assert.Contains("migrationBuilder.Sql(GuardSql);", migration, StringComparison.Ordinal);
         Assert.Contains("migrationBuilder.Sql(DropGuardSql);", migration, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 4): migration <c>BusinessC13ImportLedgerEvidence</c> replaces the job and row guards with exactly the
+    /// original functions plus the set-once rules of the stored source-key MAC and <c>ledger_reconciled_on</c> (which a terminal job's
+    /// same-state update may set), restores the originals on Down, and the stored MAC is 64 lowercase hex with its key version.
+    /// </summary>
+    [Fact]
+    public void TheLedgerEvidenceMigrationOnlyAddsTheSetOnceRulesToTheGuards()
+    {
+        var original = File.ReadAllText(MigrationPath);
+        var migration = File.ReadAllText(RepositoryPaths.Combine("src", "backend", "EnterpriseForms.Infrastructure", "Persistence", "Migrations", "20261130004939_BusinessC13ImportLedgerEvidence.cs"));
+        string Replaced(string text, string function) =>
+            Regex.Match(text, @"CREATE OR REPLACE FUNCTION public\." + Regex.Escape(function) + @"\(\).*?\$guard\$;", RegexOptions.Singleline).Value.Replace("CREATE OR REPLACE FUNCTION", "CREATE FUNCTION", StringComparison.Ordinal);
+        var up = migration[..migration.IndexOf("GuardDownSql", StringComparison.Ordinal)];
+        var down = migration[migration.IndexOf("GuardDownSql", StringComparison.Ordinal)..];
+
+        const string ReconciledOnce = "\n                   OR OLD.ledger_reconciled_on IS NOT NULL AND NEW.ledger_reconciled_on IS DISTINCT FROM OLD.ledger_reconciled_on THEN";
+        const string RowMacOnce = "                IF OLD.source_key_mac_hex IS NOT NULL AND (NEW.source_key_mac_hex IS DISTINCT FROM OLD.source_key_mac_hex OR NEW.duplicate_mac_key_version IS DISTINCT FROM OLD.duplicate_mac_key_version) THEN\n"
+            + "                    RAISE EXCEPTION 'IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE' USING ERRCODE = 'check_violation';\n"
+            + "                END IF;\n";
+        var jobs = Replaced(up, "import_jobs_guard");
+        Assert.Contains(ReconciledOnce, jobs, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Count(jobs, "'artifacts_erased_on','ledger_reconciled_on',"));
+        Assert.Equal(Guard(original, "import_jobs_guard"), jobs.Replace(ReconciledOnce, " THEN", StringComparison.Ordinal).Replace("'ledger_reconciled_on',", string.Empty, StringComparison.Ordinal));
+        var rows = Replaced(up, "import_job_rows_guard");
+        Assert.Contains(RowMacOnce, rows, StringComparison.Ordinal);
+        Assert.Equal(Guard(original, "import_job_rows_guard"), rows.Replace(RowMacOnce, string.Empty, StringComparison.Ordinal));
+        Assert.Equal(Guard(original, "import_jobs_guard"), Replaced(down, "import_jobs_guard"));
+        Assert.Equal(Guard(original, "import_job_rows_guard"), Replaced(down, "import_job_rows_guard"));
+        Assert.Contains("migrationBuilder.Sql(GuardUpSql);", migration, StringComparison.Ordinal);
+        Assert.Contains("migrationBuilder.Sql(GuardDownSql);", migration, StringComparison.Ordinal);
+
+        var row = Model.FindEntityType(typeof(ImportJobRow))!;
+        var mac = row.GetCheckConstraints().Single(c => c.Name == "ck_import_job_rows_ledger_mac").Sql;
+        Assert.Contains("source_key_mac_hex ~ '^[0-9a-f]{64}$'", mac, StringComparison.Ordinal);
+        Assert.Contains("(source_key_mac_hex IS NULL) = (duplicate_mac_key_version IS NULL)", mac, StringComparison.Ordinal);
+        Assert.Contains("ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL", Model.FindEntityType(typeof(ImportJob))!.GetCheckConstraints().Single(c => c.Name == "ck_import_jobs_ledger_reconciled").Sql, StringComparison.Ordinal);
     }
 
     [Fact]

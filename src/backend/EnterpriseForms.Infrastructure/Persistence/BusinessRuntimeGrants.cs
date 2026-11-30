@@ -86,10 +86,10 @@ public static class BusinessRuntimeGrants
             "job_seed_key_reference", "job_seed_attempt_id", "job_seed_digest_hex", "authority_import_authorization_id", "owner_subject_kind", "owner_team_id", "duplicate_detection_enabled",
             "duplicate_resolution_json", "job_lease_owner_text", "job_lease_expires_on", "registration_attempt_number", "pacing_reserved_until", "item_count", "valid_item_count", "error_item_count", "excluded_item_count",
             "document_entry_count", "committed_item_count", "registered_only_item_count", "not_started_item_count", "rejected_document_count", "committed_document_version_count", "last_error_code",
-            "state_reason_code", "consecutive_failure_count", "dry_run_completed_on", "approved_on", "expires_on", "terminal_on", "artifacts_erased_on", "job_modified_on",
+            "state_reason_code", "consecutive_failure_count", "dry_run_completed_on", "approved_on", "expires_on", "terminal_on", "artifacts_erased_on", "ledger_reconciled_on", "job_modified_on",
         ],
         ["import_job_parts"] = ["wrapped_data_key_bytes", "encryption_key_reference", "ciphertext_byte_length", "plaintext_byte_length", "ciphertext_sha256_hex", "part_committed_on", "part_purged_on"],
-        ["import_job_rows"] = ["row_outcome_code", "row_issue_codes_json", "created_form_record_id", "item_candidate_digest_hex", "document_entry_count", "committed_document_version_count", "row_modified_on"],
+        ["import_job_rows"] = ["row_outcome_code", "row_issue_codes_json", "created_form_record_id", "item_candidate_digest_hex", "duplicate_mac_key_version", "source_key_mac_hex", "document_entry_count", "committed_document_version_count", "row_modified_on"],
         ["field_definitions"] = ["field_display_name", "field_description", "field_definition_revision", "modified_on", "modified_by_user_id", "field_classification", "field_protection_mode", "protection_policy_revision", "protection_changed_on", "protection_changed_by_user_id", "protection_authority_command_id"],
     };
 

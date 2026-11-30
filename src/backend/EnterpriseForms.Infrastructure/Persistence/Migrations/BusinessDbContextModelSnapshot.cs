@@ -3645,6 +3645,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("last_error_code");
 
+                    b.Property<DateTimeOffset?>("LedgerReconciledOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ledger_reconciled_on");
+
                     b.Property<string>("MappingConfigurationJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("mapping_configuration_json");
@@ -3783,6 +3787,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_jobs_erased", "artifacts_erased_on IS NULL OR (terminal_on IS NOT NULL AND sealed_job_seed_bytes IS NULL)");
 
                             t.HasCheckConstraint("ck_import_jobs_format", "import_source_format IS NULL OR import_source_format IN ('Csv','Json','JsonArchive')");
+
+                            t.HasCheckConstraint("ck_import_jobs_ledger_reconciled", "ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL");
 
                             t.HasCheckConstraint("ck_import_jobs_owner", "(owner_subject_kind = 'User' AND owner_team_id IS NULL) OR (owner_subject_kind = 'Team' AND owner_team_id IS NOT NULL)");
 
@@ -3925,6 +3931,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("document_entry_count");
 
+                    b.Property<int?>("DuplicateMacKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("duplicate_mac_key_version");
+
                     b.Property<Guid>("ImportJobId")
                         .HasColumnType("uuid")
                         .HasColumnName("import_job_id");
@@ -3972,6 +3982,12 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("row_outcome_code");
 
+                    b.Property<string>("SourceKeyMacHex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("source_key_mac_hex")
+                        .IsFixedLength();
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -3995,6 +4011,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_import_job_rows_committed", "row_outcome_code <> 'Committed' OR created_form_record_id IS NOT NULL");
 
                             t.HasCheckConstraint("ck_import_job_rows_digest", "item_candidate_digest_hex IS NULL OR item_candidate_digest_hex ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_import_job_rows_ledger_mac", "(source_key_mac_hex IS NULL) = (duplicate_mac_key_version IS NULL) AND (source_key_mac_hex IS NULL OR (source_key_mac_hex ~ '^[0-9a-f]{64}$' AND duplicate_mac_key_version >= 1))");
 
                             t.HasCheckConstraint("ck_import_job_rows_numbers", "item_ordinal >= 0 AND row_number >= 1 AND document_entry_count >= 0 AND committed_document_version_count >= 0");
 

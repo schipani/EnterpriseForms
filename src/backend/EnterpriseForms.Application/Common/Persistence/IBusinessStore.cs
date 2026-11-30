@@ -601,6 +601,12 @@ public interface IBusinessScope : IAsyncDisposable
     /// <summary>Sweeper (service identity): open jobs past <c>expires_on</c>, and terminal jobs whose artifacts are due for erasure at <paramref name="erasableTerminalBefore"/> (tracked).</summary>
     Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsDueForSweepAsync(DateTimeOffset now, DateTimeOffset erasableTerminalBefore, int limit, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Sweeper (service identity), owner decision 2026-11-29 (item 4): terminal, approved jobs with duplicate detection whose duplicate ledger has
+    /// not yet been reconciled with the Authority's evidence (<c>ledger_reconciled_on</c> unset), oldest first (tracked). Independent of erasure.
+    /// </summary>
+    Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingLedgerReconciliationAsync(int limit, CancellationToken cancellationToken);
+
     /// <summary>The organization's duplicate-ledger MAC key versions, ascending.</summary>
     Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken);
 

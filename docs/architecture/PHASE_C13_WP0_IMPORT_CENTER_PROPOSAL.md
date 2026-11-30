@@ -690,12 +690,33 @@ Second focused AI review (one Claude Code subagent, 2026-11-29; not an independe
   bound form version id with another layout digest (`IMPORT_LAYOUT_TAMPERED`; published versions are immutable, a new version id stays
   `Stale`) and an upload session reporting another chunk size than the pipeline's 4 MiB (`IMPORT_DOCUMENT_EVIDENCE_MISMATCH`) are integrity
   failures with an incident.
-- **Duplicate ledger backfill (B2).** The record's commit at the Authority precedes its ledger entry, so a crash or a ledger failure in
-  between (for example the duplicate-ledger MAC key not unwrappable) leaves a committed record without an entry. Each step, before it
-  commits anything, and the job's completion write the entry for every record the Authority's evidence shows committed by the import
-  whose record key MAC is in no retained key version of the ledger (an entry of another import for the same key suffices); an
-  unavailable MAC key pauses the step. Residual: a job that is cancelled, stopped or expired by the sweeper between such a crash and its
-  next step is not backfilled (those paths do not re-plan the source), so a later import of that record key is not flagged.
+- **Duplicate ledger evidence (B2; owner decision 2026-11-29: the earlier residual is not accepted and is corrected).** The record's
+  commit at the Authority precedes its ledger entry, so a crash or a failure in between leaves a committed record without an entry. The
+  duplicate semantics of §3.9 are unchanged (an entry per committed import item and per committed source, every retained MAC key version
+  checked, an explicit choice per collision, no silent merge, no value matching); what changes is where the entry's evidence lives:
+  - **At approval** (option (b) of the decision), under the organization's current `import-duplicate-mac` key (version 1 is created then if
+    the organization has none, instead of at the first commit), the business computes the keyed source-key MAC of every approved item that
+    carries a source record key and stores it, with its key version, on the item's `import_job_rows` row (`source_key_mac_hex`,
+    `duplicate_mac_key_version`; never the key or the source key); when the dry run computed no keyed source digest, it is computed now and
+    stored on the job. The guard keeps both once set (new migration `BusinessC13ImportLedgerEvidence`). An unavailable MAC key or storage
+    answers the approval 503 before the Authority is asked; nothing is approved.
+  - **Every ledger write** (after a commit, at the start of each step, and in the transaction that ends the job, whatever ends it:
+    completion, cancellation, a stop, the sweeper's expiry) takes the entries from these stored MACs and the Authority's evidence
+    (`FirstContentCommittedUnderImport`; the ledger's record id is the evidence's deterministic derived id), under the organization's import
+    lock, idempotently. It needs neither the source, the job seed nor the MAC key, creates no record and calls nothing; so cancellation,
+    expiry and the source's erasure can neither erase nor prevent it, and an unavailable MAC key during cleanup loses nothing. The MAC key
+    is still needed before a commit (the duplicate check of §3.14 "Duplicates after approval"), where its absence pauses the step before
+    anything is created; that check also verifies that the stored MAC is the item's own.
+  - **When the job ends without readable Authority evidence** (a stop whose evidence read failed), `import_jobs.ledger_reconciled_on` stays
+    unset and the sweeper reconciles the job later from the workload's `GetImportEvidence` (the evidence path it already uses; no user
+    impersonation), retrying while the Authority is unavailable. This pass is independent of erasure: erasure keeps its approved windows
+    (§3.12: 7 days after the end, or at once for an abandoned approval) and neither waits for nor prevents the reconciliation.
+  - A stored MAC that is missing for an approved keyed item, or that is not the item's own, can only come from a rewrite outside the runtime
+    role; the step stops the job (`IMPORT_DIGEST_MISMATCH`, integrity incident) before anything is created.
+  - Tests: `C13ImportLedgerEvidenceTests` (crash after create then cancel; then sweeper expiry; MAC key unavailable during both; a job ended
+    without evidence reconciled by the sweeper before and after erasure; a removed or rewritten stored MAC; no MAC without duplicate
+    detection) and `C13ImportSecondReviewTests` (B2). The second B2 test changed with this design: an unavailable MAC key now pauses the step
+    at the pre-commit check with nothing created (it could previously fail the ledger write after a create).
 - **Pacing hint (B6).** An advance of a `Processing` job whose next work is registering records, while the organization's pacing budget
   has room for none, does nothing (no lease, CheckImport, evidence read or re-plan) and answers the job with the new optional response
   field `retryAfterMilliseconds` (OpenAPI and generated client regenerated); the runner waits that long (at most 10 s). The decision uses
@@ -747,7 +768,9 @@ Content already committed stays committed and is reported; nothing partial becom
   - `sealed_job_seed_bytes`, `job_seed_key_reference`, `authority_import_authorization_id`, `owner_subject_kind`, `owner_team_id`;
   - lease columns, evidence-derived counts, `expires_on`, `idempotency_key_digest`.
 - `import_job_parts`.
-- `import_job_rows`, with `row_number`, `item_path`, `row_outcome_code` and `created_form_record_id`; display hints.
+- `import_job_rows`, with `row_number`, `item_path`, `row_outcome_code` and `created_form_record_id`; display hints. From the approval on,
+  `source_key_mac_hex` and `duplicate_mac_key_version` hold the keyed source-key MAC of an approved keyed item (owner decision 2026-11-29,
+  §3.14), set once; `import_jobs.ledger_reconciled_on` records that the ledger holds every committed record's entry.
 - `import_duplicate_keys`, with `duplicate_mac_key_version` and `source_key_mac_hex`.
 - `import_duplicate_mac_keys` (review 2, M5): one row per organization and key version, with `duplicate_mac_key_version`,
   `wrapped_mac_key_bytes`, `mac_key_reference` (the `import-duplicate-mac` wrap reference) and `mac_key_created_on`; the MAC key is

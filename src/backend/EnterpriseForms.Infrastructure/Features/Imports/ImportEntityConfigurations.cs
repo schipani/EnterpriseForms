@@ -68,6 +68,7 @@ public sealed class ImportJobConfiguration : IEntityTypeConfiguration<ImportJob>
                 + " AND (import_job_state NOT IN ('Approved','Processing','Paused','Completed','PartiallyCompleted') OR authority_import_authorization_id IS NOT NULL)");
             t.HasCheckConstraint("ck_import_jobs_terminal", "(import_job_state IN ('Completed','PartiallyCompleted','Failed','Cancelled','Quarantined','Stale')) = (terminal_on IS NOT NULL)");
             t.HasCheckConstraint("ck_import_jobs_erased", "artifacts_erased_on IS NULL OR (terminal_on IS NOT NULL AND sealed_job_seed_bytes IS NULL)");
+            t.HasCheckConstraint("ck_import_jobs_ledger_reconciled", "ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL");
         });
     }
 }
@@ -116,6 +117,7 @@ public sealed class ImportJobRowConfiguration : IEntityTypeConfiguration<ImportJ
         builder.Property(r => r.RowOutcomeCode).HasMaxLength(40);
         builder.Property(r => r.RowIssueCodesJson).HasColumnType("jsonb");
         builder.Property(r => r.ItemCandidateDigestHex).HasMaxLength(64).IsFixedLength();
+        builder.Property(r => r.SourceKeyMacHex).HasMaxLength(64).IsFixedLength();
         builder.HasIndex(r => new { r.ImportJobId, r.ItemOrdinal }).IsUnique().HasDatabaseName("uq_import_job_rows_ordinal");
         builder.HasIndex(r => new { r.ImportJobId, r.ItemPath }).IsUnique().HasDatabaseName("uq_import_job_rows_path");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_import_job_rows_tenant");
@@ -128,6 +130,7 @@ public sealed class ImportJobRowConfiguration : IEntityTypeConfiguration<ImportJ
             t.HasCheckConstraint("ck_import_job_rows_parent", "parent_item_path IS DISTINCT FROM item_path");
             t.HasCheckConstraint("ck_import_job_rows_digest", "item_candidate_digest_hex IS NULL OR item_candidate_digest_hex ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("ck_import_job_rows_committed", "row_outcome_code <> 'Committed' OR created_form_record_id IS NOT NULL");
+            t.HasCheckConstraint("ck_import_job_rows_ledger_mac", "(source_key_mac_hex IS NULL) = (duplicate_mac_key_version IS NULL) AND (source_key_mac_hex IS NULL OR (source_key_mac_hex ~ '^[0-9a-f]{64}$' AND duplicate_mac_key_version >= 1))");
         });
     }
 }
