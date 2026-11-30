@@ -11,8 +11,8 @@ namespace EnterpriseForms.Application.Features.Imports;
 
 /// <summary>
 /// Business configuration section <c>Imports</c> (WP-0 §3.11 and §8 engineering defaults; PB-09: validated at startup, never larger than the
-/// defaults). <see cref="RequireArchiveRequesterBinding"/> is design interpretation I-11 (an archive is importable only by its export requester;
-/// the owner may relax it). <see cref="TrustedSealKeyFingerprints"/> as for exports (empty: the Authority's pins alone, Development/Test).
+/// defaults). <see cref="RequireArchiveRequesterBinding"/> is I-11, approved by the owner for C13 (C-221): an archive is importable only by its
+/// export requester, and the binding cannot be disabled. <see cref="TrustedSealKeyFingerprints"/> as for exports (empty: the Authority's pins alone, Development/Test).
 /// </summary>
 public sealed class ImportOptions
 {
@@ -56,6 +56,10 @@ public sealed class ImportOptions
     /// <summary>Consecutive transient failures before a processing job fails.</summary>
     public int MaximumConsecutiveFailures { get; set; } = 5;
 
+    /// <summary>
+    /// I-11 (owner decision C-221, 2026-11-30): approved for C13 — a signed archive is importable only by the user who requested its export.
+    /// It cannot be relaxed by configuration (<see cref="Validate"/> refuses false); broader authorized migration is Phase C17 scope.
+    /// </summary>
     public bool RequireArchiveRequesterBinding { get; set; } = true;
 
     public List<string> TrustedSealKeyFingerprints { get; set; } = [];
@@ -75,6 +79,11 @@ public sealed class ImportOptions
             || SweepBatchSize is < 1 or > 50 || MaximumConsecutiveFailures is < 1 or > 5 || TrustedSealKeyFingerprints.Any(f => !ExportManifestSealV1.IsDigestHex(f)))
         {
             throw new InvalidOperationException("Imports: bounds outside the WP-0 §3.11/§8 defaults (never larger), or a trusted seal fingerprint that is not lower-case SHA-256 hex; refusing to start.");
+        }
+
+        if (!RequireArchiveRequesterBinding)
+        {
+            throw new InvalidOperationException("Imports: RequireArchiveRequesterBinding cannot be disabled (I-11, C-221: only the export requester imports a signed archive; broader migration is Phase C17); refusing to start.");
         }
     }
 }
