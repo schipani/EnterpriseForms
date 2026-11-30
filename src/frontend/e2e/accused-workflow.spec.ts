@@ -1,24 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openFieldConfig, placeFromPicker } from "./support";
+import { openFieldConfig, placeFromPicker, signIn, signOut } from "./support";
 
 /**
  * Full Accused vertical slice in a real browser: designer sign-in → create and publish AccusedAddress and Accused forms
  * (fields, relationship, document collection, 4-column layout) → clerk sign-in → create an Accused record → add two
  * addresses → upload documents while navigating away → verify Ready state, download link, activity, access denial.
+ * Sign-in uses the shared `support.ts` helper, so this writing spec, like the others, refuses an origin the global setup did not verify.
+ * C12-VF1 R8: since Phase C10 the Sharing and access tab lists the shares ("Shares (0 active)") instead of the removed "No shares"
+ * sentence, and creating or revoking a share is a human share command that needs the (development-only) step-up confirmation.
  */
 const run = Date.now().toString(36);
-
-async function signIn(page: Page, persona: "owner" | "designer" | "clerk" | "reader") {
-  await page.goto("/login");
-  await page.getByRole("button", { name: new RegExp("\\(" + persona + "\\)$") }).click();
-  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
-}
-
-async function signOut(page: Page) {
-  await page.getByRole("button", { name: /Account menu/ }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Sign in", exact: true })).toBeVisible();
-}
 
 async function addField(page: Page, name: string, type: string, options?: string) {
   await page.getByRole("tab", { name: /^Fields/ }).click();
@@ -241,12 +232,16 @@ test.describe.serial("Stage B Accused workflow", () => {
     await signIn(page, "clerk");
     await page.goto(recordUrl);
     await page.getByRole("tab", { name: "Access" }).click();
-    await expect(page.getByText("No shares. Only the owner can see this record.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Shares (0 active)" })).toBeVisible();
+    await expect(page.getByText("No shares to display.")).toBeVisible();
     await page.getByRole("button", { name: "Share fields" }).click();
     const shareDialog = page.getByRole("dialog", { name: "Share fields of this record" });
     await shareDialog.getByRole("combobox", { name: /Person/ }).click();
     await page.getByRole("option", { name: /Riley Reader/ }).click();
     await shareDialog.getByRole("checkbox", { name: "Given name" }).check();
+    // Without the step-up confirmation the share cannot be sent (C10).
+    await expect(shareDialog.getByRole("button", { name: "Share", exact: true })).toBeDisabled();
+    await shareDialog.getByRole("checkbox", { name: "Confirm with the development-only step-up" }).check();
     await shareDialog.getByRole("button", { name: "Share", exact: true }).click();
     await expect(shareDialog).toBeHidden();
     const shareRow = page.getByRole("row", { name: /Riley Reader/ });
@@ -278,6 +273,8 @@ test.describe.serial("Stage B Accused workflow", () => {
     await page.getByRole("tab", { name: "Access" }).click();
     await page.getByRole("row", { name: /Riley Reader/ }).getByRole("button", { name: "Revoke" }).click();
     const revokeDialog = page.getByRole("dialog", { name: "Revoke this share?" });
+    await expect(revokeDialog.getByRole("button", { name: "Revoke share" })).toBeDisabled();
+    await revokeDialog.getByRole("checkbox", { name: "Confirm with the development-only step-up" }).check();
     await revokeDialog.getByRole("button", { name: "Revoke share" }).click();
     await expect(revokeDialog).toBeHidden();
     await expect(page.getByRole("row", { name: /Riley Reader/ }).getByText("Revoked")).toBeVisible();

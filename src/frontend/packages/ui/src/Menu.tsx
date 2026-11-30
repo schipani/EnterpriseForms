@@ -2,8 +2,14 @@ import * as RadixDropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { ReactNode } from "react";
 import { Button } from "./Button";
 
-/** Shared dropdown-menu styling (row actions, the account menu, the designer's menus): one look for every menu. */
-export const menuContentClass = "z-50 min-w-48 rounded-control border border-input bg-surface p-1 shadow-lg";
+/**
+ * Shared dropdown-menu styling (row actions, the account menu, the designer's menus): one look for every menu. The content never grows
+ * past the room Radix measures between the trigger and the viewport edge; a longer menu scrolls inside itself, so at 400% zoom (a 320x256
+ * CSS px viewport) every item, including the account menu's Sign out, stays reachable by pointer as well as keyboard (C12-VF1 F1, WCAG
+ * 2.2 1.4.10). Arrow keys still move focus item by item and the focused item is scrolled into view.
+ */
+export const menuContentClass =
+  "z-50 min-w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overflow-x-hidden overscroll-contain rounded-control border border-input bg-surface p-1.5 shadow-lg";
 export const menuItemClass = "flex min-h-10 w-full cursor-default items-center rounded-control px-3 text-left text-control outline-none data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground";
 const itemClass = menuItemClass;
 

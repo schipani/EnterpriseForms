@@ -106,6 +106,25 @@ test.describe("Phase C7 M3 verified field search", () => {
     await signOut(page);
   });
 
+  // C12-VF1 R8 (PHASE_C12_WP0_EXPORT_CENTER_PROPOSAL.md §18): the PG-015 "Export results" entry point of the Export Center. The verified
+  // result ids travel to PG-068 in navigation state, never in the address; the builder opens with the search results as its scope.
+  test("PG-015 Export results opens the export builder (PG-068) with the search results as its scope", async ({ page }) => {
+    await signIn(page, "clerk");
+    await openForm(page, formName);
+    await choose(page, condition(page, 1), "Field", "Exhibit count");
+    await choose(page, condition(page, 1), "Condition", "Between (inclusive)");
+    await condition(page, 1).getByRole("textbox", { name: "From" }).fill("10");
+    await condition(page, 1).getByRole("textbox", { name: "To" }).fill("14");
+    await page.getByRole("button", { name: "Search records" }).click();
+    await expect(page.getByText("Showing 1–5 of 5 matching records")).toBeVisible();
+    await page.getByRole("button", { name: "Export results" }).click();
+    await expect(page).toHaveURL(/\/app\/exports\/new$/);
+    await expect(page.getByRole("heading", { level: 1, name: "New export" })).toBeVisible();
+    await expect(page.getByText("The 5 records of your search results.")).toBeVisible();
+    expect(page.url()).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+    await signOut(page);
+  });
+
   test("1. a security administrator approves a field from Search approvals without Designer or record access", async ({ page }) => {
     await signIn(page, "security");
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Organization", exact: true }).click();

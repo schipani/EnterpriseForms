@@ -1239,3 +1239,72 @@ requires missing accepted bytes to be treated as an integrity failure, never sub
 - A missing **container** on a committed area is a retryable outage without an incident (configuration fault vs a storage-level
   writer cannot be told apart here).
 - The pre-existing `DOCUMENT_DOWNLOADED` audit event is written before streaming, so a refused download also leaves it.
+
+## 20. C12-VF1 — verification follow-up (C-217; owner authorization of 2026-11-29; test-only; NOT complete)
+
+Executed on a fresh isolated `enterpriseforms-sectest` stack built from integrated product code `main` `e24f9d9d` (C12 as merged at
+`997efaa6`, unchanged since), with real Authority, SpiceDB, Vault Transit, Azurite and PostgreSQL. No product code changed; the §16 and
+§17 records stand as written.
+
+| # | Closure criterion (§18) | Result | Evidence |
+|---|---|---|---|
+| R1 | Crash after the Authority bind, before `Ready` | **Passed.** A test-only superuser trigger held the business `Ready` UPDATE after `BindPublication` committed; the API was killed. After restart: `Ready`, the same `published_on` and statement signature, one `ExportPublished` journal entry, no revocation, no `PUBLICATION_CONFLICT`, one manifest part, manifest digest = Authority digest, download verified. The first run (`20261129-122902-f546fb7f`) failed because publication spans more than one step; the test was corrected to keep advancing until the bind | Stage B `C12VerificationFollowUpTests` 6/6, run `20261129-125233-11d8c271` |
+| R2 | A part key wrapped under another purpose's key, with a matching reference | **Passed** for the sectest business key infrastructure, which is the local development keyring (compose `Encryption__KeyProvider: LocalDevelopment`; Vault Transit for business keys is only the optional `compose.encryption-vault.yaml` overlay, not executed). Four variants: re-wrapped under `document` with a `document` reference, under `document` with the original reference, under `field-value` — each refused before the first byte with invalidation, incident and Authority revocation — and a control re-wrapped under `export-artifact` itself, which downloads (proving the test's key mirror is exact) | same run |
+| R3 | Organization switch during a download | **Not executable as written.** The product has no organization switch: MO-2 ("Organization switching… no switcher now", C8 onboarding §MO) and MO-4/MO-5 (one identity in two organizations) are not built. Executed instead: a download authorization used from the same person's assertion naming another organization is refused with no byte and the job stays usable in its own organization (passed, same run); sign-out and another session during a stream were already shown in C-211. **Owner decision required** (§20.1) | same run |
+| R4 | Live-state axe of export status, cancellation and failure | **Passed.** `c12-pages.spec.ts`: PG-026 Paused (resume required), Invalidated and Failed cards, the cancellation dialog (axe at the five widths and zooms, focus back on "Cancel export" after "Keep it", on the card heading after cancelling) and the Cancelled card. Failed is produced by a hostile superuser delete of value rows through the stack's attacker-SQL container (no API path leads to `Failed`); a retryable Failed card is not covered | Playwright 17/17 (c12-pages and pb14 together, run ended 13:18:36 EST) |
+| R8 | Three stale specs corrected; PG-015 "Export results" exercised | **Partly passed.** `accused-workflow.spec.ts` 2/2, `pb14-accessibility.spec.ts` 8/8 (self-contained; sign-out at a desktop size, see F1), `field-search-execution.spec.ts` including the new PG-015 "Export results" test, passed. `records-workspace.spec.ts`: setup and two tests pass; **"Concurrent saves never overwrite silently" fails** on finding F2 (below). That assertion had not run since C10 because the spec failed at setup | Playwright runs ended 12:50:14 and 13:10:29 EST |
+
+**Findings (test-only authorization: recorded, not corrected; separate correction authorization requested):**
+- **F1 — account menu unreachable at 400% zoom.** At 320×256 CSS px the account dropdown (`AppShellLayout`, `menuContentClass`) has no
+  maximum height or scroll, so its lower items, including "Sign out", lie outside the viewport and cannot be reached with a pointer
+  (WCAG 2.2 1.4.10 reflow). Keyboard arrows still move to them. Suggested correction: bound the menu content by Radix's available
+  height with vertical scrolling, plus a test at 320×256.
+- **F2 — stale record overview after the editor learned a newer revision.** The other user saved revision 4; the editor showed it
+  ("Their saved value") and the user took their value; returning to the record overview showed revision 3 with the old value for at
+  least 60 s, until a manual refresh. Either a cache-invalidation defect (the edit path does not invalidate the overview query when it
+  learns of a newer revision) or a caching change accepted since C4 that makes the expectation stale. **Owner decision:** treat as a
+  defect (narrow correction) or accept and update the spec.
+
+### 20.1 Status
+
+**C12-VF1 is not complete:** R3 cannot pass without an organization switch, and R8 has one failing assertion pending F2. C12 formal
+acceptance remains blocked by C12-VF1. Required owner decisions: (1) R3 — accept the executed substitute and move the mid-stream switch
+case to MO-2's own verification, or keep it blocking until MO-2 exists; (2) F2 — defect or accepted behaviour; (3) authorization of a
+narrow F1 correction. R5 and R6 remain staging and production evidence (§18).
+
+### 20.2 Owner decisions and corrections (C-219; owner decisions of 2026-11-29; not acceptance)
+
+- **R3 (organization switch during a download).** The owner approved the substitute **within its tested scope only**: the use of a
+  download authorization from the same person's assertion naming another organization was tested and refused (Stage B
+  `C12VerificationFollowUpTests`, runs `20261129-125233-11d8c271` and `20261129-192737-25a1ff85`). **An actual organization switch during an
+  active download was not tested**, because the product does not implement organization switching. The original scenario is **not**
+  recorded as executed. The real switching test is transferred to MO-2 as a mandatory acceptance criterion
+  (`PHASE_C8_ORGANIZATION_ONBOARDING_OWNER_RECOVERY.md` MO-2): MO-2 is not accepted without verifying that a switch invalidates or terminates
+  an active export download.
+- **F1 corrected** (`cba6424a`, review corrections `b23ff073`). The shared menu content (`packages/ui` `menuContentClass`) is bounded by
+  Radix's measured available height and scrolls; focus, arrow keys, roles and Escape are unchanged; padding leaves room for the global
+  focus outline. Verified: `pb14-accessibility.spec.ts` signs out at 320×256 in every scan test and a new test reaches every account menu
+  action at 320×256 by pointer and keyboard, with an axe scan of the open menu scoped to the menu (a modal Radix menu marks the rest of the
+  page `aria-hidden`; axe's `aria-hidden-focus` accepts that for dialogs only — the closed page is scanned by the same tests).
+- **F2 corrected** (`ae182c4b`, review corrections `b23ff073`). Root cause: after a conflicting save or a reapply/discard reload the
+  editor refreshed only its own projection; the overview's cached projection stayed fresh for 15 s with no focus refetch. Now the
+  editor marks the other record reads stale (overview, list, history, the record's activity, related-list summaries) when it learns a
+  newer revision — on a conflict, on a reload, or when its own load is already newer — and drops its projection when it closes. Unsaved
+  values and the If-Match base are untouched; no polling. Verified with two authenticated users and real revisions:
+  `records-workspace.spec.ts` "Concurrent saves never overwrite silently" passes (the remaining R8 assertion).
+- **Runs** (fresh isolated sectest stack, `ae182c4b`/`b23ff073`): Stage B `C12VerificationFollowUpTests` 6/6 `20261129-192737-25a1ff85`
+  (R1, R2 and the R3 substitute re-executed); Playwright at `ae182c4b`: 43 passed, 1 failed (the unscoped open-menu axe scan,
+  `aria-hidden-focus`, corrected), 2 not run (serial); Playwright at `b23ff073`: pb14, records-workspace, navigation-header,
+  action-icons, people-administration **35/35 passed**; c12-pages and designer-ux passed at `ae182c4b`. vitest 744/744 (one earlier run under
+  machine load had 3 timing failures in `PeopleDirectoryPage.test.tsx`, 22/22 alone; recorded).
+- **AI review** (fresh-context Claude Code subagent, not independent human review): no blocking; 1 material (the open-menu axe scan, a
+  false positive, corrected) and 6 minor (the editor's own newer load, the cached edit base, activity and related summaries, outline
+  clipping, horizontal overflow, test strength — corrected except test strength, which the live run covers). Out of scope, pre-existing,
+  for the owner: a failed reload refetch is not distinguished from a successful one (`EditRecordPage` `loadLatest`; safe by If-Match), and
+  a 403/404 revocation in the editor does not remove cached record reads (a cached overview can render for up to 15 s; CLAUDE.md requires
+  revocation to invalidate cached projections).
+- **R4** unchanged (passed, §20). The retryable `Failed` card remains uncovered; a decision on adding it via a controlled outage is
+  requested with the C13 verification report.
+
+**Status:** every C12-VF1 closure criterion that can be executed is met (R1, R2, R4, R8; R3 within its approved substitute scope, with
+the switching test transferred to MO-2). R5 and R6 remain staging and production evidence (§18). C12 formal acceptance remains pending.

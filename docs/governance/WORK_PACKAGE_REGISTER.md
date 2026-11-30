@@ -328,3 +328,19 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** formal C10/C11/C12 acceptance, production or Azure change.
 
 **Next permitted step:** conditional integration of this PR; C13 document import may integrate after it.
+
+## Direct development checkpoint 25 — 2026-11-29 (C12-VF1 executed, not complete; C-217)
+
+- **Passed:** R1, R2, R4; R3 cross-organization part; R8 except one records-workspace assertion.
+- **Open:** R3 mid-stream organization switch (no switcher, MO-2); F2 (stale overview); F1 (menu reflow at 400% zoom).
+- **Not done:** product changes (test-only authorization), C12 formal acceptance.
+
+**Next permitted step:** the owner's decisions on R3 and F2 and an F1 correction authorization; this PR stays open.
+
+## Direct development checkpoint 27 — 2026-11-29 (C12-VF1 decisions applied and corrections verified; C-219)
+
+- **Closed within scope:** R1, R2, R4, R8; R3 substitute approved within its tested scope; F1, F2 corrected and verified.
+- **Transferred:** the live organization-switch download test to MO-2 (mandatory acceptance criterion).
+- **Not done:** C12 formal acceptance; R5/R6 staging and production evidence.
+
+**Next permitted step:** conditional integration of PR #98 under the owner's stated conditions.
