@@ -9,7 +9,7 @@ import { ErrorPanel } from "../../support";
 import { isDirty, mergeEdits, withholdUnaccepted, type EditSnapshot, type FieldConflict } from "../components/editMerge";
 import { editableTargets, layoutValues, parseProjectionLayout, toGroupInfos, toGroups, toRendererFields, toValueMap } from "../components/recordModel";
 import { EditLayoutNotice } from "../components/VersionLayoutNotice";
-import { invalidateRecordReadsAfterNewerRevision, recordEditQueryKey } from "../components/recordCache";
+import { invalidateRecordReadsAfterNewerRevision, recordEditQueryKey, recordSideReads } from "../components/recordCache";
 
 /** The version of the record this editing session is based on: layout, fields and values all come from it (C-31). */
 interface EditBase {
@@ -80,6 +80,21 @@ export function EditRecordPage() {
     }
   }, [projection.data, base]);
 
+  // C12-VF1 review m1: the editor's own load may already show a newer saved revision than the overview holds; mark the other record
+  // reads stale so the overview shows it when the user returns. Review m2: the editor's projection is dropped when the editor closes,
+  // so a later visit starts from a fresh read, never from a cached older base.
+  const loadedRevision = projection.data ? Number(projection.data.record.contentRevision) : null;
+  useEffect(() => {
+    if (loadedRevision === null) {
+      return;
+    }
+    const overview = queryClient.getQueryData<{ record: { contentRevision: number | string } }>(["records", "projection", formRecordId]);
+    if (overview && Number(overview.record.contentRevision) < loadedRevision) {
+      void invalidateRecordReadsAfterNewerRevision(queryClient, formRecordId);
+    }
+  }, [loadedRevision, formRecordId, queryClient]);
+  useEffect(() => () => queryClient.removeQueries({ queryKey: recordEditQueryKey(formRecordId), exact: true }), [formRecordId, queryClient]);
+
   const dirty = base !== null && !revoked && isDirty(base.snapshot, { values, groups });
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -96,7 +111,7 @@ export function EditRecordPage() {
       api.records.update(formRecordId, { expectedContentRevision: payload.revision, expectedLayoutVersionId: payload.layoutVersionId, values: payload.values, groups: payload.groups }).then((r) => r.result),
     onSuccess: async () => {
       leaving.current = true;
-      await queryClient.invalidateQueries({ queryKey: ["records"] });
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["records"] }), ...recordSideReads(formRecordId).map((queryKey) => queryClient.invalidateQueries({ queryKey }))]);
       await navigate({ to: "/app/records/$formRecordId", params: { formRecordId }, search: { saved: true } });
     },
     onError: (error) => {

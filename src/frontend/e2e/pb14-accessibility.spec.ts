@@ -58,8 +58,9 @@ async function publishLayout(api: Api, formId: string, title: string, sections: 
   await api.post(`/api/v1/form-definitions/${formId}/publish`, { expectedDraftRevision: Number(saved["draftRevision"]), expectedCurrentVersionNumber: 0, changeReason: reason });
 }
 
-async function scan(page: Page, label: string) {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).disableRules(["region"]).analyze();
+async function scan(page: Page, label: string, include?: string) {
+  const builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).disableRules(["region"]);
+  const results = await (include ? builder.include(include) : builder).analyze();
   const violations = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical" || v.tags.some((t) => t.startsWith("wcag")));
   expect(violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join("; ")}`)).toEqual([]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -294,6 +295,9 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
     expect(box, "the open account menu").not.toBeNull();
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height).toBeLessThanOrEqual(zoom.height + 1);
+    // Scoped to the open menu: a modal Radix menu marks the rest of the page aria-hidden and inert (no pointer, Tab stays in the menu),
+    // which axe's aria-hidden-focus recognises for dialogs but not for role=menu (C12-VF1 review M1). The page is scanned closed above.
+    await scan(page, "account menu open at 320x256", '[role="menu"]');
     for (const name of actions) {
       const item = menu.getByRole("menuitem", { name });
       await item.scrollIntoViewIfNeeded();

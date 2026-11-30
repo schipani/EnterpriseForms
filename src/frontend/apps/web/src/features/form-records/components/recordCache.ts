@@ -15,6 +15,12 @@ const isEditorProjection = (query: Query, formRecordId: string): boolean => {
  * revision. Mounted reads refresh once now; nothing polls. The editor's own projection is left alone: its unsaved changes and the base
  * revision they are checked against (If-Match) stay as they are, and it reloads only when the user chooses to.
  */
-export function invalidateRecordReadsAfterNewerRevision(queryClient: QueryClient, formRecordId: string): Promise<void> {
-  return queryClient.invalidateQueries({ queryKey: ["records"], predicate: (query) => !isEditorProjection(query, formRecordId) });
+export async function invalidateRecordReadsAfterNewerRevision(queryClient: QueryClient, formRecordId: string): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["records"], predicate: (query) => !isEditorProjection(query, formRecordId) }),
+    ...recordSideReads(formRecordId).map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  ]);
 }
+
+/** Views outside ["records"] that show a record's saved state: its activity timeline and related-list summaries (C12-VF1 review m3). */
+export const recordSideReads = (formRecordId: string): readonly (readonly unknown[])[] => [["audit", "record", formRecordId], ["related"]];

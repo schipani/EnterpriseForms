@@ -144,4 +144,39 @@ describe("C12-VF1 F2: the overview after the editor learned a newer revision", (
     expect(await screen.findByText("Overview revision 4: Theirs")).toBeInTheDocument();
     expect(viewReads()).toBe(1); // exactly one read on return: no polling
   });
+
+  it("marks the record's activity stale with the overview on a conflict (review m3)", async () => {
+    const user = userEvent.setup();
+    const client = newClient();
+    client.setQueryData(overviewKey, projectionAt(3, "Mine"));
+    client.setQueryData(["audit", "record", RECORD], { events: [] });
+    render(
+      <QueryClientProvider client={client}>
+        <EditRecordPage />
+      </QueryClientProvider>,
+    );
+    const subject = await screen.findByLabelText(/^Subject/);
+    await user.type(subject, "!");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Someone else saved this record while you were editing")).toBeInTheDocument();
+    await waitFor(() => expect(client.getQueryState(["audit", "record", RECORD])?.isInvalidated).toBe(true));
+  });
+
+  it("marks the overview stale when the editor's own load is already newer, and drops its projection when it closes (review m1, m2)", async () => {
+    const client = newClient();
+    client.setQueryData(overviewKey, projectionAt(3, "Mine"));
+    server = projectionAt(4, "Theirs"); // saved by someone else after the overview was read
+    const page = render(
+      <QueryClientProvider client={client}>
+        <EditRecordPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Editing content revision 4 with layout v1.")).toBeInTheDocument();
+    await waitFor(() => expect(client.getQueryState(overviewKey)?.isInvalidated).toBe(true));
+    expect(client.getQueryState(editKey)?.isInvalidated).toBe(false);
+
+    page.unmount();
+    // A later visit starts from a fresh read, never from the cached base of this one.
+    expect(client.getQueryState(editKey)).toBeUndefined();
+  });
 });

@@ -9,7 +9,7 @@ import { Button } from "./Button";
  * 2.2 1.4.10). Arrow keys still move focus item by item and the focused item is scrolled into view.
  */
 export const menuContentClass =
-  "z-50 min-w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain rounded-control border border-input bg-surface p-1 shadow-lg";
+  "z-50 min-w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overflow-x-hidden overscroll-contain rounded-control border border-input bg-surface p-1.5 shadow-lg";
 export const menuItemClass = "flex min-h-10 w-full cursor-default items-center rounded-control px-3 text-left text-control outline-none data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground";
 const itemClass = menuItemClass;
 
