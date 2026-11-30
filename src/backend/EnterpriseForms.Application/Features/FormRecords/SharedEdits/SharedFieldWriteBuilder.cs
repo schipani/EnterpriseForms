@@ -108,6 +108,7 @@ public static class SharedFieldWriteBuilder
         }
 
         await EnforceRulesAsync(verified, access, edited, after, ReadAsync).ConfigureAwait(false);
+        await EnforceHeldUnavailableOptionsAsync(verified, access, edited, after, ReadAsync).ConfigureAwait(false);
 
         // Candidate: verbatim copies (new physical row ids, same signed schema version) + the edited rows.
         var header = CandidateBuilder.CloneHeader(verified.Header);
@@ -188,6 +189,60 @@ public static class SharedFieldWriteBuilder
                     throw new BusinessException("CHANGE_AFFECTS_OTHER_FIELDS", 422, "this change affects fields you cannot change; ask the record owner") { FieldKeys = [key] };
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// OPT-4G1 (C-222), CLAUDE.md §4G and C-06: the owner write path refuses a save that still contains a no-longer-available
+    /// option in its effective editable submission scope, even when only another field changed; the share-editor path applies
+    /// the same rule to its own scope. That scope is the editor's editable fields (each one readable by the editor; multi-selects
+    /// are never editable here) that are shown in the form and visible under the rules after this change. Visibility is
+    /// evaluated from the field's rule inputs, which eligibility rule R1 guarantees the editor can read, so nothing outside the
+    /// editor's read scope is decrypted and fields the editor cannot read or change never produce a refusal. Edited fields were
+    /// already validated against the active catalog when their new value was encoded.
+    /// </summary>
+    private static async Task EnforceHeldUnavailableOptionsAsync(VerifiedRecord verified, IReadOnlyDictionary<Guid, SharedFieldAccess> access, Dictionary<Guid, FieldValueRowBase> edited, Dictionary<Guid, string> after, Func<Guid, Task<string>> read)
+    {
+        var fieldsById = verified.FieldsById;
+        var elements = verified.Layout.Elements.Where(e => e.Kind == LayoutElementKinds.Field && e.FieldDefinitionId is not null).GroupBy(e => e.FieldDefinitionId!.Value).ToDictionary(g => g.Key, g => g.First());
+        var editedFields = edited.Values.Select(r => r.FieldDefinitionId).ToHashSet();
+        var unavailable = new List<UnavailableOptionReference>();
+        foreach (var candidate in access.Values.Where(a => a.Editable && a.Element is { ShowInForm: true } && a.Field.FieldDataType == FieldDataTypes.Option && !editedFields.Contains(a.Field.FieldDefinitionId)).OrderBy(a => a.Field.FieldKey, StringComparer.Ordinal))
+        {
+            var fieldId = candidate.Field.FieldDefinitionId;
+            FieldOption? stored;
+            if (candidate.CurrentRow is FieldOptionValue plain)
+            {
+                stored = verified.OptionsById.GetValueOrDefault(plain.FieldOptionId);
+            }
+            else
+            {
+                var storedKey = await read(fieldId).ConfigureAwait(false); // an encrypted selection the editor can read
+                stored = verified.Options.FirstOrDefault(o => o.FieldDefinitionId == fieldId && string.Equals(o.OptionKey, storedKey, StringComparison.Ordinal));
+            }
+
+            if (stored is null || stored.IsActive)
+            {
+                continue;
+            }
+
+            var wires = new Dictionary<Guid, string>();
+            foreach (var input in SharedFieldEligibility.Closure(fieldId, elements).Where(access.ContainsKey))
+            {
+                wires[input] = after.TryGetValue(input, out var changed) ? changed : await read(input).ConfigureAwait(false);
+            }
+
+            if (FormRules.Evaluate(verified.Layout, fieldsById, wires).TryGetValue(fieldId, out var state) && !state.Visible)
+            {
+                continue; // hidden by a rule after this change: outside the editable scope, carried unchanged
+            }
+
+            unavailable.Add(new UnavailableOptionReference(candidate.Field.FieldKey, stored.FieldOptionId, stored.OptionKey));
+        }
+
+        if (unavailable.Count > 0)
+        {
+            throw new OptionUnavailableException(unavailable);
         }
     }
 

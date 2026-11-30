@@ -418,7 +418,7 @@ public sealed partial class ExportAuthorizationService
             }
 
             if (!identities.TryGetValue(item.ItemId, out var identity) || identity.OrganizationId != organizationId || identity.FormRecordId != record.FormRecordId
-                || identity.ManifestItemKindCode != kind || identity.BoundFieldDefinitionId != item.FieldDefinitionId || identity.BoundFormRecordGroupId != item.FormRecordGroupId)
+                || ContentItemIdentityRules.IdentityClass(identity.ManifestItemKindCode) != ContentItemIdentityRules.IdentityClass(kind) || identity.BoundFieldDefinitionId != item.FieldDefinitionId || identity.BoundFormRecordGroupId != item.FormRecordGroupId)
             {
                 return "ITEM_IDENTITY_UNCONFIRMED";
             }
@@ -523,7 +523,7 @@ public sealed partial class ExportAuthorizationService
         foreach (var leaf in readable)
         {
             var needsIdentity = selection is not null || !complete;
-            if (!identities.TryGetValue(leaf.ManifestItemId, out var identity) || identity.ManifestItemKindCode != leaf.ManifestItemKindCode)
+            if (!identities.TryGetValue(leaf.ManifestItemId, out var identity) || ContentItemIdentityRules.IdentityClass(identity.ManifestItemKindCode) != ContentItemIdentityRules.IdentityClass(leaf.ManifestItemKindCode))
             {
                 if (needsIdentity)
                 {

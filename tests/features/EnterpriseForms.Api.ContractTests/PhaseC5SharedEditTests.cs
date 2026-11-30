@@ -375,6 +375,62 @@ public sealed class PhaseC5SharedEditTests
         Assert.Throws<BusinessException>(() => InProcessCompletion.Completed(SharedFieldWriteBuilder.BuildAsync(verified, new Dictionary<string, string> { ["status"] = "forged" }, null, Tenant, Record, Now, Editor, CancellationToken.None)));
     }
 
+    // ---- OPT-4G1-2 (C-222): no-longer-available selections in the editor's own scope, as on the owner path -----------------
+
+    [Theory]
+    [InlineData("Standard")]
+    [InlineData("ApplicationEncrypted")]
+    public void AnUnchangedNoLongerAvailableSelectionInTheEditorsScopeBlocksTheSaveAsOnTheOwnerPath(string protection)
+    {
+        var f = new Fixture();
+        var status = Field("status", type: "Option", protection: protection, classification: protection == "Standard" ? "Internal" : "Confidential");
+        var options = f.OptionsFor(status, "open", "retired");
+        f.Add(status, "retired", readable: true, editable: true);
+        f.Add(Field("note"), "before", readable: true, editable: true);
+        f.MaterializeAsStored();
+        options[1].IsActive = false;
+
+        // Only the note changed; the stored selection stays in the editor's editable scope, so the save is refused (C-06, §4G).
+        var refusal = Assert.Throws<OptionUnavailableException>(() => InProcessCompletion.Completed(SharedFieldWriteBuilder.BuildAsync(f.Build(), new Dictionary<string, string> { ["note"] = "after" }, null, Tenant, Record, Now, Editor, CancellationToken.None)));
+        Assert.Equal(["status"], refusal.FieldKeys);
+        Assert.Equal(options[1].FieldOptionId, Assert.Single(refusal.UnavailableOptions).FieldOptionId);
+
+        // Replacing it in the same save is accepted.
+        var built = InProcessCompletion.Completed(SharedFieldWriteBuilder.BuildAsync(f.Build(), new Dictionary<string, string> { ["note"] = "after", ["status"] = "open" }, null, Tenant, Record, Now, Editor, CancellationToken.None));
+        Assert.Equal(2, built.EditedRows.Count);
+    }
+
+    [Fact]
+    public void NoLongerAvailableSelectionsOutsideTheEditorsEditableScopeNeitherBlockNorDisclose()
+    {
+        var f = new Fixture();
+        var toggle = Field("toggle");
+        var viewOnly = Field("view_only_status", type: "Option");
+        var unshared = Field("unshared_status", type: "Option", protection: "ApplicationEncrypted", classification: "Confidential");
+        var hidden = Field("hidden_status", type: "Option");
+        var unshown = Field("unshown_status", type: "Option");
+        var options = f.OptionsFor(viewOnly, "open", "retired").Concat(f.OptionsFor(unshared, "open", "retired")).Concat(f.OptionsFor(hidden, "open", "retired")).Concat(f.OptionsFor(unshown, "open", "retired")).ToList();
+        f.Add(toggle, "off", readable: true, editable: true);
+        f.Add(viewOnly, "retired", readable: true, editable: false);
+        var secret = f.Add(unshared, "retired", readable: false, editable: false);
+        f.Add(hidden, "retired", readable: true, editable: true, element: Element(hidden, visibleWhen: Eq(toggle, "on")));
+        f.Add(unshown, "retired", readable: true, editable: true, element: Element(unshown) with { ShowInForm = false });
+        f.Add(Field("note"), "before", readable: true, editable: true);
+        f.MaterializeAsStored();
+        foreach (var option in options.Where(o => o.OptionKey == "retired"))
+        {
+            option.IsActive = false;
+        }
+
+        var built = InProcessCompletion.Completed(SharedFieldWriteBuilder.BuildAsync(f.Build(), new Dictionary<string, string> { ["note"] = "after" }, null, Tenant, Record, Now, Editor, CancellationToken.None));
+        Assert.Equal("note", Assert.Single(built.EditedFieldKeys));
+        Assert.DoesNotContain(secret.FieldValueItemId, f.Encryption.DecryptedItems); // nothing outside the read scope is decrypted
+
+        // Making the hidden field visible brings its stored selection into the editor's scope: refused, naming only that field.
+        var refusal = Assert.Throws<OptionUnavailableException>(() => InProcessCompletion.Completed(SharedFieldWriteBuilder.BuildAsync(f.Build(), new Dictionary<string, string> { ["toggle"] = "on" }, null, Tenant, Record, Now, Editor, CancellationToken.None)));
+        Assert.Equal(["hidden_status"], refusal.FieldKeys);
+    }
+
     [Fact]
     public void AStageAHeaderKeepsItsSignedSchemaVersion()
     {

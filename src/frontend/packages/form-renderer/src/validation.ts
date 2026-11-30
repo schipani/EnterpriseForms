@@ -77,7 +77,7 @@ export function validateValues(layout: FormLayout, fields: readonly RendererFiel
 
 /**
  * One field element against the values of its scope (the record, or one entry merged with the record's values), in the
- * server's order: hidden → nothing to check; read-only → the server keeps it; missing → required?; present → type and
+ * server's order: hidden, read-only or not in the form → outside the editable scope, nothing to check (OPT-4G1); missing → required?; present → type and
  * format rules, then (full projections only) the dependent-dropdown filter.
  */
 export function validateElement(element: FieldElement, field: RendererField, scopeValues: ValueMap, state: FieldRuleState | undefined, requireMissing: boolean, applyRules: boolean, byId: ReadonlyMap<string, RendererField>): string | undefined {
@@ -86,6 +86,9 @@ export function validateElement(element: FieldElement, field: RendererField, sco
   }
   if (element.readOnly) {
     return undefined; // the user cannot change it; the server applies its default and keeps its value
+  }
+  if (element.showInForm === false) {
+    return undefined; // not in the data-entry form: submitted unchanged and, like a hidden or read-only field, outside the editable scope (OPT-4G1)
   }
   const raw = scopeValues[field.fieldKey];
   if (raw === undefined || raw === "") {

@@ -91,6 +91,31 @@ public sealed partial class ContributorWriteProtocolTests
     }
 
     [Fact]
+    public async Task C222AnOptionValueKeepsItsIdAcrossAProtectionChangeButCannotMoveOrBecomeAnotherKind()
+    {
+        // OPT-4G1-4 (C-222): an option field's protection migration turns a selection into an encrypted value (and back) under the
+        // same item id in the same field; a value and a selection are one identity class. The binding keeps the original kind.
+        var h = new Harness();
+        Guid status = Guid.CreateVersion7(), item = Guid.CreateVersion7(), option = Guid.CreateVersion7();
+        await h.WriteAsync(h.Owner, h.Rows().Append(Option(h.Org, h.Record, status, item, option)).ToList(), withCurrent: true);
+        await h.WriteAsync(h.Owner, h.Rows().Append(Sealed(h.Org, h.Record, status, item, 7, logicalType: "Option")).ToList(), withCurrent: true);
+        Assert.Equal((byte)ManifestItemKind.FieldSelection, h.Store.ItemIdentities.Single(i => i.ManifestItemId == item).ManifestItemKindCode);
+        await h.WriteAsync(h.Owner, h.Rows().Append(Option(h.Org, h.Record, status, item, option)).ToList(), withCurrent: true);
+        Assert.Equal(3, h.Head.CommittedContentRevision);
+
+        // Still never into another field under the other kind, and never into another item kind.
+        var moved = h.Rows().Append(Sealed(h.Org, h.Record, h.SharedField, item, 8, logicalType: "Option")).ToList();
+        Assert.Equal(AuthorityErrorCodes.ItemIdentityChanged, (await RefusedAsync(h, h.Owner, moved)).ErrorCode);
+        var attachment = h.Rows().Append(Attachment(h.Org, h.Record, item)).ToList();
+        Assert.Equal(AuthorityErrorCodes.ItemIdentityChanged, (await RefusedAsync(h, h.Owner, attachment)).ErrorCode);
+
+        // A selection may become only its encrypted form: never a plaintext value of another storage type (review m1).
+        var plaintext = h.Rows().Append(Text(h.Org, h.Record, status, item, "not an encryption")).ToList();
+        Assert.Equal(AuthorityErrorCodes.ItemIdentityChanged, (await RefusedAsync(h, h.Owner, plaintext)).ErrorCode);
+        Assert.Equal(3, h.Head.CommittedContentRevision);
+    }
+
+    [Fact]
     public async Task R53RepeatingGroupValuesStayInTheirEntryAndRemovedEntriesCannotReturn()
     {
         var h = new Harness();
