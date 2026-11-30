@@ -2250,3 +2250,84 @@ Playwright and hosted CI were not run in this assignment; the branch is not push
 This is **not formal acceptance**: PR #99 is not merged or pushed in this assignment; no review was an independent human review. Open for
 the owner: R1, R10 and R14 (acceptance or decision requested, §18.3 c); AC-C13-10 and AC-C13-19 remain partially verified as classified;
 staging/production evidence (PB-09, PB-10, PB-12, PRD-1, PRD-3, G14); C16 and C17 obligations as recorded in the roadmap.
+
+### 18.10 Closure verification, the delta re-review and integration readiness (C-221, continued 2026-11-30)
+
+**AI delta re-review of the C-221 corrections** (`0c80d58b`, `91c1a501`, `2d0b1c54`, `0703bafe`; one fresh-context Claude Code subagent;
+not an independent human review): no blocking finding; **two material findings**, both in `0703bafe`, corrected in `d3e033fe` (tests
+`696e6b26`):
+- **M-1:** past the Authority's 1..1000 registration attempts a job paused for ever under a literal `AUTHORITY_NOT_READY` (exempt from the
+  outage cap since `0703bafe`), holding its source keys until expiry; it now fails at once with `AUTHORITY_UNAVAILABLE`.
+- **M-2:** `AUTHORITY_NOT_READY` pauses still added to the consecutive-outage count, so one outage after convergence pauses failed the job;
+  a not-ready answer now restarts the count (only five consecutive outages fail a job).
+- Minors corrected in the same commit: m-2 (the `IMPORT_RECONCILIATION_UNRESOLVED` condition after a failed second evidence read is
+  `EvidenceUnavailable`; an integrity stop that could not be marked is `IntegrityStopped`) and m-4 (the 100-row inline issue list puts
+  rows with errors first, so ownership warnings cannot push errors out). Recorded, not changed: m-1 (sweeper ordering: failed erasures
+  and always-touched unreconciled jobs can still crowd a batch; availability only, C16) and m-3 (the incident path loads all job rows to
+  collect tenants; performance only).
+- Each new contract test failed without its correction; `C13Import*` contract tests 353/353.
+- **Targeted AI re-review of `d3e033fe`:** no blocking or material finding. Minors recorded, not changed: the exhausted-attempts failure
+  reuses the outage wording (a dedicated code would be clearer); the M-1 test does not assert the revocation or cover the deferred path;
+  no alternating outage/not-ready test (bounded by the approval's expiry); the m-2 escalation phase can still differ from the condition
+  label in two rare paths; the inline issue table is no longer in row order and its UI caption ("the first n rows") is now approximate;
+  every status poll parses and sorts all issue rows. The review loop was stopped here (owner restriction on review cycles).
+
+**New tests (test code only):** `dce254f8` Stage B `C13ImportMacKeyRotationTests` (AC-C13-10: a simulated operator rotation inserts a
+correctly wrapped version 2 key, the harness first proving its wrapping against the stack's own version 1 row; a key committed under
+version 1 is still detected under version 2, the new import's MACs are version 2, and a version-2 key is detected by a further import);
+`541e8257` Playwright Stale state (AC-C13-19: PG-076 and PG-026, axe at 320/768/1440 px and 200%/400% zoom, stale copy, keyboard reach
+and the new-dry-run action); `f736ae79` corrects a test defect in its Tab helper (a finished import focuses its heading on load, the
+PG-076 focus contract; the helper assumed focus on the body).
+
+**Main brought in by signed merges:** `d7c6adaa` (PR #100, OPT-4G1 and the Authority option-reprotection correction, `17a75178`) and
+`63038818` (PR #101, C12 R4, `8cd83924`). The merged code builds with 0 warnings; Authority tests 2536 (0 failed); architecture tests
+253/253; contract tests: **one first-run failure** outside C13, `FieldSearchRetryPolicyTests.TheWaitHonoursCancellation` (timing under
+full-suite load; code unchanged since C10), which then passed 5/5 run alone; recorded as a first-run failure, not as a clean pass.
+
+**Focused Stage B at `d7c6adaa`** (fresh isolated stack, images rebuilt; C-131 `-Class` runs; every class passed on its first run, no
+rerun). Main's Authority change (value/selection identity class, commit-side pairing) touches every content commit, so every C13 class
+that commits content was run, 104 tests:
+
+| Class | Run id | Result |
+|---|---|---|
+| `C13ImportMacKeyRotationTests` | `20261130-093809-382eef68` | 1/1 |
+| `C13ImportDryRunTests` | `20261130-093902-4b28be85` | 8/8 |
+| `C13ImportAuthorityContractTests` | `20261130-094140-80f3c4ff` | 4/4 |
+| `C13ImportAuthorizationTests` | `20261130-094404-76bcf95d` | 13/13 |
+| `C13ImportHostileInputTests` | `20261130-094551-0dd3ddcb` | 12/12 |
+| `C13ImportHostileDatabaseTests` | `20261130-094720-d712b9d3` | 17/17 |
+| `C13ImportExecutionRecoveryTests` | `20261130-094939-d39071bf` | 5/5 |
+| `C13ImportArchiveAndDocumentTests` | `20261130-095114-cbcf9565` | 8/8 |
+| `C13ImportAuditAndDuplicateTests` | `20261130-095403-ebe265a4` | 3/3 |
+| `C13ImportLedgerEvidenceTests` | `20261130-095437-998550b0` | 6/6 |
+| `C13ImportDuplicateLedgerReviewTests` | `20261130-100016-83befabe` | 4/4 |
+| `C13ImportLateOutcomeReconciliationTests` | `20261130-100822-b8d12e4c` | 2/2 |
+| `C13ImportCrashRecoveryTests` | `20261130-101809-2f556f4a` | 5/5 |
+| `C13ImportConcurrencyAndPacingTests` | `20261130-102429-9348fb10` | 2/2 |
+| `C13ImportClosureArchiveTests` | `20261130-102525-ef4cd8d6` | 8/8 |
+| `C13ImportClosureSecurityTests` | `20261130-102739-bcfd51b6` | 6/6 |
+
+Not re-run, with reason: `C13ImportMigrationTests` and `C13ImportUpgradeTests` (no schema, migration or Authority-schema change since
+their C-220 runs); the non-C13 regression classes of §17.10 (since then C13 changed only the `Imports` feature and one audit action; the
+main changes were verified by PR #100's own focused Stage B).
+
+**Playwright `e2e/c13-pages.spec.ts`** (`chromium-desktop`, same stack, branch head `63038818`; the only difference from the image head is
+documentation and an end-to-end spec): first run 19 passed, **1 failed** (the Stale keyboard test, the test defect above), 1 skipped (the
+serial block stopped); after `f736ae79` the Stale block ran 5/5. All 21 tests (16 earlier states, 5 Stale) have passed at the final code.
+
+**CI-equivalent gate at `f736ae79`:** build `EnterpriseForms.All.slnx` 0 warnings, 0 errors; `scripts/ci/run_dotnet_tests.py` **first run clean**: 4,591 total, 4,368 executed and passed, 0 failed, 223 authorized skips (Authority 2,325 + 211 skips; contract 1,694 + 12 skips; architecture 253; integrity 73; Platform Console 23); strict specification validation passed; `npm run check` (lint, typecheck, unit tests, build) passed.
+
+**Final AC table (supersedes §18.7 for AC-C13-10 and AC-C13-19).** Passed = every Development/Test automated clause exercised, end to end
+in Stage B or Playwright where a product route reaches it, at contract level where none does (stated, as for AC-C13-02).
+- **AC-C13-10: Passed.** Rotation keeps detection: `C13ImportMacKeyRotationTests` (above). The key-provider outage clause is exercised at
+  contract level only (`C13ImportSecondReviewTests` B2, `C13ImportLedgerReviewTests`): the stack's business key provider is the local
+  keyring and injecting its outage needs a product seam; a real Key Vault outage is staging evidence (STG, PB-12). The rotation
+  *operation* stays a C16 obligation (R14).
+- **AC-C13-19: automated clauses Passed; Partially verified overall** until the manual NVDA and VoiceOver review (C19). The Stale state is
+  now covered; cross-tenant staleness in a browser needs MO-2 switching (then a mandatory MO-2 criterion).
+- Totals: **22 Passed, 1 Partially verified (AC-C13-19: manual screen-reader review only, C19), 0 Not executed.**
+
+**Status.** C13 is implemented in Development/Test, AI-reviewed only, ready for integration under the owner's §8 conditions. **Not**
+formal acceptance, not production-ready. Open: R1, R10 and R14 owner acceptance or decision (§18.3 c); manual screen-reader review (C19);
+staging/production evidence (PB-09, PB-10, PB-12, PRD-1, PRD-3, G14 including DOC-MO1); C16 operator reconciliation and recovery and MAC
+key rotation; C17 identity mapping and the other PB-13 production-gate deferrals.

@@ -360,3 +360,18 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** PR #99 merge, formal C10–C13 acceptance, independent human review, manual screen-reader review (C19), staging or production evidence (PB-09, PB-10, PB-12), C17 deferrals.
 
 **Next permitted step:** the owner's integration decision on PR #99 and the §17.2 decisions.
+
+## Direct development checkpoint 29 — 2026-11-30 (C13 final closure and integration; OPT-4G1 and R4 integrated; C-221, C-222, C-223)
+
+- **Done:** owner decisions I-10, I-11, I-12, R4, DOC-MO1 (G14 obligation) and the §3 residual conditions incorporated (C13 WP-0 §18);
+  four C-221 product corrections plus the re-review corrections `d3e033fe`; AC-C13-10 rotation and AC-C13-19 Stale tests; OPT-4G1
+  (PR #100, `17a75178`, including the Authority option-reprotection correction found by its Stage B) and C12 R4 (PR #101, `8cd83924`)
+  integrated; focused C13 Stage B 16/16 classes at `d7c6adaa`; Playwright 21/21; ACs 22 Passed, 1 Partially verified (manual
+  screen-reader review, C19).
+- **Integration:** PR #99 squash-merge under the owner's §8 conditions (merge commit, archive tag and post-merge CI in the closeout record).
+- **Open:** R1, R10, R14 owner acceptance or decision; C19 manual screen-reader review; staging/production evidence (PB-09, PB-10, PB-12,
+  PRD-1, PRD-3, G14 incl. DOC-MO1); C16 operator reconciliation, recovery and MAC key rotation; C17 identity mapping; multi-select
+  protection migration (C16).
+- **Not done:** formal C10–C13 acceptance, independent human review, production or Azure change.
+
+**Next permitted step:** C14 WP-0 design (signed design PR, not merged).
