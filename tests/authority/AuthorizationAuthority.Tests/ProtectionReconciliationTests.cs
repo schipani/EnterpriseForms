@@ -541,6 +541,28 @@ public sealed partial class ProtectionReconciliationTests
         Assert.Equal(2, attestation.EnvelopeIssueRecordCount);
     }
 
+    [Fact]
+    public async Task C222AnOptionFieldIsReprotectedAndReleasedUnderTheSameItemIdThroughPrepareAndCommit()
+    {
+        // OPT-4G1-4 (C-222): the selection row becomes its encrypted value row under the same item id, and back; neither direction
+        // may be refused as a removal at commit.
+        var h = new Harness();
+        var record = await h.RecordAsync(h.FormA, withContent: false);
+        Guid other = Guid.CreateVersion7(), option = Guid.CreateVersion7();
+        List<Row> Plain() => [Header(h.Org, record), Option(h.Org, record, h.Field, h.ItemFor(record), option), Integer(h.Org, record, h.OtherField, other, 3)];
+        await h.WriteAsync(record, Plain());
+        var start = h.Head(record).CommittedContentRevision;
+
+        await h.ReprotectAsync(record, h.Decision(h.FormA), [Header(h.Org, record),
+            Sealed(h.Org, record, h.Field, h.ItemFor(record), 41, logicalType: "Option").With("encryption_key_reference", RowValue.Text($"vault-transit:{h.Org:D}:field-value:2")),
+            Integer(h.Org, record, h.OtherField, other, 3)]);
+        Assert.Equal(start + 1, h.Head(record).CommittedContentRevision);
+
+        await h.ReprotectAsync(record, h.Decision(h.FormA, decrypt: true), Plain());
+        Assert.Equal(start + 2, h.Head(record).CommittedContentRevision);
+        Assert.Equal((byte)ManifestItemKind.FieldSelection, h.Store.ItemIdentities.Single(i => i.ManifestItemId == h.ItemFor(record)).ManifestItemKindCode);
+    }
+
     [Theory]
     [InlineData("version 2", EnvelopeSchemaTie.MismatchReason)] // R-M2b2-11: schema 1 / envelope 2 is refused by the S-4 tie first
     [InlineData("wrapped key", EnvelopeRules.Reasons.WrappedKeyLength)]
