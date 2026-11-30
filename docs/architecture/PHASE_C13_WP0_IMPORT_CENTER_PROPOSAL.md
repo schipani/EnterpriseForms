@@ -815,7 +815,7 @@ their dispositions are in §9.2.
   None of them affects C13 import correctness (a create carries no stored values).
   They were corrected afterwards under their own owner authorization (OPT-4G1-1…4, C-222, §9.2.1).
 
-#### 9.2.1 OPT-4G1 corrections (C-222, 2026-11-30; Development/Test; AI review pending; not acceptance)
+#### 9.2.1 OPT-4G1 corrections (C-222, 2026-11-30; Development/Test; AI-reviewed only; not acceptance)
 
 Owner decisions OPT-4G1-1…4 (2026-11-30) authorized a narrow correction PR, independent of C13 (branch
 `fix/opt-4g1-option-policy`). §4G organization option-availability policies remain unimplemented (D8-9, Phase C14); everything
@@ -867,6 +867,35 @@ it cannot be re-selected or revealed again without its stored option being repla
   `ADecryptedValueTheFieldCannotHoldFailsOnlyThatRecordAndNeverStallsTheMigration`) failed before their correction (an
   `OptionUnavailableException` instead of `FIELD_READ_ONLY`; `BusinessException: field 'case_status' has no option 'retired'`
   escaping the worker).
+
+**Stage B (fresh isolated stack, C-131 `-Class` runs, 2026-11-30) and the Authority corrections it required.**
+- At `22d9db6f`: `OptionAvailabilityCorrectionTests` `20261130-075746-4450dbd2` and the regressions `DropdownTests`
+  `20261130-080810-2feb6277`, `ContributorWriteTests` `20261130-080844-7e2462ce`, `RecordRestoreTests` `20261130-080953-dccd58f5`,
+  `RecordLifecycleTests` `20261130-081135-e08b645c`, `RulesTests` `20261130-081457-75257a95`, `RepeatingGroupsTests`
+  `20261130-081533-2b3475b1`, `DesignerTests` `20261130-081627-3663dd17` passed. **The two OPT-4G1-4 Stage B tests failed**
+  (`FieldProtectionDowngradeTests` `20261130-075831-ee3ae437`, `FieldProtectionMigrationTests` `20261130-080220-dd647006`): every
+  record failed with `ITEM_IDENTITY_CHANGED: a retained item id may not change its item kind`.
+- **Finding (pre-existing, not caused by OPT-4G1): an option field's protection migration could never complete, for any dropdown.**
+  `ReprotectionRules` requires the selection row (`FieldSelection`) to become its encrypted row (`FieldValue`) under the same item id,
+  and back; the R-53 identity rule added with E3 (PR #57) refused that kind change, and the commit step then counted the old leaf as a
+  removal (`a protection migration operation may only carry reprotect/deprotect mutations`). The contract tests (stubbed Authority)
+  could not show it. Corrected in the Authority (`36c646cb`, `f8fe5417`, `6644d003`, `10b10058`): a value and a selection of the
+  same field and group occurrence are one identity class (the binding keeps the original kind; a move to another field or group, any
+  other kind change, and a switch other than a selection and its encrypted row stay refused; a legacy snapshot holding one id under
+  both kinds fails closed); export binding compares identity classes; at commit, for a protection-migration operation only, the
+  converted leaf of the other kind in the matching direction is not a removal. Authority tests 2487 (0 failed); each new test failed
+  before its correction (identity, export binding, Prepare and Commit end to end).
+- Fresh-context AI reviews (Claude Code subagents; not independent human review): of `36c646cb` — no blocking, one material (export
+  binding compared raw kind codes, so a migrated dropdown failed every export) and two minors, corrected in `f8fe5417`; of `f8fe5417`
+  and of `6644d003` — no blocking or material finding; the direction check suggested for `6644d003` was applied in `10b10058`.
+- At the final head `10b10058` (images rebuilt): `FieldProtectionDowngradeTests` `20261130-085019-67d68ccc` 9/9,
+  `FieldProtectionMigrationTests` `20261130-085424-92756eff` 9/9, `SearchAccessItemIdentityTests` `20261130-085848-9ab8f32d`,
+  `C12ExportArtifactTests` `20261130-085911-010b1d8e` passed; at `f8fe5417` also `ContributorWriteTests` `20261130-083251-b2fc78bf`
+  and `OptionAvailabilityCorrectionTests` `20261130-083351-10af1db9`. Architecture tests 239/239; strict specification validation passed.
+- Remaining minors (recorded, not changed): the selection/encrypted pair check does not read the encrypted row's logical type; a legacy
+  record holding one id under both kinds blocks its field's migration until repaired (runbook item, C16); **a multi-select dropdown's
+  protection migration is still refused before commit (`REPROTECT_ITEM_REMOVED`: several selections cannot pair with one encrypted
+  row) — a pre-existing limitation, fail closed, assigned to C16**; the export test covers one direction (the code is symmetric).
 
 **Prepared, not run (shared stack in use; release-testing authorization per C-131):** Stage B
 `OptionAvailabilityCorrectionTests` (new, group `records-lifecycle`, 2 tests: owner save/submit/restore and refusal shape;
