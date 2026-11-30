@@ -109,7 +109,6 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       ],
       "PB-14 accused layout",
     );
-    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
 
     await signIn(page, "clerk");
@@ -121,7 +120,6 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       const projection = await clerk.get(`/api/v1/form-records/${recordId}/projection`);
       expect(Number((projection["record"] as Json)["contentRevision"])).toBeGreaterThan(0);
     }).toPass({ timeout: 60_000 });
-    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
   });
 
@@ -175,9 +173,7 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await expect(page.getByRole("heading", { level: 1, name: "Upload Center" })).toBeVisible();
       await scan(page, `${viewport.id} uploads @${viewport.name}`);
     }
-    // C12-VF1 finding F1: at the 320x256 (400% zoom) viewport the account menu has no scroll, so "Sign out" lies outside the viewport;
-    // that reflow defect is recorded for a separate correction. This test's subject is the scans above: sign out at a desktop size.
-    await page.setViewportSize({ width: 1440, height: 900 });
+    // C12-VF1 F1 corrected: this signs out at the last width scanned, the 320x256 (400% zoom) viewport.
     await signOut(page);
   });
 
@@ -192,7 +188,6 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await expect(page.getByRole("heading", { name: "Component gallery" })).toBeVisible();
       await scan(page, `${viewport.id} gallery @${viewport.name}`);
     }
-    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
   });
 
@@ -256,7 +251,6 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await page.keyboard.press("Escape");
       await expect(add).toBeHidden();
     }
-    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
   });
 
@@ -271,6 +265,69 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await expect(page.getByRole("region", { name: "Data protection policy" })).toBeVisible();
       await scan(page, `${viewport.id} organization data-protection policy @${viewport.name}`);
     }
+  });
+
+  /**
+   * C12-VF1 F1: at 400% zoom (a 320x256 CSS px viewport) the account menu used to run off the bottom of the screen, so "Sign out" could
+   * not be reached with a pointer. The menu is now bounded by the room below its trigger and scrolls inside itself: every action stays
+   * reachable by pointer and by keyboard, and choosing Sign out ends the session.
+   */
+  test("at 400% zoom (320x256) every account menu action, including Sign out, is reachable by pointer and keyboard (PB14-14, C12-VF1 F1)", async ({ page }) => {
+    test.setTimeout(180_000);
+    const zoom = { width: 320, height: 256 };
+    const actions = ["My Profile", "Preferences", "My jobs", "Sign out"];
+    const openAtTop = async () => {
+      await page.setViewportSize(zoom);
+      await page.goto("/app/dashboard");
+      await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0)); // the full header, which holds the account menu, is shown at the top
+      return page.getByRole("button", { name: /Account menu/ });
+    };
+
+    // Pointer: open the menu with a click; it never extends past the viewport, each action can be scrolled to and Sign out is clicked.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page, "clerk");
+    await (await openAtTop()).click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    const box = await menu.boundingBox();
+    expect(box, "the open account menu").not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(zoom.height + 1);
+    for (const name of actions) {
+      const item = menu.getByRole("menuitem", { name });
+      await item.scrollIntoViewIfNeeded();
+      await expect(item).toBeInViewport();
+    }
+    await menu.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in", exact: true })).toBeVisible();
+
+    // Keyboard: Enter opens the menu on its first action, the arrows walk every action (each scrolled into view) and Enter on Sign out
+    // signs out.
+    await signIn(page, "clerk");
+    const account = await openAtTop();
+    await account.focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeVisible();
+    for (const [index, name] of actions.entries()) {
+      if (index > 0) {
+        await page.keyboard.press("ArrowDown");
+      }
+      const item = menu.getByRole("menuitem", { name });
+      await expect(item).toBeFocused();
+      await expect(item).toBeInViewport();
+    }
+    // Escape closes the menu and returns focus to its button; the menu opens again on Sign out with End.
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(account).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("End");
+    await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeFocused();
+    await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeInViewport();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in", exact: true })).toBeVisible();
   });
 
   test("keyboard only: skip link, tabs, dialog focus trap and designer reorder (PB14-15, 25, 29)", async ({ page }) => {
@@ -304,7 +361,6 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
     expect(recordUrl).toContain("/app/records/");
-    await page.setViewportSize({ width: 1440, height: 900 }); // C12-VF1 F1: sign out at a desktop size
     await signOut(page);
 
     // Designer: dialog traps focus and closes on Escape, returning focus to the opener.

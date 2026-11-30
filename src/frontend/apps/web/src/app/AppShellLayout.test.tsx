@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -172,6 +172,44 @@ describe("AppShellLayout header", () => {
     await user.click(within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("C12-VF1 F1: the account menu is bounded by the room Radix measures and scrolls, and Sign out is reachable by keyboard", async () => {
+    render(
+      <AppShellLayout>
+        <p>page</p>
+      </AppShellLayout>,
+    );
+    const user = userEvent.setup();
+    const trigger = within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    // jsdom applies no stylesheet: the bound is the shared menu class (max height = Radix's available height, vertical scroll), so at a
+    // 320x256 CSS px viewport (400% zoom) a menu taller than the space below its trigger scrolls instead of running off the screen.
+    expect(menu.className).toContain("max-h-[var(--radix-dropdown-menu-content-available-height)]");
+    expect(menu.className).toContain("overflow-y-auto");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["My Profile", "Preferences", "My jobs", "Sign out"]);
+    // Keyboard: End moves to the last item (Sign out) and Enter chooses it; focus management is Radix's own.
+    await user.keyboard("{End}");
+    expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(logout).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(trigger).toHaveFocus()); // focus returns to the account menu button when the menu closes
+  });
+
+  it("C12-VF1 F1: the phone Menu uses the same bounded, scrolling menu content", async () => {
+    render(
+      <AppShellLayout>
+        <p>page</p>
+      </AppShellLayout>,
+    );
+    scrollTo(200);
+    const user = userEvent.setup();
+    await user.click(within(compactBar()).getByRole("button", { name: "Main menu" }));
+    const menu = await screen.findByRole("menu");
+    expect(menu.className).toContain("max-h-[var(--radix-dropdown-menu-content-available-height)]");
+    expect(menu.className).toContain("overflow-y-auto");
   });
 });
 
