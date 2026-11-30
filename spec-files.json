@@ -299,8 +299,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C12_WP0_EXPORT_CENTER_PROPOSAL.md",
-      "sha256": "32b0363fedb4db4eb7220b96194db061fe354f90387e8285a0d091f708c0803e",
-      "bytes": 125082
+      "sha256": "2aa12f4244082181318ad1ab3493cee1fb1e85d819e5fb5ea087767254c575b6",
+      "bytes": 128576
     },
     {
       "path": "docs/architecture/PHASE_C13_WP0_IMPORT_CENTER_PROPOSAL.md",
@@ -504,8 +504,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "d71d1cabcc262f8190d1ca6e4eb29fbba65616fcfb3133e8068281ef967d3972",
-      "bytes": 398990
+      "sha256": "9ff7f1c08c2eaab0da46628e780c5abc2c2149dbbd896f44fd0ebf0b342a25d1",
+      "bytes": 400087
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
