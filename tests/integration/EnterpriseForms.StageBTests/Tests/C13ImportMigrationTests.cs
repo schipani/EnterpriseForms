@@ -5,8 +5,10 @@ using Xunit;
 namespace EnterpriseForms.StageBTests.Tests;
 
 /// <summary>
-/// Phase C13 focused Stage B (WP-0 §5, §3.12; AC-C13-16, -12): the real PostgreSQL verification of the two C13 migrations on the fresh
-/// stack — applied (history), the expected tables, columns, constraints, indexes, triggers and functions present (pg_catalog), the runtime
+/// Phase C13 focused Stage B (WP-0 §5, §3.12, §3.14; AC-C13-16, -12, -10): the real PostgreSQL verification of the C13 migrations on the
+/// fresh stack (business <c>BusinessC13ImportJobs</c> and, owner decision 2026-11-29 item 4, <c>BusinessC13ImportLedgerEvidence</c>, which
+/// adds the stored source-key MAC, the ledger reconciliation marker and replaced guard functions; Authority
+/// <c>AuthorityC13ImportAuthorizations</c>) — applied (history), the expected tables, columns, constraints, indexes, triggers and functions present (pg_catalog), the runtime
 /// roles' grants (no DELETE, insert-only ledgers, column-level UPDATE only), and every guard trigger exercised against real rows as the
 /// business runtime role and, where the threat model gives a DBA the write (WP-0 §3.4 "Hostile BusinessDb"), as the attacker with triggers
 /// enabled. AuthorityDb's write-once evidence is exercised as the Authority runtime role. Every write is in a rolled-back transaction.
@@ -29,11 +31,13 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
             .Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
 
     [Fact]
-    public void BothC13MigrationsAreAppliedLastInOrderOnTheFreshStack()
+    public void TheC13MigrationsAreAppliedLastInOrderOnTheFreshStack()
     {
+        // Business: BusinessC13ImportJobs, then (owner decision 2026-11-29 item 4) BusinessC13ImportLedgerEvidence, the last business migration.
         var business = MigrationIds(Business, "public.\"__EFMigrationsHistory\"");
         Assert.Contains("20261129200000_BusinessC13ImportJobs", business);
-        Assert.Equal("20261129200000_BusinessC13ImportJobs", business[^1]);
+        Assert.Equal("20261130004939_BusinessC13ImportLedgerEvidence", business[^1]);
+        Assert.Equal("20261129200000_BusinessC13ImportJobs", business[^2]);
         Assert.Contains("20261129040000_BusinessC12ExportJobs", business);
         Assert.True(business.IndexOf("20261129040000_BusinessC12ExportJobs") < business.IndexOf("20261129200000_BusinessC13ImportJobs"));
 
@@ -58,7 +62,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
                 "duplicate_resolution_json", "job_lease_owner_text", "job_lease_expires_on", "registration_attempt_number", "pacing_reserved_until", "item_count", "valid_item_count",
                 "error_item_count", "excluded_item_count", "document_entry_count", "committed_item_count", "registered_only_item_count", "not_started_item_count", "rejected_document_count",
                 "committed_document_version_count", "last_error_code", "state_reason_code", "consecutive_failure_count", "created_on", "dry_run_completed_on", "approved_on", "expires_on",
-                "terminal_on", "artifacts_erased_on", "job_modified_on",
+                "terminal_on", "artifacts_erased_on", "ledger_reconciled_on", "job_modified_on",
             ],
             ["import_job_parts"] =
             [
@@ -68,7 +72,8 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
             ["import_job_rows"] =
             [
                 "import_job_row_id", "tenant_id", "import_job_id", "item_ordinal", "row_number", "item_path", "parent_item_path", "item_form_definition_id", "row_outcome_code",
-                "row_issue_codes_json", "created_form_record_id", "item_candidate_digest_hex", "document_entry_count", "committed_document_version_count", "row_modified_on",
+                "row_issue_codes_json", "created_form_record_id", "item_candidate_digest_hex", "duplicate_mac_key_version", "source_key_mac_hex", "document_entry_count",
+                "committed_document_version_count", "row_modified_on",
             ],
             ["import_duplicate_keys"] =
             [
@@ -92,7 +97,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
             "ck_import_duplicate_mac_keys_version", "ck_import_job_parts_committed", "ck_import_job_parts_digests", "ck_import_job_parts_kind", "ck_import_job_parts_purged",
             "ck_import_job_parts_report_kind", "ck_import_job_parts_sequence", "fk_import_job_parts_job", "ck_import_job_rows_committed", "ck_import_job_rows_digest", "ck_import_job_rows_numbers",
             "ck_import_job_rows_outcome", "ck_import_job_rows_parent", "fk_import_job_rows_form", "fk_import_job_rows_job", "ck_user_notifications_import_target", "ck_user_notifications_kind",
-            "ck_user_notifications_single_target",
+            "ck_user_notifications_single_target", "ck_import_jobs_ledger_reconciled", "ck_import_job_rows_ledger_mac",
         })
         {
             Assert.True(Business($"SELECT count(*) FROM pg_constraint WHERE conname = '{constraint}' AND connamespace = 'public'::regnamespace;") == "1", "missing constraint " + constraint);
@@ -100,6 +105,14 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
 
         Assert.Contains("ImportCompleted", Business("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_user_notifications_kind';"), StringComparison.Ordinal);
         Assert.Contains("target_import_job_id", Business("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_user_notifications_single_target';"), StringComparison.Ordinal);
+
+        // Item 4 (BusinessC13ImportLedgerEvidence): the stored source-key MAC and its key version, the reconciliation marker, their checks.
+        Assert.Contains("terminal_on IS NOT NULL", Business("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_import_jobs_ledger_reconciled';"), StringComparison.Ordinal);
+        Assert.Contains("[0-9a-f]{64}", Business("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_import_job_rows_ledger_mac';"), StringComparison.Ordinal);
+        Assert.Equal("integer|timestamp with time zone|character(64)", Business(
+            "SELECT string_agg(data_type || coalesce('(' || character_maximum_length || ')', ''), '|' ORDER BY column_name) FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'import_job_rows' AND column_name IN ('source_key_mac_hex', 'duplicate_mac_key_version')) OR (table_name = 'import_jobs' AND column_name = 'ledger_reconciled_on'));"));
+        Assert.Contains("IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_job_rows_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
+        Assert.Contains("ledger_reconciled_on", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_jobs_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
 
         foreach (var (index, unique) in new[]
         {
@@ -154,6 +167,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
             ("import_jobs", "requested_by_user_id", false), ("import_jobs", "target_form_definition_id", false), ("import_jobs", "idempotency_key_digest", false), ("import_jobs", "created_on", false),
             ("import_job_parts", "part_purged_on", true), ("import_job_parts", "storage_object_key", false), ("import_job_parts", "part_sequence_number", false), ("import_job_parts", "import_job_id", false),
             ("import_job_rows", "row_outcome_code", true), ("import_job_rows", "item_path", false), ("import_job_rows", "row_number", false), ("import_job_rows", "item_ordinal", false),
+            ("import_jobs", "ledger_reconciled_on", true), ("import_job_rows", "source_key_mac_hex", true), ("import_job_rows", "duplicate_mac_key_version", true),
         })
         {
             Assert.Equal(updatable ? "t" : "f", Business($"SELECT CASE WHEN has_column_privilege('{BusinessRuntime}', 'public.{table}', '{column}', 'UPDATE') THEN 't' ELSE 'f' END;"));
@@ -233,6 +247,12 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Assert.True(dryRun.IsSuccess, dryRun.Body);
         Assert.True(h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{completed:D}';") >= 2);
 
+        // A terminal job without duplicate detection: its ledger reconciliation marker is unset (only duplicate-detecting jobs set it).
+        var plain = await h.ImportedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.Rows(1, "Plain"), C13ImportHarness.AccusedCsvMapping());
+        Assert.Equal(string.Empty, h.LedgerReconciledOn(plain));
+        Assert.NotEqual(string.Empty, h.LedgerReconciledOn(completed));
+        Assert.Equal(2, h.RowsWithLedgerMac(completed));
+
         string Runtime(string sql) => h.Exports.BusinessRuntimeSql(sql);
         string Attacker(string sql) => fixture.Stack.AttackerSql($"BEGIN; {sql} ROLLBACK;", throwOnError: false); // superuser, triggers enabled
         static void Refused(string output, string reason) => Assert.Contains(reason, output, StringComparison.Ordinal);
@@ -311,6 +331,29 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Refused(Attacker($"UPDATE import_job_rows SET row_outcome_code = 'NotStarted' {c} AND row_outcome_code = 'Committed';"), "IMPORT_JOB_ROW_COMMITTED_FINAL");
         Accepted(Runtime($"UPDATE import_job_rows SET created_form_record_id = gen_random_uuid() {v};")); // before approval the derived id may still change (a new dry run)
 
+        // Item 4: the source-key MAC stored at approval, and its key version, are set once: never changed or cleared, by the runtime role or a
+        // DBA with the triggers enabled. A row without one may receive one only in the checked shape (64 lowercase hex with a version >= 1).
+        var keyed = $"{c} AND source_key_mac_hex IS NOT NULL";
+        Refused(Runtime($"UPDATE import_job_rows SET source_key_mac_hex = repeat('f', 64) {keyed};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
+        Refused(Runtime($"UPDATE import_job_rows SET source_key_mac_hex = NULL, duplicate_mac_key_version = NULL {keyed};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
+        Refused(Runtime($"UPDATE import_job_rows SET duplicate_mac_key_version = duplicate_mac_key_version + 1 {keyed};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
+        Refused(Attacker($"UPDATE import_job_rows SET source_key_mac_hex = repeat('f', 64) {keyed};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
+        Refused(Attacker($"UPDATE import_job_rows SET source_key_mac_hex = NULL, duplicate_mac_key_version = NULL {keyed};"), "IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE");
+        Refused(Runtime($"UPDATE import_job_rows SET source_key_mac_hex = repeat('A', 64), duplicate_mac_key_version = 1 {a};"), "ck_import_job_rows_ledger_mac");
+        Refused(Runtime($"UPDATE import_job_rows SET source_key_mac_hex = repeat('a', 64) {a};"), "ck_import_job_rows_ledger_mac");
+        Refused(Runtime($"UPDATE import_job_rows SET source_key_mac_hex = repeat('a', 64), duplicate_mac_key_version = 0 {a};"), "ck_import_job_rows_ledger_mac");
+
+        // Item 4: ledger_reconciled_on is set once; it may be set on a terminal job (the sweeper's later reconciliation) with a higher revision
+        // and nothing else changed, never on a job that has not ended, never without the revision, never with another terminal-job change.
+        var p = $"WHERE import_job_id = '{plain:D}'";
+        Refused(Runtime($"UPDATE import_jobs SET ledger_reconciled_on = ledger_reconciled_on + interval '1 minute', import_job_revision = import_job_revision + 1 {c};"), "IMPORT_JOB_TIMESTAMP_IMMUTABLE");
+        Refused(Runtime($"UPDATE import_jobs SET ledger_reconciled_on = NULL, import_job_revision = import_job_revision + 1 {c};"), "IMPORT_JOB_TIMESTAMP_IMMUTABLE");
+        Refused(Attacker($"UPDATE import_jobs SET ledger_reconciled_on = NULL, import_job_revision = import_job_revision + 1 {c};"), "IMPORT_JOB_TIMESTAMP_IMMUTABLE");
+        Accepted(Runtime($"UPDATE import_jobs SET ledger_reconciled_on = now(), import_job_revision = import_job_revision + 1 {p};"));
+        Refused(Runtime($"UPDATE import_jobs SET ledger_reconciled_on = now() {p};"), "IMPORT_JOB_REVISION_NOT_INCREASED");
+        Refused(Runtime($"UPDATE import_jobs SET ledger_reconciled_on = now(), committed_item_count = committed_item_count + 1, import_job_revision = import_job_revision + 1 {p};"), "IMPORT_JOB_TERMINAL");
+        Refused(Runtime($"UPDATE import_jobs SET ledger_reconciled_on = now(), import_job_revision = import_job_revision + 1 {a};"), "ck_import_jobs_ledger_reconciled");
+
         // Check constraints hold where the trigger permits the update.
         Refused(Runtime($"UPDATE import_jobs SET owner_subject_kind = 'Team', import_job_revision = import_job_revision + 1 {v};"), "ck_import_jobs_owner");
         Refused(Runtime($"UPDATE import_jobs SET last_error_code = 'lower case', import_job_revision = import_job_revision + 1 {v};"), "ck_import_jobs_codes");
@@ -319,6 +362,8 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Assert.Equal("Completed", h.State(completed));
         Assert.Equal("Approved", h.State(approved));
         Assert.Equal("0", h.BusinessScalar($"SELECT count(*) FROM import_job_parts {c} AND part_purged_on IS NOT NULL;"));
+        Assert.Equal(string.Empty, h.LedgerReconciledOn(plain));
+        Assert.Equal(2, h.RowsWithLedgerMac(completed));
     }
 
     [Fact]

@@ -11,11 +11,13 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// the API is restarted — the C12-VF1 R1 pattern; no product seam exists for this. Recovery is then driven only through the product:
 /// resume after the dead step's lease, rebind after a new sign-in, cancellation, or the Worker's sweeper expiry.
 /// <para>
-/// PRODUCT CORRECTION PENDING (2026-11-29): the cancellation and expiry variants of
-/// <see cref="ACrashBetweenARecordCommitAndItsLedgerEntryIsRecoveredByResumeCancellationOrExpiry"/> assert the corrected behaviour that
-/// another worktree is implementing — cancel and sweeper expiry backfill the duplicate ledger from Authority evidence (closing the §3.14
-/// "Residual"). Until that correction is integrated they are expected to fail at the marked assertions; adjust them to the final product
-/// behaviour, never weaken them to the residual.
+/// Owner decision 2026-11-29 (item 4, commit d93e13e5): the keyed source-key MAC of every approved keyed item is stored on its row at
+/// approval, so every ledger write — after a commit, at a step's start, and in the transaction that ends the job (completion, cancellation,
+/// a stop, the sweeper's expiry) — uses the stored MACs and the Authority's evidence and needs no source, seed or MAC key. The genuine crash
+/// (the API killed while the first ledger INSERT after a record commit is held) is still reachable: the per-commit write is still a separate
+/// INSERT after the record's commit. <see cref="ACrashBetweenARecordCommitAndItsLedgerEntryIsRecoveredByResumeCancellationOrExpiry"/>
+/// asserts the corrected behaviour for resume, cancellation and expiry; the same repair without a crash (a DBA deletes the entries), with an
+/// unusable MAC key, and the sweeper's later reconciliation after the Authority was down are in <see cref="C13ImportLedgerEvidenceTests"/>.
 /// </para>
 /// Release-testing only (C-131).
 /// </summary>
@@ -145,6 +147,8 @@ public sealed class C13ImportCrashRecoveryTests(StageBFixture fixture)
         var s = h.Scenario;
         var source = C13ImportHarness.Rows(3, "Ledger");
         var job = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, source, C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        Assert.Equal(3, h.RowsWithLedgerMac(job)); // item 4: stored at approval, before anything is committed
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}';"));
 
         // The first record commits (Authority head and business rows); its duplicate-ledger entry is held, then lost with the API.
         const string Hold = "c13_hold_ledger_insert";
@@ -164,23 +168,31 @@ public sealed class C13ImportCrashRecoveryTests(StageBFixture fixture)
         Assert.Equal(1, h.AuthorityCommitted(job));
         var committed = Guid.Parse(h.Authority($"SELECT derived_form_record_id FROM import_authorization_items i JOIN import_authorizations a ON a.import_authorization_id = i.import_authorization_id WHERE a.import_job_id = '{job:D}' AND i.first_content_operation_id IS NOT NULL;"));
         await h.KillApiAndReleaseAsync(Hold, "import_duplicate_keys", step);
-        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = 'RecordKey';"));
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}';"));
         h.RestartApi();
+        var registered = h.AuthorityRegistered(job);
+        var commands = h.EffectiveRegistrationCommands();
 
         switch (recovery)
         {
             case "resume":
+                // The next step writes the lost entry from the stored MAC before committing anything else; the job's end writes the rest.
                 var ran = await h.RunPastDeadLeaseAsync(s.Clerk, session, job, DeadLease);
                 Assert.Equal("Completed", ran.Root.GetProperty("importJobState").GetString());
-                Assert.Equal(3, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = 'RecordKey';"));
+                Assert.Equal(h.AuthorityCommittedIds(job).Order(), h.LedgerRecordIds(job));
+                Assert.Equal(3, h.LedgerEntries(job, "RecordKey"));
                 Assert.Equal(3, h.AccusedRecordCount());
                 break;
             case "cancel":
+                // Item 4: the cancellation's terminal transaction writes the committed record's entry from Authority evidence and the stored MAC.
                 var cancelled = await h.CancelAsync(s.Clerk, session, job);
                 Assert.True(cancelled.IsSuccess, cancelled.Body);
                 Assert.Equal("Cancelled", cancelled.Root.GetProperty("importJobState").GetString());
                 Assert.Equal(1, cancelled.Root.GetProperty("committedItemCount").GetInt32());
-                Assert.Equal(h.AuthorityRegistered(job) - 1, cancelled.Root.GetProperty("registeredOnlyItemCount").GetInt32());
+                Assert.Equal(registered - 1, cancelled.Root.GetProperty("registeredOnlyItemCount").GetInt32());
+                Assert.Equal(1, h.AccusedRecordCount()); // nothing more created
+                Assert.Equal(registered, h.AuthorityRegistered(job));
+                Assert.Equal(commands, h.EffectiveRegistrationCommands());
                 break;
             default:
                 // Time moves past the approval window (the DBA moves the business expiry; triggers off for it): the real Worker's sweeper
@@ -201,16 +213,26 @@ public sealed class C13ImportCrashRecoveryTests(StageBFixture fixture)
                     Assert.True(h.BusinessCount($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = '{action}';") >= 1, action);
                 }
 
+                Assert.Equal(1, h.AccusedRecordCount());
+                Assert.Equal(registered, h.AuthorityRegistered(job));
+                Assert.Equal(commands, h.EffectiveRegistrationCommands());
                 break;
         }
 
-        // PRODUCT CORRECTION PENDING for "cancel" and "expiry" (see the class summary): the committed record's ledger entry exists after
-        // recovery, and a later import of the same source record key is flagged for an explicit duplicate choice.
-        Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{s.OrganizationId:D}' AND duplicate_key_kind_name = 'RecordKey' AND form_record_id = '{committed:D}';"));
+        // Item 4, every recovery: the committed record's entry exists with the Authority-registered derived id (read after the erasure in the
+        // expiry case), the source digest entry exists, the job is marked reconciled, and a later import of the same source record key is
+        // flagged for an explicit duplicate choice (a Ledger collision on that row).
+        Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{s.OrganizationId:D}' AND duplicate_key_kind_name = 'RecordKey' AND form_record_id = '{committed:D}' AND import_job_id = '{job:D}';"));
+        Assert.Equal(1, h.LedgerEntries(job, "SourceDigest"));
+        Assert.Equal(h.BusinessScalar($"SELECT source_keyed_digest_hex FROM import_jobs WHERE import_job_id = '{job:D}';"),
+            h.BusinessScalar($"SELECT source_key_mac_hex FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = 'SourceDigest';"));
+        Assert.NotEqual(string.Empty, h.LedgerReconciledOn(job));
+        var committedRow = int.Parse(h.BusinessScalar($"SELECT row_number FROM import_job_rows WHERE import_job_id = '{job:D}' AND created_form_record_id = '{committed:D}';"), System.Globalization.CultureInfo.InvariantCulture);
         var (_, later) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, source, C13ImportHarness.AccusedCsvMapping(duplicates: true));
         Assert.True(later.IsSuccess, later.Body);
         Assert.Equal("ReviewRequired", later.Root.GetProperty("importJobState").GetString());
-        Assert.Contains(later.Root.GetProperty("collisionGroups").EnumerateArray(), g => g.GetProperty("collisionKind").GetString() == "Ledger");
+        Assert.Contains(later.Root.GetProperty("collisionGroups").EnumerateArray(),
+            g => g.GetProperty("collisionKind").GetString() == "Ledger" && g.GetProperty("rowNumbers").EnumerateArray().Any(r => r.GetInt32() == committedRow));
         Assert.Equal(0, h.ImportIncidents());
     }
 }

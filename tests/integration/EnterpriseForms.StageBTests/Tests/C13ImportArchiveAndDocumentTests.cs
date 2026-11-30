@@ -287,8 +287,9 @@ public sealed class C13ImportArchiveAndDocumentTests(StageBFixture fixture)
         }
 
         Assert.Equal("import-staging", h.BusinessScalar($"SELECT job_seed_key_reference FROM import_jobs WHERE import_job_id = '{job:D}';").Split(':')[2]);
-        Assert.All(h.BusinessScalar($"SELECT coalesce(string_agg(mac_key_reference, ','), '') FROM import_duplicate_mac_keys WHERE tenant_id = '{s.OrganizationId:D}';").Split(',', StringSplitOptions.RemoveEmptyEntries),
-            r => Assert.Equal("import-duplicate-mac", r.Split(':')[2]));
+        // Owner decision 2026-11-29 item 4: a dry run creates no duplicate-ledger MAC key (version 1 is created at approval; its purpose is
+        // asserted in C13ImportDryRunTests), and this job's approval below stops at the missing part before any key is created.
+        Assert.Equal(0, h.MacKeyRows());
         var documentReferences = h.BusinessScalar($"SELECT coalesce(string_agg(encryption_key_reference, ','), '') FROM file_attachment_versions WHERE tenant_id = '{s.OrganizationId:D}';").Split(',', StringSplitOptions.RemoveEmptyEntries);
         Assert.NotEmpty(documentReferences);
         Assert.All(documentReferences, r => Assert.DoesNotContain("import-staging", r.Split(':')));
@@ -301,6 +302,8 @@ public sealed class C13ImportArchiveAndDocumentTests(StageBFixture fixture)
         Assert.Equal("Quarantined", h.State(job));
         Assert.Equal("IMPORT_PART_MISSING", h.LastError(job));
         Assert.True(h.ImportIncidents() >= 1);
+        Assert.Equal(0, h.MacKeyRows()); // the approval's re-plan failed before the ledger MACs (and the first key version) were computed
+        Assert.Equal(0, h.RowsWithLedgerMac(job));
 
         // A report whose blob is missing releases nothing (423), never a partial file.
         var report = parts.First(p => p.Kind == "Report");

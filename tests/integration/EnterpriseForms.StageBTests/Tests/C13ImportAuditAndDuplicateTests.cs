@@ -57,7 +57,13 @@ public sealed class C13ImportAuditAndDuplicateTests(StageBFixture fixture)
         var resolved = await h.SendAsync(HttpMethod.Post, $"/api/v1/imports/{job:D}/duplicates", s.Clerk, session, new { choices = new[] { new { collisionGroup = group, choice = "ImportAsNew" } } });
         Assert.True(resolved.IsSuccess, resolved.Body);
         Assert.True((await h.ApproveAsync(s.Clerk, session, job)).IsSuccess);
+
+        // Owner decision 2026-11-29 item 4: both rows imported as new carry the same stored MAC (one key), the ledger is still empty.
+        Assert.Equal(2, h.RowsWithLedgerMac(job));
+        Assert.Equal(1, h.BusinessCount($"SELECT count(DISTINCT source_key_mac_hex) FROM import_job_rows WHERE import_job_id = '{job:D}';"));
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}';"));
         Assert.Equal("Completed", (await h.RunAsync(s.Clerk, session, job)).Root.GetProperty("importJobState").GetString());
+        Assert.NotEqual(string.Empty, h.LedgerReconciledOn(job));
         Assert.True(h.BusinessCount($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'IMPORT_DUPLICATES_RESOLVED';") >= 1);
 
         Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM user_notifications WHERE tenant_id = '{s.OrganizationId:D}' AND notification_kind_name = 'ImportReviewRequired' AND target_import_job_id = '{job:D}' AND recipient_user_id = '{s.Clerk.AuthorityUserId:D}';"));

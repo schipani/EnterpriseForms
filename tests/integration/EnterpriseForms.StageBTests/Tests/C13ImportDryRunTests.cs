@@ -7,7 +7,8 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// <summary>
 /// Phase C13 focused Stage B (WP-0 §12 C13ImportDryRunTests; §3.5; AC-C13-01, -12, -21, -23): the no-write dry run with before/after
 /// snapshots of BusinessDb and AuthorityDb, the exact source and mapping binding, stale dry runs (mapping, republication, permission,
-/// changed source), approval replay, the explicit "Do not import" rule and designer-deactivated options at the dry run and at execution.
+/// changed source), approval replay, the explicit "Do not import" rule and designer-deactivated options at the dry run and at execution;
+/// owner decision 2026-11-29 item 4 (AC-C13-10): no ledger or MAC key from a dry run, the keyed MACs stored at approval, an unusable key.
 /// Release-testing only (C-131).
 /// </summary>
 [Collection(StageBStackCollectionDefinition.Name)]
@@ -54,6 +55,101 @@ public sealed class C13ImportDryRunTests(StageBFixture fixture)
         Assert.Equal(digests, h.Authority($"SELECT encode(dry_run_digest, 'hex') || '|' || encode(parts_digest, 'hex') || '|' || encode(job_seed_digest, 'hex') FROM import_authorizations WHERE import_job_id = '{job:D}';"));
         Assert.Equal(2, h.AuthorityApproved(job));
         Assert.Equal(0, h.AuthorityRegistered(job)); // the approval registers nothing
+    }
+
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 4; §3.9): a duplicate-detecting dry run writes no ledger entry and creates no MAC key (the first MAC key
+    /// version is created at approval, never by a dry run); the approval stores, on each approved keyed row only, the keyed source-key MAC
+    /// (64 lowercase hex, key version 1, never the source key) and on the job the keyed source digest, and writes nothing to the ledger;
+    /// execution then writes the ledger exactly from those stored values.
+    /// </summary>
+    [Fact]
+    public async Task ADuplicateDetectingDryRunWritesNoLedgerOrMacKeyAndTheApprovalStoresTheKeyedMacsOfApprovedRowsOnly()
+    {
+        using var h = await WorkspaceAsync("c13-dry-run-ledger-macs");
+        var s = h.Scenario;
+        var session = await h.SessionAsync(s.Clerk);
+        var before = h.ProhibitedWriteSnapshot();
+        var csv = System.Text.Encoding.UTF8.GetBytes("given_name,family_name,date_of_birth,case_status,source_key\r\nAda,Lovelace,1990-01-01,open,LK-1\r\nAlan,Turing,not-a-date,open,LK-2\r\nGrace,Hopper,1990-01-03,open,LK-3\r\n");
+        var (job, dryRun) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, csv, C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        Assert.True(dryRun.IsSuccess, dryRun.Body);
+        Assert.Equal("Validated", dryRun.Root.GetProperty("importJobState").GetString());
+        Assert.Equal(2, dryRun.Root.GetProperty("validItemCount").GetInt32());
+
+        // The dry run: no ledger entry, no MAC key, no stored MAC; without a key version it computes no keyed source digest either.
+        C13ImportHarness.AssertSameSnapshot(before, h.ProhibitedWriteSnapshot());
+        Assert.Equal(0, h.MacKeyRows());
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND (source_key_mac_hex IS NOT NULL OR duplicate_mac_key_version IS NOT NULL);"));
+        Assert.Equal(string.Empty, h.BusinessScalar($"SELECT coalesce(source_keyed_digest_hex, '') FROM import_jobs WHERE import_job_id = '{job:D}';"));
+
+        // The approval: MAC key version 1 (purpose import-duplicate-mac), one MAC per approved keyed row, none on the invalid row, the keyed
+        // source digest on the job, and still nothing in the ledger.
+        Assert.True((await h.ApproveAsync(s.Clerk, session, job)).IsSuccess);
+        Assert.Equal(1, h.MacKeyRows());
+        Assert.Equal("1|import-duplicate-mac", h.BusinessScalar($"SELECT duplicate_mac_key_version || '|' || split_part(mac_key_reference, ':', 3) FROM import_duplicate_mac_keys WHERE tenant_id = '{s.OrganizationId:D}';"));
+        Assert.Equal(2, h.AuthorityApproved(job));
+        Assert.Equal(2, h.RowsWithLedgerMac(job));
+        Assert.Equal(2, h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND row_outcome_code = 'Valid' AND duplicate_mac_key_version = 1;"));
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND row_outcome_code <> 'Valid' AND source_key_mac_hex IS NOT NULL;"));
+        Assert.Equal(2, h.BusinessCount($"SELECT count(DISTINCT source_key_mac_hex) FROM import_job_rows WHERE import_job_id = '{job:D}' AND source_key_mac_hex IS NOT NULL;"));
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_job_rows r WHERE r.import_job_id = '{job:D}' AND row_to_json(r)::text LIKE '%LK-%';")); // never the source key
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_jobs j WHERE j.import_job_id = '{job:D}' AND row_to_json(j)::text LIKE '%LK-%';"));
+        Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM import_jobs WHERE import_job_id = '{job:D}' AND source_keyed_digest_hex ~ '^[0-9a-f]{{64}}$' AND source_digest_mac_key_version = 1;"));
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{s.OrganizationId:D}';"));
+        Assert.Equal(string.Empty, h.LedgerReconciledOn(job));
+
+        // Execution writes the ledger from exactly those values: the record key entries carry the stored MACs and the Authority's derived ids,
+        // the source digest entry the job's keyed digest; the job is marked reconciled.
+        Assert.Equal("Completed", (await h.RunAsync(s.Clerk, session, job)).Root.GetProperty("importJobState").GetString());
+        Assert.Equal(h.BusinessScalar($"SELECT string_agg(source_key_mac_hex, ',' ORDER BY source_key_mac_hex) FROM import_job_rows WHERE import_job_id = '{job:D}' AND source_key_mac_hex IS NOT NULL;"),
+            h.BusinessScalar($"SELECT string_agg(source_key_mac_hex, ',' ORDER BY source_key_mac_hex) FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = 'RecordKey' AND duplicate_mac_key_version = 1;"));
+        Assert.Equal(h.AuthorityCommittedIds(job).Order(), h.LedgerRecordIds(job));
+        Assert.Equal(h.BusinessScalar($"SELECT source_keyed_digest_hex FROM import_jobs WHERE import_job_id = '{job:D}';"),
+            h.BusinessScalar($"SELECT source_key_mac_hex FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = 'SourceDigest';"));
+        Assert.NotEqual(string.Empty, h.LedgerReconciledOn(job));
+        Assert.Equal(0, h.ImportIncidents());
+    }
+
+    /// <summary>
+    /// Item 4: an approval needs the organization's current MAC key to store the keyed MACs. When that key cannot be unwrapped (a DBA zeroed the
+    /// wrapped bytes after the dry run; the stack's local keyring cannot be made unavailable, so the 503 ENCRYPTION_UNAVAILABLE path of a
+    /// key-provider outage is not reachable here) the approval fails closed: nothing is bound at the Authority, no MAC is stored, no new key
+    /// version is created and the ledger is untouched. The status is recorded, not asserted (an unwrap failure is not a key-provider outage).
+    /// </summary>
+    [Fact]
+    public async Task AnApprovalWhoseMacKeyCannotBeUnwrappedBindsNothing()
+    {
+        using var h = await WorkspaceAsync("c13-dry-run-mac-key-unusable");
+        var s = h.Scenario;
+        var session = await h.SessionAsync(s.Clerk);
+        await h.ImportedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.Rows(1, "First"), C13ImportHarness.AccusedCsvMapping(duplicates: true)); // creates MAC key version 1
+        Assert.Equal(1, h.MacKeyRows());
+        var ledger = h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{s.OrganizationId:D}';");
+        var second = System.Text.Encoding.UTF8.GetBytes("given_name,family_name,date_of_birth,case_status,source_key\r\nBea,Second,1990-01-01,open,SK-1\r\nCal,Second,1990-01-02,open,SK-2\r\n");
+        var (job, dryRun) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, second, C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        Assert.True(dryRun.IsSuccess, dryRun.Body);
+        Assert.Equal("Validated", dryRun.Root.GetProperty("importJobState").GetString()); // other keys: no collision
+        var restore = h.MakeMacKeysUnusable();
+        try
+        {
+            var refused = await h.ApproveAsync(s.Clerk, session, job);
+            C13ImportHarness.Note($"approval with an unwrappable MAC key: {(int)refused.Status} {refused.ErrorCode ?? "(no error code)"}");
+            Assert.False(refused.IsSuccess, refused.Body);
+            Assert.Equal(string.Empty, h.AuthorizationId(job));
+            Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_jobs WHERE import_job_id = '{job:D}' AND authority_import_authorization_id IS NOT NULL;"));
+            Assert.Equal(0, h.RowsWithLedgerMac(job));
+            Assert.Equal(1, h.MacKeyRows());
+            Assert.Equal(ledger, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE tenant_id = '{s.OrganizationId:D}';"));
+        }
+        finally
+        {
+            restore();
+        }
+
+        // With the key usable again the same dry run is approved and its MACs stored.
+        Assert.True((await h.ApproveAsync(s.Clerk, session, job)).IsSuccess);
+        Assert.Equal(2, h.RowsWithLedgerMac(job));
+        Assert.Equal(1, h.AccusedRecordCount());
     }
 
     [Fact]

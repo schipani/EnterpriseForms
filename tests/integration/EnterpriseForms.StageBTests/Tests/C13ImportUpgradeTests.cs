@@ -9,8 +9,10 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// databases are migrated from empty in order (<see cref="C13ImportMigrationTests"/>). This class exercises the separate upgrade path: the
 /// business and Authority images of the pre-C13 integration commit (<c>f97e15f5</c>, main after PR #96/#97) are built from a temporary git
 /// worktree and migrate a scratch database inside the stack's own PostgreSQL servers; then the branch's images (the stack's
-/// <c>enterpriseforms/api:local</c> and <c>enterpriseforms/authority:local</c>) migrate the same database. The C13 migration must be the only
-/// one applied by the second run, last in order, and leave the complete C13 schema with its guards. The scratch databases, the worktree
+/// <c>enterpriseforms/api:local</c> and <c>enterpriseforms/authority:local</c>) migrate the same database. The second run must apply exactly
+/// the C13 migrations, last and in order — business <c>BusinessC13ImportJobs</c> then <c>BusinessC13ImportLedgerEvidence</c> (owner decision
+/// 2026-11-29 item 4: the stored source-key MAC, the ledger reconciliation marker and the replaced guard functions), Authority
+/// <c>AuthorityC13ImportAuthorizations</c> — and leave the complete C13 schema with its guards. The scratch databases, the worktree
 /// and the pre-C13 images are removed afterwards. Only the schema is upgraded (no pre-C13 rows are seeded); the constraint rewrite of
 /// <c>user_notifications</c> over existing rows is therefore not exercised here. Release-testing only (C-131); the image builds make this
 /// the slowest C13 class (several minutes on a warm Docker cache).
@@ -79,13 +81,14 @@ public sealed class C13ImportUpgradeTests(StageBFixture fixture)
             Assert.Equal("0", Business("SELECT count(*) FROM pg_tables WHERE tablename LIKE 'import_%';"));
             Assert.Equal("0", AuthorityScratch("SELECT count(*) FROM pg_tables WHERE schemaname = 'authority' AND tablename LIKE 'import_%';"));
 
-            // 2. The branch images upgrade them: exactly the C13 migration is added, last.
+            // 2. The branch images upgrade them: exactly the C13 migrations are added, last and in order (two business, one Authority).
             Migrate("enterpriseforms/api:local", Network("business-db"), "ConnectionStrings__BusinessDbMigration", businessConnection, businessRuntime);
             Migrate("enterpriseforms/authority:local", Network("authority-db"), "ConnectionStrings__AuthorityDbMigration", authorityConnection, authorityRuntime);
             var businessAfter = History(Business, "public.\"__EFMigrationsHistory\"");
             var authorityAfter = History(AuthorityScratch, "authority.ef_migrations_history");
-            Assert.Equal(["20261129200000_BusinessC13ImportJobs"], businessAfter.Except(businessBefore).ToList());
-            Assert.Equal("20261129200000_BusinessC13ImportJobs", businessAfter[^1]);
+            Assert.Equal(["20261129200000_BusinessC13ImportJobs", "20261130004939_BusinessC13ImportLedgerEvidence"], businessAfter.Except(businessBefore).ToList());
+            Assert.Equal("20261129200000_BusinessC13ImportJobs", businessAfter[^2]);
+            Assert.Equal("20261130004939_BusinessC13ImportLedgerEvidence", businessAfter[^1]);
             Assert.Equal(["20261129173220_AuthorityC13ImportAuthorizations"], authorityAfter.Except(authorityBefore).ToList());
             Assert.Equal("20261129173220_AuthorityC13ImportAuthorizations", authorityAfter[^1]);
 
@@ -94,6 +97,12 @@ public sealed class C13ImportUpgradeTests(StageBFixture fixture)
             Assert.Equal("5", Business("SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_import_jobs_guard','trg_import_job_parts_guard','trg_import_job_rows_guard','trg_import_duplicate_keys_guard','trg_import_duplicate_mac_keys_guard');"));
             Assert.Equal("f", Business($"SELECT CASE WHEN has_table_privilege('{businessRuntime}', 'public.import_jobs', 'DELETE') THEN 't' ELSE 'f' END;"));
             Assert.Contains("ImportFailed", Business("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_user_notifications_kind';"), StringComparison.Ordinal);
+            Assert.Equal("3", Business("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'import_job_rows' AND column_name IN ('source_key_mac_hex', 'duplicate_mac_key_version')) OR (table_name = 'import_jobs' AND column_name = 'ledger_reconciled_on'));"));
+            Assert.Equal("2", Business("SELECT count(*) FROM pg_constraint WHERE conname IN ('ck_import_jobs_ledger_reconciled', 'ck_import_job_rows_ledger_mac') AND connamespace = 'public'::regnamespace;"));
+            Assert.Contains("IMPORT_JOB_ROW_LEDGER_MAC_IMMUTABLE", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_job_rows_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
+            Assert.Contains("ledger_reconciled_on", Business("SELECT prosrc FROM pg_proc WHERE proname = 'import_jobs_guard' AND pronamespace = 'public'::regnamespace;"), StringComparison.Ordinal);
+            Assert.Equal("t|t|t", Business($"SELECT concat_ws('|', has_column_privilege('{businessRuntime}', 'public.import_jobs', 'ledger_reconciled_on', 'UPDATE')::text, has_column_privilege('{businessRuntime}', 'public.import_job_rows', 'source_key_mac_hex', 'UPDATE')::text, has_column_privilege('{businessRuntime}', 'public.import_job_rows', 'duplicate_mac_key_version', 'UPDATE')::text);")
+                .Replace("true", "t", StringComparison.Ordinal).Replace("false", "f", StringComparison.Ordinal));
             Assert.Equal("2", AuthorityScratch("SELECT count(*) FROM pg_tables WHERE schemaname = 'authority' AND tablename IN ('import_authorizations','import_authorization_items');"));
             Assert.Equal("2", AuthorityScratch("SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_import_authorization_update','trg_import_authorization_item_update');"));
             Assert.Equal("f", AuthorityScratch($"SELECT CASE WHEN has_table_privilege('{authorityRuntime}', 'authority.import_authorizations', 'DELETE') THEN 't' ELSE 'f' END;"));

@@ -248,4 +248,64 @@ public sealed class C13ImportAuthorityContractTests(StageBFixture fixture)
         Assert.Equal("Completed", (await h.RunAsync(s.Clerk, session, job)).Root.GetProperty("importJobState").GetString());
         Assert.Equal(2, h.AuthorityCommitted(job));
     }
+
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 1; c70a2595): the additional read-only Authority route CheckImportPermission, on the real Authority. It
+    /// answers Allowed only for import_records plus create_record on every named form; an absent form, another organization's form and a
+    /// form the importer can create records in but not import (the Address form) get one indistinguishable 403 IMPORT_PERMISSION_REQUIRED in
+    /// any position of the request; a principal naming an organization it is not bound to gets ACTOR_NOT_BOUND; and no call, allowed or
+    /// refused, changes the authorization revision, the journal, commands, edges, resources or import authorizations. A passed check is no
+    /// approval: the job's own approval evaluates the permissions again.
+    /// </summary>
+    [Fact]
+    public async Task TheReadOnlyImportPermissionCheckBindsThePrincipalAnswersEveryRefusalAlikeAndRecordsNothing()
+    {
+        var (h, session) = await WorkspaceAsync("c13-contract-permission");
+        using var _ = h;
+        var s = h.Scenario;
+        var other = new StageBScenario(fixture, "c13-contract-permission-other");
+        await other.BootstrapAsync();
+        await other.BuildAccusedWorkspaceAsync();
+        var before = h.ProhibitedWriteSnapshot();
+
+        var allowed = await h.RawPermissionAsync(s.Clerk, s.OrganizationId, s.AccusedFormId);
+        Assert.True(allowed.IsSuccess, allowed.Body);
+        Assert.True(allowed.Root.GetProperty("allowed").GetBoolean());
+        Assert.Equal(before["authority.authorization_revision"], allowed.Root.GetProperty("authorization_revision").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        // One answer for every refusal, wherever the refused form sits in the request (status, code, retryability and detail; the correlation
+        // id differs per call by design).
+        var refusals = new List<HttpResult>();
+        foreach (var form in new[] { Guid.CreateVersion7(), other.AccusedFormId, s.AddressFormId })
+        {
+            refusals.Add(await h.RawPermissionAsync(s.Clerk, s.OrganizationId, form));
+            refusals.Add(await h.RawPermissionAsync(s.Clerk, s.OrganizationId, s.AccusedFormId, form));
+            refusals.Add(await h.RawPermissionAsync(s.Clerk, s.OrganizationId, form, s.AccusedFormId));
+        }
+
+        refusals.Add(await h.RawPermissionAsync(s.Reader, s.OrganizationId, s.AccusedFormId)); // no import permission at all
+        static string Shape(HttpResult r) => $"{(int)r.Status}|{r.Root.GetProperty("error_code").GetString()}|{r.Root.GetProperty("retryable").GetBoolean()}|{r.Root.GetProperty("detail").GetString()}";
+        Assert.All(refusals, r => Assert.Equal(403, (int)r.Status));
+        Assert.All(refusals, r => Assert.Equal("IMPORT_PERMISSION_REQUIRED", r.ErrorCode));
+        Assert.Single(refusals.Select(Shape).Distinct());
+
+        // The delegated principal must be bound to the named organization.
+        foreach (var unbound in new[] { await h.RawPermissionAsync(s.Clerk, other.OrganizationId, other.AccusedFormId), await h.RawPermissionAsync(other.Clerk, s.OrganizationId, s.AccusedFormId) })
+        {
+            Assert.Equal(403, (int)unbound.Status);
+            Assert.Equal("ACTOR_NOT_BOUND", unbound.ErrorCode);
+        }
+
+        // Read-only on success and on refusal.
+        C13ImportHarness.AssertSameSnapshot(before, h.ProhibitedWriteSnapshot());
+
+        // A passed check confers nothing: the dry run (which checks) leaves no authorization, and the approval evaluates the permission itself.
+        var (job, dryRun) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.Rows(1, "Check"), C13ImportHarness.AccusedCsvMapping());
+        Assert.True(dryRun.IsSuccess, dryRun.Body);
+        Assert.Equal(string.Empty, h.AuthorizationId(job));
+        await h.RevokeImporterAsync(s.AccusedFormId, s.Clerk);
+        Assert.Equal("IMPORT_PERMISSION_REQUIRED", (await h.ApproveAsync(s.Clerk, session, job)).ErrorCode);
+        Assert.Equal(string.Empty, h.AuthorizationId(job));
+        Assert.Equal(0, h.AccusedRecordCount());
+    }
 }

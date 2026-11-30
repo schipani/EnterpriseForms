@@ -234,4 +234,163 @@ public sealed class C13ImportAuthorizationTests(StageBFixture fixture)
         Assert.Equal(404, (int)(await h.ReportAsync(s.Reader, readerSession, job, "DryRun")).Status);
         Assert.Equal("Created", h.State(job));
     }
+
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 2; ab6feadf): PG-076 lists the forms the person can create records in, so the server enforces the import
+    /// permission at every step whatever the UI showed. The Clerk keeps record creation on the form throughout (proved at the end by creating a
+    /// record) but, at the step under test, no longer holds import_records: job creation, source completion, dry run, approval and the
+    /// execution step each answer 403 IMPORT_PERMISSION_REQUIRED, and no record, registration or approval results.
+    /// </summary>
+    [Theory]
+    [InlineData("job-creation")]
+    [InlineData("source-completion")]
+    [InlineData("dry-run")]
+    [InlineData("approval")]
+    [InlineData("execution-step")]
+    public async Task RecordCreationWithoutTheImportPermissionIsRefusedAtEveryImportStep(string step)
+    {
+        using var h = await WorkspaceAsync("c13-auth-create-only-" + step);
+        var s = h.Scenario;
+        var session = await h.SessionAsync(s.Clerk);
+        var source = C13ImportHarness.Rows(2, "CreateOnly");
+        Guid? job = null;
+        HttpResult refused;
+        if (step == "job-creation")
+        {
+            refused = await h.CreateAsync(s.Clerk, session, s.AccusedFormId); // never granted
+        }
+        else
+        {
+            await h.GrantImporterAsync(s.AccusedFormId, s.Clerk);
+            var created = await h.CreateAsync(s.Clerk, session, s.AccusedFormId);
+            Assert.True(created.IsSuccess, created.Body);
+            job = created.Root.GetProperty("importJobId").GetGuid();
+            var chunks = await h.UploadChunksAsync(s.Clerk, session, job.Value, source);
+            if (step == "source-completion")
+            {
+                await h.RevokeImporterAsync(s.AccusedFormId, s.Clerk);
+                refused = await h.CompleteSourceAsync(s.Clerk, session, job.Value, chunks, source.LongLength);
+                Assert.Equal("Created", h.State(job.Value));
+            }
+            else
+            {
+                Assert.True((await h.CompleteSourceAsync(s.Clerk, session, job.Value, chunks, source.LongLength)).IsSuccess);
+                Assert.True((await h.MapAsync(s.Clerk, session, job.Value, C13ImportHarness.AccusedCsvMapping())).IsSuccess);
+                if (step == "dry-run")
+                {
+                    await h.RevokeImporterAsync(s.AccusedFormId, s.Clerk);
+                    refused = await h.DryRunAsync(s.Clerk, session, job.Value);
+                }
+                else
+                {
+                    var dryRun = await h.DryRunAsync(s.Clerk, session, job.Value);
+                    Assert.True(dryRun.IsSuccess, dryRun.Body);
+                    if (step == "approval")
+                    {
+                        await h.RevokeImporterAsync(s.AccusedFormId, s.Clerk);
+                        refused = await h.ApproveAsync(s.Clerk, session, job.Value);
+                        Assert.Equal(string.Empty, h.AuthorizationId(job.Value));
+                    }
+                    else
+                    {
+                        Assert.True((await h.ApproveAsync(s.Clerk, session, job.Value)).IsSuccess);
+                        await h.RevokeImporterAsync(s.AccusedFormId, s.Clerk);
+                        refused = await h.AdvanceAsync(s.Clerk, session, job.Value);
+                        Assert.Equal("Failed", h.State(job.Value));
+                        Assert.Equal("IMPORT_PERMISSION_REQUIRED", h.LastError(job.Value));
+                        Assert.Equal(0, h.AuthorityRegistered(job.Value));
+                    }
+                }
+            }
+        }
+
+        Assert.Equal(403, (int)refused.Status);
+        Assert.Equal("IMPORT_PERMISSION_REQUIRED", refused.ErrorCode);
+        Assert.Equal(0, h.AccusedRecordCount());
+        Assert.Equal(0, h.EffectiveRegistrationCommands());
+        if (step != "execution-step")
+        {
+            Assert.Equal("0", h.Authority($"SELECT count(*) FROM import_authorizations WHERE organization_id = '{s.OrganizationId:D}';"));
+        }
+
+        if (step == "job-creation")
+        {
+            Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_jobs WHERE tenant_id = '{s.OrganizationId:D}';"));
+        }
+
+        // Record creation itself was held all along: the refusals were about importing only.
+        await s.CreateAccusedAsync(s.Clerk);
+        Assert.Equal(1, h.AccusedRecordCount());
+        Assert.Equal(0, h.ImportIncidents());
+    }
+
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 3; 7bb87eb1): <c>GET /api/v1/teams/mine</c>, the PG-076 owner picker's source, lists exactly the active
+    /// teams of the active organization of which the caller is an active member — ids and names only, no-store — and nothing about other
+    /// teams or people. It confers nothing: the Authority remains the final ownership validator, so approving with a team the importer is not
+    /// (or no longer) an active member of is still refused with IMPORT_OWNER_NOT_AVAILABLE, and a listed team is accepted.
+    /// </summary>
+    [Fact]
+    public async Task TheOwnerPickerListsOnlyTheImportersActiveTeamsAndTheAuthorityStillValidatesTheOwner()
+    {
+        using var h = await WorkspaceAsync("c13-auth-my-teams");
+        var s = h.Scenario;
+        await h.GrantImporterAsync(s.AccusedFormId, s.Clerk);
+        var session = await h.SessionAsync(s.Clerk);
+        var none = await h.MyTeamsAsync(s.Clerk);
+        Assert.Equal(200, none.Status);
+        Assert.Empty(none.Teams);
+
+        var own = await h.Exports.CreateTeamAsync(s.Clerk);
+        var shared = await h.Exports.CreateTeamAsync(s.Clerk, s.Reader);
+        var foreign = await h.Exports.CreateTeamAsync(s.Reader);
+        var left = await h.Exports.CreateTeamAsync(s.Clerk);
+        await h.Exports.RemoveTeamMemberAsync(left, s.Clerk);
+        var other = new StageBScenario(fixture, "c13-auth-my-teams-other");
+        await other.BootstrapAsync();
+        using var otherHarness = new C13ImportHarness(other);
+        var otherTeam = await otherHarness.Exports.CreateTeamAsync(other.Clerk);
+
+        static List<Guid> Ids(List<System.Text.Json.JsonElement> teams) => teams.Select(t => t.GetProperty("teamId").GetGuid()).ToList();
+        var mine = await h.MyTeamsAsync(s.Clerk);
+        Assert.Equal(200, mine.Status);
+        Assert.Contains("no-store", mine.CacheControl ?? string.Empty, StringComparison.Ordinal);
+        Assert.Equal(new[] { own, shared }.Order(), Ids(mine.Teams).Order());
+        Assert.DoesNotContain(foreign, Ids(mine.Teams));
+        Assert.DoesNotContain(left, Ids(mine.Teams));
+        Assert.DoesNotContain(otherTeam, Ids(mine.Teams));
+        Assert.All(mine.Teams, t =>
+        {
+            Assert.Equal(["teamId", "teamName"], t.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+            Assert.False(string.IsNullOrWhiteSpace(t.GetProperty("teamName").GetString()));
+        });
+        Assert.Equal(mine.Teams.Select(t => t.GetProperty("teamName").GetString()).Order(StringComparer.OrdinalIgnoreCase), mine.Teams.Select(t => t.GetProperty("teamName").GetString()));
+        Assert.Equal(new[] { shared, foreign }.Order(), Ids((await h.MyTeamsAsync(s.Reader)).Teams).Order());
+        Assert.Empty((await h.MyTeamsAsync(s.Administrator)).Teams); // a member of no team
+        Assert.Equal([otherTeam], Ids((await otherHarness.MyTeamsAsync(other.Clerk)).Teams));
+
+        // The Authority still validates: a team not listed (another member's team, or one the importer left) is refused at approval.
+        foreach (var team in new[] { foreign, left, otherTeam })
+        {
+            var (job, dryRun) = await h.PreparedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.AccusedCsv(("Alan", "Turing", "open")), C13ImportHarness.AccusedCsvMapping(owner: "Team", team: team));
+            var approval = dryRun.IsSuccess ? await h.ApproveAsync(s.Clerk, session, job) : dryRun;
+            Assert.False(approval.IsSuccess, approval.Body);
+            if (team != otherTeam)
+            {
+                Assert.Equal("IMPORT_OWNER_NOT_AVAILABLE", approval.ErrorCode);
+            }
+
+            Assert.Equal(string.Empty, h.AuthorizationId(job));
+            if (!C13ImportHarness.TerminalStates.Contains(h.State(job)))
+            {
+                Assert.True((await h.CancelAsync(s.Clerk, session, job)).IsSuccess);
+            }
+        }
+
+        // A listed team is accepted as the owner subject.
+        var owned = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.AccusedCsv(("Grace", "Hopper", "open")), C13ImportHarness.AccusedCsvMapping(owner: "Team", team: shared));
+        Assert.Equal($"Team|{shared:D}", h.Authority($"SELECT owner_subject_kind_name || '|' || owner_team_id FROM import_authorizations WHERE import_job_id = '{owned:D}';"));
+        Assert.True((await h.CancelAsync(s.Clerk, session, owned)).IsSuccess);
+        Assert.Equal(0, h.AccusedRecordCount());
+    }
 }

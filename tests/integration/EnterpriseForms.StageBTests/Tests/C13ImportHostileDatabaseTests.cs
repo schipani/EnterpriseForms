@@ -8,7 +8,8 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// Phase C13 focused Stage B (WP-0 §12 C13ImportHostileDatabaseTests; §3.4 "Hostile BusinessDb", §3.5 "Use at execution"; AC-C13-16, -23):
 /// a hostile BusinessDb administrator (the attacker container, user triggers disabled around the write, as a DBA can) rewrites the import
 /// after approval — mapping, column indexes, presets, owner, digests, duplicate choices, format, rule-set version, a re-pointed authorization,
-/// row outcomes, the requester, the target form version, the published layout, an expanded item set and a forged completion. Every rewrite
+/// row outcomes, the requester, the target form version, the published layout, an expanded item set, a forged completion and (owner decision
+/// 2026-11-29 item 4) the source-key MACs stored on the rows at approval. Every rewrite
 /// stops the job or changes nothing, and nothing beyond the Authority's approved items is ever registered or created; terminal counts come
 /// from Authority evidence. The guard triggers and runtime-role grants are exercised in <see cref="C13ImportMigrationTests"/>.
 /// Release-testing only (C-131).
@@ -59,6 +60,35 @@ public sealed class C13ImportHostileDatabaseTests(StageBFixture fixture)
         AssertNothingRegistered(h, job);
         Assert.True(h.ImportIncidents() >= 1, "a rewrite of the import's bound inputs is an integrity incident");
         Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM upload_sessions WHERE tenant_id = '{s.OrganizationId:D}';")); // nothing staged either
+    }
+
+    /// <summary>
+    /// Owner decision 2026-11-29 (item 4): the source-key MAC stored on an approved row is the one its ledger entry will be written from; the
+    /// guard keeps it once set, so only a DBA (triggers off) can clear or rewrite it. A cleared MAC is caught at the step's start
+    /// (every approved keyed item must have one), a rewritten one when its item is checked before registration (it must be the item's own
+    /// MAC under a retained key version). Either way: 423, the job Failed with IMPORT_DIGEST_MISMATCH, an integrity incident, and nothing
+    /// registered, created or written to the ledger.
+    /// </summary>
+    [Theory]
+    [InlineData("cleared")]
+    [InlineData("rewritten")]
+    public async Task AClearedOrRewrittenStoredLedgerMacStopsTheJobBeforeAnythingIsCreated(string change)
+    {
+        var (h, session, job) = await ApprovedAsync("c13-hostile-db-ledger-mac-" + change, rows: 3, mapping: C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        using var _ = h;
+        var s = h.Scenario;
+        Assert.Equal(3, h.RowsWithLedgerMac(job));
+        h.HostileSql(change == "cleared"
+            ? $"UPDATE import_job_rows SET source_key_mac_hex = NULL, duplicate_mac_key_version = NULL WHERE import_job_id = '{job:D}' AND item_ordinal = 0;"
+            : $"UPDATE import_job_rows SET source_key_mac_hex = repeat('0', 64) WHERE import_job_id = '{job:D}' AND item_ordinal = 2;", "import_job_rows");
+        var step = await h.AdvanceAsync(s.Clerk, session, job);
+        Assert.Equal(423, (int)step.Status);
+        Assert.Equal("Failed", h.State(job));
+        Assert.Equal("IMPORT_DIGEST_MISMATCH", h.LastError(job));
+        Assert.True(h.BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{s.OrganizationId:D}' AND detection_source_name = 'ImportExecution' AND verification_error_code = 'IMPORT_DIGEST_MISMATCH';") >= 1);
+        AssertNothingRegistered(h, job);
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}';"));
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM upload_sessions WHERE tenant_id = '{s.OrganizationId:D}';"));
     }
 
     [Fact]

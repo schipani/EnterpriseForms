@@ -13,7 +13,8 @@ namespace EnterpriseForms.StageBTests.Harness;
 /// session registration (<c>X-Testing-Session-Digest</c>, Testing environment only). Stage B runs only under an explicit release-testing
 /// authorization (C-131); these classes are prepared, not yet executed.
 /// <para>
-/// Identifiers used here were checked against the EF migrations and configurations (BusinessDb <c>20261129200000_BusinessC13ImportJobs</c>,
+/// Identifiers used here were checked against the EF migrations and configurations (BusinessDb <c>20261129200000_BusinessC13ImportJobs</c> and
+/// <c>20261130004939_BusinessC13ImportLedgerEvidence</c>,
 /// AuthorityDb <c>20261129173220_AuthorityC13ImportAuthorizations</c>, the model snapshots and the runtime grant lists) and the compose stack
 /// (runtime roles from <c>infrastructure/docker/.env</c>, the second API instance <c>api-secondary</c> on 5181, the staging container
 /// <c>upload-staging</c>). Authority tables live in schema <c>authority</c> (the observer's search path).
@@ -136,6 +137,13 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     /// <summary>Uploads the source in 4 MiB chunks (raw bodies) and completes it.</summary>
     public async Task<HttpResult> UploadAsync(TestUser user, string session, Guid job, byte[] source)
     {
+        var chunks = await UploadChunksAsync(user, session, job, source);
+        return await CompleteSourceAsync(user, session, job, chunks, source.LongLength);
+    }
+
+    /// <summary>Uploads the source in 4 MiB chunks (raw bodies, each asserted accepted) without completing it; returns the chunk count.</summary>
+    public async Task<int> UploadChunksAsync(TestUser user, string session, Guid job, byte[] source)
+    {
         var chunks = 0;
         for (var offset = 0; offset < source.Length; offset += 4 * 1024 * 1024)
         {
@@ -149,8 +157,11 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         }
 
-        return await SendAsync(HttpMethod.Post, $"/api/v1/imports/{job:D}/source/complete", user, session, new { chunkCount = chunks, sourceBytes = source.LongLength });
+        return chunks;
     }
+
+    public Task<HttpResult> CompleteSourceAsync(TestUser user, string session, Guid job, int chunkCount, long sourceBytes) =>
+        SendAsync(HttpMethod.Post, $"/api/v1/imports/{job:D}/source/complete", user, session, new { chunkCount, sourceBytes });
 
     public async Task<string> ETagAsync(TestUser user, string session, Guid job)
     {
@@ -430,8 +441,95 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
         Fixture.Authority.SendAsync(HttpMethod.Post, "/internal/v1/import-authorizations/evidence", TestIdentity.WorkloadToken(), body, asUser is null ? null : Scenario.Token(asUser));
 
     /// <summary>
+    /// Raw CheckImportPermission on the real Authority internal endpoint (owner decision 2026-11-29 item 1: the read-only route the business
+    /// calls at job creation, source completion and dry run), with the business workload credential and the user's delegated assertion for
+    /// the named organization (so a refusal is the Authority's binding decision, not an assertion mismatch).
+    /// </summary>
+    public Task<HttpResult> RawPermissionAsync(TestUser asUser, Guid organizationId, params Guid[] formDefinitionIds) =>
+        Fixture.Authority.SendAsync(HttpMethod.Post, "/internal/v1/import-authorizations/permission", TestIdentity.WorkloadToken(),
+            new { organization_id = organizationId, form_definition_ids = formDefinitionIds }, StageBScenario.TokenFor(asUser, organizationId));
+
+    /// <summary>
+    /// <c>GET /api/v1/teams/mine</c> (owner decision 2026-11-29 item 3: the PG-076 owner picker's ownership targets): status, Cache-Control and
+    /// the listed teams, each element as returned.
+    /// </summary>
+    public async Task<(int Status, string? CacheControl, List<JsonElement> Teams)> MyTeamsAsync(TestUser user)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/teams/mine");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Scenario.Token(user));
+        using var response = await http.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        var teams = response.IsSuccessStatusCode ? JsonDocument.Parse(text).RootElement.EnumerateArray().Select(e => e.Clone()).ToList() : [];
+        return ((int)response.StatusCode, response.Headers.CacheControl?.ToString(), teams);
+    }
+
+    // ------------------------------------------------------------------ duplicate-ledger evidence (owner decision 2026-11-29 item 4)
+
+    /// <summary>The derived record ids of the job's items whose first content the Authority recorded as committed under the import, in item order.</summary>
+    public List<Guid> AuthorityCommittedIds(Guid job) => Authority($"SELECT coalesce(string_agg(i.derived_form_record_id::text, ',' ORDER BY i.item_ordinal), '') FROM import_authorization_items i JOIN import_authorizations a ON a.import_authorization_id = i.import_authorization_id WHERE a.import_job_id = '{job:D}' AND i.first_content_operation_id IS NOT NULL;")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToList();
+
+    /// <summary>The record ids of the job's RecordKey ledger entries, in .NET <see cref="Guid"/> order (compare with <c>ids.Order()</c>).</summary>
+    public List<Guid> LedgerRecordIds(Guid job) => BusinessScalar($"SELECT coalesce(string_agg(form_record_id::text, ',' ORDER BY form_record_id), '') FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = 'RecordKey';")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).Order().ToList();
+
+    public int LedgerEntries(Guid job, string kind) => BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{job:D}' AND duplicate_key_kind_name = '{kind}';");
+
+    /// <summary><c>import_jobs.ledger_reconciled_on</c> as text, empty while unset.</summary>
+    public string LedgerReconciledOn(Guid job) => BusinessScalar($"SELECT coalesce(ledger_reconciled_on::text, '') FROM import_jobs WHERE import_job_id = '{job:D}';");
+
+    public string ArtifactsErasedOn(Guid job) => BusinessScalar($"SELECT coalesce(artifacts_erased_on::text, '') FROM import_jobs WHERE import_job_id = '{job:D}';");
+
+    /// <summary>The organization's duplicate-ledger MAC key rows.</summary>
+    public int MacKeyRows() => BusinessCount($"SELECT count(*) FROM import_duplicate_mac_keys WHERE tenant_id = '{Scenario.OrganizationId:D}';");
+
+    /// <summary>Rows of the job holding a stored source-key MAC: 64 lowercase hex with a key version of at least 1.</summary>
+    public int RowsWithLedgerMac(Guid job) => BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND source_key_mac_hex ~ '^[0-9a-f]{{64}}$' AND duplicate_mac_key_version >= 1;");
+
+    /// <summary>A hostile DBA deletes every ledger entry of the job (user triggers off around the write): a lost entry without a crash.</summary>
+    public void DeleteLedgerEntries(Guid job) => HostileSql($"DELETE FROM import_duplicate_keys WHERE import_job_id = '{job:D}';", "import_duplicate_keys");
+
+    /// <summary>
+    /// Makes the organization's duplicate-ledger MAC key versions unusable (a DBA zeroes the wrapped key bytes, triggers off) and returns the
+    /// action that restores them. The security-test stack's business key provider is the local development keyring and its Vault runs in dev
+    /// mode (in memory, the Authority's only), so neither can be stopped without destroying the stack; a key that cannot be unwrapped is the
+    /// closest product-visible equivalent of an unavailable one.
+    /// </summary>
+    public Action MakeMacKeysUnusable()
+    {
+        var original = BusinessScalar($"SELECT coalesce(string_agg(import_duplicate_mac_key_id::text || '=' || encode(wrapped_mac_key_bytes, 'hex'), ';'), '') FROM import_duplicate_mac_keys WHERE tenant_id = '{Scenario.OrganizationId:D}';");
+        Assert.NotEqual(string.Empty, original);
+        HostileSql($"UPDATE import_duplicate_mac_keys SET wrapped_mac_key_bytes = decode(repeat('00', octet_length(wrapped_mac_key_bytes)), 'hex') WHERE tenant_id = '{Scenario.OrganizationId:D}';", "import_duplicate_mac_keys");
+        return () =>
+        {
+            foreach (var pair in original.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=')))
+            {
+                HostileSql($"UPDATE import_duplicate_mac_keys SET wrapped_mac_key_bytes = decode('{pair[1]}', 'hex') WHERE import_duplicate_mac_key_id = '{pair[0]}';", "import_duplicate_mac_keys");
+            }
+        };
+    }
+
+    /// <summary>
+    /// Approves a 40-row duplicate-detecting Accused job and advances it until the Authority shows at least one record committed under it; a
+    /// step's budget leaves the job running (as <c>CancellationAtAnItemBoundary…</c> relies on). Asserts the ordinary path's ledger entries and
+    /// returns the job and the committed record ids.
+    /// </summary>
+    public async Task<(Guid Job, List<Guid> Committed)> PartlyCommittedKeyedAsync(TestUser user, string session, string prefix)
+    {
+        var job = await ApprovedAsync(user, session, Scenario.AccusedFormId, Rows(40, prefix), AccusedCsvMapping(duplicates: true));
+        Assert.Equal(40, RowsWithLedgerMac(job)); // stored at approval
+        await RunUntilAsync(user, session, job, () => AuthorityCommitted(job) > 0);
+        var committed = AuthorityCommittedIds(job);
+        Assert.InRange(committed.Count, 1, 39);
+        Assert.DoesNotContain(State(job), TerminalStates);
+        Assert.Equal(committed.Order(), LedgerRecordIds(job)); // written after each commit
+        return (job, committed);
+    }
+
+    /// <summary>
     /// A before/after picture of every table the dry run must not write (WP-0 §3.5): business records, values, groups, relationships,
-    /// attachments, upload sessions, document jobs, the ledger, notifications other than import ones and record shares; Authority security
+    /// attachments, upload sessions, document jobs, the ledger and its MAC keys (owner decision 2026-11-29 item 4: the first MAC key version
+    /// is created at approval, never by a dry run), notifications other than import ones and record shares; Authority security
     /// commands, edges, resources, content heads and operations, import authorizations and the security journal.
     /// </summary>
     public Dictionary<string, string> ProhibitedWriteSnapshot()
@@ -441,7 +539,8 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
         {
             "form_records", "field_string_values", "field_integer_values", "field_decimal_values", "field_date_values", "field_date_time_values", "field_boolean_values", "field_guid_values",
             "field_option_values", "field_encrypted_values", "form_record_revisions", "form_record_group_revisions", "form_record_creation_attempts", "form_record_relationships",
-            "file_attachments", "file_attachment_versions", "upload_sessions", "document_processing_jobs", "import_duplicate_keys", "record_shares", "authority_command_operations",
+            "file_attachments", "file_attachment_versions", "upload_sessions", "document_processing_jobs", "import_duplicate_keys", "import_duplicate_mac_keys", "record_shares",
+            "authority_command_operations",
         };
         var picture = business.ToDictionary(t => "business." + t, t => BusinessScalar($"SELECT count(*) FROM {t} WHERE tenant_id = '{org}';"), StringComparer.Ordinal);
         picture["business.user_notifications(non-import)"] = BusinessScalar($"SELECT count(*) FROM user_notifications WHERE tenant_id = '{org}' AND target_import_job_id IS NULL;");
@@ -478,6 +577,19 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
             $"DROP TRIGGER IF EXISTS {name} ON {table}; CREATE TRIGGER {name} BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION {name}();");
 
     public int SleepingBackends() => BusinessCount("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';");
+
+    /// <summary>
+    /// A superuser session takes an ACCESS EXCLUSIVE lock on <paramref name="table"/> and sleeps inside its transaction (300 s) until
+    /// <see cref="ReleaseSleepers"/> ends it, so a step that reads the table waits there (test-only; no product seam).
+    /// </summary>
+    public Task HoldTableLockAsync(string table) =>
+        Task.Run(() => Fixture.Stack.AttackerSql($"BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(300); COMMIT;", throwOnError: false));
+
+    /// <summary>Business backends waiting for a lock in a statement that names <paramref name="table"/>.</summary>
+    public int LockWaiters(string table) => BusinessCount($"SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%{table}%';");
+
+    /// <summary>Ends every sleeping business backend (a hold trigger's or a lock holder's; its transaction rolls back).</summary>
+    public void ReleaseSleepers() => Fixture.Stack.AttackerSql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid();");
 
     /// <summary>Waits until a business backend sleeps in a hold trigger; fails when <paramref name="pending"/> ends first (the hold never fired).</summary>
     public async Task WaitHeldAsync(Task<HttpResult> pending, TimeSpan timeout, string what)
