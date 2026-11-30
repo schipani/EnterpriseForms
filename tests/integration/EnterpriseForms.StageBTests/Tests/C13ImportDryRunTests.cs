@@ -144,6 +144,11 @@ public sealed class C13ImportDryRunTests(StageBFixture fixture)
         var revision = h.Authority($"SELECT authorization_revision FROM organization_authorization_states WHERE organization_id = '{org}';");
         var registrations = h.EffectiveRegistrationCommands();
         Assert.Equal(0, h.ImportIncidents());
+        // The dry run under the intact key already computed and stored the keyed source digest (design §3.14 B2: the approval computes it
+        // only "when the dry run computed no keyed source digest"); the refused approval must leave it exactly as the dry run stored it.
+        string SourceDigest(Guid job) => h.BusinessScalar($"SELECT coalesce(source_keyed_digest_hex, '') FROM import_jobs WHERE import_job_id = '{job:D}';");
+        var sourceDigest = SourceDigest(approving);
+        Assert.Matches("^[0-9a-f]{64}$", sourceDigest);
 
         var restore = h.TamperMacKeys();
         try
@@ -155,7 +160,8 @@ public sealed class C13ImportDryRunTests(StageBFixture fixture)
             Assert.Equal("Failed", h.State(approving));
             Assert.Equal(Tampered, h.LastError(approving));
             Assert.Equal(string.Empty, h.AuthorizationId(approving));
-            Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_jobs WHERE import_job_id = '{approving:D}' AND (authority_import_authorization_id IS NOT NULL OR source_keyed_digest_hex IS NOT NULL OR approved_keyed_item_count IS NOT NULL);"));
+            Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_jobs WHERE import_job_id = '{approving:D}' AND (authority_import_authorization_id IS NOT NULL OR approved_keyed_item_count IS NOT NULL);"));
+            Assert.Equal(sourceDigest, SourceDigest(approving)); // the dry run's keyed source digest (§3.14 B2), untouched by the refused approval
             Assert.Equal(authorizations, h.AuthorityCount($"SELECT count(*) FROM import_authorizations WHERE organization_id = '{org}';"));
             Assert.Equal(commands, h.AuthorityCount($"SELECT count(*) FROM security_commands WHERE organization_id = '{org}';"));
             Assert.Equal(revision, h.Authority($"SELECT authorization_revision FROM organization_authorization_states WHERE organization_id = '{org}';"));

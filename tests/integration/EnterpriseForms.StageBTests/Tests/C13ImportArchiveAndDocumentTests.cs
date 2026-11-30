@@ -81,12 +81,14 @@ public sealed class C13ImportArchiveAndDocumentTests(StageBFixture fixture)
         Assert.Equal(ValueSignature(h, child), ValueSignature(h, importedChild));
 
         // Documents: both versions in order, the same plaintext bytes, scanned and encrypted under the document purpose, ciphertext at rest.
+        // The document pipeline keeps an immutable staged candidate row (version_state Processed) beside each accepted row (Committed) of a
+        // version; the accepted versions are the Committed rows (the same shape as an interactive upload).
         Assert.Equal(
             $"1:{StageBScenario.Sha256Hex(VersionOne)},2:{StageBScenario.Sha256Hex(VersionTwo)}",
-            h.BusinessScalar($"SELECT string_agg(version_number || ':' || encode(plaintext_sha256, 'hex'), ',' ORDER BY version_number) FROM file_attachment_versions WHERE form_record_id = '{imported:D}';"));
-        Assert.Equal(2, h.BusinessCount($"SELECT count(*) FROM file_attachment_versions WHERE form_record_id = '{imported:D}' AND scanner_name IS NOT NULL AND scan_verdict IS NOT NULL;"));
+            h.BusinessScalar($"SELECT string_agg(version_number || ':' || encode(plaintext_sha256, 'hex'), ',' ORDER BY version_number) FROM file_attachment_versions WHERE form_record_id = '{imported:D}' AND version_state = 'Committed';"));
+        Assert.Equal(2, h.BusinessCount($"SELECT count(*) FROM file_attachment_versions WHERE form_record_id = '{imported:D}' AND version_state = 'Committed' AND scanner_name IS NOT NULL AND scan_verdict IS NOT NULL;"));
         var probe = new AzuriteProbe(fixture.Stack);
-        foreach (var line in h.BusinessScalar($"SELECT string_agg(storage_object_key || '|' || encryption_key_reference, ',') FROM file_attachment_versions WHERE form_record_id = '{imported:D}';").Split(','))
+        foreach (var line in h.BusinessScalar($"SELECT string_agg(storage_object_key || '|' || encryption_key_reference, ',') FROM file_attachment_versions WHERE form_record_id = '{imported:D}' AND version_state = 'Committed';").Split(','))
         {
             var (key, reference) = (line.Split('|')[0], line.Split('|')[1]);
             Assert.Contains("document", reference.Split(':'));
@@ -95,10 +97,15 @@ public sealed class C13ImportArchiveAndDocumentTests(StageBFixture fixture)
             Assert.True(body.AsSpan().IndexOf("synthetic exhibit"u8) < 0, "document plaintext at rest in " + key);
         }
 
-        // Authority evidence: the record's accepted head holds exactly the two imported versions; one commit for the record and one per version.
+        // Authority evidence: the record's accepted head holds the current version as its attachment leaf (version 2), exactly as the exported
+        // original's head does after its interactive replacement (the replaced version is retained, not a manifest leaf); one commit for the
+        // record and one per version.
         var evidence = await h.RawEvidenceAsync(new { organization_id = s.OrganizationId, import_job_id = job, offset = 0, limit = 250 }, s.Clerk);
         var root = evidence.Root.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("form_record_id").GetGuid() == imported);
-        Assert.Equal(2, root.GetProperty("attachment_versions").GetArrayLength());
+        string HeadAttachmentVersions(Guid id) => h.Authority($"SELECT coalesce(string_agg(l.attachment_version_number::text, ',' ORDER BY l.attachment_version_number), '') FROM record_content_heads c JOIN record_manifest_leaves l ON l.record_manifest_commit_id = c.current_record_manifest_commit_id WHERE c.form_record_id = '{id:D}' AND l.attachment_version_number IS NOT NULL;");
+        Assert.Equal("2", HeadAttachmentVersions(record));
+        Assert.Equal(HeadAttachmentVersions(record), HeadAttachmentVersions(imported));
+        Assert.Equal([2], root.GetProperty("attachment_versions").EnumerateArray().Select(v => v.GetProperty("attachment_version_number").GetInt32()).ToArray());
         Assert.True(h.AuthorityCount($"SELECT count(*) FROM content_change_operations WHERE form_record_id = '{imported:D}' AND operation_committed_on IS NOT NULL;") >= 3);
 
         // No file name or value reaches an IMPORT_* audit event; RECORD_CREATED carries the import job id.
@@ -107,27 +114,57 @@ public sealed class C13ImportArchiveAndDocumentTests(StageBFixture fixture)
         Assert.Equal(0, h.ImportIncidents());
     }
 
+    /// <summary>
+    /// §3.1 (JSON archive row): "Partial-projection records are imported with the values they carry and marked <c>PartialSource</c>". A
+    /// partial projection is the C12 term for a record the exporter could read only in part (the Authority's <c>VerifyRecordProjection</c>
+    /// was not complete: a field-scoped share; C12 WP-0 §3.8.1, <c>ExportRecordEntryV1.Projection</c>), not a field selection by a full
+    /// reader. Both are exercised: a full reader's field-selected archive (a Complete projection carrying a subset of values) imports only
+    /// the values it carries; a field-scoped share recipient's archive (a Partial projection) does too and every root is reported
+    /// <c>PartialSource</c>.
+    /// </summary>
     [Fact]
     public async Task APartialProjectionArchiveImportsOnlyTheValuesItCarriesAndIsReportedAsPartialSource()
     {
         var (h, session, record, _, _) = await ExportedAsync("c13-archive-partial", related: false);
         using var _ = h;
         var s = h.Scenario;
+        HashSet<Guid> Written(Guid imported) => h.BusinessScalar($"SELECT coalesce(string_agg(DISTINCT field_definition_id::text, ','), '') FROM (SELECT field_definition_id FROM field_string_values WHERE form_record_id = '{imported:D}' UNION ALL SELECT field_definition_id FROM field_encrypted_values WHERE form_record_id = '{imported:D}' UNION ALL SELECT field_definition_id FROM field_date_values WHERE form_record_id = '{imported:D}' UNION ALL SELECT field_definition_id FROM field_option_values WHERE form_record_id = '{imported:D}' UNION ALL SELECT field_definition_id FROM field_boolean_values WHERE form_record_id = '{imported:D}') x;")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToHashSet();
+        string Issues(Guid job) => h.BusinessScalar($"SELECT coalesce(string_agg(row_issue_codes_json::text, ' '), '') FROM import_job_rows WHERE import_job_id = '{job:D}';");
+
+        // A full reader's field-selected archive: a Complete projection of two fields. Only the carried values are written.
         var fields = new[] { s.AccusedFields["given_name"], s.AccusedFields["family_name"] };
         var export = await h.Exports.ReadyExportAsync(s.Clerk, session, C12ExportHarness.Scope(s.AccusedFormId, fields: fields));
         var archive = await h.Exports.DownloadReadyAsync(s.Clerk, session, export);
-        var job = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, archive, ArchiveMapping());
-        Assert.Contains("PartialSource", h.BusinessScalar($"SELECT coalesce(string_agg(row_issue_codes_json::text, ' '), '') FROM import_job_rows WHERE import_job_id = '{job:D}';"), StringComparison.Ordinal);
-        var ran = await h.RunAsync(s.Clerk, session, job);
+        var selected = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, archive, ArchiveMapping());
+        Assert.Contains((await h.RunAsync(s.Clerk, session, selected)).Root.GetProperty("importJobState").GetString(), new[] { "Completed", "PartiallyCompleted" });
+        var selectedRoot = ImportedRoot(h, selected);
+        Assert.Subset(fields.ToHashSet(), Written(selectedRoot));
+        Assert.NotEqual(ValueSignature(h, record), ValueSignature(h, selectedRoot));
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM file_attachment_versions WHERE form_record_id = '{selectedRoot:D}';"));
+
+        // A field-scoped share recipient (the two required name fields only) exports a Partial projection and re-imports it (I-11: the export's requester).
+        var shared = await s.Fixture.Api.PostAsync($"/api/v1/form-records/{record:D}/shares", s.Token(s.Clerk), new { useDevelopmentStepUp = true, recipientUserId = s.Reader.AuthorityUserId, recipientTeamId = (Guid?)null, recipientRole = "Reader", fieldKeys = new[] { "given_name", "family_name" } });
+        Assert.True(shared.IsSuccess, shared.Body);
+        await s.WaitGateReadyAsync(TimeSpan.FromSeconds(40));
+        await h.GrantFormUserAsync(s.AccusedFormId, s.Reader);
+        await h.Exports.GrantExporterAsync(s.AccusedFormId, s.Reader);
+        await h.GrantImporterAsync(s.AccusedFormId, s.Reader);
+        var readerSession = await h.SessionAsync(s.Reader);
+        var partialExport = await h.Exports.ReadyExportAsync(s.Reader, readerSession, C12ExportHarness.Scope(Guid.Empty, records: [record]));
+        var partialArchive = await h.Exports.DownloadReadyAsync(s.Reader, readerSession, partialExport);
+        var job = await h.ApprovedAsync(s.Reader, readerSession, s.AccusedFormId, partialArchive, ArchiveMapping());
+        Assert.Contains("PartialSource", Issues(job), StringComparison.Ordinal);
+        Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND parent_item_path IS NULL AND row_issue_codes_json::text NOT LIKE '%PartialSource%';"));
+        var ran = await h.RunAsync(s.Reader, readerSession, job);
         Assert.Contains(ran.Root.GetProperty("importJobState").GetString(), new[] { "Completed", "PartiallyCompleted" });
         var imported = ImportedRoot(h, job);
 
-        // Only the projected fields are written; nothing is invented for the fields the archive did not carry.
-        var written = h.BusinessScalar($"SELECT coalesce(string_agg(DISTINCT field_definition_id::text, ','), '') FROM (SELECT field_definition_id FROM field_string_values WHERE form_record_id = '{imported:D}' UNION ALL SELECT field_definition_id FROM field_encrypted_values WHERE form_record_id = '{imported:D}' UNION ALL SELECT field_definition_id FROM field_date_values WHERE form_record_id = '{imported:D}' UNION ALL SELECT field_definition_id FROM field_option_values WHERE form_record_id = '{imported:D}' UNION ALL SELECT field_definition_id FROM field_boolean_values WHERE form_record_id = '{imported:D}') x;")
-            .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToHashSet();
-        Assert.Subset(fields.ToHashSet(), written);
-        Assert.NotEqual(ValueSignature(h, record), ValueSignature(h, imported));
+        // Only the shared fields are written; nothing is invented for the fields (or the status) the partial projection did not carry.
+        Assert.Equal(fields.ToHashSet(), Written(imported));
+        Assert.Equal("Draft", h.BusinessScalar($"SELECT record_status FROM form_records WHERE form_record_id = '{imported:D}';"));
         Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM file_attachment_versions WHERE form_record_id = '{imported:D}';"));
+        Assert.Equal(0, h.ImportIncidents());
     }
 
     [Fact]
@@ -338,7 +375,7 @@ public sealed class C13ImportArchiveAndDocumentTests(StageBFixture fixture)
         using var _ = h;
         var s = h.Scenario;
         var job = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, archive, ArchiveMapping());
-        int Versions() => h.BusinessCount($"SELECT count(*) FROM file_attachment_versions v JOIN import_job_rows r ON r.created_form_record_id = v.form_record_id WHERE r.import_job_id = '{job:D}';");
+        int Versions() => h.BusinessCount($"SELECT count(*) FROM file_attachment_versions v JOIN import_job_rows r ON r.created_form_record_id = v.form_record_id WHERE r.import_job_id = '{job:D}' AND v.version_state = 'Committed';");
         int Sessions() => h.BusinessCount($"SELECT count(*) FROM upload_sessions u JOIN import_job_rows r ON r.created_form_record_id = u.form_record_id WHERE r.import_job_id = '{job:D}';");
 
         // Stop driving once the first version is committed (the tab closed); sign in again: the job needs a rebind with step-up.
@@ -364,7 +401,7 @@ public sealed class C13ImportArchiveAndDocumentTests(StageBFixture fixture)
 
         // Each version exactly once (resume continued at the evidence head + 1); one Authority commit for the record and one per version.
         var imported = ImportedRoot(h, job);
-        Assert.Equal("1,2", h.BusinessScalar($"SELECT string_agg(version_number::text, ',' ORDER BY version_number) FROM file_attachment_versions WHERE form_record_id = '{imported:D}';"));
+        Assert.Equal("1,2", h.BusinessScalar($"SELECT string_agg(version_number::text, ',' ORDER BY version_number) FROM file_attachment_versions WHERE form_record_id = '{imported:D}' AND version_state = 'Committed';"));
         Assert.Equal(2, h.BusinessCount($"SELECT count(*) FROM upload_sessions WHERE form_record_id = '{imported:D}' AND produced_file_attachment_version_id IS NOT NULL;"));
         Assert.Equal(3, h.AuthorityCount($"SELECT count(*) FROM content_change_operations WHERE form_record_id = '{imported:D}' AND operation_committed_on IS NOT NULL;"));
         C13ImportHarness.Note($"upload sessions for the imported record: {h.BusinessCount($"SELECT count(*) FROM upload_sessions WHERE form_record_id = '{imported:D}';")}");
@@ -412,7 +449,7 @@ public sealed class C13ImportArchiveAndDocumentTests(StageBFixture fixture)
         await stop.CancelAsync();
         await sampler;
         var imported = ImportedRoot(h, job);
-        Assert.Equal(StageBScenario.Sha256Hex(large), h.BusinessScalar($"SELECT encode(plaintext_sha256, 'hex') FROM file_attachment_versions WHERE form_record_id = '{imported:D}';"));
+        Assert.Equal(StageBScenario.Sha256Hex(large), h.BusinessScalar($"SELECT encode(plaintext_sha256, 'hex') FROM file_attachment_versions WHERE form_record_id = '{imported:D}' AND version_state = 'Committed';"));
 
         // Chunked behaviour: the held bytes were staged through the pipeline's own 4 MiB chunks (never one whole-document body).
         Assert.Equal($"{4 * 1024 * 1024}|5", h.BusinessScalar($"SELECT chunk_size_bytes || '|' || expected_chunk_count FROM upload_sessions WHERE form_record_id = '{imported:D}' AND produced_file_attachment_version_id IS NOT NULL;"));

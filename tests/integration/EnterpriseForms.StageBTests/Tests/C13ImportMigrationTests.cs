@@ -390,8 +390,9 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Assert.Equal((0, string.Empty), h.LedgerAttempts(completed));
 
         // A cancelled duplicate-detecting job before any step: terminal, reconciled at cancellation, its rows NotStarted with their stored MACs
-        // (the shape whose MACs the sweeper clears after erasure, review minor 5).
-        var cancelledKeyed = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.Rows(2, "Cancelled"), C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        // (the shape whose MACs the sweeper clears after erasure, review minor 5). Distinct source keys: the completed job above already holds
+        // K1/K2 in the ledger, so reusing them would (correctly) stop the approval at IMPORT_DUPLICATES_UNRESOLVED.
+        var cancelledKeyed = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.KeyedRows(2, "Cancelled", "CK"), C13ImportHarness.AccusedCsvMapping(duplicates: true));
         var cancelled = await h.CancelAsync(s.Clerk, session, cancelledKeyed);
         Assert.True(cancelled.IsSuccess, cancelled.Body);
         Assert.Equal("Cancelled", h.State(cancelledKeyed));

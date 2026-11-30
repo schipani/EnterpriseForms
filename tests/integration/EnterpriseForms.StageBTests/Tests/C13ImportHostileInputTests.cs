@@ -84,7 +84,13 @@ public sealed class C13ImportHostileInputTests(StageBFixture fixture)
     {
         var (h, session) = await WorkspaceAsync("c13-hostile-encoding");
         using var _ = h;
-        await RefusedWholeAsync(h, session, [.. "given_name,family_name\r\n"u8.ToArray(), 0xC3, 0x28, (byte)',', (byte)'x', (byte)'\r', (byte)'\n'], TwoColumnMapping, "IMPORT_SOURCE_MALFORMED");
+        // Invalid UTF-8 inside the 4 KiB head that identifies the format (§3.1 "identified from content"): the content is neither UTF-8 text
+        // nor a ZIP, so it is refused whole at completion as an unidentified format (ImportSourceSniffer; contract C13ImportSourceReaderTests).
+        await RefusedWholeAsync(h, session, [.. "given_name,family_name\r\n"u8.ToArray(), 0xC3, 0x28, (byte)',', (byte)'x', (byte)'\r', (byte)'\n'], TwoColumnMapping, "IMPORT_FORMAT_UNSUPPORTED");
+        // Invalid UTF-8 after the head (the source is identified as CSV): the CSV reader refuses the whole source as malformed (§3.11).
+        var validHead = "given_name,family_name\r\n" + string.Concat(Enumerable.Repeat("Ada,Lovelace\r\n", 400));
+        Assert.True(Encoding.UTF8.GetByteCount(validHead) > 4096);
+        await RefusedWholeAsync(h, session, [.. Encoding.UTF8.GetBytes(validHead), 0xC3, 0x28, (byte)',', (byte)'x', (byte)'\r', (byte)'\n'], TwoColumnMapping, "IMPORT_SOURCE_MALFORMED");
         await RefusedWholeAsync(h, session, [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x08, 0x00, 0x08, 0x00, 0, 0, 0, 0], C13ImportHarness.KeyMapping(), "IMPORT_ARCHIVE_INVALID", "IMPORT_FORMAT_UNSUPPORTED", "IMPORT_SOURCE_MALFORMED");
         await RefusedWholeAsync(h, session, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0, 0, 0], TwoColumnMapping, "IMPORT_FORMAT_UNSUPPORTED", "IMPORT_SOURCE_MALFORMED"); // a legacy Office container
     }

@@ -211,7 +211,7 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
                 await Task.Delay(TimeSpan.FromMilliseconds(C13ImportHarness.RetryAfter(held)), TestContext.Current.CancellationToken);
             }
 
-            fixture.Stack.Compose("stop authority", 120);
+            h.StopAuthority();
             authorityStopped = true;
             h.ReleaseSleepers();
             await holder;
@@ -248,7 +248,7 @@ public sealed class C13ImportLedgerEvidenceTests(StageBFixture fixture)
             h.ReleaseSleepers();
             if (authorityStopped)
             {
-                fixture.Stack.Compose("start authority", 180);
+                await h.StartAuthorityAsync();
             }
         }
 

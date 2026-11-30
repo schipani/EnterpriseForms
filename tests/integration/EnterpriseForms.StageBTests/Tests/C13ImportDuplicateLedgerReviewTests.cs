@@ -142,7 +142,12 @@ public sealed class C13ImportDuplicateLedgerReviewTests(StageBFixture fixture)
                 var cancelled = await cancel!;
                 Assert.True(cancelled.IsSuccess, cancelled.Body);
                 Assert.Equal("Cancelled", cancelled.Root.GetProperty("importJobState").GetString());
-                Assert.Equal("IMPORT_AUTHORIZATION_REVOKED", stepped.ErrorCode);
+                // The item passed CheckImport before the revocation (by construction above), so the refusal is the Authority's content
+                // guard at the create path's commit ("afterwards content Prepare/Commit of its records without a first head is refused";
+                // ImportContentGuard): the step answers that refusal's own code (a revocation that lands before an item's CheckImport is
+                // refused there instead, with IMPORT_AUTHORIZATION_REVOKED).
+                Assert.Equal(409, (int)stepped.Status);
+                Assert.Equal("IMPORT_CONTENT_NOT_AUTHORIZED", stepped.ErrorCode);
                 Assert.Equal("Cancelled", h.State(job));
                 Assert.Equal("CANCELLED", h.Authority($"SELECT authorization_revocation_reason_code FROM import_authorizations WHERE import_job_id = '{job:D}';"));
             }
@@ -286,13 +291,20 @@ public sealed class C13ImportDuplicateLedgerReviewTests(StageBFixture fixture)
         Assert.Equal(0, h.ImportIncidents()); // a crash and an at-most-once refusal are not integrity incidents
     }
 
+    private static string ReconciliationStoppedOn(C13ImportHarness h, Guid job) =>
+        h.BusinessScalar($"SELECT coalesce(evidence_reconciliation_stopped_on::text, '') FROM import_jobs WHERE import_job_id = '{job:D}';");
+
     /// <summary>
-    /// Review M3. X: an approved duplicate-detecting job one of whose stored MACs a DBA removed, then cancelled — it ends, but its stored
-    /// evidence is not whole, so it stays unreconciled. Y: a completed job whose reconciliation a DBA undid (marker unset, entries deleted).
-    /// The Worker's sweeper reconciles Y within two passes; each pass fails X as an integrity failure, counts the attempt forward-only (the
-    /// instant advancing) and records the ConfirmedIntegrityMismatch incident once (source ImportSweeper; the repeats are absorbed into the one
-    /// active incident). Then, with the organization's import lock held by another session for more than 20 s, the sweep still completes: X's
-    /// attempt under the busy lock is counted (no incident) and another job past its retention window is erased.
+    /// Review M3, with the third AI review's minor 4 (WP-0 §3.14 (4): "set once … by the sweeper's first failed reconciliation (with one
+    /// incident and one counted attempt), and the job leaves the reconciliation queue … so it is no longer retried with an incident every
+    /// sweep"). X: an approved duplicate-detecting job one of whose stored MACs a DBA removed, then cancelled — it ends, but its stored evidence
+    /// is not whole, so it stays unreconciled. Y: a completed job whose reconciliation a DBA undid (marker unset, entries deleted). The
+    /// Worker's sweeper reconciles Y within two passes despite X; X's first failed reconciliation is an integrity failure: one counted attempt,
+    /// one ConfirmedIntegrityMismatch incident (source ImportSweeper), its reconciliation marked stopped, and later sweeps neither retry it nor
+    /// raise another occurrence; its ledger stays unreconciled (its remaining MAC kept, its keys blocked: fail closed). Then, with the
+    /// organization's import lock held by another session for more than 20 s, the sweep still completes: W (a completed job whose
+    /// reconciliation a DBA undid while the lock is held) has its attempt under the busy lock counted (no incident), another job past its
+    /// retention window is erased, and W is reconciled once the lock is released.
     /// </summary>
     [Fact]
     public async Task AnUnreconcilableJobNeverBlocksTheSweepAndItsRepeatedFailuresAreOneIncident()
@@ -330,20 +342,30 @@ public sealed class C13ImportDuplicateLedgerReviewTests(StageBFixture fixture)
         Assert.Equal((0, string.Empty), h.LedgerAttempts(y));
         await C13ImportHarness.WaitSweeperAsync(() => h.LedgerAttempts(x).Count >= 1, TimeSpan.FromMinutes(3), "count the broken job's failed reconciliation");
         var first = h.LedgerAttempts(x);
+        Assert.Equal(1, first.Count);
         Assert.NotEqual(string.Empty, first.AttemptedOn);
+        Assert.NotEqual(string.Empty, ReconciliationStoppedOn(h, x)); // minor 4: stopped on the integrity failure, out of the queue
         Assert.Equal(string.Empty, h.LedgerReconciledOn(x));
         Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM import_duplicate_keys WHERE import_job_id = '{x:D}';"));
         Assert.Equal(1, h.Incidents("ImportSweeper", Mismatch));
+        Assert.Equal(1, h.IncidentOccurrences(Mismatch));
+        var stoppedOn = ReconciliationStoppedOn(h, x);
 
-        await C13ImportHarness.WaitSweeperAsync(() => h.LedgerAttempts(x).Count > first.Count, TimeSpan.FromMinutes(3), "count another failed reconciliation");
-        var second = h.LedgerAttempts(x);
-        Assert.True(string.CompareOrdinal(second.AttemptedOn, first.AttemptedOn) > 0, $"the attempt instant advances: {first.AttemptedOn} -> {second.AttemptedOn}");
-        Assert.Equal(1, h.Incidents("ImportSweeper", Mismatch)); // repeats absorbed into the one active incident
+        // Two more sweeps (interval 60 s): X is not retried — no new attempt, no new occurrence, the stop marker unchanged.
+        await Task.Delay(TimeSpan.FromSeconds(130), TestContext.Current.CancellationToken);
+        Assert.Equal(first, h.LedgerAttempts(x));
+        Assert.Equal(stoppedOn, ReconciliationStoppedOn(h, x));
+        Assert.Equal(1, h.Incidents("ImportSweeper", Mismatch));
+        Assert.Equal(1, h.IncidentOccurrences(Mismatch));
         Assert.Equal(1, h.BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{org}';"));
-        Assert.True(h.IncidentOccurrences(Mismatch) >= 2, "each failed integrity attempt is an occurrence of the one incident");
 
-        // Phase 2: another session holds the organization's import lock for more than 20 s; a completed job (no duplicate detection) is made
-        // due for erasure meanwhile. The sweep still completes: the job is erased, and X's attempt under the busy lock is counted.
+        // Phase 2: another session holds the organization's import lock for more than 20 s. Meanwhile W's reconciliation is undone by a DBA (so
+        // its next reconciliation needs that lock) and a completed job (no duplicate detection) is made due for erasure. The sweep still
+        // completes: the job is erased, and W's attempt under the busy lock is counted, without an incident.
+        var w = await h.ImportedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.KeyedRows(2, "Busy", "WK"), C13ImportHarness.AccusedCsvMapping(duplicates: true));
+        var wCommitted = h.AuthorityCommittedIds(w);
+        Assert.Equal(2, wCommitted.Count);
+        Assert.NotEqual(string.Empty, h.LedgerReconciledOn(w));
         var z = await h.ImportedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.KeyedRows(1, "Erased", "ZK"), C13ImportHarness.AccusedCsvMapping());
         var zParts = h.Parts(z);
         var lockKey = h.OrganizationLockKey();
@@ -352,12 +374,14 @@ public sealed class C13ImportDuplicateLedgerReviewTests(StageBFixture fixture)
         {
             await C13ImportHarness.WaitUntilAsync(() => h.AdvisoryHeld(C13ImportHarness.ImportOrganizationLockClass, lockKey), TimeSpan.FromSeconds(60), "the organization lock holder");
             var held = Stopwatch.StartNew();
-            var attemptsAtHold = h.LedgerAttempts(x).Count;
+            h.HostileSql($"DELETE FROM import_duplicate_keys WHERE import_job_id = '{w:D}'; UPDATE import_jobs SET ledger_reconciled_on = NULL WHERE import_job_id = '{w:D}';", "import_duplicate_keys", "import_jobs");
             h.HostileSql($"UPDATE import_jobs SET terminal_on = terminal_on - interval '8 days' WHERE import_job_id = '{z:D}';", "import_jobs");
-            await C13ImportHarness.WaitSweeperAsync(() => h.ArtifactsErasedOn(z).Length > 0 && h.LedgerAttempts(x).Count > attemptsAtHold && held.Elapsed > TimeSpan.FromSeconds(25),
+            await C13ImportHarness.WaitSweeperAsync(() => h.ArtifactsErasedOn(z).Length > 0 && h.LedgerAttempts(w).Count > 0 && held.Elapsed > TimeSpan.FromSeconds(25),
                 TimeSpan.FromMinutes(4), "erase a job and count the busy attempt while another session holds the organization's import lock");
             Assert.True(h.AdvisoryHeld(C13ImportHarness.ImportOrganizationLockClass, lockKey), "the lock was held throughout");
-            C13ImportHarness.Note($"M3: lock held {held.Elapsed.TotalSeconds:F0} s; X attempts {attemptsAtHold} -> {h.LedgerAttempts(x).Count}");
+            Assert.Equal(string.Empty, h.LedgerReconciledOn(w));
+            Assert.Equal(string.Empty, ReconciliationStoppedOn(h, w)); // a busy lock is an outage, not an integrity stop
+            C13ImportHarness.Note($"M3: lock held {held.Elapsed.TotalSeconds:F0} s; W attempts {h.LedgerAttempts(w).Count}; X attempts {h.LedgerAttempts(x).Count} (stopped)");
         }
         finally
         {
@@ -370,6 +394,11 @@ public sealed class C13ImportDuplicateLedgerReviewTests(StageBFixture fixture)
             {
             }
         }
+
+        // With the lock released, W is reconciled by a later sweep (its entries rewritten from the stored MACs and the evidence).
+        await C13ImportHarness.WaitSweeperAsync(() => h.LedgerReconciledOn(w).Length > 0, TimeSpan.FromMinutes(4), "reconcile the job whose attempt met the busy lock");
+        Assert.Equal(wCommitted.Order(), h.LedgerRecordIds(w));
+        Assert.Equal(first, h.LedgerAttempts(x)); // X still never retried
 
         var blobs = new AzuriteProbe(fixture.Stack);
         Assert.All(zParts, p => Assert.Equal(404, blobs.GetBlob(C13ImportHarness.StagingContainer, p.Key).Status));

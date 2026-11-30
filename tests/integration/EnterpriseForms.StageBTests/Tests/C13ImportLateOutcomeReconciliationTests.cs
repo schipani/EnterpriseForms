@@ -87,7 +87,7 @@ public sealed class C13ImportLateOutcomeReconciliationTests(StageBFixture fixtur
 
             // After the dead lease the Authority is down: each step pauses retryably until the failure cap fails the job, and the stop's
             // evidence read fails too.
-            fixture.Stack.Compose("stop authority", 120);
+            h.StopAuthority();
             authorityStopped = true;
             await h.WaitLeaseExpiredAsync(job, DeadLease);
             var until = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(4);
@@ -106,7 +106,7 @@ public sealed class C13ImportLateOutcomeReconciliationTests(StageBFixture fixtur
             Assert.Equal(1, h.AuthorityCommitted(job)); // the Authority still shows the commit
 
             // The Authority back (the Worker still stopped, so nothing reconciles yet): the job and its report say the outcomes are provisional.
-            fixture.Stack.Compose("start authority", 180);
+            await h.StartAuthorityAsync();
             authorityStopped = false;
             await s.WaitGateReadyAsync(TimeSpan.FromSeconds(120));
             var provisional = await h.GetAsync(s.Clerk, session, job);
@@ -123,7 +123,7 @@ public sealed class C13ImportLateOutcomeReconciliationTests(StageBFixture fixtur
             {
                 // The Authority down again, the Worker back and the retention window passed (a DBA moves terminal_on back 8 days): the sweeper's
                 // reconciliation attempt fails (counted) and the erasure goes ahead without waiting for it.
-                fixture.Stack.Compose("stop authority", 120);
+                h.StopAuthority();
                 authorityStopped = true;
                 h.HostileSql($"UPDATE import_jobs SET terminal_on = terminal_on - interval '8 days' WHERE import_job_id = '{job:D}';", "import_jobs");
                 startWorker();
@@ -132,7 +132,7 @@ public sealed class C13ImportLateOutcomeReconciliationTests(StageBFixture fixtur
                 Assert.Equal(string.Empty, h.OutcomeEvidenceReadOn(job));
                 Assert.True(h.LedgerAttempts(job).Count >= 1, "the failed reconciliation is counted");
                 Assert.Equal(0, h.UnpurgedParts(job));
-                fixture.Stack.Compose("start authority", 180);
+                await h.StartAuthorityAsync();
                 authorityStopped = false;
                 await s.WaitGateReadyAsync(TimeSpan.FromSeconds(120));
             }
@@ -147,7 +147,7 @@ public sealed class C13ImportLateOutcomeReconciliationTests(StageBFixture fixtur
             h.DropTrigger(Hold, "import_job_rows");
             if (authorityStopped)
             {
-                fixture.Stack.Compose("start authority", 180);
+                await h.StartAuthorityAsync();
             }
 
             if (workerStopped)

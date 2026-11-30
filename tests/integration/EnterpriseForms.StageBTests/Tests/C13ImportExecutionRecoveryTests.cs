@@ -165,7 +165,7 @@ public sealed class C13ImportExecutionRecoveryTests(StageBFixture fixture)
         var s = h.Scenario;
         var job = await h.ApprovedAsync(s.Clerk, session, s.AccusedFormId, C13ImportHarness.Rows(3), C13ImportHarness.AccusedCsvMapping());
         var ids = h.DerivedRecordIds(job);
-        fixture.Stack.Compose("stop authority", 120);
+        h.StopAuthority();
         try
         {
             var paused = await h.AdvanceAsync(s.Clerk, session, job);
@@ -174,7 +174,7 @@ public sealed class C13ImportExecutionRecoveryTests(StageBFixture fixture)
         }
         finally
         {
-            fixture.Stack.Compose("start authority", 180);
+            await h.StartAuthorityAsync();
         }
 
         await s.WaitGateReadyAsync(TimeSpan.FromSeconds(120));

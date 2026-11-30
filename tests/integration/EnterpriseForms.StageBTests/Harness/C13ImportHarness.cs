@@ -714,6 +714,21 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
         return () => Fixture.Stack.Compose("up -d --no-deps --wait worker", 240);
     }
 
+    /// <summary>Stops the Authority (an outage for the API, the Worker and the test's own Authority client).</summary>
+    public void StopAuthority() => Fixture.Stack.Compose("stop authority", 120);
+
+    /// <summary>
+    /// Starts the Authority again and waits until its container is healthy and it answers the test's own client (stale pooled connections to
+    /// the stopped process are consumed here), so the next statement, or the next test of the class, never meets a booting Authority. A bare
+    /// <c>compose start</c> returns while the process is still starting, and a gate read then fails with a transport error (the cascade of
+    /// the first full focused run, 20261129). Safe to call from a <c>finally</c>: it does not depend on the test's state.
+    /// </summary>
+    public async Task StartAuthorityAsync()
+    {
+        Fixture.Stack.Compose("up -d --no-deps --wait authority", 240);
+        await Fixture.Authority.WaitReadyAsync(TimeSpan.FromMinutes(2));
+    }
+
     public int SleepingBackends() => BusinessCount("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';");
 
     /// <summary>
