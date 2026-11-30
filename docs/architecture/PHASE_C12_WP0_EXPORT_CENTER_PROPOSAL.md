@@ -1308,3 +1308,41 @@ narrow F1 correction. R5 and R6 remain staging and production evidence (§18).
 
 **Status:** every C12-VF1 closure criterion that can be executed is met (R1, R2, R4, R8; R3 within its approved substitute scope, with
 the switching test transferred to MO-2). R5 and R6 remain staging and production evidence (§18). C12 formal acceptance remains pending.
+
+### 20.3 R4 retryable Failed card (owner decision 2026-11-30, C-223; prepared, verification run pending)
+
+**Owner decision (2026-11-30):** the hostile-SQL verification is accepted **within its actual tested scope** for the integrity-failure
+card (§20 R4: `Failed` with `INTEGRITY_VERIFICATION_FAILED`, not retryable). A controlled-outage test is authorized to reach the
+**retryable** `Failed` card through legitimate application behaviour and to verify its Retry control, status, keyboard accessibility and
+axe requirements. Production behaviour is not modified to make a test state reachable.
+
+**Prepared (test-only; no product code, configuration or default changed):** `src/frontend/e2e/c12-retryable-failure.spec.ts`.
+- **State reached through the product's own behaviour.** A whole-form export of 26 records commits its first part in one healthy step
+  (step bound 25 records); the isolated stack's Azurite container is stopped (the Stage B mechanism of `C12ExportFailureRecoveryTests` and
+  `DocMo1MissingObjectStageBTests`; its blobs live in the container's writable layer and survive the stop). The person's session then
+  requests steps (`POST /exports/{id}/advance`, the runner's own endpoint): four `503 STORAGE_UNAVAILABLE`, then the fifth consecutive
+  transient failure (`Exports:MaximumConsecutiveFailures`, production default 5, not overridden in `compose.security-test.yaml`) answers
+  `503 EXPORT_NOT_RETRYABLE` and leaves the job `Failed` with `lastErrorCode = STORAGE_UNAVAILABLE` and `retryable = true`, with no record
+  processed and no part committed during the outage. The test issues the steps directly because the server has no backoff of its own;
+  the browser runner's backoff (10 + 20 + 40 + 80 s, §3.6) would only lengthen the run.
+- **Storage restored** in a `finally` block and again in `afterEach` (start, then wait until the blob endpoint listens), so a failing or
+  timed-out run never leaves the shared isolated stack without storage. The container is touched only after the isolation global setup
+  verified the run's origin and only when its compose labels name the `enterpriseforms-sectest` stack's `azurite` service.
+- **PG-026 checks:** the Failed card shows `Failed`, "Encrypted storage was unavailable. You can retry the export." and a Retry control;
+  the polite status reads "JSON archive export: Failed"; Retry is reachable with Tab from the card's Refresh control; axe (WCAG 2.0/2.1/2.2
+  A and AA) with no horizontal scrolling at 320, 768 and 1440 px and at 640 and 320 px (200% and 400% zoom of 1280 px). Retry is operated
+  with Enter: the response is `Generating` with the processed-record count kept (continues from the last committed part), focus moves to
+  the card heading (the ExportJobCard contract: the Retry control is gone), this tab's runner completes the job to `Ready to download` (all
+  26 records, at least two committed parts), and the Ready card is scanned with axe at 1440 px.
+- **Verified before the run:** TypeScript compile (`tsc --noEmit`, strict base configuration) and ESLint of the spec; `playwright test --list`
+  lists its two tests. **Not yet executed** against the stack; no result is claimed. Expected run time about 4–7 minutes (setup with 26
+  records about 1–2 minutes; outage five steps of about 5–10 s each, bounded by the storage SDK's retries; axe at five sizes; completion
+  after Retry).
+
+- **Executed (2026-11-30, Development/Test, branch head `47b99138`):** on a fresh isolated `enterpriseforms-sectest` stack built from
+  this branch (brought up by `C12ExportArtifactTests` `-Fresh`, run `20261130-090653-c7c30948`, 14/14 passed), `playwright test
+  e2e/c12-retryable-failure.spec.ts --project=chromium-desktop`: **2 passed** (setup 20.5 s; outage, axe at the five sizes, keyboard Retry
+  and completion to Ready 4.4 min; total 4.9 min). The Azurite container was running again after the run. No retry, no flake.
+
+R4 for the retryable Failed card is **verified in Development/Test (automated; manual NVDA/VoiceOver stays in C19)**; C12 formal
+acceptance remains pending.
