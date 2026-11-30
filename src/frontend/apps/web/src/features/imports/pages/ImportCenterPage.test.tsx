@@ -101,7 +101,7 @@ const api = {
   forms: { list: vi.fn(), get: vi.fn() },
   imports: { create: vi.fn(), get: vi.fn(), updateMapping: vi.fn(), dryRun: vi.fn(), resolveDuplicates: vi.fn(), approve: vi.fn(), cancel: vi.fn() },
   regional: { timeZones: vi.fn(async () => ({ result: { catalogVersion: "1", organizationCountryCode: "CA", timeZones: [{ ianaTimeZoneId: "America/Toronto", timeZoneDisplayName: "Toronto", countryCodes: ["CA"], timeZoneSortOrder: 1, contextPriority: 1 }] } })) },
-  teams: { names: vi.fn(async () => ({ result: [] })) },
+  teams: { mine: vi.fn(async () => ({ result: [] as { teamId: string; teamName: string }[] })) },
 };
 const runner = { upload: vi.fn(() => true), retryUpload: vi.fn(), track: vi.fn(), observe: vi.fn(), pauseHere: vi.fn(), continueHere: vi.fn(), resumeHere: vi.fn(), attachFile: vi.fn(), file: vi.fn() };
 let entry: Record<string, unknown> | undefined;
@@ -272,6 +272,32 @@ describe("PG-076 source and mapping", () => {
       ownerTeamId: null,
       duplicateDetection: false,
     });
+  });
+
+  it("offers as owner only the teams the person is an active member of (owner decision 2026-11-29, item 3)", async () => {
+    withJob(importJob("Uploaded", 2));
+    runner.file.mockReturnValue(new File(["family_name\r\nTremblay\r\n"], "people.csv"));
+    api.teams.mine.mockResolvedValue({ result: [{ teamId: "0199a2b3-c4d5-7e6f-8123-456789abc0b1", teamName: "Investigations" }] });
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "2. Map the source" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("radio", { name: "One of my teams" }));
+    const team = await screen.findByRole("combobox", { name: "Team" });
+    expect(api.teams.mine).toHaveBeenCalled();
+    expect(team).toHaveAccessibleDescription(/The list shows the teams you are an active member of\./);
+    await userEvent.click(team);
+    expect(await screen.findByRole("option", { name: "Investigations" })).toBeInTheDocument();
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+  });
+
+  it("explains that a person in no team can only own the imported records themself", async () => {
+    withJob(importJob("Uploaded", 2));
+    api.teams.mine.mockResolvedValue({ result: [] });
+    runner.file.mockReturnValue(new File(["family_name\r\nTremblay\r\n"], "people.csv"));
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "2. Map the source" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("radio", { name: "One of my teams" }));
+    expect(await screen.findByText("You are not a member of any team")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Team" })).toBeNull();
   });
 
   it("reopens the mapping step with the saved mapping (C-218): column targets by index, presets and duplicate detection, headers read locally", async () => {

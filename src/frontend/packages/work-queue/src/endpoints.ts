@@ -209,6 +209,7 @@ export const ENDPOINTS = {
   "forms.recordImporters": { method: "GET", path: "/api/v1/form-definitions/{formDefinitionId}/record-importers" },
   "forms.updateRecordImporters": { method: "PUT", path: "/api/v1/form-definitions/{formDefinitionId}/record-importers" },
   "teams.names": { method: "GET", path: "/api/v1/teams" },
+  "teams.mine": { method: "GET", path: "/api/v1/teams/mine" },
 } as const satisfies Record<string, { method: HttpMethod; path: string }>;
 
 export type EndpointKey = keyof typeof ENDPOINTS;

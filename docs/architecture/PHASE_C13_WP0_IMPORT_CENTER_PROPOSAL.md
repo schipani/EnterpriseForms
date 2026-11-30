@@ -710,8 +710,14 @@ Second focused AI review (one Claude Code subagent, 2026-11-29; not an independe
   and the execution step, independently of the UI (contract test
   `C13ImportJobTests.Ac13CreatingRecordsWithoutTheImportPermissionIsRefusedAtEveryImportStep`; the Authority's own checks in
   `ImportPermissionCheckTests`, `ImportAuthorizationServiceTests` and `RegisterImportedRecordsTests`).
-- **Owner picker (f5).** The owner picker lists all teams of the organization because no "my teams" endpoint exists; the Authority refuses
-  a team the importer is not a member of. No endpoint was added.
+- **Owner picker (f5; owner decision 2026-11-29: narrow correction authorized).** The picker offers "Me" and only the teams of which the
+  importer is an active member, the targets eligible under §3.7. Record creation has no owning-team choice in the UI (it sends no owner
+  team) and no endpoint listed a person's own teams, so the `Teams` feature adds the minimal read `GET /api/v1/teams/mine` (`ListMyTeams`,
+  `MyTeamsHandler`): the active teams of the active organization in which the caller's membership projection is active, ids and names only,
+  nothing about other teams or members, `no-store`; OpenAPI and the generated client are regenerated. It confers nothing and is not an
+  authorization control: the Authority remains the final ownership validator and refuses a team the importer is not an active member of at
+  approval, at every check and in `RegisterImportedRecords` (the existing refusal tests are unchanged). Contract tests
+  `C13ImportOwnerTeamsTests`; PG-076 tests for the picker and its empty state.
 - **A file chosen again for a job still receiving its source (f6).** The server records neither a file name nor a digest of a source that
   is still being sent, and `sourceBytes` is set only at `source/complete`. The tab refuses a file that has fewer 4 MiB chunks than the
   server already acknowledged; a different file of a compatible size is caught only by `source/complete` (the total size) and the dry

@@ -580,8 +580,13 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       requestMembership: (request: CreateMembershipRequestRequest) => write<MemberCommandResponse>("POST", "organization.requestMembership", undefined, request, { idempotent: true, lane: "security", resourceKey: "organization:members" }),
     },
     teams: {
-      /** The organization's team names (a projection that confers nothing; any member). Phase C13 uses it for the import owner choice. */
+      /** The organization's team names (a projection that confers nothing; any member). */
       names: (signal?: AbortSignal) => read<DirectoryTeamResponse[]>("teams.names", undefined, undefined, "interactive-read", signal),
+      /**
+       * Phase C13 (owner decision 2026-11-29, item 3): the active teams of which the caller is an active member, ids and names only; the
+       * import owner choice offers only these. Confers nothing: the Authority still validates the chosen owner team.
+       */
+      mine: (signal?: AbortSignal) => read<DirectoryTeamResponse[]>("teams.mine", undefined, undefined, "interactive-read", signal),
       /** Phase C8 M1 (PG-048): directory with member counts; owners and Security Administrators only. */
       directory: (signal?: AbortSignal) => read<TeamDirectoryResponse>("teams.directory", undefined, undefined, "interactive-read", signal),
       get: (teamId: string, signal?: AbortSignal) => read<TeamDetailResponse>("teams.get", { teamId }, undefined, "interactive-read", signal),

@@ -4312,6 +4312,30 @@
         }
       }
     },
+    "/api/v1/teams/mine": {
+      "get": {
+        "tags": [
+          "Teams"
+        ],
+        "summary": "The active teams of the active organization of which the caller is an active member: ids and names only, nothing about other teams or members (projection of Authority team commands; confers nothing; the Authority validates any team chosen as an owner).",
+        "operationId": "ListMyTeams",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DirectoryTeamResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{teamId}": {
       "get": {
         "tags": [

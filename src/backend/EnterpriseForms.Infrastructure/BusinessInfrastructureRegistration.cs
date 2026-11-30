@@ -123,6 +123,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.UserPreferences.PreferenceHandlers>();
         services.AddSingleton<OrganizationOverviewHandler>();
         services.AddSingleton<TeamDirectoryHandlers>();
+        services.AddSingleton<MyTeamsHandler>(); // Phase C13, owner decision 2026-11-29 (item 3)
         services.AddSingleton<DashboardHandler>();
         services.AddSingleton<ISecurityIncidentRecorder, SecurityIncidentRecorder>();
         services.AddSingleton<IDecryptionFailureRecorder, EnterpriseForms.Infrastructure.Features.Audit.DecryptionFailureRecorder>(); // E0-4

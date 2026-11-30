@@ -55,7 +55,9 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
   const hiddenExclusions = format === "Json" ? Number(saved?.excludedSourceKeyCount ?? 0) : 0;
 
   const zones = useQuery({ queryKey: ["catalog", "time-zones", "organization"], queryFn: ({ signal }) => api.regional.timeZones(true, signal).then((r) => r.result), staleTime: Infinity, enabled: csv });
-  const teams = useQuery({ queryKey: ["teams", session.session?.organizationId ?? "none", "names"], queryFn: ({ signal }) => api.teams.names(signal).then((r) => r.result), enabled: owner === "Team" });
+  // Owner decision 2026-11-29 (item 3): only the teams the person is an active member of are offered (GET /teams/mine); this is not an
+  // authorization control, the Authority validates the owner team at approval and before every record.
+  const teams = useQuery({ queryKey: ["teams", session.session?.organizationId ?? "none", "mine"], queryFn: ({ signal }) => api.teams.mine(signal).then((r) => r.result), enabled: owner === "Team" });
 
   // Read the header row (CSV) or the root keys (JSON) from the file chosen in this tab.
   useEffect(() => {
@@ -208,14 +210,18 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
               <LoadingBlock label="Loading teams" />
             ) : teams.isError ? (
               <ErrorPanel error={teams.error} onRetry={() => void teams.refetch()} />
+            ) : (teams.data ?? []).length === 0 ? (
+              <StatusMessage tone="info" title="You are not a member of any team">
+                Only a team you are an active member of can own the imported records. Choose Me, or ask an organization owner to add you to a team.
+              </StatusMessage>
             ) : (
               <Select
                 label="Team"
                 value={teamId}
-                placeholder="Choose a team"
+                placeholder="Choose one of your teams"
                 options={(teams.data ?? []).map((team) => ({ value: team.teamId, label: team.teamName }))}
                 onValueChange={setTeamId}
-                helpText="Only a team you are an active member of is accepted; the authorization service checks it when you approve and before every record."
+                helpText="The list shows the teams you are an active member of. The authorization service checks your membership again when you approve and before every record."
               />
             )
           ) : null}
