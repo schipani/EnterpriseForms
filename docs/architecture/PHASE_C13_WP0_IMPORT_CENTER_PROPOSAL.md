@@ -832,13 +832,41 @@ deactivated option, is still refused.
 
 | Item | Finding | Decision / ambiguity | Change | Evidence (contract) |
 |---|---|---|---|---|
-| OPT-4G1-1 | Confirmed: `CandidateBuilder.Carry` re-validated every carried option, so a deactivated option in a field or section no longer placed blocked every owner update, submission and restore | Fix authorized | `Carry` keeps an unavailable stored option (`FieldValueCodec.CreateStoredRow`: the option must exist for the field) and records it; after the rules ran, it is refused only when its field changed or lies in the scope above | `OptionAvailabilityCorrectionTests` (6 record-write tests; failed before the fix) |
+| OPT-4G1-1 | Confirmed: `CandidateBuilder.Carry` re-validated every carried option, so a deactivated option in a field or section no longer placed blocked every owner update, submission and restore | Fix authorized | `Carry` keeps an unavailable stored option (`FieldValueCodec.CreateStoredRow`: the option must exist for the field) and records it; after the rules ran, it is refused only when its field changed or lies in the scope above | `OptionAvailabilityCorrectionTests` (7 record-write tests; failed before the fix) |
 | OPT-4G1-2 | Confirmed: the share-editor path never checked unchanged values, so it saved where the owner path refused | Not ambiguous: C-06 (approved) applies the §4G rule to designer-deactivated options, and the owner path implements it; the share-editor path now applies it to the editor's own editable scope. **Interpretation recorded for owner review:** read-only, not-shown and rule-hidden fields are outside the scope (they cannot be changed in that submission); this narrows the previous owner-path behaviour, which also refused them | `SharedFieldWriteBuilder` refuses an unchanged unavailable option in an editable, shown, visible field; it decrypts only fields the editor can read (eligibility rule R1). Contributor writes stay off by default (D10, unchanged) | `PhaseC5SharedEditTests` (3 new; failed before the fix) |
 | OPT-4G1-3 | The refusal named the field, not the historical option | Fix authorized | `OptionUnavailableException` (code unchanged, 422) adds the Problem Details extension `unavailable_options: [{ field_key, field_option_id, reason }]`, built only for fields in the caller's scope (readable by construction). A refused new selection keeps its previous shape. Additive: the OpenAPI `ProblemDetails` schema is open, so the Release build produced no contract or client change | `OptionAvailabilityCorrectionTests` (Problem Details) |
 | OPT-4G1-4 | Confirmed: the decrypt-direction migration re-encoded a deactivated option with full validation; the refusal escaped the per-record outcome handling, parked the migration as `Blocked/UNEXPECTED_WORKER_FAILURE` without recording the item and repeated on every retry (a stall). Same defect class, also confirmed: the encrypt-direction reconciliation's logical-type check reported `LOGICAL_TYPE_MISMATCH` for a deactivated option, so the migration could not complete | Fix authorized (correct only if confirmed) | Both use `CreateStoredRow` (carry as stored; an unknown option still fails). No change to leases, attempts, the Authority reprotection contract or the reconciliation attestation | `OptionAvailabilityCorrectionTests` (migration with stubbed store and Authority; reconciliation check); both failed before the fix |
 
 The client mirror (`form-renderer` `validateElement`) now also skips not-shown fields, as it already skipped read-only and
 rule-hidden ones, so the form does not refuse what the server accepts.
+
+**Review minors (fresh-context AI review, no blocking or material finding; corrected in a follow-up commit):**
+- Refusal order: a change of a read-only or rule-hidden field is refused for that reason (`403 FIELD_READ_ONLY`,
+  `422 FIELD_HIDDEN_BY_RULE`) before option availability is checked; option availability is still checked before the
+  dependent-dropdown and requiredness refusals. (Before OPT-4G1, `Carry` refused a kept deactivated key first, during value
+  building; the field's own refusal first is the clearer order and discloses nothing new.)
+- A decrypted value the field cannot hold (an option key the field does not have) now fails only that record's self-check
+  (`DEPROTECT_SELF_CHECK_FAILED`, bounded attempts, then Failed) instead of escaping as a worker failure.
+- **Known gap (UX only, pre-existing, not changed):** the share-editor page (`EditRecordPage.tsx`, `applyRules=false` for a
+  partial projection) does not evaluate rules, so for an editable shared field holding a deactivated option and hidden by a
+  rule the client asks for a replacement that the server would not require. The server decides; the client is only stricter.
+
+**Owner confirmation requested:** rule visibility is evaluated on the candidate, after the change (consistent with
+`layoutValues` and `EnforceRules`). A field hidden by a rule in the same request keeps its stored value and is not checked;
+it cannot be re-selected or revealed again without its stored option being replaced.
+
+**Executed evidence (contract tests, Development/Test, 2026-11-30, worktree `C:/t/opt4g1`):**
+- `OptionAvailabilityCorrectionTests` 11/11, `PhaseC5SharedEditTests` 13/13 (3 new), `PhaseC2RulesAndOptionsTests` 20/20;
+  full contract project 1353 total, 1341 passed, 0 failed, 12 skipped (the existing Vault-environment-gated skips);
+  architecture tests 239/239; frontend `npm run check` (745 tests) after the client change.
+- Before the fixes (product files reverted, tests unchanged): `OptionAvailabilityCorrectionTests` 7 of 9 failed (the
+  record-write tests with `BusinessException: option 'retired' of field '…' is no longer available`; the decrypt-migration
+  test with that exception escaping `ProcessOnceAsync`; the reconciliation check returned `(False, True)`); the 3 new
+  `PhaseC5SharedEditTests` failed ("No exception was thrown"). The two review-minor tests
+  (`ChangingAReadOnlyOrRuleHiddenSelectionIsRefusedForThatReasonBeforeOptionAvailability`,
+  `ADecryptedValueTheFieldCannotHoldFailsOnlyThatRecordAndNeverStallsTheMigration`) failed before their correction (an
+  `OptionUnavailableException` instead of `FIELD_READ_ONLY`; `BusinessException: field 'case_status' has no option 'retired'`
+  escaping the worker).
 
 **Prepared, not run (shared stack in use; release-testing authorization per C-131):** Stage B
 `OptionAvailabilityCorrectionTests` (new, group `records-lifecycle`, 2 tests: owner save/submit/restore and refusal shape;

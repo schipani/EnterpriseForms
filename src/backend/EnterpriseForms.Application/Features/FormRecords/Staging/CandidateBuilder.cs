@@ -406,17 +406,22 @@ public static class CandidateBuilder
 
         // ---- OPT-4G1 (C-222): stored selections that are no longer available (CLAUDE.md §4G historical values and save blocking) ----
         // A carried unavailable option blocks the save only inside the effective editable submission scope or when its field is
-        // changed; occurrences of sections no longer placed are outside the scope by definition (carried unchanged above).
-        var unavailable = new List<UnavailableOptionReference>();
-        EnforceHeldUnavailableOptions(context, top, topStates, unavailable);
-        for (var index = 0; index < scopes.Count; index++)
+        // changed; occurrences of sections no longer placed are outside the scope by definition (carried unchanged above). Checked
+        // after the read-only and hidden-by-rule refusals (a change of such a field is refused for that reason first) and before
+        // the dependent-dropdown and requiredness refusals.
+        void EnforceUnavailableOptions()
         {
-            EnforceHeldUnavailableOptions(context, scopes[index].Result, scopeStates[index], unavailable);
-        }
+            var unavailable = new List<UnavailableOptionReference>();
+            EnforceHeldUnavailableOptions(context, top, topStates, unavailable);
+            for (var index = 0; index < scopes.Count; index++)
+            {
+                EnforceHeldUnavailableOptions(context, scopes[index].Result, scopeStates[index], unavailable);
+            }
 
-        if (unavailable.Count > 0)
-        {
-            throw new OptionUnavailableException(unavailable);
+            if (unavailable.Count > 0)
+            {
+                throw new OptionUnavailableException(unavailable);
+            }
         }
 
         // ---- Read-only (user writes only): the server, not the form, is what keeps the value fixed ----
@@ -448,6 +453,7 @@ public static class CandidateBuilder
                 EnforceRules(context, result, scopeStates[index], occurrence.GroupDefinitionId, merged, cleared, missing, dependencyErrors);
             }
 
+            EnforceUnavailableOptions();
             if (dependencyErrors.Count > 0)
             {
                 throw new BusinessException("DEPENDENT_OPTION_INVALID", 422, "selections not allowed for the chosen parent value: " + string.Join(", ", dependencyErrors)) { FieldKeys = dependencyErrors };
@@ -457,6 +463,10 @@ public static class CandidateBuilder
             {
                 throw new BusinessException("VALIDATION_FAILED", 422, "required fields missing: " + string.Join(", ", missing)) { FieldKeys = missing };
             }
+        }
+        else
+        {
+            EnforceUnavailableOptions();
         }
 
         // Protection is applied to every surviving row, in order, after validation (so it cannot be skipped by a client).

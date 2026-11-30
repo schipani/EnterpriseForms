@@ -207,6 +207,30 @@ public sealed class OptionAvailabilityCorrectionTests
     }
 
     [Fact]
+    public void ChangingAReadOnlyOrRuleHiddenSelectionIsRefusedForThatReasonBeforeOptionAvailability()
+    {
+        var toggle = Field("show_details", "Option");
+        var locked = Field("locked_tags", "Option", mode: "Multiple");
+        var hidden = Field("hidden_tags", "Option", mode: "Multiple");
+        var options = Opts(toggle, "show", "hide").Concat(Opts(locked, "red", "retired")).Concat(Opts(hidden, "red", "retired")).ToList();
+        var fields = new[] { toggle, locked, hidden };
+        var created = StateOf(Apply(Layout(Top(fields.Select(f => Element(f)).ToArray())), fields, options, [], null, new() { ["show_details"] = "hide", ["locked_tags"] = "red,retired", ["hidden_tags"] = "red,retired" }, creating: true));
+        foreach (var option in options.Where(o => o.OptionKey == "retired"))
+        {
+            option.IsActive = false;
+        }
+
+        var edit = Layout(Top(Element(toggle), Element(locked, readOnly: true), Element(hidden, visibleWhen: Eq(toggle, "show"))));
+        // Each change keeps the deactivated key; the field's own refusal comes first (as for any change of such a field).
+        var readOnly = Assert.Throws<BusinessException>(() => Apply(edit, fields, options, [], created, new() { ["locked_tags"] = "retired" }));
+        Assert.Equal(("FIELD_READ_ONLY", 403), (readOnly.ErrorCode, readOnly.HttpStatusCode));
+        var hiddenByRule = Assert.Throws<BusinessException>(() => Apply(edit, fields, options, [], created, new() { ["hidden_tags"] = "retired" }));
+        Assert.Equal(("FIELD_HIDDEN_BY_RULE", 422), (hiddenByRule.ErrorCode, hiddenByRule.HttpStatusCode));
+        // Unchanged, both are outside the editable scope and do not block.
+        Apply(edit, fields, options, [], created, []);
+    }
+
+    [Fact]
     public void AStoredRowMayHoldADeactivatedOptionButNeverAnUnknownOne()
     {
         var status = Field("case_status", "Option");
@@ -274,6 +298,23 @@ public sealed class OptionAvailabilityCorrectionTests
         Assert.Equal(FieldProtectionMigrationStates.Running, world.Migration.MigrationState);
     }
 
+    /// <summary>A plaintext the field cannot hold (an option key the field does not have) fails that record's self-check; it never escapes as a worker failure.</summary>
+    [Fact]
+    public async Task ADecryptedValueTheFieldCannotHoldFailsOnlyThatRecordAndNeverStallsTheMigration()
+    {
+        var world = MigrationWorld.Create(unknownStoredOption: true);
+        var service = new FieldProtectionMigrationService(world.Store, world.Authority, new RecordCandidateStager(world.Store, world.Authority, TimeProvider.System, NoWriteFaults.Instance), Encryption, TimeProvider.System);
+
+        Assert.True(await service.ProcessOnceAsync("worker-a", Ct));
+
+        Assert.Empty(world.Prepared); // nothing reached the Authority
+        Assert.Equal(1, world.Item.AttemptCount);
+        Assert.Equal("DEPROTECT_SELF_CHECK_FAILED", world.Item.LastErrorCode);
+        Assert.Equal(FieldProtectionMigrationItemStates.Pending, world.Item.ItemState); // bounded attempts, then Failed
+        Assert.NotEqual("UNEXPECTED_WORKER_FAILURE", world.Migration.LastErrorCode);
+        Assert.Equal(FieldProtectionMigrationStates.Running, world.Migration.MigrationState);
+    }
+
     [Fact]
     public async Task TheReconciliationTypeCheckAcceptsADeactivatedOptionButNotAForeignValue()
     {
@@ -318,12 +359,18 @@ public sealed class OptionAvailabilityCorrectionTests
         public required FieldOption Retired { get; init; }
         public List<PrepareContentChangeRequest> Prepared { get; } = [];
 
-        public static MigrationWorld Create()
+        public static MigrationWorld Create(bool unknownStoredOption = false)
         {
             var status = Field("case_status", "Option", protection: "ApplicationEncrypted");
             var options = Opts(status, "open", "retired");
             var value = InProcessCompletion.Completed(SealAsync(status, options, "retired"));
             options[1].IsActive = false;
+            var retired = options[1];
+            if (unknownStoredOption)
+            {
+                options.RemoveAt(1); // the stored plaintext names an option the field does not have
+            }
+
             status.FieldProtectionMode = "Standard"; // released (Amendment A1): the migration rewrites the ciphertext as typed plaintext
 
             var committedOperation = Guid.CreateVersion7();
@@ -374,7 +421,7 @@ public sealed class OptionAvailabilityCorrectionTests
                         throw new NotSupportedException(method.Name);
                 }
             });
-            world = new MigrationWorld { Store = store, Authority = authority, Migration = migration, Item = item, Value = value, Retired = options[1] };
+            world = new MigrationWorld { Store = store, Authority = authority, Migration = migration, Item = item, Value = value, Retired = retired };
             return world;
         }
     }
