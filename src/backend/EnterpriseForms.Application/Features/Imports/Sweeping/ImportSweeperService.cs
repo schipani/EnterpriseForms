@@ -57,6 +57,12 @@ public static class ImportSweepPhases
 
     /// <summary>Final AI review F3: the failure kind of evidence that is not complete although the revocation is confirmed.</summary>
     public const string EvidenceIncomplete = "EvidenceIncomplete";
+
+    /// <summary>C-221: the condition of an unreconciled job whose revocation is confirmed but whose evidence or ledger write failed (an outage).</summary>
+    public const string EvidenceUnavailable = "EvidenceUnavailable";
+
+    /// <summary>C-221: the condition of a job whose evidence reconciliation stopped on an integrity failure (operator resolution, Phase C16).</summary>
+    public const string IntegrityStopped = "IntegrityStopped";
 }
 
 /// <summary>
@@ -126,6 +132,9 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         /// revocation of the job whose authorization id is not the bound one revoked the job's own; one refused as absent leaves nothing).
         /// </summary>
         public bool RevocationConfirmed { get; set; }
+
+        /// <summary>C-221: the pass read the job's evidence at least once (else the condition is an evidence outage).</summary>
+        public bool EvidenceRead { get; set; }
     }
 
     public async Task<ImportSweepResult> SweepAsync(CancellationToken cancellationToken)
@@ -257,14 +266,15 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             }
 
             reconciliationFailures++;
-            var attempts = await RecordReconciliationAttemptAsync(job, cancellationToken).ConfigureAwait(false);
+            var condition = progress.EvidenceIncomplete ? ImportSweepPhases.EvidenceIncomplete
+                : progress.EvidenceRead && !progress.RevocationConfirmed ? ImportSweepPhases.RevocationNotConfirmed : ImportSweepPhases.EvidenceUnavailable;
+            var attempts = await RecordReconciliationAttemptAsync(job, condition, cancellationToken).ConfigureAwait(false);
 
             // Sixth AI review m6: a revocation that cannot be confirmed is escalated per job, at RevocationEscalationAttempts attempts and then at
             // each doubling (not each sweep).
             // Final AI review F3: evidence that stays incomplete after the revocation (for example an Authority that omits the document counts)
             // is escalated on the same schedule, with its own failure kind.
-            if ((!progress.RevocationConfirmed || progress.EvidenceIncomplete) && attempts is { } count && count % RevocationEscalationAttempts == 0
-                && int.IsPow2(count / RevocationEscalationAttempts))
+            if ((!progress.RevocationConfirmed || progress.EvidenceIncomplete) && attempts is { } count && IsEscalationAttempt(count))
             {
                 escalations.Add(new ImportSweepRevocationEscalation(job.ImportJobId,
                     progress.EvidenceIncomplete ? ImportSweepPhases.EvidenceReconciliation : ImportSweepPhases.RevocationConfirmation, failureKind, count));
@@ -369,6 +379,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         // reason) and reads the evidence again, which must then state the revocation; without it nothing is reconciled (a counted attempt) and
         // the job stays a holder of its keys.
         var evidence = await WorkloadEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
+        progress.EvidenceRead = true;
         if (evidence.AuthorizationRevokedOn is null)
         {
             bool confirmed;
@@ -550,7 +561,16 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     /// Review M3 (a): a failed reconciliation is counted on the terminal job, which moves it behind the jobs attempted less recently. Returns the
     /// job's attempt count after this one (null when it was not counted).
     /// </summary>
-    private async Task<int?> RecordReconciliationAttemptAsync(ImportJob job, CancellationToken cancellationToken)
+    /// <summary>The escalation schedule (sixth AI review m6): at <see cref="RevocationEscalationAttempts"/> failed attempts, then at each doubling.</summary>
+    internal static bool IsEscalationAttempt(int attemptCount) =>
+        attemptCount > 0 && attemptCount % RevocationEscalationAttempts == 0 && int.IsPow2(attemptCount / RevocationEscalationAttempts);
+
+    /// <summary>
+    /// Counts a failed reconciliation attempt of a terminal job. C-221 (owner condition: observable and auditable): on the escalation schedule
+    /// (<see cref="IsEscalationAttempt"/>), whatever the failure, the same transaction records <c>IMPORT_RECONCILIATION_UNRESOLVED</c> (service
+    /// actor; the job, the condition and the attempt count; no value), so a job that keeps holding its keys is visible in the audit explorer.
+    /// </summary>
+    private async Task<int?> RecordReconciliationAttemptAsync(ImportJob job, string condition, CancellationToken cancellationToken)
     {
         try
         {
@@ -566,6 +586,11 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             tracked.EvidenceReconciliationAttemptCount++;
             tracked.EvidenceReconciliationAttemptedOn = tracked.EvidenceReconciliationAttemptedOn is { } last && last > now ? last : now;
             ImportJobLifecycle.Touch(tracked, now);
+            if (IsEscalationAttempt(tracked.EvidenceReconciliationAttemptCount))
+            {
+                RecordUnresolved(scope, tracked, condition);
+            }
+
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             return tracked.EvidenceReconciliationAttemptCount;
         }
@@ -633,6 +658,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             tracked.EvidenceReconciliationAttemptedOn = tracked.EvidenceReconciliationAttemptedOn is { } last && last > now ? last : now;
             tracked.EvidenceReconciliationStoppedOn = now;
             ImportJobLifecycle.Touch(tracked, now);
+            RecordUnresolved(scope, tracked, ImportSweepPhases.IntegrityStopped);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }
@@ -642,14 +668,40 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         }
     }
 
+    /// <summary>C-221: the <c>IMPORT_RECONCILIATION_UNRESOLVED</c> event of a terminal job (ids, the condition and the attempt count only).</summary>
+    private void RecordUnresolved(IBusinessScope scope, ImportJob tracked, string condition) =>
+        reconciler.Record(scope, null, tracked, AuditActions.ImportReconciliationUnresolved, "an ended import could not be reconciled from the Authority's evidence; its source record keys stay held",
+            new { importJobId = tracked.ImportJobId, conditionCode = condition, attemptCount = tracked.EvidenceReconciliationAttemptCount }, "Failed");
+
     /// <summary>
     /// Review M3 (b): the existing integrity incident (ConfirmedIntegrityMismatch) for a job whose stored duplicate-ledger evidence or Authority
     /// binding failed verification, as the execution paths record it (ids and codes only; the recorder's deduplication folds repeats into one
     /// active incident; recording never throws).
+    /// <para>
+    /// C-221 (delta review m2): the incident goes to the job's tenant and to every other tenant its rows belong to. A BusinessDb rewrite of
+    /// <c>import_jobs.tenant_id</c> would otherwise send it only to the organization the attacker chose; the rows (and the Authority
+    /// authorization) still belong to the real organization, whose security administrators must see it.
+    /// </para>
     /// </summary>
-    private Task IntegrityIncidentAsync(ImportJob job, ImportIntegrityException ex) =>
-        incidents.RecordAsync(new SecurityIncidentObservation(job.TenantId, null, Guid.CreateVersion7(), SecurityIncidentTypes.ConfirmedIntegrityMismatch, null, DetectionSource,
-            SecurityIncidentClassifier.SanitizeCode(ex.ReasonCode)), CancellationToken.None);
+    private async Task IntegrityIncidentAsync(ImportJob job, ImportIntegrityException ex)
+    {
+        var tenants = new List<Guid> { job.TenantId };
+        try
+        {
+            await using var scope = await store.BeginScopeAsync(CancellationToken.None).ConfigureAwait(false);
+            tenants.AddRange((await scope.GetImportJobRowsAsync(job.ImportJobId, CancellationToken.None).ConfigureAwait(false)).Select(r => r.TenantId).Where(t => t != job.TenantId).Distinct());
+        }
+        catch (Exception failure) when (IsJobFailure(failure, CancellationToken.None))
+        {
+            // The job's own tenant is always recorded; the rows' tenants are added when they can be read.
+        }
+
+        foreach (var tenant in tenants)
+        {
+            await incidents.RecordAsync(new SecurityIncidentObservation(tenant, null, Guid.CreateVersion7(), SecurityIncidentTypes.ConfirmedIntegrityMismatch, null, DetectionSource,
+                SecurityIncidentClassifier.SanitizeCode(ex.ReasonCode)), CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Review minor 5 (data minimization): once a terminal job's ledger is reconciled and its artifacts are erased, the stored source-key MACs
@@ -681,6 +733,27 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         if (cleared > 0)
         {
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>C-221 (delta review m1): a deferred expiry touches the job (revision and modification time only), so the next sweeps take it last.</summary>
+    private async Task TouchDeferredAsync(ImportJob job, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+            var tracked = await scope.FindImportJobAsync(job.TenantId, job.RequestedByUserId, job.ImportJobId, cancellationToken).ConfigureAwait(false);
+            if (tracked is null || ImportJobStates.IsTerminal(tracked.ImportJobState))
+            {
+                return;
+            }
+
+            ImportJobLifecycle.Touch(tracked, clock.GetUtcNow());
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsJobFailure(ex, cancellationToken))
+        {
+            // Best effort: the deferral itself stands (nothing was finalized); the job is only taken again in its old place.
         }
     }
 
@@ -740,9 +813,14 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             // once (§3.12; the erasure keys on it), and the user-visible state is the outcome (a completed job shows no reason).
             // Final AI review F1: and only with the job's complete evidence. After an evidence outage its outcomes would come from BusinessDb rows
             // only, so the end is deferred: nothing is finalized in this sweep (the authorization is already revoked; the next sweep tries again).
+            // C-221 (delta review m1): deferred only when the evidence could not be read (an outage). Evidence that was read but is not complete (for
+            // example an Authority that omits the approved document counts) is not deferred for ever: the job ends with provisional outcomes (never
+            // Completed: FinalizeAsync's central guard, delta review M1) and the reconciliation queue escalates it as EvidenceIncomplete. A deferral
+            // touches the job, so it moves behind the other due jobs (the due query takes the least recently modified first).
             var completed = revokedByCompletion && integrity is null && ImportJobStates.CanTransition(job.ImportJobState, ImportJobStates.Completed);
-            if (completed && evidence is not ImportEvidenceItems { IsComplete: true })
+            if (completed && evidence is not ImportEvidenceItems)
             {
+                await TouchDeferredAsync(job, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 

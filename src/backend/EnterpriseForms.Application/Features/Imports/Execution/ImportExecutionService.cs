@@ -735,9 +735,12 @@ public sealed class ImportExecutionService(
                 }
                 catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
                 {
-                    // Revoked, but the evidence could not be read: the job ends with provisional outcomes and an unreconciled ledger (its rows keep
-                    // holding their keys), and the sweeper derives both from the evidence later, as after a stop.
-                    closed = [];
+                    // C-221 (delta review M1): revoked, but the evidence could not be read. The job is not ended Completed from BusinessDb rows: the
+                    // end is deferred (the job pauses; its authorization is revoked, so nothing more can be committed), and the next step meets the
+                    // revocation, recognises the completion's own reason and ends the job from its complete evidence (CompletedRevocationAsync).
+                    _ = ex;
+                    await DeferStopAsync(context, job.ImportJobId).ConfigureAwait(false);
+                    throw Deferred();
                 }
 
                 // B2 and item 4: FinalizeAsync writes the final evidence's committed records, and the source digest entry, to the ledger in the
@@ -2137,7 +2140,9 @@ public sealed class ImportExecutionService(
         string? reason = code;
         if (revokedByCompletion && integrity is null && to == ImportJobStates.Failed && (ImportErrorCodes.IsRetryable(code) || code == AuthorityImportErrorCodes.AuthorizationRevoked))
         {
-            if (evidence is not ImportEvidenceItems { IsComplete: true })
+            // C-221 (delta review m1): deferred only when the evidence could not be read (an outage); evidence that was read but is incomplete
+            // ends the job with provisional outcomes, never Completed (FinalizeAsync's central guard), instead of deferring it on every step.
+            if (evidence is not ImportEvidenceItems)
             {
                 await DeferStopAsync(context, job.ImportJobId).ConfigureAwait(false);
                 return StopOutcome.Deferred;

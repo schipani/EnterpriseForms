@@ -378,6 +378,10 @@ public static partial class AuditEventCatalog
         Add(AuditActions.ImportOutcomesReconciled, "Import outcomes reconciled", "An import that ended without readable Authority evidence had its row outcomes and counts derived from the Authority's evidence afterwards.",
             [Id("importJobId", "Import job"), Count("correctedRowCount", "Rows corrected"), Count("committedItemCount", "Committed items"), Count("registeredOnlyItemCount", "Registered only"), Count("notStartedItemCount", "Not started"),
                 Status("reportRegenerated", "Report regenerated")]);
+        // C-221 (owner condition on the duplicate-ledger residual: observable and auditable): an ended import whose outcomes or duplicate ledger
+        // stay unreconciled keeps holding its source keys for other imports; this event names the job and the condition, never values.
+        Add(AuditActions.ImportReconciliationUnresolved, "Import reconciliation unresolved", "An ended import's outcomes or duplicate ledger could not be reconciled from the Authority's evidence; its source record keys stay held for other imports until it is reconciled or an operator resolves it (Phase C16).",
+            [Id("importJobId", "Import job"), Code("conditionCode", "Condition"), Count("attemptCount", "Attempts")]);
         Add(AuditActions.ImportReportDownloaded, "Import report downloaded", "The importer downloaded an import report.", [Id("importJobId", "Import job"), Code("reportKind", "Report kind")]);
         Add(AuditActions.FormAccessGranted, "Form access granted", "A user or team may now create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);
         Add(AuditActions.FormAccessRevoked, "Form access revoked", "A user or team may no longer create records with the form (committed by the Authority).", [Code("subjectKind", "Principal kind"), Id("subjectId", "Principal"), CommandId], [ChangeReason]);

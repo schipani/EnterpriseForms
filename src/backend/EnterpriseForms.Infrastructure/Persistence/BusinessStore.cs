@@ -1220,7 +1220,9 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
                             || (TerminalImportJobStates.Contains(j.ImportJobState) && j.ArtifactsErasedOn == null
                                 && (j.TerminalOn <= erasableTerminalBefore || j.StateReasonCode == Application.Features.Imports.ImportErrorCodes.Expired
                                     || j.LastErrorCode == Application.Features.Imports.ImportErrorCodes.Expired)))
-                .OrderBy(j => j.CreatedOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
+                // C-221 (delta review m1): least recently modified first, so a job whose end the sweeper deferred (it touches the job) moves behind the
+                // others and cannot keep later expiries and erasures out of the batch.
+                .OrderBy(j => j.JobModifiedOn).ThenBy(j => j.ImportJobId).Take(limit).ToListAsync(cancellationToken);
 
         public Task<List<Domain.Features.Imports.ImportJob>> GetImportJobsAwaitingEvidenceReconciliationAsync(int limit, CancellationToken cancellationToken) =>
             context.ImportJobs.AsTracking()
@@ -1254,18 +1256,21 @@ WHERE import_job_id = {importJobId} AND job_lease_owner_text = {leaseOwner} AND 
             var macs = wanted.Select(c => c.MacHex).Distinct(StringComparer.Ordinal).ToArray();
             var rows = context.ImportJobRows.FromSqlInterpolated(
                 $"SELECT * FROM import_job_rows WHERE tenant_id = {tenantId} AND item_form_definition_id = {itemFormDefinitionId} AND source_key_mac_hex IS NOT NULL AND source_key_mac_hex = ANY (CAST({macs} AS character(64)[]))");
+            // C-221 (delta review m2): the rows are keyed on their own tenant (the SQL above), and a row whose job names another tenant (a BusinessDb
+            // rewrite of import_jobs.tenant_id) is a holder whatever its job's state says, reported as a stopped reconciliation (fail closed: it is
+            // always yielded to, IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT), so the rewrite can no longer release the rows' keys in either organization.
             var found = await (from r in rows.AsNoTracking()
                                join j in context.ImportJobs.AsNoTracking() on r.ImportJobId equals j.ImportJobId
-                               where j.TenantId == tenantId && r.ImportJobId != excludedImportJobId && !NeverCommittedImportRowOutcomes.Contains(r.RowOutcomeCode)
-                                     && j.DuplicateDetectionEnabled && (!TerminalImportJobStates.Contains(j.ImportJobState) || j.LedgerReconciledOn == null)
-                               select new { r.ImportJobId, j.ApprovedOn, j.ImportJobState, j.EvidenceReconciliationStoppedOn, r.RowOutcomeCode, r.RowIssueCodesJson, r.DuplicateMacKeyVersion, r.SourceKeyMacHex })
+                               where r.ImportJobId != excludedImportJobId && !NeverCommittedImportRowOutcomes.Contains(r.RowOutcomeCode)
+                                     && (j.TenantId != tenantId || (j.DuplicateDetectionEnabled && (!TerminalImportJobStates.Contains(j.ImportJobState) || j.LedgerReconciledOn == null)))
+                               select new { r.ImportJobId, j.ApprovedOn, j.ImportJobState, j.EvidenceReconciliationStoppedOn, TenantMismatch = j.TenantId != tenantId, r.RowOutcomeCode, r.RowIssueCodesJson, r.DuplicateMacKeyVersion, r.SourceKeyMacHex })
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
             // Fourth AI review F1: a data error is a possible holder unless it is a yield (its issue codes, parsed here; the MAC match bounds the rows).
             return [.. found.Where(f => f.DuplicateMacKeyVersion is { } version && wanted.Contains((version, f.SourceKeyMacHex!))
                                         && !Application.Features.Imports.ImportErrorCodes.IsDuplicateYield(f.RowOutcomeCode, f.RowIssueCodesJson))
-                .Select(f => new ImportLedgerMacHolder(f.ImportJobId, f.ApprovedOn, !TerminalImportJobStates.Contains(f.ImportJobState), f.RowOutcomeCode, f.DuplicateMacKeyVersion!.Value, f.SourceKeyMacHex!,
-                    f.EvidenceReconciliationStoppedOn is not null))];
+                .Select(f => new ImportLedgerMacHolder(f.ImportJobId, f.ApprovedOn, !f.TenantMismatch && !TerminalImportJobStates.Contains(f.ImportJobState), f.RowOutcomeCode, f.DuplicateMacKeyVersion!.Value, f.SourceKeyMacHex!,
+                    f.TenantMismatch || f.EvidenceReconciliationStoppedOn is not null))];
         }
 
         public Task<List<Domain.Features.Imports.ImportDuplicateMacKey>> GetImportDuplicateMacKeysAsync(Guid tenantId, CancellationToken cancellationToken) =>

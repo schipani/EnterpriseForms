@@ -117,6 +117,8 @@ public static class AuditActions
 
     /// <summary>WP-0 §3.14: a job that ended without readable Authority evidence had its outcomes and counts derived from that evidence later.</summary>
     public const string ImportOutcomesReconciled = "IMPORT_OUTCOMES_RECONCILED";
+    /// <summary>C-221: an ended import's outcomes or duplicate ledger stay unreconciled (escalation schedule) or its reconciliation stopped.</summary>
+    public const string ImportReconciliationUnresolved = "IMPORT_RECONCILIATION_UNRESOLVED";
     public const string ImportReportDownloaded = "IMPORT_REPORT_DOWNLOADED";
     public const string FormVersionAuthorityRegistered = "FORM_VERSION_AUTHORITY_REGISTERED";
     public const string FormVersionAuthorityRegistrationFailed = "FORM_VERSION_AUTHORITY_REGISTRATION_FAILED";

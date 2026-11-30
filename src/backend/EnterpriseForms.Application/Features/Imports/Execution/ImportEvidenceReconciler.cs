@@ -351,7 +351,13 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
         var rejectedDocuments = totals.RejectedDocumentCount;
         var committedDocuments = totals.CommittedDocumentVersionCount;
         var incomplete = rows.Any(r => r.RowOutcomeCode is ImportRowOutcomes.DataError or ImportRowOutcomes.RegisteredNotCommitted or ImportRowOutcomes.NotStarted or ImportRowOutcomes.ChangedOutsideImport)
-            || rejectedDocuments > 0 || totals.DocumentVersionsMissing > 0 || evidence.Any(e => e.ApprovedDocumentEntryCount is null);
+            || rejectedDocuments > 0 || totals.DocumentVersionsMissing > 0 || evidence.Any(e => e.ApprovedDocumentEntryCount is null)
+            // C-221 (delta review M1): the central guard. An approved job is never ended Completed without its complete Authority evidence read
+            // after a confirmed revocation, whichever path asks for it: its outcomes would otherwise come from BusinessDb rows (a rewritten row
+            // reads as committed, a quarantined head is missed). Callers defer the end when the evidence could not be read at all; evidence that
+            // was read but is incomplete ends the job PartiallyCompleted with provisional outcomes, which the sweeper's queue reconciles or
+            // escalates (EvidenceIncomplete).
+            || (job.AuthorityImportAuthorizationId is not null && !(revocationConfirmed && IsCompleteEvidence(job, evidence)));
         var to = terminalState == ImportJobStates.Completed && incomplete ? ImportJobStates.PartiallyCompleted : terminalState;
         if (totals.QuarantinedHeadCount > 0 && to is ImportJobStates.Completed or ImportJobStates.PartiallyCompleted)
         {
@@ -442,6 +448,11 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
                 // Sixth AI review m2: only once the job's own authorization is known revoked (or absent at the Authority). Otherwise the job
                 // stays in the sweeper's queue, which revokes it by job before it marks the reconciliation stopped.
                 tracked.EvidenceReconciliationStoppedOn = now;
+
+                // C-221 (owner condition on the duplicate-ledger residual: observable and auditable): the job keeps holding its keys until an
+                // operator resolves it (Phase C16); the event sits beside the integrity incident the caller records.
+                Record(scope, null, tracked, AuditActions.ImportReconciliationUnresolved, "an ended import could not be reconciled from the Authority's evidence; its source record keys stay held",
+                    new { importJobId, conditionCode = "IntegrityStopped", attemptCount = tracked.EvidenceReconciliationAttemptCount }, "Failed");
             }
 
             if ((requestedReasonCode ?? reasonCode) is { } lastError)
