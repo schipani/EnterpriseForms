@@ -1818,9 +1818,24 @@ Development/Test verification of C13 was executed (§17.3–§17.8). This is **n
 accepted, and no review was an independent human review. Remaining before integration and beyond:
 - the owner decisions of §17.2 that the owner may treat as blocking (OPT-4G1 1–4, I-10, I-11, I-12, R4, the DOC-MO1 residual) and the
   §3.14 residuals;
-- the final hosted CI result of PR #99 at `c05f2f56`, to be recorded;
-- the regression classes of §17.5 at the final head, if the owner requires it, and `FieldSearchExecutionTests`;
 - staging and production evidence: PB-09 (throughput of pacing, bulk verification at scale), PB-10 (residency row for `imports/`), PB-12
   (release evidence), PRD-1, PRD-3;
 - C17 deferrals (`MigrationPackage`, form-definition and historical-version import, record histories, cross-organization migration,
   identity mapping of user references); C16 operator resolution and retention; manual screen-reader review (C19).
+
+### 17.10 Final checkpoint at the final code head `c05f2f56` (records commit `b05ebb52`)
+
+- **Regression classes at the final head** (fresh isolated stack, all passed): `DocumentTests` `20261130-042936-db879ea0`,
+  `DocumentEncryptionAuditTests` `20261130-043031-33686cac`, `DocMo1MissingObjectStageBTests` `20261130-043127-461aebf0`,
+  `C10DownloadRecheckTests` `20261130-043304-8f02207a`, `RecordCreationIdempotencyTests` `20261130-043523-4a97b53e`, `ParentChildTests`
+  `20261130-043803-ef7bcb6e`, `C10ShareLifecycleTests` `20261130-043831-ab98c863`, `C11NotificationTests` `20261130-044326-020fd549`,
+  `C12ExportArtifactTests` `20261130-044355-32c58679`, `FormVersionPublicationBarrierTests` `20261130-044911-9713614f`,
+  `FieldSearchExecutionTests` `20261130-045046-928a6ee6`. This supersedes the §17.5 caveat (earlier run at `f62cb1c9`).
+- **CI-equivalent gate at `c05f2f56`:** build 0 warnings, 0 errors; .NET 4,330 executed, 4,329 passed, **1 failed on the first run** —
+  `IndexedFieldSearchEngineTests.AChangedSnapshotIsRetriedWithBoundedBackoffThenReported`, the timing-sensitive search test that also failed
+  under load at C13 WP1 (no search code is changed by C13); it passed 5/5 alone and the full contract project then passed on rerun
+  (1,671 total, 1,659 executed and passed, 12 authorized skips). Strict specification validation passed; `npm run check` passed. Recorded
+  as a first-run failure with a passing rerun, not as a clean first pass.
+- **Hosted CI at `b05ebb52`:** every required check passed — .NET build/architecture/contract tests, frontend lint/typecheck/tests/build and
+  generated-client drift, specifications/manifest/integrity vectors, Docker Compose profiles, CodeQL (actions, csharp,
+  javascript-typescript, python) — with 0 open code-scanning alerts.
