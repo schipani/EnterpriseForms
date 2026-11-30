@@ -268,7 +268,7 @@ public sealed class C13ImportFinalClosureTests
             Assert.Equal(ImportJobStates.Paused, Job(world, jobId).ImportJobState);
         }
 
-        Assert.Equal(2 * world.Options.MaximumConsecutiveFailures, Job(world, jobId).ConsecutiveFailureCount);
+        Assert.Equal(0, Job(world, jobId).ConsecutiveFailureCount); // C-221 re-review M-2: an answering Authority ends a run of outages
         var done = await world.RunToEndAsync(jobId);
         Assert.Equal(ImportJobStates.Completed, done.ImportJobState);
 
@@ -281,6 +281,76 @@ public sealed class C13ImportFinalClosureTests
         }
 
         Assert.Equal(ImportJobStates.Failed, Job(world, outage).ImportJobState);
+    }
+
+    [Fact]
+    public async Task NotReadyPausesDoNotCountTowardTheOutageCapSoOneLaterOutageDoesNotFailTheJob()
+    {
+        // C-221 re-review M-2: six not-ready pauses, then one outage: still paused; the job fails only after five outages in a row.
+        var world = new C13ImportWorld();
+        var jobId = await ApprovedAsync(world);
+        for (var attempt = 0; attempt < world.Options.MaximumConsecutiveFailures + 1; attempt++)
+        {
+            world.Authority.FailNextCheck = new AuthorityClientException("AUTHORITY_NOT_READY", 503, true, "the organization's projection is catching up");
+            await Assert.ThrowsAnyAsync<Exception>(() => AdvanceAsync(world, jobId));
+        }
+
+        for (var outage = 1; outage <= world.Options.MaximumConsecutiveFailures; outage++)
+        {
+            world.Authority.FailNextCheck = new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true, "the Authority is unavailable");
+            await Assert.ThrowsAnyAsync<Exception>(() => AdvanceAsync(world, jobId));
+            Assert.Equal(outage < world.Options.MaximumConsecutiveFailures ? ImportJobStates.Paused : ImportJobStates.Failed, Job(world, jobId).ImportJobState);
+        }
+    }
+
+    [Fact]
+    public async Task ExhaustedRegistrationAttemptsFailTheJobInsteadOfPausingItForEver()
+    {
+        // C-221 re-review M-1: past the Authority's 1..1000 attempt range the job can never register again; it fails at once.
+        var world = new C13ImportWorld();
+        var jobId = await ApprovedAsync(world);
+        Job(world, jobId).RegistrationAttemptNumber = 1000;
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, jobId));
+        Assert.Equal(ImportErrorCodes.AuthorityUnavailable, refused.ErrorCode);
+        var job = Job(world, jobId);
+        Assert.Equal((ImportJobStates.Failed, ImportErrorCodes.AuthorityUnavailable), (job.ImportJobState, job.LastErrorCode));
+        Assert.Empty(world.Records.Created);
+    }
+
+    [Fact]
+    public async Task OwnershipWarningsDoNotCrowdRowErrorsOutOfTheInlineIssueList()
+    {
+        // C-221 re-review m-4: every row carries the ownership warning; the one invalid row, far past the inline limit, is listed first.
+        var world = new C13ImportWorld();
+        var lines = Enumerable.Range(1, ImportJobHandlers.ResponseIssueLimit + 20)
+            .Select(i => $"r{i},{(i == ImportJobHandlers.ResponseIssueLimit + 15 ? "not-a-number" : i.ToString(System.Globalization.CultureInfo.InvariantCulture))},2026-01-01,open,{C13ImportWorld.Stranger:D}")
+            .ToArray();
+        var mapping = C13ImportWorld.CsvMapping((0, ImportColumnTargets.Field, "name"), (1, ImportColumnTargets.Field, "amount"), (2, ImportColumnTargets.Field, "due"), (3, ImportColumnTargets.Field, "status"),
+            (4, ImportColumnTargets.DoNotImport, null));
+        var dryRun = await world.DryRunAsync(C13ImportWorld.Csv(lines.Prepend("name,amount,due,status,owner_user_id").ToArray()), mapping);
+        Assert.Equal(ImportJobHandlers.ResponseIssueLimit, dryRun.RowIssues.Count);
+        Assert.Equal(ImportRowOutcomes.Invalid, dryRun.RowIssues[0].Outcome);
+        Assert.All(dryRun.RowIssues.Skip(1), r => Assert.Equal(ImportIssueCodes.OwnerClaimIgnored, Assert.Single(r.Codes)));
+    }
+
+    [Fact]
+    public async Task AFailedEvidenceReadAfterAConfirmedRevocationIsRecordedAsEvidenceUnavailable()
+    {
+        // C-221 re-review m-2: the sweeper revokes, the revocation is confirmed, and the read after it fails: an evidence outage.
+        var world = new C13ImportWorld();
+        var jobId = await ApprovedAsync(world);
+        world.Authority.FailNextCheck = new AuthorityClientException(AuthorityImportErrorCodes.PermissionRequired, 403, false, "permission");
+        world.Authority.FailNextRevoke = 1; // the job's own revocation is left unanswered: the sweeper must revoke it
+        await Assert.ThrowsAnyAsync<Exception>(() => AdvanceAsync(world, jobId));
+        Assert.True(ImportJobStates.IsTerminal(Job(world, jobId).ImportJobState));
+        Assert.Null(AuthorizationOf(world, jobId).RevokedOn);
+
+        // The next counted attempt is an escalation attempt; in it the sweeper's revocation is confirmed and the read after it fails.
+        Job(world, jobId).EvidenceReconciliationAttemptCount = ImportSweeperService.RevocationEscalationAttempts - 1;
+        world.Authority.AfterNextRevoke = () => world.Authority.FailNextEvidence = 1;
+        await world.Sweeper.SweepAsync(Ct);
+        Assert.NotNull(AuthorizationOf(world, jobId).RevokedOn);
+        Assert.Equal(ImportSweepPhases.EvidenceUnavailable, Condition(Assert.Single(Unresolved(world, jobId))));
     }
 
     // ------------------------------------------------------------------ I-11: the requester binding cannot be relaxed
