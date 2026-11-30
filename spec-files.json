@@ -304,8 +304,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C13_WP0_IMPORT_CENTER_PROPOSAL.md",
-      "sha256": "39cd78777b6aa574697cd7809b497645d83e1e498b9d10be97b6798c84f7a215",
-      "bytes": 160553
+      "sha256": "a4ada752058e0c64839fb98c397d2b2297111fd4281b660564835a7907c68a63",
+      "bytes": 191690
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -504,8 +504,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "eb457629d8dd8d54110c94472122de1d1d58aa29d35902e4f72dcf308399b27f",
-      "bytes": 400236
+      "sha256": "2783272d022057ca737d1cbba03cb6c9875c7f40e5350df0d2507ac739ff8deb",
+      "bytes": 402500
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -589,8 +589,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "1c0e03eca32c08d6206769d8940dfc44f723881c25d947a9455d2fcef1298fdb",
-      "bytes": 54248
+      "sha256": "145581a421be354990d6d2b31fdc7390604aa0210f87f728e958eaded781ee56",
+      "bytes": 55376
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",
@@ -934,8 +934,8 @@
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
-      "sha256": "ac78e5f401dc3deb8a219578bc766153c2cce8b6fd09e71467b6a15013bcd40e",
-      "bytes": 72476
+      "sha256": "54f0417fc6ea4019ce2c1fa4e5e5762a7e59f8b69916ca9edae0ac7876f37117",
+      "bytes": 72606
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.md",

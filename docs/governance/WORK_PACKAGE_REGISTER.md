@@ -352,3 +352,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** C12 formal acceptance; R5/R6 staging and production evidence.
 
 **Next permitted step:** conditional integration of PR #98 under the owner's stated conditions.
+
+## Direct development checkpoint 28 — 2026-11-30 (C13 focused verification; C-220)
+
+- **Done:** C12-VF1 integrated (PR #98, `577f781b`); the four §3.14 deviation dispositions applied and verified; migrations verified on real PostgreSQL (fresh and upgrade from `f97e15f5`); focused Stage B 15/15 classes at `c05f2f56`; Playwright `c13-pages.spec.ts` 16/16 at `c05f2f56`; product defect `c7da237d` corrected; ten fresh-context AI reviews (nine numbered rounds), stopped after the ninth with residuals recorded; AC-C13-01…23 reconciled (11 Passed, 12 Partially verified; C13 WP-0 §17.8).
+- **Open:** owner decisions OPT-4G1 1–4, I-10, I-11, I-12, C12 R4 retryable Failed card, DOC-MO1 quarantine residual (G14), the §3.14 residuals; final hosted CI result of PR #99; regression classes at the final head and `FieldSearchExecutionTests`.
+- **Not done:** PR #99 merge, formal C10–C13 acceptance, independent human review, manual screen-reader review (C19), staging or production evidence (PB-09, PB-10, PB-12), C17 deferrals.
+
+**Next permitted step:** the owner's integration decision on PR #99 and the §17.2 decisions.
