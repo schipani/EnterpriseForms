@@ -124,9 +124,15 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
         ArgumentNullException.ThrowIfNull(job);
         var items = new List<ImportPlannedItem>();
         var byRow = new Dictionary<int, ImportPlannedItem>();
+        // C-221 (I-12): a CSV owner, team, share, role or identifier column can only be marked Do not import; each such column is reported on
+        // every row (IMPORT_OWNER_CLAIM_IGNORED with its column index; never the header or a value), as JSON ownership claims are, so the
+        // dry-run and execution reports show what was ignored instead of discarding it silently.
+        IReadOnlyList<int> ignoredOwnershipColumns = [];
         if (source.Format == ImportSourceFormats.Csv)
         {
             PrepareCsvMapping(source, catalog.Target, mapping);
+            ignoredOwnershipColumns = (mapping.Columns ?? []).Where(c => c.Target == ImportColumnTargets.DoNotImport && c.ColumnIndex < source.Headers.Count && IsOwnershipHeader(source.Headers[c.ColumnIndex]))
+                .Select(c => c.ColumnIndex).Order().ToList();
         }
 
         foreach (var record in source.Records)
@@ -165,6 +171,11 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
             {
                 _ = claim;
                 item.Issues.Add(new ImportIssue(ImportIssueCodes.OwnerClaimIgnored));
+            }
+
+            foreach (var column in ignoredOwnershipColumns)
+            {
+                item.Issues.Add(new ImportIssue(ImportIssueCodes.OwnerClaimIgnored, ColumnIndex: column));
             }
 
             if (record.PartialSource)
