@@ -368,7 +368,7 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
   (PR #100, `17a75178`, including the Authority option-reprotection correction found by its Stage B) and C12 R4 (PR #101, `8cd83924`)
   integrated; focused C13 Stage B 16/16 classes at `d7c6adaa`; Playwright 21/21; ACs 22 Passed, 1 Partially verified (manual
   screen-reader review, C19).
-- **Integration:** PR #99 squash-merge under the owner's §8 conditions (merge commit, archive tag and post-merge CI in the closeout record).
+- **Integration (C-224):** PR #99 squash-merged into `main` `37e0d5dd`, pinned to `2171dcd8` (identical tree; signed tag `archive/c13-final-head-2171dcd8`); post-merge CI: `ci` (.NET, frontend, specifications and manifest, Docker Compose profiles) and CodeQL (`Push on main`) both completed successfully.
 - **Open:** R1, R10, R14 owner acceptance or decision; C19 manual screen-reader review; staging/production evidence (PB-09, PB-10, PB-12,
   PRD-1, PRD-3, G14 incl. DOC-MO1); C16 operator reconciliation, recovery and MAC key rotation; C17 identity mapping; multi-select
   protection migration (C16).
