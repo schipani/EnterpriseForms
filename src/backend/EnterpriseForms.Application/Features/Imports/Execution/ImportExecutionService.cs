@@ -355,7 +355,7 @@ public sealed class ImportExecutionService(
             }
 
             var evidence = await reconciler.EvidenceAsync(context, job, cancellationToken).ConfigureAwait(false);
-            await reconciler.FinalizeAsync(context, importJobId, context.OrganizationId, context.LocalUserId, evidence, ImportJobStates.Cancelled, "CANCELLED", cancellationToken).ConfigureAwait(false);
+            await reconciler.FinalizeAsync(context, importJobId, context.OrganizationId, context.LocalUserId, evidence, ImportJobStates.Cancelled, "CANCELLED", cancellationToken, revocationConfirmed: true).ConfigureAwait(false);
         }
         else
         {
@@ -661,7 +661,7 @@ public sealed class ImportExecutionService(
                 // B2 and item 4: FinalizeAsync writes the final evidence's committed records, and the source digest entry, to the ledger in the
                 // same transaction as the terminal state.
                 await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, closed, ImportJobStates.Completed, null, CancellationToken.None,
-                    items.Values.ToDictionary(i => i.ItemPath, i => i.Documents.Count, StringComparer.Ordinal)).ConfigureAwait(false);
+                    items.Values.ToDictionary(i => i.ItemPath, i => i.Documents.Count, StringComparer.Ordinal), revocationConfirmed: true).ConfigureAwait(false);
             }
         }
         finally
@@ -1945,7 +1945,10 @@ public sealed class ImportExecutionService(
     /// </remarks>
     private async Task StopAsync(RequestContext context, ImportJob job, string to, string code, CancellationToken cancellationToken)
     {
-        await RevokeQuietlyAsync(context, job, code, CancellationToken.None).ConfigureAwait(false);
+        // Fifth AI review F1-4 follow-up: the stop is not blocked by a revocation that fails, but then the evidence read below is not final (the
+        // authorization may still admit a late first commit), so the job ends without its ledger or outcomes marked reconciled and stays a holder
+        // of its keys until the sweeper has confirmed the revocation and read the evidence again.
+        var revoked = await RevokeQuietlyAsync(context, job, code, CancellationToken.None).ConfigureAwait(false);
         List<AuthorityImportItemEvidence> evidence;
         var evidenceIntegrityFailed = false;
         try
@@ -1963,7 +1966,8 @@ public sealed class ImportExecutionService(
             evidence = [];
         }
 
-        await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, to, code, CancellationToken.None, evidenceIntegrityFailed: evidenceIntegrityFailed).ConfigureAwait(false);
+        await reconciler.FinalizeAsync(context, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, to, code, CancellationToken.None, evidenceIntegrityFailed: evidenceIntegrityFailed,
+            revocationConfirmed: revoked).ConfigureAwait(false);
         _ = cancellationToken;
     }
 
@@ -1985,20 +1989,27 @@ public sealed class ImportExecutionService(
         }
     }
 
-    private async Task RevokeQuietlyAsync(RequestContext context, ImportJob job, string reasonCode, CancellationToken cancellationToken)
+    /// <summary>
+    /// A best-effort revocation at a stop: true when the Authority confirmed it (or the job has no authorization), false when it failed or its
+    /// outcome is unknown. The stop goes on either way; on false the job is not reconciled, and the sweeper revokes as the workload and
+    /// reconciles it afterwards (<see cref="ImportEvidenceReconciler.FinalizeAsync"/>, <c>revocationConfirmed</c>).
+    /// </summary>
+    private async Task<bool> RevokeQuietlyAsync(RequestContext context, ImportJob job, string reasonCode, CancellationToken cancellationToken)
     {
         if (job.AuthorityImportAuthorizationId is not { } authorizationId)
         {
-            return;
+            return true;
         }
 
         try
         {
             await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, authorizationId, null, RevocationReason(reasonCode)), cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
         {
-            // Best effort: the sweeper revokes it as the workload, and the Authority expiry bounds it regardless.
+            // Best effort: the sweeper revokes it as the workload before it reconciles the job, and the Authority expiry bounds it regardless.
+            return false;
         }
     }
 

@@ -15,7 +15,9 @@ namespace EnterpriseForms.Api.ContractTests;
 /// <list type="bullet">
 /// <item>F1-4: a completed job's authorization is revoked before the evidence it ends with is read, so a first content commit that arrives
 /// late (a step whose lease expired while it was still inside the create path) is refused by the Authority instead of landing after the
-/// outcomes and the ledger were reconciled without it; a revocation outage pauses the job instead of ending it.</item>
+/// outcomes and the ledger were reconciled without it; a revocation outage pauses the job instead of ending it. A stop or an expiry whose
+/// revocation fails still ends the job, but unreconciled: it stays a holder of its keys until the sweeper has confirmed the revocation through
+/// the workload route and read the evidence again.</item>
 /// <item>F4-1: the approved (valid) item count is part of the approval binding.</item>
 /// <item>F1-1: the refusal's one-item evidence read never scans every page under the organization's import lock.</item>
 /// <item>F1-2: the refusal of an item without a source record key takes no lock and asks the Authority nothing.</item>
@@ -168,6 +170,96 @@ public sealed class C13ImportFifthReviewTests
         await world.Sweeper.SweepAsync(Ct);
         Assert.NotNull(Job(world, jobId).LedgerReconciledOn);
         Assert.Equal(1, Job(world, jobId).CommittedItemCount);
+    }
+
+    // ------------------------------------------------------------------ F1-4 follow-up: a stop or expiry whose revocation fails
+
+    [Fact]
+    public async Task F14AStopWhoseRevocationFailsStaysAHolderUntilTheSweeperConfirmsTheRevocation()
+    {
+        var world = new C13ImportWorld();
+        var first = await ApprovedAsync(world, Rows(("a-shared", "K1")), "import-key-0001");
+
+        // The create path answers that the form was published again: the job stops Stale, and the revocation at the stop fails.
+        world.Records.Refuse = _ =>
+        {
+            world.Records.Refuse = null;
+            world.Authority.FailNextRevoke = 1;
+            return new BusinessException(AuthorityImportErrorCodes.FormVersionChanged, 409, "the form was published again");
+        };
+        await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, first));
+        Assert.Equal(0, world.Authority.FailNextRevoke);
+        var authorization = world.Authority.Authorizations.Single(a => a.JobId == first);
+        Assert.Null(authorization.RevokedOn);
+        await AssertUnreconciledHolderThenReconciledAsync(world, first, ImportJobStates.Stale, authorization);
+    }
+
+    [Fact]
+    public async Task F14AnExpiryWhoseRevocationFailsStaysAHolderUntilALaterSweepConfirmsTheRevocation()
+    {
+        var world = new C13ImportWorld();
+        var first = await ApprovedAsync(world, Rows(("a-shared", "K1")), "import-key-0001");
+
+        // The item is registered and the step crashes before its commit; the job is paused, then abandoned until it expires.
+        world.Records.CrashNext = new HttpRequestException("connection lost");
+        await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, first));
+        Assert.NotNull(AuthorityItem(world, first, 1).RegisteredBy);
+        world.Clock.Advance(TimeSpan.FromHours(25));
+
+        // The Authority's own expiry of the authorization is later (clock skew), and both revocations of this sweep fail (the expiry's and the
+        // reconciliation's): the job expires all the same, unreconciled.
+        var authorization = world.Authority.Authorizations.Single(a => a.JobId == first);
+        authorization.ExpiresOn = world.Clock.GetUtcNow().AddHours(1);
+        world.Authority.FailNextRevoke = 2;
+        var swept = await world.Sweeper.SweepAsync(Ct);
+        Assert.Equal(1, swept.ExpiredJobs);
+        Assert.Equal(0, swept.ExpiryFailures);
+        Assert.Equal(1, swept.EvidenceReconciliationFailures);
+        Assert.Equal(0, world.Authority.FailNextRevoke);
+        Assert.Null(authorization.RevokedOn);
+        Assert.Equal(ImportErrorCodes.Expired, Job(world, first).StateReasonCode);
+        await AssertUnreconciledHolderThenReconciledAsync(world, first, ImportJobStates.Failed, authorization);
+    }
+
+    /// <summary>
+    /// The job ended in <paramref name="state"/> without a confirmed revocation: it is not reconciled and stays a holder; a late first commit
+    /// still lands (the authorization is live), another import of K1 yields to the job, and after the sweeper confirmed the revocation the late
+    /// commit is in the outcomes and the ledger, so a later import of K1 is flagged at its dry run.
+    /// </summary>
+    private static async Task AssertUnreconciledHolderThenReconciledAsync(C13ImportWorld world, Guid first, string state, C13ImportWorld.FakeAuthority.Authorization authorization)
+    {
+        var job = Job(world, first);
+        Assert.Equal(state, job.ImportJobState);
+        Assert.Null(job.LedgerReconciledOn);
+        Assert.True(ImportEvidenceReconciler.OutcomesProvisional(job));
+
+        // A step whose lease expired while it was inside the create path commits now: the Authority still accepts it.
+        var item = AuthorityItem(world, first, 1);
+        world.Authority.CommitFirstHead(Importer.LocalUserId, item.Approved.FormRecordId);
+        Assert.True(item.FirstHeadUnderImport);
+
+        // The job is still a holder of K1: another import yields instead of committing a second record.
+        world.Clock.Advance(TimeSpan.FromSeconds(1));
+        var second = await ApprovedAsync(world, Rows(("b-shared", "K1")), "import-key-0002");
+        Assert.Equal(0, (await world.RunToEndAsync(second)).CommittedItemCount);
+        Assert.Contains(ImportErrorCodes.DuplicateInActiveImport, Codes(world, second, 1));
+        Assert.Single(world.Authority.Authorizations.SelectMany(a => a.Items), i => i.FirstHeadUnderImport);
+
+        // The sweeper revokes through the workload route, then reads the evidence again and reconciles the job.
+        await world.Sweeper.SweepAsync(Ct);
+
+        Assert.NotNull(authorization.RevokedOn);
+        job = Job(world, first);
+        Assert.NotNull(job.LedgerReconciledOn);
+        Assert.NotNull(job.OutcomeEvidenceReadOn);
+        Assert.Equal(1, job.CommittedItemCount);
+        Assert.Equal(ImportRowOutcomes.Committed, Row(world, first, 1).RowOutcomeCode);
+        Assert.Contains(world.Store.DuplicateKeys, k => k.ImportJobId == first && k.DuplicateKeyKindName == ImportDuplicateKeyKinds.RecordKey && k.FormRecordId == item.Approved.FormRecordId);
+
+        var later = await world.DryRunAsync(Rows(("c-shared", "K1")), C13ImportWorld.StandardCsvMapping(duplicates: true), "import-key-0003");
+        Assert.Equal(ImportJobStates.ReviewRequired, later.ImportJobState);
+        Assert.Contains(later.CollisionGroups, g => g.CollisionKind == ImportCollisionKinds.Ledger && g.RowNumbers.SequenceEqual([1]));
+        Assert.Empty(world.Incidents.Observations);
     }
 
     // ------------------------------------------------------------------ F4-1: the approved (valid) item count is bound

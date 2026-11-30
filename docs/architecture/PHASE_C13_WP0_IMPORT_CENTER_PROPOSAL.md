@@ -966,8 +966,17 @@ tests `C13ImportFifthReviewTests`; Stage B not run):
   an Authority refusal is handled as every other), then reads the evidence it ends with (readable after revocation); if that read fails after
   the revocation, the job ends with provisional outcomes and an unreconciled ledger, which the sweeper derives later, as after a stop. A
   late first commit after the revocation is refused (`IMPORT_AUTHORIZATION_NOT_LIVE_BEFORE_COMMIT`). The contract test fails without the
-  change. Not changed (recorded): `StopAsync` and the sweeper's expiry still revoke best effort, so when the revocation itself fails at a stop
-  the same window exists until the authorization expires. Consequence of revoking first (expected, not tested): when the terminal
+  change. A stop (`StopAsync`) and the sweeper's expiry still do not wait for the revocation, but a revocation that failed, or whose outcome
+  is unknown, no longer lets the job be reconciled: evidence is final only when read after a confirmed revocation (`FinalizeAsync`'s
+  `revocationConfirmed`; the completion and a cancellation confirm it), so such a job ends with its committed records' ledger entries
+  written but `ledger_reconciled_on` and `outcome_evidence_read_on` unset: it stays a holder of its keys and its outcomes provisional. The
+  expiry also no longer fails when the revocation or the evidence read fails (it used to be retried by the next sweep without ending the job).
+  Every sweeper reconciliation now first revokes through the existing workload route (`RevokeAsWorkloadAsync`, idempotent; an authorization
+  already revoked is acknowledged, an expired one is revocable, and a refusal reporting it revoked or expired counts), and only after that
+  confirmation reads the evidence again and reconciles the outcomes and the ledger; otherwise nothing is reconciled and the attempt is
+  counted. A late first commit that lands in between is therefore in the outcomes and the ledger (contract tests: a stop and an expiry with
+  a failing revocation, a late commit, another import that yields to the job, the sweeper's confirmation, then a later import flagged at its
+  dry run; both fail without the rule). No Worker impersonation was added. Consequence of revoking first (expected, not tested): when the terminal
   transaction itself fails after the revocation (a database failure), the job's next step meets a revoked authorization and ends the job
   `Failed` (`IMPORT_AUTHORIZATION_REVOKED`) instead of `Completed`, with the outcomes and the ledger still derived from the evidence.
 - **Valid item count in the approval binding (F4-1).** `valid_item_count`, which bounds the late correction (fourth review F4), was not in the

@@ -316,8 +316,14 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
     /// </summary>
     /// <param name="evidenceIntegrityFailed">The evidence read failed an integrity verification (third AI review minor 4): the caller recorded the
     /// incident; the job's evidence reconciliation is marked stopped in the terminal transaction, so the sweeper does not retry it.</param>
+    /// <param name="revocationConfirmed">The Authority confirmed the revocation of the job's import authorization before
+    /// <paramref name="evidence"/> was read (fifth AI review F1-4). Only then is the evidence final: a first content commit is accepted only under
+    /// a live authorization, so none can follow it. Otherwise (a stop or an expiry whose revocation failed or whose outcome is unknown; the
+    /// default, fail closed) the committed records the evidence shows get their ledger entries, but neither the ledger nor the outcomes are
+    /// marked reconciled: the job stays a holder of its keys and its outcomes provisional until the sweeper has revoked as the workload and read
+    /// the evidence again.</param>
     public async Task FinalizeAsync(RequestContext? context, Guid importJobId, Guid tenantId, Guid requesterUserId, IReadOnlyList<AuthorityImportItemEvidence> evidence, string terminalState, string? reasonCode, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, int>? expectedDocuments = null, bool evidenceIntegrityFailed = false)
+        IReadOnlyDictionary<string, int>? expectedDocuments = null, bool evidenceIntegrityFailed = false, bool revocationConfirmed = false)
     {
         ImportJob? job;
         List<ImportJobRow> rows;
@@ -349,7 +355,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
 
         // WP-0 §3.14 (late outcome reconciliation): an approved job that ends without the Authority's evidence (its read failed at the stop) has
         // provisional outcomes; its report labels them so, and the sweeper derives them from the evidence later.
-        var evidenceRead = job.AuthorityImportAuthorizationId is not null && IsCompleteEvidence(job, evidence);
+        var evidenceRead = job.AuthorityImportAuthorizationId is not null && revocationConfirmed && IsCompleteEvidence(job, evidence);
         var report = ImportReportWriter.Write(rows, provisional: job.AuthorityImportAuthorizationId is not null && !evidenceRead);
         int reportSequence;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
@@ -391,7 +397,10 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             if (tracked.DuplicateDetectionEnabled && tracked.AuthorityImportAuthorizationId is not null && IsCompleteEvidence(tracked, evidence) && LedgerEvidenceIntact(tracked, storedRows))
             {
                 await StageLedgerEntriesAsync(scope, tracked, storedRows, evidence, now, cancellationToken).ConfigureAwait(false);
-                tracked.LedgerReconciledOn = now;
+                if (revocationConfirmed)
+                {
+                    tracked.LedgerReconciledOn = now; // fifth AI review F1-4: only final evidence reconciles the ledger
+                }
             }
 
             foreach (var stored in storedRows)
@@ -416,7 +425,7 @@ public sealed class ImportEvidenceReconciler(IBusinessStore store, IImportAuthor
             tracked.NotStartedItemCount = totals.NotStartedItemCount;
             tracked.RejectedDocumentCount = rejectedDocuments;
             tracked.CommittedDocumentVersionCount = committedDocuments;
-            if (tracked.AuthorityImportAuthorizationId is not null && IsCompleteEvidence(tracked, evidence))
+            if (tracked.AuthorityImportAuthorizationId is not null && revocationConfirmed && IsCompleteEvidence(tracked, evidence))
             {
                 tracked.OutcomeEvidenceReadOn = now;
             }

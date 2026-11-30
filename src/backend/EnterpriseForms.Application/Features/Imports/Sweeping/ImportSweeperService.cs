@@ -287,6 +287,15 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
     /// </summary>
     private async Task<(bool Ledger, bool Outcomes, bool LedgerBroken)> ReconcileAsync(ImportJob job, CancellationToken cancellationToken)
     {
+        // Fifth AI review F1-4: the evidence is final only once the job's authorization can admit no further first commit. A stop or an expiry
+        // whose revocation failed left it possibly live, so every reconciliation first revokes as the workload (idempotent: an authorization
+        // already revoked is acknowledged as such) and reads the evidence only after the Authority confirmed it; otherwise nothing is
+        // reconciled (a counted attempt) and the job stays a holder of its keys.
+        if (!await ConfirmRevokedAsync(job, cancellationToken).ConfigureAwait(false))
+        {
+            return (false, false, false);
+        }
+
         var evidence = await reconciler.EvidenceAsync(null, job, cancellationToken).ConfigureAwait(false);
         if (!ImportEvidenceReconciler.IsCompleteEvidence(job, evidence))
         {
@@ -541,9 +550,12 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
 
     private async Task ExpireAsync(ImportJob job, CancellationToken cancellationToken)
     {
-        if (job.AuthorityImportAuthorizationId is { } authorizationId)
+        if (job.AuthorityImportAuthorizationId is not null)
         {
-            await authority.RevokeAsWorkloadAsync(new AuthorityRevokeImportRequest(job.TenantId, authorizationId, null, "EXPIRED"), cancellationToken).ConfigureAwait(false);
+            // Fifth AI review F1-4: the expiry is not blocked by a revocation that fails (or whose outcome is unknown), nor by evidence that
+            // cannot be read; without a confirmed revocation the job ends unreconciled, a holder of its keys, until a later reconciliation
+            // (ReconcileAsync) has revoked and read the evidence again.
+            var revoked = await ConfirmRevokedAsync(job, cancellationToken, "EXPIRED").ConfigureAwait(false);
             List<AuthorityImportItemEvidence> evidence;
             var integrityFailed = false;
             try
@@ -557,9 +569,13 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
                 evidence = [];
                 integrityFailed = true;
             }
+            catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+            {
+                evidence = []; // provisional outcomes and an unreconciled ledger, derived by a later reconciliation
+            }
 
             await reconciler.FinalizeAsync(null, job.ImportJobId, job.TenantId, job.RequestedByUserId, evidence, ImportJobStates.Failed, ImportErrorCodes.Expired, cancellationToken,
-                evidenceIntegrityFailed: integrityFailed).ConfigureAwait(false);
+                evidenceIntegrityFailed: integrityFailed, revocationConfirmed: revoked).ConfigureAwait(false);
             return;
         }
 
@@ -574,6 +590,34 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         ImportJobLifecycle.Move(tracked, ImportJobStates.CanTransition(tracked.ImportJobState, ImportJobStates.Failed) ? ImportJobStates.Failed : ImportJobStates.Cancelled, clock.GetUtcNow(), ImportErrorCodes.Expired);
         reconciler.Record(scope, null, tracked, AuditActions.ImportExpired, "an abandoned import expired before approval", new { importJobId = tracked.ImportJobId, reasonCode = ImportErrorCodes.Expired });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Fifth AI review F1-4: revokes the job's import authorization through the existing workload route and answers whether the Authority
+    /// confirmed that it can admit no further first content commit: a successful revocation (an authorization already revoked is acknowledged
+    /// as such, and an expired one is revocable) or a refusal reporting it revoked or expired. An outage or any other refusal is no
+    /// confirmation (fail closed: the caller reconciles nothing final).
+    /// </summary>
+    private async Task<bool> ConfirmRevokedAsync(ImportJob job, CancellationToken cancellationToken, string reasonCode = "STOPPED")
+    {
+        if (job.AuthorityImportAuthorizationId is not { } authorizationId)
+        {
+            return true;
+        }
+
+        try
+        {
+            await authority.RevokeAsWorkloadAsync(new AuthorityRevokeImportRequest(job.TenantId, authorizationId, null, reasonCode), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode is AuthorityImportErrorCodes.AuthorizationRevoked or AuthorityImportErrorCodes.Expired)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Crypto-erase: every blob deleted first; a key is erased only once its blob is gone (a failed delete is retried by the next sweep).</summary>
