@@ -33,7 +33,8 @@ public interface IIntegrityMacProvider
 }
 
 /// <summary>What the provider reports about one key: present, usable for HMAC-SHA-256 and not exportable, current version.</summary>
-public sealed record IntegrityKeyInspection(bool Exists, bool Usable, int LatestVersion, string Detail);
+/// <summary>C14: <c>DetailCode</c> is the stable code of <c>Detail</c> (Contracts.V1.AuthorityTextCodes); the sentence is a deprecated English fallback.</summary>
+public sealed record IntegrityKeyInspection(bool Exists, bool Usable, int LatestVersion, string Detail, string? DetailCode = null);
 
 /// <summary>Thrown when the signer/verifier is unavailable; every caller fails closed (SIG-07).</summary>
 public sealed class IntegrityProviderUnavailableException(string detail, Exception? inner = null) : Exception(detail, inner);

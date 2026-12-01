@@ -57,17 +57,17 @@ public static class FormRulesCodec
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid("a rule condition must be an object");
+            throw Invalid("a rule condition must be an object", ErrorReason.Of("RULE_CONDITION_INVALID"));
         }
 
         if (depth > MaxDepth)
         {
-            throw Invalid($"rule conditions may be nested at most {MaxDepth} levels deep");
+            throw Invalid($"rule conditions may be nested at most {MaxDepth} levels deep", ErrorReason.Of("RULE_TOO_DEEP").Number("maxDepth", MaxDepth));
         }
 
         if (++nodes > MaxNodes)
         {
-            throw Invalid($"a rule may contain at most {MaxNodes} conditions");
+            throw Invalid($"a rule may contain at most {MaxNodes} conditions", ErrorReason.Of("RULE_TOO_LARGE").Number("maxCount", MaxNodes));
         }
 
         var op = element.TryGetProperty("op", out var opElement) && opElement.ValueKind == JsonValueKind.String ? opElement.GetString()! : string.Empty;
@@ -75,13 +75,13 @@ public static class FormRulesCodec
         {
             if (!element.TryGetProperty("conditions", out var children) || children.ValueKind != JsonValueKind.Array)
             {
-                throw Invalid($"'{op}' needs a conditions array");
+                throw Invalid($"'{op}' needs a conditions array", ErrorReason.Of("RULE_GROUP_INVALID").Code("operator", op).Number("maxCount", MaxChildren));
             }
 
             var count = children.GetArrayLength();
             if (count is 0 or > MaxChildren || (op == RuleOperators.Not && count != 1))
             {
-                throw Invalid(op == RuleOperators.Not ? "'not' takes exactly one condition" : $"'{op}' takes 1 to {MaxChildren} conditions");
+                throw Invalid(op == RuleOperators.Not ? "'not' takes exactly one condition" : $"'{op}' takes 1 to {MaxChildren} conditions", ErrorReason.Of("RULE_GROUP_INVALID").Code("operator", op).Number("maxCount", MaxChildren));
             }
 
             var list = new List<RuleCondition>(count);
@@ -95,12 +95,12 @@ public static class FormRulesCodec
 
         if (!RuleOperators.ValueOperators.Contains(op) && !RuleOperators.SetOperators.Contains(op) && !RuleOperators.PresenceOperators.Contains(op))
         {
-            throw Invalid($"unknown rule operator '{op}'");
+            throw Invalid($"unknown rule operator '{op}'", ErrorReason.Of("RULE_OPERATOR_UNKNOWN").Code("operator", op));
         }
 
         if (!element.TryGetProperty("fieldDefinitionId", out var idElement) || idElement.ValueKind != JsonValueKind.String || !Guid.TryParse(idElement.GetString(), out var fieldId) || fieldId == Guid.Empty)
         {
-            throw Invalid("a rule comparison needs the fieldDefinitionId of the field it reads");
+            throw Invalid("a rule comparison needs the fieldDefinitionId of the field it reads", ErrorReason.Of("RULE_FIELD_REQUIRED"));
         }
 
         string? value = null;
@@ -113,7 +113,7 @@ public static class FormRulesCodec
         {
             if (!element.TryGetProperty("values", out var valuesElement) || valuesElement.ValueKind != JsonValueKind.Array || valuesElement.GetArrayLength() is 0 or > MaxSetValues)
             {
-                throw Invalid($"'{op}' needs 1 to {MaxSetValues} values");
+                throw Invalid($"'{op}' needs 1 to {MaxSetValues} values", ErrorReason.Of("RULE_VALUES_INVALID").Code("operator", op).Number("maxCount", MaxSetValues));
             }
 
             values = [];
@@ -127,19 +127,19 @@ public static class FormRulesCodec
     }
 
     private static string ReadValue(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) ? ReadScalar(value, name) : throw Invalid($"the rule needs a '{name}'");
+        element.TryGetProperty(name, out var value) ? ReadScalar(value, name) : throw Invalid($"the rule needs a '{name}'", ErrorReason.Of("RULE_VALUE_REQUIRED").Key("property", name));
 
     private static string ReadScalar(JsonElement value, string name)
     {
         if (value.ValueKind != JsonValueKind.String)
         {
-            throw Invalid($"rule {name} must be strings (numbers, dates and booleans use their invariant text form)");
+            throw Invalid($"rule {name} must be strings (numbers, dates and booleans use their invariant text form)", ErrorReason.Of("RULE_VALUE_NOT_TEXT").Key("property", name));
         }
 
         var text = value.GetString()!;
         if (text.Length > MaxValueLength || text.Contains('<', StringComparison.Ordinal))
         {
-            throw Invalid($"rule {name} must be plain text of at most {MaxValueLength} characters");
+            throw Invalid($"rule {name} must be plain text of at most {MaxValueLength} characters", ErrorReason.Of("RULE_VALUE_TOO_LONG").Key("property", name).Number("maxLength", MaxValueLength));
         }
 
         return text;
@@ -173,7 +173,7 @@ public static class FormRulesCodec
         }
     }
 
-    private static BusinessException Invalid(string message) => new("LAYOUT_INVALID", 422, message);
+    private static BusinessException Invalid(string message, ErrorReason reason) => new("LAYOUT_INVALID", 422, message) { Reason = reason };
 }
 
 /// <summary>Result of evaluating one field's rules against a value set.</summary>
@@ -239,7 +239,7 @@ public static class FormRules
             {
                 if (hasBehaviour)
                 {
-                    throw Invalid("rules, Read-only and Show in form apply to fields only");
+                    throw Invalid("rules, Read-only and Show in form apply to fields only", ErrorReason.Of("BEHAVIOUR_ON_NON_FIELD"));
                 }
 
                 continue;
@@ -249,17 +249,17 @@ public static class FormRules
             var name = field.FieldKey;
             if (element.ClearWhenHidden && element.VisibleWhen is null)
             {
-                throw Invalid($"'{name}': clear-when-hidden needs a visibility rule");
+                throw Invalid($"'{name}': clear-when-hidden needs a visibility rule", ErrorReason.Of("CLEAR_WHEN_HIDDEN_WITHOUT_RULE").Key("fieldKey", name));
             }
 
             if (!element.ShowInForm && (element.Validation.Required || element.RequiredWhen is not null))
             {
-                throw Invalid($"'{name}': a field that is not shown in the form cannot be required (the user could never fill it in)");
+                throw Invalid($"'{name}': a field that is not shown in the form cannot be required (the user could never fill it in)", ErrorReason.Of("HIDDEN_FIELD_REQUIRED").Key("fieldKey", name));
             }
 
             if (element.ReadOnly && (element.Validation.Required || element.RequiredWhen is not null) && (field.FieldDataType != FieldDataTypes.Option || element.DefaultOptionKeys is not { Count: > 0 }))
             {
-                throw Invalid($"'{name}': a read-only field can be required only if it is a dropdown with a default selection (nobody could otherwise enter the value)");
+                throw Invalid($"'{name}': a read-only field can be required only if it is a dropdown with a default selection (nobody could otherwise enter the value)", ErrorReason.Of("READ_ONLY_FIELD_REQUIRED").Key("fieldKey", name));
             }
 
             var sources = new HashSet<Guid>();
@@ -269,29 +269,29 @@ public static class FormRules
                 {
                     if (!fieldsById.TryGetValue(comparison.FieldDefinitionId, out var source))
                     {
-                        throw Invalid($"'{name}': the {label} rule reads a field that does not belong to this form");
+                        throw Invalid($"'{name}': the {label} rule reads a field that does not belong to this form", ErrorReason.Of("RULE_SOURCE_NOT_IN_FORM").Key("fieldKey", name).Code("ruleKind", label));
                     }
 
                     if (!IsRuleSource(source) || !placedFields.ContainsKey(source.FieldDefinitionId))
                     {
-                        throw Invalid($"'{name}': the {label} rule reads '{source.FieldKey}', which must be a field placed in this layout (document collections cannot be used)");
+                        throw Invalid($"'{name}': the {label} rule reads '{source.FieldKey}', which must be a field placed in this layout (document collections cannot be used)", ErrorReason.Of("RULE_SOURCE_NOT_PLACED").Key("fieldKey", name).Code("ruleKind", label).Key("sourceFieldKey", source.FieldKey));
                     }
 
                     if (source.FieldDefinitionId == field.FieldDefinitionId)
                     {
-                        throw Invalid($"'{name}': a rule cannot read the field it controls");
+                        throw Invalid($"'{name}': a rule cannot read the field it controls", ErrorReason.Of("RULE_SELF_REFERENCE").Key("fieldKey", name));
                     }
 
                     if (source.GroupDefinitionId is { } sourceGroup && sourceGroup != field.GroupDefinitionId)
                     {
                         throw Invalid(field.GroupDefinitionId is null
                             ? $"'{name}': a rule of a field outside a repeating section cannot read '{source.FieldKey}', which has one value per entry"
-                            : $"'{name}': a rule inside a repeating section can read fields of the same section or fields outside repeating sections, not '{source.FieldKey}'");
+                            : $"'{name}': a rule inside a repeating section can read fields of the same section or fields outside repeating sections, not '{source.FieldKey}'", ErrorReason.Of("RULE_SOURCE_GROUP_MISMATCH").Key("fieldKey", name).Key("sourceFieldKey", source.FieldKey).Boolean("inRepeatingSection", field.GroupDefinitionId is not null));
                     }
 
                     if (!AllowedOperators(source).Contains(comparison.Operator))
                     {
-                        throw Invalid($"'{name}': operator '{comparison.Operator}' cannot be used on '{source.FieldKey}' ({source.FieldDataType})");
+                        throw Invalid($"'{name}': operator '{comparison.Operator}' cannot be used on '{source.FieldKey}' ({source.FieldDataType})", ErrorReason.Of("RULE_OPERATOR_NOT_ALLOWED").Key("fieldKey", name).Code("operator", comparison.Operator).Key("sourceFieldKey", source.FieldKey).Code("dataType", source.FieldDataType));
                     }
 
                     ValidateOperands(name, source, comparison, optionsByField.GetValueOrDefault(source.FieldDefinitionId) ?? []);
@@ -329,12 +329,12 @@ public static class FormRules
             {
                 if (!groupDefinitionIds.Contains(g))
                 {
-                    throw Invalid($"section '{section.Title}': the repeating group does not belong to this form");
+                    throw Invalid($"section '{section.Title}': the repeating group does not belong to this form", ErrorReason.Of("REPEAT_GROUP_NOT_IN_FORM").Key("sectionKey", section.SectionKey));
                 }
 
                 if (!placedGroups.Add(g))
                 {
-                    throw Invalid("a repeating group may be placed by one section only");
+                    throw Invalid("a repeating group may be placed by one section only", ErrorReason.Of("REPEAT_GROUP_PLACED_TWICE"));
                 }
             }
 
@@ -342,7 +342,7 @@ public static class FormRules
             {
                 if (group is not null && element.Kind != LayoutElementKinds.Field)
                 {
-                    throw Invalid($"section '{section.Title}' allows multiple entries; document collections and related-form lists cannot be placed in it");
+                    throw Invalid($"section '{section.Title}' allows multiple entries; document collections and related-form lists cannot be placed in it", ErrorReason.Of("REPEATING_SECTION_ELEMENT_NOT_ALLOWED").Key("sectionKey", section.SectionKey));
                 }
 
                 if (element.FieldDefinitionId is not { } fieldId || !fieldsById.TryGetValue(fieldId, out var field))
@@ -354,7 +354,7 @@ public static class FormRules
                 {
                     throw Invalid(field.GroupDefinitionId is null
                         ? $"'{field.FieldKey}' has one value per record and cannot be placed in the repeating section '{section.Title}'; create the field inside that section instead"
-                        : $"'{field.FieldKey}' belongs to a repeating section and can only be placed in that section");
+                        : $"'{field.FieldKey}' belongs to a repeating section and can only be placed in that section", ErrorReason.Of("FIELD_GROUP_MISMATCH").Key("fieldKey", field.FieldKey).Key("sectionKey", section.SectionKey).Boolean("inRepeatingSection", field.GroupDefinitionId is not null));
                 }
             }
         }
@@ -372,22 +372,22 @@ public static class FormRules
             var filter = element.OptionFilter!;
             if (element.Kind != LayoutElementKinds.Field || element.FieldDefinitionId is not { } childId || !fieldsById.TryGetValue(childId, out var child) || child.FieldDataType != FieldDataTypes.Option)
             {
-                throw Invalid("only dropdowns can filter their choices by another dropdown");
+                throw Invalid("only dropdowns can filter their choices by another dropdown", ErrorReason.Of("OPTION_FILTER_NOT_DROPDOWN"));
             }
 
             if (filter.ParentFieldDefinitionId == childId)
             {
-                throw Invalid($"'{child.FieldKey}' cannot filter its choices by itself");
+                throw Invalid($"'{child.FieldKey}' cannot filter its choices by itself", ErrorReason.Of("OPTION_FILTER_SELF").Key("fieldKey", child.FieldKey));
             }
 
             if (!fieldsById.TryGetValue(filter.ParentFieldDefinitionId, out var parent) || parent.FieldDataType != FieldDataTypes.Option || !placedFields.ContainsKey(parent.FieldDefinitionId))
             {
-                throw Invalid($"'{child.FieldKey}': the field its choices depend on must be a dropdown placed in this layout");
+                throw Invalid($"'{child.FieldKey}': the field its choices depend on must be a dropdown placed in this layout", ErrorReason.Of("OPTION_FILTER_PARENT_INVALID").Key("fieldKey", child.FieldKey));
             }
 
             if (parent.GroupDefinitionId is { } parentGroup && parentGroup != child.GroupDefinitionId)
             {
-                throw Invalid($"'{child.FieldKey}': it can depend on a dropdown of the same repeating section or outside repeating sections, not on '{parent.FieldKey}'");
+                throw Invalid($"'{child.FieldKey}': it can depend on a dropdown of the same repeating section or outside repeating sections, not on '{parent.FieldKey}'", ErrorReason.Of("OPTION_FILTER_GROUP_MISMATCH").Key("fieldKey", child.FieldKey).Key("parentFieldKey", parent.FieldKey));
             }
 
             var childKeys = (optionsByField.GetValueOrDefault(childId) ?? []).Select(o => o.OptionKey).ToHashSet(StringComparer.Ordinal);
@@ -396,13 +396,13 @@ public static class FormRules
             {
                 if (!childKeys.Contains(childKey))
                 {
-                    throw Invalid($"'{child.FieldKey}': '{childKey}' is not an option of this dropdown");
+                    throw Invalid($"'{child.FieldKey}': '{childKey}' is not an option of this dropdown", ErrorReason.Of("OPTION_FILTER_OPTION_UNKNOWN").Key("fieldKey", child.FieldKey).Key("optionKey", childKey));
                 }
 
                 var unknown = mapped.FirstOrDefault(k => !parentKeys.Contains(k));
                 if (unknown is not null)
                 {
-                    throw Invalid($"'{child.FieldKey}': '{unknown}' is not an option of '{parent.FieldKey}'");
+                    throw Invalid($"'{child.FieldKey}': '{unknown}' is not an option of '{parent.FieldKey}'", ErrorReason.Of("OPTION_FILTER_PARENT_OPTION_UNKNOWN").Key("fieldKey", child.FieldKey).Key("parentFieldKey", parent.FieldKey).Key("optionKey", unknown));
                 }
             }
 
@@ -417,7 +417,7 @@ public static class FormRules
             {
                 if (seen.Contains(next))
                 {
-                    throw Invalid("circular dropdown dependency: " + string.Join(" → ", seen.Append(next).Select(id => fieldsById[id].FieldKey)));
+                    throw Invalid("circular dropdown dependency: " + string.Join(" → ", seen.Append(next).Select(id => fieldsById[id].FieldKey)), ErrorReason.Of("OPTION_FILTER_CYCLE"));
                 }
 
                 seen.Add(next);
@@ -450,7 +450,7 @@ public static class FormRules
         {
             var cycleStart = path.IndexOf(node);
             var cycle = path.Skip(cycleStart).Append(node).Select(id => fieldsById[id].FieldKey);
-            throw Invalid("circular rule dependency: " + string.Join(" → ", cycle));
+            throw Invalid("circular rule dependency: " + string.Join(" → ", cycle), ErrorReason.Of("RULE_CYCLE"));
         }
 
         state[node] = 1;
@@ -485,7 +485,7 @@ public static class FormRules
             };
             if (problem is not null)
             {
-                throw Invalid($"'{target}': the value '{operand}' compared with '{source.FieldKey}' must be {problem}");
+                throw Invalid($"'{target}': the value '{operand}' compared with '{source.FieldKey}' must be {problem}", ErrorReason.Of("RULE_VALUE_TYPE_MISMATCH").Key("fieldKey", target).Key("sourceFieldKey", source.FieldKey).Code("dataType", source.FieldDataType));
             }
         }
     }
@@ -636,5 +636,5 @@ public static class FormRules
         _ => wire,
     };
 
-    private static BusinessException Invalid(string message) => new("LAYOUT_INVALID", 422, message);
+    private static BusinessException Invalid(string message, ErrorReason reason) => new("LAYOUT_INVALID", 422, message) { Reason = reason };
 }

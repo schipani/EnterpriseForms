@@ -18,7 +18,7 @@ public sealed class CreateShareHandler(IBusinessStore store, IAuthorizationAutho
         var fieldKeys = request.FieldKeys ?? [];
         if ((request.RecipientUserId is null) == (request.RecipientTeamId is null) || fieldKeys.Count + (request.Documents?.Count ?? 0) == 0 || request.RecipientRole is not ("Reader" or "Contributor" or "Manager"))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "one recipient, a valid role and at least one field key or document are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "one recipient, a valid role and at least one field key or document are required") { Reason = ErrorReason.Of("SHARE_REQUEST_INCOMPLETE") };
         }
 
         var user = context.ToDelegatedUser();

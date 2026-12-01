@@ -418,14 +418,29 @@
       "bytes": 12521
     },
     {
+      "path": "docs/architecture/c14-handoff/be-forms-codes.md",
+      "sha256": "df3f94bb2945505ae6f20f177e0bb8b7d78ec93a201c2d186efe5419a4c72e4c",
+      "bytes": 38189
+    },
+    {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "663c58fee99e68c6ede60058d384b8d95e8f8800e4710d7da7e45870af669d48",
-      "bytes": 54913
+      "sha256": "976532cf27c7d1ef9022725e2e5defcaa54dba27574560c6a84f29734a43875e",
+      "bytes": 134642
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
+      "sha256": "73fc0ac122f969e31c28c580b3460974e021bf079c2826d963c1ed8fe1c09aa9",
+      "bytes": 7877
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-text.md",
-      "sha256": "042432eb05fce2c43e804191e30bfe648103c9ed4d952d031effeaa3247409c0",
-      "bytes": 3708
+      "sha256": "8f1423359c1ed09f8b979b30b41e7682e873992789e7200e32faff69696b70d8",
+      "bytes": 7894
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-console.md",
+      "sha256": "9024f16d1bede95d6753307d409124fce3c54de2ceb5aac03aeb8be190801093",
+      "bytes": 6176
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-g21.md",
@@ -434,8 +449,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-i18n.md",
-      "sha256": "182ae800b2b110ff0f747f73ea45da47fcdc87efeddd8fbe029a007278d2c9e8",
-      "bytes": 1708
+      "sha256": "bcfc3fdb7d2c81bb7870a4995380633a3b32fd16be687f83dfdceb0c7e1443dd",
+      "bytes": 4728
     },
     {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
@@ -581,6 +596,11 @@
       "path": "docs/dynamic-forms/import-records-format.md",
       "sha256": "f8ffd6ed00f213ed49d230b74815eeac2c6d976be3dfd16276ac564149ef3a00",
       "bytes": 7129
+    },
+    {
+      "path": "docs/dynamic-forms/layout-schema-v3.md",
+      "sha256": "a7cb19fb25038a22b8b0af94364dd6481b8c30eb88e6f2db2a68954fb6de1862",
+      "bytes": 8464
     },
     {
       "path": "docs/dynamic-forms/row-integrity-format.md",

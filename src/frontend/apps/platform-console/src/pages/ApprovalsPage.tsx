@@ -3,9 +3,11 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { consoleApi, type RequestItem } from "../api/client";
 import { describeError } from "../app/errors";
-import { approvalChip, formatDateTime, identitySummary, roleLabel, statusFilters } from "../app/format";
+import { ErrorText } from "../app/ErrorText";
+import { approvalChip, formatDateTime, identitySummary, roleLabel, STATUS_FILTERS, statusFilterOptions } from "../app/format";
 import { navigate, reviewPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
+import { useText } from "../i18n";
 
 export const PAGE_SIZE = 15;
 
@@ -27,11 +29,12 @@ export function useNarrowViewport(): boolean {
 
 /** One request as a card: the same facts and the same Review details action as a table row, in reading order. */
 function RequestCard({ r }: { r: RequestItem }) {
+  const t = useText();
   const identity = identitySummary(r.target);
   const chip = approvalChip(r);
   return (
     <li>
-      <Card as="article" aria-label={`${r.displayNameHint}, ${r.organizationDisplayName}`}>
+      <Card as="article" aria-label={t("console.approvals.cardLabel", { person: r.displayNameHint, organization: r.organizationDisplayName })}>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="break-words font-semibold">{r.displayNameHint}</p>
@@ -43,17 +46,23 @@ function RequestCard({ r }: { r: RequestItem }) {
           <Badge tone={chip.tone}>{chip.text}</Badge>
         </div>
         <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Organization</dt>
+          <dt className="text-muted">{t("console.common.organization")}</dt>
           <dd className="break-words">{r.organizationDisplayName}</dd>
-          <dt className="text-muted">Requested role</dt>
+          <dt className="text-muted">{t("console.approvals.requestedRole")}</dt>
           <dd>{roleLabel(r.initialRoleName)}</dd>
-          <dt className="text-muted">Requested</dt>
+          <dt className="text-muted">{t("console.approvals.requested")}</dt>
           <dd>{formatDateTime(r.requestedOn)}</dd>
-          <dt className="text-muted">Expires</dt>
+          <dt className="text-muted">{t("console.common.expires")}</dt>
           <dd>{formatDateTime(r.expiresOn)}</dd>
         </dl>
-        <Button variant="secondary" size="sm" className="self-start" aria-label={`Review details for ${r.displayNameHint} in ${r.organizationDisplayName}`} onClick={() => navigate(reviewPath(r.organizationId, r.requestId))}>
-          Review details
+        <Button
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          aria-label={t("console.approvals.reviewDetailsFor", { person: r.displayNameHint, organization: r.organizationDisplayName })}
+          onClick={() => navigate(reviewPath(r.organizationId, r.requestId))}
+        >
+          {t("console.approvals.reviewDetails")}
         </Button>
       </Card>
     </li>
@@ -62,10 +71,11 @@ function RequestCard({ r }: { r: RequestItem }) {
 
 /** PG-070 Operator approvals: the cross-organization membership-request queue. Paging, search and filtering are the Authority's (server-side, cursor-based, newest first). */
 export function ApprovalsPage() {
+  const t = useText();
   const { touch, handleError } = useConsoleSession();
   const initial = new URLSearchParams(window.location.search);
   const [search, setSearch] = useState(initial.get("q") ?? "");
-  const [status, setStatus] = useState(statusFilters.some((f) => f.value === initial.get("status")) ? initial.get("status")! : "needs_decision");
+  const [status, setStatus] = useState<string>((STATUS_FILTERS as readonly string[]).includes(initial.get("status") ?? "") ? initial.get("status")! : "needs_decision");
   // Cursor-based paging: `cursors[i]` is the cursor that fetched page i (page 0 has none), so Previous is a pop, not a client-side slice.
   const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
   const q = useDebouncedValue(search.trim());
@@ -99,10 +109,10 @@ export function ApprovalsPage() {
   }, [queue.isError, queue.error, handleError]);
 
   const columns: Array<DataTableColumn<RequestItem>> = [
-    { key: "organization", header: "Organization", isRowHeader: true, render: (r) => r.organizationDisplayName },
+    { key: "organization", header: t("console.common.organization"), isRowHeader: true, render: (r) => r.organizationDisplayName },
     {
       key: "person",
-      header: "Requested person",
+      header: t("console.approvals.requestedPerson"),
       render: (r) => {
         const identity = identitySummary(r.target);
         return (
@@ -116,12 +126,12 @@ export function ApprovalsPage() {
         );
       },
     },
-    { key: "role", header: "Requested role", render: (r) => roleLabel(r.initialRoleName) },
-    { key: "requested", header: "Requested", render: (r) => formatDateTime(r.requestedOn) },
-    { key: "expires", header: "Expires", render: (r) => formatDateTime(r.expiresOn) },
+    { key: "role", header: t("console.approvals.requestedRole"), render: (r) => roleLabel(r.initialRoleName) },
+    { key: "requested", header: t("console.approvals.requested"), render: (r) => formatDateTime(r.requestedOn) },
+    { key: "expires", header: t("console.common.expires"), render: (r) => formatDateTime(r.expiresOn) },
     {
       key: "progress",
-      header: "Approval progress",
+      header: t("console.approvals.approvalProgress"),
       render: (r) => {
         const chip = approvalChip(r);
         return <Badge tone={chip.tone}>{chip.text}</Badge>;
@@ -129,11 +139,16 @@ export function ApprovalsPage() {
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t("console.common.actions"),
       isActions: true,
       render: (r) => (
-        <Button variant="secondary" size="sm" aria-label={`Review details for ${r.displayNameHint} in ${r.organizationDisplayName}`} onClick={() => navigate(reviewPath(r.organizationId, r.requestId))}>
-          Review details
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={t("console.approvals.reviewDetailsFor", { person: r.displayNameHint, organization: r.organizationDisplayName })}
+          onClick={() => navigate(reviewPath(r.organizationId, r.requestId))}
+        >
+          {t("console.approvals.reviewDetails")}
         </Button>
       ),
     },
@@ -143,17 +158,18 @@ export function ApprovalsPage() {
   const total = page ? Number(page.totalCount) : 0;
   const error = queue.isError ? describeError(queue.error) : null;
   const pageStart = (cursors.length - 1) * PAGE_SIZE + 1;
+  const defaultView = status === "needs_decision" && !q;
   return (
     <div className="flex flex-col gap-4">
       <div>
         <h1 ref={headingRef} className="text-2xl font-semibold">
-          Operator approvals
+          {t("console.approvals.heading")}
         </h1>
-        <p className="mt-1 text-sm text-muted">Membership requests from every organization. Each request needs approval from two different Platform Operators.</p>
+        <p className="mt-1 text-sm text-muted">{t("console.approvals.intro")}</p>
       </div>
       <div className="grid gap-3 rounded-panel border border-line bg-surface p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <TextInput label="Search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Organization, person or identity" maxLength={200} autoComplete="off" />
-        <Select label="Status" value={status} onValueChange={setStatus} options={statusFilters} />
+        <TextInput label={t("console.common.search")} type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("console.approvals.searchPlaceholder")} maxLength={200} autoComplete="off" />
+        <Select label={t("console.common.status")} value={status} onValueChange={setStatus} options={statusFilterOptions()} />
       </div>
       {error ? (
         <StatusMessage
@@ -162,36 +178,33 @@ export function ApprovalsPage() {
           actions={
             error.retryable || error.reload ? (
               <Button variant="secondary" size="sm" onClick={() => void queue.refetch()}>
-                Try again
+                {t("console.common.tryAgain")}
               </Button>
             ) : undefined
           }
         >
-          {error.message}
-          {error.reference ? ` Reference ${error.reference}.` : ""}
+          <ErrorText error={error} />
         </StatusMessage>
       ) : null}
-      {queue.isLoading ? <LoadingBlock label="Loading requests" /> : null}
+      {queue.isLoading ? <LoadingBlock label={t("console.approvals.loading")} /> : null}
       {page ? (
         <div className="flex flex-col gap-3" aria-busy={queue.isFetching}>
           {page.items.length === 0 ? (
-            <EmptyState title={status === "needs_decision" && !q ? "No requests need a decision" : "No requests match"}>
-              {status === "needs_decision" && !q ? "New membership requests appear here when an organization owner submits them." : "Change the search or status filter."}
+            <EmptyState title={defaultView ? t("console.approvals.empty.noneTitle") : t("console.approvals.empty.noMatchTitle")}>
+              {defaultView ? t("console.approvals.empty.noneHint") : t("console.common.changeSearchOrStatus")}
             </EmptyState>
+          ) : narrow ? (
+            <ul aria-label={t("console.approvals.listLabel")} className="flex list-none flex-col gap-3 p-0">
+              {page.items.map((r) => (
+                <RequestCard key={r.requestId} r={r} />
+              ))}
+            </ul>
           ) : (
-            narrow ? (
-              <ul aria-label="Membership requests" className="flex list-none flex-col gap-3 p-0">
-                {page.items.map((r) => (
-                  <RequestCard key={r.requestId} r={r} />
-                ))}
-              </ul>
-            ) : (
-              <DataTable caption="Membership requests" columns={columns} rows={page.items} rowKey={(r) => r.requestId} />
-            )
+            <DataTable caption={t("console.approvals.listLabel")} columns={columns} rows={page.items} rowKey={(r) => r.requestId} />
           )}
           <Pager
-            label="Membership request pages"
-            noun="requests"
+            label={t("console.approvals.pagerLabel")}
+            noun={t("console.approvals.pagerNoun")}
             pageStart={page.items.length === 0 ? 0 : pageStart}
             itemCount={page.items.length}
             totalCount={total}

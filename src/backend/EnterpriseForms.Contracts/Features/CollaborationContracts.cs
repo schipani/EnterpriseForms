@@ -26,7 +26,8 @@ public sealed record AccessRequestResponse(
     DateTimeOffset? RequestResolvedOn,
     Guid? RequesterUserId,
     string? RequesterDisplayName,
-    Guid? FulfillingRecordShareId);
+    Guid? FulfillingRecordShareId,
+    string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 /// <summary>A page of requests. <c>Incomplete</c>: the Authority's access enumeration was truncated, so the list may miss rows (R-8).</summary>
 public sealed record AccessRequestPageResponse(IReadOnlyList<AccessRequestResponse> Items, string? NextCursor, bool Incomplete);
@@ -62,7 +63,8 @@ public sealed record NotificationResponse(
     DateTimeOffset NotificationCreatedOn,
     bool IsRead,
     Guid? ExportJobId = null,
-    Guid? ImportJobId = null);
+    Guid? ImportJobId = null,
+    string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 public sealed record NotificationPageResponse(IReadOnlyList<NotificationResponse> Items, string? NextCursor, bool Incomplete);
 

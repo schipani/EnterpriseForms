@@ -1,3 +1,4 @@
+import { uiText } from "@enterpriseforms/i18n";
 import type { ReactNode } from "react";
 
 export interface DataTableColumn<T> {
@@ -27,7 +28,7 @@ function orderColumns<T>(columns: DataTableColumn<T>[]): DataTableColumn<T>[] {
 }
 
 /** Semantic table that scrolls inside its own container on narrow viewports; the page never scrolls horizontally. */
-export function DataTable<T>({ caption, columns, rows, rowKey, emptyMessage = "Nothing to show.", stickyActions = false }: { caption: string; columns: DataTableColumn<T>[]; rows: T[]; rowKey: (row: T) => string; emptyMessage?: string; stickyActions?: boolean }) {
+export function DataTable<T>({ caption, columns, rows, rowKey, emptyMessage, stickyActions = false }: { caption: string; columns: DataTableColumn<T>[]; rows: T[]; rowKey: (row: T) => string; emptyMessage?: string; stickyActions?: boolean }) {
   const ordered = orderColumns(columns);
   const cellClass = (column: DataTableColumn<T>) => `${column.isActions ? `text-right${stickyActions ? " sticky right-0 bg-surface" : ""}` : ""} ${column.className ?? ""}`;
   return (
@@ -48,7 +49,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, emptyMessage = "N
           {rows.length === 0 ? (
             <tr>
               <td colSpan={ordered.length} className="px-3 py-4 text-muted">
-                {emptyMessage}
+                {emptyMessage ?? <EmptyText />}
               </td>
             </tr>
           ) : (
@@ -72,4 +73,8 @@ export function DataTable<T>({ caption, columns, rows, rowKey, emptyMessage = "N
       </table>
     </div>
   );
+}
+
+function EmptyText() {
+  return <>{uiText.useText()("ui.table.empty")}</>;
 }

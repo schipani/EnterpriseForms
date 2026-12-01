@@ -171,7 +171,7 @@ public sealed record ExportScope(string Intent, string Format, string ScopeKind,
 
         if (intent != ExportIntents.AuthorizedProjection)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "export_intent must be AuthorizedProjection");
+            throw new BusinessException("INVALID_REQUEST", 422, "export_intent must be AuthorizedProjection") { Reason = ErrorReason.Of("EXPORT_INTENT_INVALID") };
         }
 
         if (format is null || !ExportFormats.All.Contains(format))
@@ -188,29 +188,29 @@ public sealed record ExportScope(string Intent, string Format, string ScopeKind,
         {
             if (formDefinitionId is not { } form || form == Guid.Empty || recordIds is { Count: > 0 })
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "a Form scope names form_definition_id and no form_record_ids");
+                throw new BusinessException("INVALID_REQUEST", 422, "a Form scope names form_definition_id and no form_record_ids") { Reason = ErrorReason.Of("FORM_SCOPE_INVALID") };
             }
         }
         else if (scopeKind == ExportScopeKinds.RecordList)
         {
             if (formDefinitionId is not null || recordIds is not { Count: >= 1 and <= 500 } || recordIds.Distinct().Count() != recordIds.Count || recordIds.Contains(Guid.Empty))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "a RecordList scope names 1..500 distinct form_record_ids and no form_definition_id");
+                throw new BusinessException("INVALID_REQUEST", 422, "a RecordList scope names 1..500 distinct form_record_ids and no form_definition_id") { Reason = ErrorReason.Of("RECORD_LIST_SCOPE_INVALID").Number("maxRecords", 500) };
             }
         }
         else
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "scope_kind must be Form or RecordList");
+            throw new BusinessException("INVALID_REQUEST", 422, "scope_kind must be Form or RecordList") { Reason = ErrorReason.Of("SCOPE_KIND_INVALID") };
         }
 
         if (selected is { } fields && (fields.Count is 0 or > 250 || fields.Distinct().Count() != fields.Count || fields.Contains(Guid.Empty)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "selected_field_definition_ids, when given, are 1..250 distinct ids (null means all readable fields)");
+            throw new BusinessException("INVALID_REQUEST", 422, "selected_field_definition_ids, when given, are 1..250 distinct ids (null means all readable fields)") { Reason = ErrorReason.Of("SELECTED_FIELDS_INVALID").Number("maxFields", 250) };
         }
 
         if (string.IsNullOrWhiteSpace(zone) || zone.Length > 64)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "presentation_iana_time_zone_id is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "presentation_iana_time_zone_id is required") { Reason = ErrorReason.Of("TIME_ZONE_REQUIRED") };
         }
 
         _ = ArtifactFormat.ExportJson.Zone(zone);

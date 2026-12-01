@@ -51,6 +51,7 @@ public sealed class ReassignAndMyAccessTests
         {
             nameof(IBusinessScope.FindFormRecordAsync) => Task.FromResult<FormRecord?>(new FormRecord { FormRecordId = (Guid)args[1]!, TenantId = Organization, FormDefinitionId = Form }),
             nameof(IBusinessScope.FindFormDefinitionAsync) => Task.FromResult<FormDefinition?>(new FormDefinition { FormDefinitionId = Form, FormDefinitionName = "Inspection" }),
+            nameof(IBusinessScope.GetFormDefinitionTranslationsAsync) => Task.FromResult(new List<FormDefinitionTranslation>()), // C14: form-name translations (none here)
             nameof(IBusinessScope.GetTargetAuditEventsAsync) => Task.FromResult(new List<AuditEvent>()),
             nameof(IBusinessScope.AddAuditEvent) => null,
             // C11 WP2: the transfer handler now also writes the new owner's notification.

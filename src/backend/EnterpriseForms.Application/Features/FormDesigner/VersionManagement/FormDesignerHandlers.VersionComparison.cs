@@ -18,6 +18,12 @@ public sealed partial class FormDesignerHandlers
     /// <summary>The word for the draft side of a comparison (<c>?from=draft</c> / <c>?to=draft</c>).</summary>
     public const string DraftReference = "draft";
 
+    /// <summary>Phase C14: the code of <see cref="PublishDataStatement"/> (the client renders it; the English text is a deprecated fallback).</summary>
+    public const string PublishDataStatementCode = "PUBLISH_PRESERVES_STORED_VALUES";
+
+    /// <summary>Phase C14: the code of the approximate-count scope statements (the English texts are deprecated fallbacks).</summary>
+    public const string CountsScopeStatementCode = "COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE";
+
     public const string PublishDataStatement =
         "Publishing creates a new immutable version. It never deletes or changes stored values: values of fields that are no longer in the layout are kept, and existing records are only checked against the new version when they are next edited with it.";
 
@@ -29,8 +35,9 @@ public sealed partial class FormDesignerHandlers
         var catalogFields = (await scope.GetFieldDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(f => f.FieldDefinitionId);
         var catalogRelationships = (await scope.GetRelationshipDefinitionsAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.FormRelationshipDefinitionId);
         var catalogOptions = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).GroupBy(o => o.FieldDefinitionId).ToDictionary(g => g.Key, g => g.ToList());
-        var snapshot = SnapshotLabels(layout, catalogFields, catalogRelationships, catalogOptions);
-        return new PublishSnapshot(snapshot, FormLayoutCodec.Serialize(snapshot with { LayoutSchemaVersion = FormLayout.CurrentSchemaVersion }), catalogFields);
+        // Phase C14: the snapshot is written as v3 (texts NFC) and must read back with the strict reader before it can be published.
+        var snapshot = FormLayoutCodec.ToCurrentVersion(SnapshotLabels(layout, catalogFields, catalogRelationships, catalogOptions));
+        return new PublishSnapshot(snapshot, CanonicalCurrent(snapshot), catalogFields);
     }
 
     /// <summary>
@@ -49,6 +56,7 @@ public sealed partial class FormDesignerHandlers
         long draftRevision;
         string? blockedCode = null;
         string? blocked = null;
+        ErrorReason? blockedReason = null;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             definition = await scope.FindFormDefinitionAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false) ?? throw new BusinessException("NOT_FOUND", 404, "form definition not found");
@@ -74,27 +82,32 @@ public sealed partial class FormDesignerHandlers
                 await ValidateLayoutReferencesAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
                 if (!layout.Elements.Any())
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, "a published version needs at least one element");
+                    throw new BusinessException("LAYOUT_INVALID", 422, "a published version needs at least one element") { Reason = ErrorReason.Of("LAYOUT_EMPTY") };
                 }
             }
             catch (BusinessException ex) when (ex.HttpStatusCode == 422)
             {
                 blockedCode = ex.ErrorCode;
                 blocked = ex.Message;
+                blockedReason = ex.Reason;
             }
 
             snapshot = await SnapshotForPublishAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
-            if (blockedCode is null && currentVersion is not null && FormLayoutCodec.Serialize(FormLayoutCodec.Parse(currentVersion.LayoutJson)) == snapshot.Canonical)
+            if (blockedCode is null && currentVersion is not null && SameAsPublished(currentVersion, snapshot.Canonical))
             {
                 blockedCode = "NO_DRAFT_CHANGES";
                 blocked = "the draft is identical to the current published version; nothing to publish";
             }
         }
 
-        var comparison = FormLayoutComparison.Compare(currentVersion is null ? null : FormLayoutCodec.Parse(currentVersion.LayoutJson), FormLayoutCodec.Parse(snapshot.Canonical));
+        var published = FormLayoutCodec.Parse(snapshot.Canonical);
+        var comparison = FormLayoutComparison.Compare(currentVersion is null ? null : FormLayoutCodec.Parse(currentVersion.LayoutJson), published);
         var records = await PublishRecordImpactAsync(context, definition, cancellationToken).ConfigureAwait(false);
+        // Phase C14 (AC-C14-11, OD-C14-6 A): the draft's source language and per-language completeness; missing translations never block publishing.
         return new PublishImpactResponse(formDefinitionId, draftRevision, currentVersion?.VersionNumber, nextNumber, definition.VersionBehavior, blockedCode is null, blockedCode, blocked,
-            ToResponse(comparison), Notices(comparison), records, PublishDataStatement);
+            ToResponse(comparison), Notices(comparison), records, PublishDataStatement, published.EffectiveSourceLanguage,
+            LayoutTranslationInventory.Completeness(published).Select(c => new TranslationCompletenessResponse(c.LanguageCode, c.TranslatedTextCount, c.TranslatableTextCount)).ToList(),
+            PublishDataStatementCode, blockedReason?.ToResponse());
     }
 
     /// <summary>
@@ -127,7 +140,7 @@ public sealed partial class FormDesignerHandlers
             return null;
         }
 
-        return Guid.TryParse(reference, out var id) ? id : throw new BusinessException("INVALID_REQUEST", 422, $"{name} must be a version id or '{DraftReference}'") { FieldKeys = [name] };
+        return Guid.TryParse(reference, out var id) ? id : throw new BusinessException("INVALID_REQUEST", 422, $"{name} must be a version id or '{DraftReference}'") { Reason = ErrorReason.Of("VERSION_REFERENCE_INVALID").Key("property", name), FieldKeys = [name] };
     }
 
     private static async Task<(FormLayout Layout, ComparedLayoutResponse Side)> LoadSideAsync(IBusinessScope scope, RequestContext context, Guid formDefinitionId, Guid? formVersionId, CancellationToken cancellationToken)
@@ -166,7 +179,7 @@ public sealed partial class FormDesignerHandlers
         var next = Guid.CreateVersion7();
         var shown = ofForm.Count(r => FormVersionResolution.Resolve(definition.VersionBehavior, RecordLayoutPurpose.View, r.CreatedFormVersionId, next) == next);
         var edited = ofForm.Count(r => FormVersionResolution.Resolve(definition.VersionBehavior, RecordLayoutPurpose.Edit, r.CreatedFormVersionId, next) == next);
-        return new PublishRecordImpactResponse(ofForm.Count, shown, edited, authorized.FormRecordIds.Count(id => !described.Contains(id)), authorized.AuthorizationRevision, true, VersionBehaviorImpactScopeStatement);
+        return new PublishRecordImpactResponse(ofForm.Count, shown, edited, authorized.FormRecordIds.Count(id => !described.Contains(id)), authorized.AuthorizationRevision, true, VersionBehaviorImpactScopeStatement, CountsScopeStatementCode);
     }
 
     /// <summary>Potential-impact notices derived from the comparison (aspect codes), never from record data.</summary>
@@ -180,23 +193,26 @@ public sealed partial class FormDesignerHandlers
 
         var notices = new List<PublishImpactNoticeResponse>();
         var elements = comparison.Changes.Where(c => c.Target is not LayoutChangeTargets.Form and not LayoutChangeTargets.Section).ToList();
-        void Add(string code, string severity, IEnumerable<string> labels)
+        void Add(string code, string severity, List<(LayoutChange Change, string? Option)> items)
         {
-            var list = labels.Distinct(StringComparer.Ordinal).ToList();
-            if (list.Count > 0)
+            if (items.Count > 0)
             {
-                notices.Add(new PublishImpactNoticeResponse(code, severity, list));
+                // ElementLabels keeps the earlier English composition ("label: option") as a deprecated fallback; Items is the structured form.
+                notices.Add(new PublishImpactNoticeResponse(code, severity, items.Select(i => i.Option is null ? i.Change.Label : i.Change.Label + ": " + i.Option).Distinct(StringComparer.Ordinal).ToList(),
+                    items.Select(i => new PublishImpactNoticeItemResponse(i.Change.Target, i.Change.ElementId, i.Change.Label, i.Change.LabelMissing, i.Option)).DistinctBy(i => (i.ElementId, i.OptionLabel)).ToList()));
             }
         }
 
-        Add("NEW_REQUIRED_FIELDS", "Attention", elements.Where(c => c.Details.Any(d => d.Tightened && d.Aspect is LayoutChangeAspects.Required or LayoutChangeAspects.RequiredWhen)).Select(c => c.Label));
-        Add("VALIDATION_TIGHTENED", "Attention", elements.Where(c => c.Details.Any(d => d.Tightened && d.Aspect is LayoutChangeAspects.MinLength or LayoutChangeAspects.MaxLength or LayoutChangeAspects.Pattern or LayoutChangeAspects.Minimum or LayoutChangeAspects.Maximum or LayoutChangeAspects.MinDate or LayoutChangeAspects.MaxDate)).Select(c => c.Label));
-        Add("OPTIONS_NO_LONGER_AVAILABLE", "Attention", elements.SelectMany(c => c.Details.Where(d => d.Aspect is LayoutChangeAspects.OptionDeactivated or LayoutChangeAspects.OptionRemoved).Select(d => c.Label + ": " + d.Subject)));
-        Add("LIMITS_TIGHTENED", "Attention", comparison.Changes.Where(c => c.Details.Any(d => d.Tightened && d.Aspect is LayoutChangeAspects.UploadPolicy or LayoutChangeAspects.RepeatLimits)).Select(c => c.Label));
-        Add("ELEMENTS_REMOVED", "Information", comparison.Changes.Where(c => c.ChangeType == LayoutChangeTypes.Removed && c.Target != LayoutChangeTargets.Section).Select(c => c.Label));
-        Add("READ_ONLY_OR_HIDDEN", "Information", elements.Where(c => c.Details.Any(d => (d.Aspect == LayoutChangeAspects.ReadOnly && d.After == "yes") || (d.Aspect == LayoutChangeAspects.ShowInForm && d.After == "no"))).Select(c => c.Label));
-        Add("PROTECTION_CHANGED", "Information", elements.Where(c => c.Details.Any(d => d.Aspect == LayoutChangeAspects.Protection)).Select(c => c.Label));
-        Add("REPEATING_SECTIONS_CHANGED", "Information", comparison.Changes.Where(c => c.Target == LayoutChangeTargets.Section && c.ChangeType != LayoutChangeTypes.Added && c.Details.Any(d => d.Aspect is LayoutChangeAspects.Repeat or LayoutChangeAspects.RepeatGroup)).Select(c => c.Label));
+        static List<(LayoutChange Change, string? Option)> Of(IEnumerable<LayoutChange> changes) => changes.Select(c => (c, (string?)null)).ToList();
+
+        Add("NEW_REQUIRED_FIELDS", "Attention", Of(elements.Where(c => c.Details.Any(d => d.Tightened && d.Aspect is LayoutChangeAspects.Required or LayoutChangeAspects.RequiredWhen))));
+        Add("VALIDATION_TIGHTENED", "Attention", Of(elements.Where(c => c.Details.Any(d => d.Tightened && d.Aspect is LayoutChangeAspects.MinLength or LayoutChangeAspects.MaxLength or LayoutChangeAspects.Pattern or LayoutChangeAspects.Minimum or LayoutChangeAspects.Maximum or LayoutChangeAspects.MinDate or LayoutChangeAspects.MaxDate))));
+        Add("OPTIONS_NO_LONGER_AVAILABLE", "Attention", elements.SelectMany(c => c.Details.Where(d => d.Aspect is LayoutChangeAspects.OptionDeactivated or LayoutChangeAspects.OptionRemoved).Select(d => (c, (string?)d.Subject))).ToList());
+        Add("LIMITS_TIGHTENED", "Attention", Of(comparison.Changes.Where(c => c.Details.Any(d => d.Tightened && d.Aspect is LayoutChangeAspects.UploadPolicy or LayoutChangeAspects.RepeatLimits))));
+        Add("ELEMENTS_REMOVED", "Information", Of(comparison.Changes.Where(c => c.ChangeType == LayoutChangeTypes.Removed && c.Target != LayoutChangeTargets.Section)));
+        Add("READ_ONLY_OR_HIDDEN", "Information", Of(elements.Where(c => c.Details.Any(d => (d.Aspect == LayoutChangeAspects.ReadOnly && d.After == "yes") || (d.Aspect == LayoutChangeAspects.ShowInForm && d.After == "no")))));
+        Add("PROTECTION_CHANGED", "Information", Of(elements.Where(c => c.Details.Any(d => d.Aspect == LayoutChangeAspects.Protection))));
+        Add("REPEATING_SECTIONS_CHANGED", "Information", Of(comparison.Changes.Where(c => c.Target == LayoutChangeTargets.Section && c.ChangeType != LayoutChangeTypes.Added && c.Details.Any(d => d.Aspect is LayoutChangeAspects.Repeat or LayoutChangeAspects.RepeatGroup))));
         if (comparison.Changes.All(c => c.Significance == LayoutChangeSignificance.Presentation))
         {
             notices.Add(new PublishImpactNoticeResponse("PRESENTATION_ONLY", "Information", []));
@@ -210,6 +226,6 @@ public sealed partial class FormDesignerHandlers
         ArgumentNullException.ThrowIfNull(comparison);
         return new LayoutComparisonResponse(comparison.AddedCount, comparison.RemovedCount, comparison.BehaviourChangeCount, comparison.PresentationChangeCount, comparison.HasChanges,
             comparison.Changes.Select(c => new LayoutChangeResponse(c.Target, c.ElementId, c.ChangeType, c.Significance, c.Label, c.SectionTitle,
-                c.Details.Select(d => new LayoutChangeDetailResponse(d.Aspect, d.Significance, d.Before, d.After, d.Subject, d.Tightened)).ToList())).ToList());
+                c.Details.Select(d => new LayoutChangeDetailResponse(d.Aspect, d.Significance, d.Before, d.After, d.Subject, d.Tightened, d.LanguageCode, d.ValueKind, d.BeforeValues, d.AfterValues)).ToList(), c.LabelMissing)).ToList());
     }
 }

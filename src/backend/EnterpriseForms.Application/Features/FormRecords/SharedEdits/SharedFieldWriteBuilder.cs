@@ -75,7 +75,7 @@ public static class SharedFieldWriteBuilder
             var field = fieldAccess.Field;
             if (wire is null || wire.Length > 4000)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "values must be at most 4000 characters") { FieldKeys = [key] };
+                throw new BusinessException("INVALID_REQUEST", 422, "values must be at most 4000 characters") { Reason = ErrorReason.Of("VALUE_TOO_LONG").Key("fieldKey", key).Number("maxLength", 4000), FieldKeys = [key] };
             }
 
             if (wire.Length == 0)

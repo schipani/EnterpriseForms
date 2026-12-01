@@ -43,10 +43,10 @@ public sealed class GetApprovalsHandler(IBusinessStore store, IAuthorizationAuth
         var text = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
         if (text is { Length: > 120 })
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "search text is too long");
+            throw new BusinessException("INVALID_REQUEST", 422, "search text is too long") { Reason = ErrorReason.Of("SEARCH_TEXT_TOO_LONG").Number("maxLength", 120) };
         }
 
-        var status = string.IsNullOrWhiteSpace(query.Status) ? null : statuses.Contains(query.Status.Trim()) ? query.Status.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown status filter");
+        var status = string.IsNullOrWhiteSpace(query.Status) ? null : statuses.Contains(query.Status.Trim()) ? query.Status.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown status filter") { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", "status") };
         var size = Math.Clamp(query.PageSize ?? DefaultPageSize, 1, OffsetPageCursor.MaximumPageSize);
         var digest = OffsetPageCursor.Digest(list, text, status, size);
         await AdministrationAccess.RequireAdministratorAsync(authority, context, cancellationToken).ConfigureAwait(false);

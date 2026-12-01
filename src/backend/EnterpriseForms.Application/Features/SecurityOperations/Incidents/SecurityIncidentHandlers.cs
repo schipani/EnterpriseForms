@@ -28,6 +28,10 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
     public const string CoverageStatement =
         "Incidents are recorded when the application observes a verification problem while serving a request. They are not a scan: no incidents does not mean every record was verified or that the system is secure. The independent evidence of a confirmed mismatch is the Authorization Authority's journal and record quarantine; this list is a triage copy held in the application database.";
 
+    // C14: stable codes of the two statements (the English statements stay as deprecated fallbacks).
+    public const string CoverageStatementCode = "SECURITY_INCIDENTS_NOT_A_SCAN";
+    public const string EvidenceStatementCode = "SECURITY_INCIDENT_TECHNICAL_EVIDENCE_ONLY";
+
     public const string EvidenceStatement =
         "Technical evidence only: codes, identifiers, revisions and times. Record content that failed verification is never shown. Resolving an incident does not lift the Authority's quarantine or restore access to the record.";
 
@@ -42,17 +46,17 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
     public static SecurityIncidentListQuery Normalize(string? search, string? type, string? severity, string? status, DateTimeOffset? from, DateTimeOffset? before, int? pageSize, bool assignedToMe = false)
     {
         static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
-            string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name);
+            string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", name) };
 
         var text = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         if (text is { Length: > 64 })
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "search text is too long");
+            throw new BusinessException("INVALID_REQUEST", 422, "search text is too long") { Reason = ErrorReason.Of("SEARCH_TEXT_TOO_LONG").Number("maxLength", 64) };
         }
 
         if (from is { } f && before is { } b && b <= f)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "the end date must be after the start date");
+            throw new BusinessException("INVALID_REQUEST", 422, "the end date must be after the start date") { Reason = ErrorReason.Of("PERIOD_END_BEFORE_START") };
         }
 
         return new SecurityIncidentListQuery(text, Allowed(type, SecurityIncidentTypes.All, "incident type"), Allowed(severity, SecurityIncidentSeverities.All, "severity"), Allowed(status, SecurityIncidentStatuses.All, "status"), from, before, OffsetPageCursor.ClampPageSize(pageSize), assignedToMe);
@@ -95,7 +99,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             }
             else
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "search by incident reference (INC-…), record reference (REC-…) or a full identifier");
+                throw new BusinessException("INVALID_REQUEST", 422, "search by incident reference (INC-…), record reference (REC-…) or a full identifier") { Reason = ErrorReason.Of("INCIDENT_SEARCH_FORMAT_INVALID") };
             }
         }
 
@@ -152,7 +156,8 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             plan.PeriodDays,
             plan.TimeZoneId,
             Enumerable.Range(0, plan.BucketCount).Select(i => new SecurityIncidentBucketResponse(plan.BucketStartDate(i), plan.BucketDayCount, integrity[i], operational[i])).ToList(),
-            CoverageStatement);
+            CoverageStatement,
+            CoverageStatementCode);
     }
 
     public async Task<SecurityIncidentDetailResponse> GetAsync(RequestContext context, Guid securityIncidentId, CancellationToken cancellationToken)
@@ -193,7 +198,8 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             notes.Select(n => new SecurityIncidentNoteResponse(n.SecurityIncidentNoteId, n.NoteCreatedOn, Name(n.NoteAuthorUserId)!, n.InvestigationNoteText)).ToList(),
             trail.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, Name(e.ActorUserId), e.EventDescription, e.CorrelationIdentifier, null, e.TargetEntityId)).ToList(),
             investigators,
-            EvidenceStatement);
+            EvidenceStatement,
+            EvidenceStatementCode);
     }
 
     public async Task<SecurityIncidentDetailResponse> UpdateAsync(RequestContext context, Guid securityIncidentId, UpdateSecurityIncidentRequest request, CancellationToken cancellationToken)
@@ -204,18 +210,18 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
         var status = string.IsNullOrWhiteSpace(request.IncidentStatusName) ? null : request.IncidentStatusName.Trim();
         if (status is not null && !SecurityIncidentStatuses.All.Contains(status))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "unknown status");
+            throw new BusinessException("INVALID_REQUEST", 422, "unknown status") { Reason = ErrorReason.Of("INCIDENT_STATUS_INVALID") };
         }
 
         var explanation = string.IsNullOrWhiteSpace(request.ResolutionExplanation) ? null : request.ResolutionExplanation.Trim();
         if (explanation is { Length: > SecurityIncidentNote.MaximumNoteLength })
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "the resolution explanation is too long (2000 characters at most)");
+            throw new BusinessException("INVALID_REQUEST", 422, "the resolution explanation is too long (2000 characters at most)") { Reason = ErrorReason.Of("RESOLUTION_TOO_LONG").Number("maxLength", 2000) };
         }
 
         if (request.ClearAssignment && request.AssignedToUserId is not null)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "choose an investigator or clear the assignment, not both");
+            throw new BusinessException("INVALID_REQUEST", 422, "choose an investigator or clear the assignment, not both") { Reason = ErrorReason.Of("ASSIGNMENT_CONFLICTING") };
         }
 
         if (request.AssignedToUserId is { } assignee)
@@ -224,7 +230,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             var current = await roster.GetSecurityAdministratorsAsync(context.ToDelegatedUser(), new SecurityAdministratorRosterQuery(context.OrganizationId), cancellationToken).ConfigureAwait(false);
             if (current.Administrators.All(a => a.AuthorityUserId != assignee))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "incidents can be assigned only to a Security Administrator");
+                throw new BusinessException("INVALID_REQUEST", 422, "incidents can be assigned only to a Security Administrator") { Reason = ErrorReason.Of("ASSIGNEE_NOT_SECURITY_ADMINISTRATOR") };
             }
         }
 
@@ -248,7 +254,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
                 var closing = SecurityIncidentStatuses.IsClosed(status);
                 if (closing && explanation is null)
                 {
-                    throw new BusinessException("INVALID_REQUEST", 422, "explain the resolution before closing the incident");
+                    throw new BusinessException("INVALID_REQUEST", 422, "explain the resolution before closing the incident") { Reason = ErrorReason.Of("RESOLUTION_REQUIRED") };
                 }
 
                 if (SecurityIncidentStatuses.IsActive(status) && SecurityIncidentStatuses.IsClosed(incident.IncidentStatusName))
@@ -281,7 +287,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             }
             else if (status is not null && SecurityIncidentStatuses.IsClosed(status) && explanation is not null && explanation != incident.ResolutionExplanationText)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "the incident is already closed; add a note instead");
+                throw new BusinessException("INVALID_REQUEST", 422, "the incident is already closed; add a note instead") { Reason = ErrorReason.Of("INCIDENT_ALREADY_CLOSED") };
             }
 
             var newAssignee = request.ClearAssignment ? null : request.AssignedToUserId ?? incident.AssignedToUserId;
@@ -296,7 +302,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
 
             if (!changed)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "nothing to change");
+                throw new BusinessException("INVALID_REQUEST", 422, "nothing to change") { Reason = ErrorReason.Of("NOTHING_TO_CHANGE") };
             }
 
             incident.IncidentRevision++;
@@ -316,7 +322,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
         var text = request.InvestigationNote?.Trim() ?? string.Empty;
         if (text.Length is 0 or > SecurityIncidentNote.MaximumNoteLength)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "write a note of 1 to 2000 characters");
+            throw new BusinessException("INVALID_REQUEST", 422, "write a note of 1 to 2000 characters") { Reason = ErrorReason.Of("NOTE_LENGTH_INVALID").Number("minLength", 1).Number("maxLength", 2000) };
         }
 
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))

@@ -74,7 +74,7 @@ public static class IdentityEndpoints
                 var ids = new List<Guid>();
                 foreach (var part in (userIds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
-                    ids.Add(Guid.TryParse(part, out var id) ? id : throw new BusinessException("INVALID_REQUEST", 422, "userIds must be a comma-separated list of ids"));
+                    ids.Add(Guid.TryParse(part, out var id) ? id : throw new BusinessException("INVALID_REQUEST", 422, "userIds must be a comma-separated list of ids") { Reason = ErrorReason.Of("USER_IDS_INVALID") });
                 }
 
                 return TypedResults.Ok(await handler.QueryAsync(BusinessAuthentication.RequireContext(http), ids, cancellationToken).ConfigureAwait(false));

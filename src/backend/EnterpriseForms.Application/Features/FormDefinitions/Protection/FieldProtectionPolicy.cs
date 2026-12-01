@@ -20,7 +20,7 @@ public static class FieldProtectionPolicy
         FieldClassifications.Internal => 1,
         FieldClassifications.Confidential => 2,
         FieldClassifications.Restricted => 3,
-        _ => throw new BusinessException("INVALID_REQUEST", 422, "classification must be Public, Internal, Confidential or Restricted"),
+        _ => throw new BusinessException("INVALID_REQUEST", 422, "classification must be Public, Internal, Confidential or Restricted") { Reason = ErrorReason.Of("CLASSIFICATION_UNKNOWN") },
     };
 
     public static bool RequiresEncryption(string classification) => Rank(classification) >= Rank(FieldClassifications.Confidential);
@@ -36,7 +36,7 @@ public static class FieldProtectionPolicy
         _ = Rank(classification);
         if (requestedProtectionMode is not (null or "" or FieldProtectionModes.Standard or FieldProtectionModes.ApplicationEncrypted))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "protection mode must be Standard or ApplicationEncrypted");
+            throw new BusinessException("INVALID_REQUEST", 422, "protection mode must be Standard or ApplicationEncrypted") { Reason = ErrorReason.Of("PROTECTION_MODE_UNKNOWN") };
         }
 
         if (Rank(classification) < Rank(policy.MinimumFieldClassification))
@@ -80,7 +80,7 @@ public static class FieldProtectionPolicy
         var mode = string.IsNullOrWhiteSpace(targetProtectionMode) ? (RequiresEncryption(classification) ? FieldProtectionModes.ApplicationEncrypted : field.FieldProtectionMode) : targetProtectionMode.Trim();
         if (mode is not (FieldProtectionModes.Standard or FieldProtectionModes.ApplicationEncrypted))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "protection mode must be Standard or ApplicationEncrypted");
+            throw new BusinessException("INVALID_REQUEST", 422, "protection mode must be Standard or ApplicationEncrypted") { Reason = ErrorReason.Of("PROTECTION_MODE_UNKNOWN") };
         }
 
         if (field.FieldProtectionMode == FieldProtectionModes.ApplicationEncrypted && mode != FieldProtectionModes.ApplicationEncrypted)

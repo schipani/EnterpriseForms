@@ -1,3 +1,4 @@
+import { uiText } from "@enterpriseforms/i18n";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { getActiveFormatter } from "./formatting";
 import { useFormatter } from "./useFormatter";
@@ -73,14 +74,16 @@ export interface DonutSlice {
 }
 
 /** Part-to-whole of a few categories. The legend lists every category with its count and share. */
-export function DonutChart({ title, slices, totalLabel, emptyMessage = "Nothing to show yet." }: { title: string; slices: DonutSlice[]; totalLabel: string; emptyMessage?: string }) {
+export function DonutChart({ title, slices, totalLabel, emptyMessage: emptyMessageProp }: { title: string; slices: DonutSlice[]; totalLabel: string; emptyMessage?: string }) {
   useFormatter();
+  const t = uiText.useText();
+  const emptyMessage = emptyMessageProp ?? t("ui.chart.donutEmpty");
   const [active, setActive] = useState<string | null>(null);
   const total = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
   const radius = 44;
   const circumference = 2 * Math.PI * radius;
   const gap = total > 0 && slices.filter((s) => s.value > 0).length > 1 ? 2 : 0;
-  const summary = total === 0 ? `${title}: ${emptyMessage}` : `${title}: ${slices.map((s) => `${s.label} ${numberFormat.format(s.value)}`).join(", ")}; total ${numberFormat.format(total)}.`;
+  const summary = total === 0 ? t("ui.chart.emptySummary", { title, message: emptyMessage }) : t("ui.chart.donutSummary", { title, items: slices.map((s) => `${s.label} ${numberFormat.format(s.value)}`).join(", "), total: numberFormat.format(total) });
   const focused = slices.find((s) => s.key === active);
   let offset = 0;
   return (
@@ -112,7 +115,7 @@ export function DonutChart({ title, slices, totalLabel, emptyMessage = "Nothing 
                       onMouseEnter={() => setActive(slice.key)}
                       onMouseLeave={() => setActive(null)}
                     >
-                      <title>{`${slice.label}: ${numberFormat.format(slice.value)} (${Math.round((slice.value / total) * 100)}%)`}</title>
+                      <title>{t("ui.chart.share", { label: slice.label, value: numberFormat.format(slice.value), percent: Math.round((slice.value / total) * 100) })}</title>
                     </circle>
                   );
                   offset += length;
@@ -128,7 +131,7 @@ export function DonutChart({ title, slices, totalLabel, emptyMessage = "Nothing 
         <figcaption className="w-full min-w-0 max-w-sm @md:max-w-md @md:flex-1">
           <span className="sr-only">{title}</span>
           {total === 0 ? <p className="mb-1 text-help text-muted">{emptyMessage}</p> : null}
-          <ul className="flex flex-col gap-1" aria-label={`${title} legend`}>
+          <ul className="flex flex-col gap-1" aria-label={t("ui.chart.legend", { title })}>
             {slices.map((slice) => (
               <li
                 key={slice.key}
@@ -179,8 +182,10 @@ function niceMaximum(value: number): number {
  * otherwise series sit side by side (independent measures, e.g. created vs submitted). Arrow keys move between buckets
  * when the plot has focus; the tooltip is announced politely.
  */
-export function ColumnChart({ title, buckets, series, stacked = false, valueNoun, emptyMessage = "No activity in this period." }: { title: string; buckets: ColumnBucket[]; series: ColumnSeries[]; stacked?: boolean; valueNoun: string; emptyMessage?: string }) {
+export function ColumnChart({ title, buckets, series, stacked = false, valueNoun, emptyMessage: emptyMessageProp }: { title: string; buckets: ColumnBucket[]; series: ColumnSeries[]; stacked?: boolean; valueNoun: string; emptyMessage?: string }) {
   useFormatter();
+  const t = uiText.useText();
+  const emptyMessage = emptyMessageProp ?? t("ui.chart.columnEmpty");
   const [active, setActive] = useState<number | null>(null);
   const tooltipId = useId();
   const plotRef = useRef<HTMLDivElement>(null);
@@ -194,8 +199,11 @@ export function ColumnChart({ title, buckets, series, stacked = false, valueNoun
   const peak = stacked ? Math.max(0, ...bucketTotals) : Math.max(0, ...series.flatMap((s) => s.values));
   const maximum = niceMaximum(peak);
   const ticks = [maximum, maximum / 2, 0];
-  const describe = (index: number) =>
-    `${buckets[index]!.fullLabel}: ${series.map((s) => `${s.label} ${numberFormat.format(s.values[index] ?? 0)}`).join(", ")}${stacked ? `; total ${numberFormat.format(bucketTotals[index] ?? 0)}` : ""}`;
+  const describe = (index: number) => {
+    const items = series.map((s) => `${s.label} ${numberFormat.format(s.values[index] ?? 0)}`).join(", ");
+    const period = buckets[index]!.fullLabel;
+    return stacked ? t("ui.chart.periodDetailStacked", { period, items, total: numberFormat.format(bucketTotals[index] ?? 0) }) : t("ui.chart.periodDetail", { period, items });
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (buckets.length === 0) {
       return;
@@ -210,7 +218,7 @@ export function ColumnChart({ title, buckets, series, stacked = false, valueNoun
   return (
     <figure className="flex min-w-0 flex-col gap-3">
       {series.length > 1 ? (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label={`${title} legend`}>
+        <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label={t("ui.chart.legend", { title })}>
           {series.map((s) => (
             <li key={s.key} className="flex items-center gap-2 text-help text-body">
               <span aria-hidden="true" className="h-3 w-3 rounded-sm" style={{ background: colorVar(s.color) }} />
@@ -234,7 +242,7 @@ export function ColumnChart({ title, buckets, series, stacked = false, valueNoun
             ref={plotRef}
             role="group"
             tabIndex={0}
-            aria-label={`${title}. ${grandTotal === 0 ? emptyMessage : `${numberFormat.format(grandTotal)} ${valueNoun} in total. Use the left and right arrow keys to read each period.`}`}
+            aria-label={grandTotal === 0 ? t("ui.chart.columnSummaryEmpty", { title, message: emptyMessage }) : t("ui.chart.columnSummary", { title, total: numberFormat.format(grandTotal), noun: valueNoun })}
             aria-describedby={active !== null ? tooltipId : undefined}
             onKeyDown={onKeyDown}
             onFocus={() => setActive((current) => current ?? (buckets.length > 0 ? buckets.length - 1 : null))}
@@ -307,14 +315,14 @@ export function ColumnChart({ title, buckets, series, stacked = false, valueNoun
         ) : null}
       </div>
       <details className="text-help">
-        <summary className="cursor-pointer text-muted underline-offset-4 hover:underline">Show data table</summary>
+        <summary className="cursor-pointer text-muted underline-offset-4 hover:underline">{t("ui.chart.showTable")}</summary>
         <div className="mt-2 max-h-64 overflow-auto rounded-control border border-line">
           <table className="w-full border-collapse text-left text-help">
             <caption className="sr-only">{title}</caption>
             <thead className="sticky top-0 bg-page">
               <tr>
                 <th scope="col" className="px-2 py-1 font-semibold">
-                  Period
+                  {t("ui.chart.period")}
                 </th>
                 {series.map((s) => (
                   <th key={s.key} scope="col" className="px-2 py-1 text-right font-semibold">
@@ -323,7 +331,7 @@ export function ColumnChart({ title, buckets, series, stacked = false, valueNoun
                 ))}
                 {stacked ? (
                   <th scope="col" className="px-2 py-1 text-right font-semibold">
-                    Total
+                    {t("ui.chart.total")}
                   </th>
                 ) : null}
               </tr>

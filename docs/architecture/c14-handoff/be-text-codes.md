@@ -7,19 +7,29 @@ Owner: lane **L-BE-TEXT** (C14 design `docs/architecture/PHASE_C14_WP0_LOCALIZAT
 The coverage source scan `tests/features/EnterpriseForms.Api.ContractTests/C14TextCoverageScanTests.cs` fails when a code or a reason
 emitted by the business API (outside FormDefinitions/FormDesigner), a framework Problem Details code, or an Authority code the
 business API passes through is missing from this table, or when a reason's parameters differ from the row.
+`C14TextAuditCoverageTests.cs` fails when an audit action, an audit metadata key or an audit/history presentation code is missing
+from the sections below (phase 2).
 
 ## Wire contract (RFC 9457, additive)
 
 - `title` — the stable **code** (unchanged; the client classifies by it). `status` and `type` unchanged.
-- `reason` — optional stable **sub-code** (upper snake case) refining the code; absent until a site carries one (phase 2 adds them
-  to every site).
+- `reason` — optional stable **sub-code** (upper snake case) refining the code. Phase 2: every user-correctable site whose code has
+  more than one cause carries one (`INVALID_REQUEST`, `VALIDATION_FAILED`, `GROUP_OCCURRENCE_COUNT`, `REASON_REQUIRED`,
+  `RECORD_NOT_EDITABLE`, every search failure); a code with a single meaning, an authorization refusal (`FORBIDDEN`, `NOT_FOUND`:
+  never refined, non-disclosure) and a system failure keep the code alone. The client renders the reason when present, else the
+  code's title. The same sub-code can refine several codes (rows are per code and reason).
 - `reason_parameters` — optional object of typed safe parameters by camelCase name; values are JSON strings, integers or booleans.
   Parameter types: `number` (integer), `boolean`, `key` (designer key or `groupKey[n].fieldKey` path), `code` (structured code,
-  language tag, preset key), `id` (uuid). Never free text, user values, exception text or protected values; a string that is not
+  language tag, preset key), `id` (uuid), `decimal` (phase 3: an invariant-culture JSON string `-?digits[.digits]`, no exponent,
+  no trailing fraction zeros; the client parses it and formats it in the rendered language; an unset bound is absent). Never free text, user values, exception text or protected values; a string that is not
   of its type's shape is dropped by the server, so the client tolerates a missing parameter.
 - `detail` — English diagnostic only (logs, support); never displayed when the catalog has the code; never exception text.
 - Existing extensions are unchanged: `correlation_id`, `field_keys`, `retryable`, `unavailable_reason`, `limit_kind`,
-  `unavailable_options`, `command_id`, `command_status`.
+  `unavailable_options`, `command_id`, `command_status`. Search failures carry `unavailable_reason` and `limit_kind` also as their
+  `reason` (`SEARCH_VERIFICATION_UNAVAILABLE` + the unavailable reason; `SEARCH_VERIFICATION_LIMIT` + `VERIFICATION_LIMIT_REACHED`
+  with `limitKind`).
+- Responses that report a refusal without failing carry the same shape as `ErrorReasonResponse` (`reason`, `parameters`):
+  `RestorePreviewResponse.blockedSubReason` (with `blockedReasonCode`) and `RestoreValidationResponse.reason`.
 - Framework-produced problems (binding/JSON 400, antiforgery 400, 401, 403, 404, 405, 413, 415, 429, unhandled 500 and any other
   bodiless status) carry the codes marked "framework" below with a fixed generic `detail`, `correlation_id` and `traceId`.
 
@@ -33,7 +43,8 @@ throw new BusinessException("VALIDATION_FAILED", 422, "the label exceeds 200 cha
 };
 ```
 
-Adders: `Number(name, long)`, `Boolean(name, bool)`, `Key(name, string)`, `Code(name, string)`, `Identifier(name, Guid)`. Add a row
+Adders: `Number(name, long)`, `Boolean(name, bool)`, `Key(name, string)`, `Code(name, string)`, `Identifier(name, Guid)`,
+`DecimalNumber(name, decimal?)`. Add a row
 for every new reason (code, reason, parameters as `name:type`, English meaning, owner lane). Write `ErrorReason.Of("…")` and its
 adders as one fluent expression with literal names so the scan can read them.
 
@@ -157,6 +168,9 @@ meanings are the web app's current English titles where it has one, else the ser
 | `GENERATION_DEADLINE_PASSED` | — | — | Generation deadline passed | L-BE-TEXT (Exports) |
 | `GROUP_ADD_NOT_ALLOWED` | — | — | Group add not allowed | L-BE-TEXT (FormRecords, Imports) |
 | `GROUP_OCCURRENCE_COUNT` | — | — | Group occurrence count | L-BE-TEXT (FormRecords, Imports) |
+| `GROUP_OCCURRENCE_COUNT` | `ENTRY_COUNT_OUT_OF_RANGE` | groupKey:key, minEntries:number, maxEntries:number, givenEntries:number | The repeating section {groupKey} needs between {minEntries} and {maxEntries} entries; {givenEntries} were given | L-BE-TEXT (FormRecords) |
+| `GROUP_OCCURRENCE_COUNT` | `FIXED_ENTRY_COUNT` | groupKey:key, entries:number | The repeating section {groupKey} has exactly {entries} entries | L-BE-TEXT (FormRecords) |
+| `GROUP_OCCURRENCE_COUNT` | `TOO_MANY_ENTRIES` | groupKey:key, maxEntries:number | The repeating section {groupKey} allows at most {maxEntries} entries | L-BE-TEXT (FormRecords) |
 | `GROUP_REMOVE_NOT_ALLOWED` | — | — | Group remove not allowed | L-BE-TEXT (FormRecords) |
 | `GROUP_REORDER_NOT_ALLOWED` | — | — | Group reorder not allowed | L-BE-TEXT (FormRecords) |
 | `HISTORIC_KEY_UNAVAILABLE` | — | — | A key needed to read this version is not available; nothing was restored | L-BE-TEXT (FormRecords) |
@@ -242,6 +256,84 @@ meanings are the web app's current English titles where it has one, else the ser
 | `INVALID_LANGUAGE` | — | — | The default language is not supported | L-BE-TEXT (Organizations, UserPreferences) |
 | `INVALID_NUMBER_FORMAT` | — | — | The default number format preset is not in the catalog | L-BE-TEXT (Organizations, UserPreferences) |
 | `INVALID_REQUEST` | — | — | The request is not valid | L-BE-TEXT (framework); L-BE-TEXT (Api, Audit, Dashboard, Documents, Exports, FormDefinitions, FormDesigner, FormRecords, Identity, Imports, Organizations, RelatedForms, SecurityOperations, Sharing, Teams, UserPreferences); Authority pass-through (AuthorityErrorCodes) |
+| `INVALID_REQUEST` | `AFTER_REVISION_INVALID` | — | The version to continue after must be zero or a positive version number | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `ASSIGNEE_NOT_SECURITY_ADMINISTRATOR` | — | Incidents can be assigned only to a Security Administrator | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `ASSIGNMENT_CONFLICTING` | — | Choose an investigator or clear the assignment, not both | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `CHUNK_INDEX_OUT_OF_RANGE` | — | The upload chunk number is out of range | L-BE-TEXT (Documents) |
+| `INVALID_REQUEST` | `CHUNK_LENGTH_MISMATCH` | chunkIndex:number, expectedLength:number | Upload chunk {chunkIndex} must be exactly {expectedLength} bytes | L-BE-TEXT (Documents) |
+| `INVALID_REQUEST` | `CHUNK_TOO_LONG` | — | The upload chunk is longer than declared | L-BE-TEXT (Documents) |
+| `INVALID_REQUEST` | `COLLISION_CHOICE_REQUIRED` | — | Choose Exclude or Import as new for every group of possible duplicates | L-BE-TEXT (Imports) |
+| `INVALID_REQUEST` | `COLOUR_FORMAT_INVALID` | — | Colours must be written as #RRGGBB | L-BE-TEXT (Organizations) |
+| `INVALID_REQUEST` | `DISPLAY_NAME_IS_EMAIL` | — | A display name cannot be an email address | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `ENTRY_LISTED_TWICE` | groupKey:key | An entry of the repeating section {groupKey} is listed more than once | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `ENTRY_VALUES_MISSING` | groupKey:key | Every entry of the repeating section {groupKey} needs its values | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `EXPIRY_NOT_STATED` | — | Choose an expiry date or no expiry | L-BE-TEXT (Sharing) |
+| `INVALID_REQUEST` | `EXPIRY_OUT_OF_RANGE` | — | The requested expiry must be between one hour and five years from now | L-BE-TEXT (Sharing) |
+| `INVALID_REQUEST` | `EXPLANATION_LENGTH_INVALID` | minLength:number, maxLength:number | Write an explanation of {minLength} to {maxLength} characters | L-BE-TEXT (Organizations) |
+| `INVALID_REQUEST` | `EXPORT_INTENT_INVALID` | — | This kind of export is not supported | L-BE-TEXT (Exports) |
+| `INVALID_REQUEST` | `FIELD_ACCEPTS_NO_VALUES` | fieldKey:key, dataType:code | The field {fieldKey} (type {dataType}) does not accept values here | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `FIELD_HAS_NO_VALUE` | fieldKey:key | The field {fieldKey} has no saved value to share | L-BE-TEXT (Sharing) |
+| `INVALID_REQUEST` | `FIELD_IN_REPEATING_SECTION` | fieldKey:key | The field {fieldKey} belongs to a repeating section; enter it in an entry | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `FIELD_NOT_DOCUMENT_COLLECTION` | — | This field does not hold documents in this form version | L-BE-TEXT (Documents) |
+| `INVALID_REQUEST` | `FILE_NAME_INVALID` | maxLength:number | A plain file name of 1 to {maxLength} characters is required | L-BE-TEXT (Documents) |
+| `INVALID_REQUEST` | `FILTERS_NOT_SUPPORTED` | — | These filters cannot be used on the security-command timeline | L-BE-TEXT (Audit) |
+| `INVALID_REQUEST` | `FILTER_VALUE_INVALID` | filter:code | The value of the filter {filter} is not valid (filter codes: category, outcome, actorType, kind, state, uploadStatus, recordStatus, status, type, severity and the other list filters) | L-BE-TEXT (Audit) |
+| `INVALID_REQUEST` | `FORM_SCOPE_INVALID` | — | A whole-form export names one form and no individual records | L-BE-TEXT (Exports) |
+| `INVALID_REQUEST` | `IDEMPOTENCY_KEY_TOO_LONG` | — | The request key is too long; reload and try again | L-BE-TEXT (Teams) |
+| `INVALID_REQUEST` | `IDENTIFIER_FILTER_EMPTY` | — | An identifier filter cannot be empty | L-BE-TEXT (Audit) |
+| `INVALID_REQUEST` | `INCIDENT_ALREADY_CLOSED` | — | The incident is already closed; add a note instead | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `INCIDENT_SEARCH_FORMAT_INVALID` | — | Search by incident reference (INC-…), record reference (REC-…) or a full identifier | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `INCIDENT_STATUS_INVALID` | — | The incident status is not valid | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `INITIAL_ROLE_NOT_ALLOWED` | — | A new member can start with no role or the Designer role | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `INTERACTION_AGE_OUT_OF_RANGE` | minimum:number, maximum:number | The activity age must be between {minimum} and {maximum} seconds | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `LIFECYCLE_TRANSITION_UNKNOWN` | — | This record action is not known | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `LOGO_INVALID` | maxMebibytes:number | The logo must be a PNG of at most {maxMebibytes} MiB | L-BE-TEXT (Organizations) |
+| `INVALID_REQUEST` | `NEW_OWNER_AND_REASON_REQUIRED` | — | Choose exactly one new owner and give a reason | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `NOTE_LENGTH_INVALID` | minLength:number, maxLength:number | Write a note of {minLength} to {maxLength} characters | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `NOTHING_TO_CHANGE` | — | There is nothing to change | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `NOT_A_FIELD_OF_SECTION` | fieldKey:key, groupKey:key | The field {fieldKey} is not part of the repeating section {groupKey} | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `NOT_A_REPEATING_SECTION` | groupKey:key | {groupKey} is not a repeating section of this form version | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `NO_CHANGES_SUBMITTED` | — | Change at least one value or repeating section | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `ORGANIZATION_NAME_INVALID` | maxLength:number | An organization name of at most {maxLength} characters is required | L-BE-TEXT (Organizations) |
+| `INVALID_REQUEST` | `OWNER_CHANGE_KIND_INVALID` | — | This owner change is not supported | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `PAGE_SIZE_OUT_OF_RANGE` | minimum:number, maximum:number | The page size must be between {minimum} and {maximum} | L-BE-TEXT (Audit) |
+| `INVALID_REQUEST` | `PERIOD_END_BEFORE_START` | — | The end of the period must be after its start | L-BE-TEXT (Audit) |
+| `INVALID_REQUEST` | `PERSON_AND_REASON_REQUIRED` | — | Choose a person and give a reason | L-BE-TEXT (Organizations) |
+| `INVALID_REQUEST` | `POLICY_STATEMENT_LENGTH_INVALID` | minLength:number, maxLength:number | Write a policy statement of {minLength} to {maxLength} characters | L-BE-TEXT (Organizations) |
+| `INVALID_REQUEST` | `PREFERENCE_MODE_INVALID` | preference:code | Choose organization default, browser settings or an explicit value for {preference} (time_zone, date_format, number_format, language) | L-BE-TEXT (UserPreferences) |
+| `INVALID_REQUEST` | `PRESENCE_QUERY_SIZE_INVALID` | maximum:number | Ask for 1 to {maximum} people at a time | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `PROPOSAL_KIND_UNKNOWN` | — | This kind of proposal is not known | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `REASON_LENGTH_INVALID` | minLength:number, maxLength:number | Give a reason of {minLength} to {maxLength} characters | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `REASON_TOO_LONG` | maxLength:number | The reason can have at most {maxLength} characters | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `RECORD_LIST_SCOPE_INVALID` | maxRecords:number | A record-list export names 1 to {maxRecords} different records and no form | L-BE-TEXT (Exports) |
+| `INVALID_REQUEST` | `RELATIONSHIP_NOT_FOR_CHILD_FORM` | — | This related list does not hold records of this form | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `RELATIONSHIP_NOT_FOR_PARENT_RECORD` | — | This related list does not belong to this record | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `REMOVAL_REASON_REQUIRED` | — | A reason for the removal is required | L-BE-TEXT (RelatedForms) |
+| `INVALID_REQUEST` | `REPEATING_SECTION_LISTED_TWICE` | groupKey:key | The repeating section {groupKey} is listed more than once | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `REQUESTED_ROLE_INVALID` | — | Request Reader, Contributor or Manager access | L-BE-TEXT (Sharing) |
+| `INVALID_REQUEST` | `RESOLUTION_REQUIRED` | — | Explain the resolution before closing the incident | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `RESOLUTION_TOO_LONG` | maxLength:number | The resolution can have at most {maxLength} characters | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `ROLE_CHANGE_NEEDS_PROPOSAL` | — | The Organization Owner role changes only through a proposal approved by another owner | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `SCOPE_KIND_INVALID` | — | Export a whole form or a list of records | L-BE-TEXT (Exports) |
+| `INVALID_REQUEST` | `SEARCH_TEXT_TOO_LONG` | maxLength:number | The search text can have at most {maxLength} characters | L-BE-TEXT (Dashboard) |
+| `INVALID_REQUEST` | `SECTION_REQUEST_INVALID` | — | This section cannot be loaded | L-BE-TEXT (Audit) |
+| `INVALID_REQUEST` | `SELECTED_FIELDS_INVALID` | maxFields:number | Select 1 to {maxFields} different fields, or all readable fields | L-BE-TEXT (Exports) |
+| `INVALID_REQUEST` | `SHARE_REQUEST_INCOMPLETE` | — | Choose one recipient, a role and at least one field or document | L-BE-TEXT (Sharing) |
+| `INVALID_REQUEST` | `SORT_DIRECTION_INVALID` | — | Sort ascending or descending | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `SORT_FIELD_INVALID` | — | The list cannot be sorted by this column | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `TARGET_FORM_REQUIRED` | — | Choose a target form | L-BE-TEXT (Imports) |
+| `INVALID_REQUEST` | `TEAM_NAME_INVALID` | maxLength:number | A team name of at most {maxLength} characters is required | L-BE-TEXT (Teams) |
+| `INVALID_REQUEST` | `TEXT_HAS_CONTROL_CHARACTERS` | field:code | The {field} contains characters that are not allowed (preferred_name, job_title, display_name) | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `TEXT_SCALE_MODE_INVALID` | — | Choose organization default, browser settings or an allowed text size | L-BE-TEXT (Organizations) |
+| `INVALID_REQUEST` | `TEXT_TOO_LONG` | field:code, maxLength:number | The {field} can have at most {maxLength} characters (preferred_name, job_title, display_name) | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `TIME_ZONE_REQUIRED` | — | A time zone is required | L-BE-TEXT (Exports) |
+| `INVALID_REQUEST` | `UI_PREFERENCE_INVALID` | — | Choose an allowed text size and colour mode | L-BE-TEXT (Organizations) |
+| `INVALID_REQUEST` | `UNKNOWN_FIELD` | fieldKey:key | The field {fieldKey} is not part of this form | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `UPLOAD_SIZE_OR_TYPE_INVALID` | maxMebibytes:number | The file must be 1 byte to {maxMebibytes} MiB and have a content type | L-BE-TEXT (Documents) |
+| `INVALID_REQUEST` | `USER_IDS_INVALID` | — | The list of people is not valid | L-BE-TEXT (Identity) |
+| `INVALID_REQUEST` | `VALUES_TOO_LONG` | maxLength:number | A value can have at most {maxLength} characters | L-BE-TEXT (FormRecords) |
+| `INVALID_REQUEST` | `VALUE_ONLY_IN_EXPLICIT_MODE` | preference:code | A value for {preference} is allowed only when an explicit choice is selected | L-BE-TEXT (UserPreferences) |
+| `INVALID_REQUEST` | `VALUE_TOO_LONG` | fieldKey:key, maxLength:number | The value of {fieldKey} can have at most {maxLength} characters | L-BE-TEXT (FormRecords) |
 | `INVALID_TIME_ZONE` | — | — | The default time zone is not a supported IANA zone | L-BE-TEXT (Organizations, UserPreferences) |
 | `ITEM_IDENTITY_CHANGED` | — | — | Item identity changed | Authority pass-through (AuthorityErrorCodes) |
 | `ITEM_IDENTITY_REUSED` | — | — | Item identity reused | Authority pass-through (AuthorityErrorCodes) |
@@ -348,11 +440,14 @@ meanings are the web app's current English titles where it has one, else the ser
 | `RATE_LIMITED` | — | — | Too many requests; wait a moment and try again (429) | L-BE-TEXT (framework); L-BE-TEXT (Audit); Authority pass-through (AuthorityErrorCodes) |
 | `REASON_NOTE_NOT_ACCEPTED` | — | — | Plaintext Security Auditor reason notes are never accepted (D8-72); notes must be sealed by the business API | Authority pass-through (AuthorityErrorCodes) |
 | `REASON_REQUIRED` | — | — | A reason is required | L-BE-TEXT (FormRecords) |
+| `REASON_REQUIRED` | `REASON_LENGTH_INVALID` | minLength:number, maxLength:number | Give a reason of {minLength} to {maxLength} characters | L-BE-TEXT (FormRecords) |
+| `REASON_REQUIRED` | `REOPEN_REASON_REQUIRED` | — | A reason is required to reopen a submitted record | L-BE-TEXT (FormRecords) |
 | `RECORD_ENTRY_MISSING` | — | — | Record entry missing | L-BE-TEXT (Exports) |
 | `RECORD_IDENTITY_CHANGED` | — | — | Record identity changed | L-BE-TEXT (Exports) |
 | `RECORD_LIST_INDEX_INCOMPLETE` | — | — | Not every listed record has a current verified index entry | Authority pass-through (IndexedSearchErrorCodes) |
 | `RECORD_LIST_TOO_LARGE` | — | — | Too many records to list completely | L-BE-TEXT (FormRecords) |
 | `RECORD_NOT_EDITABLE` | — | — | This record is locked | L-BE-TEXT (FormRecords); Authority pass-through (AuthorityErrorCodes) |
+| `RECORD_NOT_EDITABLE` | `RECORD_STATUS_LOCKED` | recordStatus:code | This record is {recordStatus} and cannot be changed; reopen or unarchive it first | L-BE-TEXT (FormRecords) |
 | `RECORD_NOT_FOUND` | — | — | Record not found | L-BE-TEXT (Sharing) |
 | `RECORD_QUARANTINED` | — | — | A record on this page is quarantined | Authority pass-through (IndexedSearchErrorCodes) |
 | `RECORD_SET_MOVED` | — | — | Record set moved | L-BE-TEXT (Exports) |
@@ -365,13 +460,15 @@ meanings are the web app's current English titles where it has one, else the ser
 | `REQUEST_TOO_LARGE` | — | — | The request is larger than the service accepts (413) | L-BE-TEXT (framework) |
 | `RESOURCE_NOT_REGISTERED` | — | — | Resource not registered | Authority pass-through (AuthorityErrorCodes) |
 | `RESTORE_NO_CHANGES` | — | — | This version has the same values as the current record | L-BE-TEXT (FormRecords) |
-| `RESTORE_UNSUPPORTED` | — | — | Restore unsupported | L-BE-TEXT (FormRecords) |
-| `RESTORE_VALIDATION_FAILED` | — | — | The restored values do not pass the current form's rules ( | L-BE-TEXT (FormRecords) |
+| `RESTORE_UNSUPPORTED` | — | — | This version cannot be restored exactly | L-BE-TEXT (FormRecords) |
+| `RESTORE_UNSUPPORTED` | `SECTION_REMOVED_AND_CHANGED` | groupKey:key | The repeating section {groupKey} is no longer in the form and differs from this version, so the version cannot be restored exactly | L-BE-TEXT (FormRecords) |
+| `RESTORE_VALIDATION_FAILED` | — | — | The restored values would not pass the current form's rules (the rule's own reason is carried along) | L-BE-TEXT (FormRecords) |
 | `RETAINED_FIELD_APPROVALS_DISABLED` | — | — | Approvals of fields that are no longer in the form are disabled in this environment | Authority pass-through (AuthorityErrorCodes) |
 | `ROLE_ALREADY_HELD` | — | — | The person already has this role | Authority pass-through (AuthorityErrorCodes) |
 | `ROLE_NOT_HELD` | — | — | The person does not have this role | Authority pass-through (AuthorityErrorCodes) |
 | `SEARCH_CAPACITY_EXCEEDED` | — | — | Stored search results are at capacity; try again shortly | Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_FIELD_NOT_ALLOWED` | — | — | Search field not allowed | L-BE-TEXT (Search); Authority pass-through (IndexedSearchErrorCodes) |
+| `SEARCH_FIELD_NOT_ALLOWED` | `CONDITION_FIELD_NOT_ALLOWED` | conditionNumber:number | Condition {conditionNumber}: this field cannot be searched | L-BE-TEXT (Search) |
 | `SEARCH_INDEX_DERIVATION_FAILED` | — | — | Search index derivation failed | Authority pass-through (AuthorityErrorCodes) |
 | `SEARCH_INDEX_INCONSISTENT` | — | — | The search index is quarantined | Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_INDEX_NOT_PRESENT` | — | — | The organization has no search index | Authority pass-through (AuthorityErrorCodes) |
@@ -379,13 +476,49 @@ meanings are the web app's current English titles where it has one, else the ser
 | `SEARCH_INDEX_QUARANTINED` | — | — | The search index is quarantined; a SearchProjectionRebuild is required | Authority pass-through (AuthorityErrorCodes) |
 | `SEARCH_INDEX_VERIFICATION_OVERDUE` | — | — | Search index verification is overdue; indexed search is suspended | Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_OPERATOR_NOT_SUPPORTED` | — | — | Search operator not supported | L-BE-TEXT (Search); Authority pass-through (IndexedSearchErrorCodes) |
+| `SEARCH_OPERATOR_NOT_SUPPORTED` | `CONDITION_OPERATOR_NOT_SUPPORTED` | conditionNumber:number | Condition {conditionNumber}: this comparison is not supported for this kind of value | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | — | — | Search request invalid | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_BOUNDS_REQUIRED` | conditionNumber:number | Condition {conditionNumber}: enter both the lower and the upper bound | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_BOUNDS_REVERSED` | conditionNumber:number | Condition {conditionNumber}: the lower bound is after the upper bound | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_EMPTY` | conditionNumber:number | Condition {conditionNumber} is empty | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_FIELD_REQUIRED` | conditionNumber:number | Condition {conditionNumber}: choose a field | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_REQUIRED` | — | Add at least one condition | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_TAKES_NO_VALUE` | conditionNumber:number | Condition {conditionNumber}: this condition takes no value | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_TEXT_LENGTH_INVALID` | conditionNumber:number, maxLength:number | Condition {conditionNumber}: enter 1 to {maxLength} characters | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_TEXT_TOO_SHORT` | conditionNumber:number, minLength:number | Condition {conditionNumber}: enter at least {minLength} characters | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_VALUE_INVALID` | conditionNumber:number, valueType:code | Condition {conditionNumber}: the value is not a valid {valueType} (String, Integer, Decimal, Date, DateTime, Boolean, Option) | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_VALUE_REQUIRED` | conditionNumber:number | Condition {conditionNumber}: enter a value | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CONDITION_VALUE_TYPE_UNKNOWN` | conditionNumber:number | Condition {conditionNumber}: the kind of value is not known | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `CURSOR_REQUIRED` | — | The next page cannot be loaded; run the search again | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `FILTER_VALUE_INVALID` | filter:code | The value of the filter {filter} is not valid (filter codes: category, outcome, actorType, kind, state, uploadStatus, recordStatus, status, type, severity and the other list filters) | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `FORM_REQUIRED` | — | Select a form: advanced search runs over one form | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `PAGE_SIZE_NOT_OFFERED` | — | Show 10, 25, 50 or 100 results per page | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `REQUEST_BODY_REQUIRED` | — | The search request is empty | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `RESULT_PAGE_INVALID` | — | This page of results is no longer valid; run the search again | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `SORT_DIRECTION_INVALID` | — | Sort ascending or descending | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `SORT_FIELD_INVALID` | — | The list cannot be sorted by this column | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `TOO_MANY_CONDITIONS` | maxConditions:number | At most {maxConditions} conditions are allowed | L-BE-TEXT (Search) |
 | `SEARCH_SEAL_UNAVAILABLE` | — | — | No search seal signer is configured | Authority pass-through (AuthorityErrorCodes) |
 | `SEARCH_SESSION_INVALID` | — | — | The session is not valid | Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_SNAPSHOT_CHANGED` | — | — | Search snapshot changed | L-BE-TEXT (Search); Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_SNAPSHOT_NOT_FOUND` | — | — | No such search result | Authority pass-through (IndexedSearchErrorCodes) |
 | `SEARCH_VERIFICATION_LIMIT` | — | — | Search verification limit | L-BE-TEXT (Search); Authority pass-through (IndexedSearchErrorCodes) |
+| `SEARCH_VERIFICATION_LIMIT` | `VERIFICATION_LIMIT_REACHED` | limitKind:code | The search covers too many records to verify completely ({limitKind}: records, bytes, time, discoverable, items or results); narrow it | L-BE-TEXT (Search) |
 | `SEARCH_VERIFICATION_UNAVAILABLE` | — | — | Search verification unavailable | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `AUTHORITY_GATE_CLOSED` | — | Access is being updated; search again shortly | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `AUTHORITY_UNAVAILABLE` | — | The authorization authority is unavailable; search again shortly | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `AWAITING_ARCHIVE` | — | Some records are still being archived; search again shortly | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `EXECUTION_EVIDENCE_UNAVAILABLE` | — | The search could not be recorded; search again shortly | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `FORM_PUBLICATION_PENDING` | — | Search on this form is unavailable until its latest published version is registered | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `PREDICATE_VALUE_ENCRYPTED` | — | An encrypted value cannot be searched | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `RECORD_NOT_VERIFIED` | — | A record in scope could not be verified; no results are shown | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `RECORD_QUARANTINED` | — | A record in scope is quarantined; no results are shown | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `RECORD_VERIFICATION_FAILED` | — | A record in scope failed verification; no results are shown | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `SEARCH_CAPACITY_EXCEEDED` | — | Too many searches are running; search again shortly | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `SEARCH_INDEX_INCONSISTENT` | — | The search index is being repaired; search again later | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `SEARCH_INDEX_NOT_READY` | — | The search index is not ready yet; search again later | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `SEARCH_INDEX_VERIFICATION_OVERDUE` | — | The search index is overdue for verification; search is suspended | L-BE-TEXT (Search) |
+| `SEARCH_VERIFICATION_UNAVAILABLE` | `TRUSTED_SEARCH_NOT_ENABLED` | — | Advanced field search is not available in this organization | L-BE-TEXT (Search) |
 | `SECURITY_ADMINISTRATION_FORBIDDEN` | — | — | Archive health is available to Security Administrators and Security Auditors | L-BE-TEXT (Audit) |
 | `SECURITY_ADMINISTRATOR_EXISTS` | — | — | The target is already a Security Administrator | Authority pass-through (AuthorityErrorCodes) |
 | `SELF_CHANGE_FORBIDDEN` | — | — | You cannot change your own roles or membership | Authority pass-through (AuthorityErrorCodes) |
@@ -415,6 +548,18 @@ meanings are the web app's current English titles where it has one, else the ser
 | `UPLOAD_SESSION_EXPIRED` | — | — | The upload session expired; start a new upload | L-BE-TEXT (Documents, Imports) |
 | `UPLOAD_SESSION_NOT_OPEN` | — | — | Upload session not open | L-BE-TEXT (Documents, Imports) |
 | `VALIDATION_FAILED` | — | — | Some values are not valid | L-BE-TEXT (FormRecords, Imports) |
+| `VALIDATION_FAILED` | `BOOLEAN_REQUIRED` | fieldKey:key | The field {fieldKey} must be yes or no | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `DATE_FORMAT_INVALID` | fieldKey:key | The field {fieldKey} must be a date | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `DATE_OUT_OF_RANGE` | fieldKey:key | The date in {fieldKey} is outside the allowed range | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `DATE_TIME_FORMAT_INVALID` | fieldKey:key | The field {fieldKey} must be a date and time | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `DECIMAL_FORMAT_INVALID` | fieldKey:key, maxFractionDigits:number | The field {fieldKey} must be a number with at most {maxFractionDigits} decimal places | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `INTEGER_REQUIRED` | fieldKey:key | The field {fieldKey} must be a whole number | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `LENGTH_OUT_OF_RANGE` | fieldKey:key, minLength:number, maxLength:number | The field {fieldKey} must have {minLength} to {maxLength} characters | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `NUMBER_OUT_OF_RANGE` | fieldKey:key, minimum:decimal, maximum:decimal | The number in {fieldKey} must be between {minimum} and {maximum} (a bound that is not configured is absent) | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `OPTION_UNKNOWN` | fieldKey:key | The choice in {fieldKey} is not one of its options | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `PATTERN_MISMATCH` | fieldKey:key | The field {fieldKey} is not in the required format | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `REQUIRED_VALUE_MISSING` | — | Some required fields are empty (the fields are named in field_keys) | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `UUID_FORMAT_INVALID` | fieldKey:key | The field {fieldKey} must be an identifier | L-BE-TEXT (FormRecords) |
 | `VERIFIER_NOT_CONFIGURED` | — | — | No field-protection verifier credential is configured for this host | L-BE-TEXT (Common) |
 | `VERSION_CHANGED` | — | — | The version you reviewed is not the version the Authority lists; review the restore again | L-BE-TEXT (FormRecords) |
 | `VERSION_IS_CURRENT` | — | — | This is the current version; there is nothing to restore | L-BE-TEXT (FormRecords) |
@@ -439,3 +584,547 @@ codes (phase 2 removes it). `null` means no action is shown (unknown actor, noth
 | `DocumentAdded` | — | Document added | L-BE-TEXT (FormRecords) |
 | `DocumentRemoved` | — | Document removed | L-BE-TEXT (FormRecords) |
 | `Restored` | restoredFromVersion:number | Restored version {restoredFromVersion} (without the parameter: Restored an earlier version) | L-BE-TEXT (FormRecords) |
+
+## Audit actions
+
+Audit explorer (PG-054/055) and record activity: the server returns the action code (`action`); the client renders its label and
+description from these rows. `actionLabel` and the catalog `description` in responses are deprecated English fallbacks. An action not
+in the catalog is shown as `Recognized = false` (envelope only). `FORM_TRANSLATIONS_PUBLISHED` and `FORM_DEFINITION_TRANSLATIONS_UPDATED`
+are the C14 actions requested by L-BE-FORMS (codes and counts only).
+
+| Action | English label | English description | Owner lane |
+|---|---|---|---|
+| `ACCESS_DENIED` | Access denied | An operation was refused. | L-BE-TEXT (Audit) |
+| `ACCESS_REQUEST_CANCELLED` | Access request cancelled | The requester cancelled their access request. | L-BE-TEXT (Audit) |
+| `ACCESS_REQUEST_DECLINED` | Access request declined | An owner or access manager declined an access request. | L-BE-TEXT (Audit) |
+| `ACCESS_REQUEST_FULFILLED` | Access request fulfilled | An access request was fulfilled by a share committed by the Authority. | L-BE-TEXT (Audit) |
+| `ACCESS_REQUEST_SUBMITTED` | Access requested | A member asked for more access to a record they can discover. | L-BE-TEXT (Audit) |
+| `AUDIT_EVENTS_VIEWED` | Audit explorer page viewed | A page of the audit explorer was served after the Authority authorized and recorded the access. | L-BE-TEXT (Audit) |
+| `AUDIT_EVENT_VIEWED` | Audit event viewed | An audit event's detail was served after the Authority authorized and recorded the access. | L-BE-TEXT (Audit) |
+| `CHILD_RECORD_LINKED` | Child record linked | A child record was created and linked to a parent record. | L-BE-TEXT (Audit) |
+| `CHILD_RECORD_UNLINKED` | Child record unlinked | A child record was unlinked from its parent; its data is retained. | L-BE-TEXT (Audit) |
+| `DECRYPTION_FAILED` | Decryption failed | A protected value or document could not be decrypted; nothing was released. | L-BE-TEXT (Audit) |
+| `DOCUMENT_DOWNLOADED` | Document downloaded | An authorized document download was released. | L-BE-TEXT (Audit) |
+| `DOCUMENT_DOWNLOAD_FAILED` | Document download stopped | A streaming download was stopped because the Authority re-check no longer released the document (CONS-23). | L-BE-TEXT (Audit) |
+| `DOCUMENT_PROCESSED` | Document processed | A document was scanned clean and encrypted and awaits its manifest commit. | L-BE-TEXT (Audit) |
+| `DOCUMENT_READY` | Document added | A document version was committed into the record manifest. | L-BE-TEXT (Audit) |
+| `DOCUMENT_REJECTED` | Document rejected | A document was rejected (malware scanner verdict or expired upload session). | L-BE-TEXT (Audit) |
+| `DOCUMENT_REMOVED` | Document removed | A document was removed from the accepted content; its bytes are retained. | L-BE-TEXT (Audit) |
+| `DOCUMENT_UPLOAD_STARTED` | Upload started | An upload session was opened. | L-BE-TEXT (Audit) |
+| `EXPORT_CANCELLED` | Export cancelled | The requester cancelled an export; the Authority revoked its authorization. | L-BE-TEXT (Audit) |
+| `EXPORT_DOWNLOADED` | Export download completed | The server finished streaming an export download (not proof that the client saved it). | L-BE-TEXT (Audit) |
+| `EXPORT_DOWNLOAD_FAILED` | Export download stopped | An export download was refused or stopped by a re-check or a verification failure. | L-BE-TEXT (Audit) |
+| `EXPORT_DOWNLOAD_STARTED` | Export download started | An authorized export download passed every verification and started streaming. | L-BE-TEXT (Audit) |
+| `EXPORT_EXPIRED` | Export expired | An export reached its expiry or generation deadline; its authorization was revoked and its parts are purged. | L-BE-TEXT (Audit) |
+| `EXPORT_FAILED` | Export failed | An export failed. | L-BE-TEXT (Audit) |
+| `EXPORT_GENERATED` | Export generated | An export was published: the Authority bound and signed its manifest. | L-BE-TEXT (Audit) |
+| `EXPORT_INVALIDATED` | Export invalidated | An export was invalidated (access, scope or content changed, or the artifact failed verification). | L-BE-TEXT (Audit) |
+| `EXPORT_RECORD_INCLUDED` | Record included in export | A verified record was written into an export artifact. | L-BE-TEXT (Audit) |
+| `EXPORT_REFUSED` | Export refused | An export request was refused (one non-enumerating answer to the requester). | L-BE-TEXT (Audit) |
+| `EXPORT_REQUESTED` | Export requested | An export of the caller's authorized projection was authorized by the Authority and queued. | L-BE-TEXT (Audit) |
+| `FIELD_CONFIGURATION_CHANGED` | Field settings changed | A field's catalog settings changed; its identity, key and type are unchanged. | L-BE-TEXT (Audit) |
+| `FIELD_DECLASSIFIED` | Field declassified | A field was declassified by an organization administrator; it stays encrypted until a distinct administrator releases it. | L-BE-TEXT (Audit) |
+| `FIELD_OPTIONS_CHANGED` | Field options changed | A field's dropdown options changed or were synchronized from a shared list; ids, keys and stored selections are unchanged. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_DOWNGRADED` | Field encryption released | A field was released from application encryption; a decryption migration was queued. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_DOWNGRADE_CANCELLED` | Encryption release cancelled | An encryption release was cancelled; values already decrypted are re-encrypted by a rollback migration. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_MIGRATION_COMPLETED` | Protection migration completed | The protection migration of a field completed. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_MIGRATION_FAILED` | Protection migration failed | The protection migration of a field did not complete; the field is not claimed converted. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_MIGRATION_RECORD_FAILED` | Protection migration record failed | A record could not be converted after bounded attempts; the field is not fully converted. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_MIGRATION_RETRIED` | Protection migration retried | Failed records of a protection migration were queued again. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_MIGRATION_STARTED` | Protection migration started | A background migration of the field's existing values was queued. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_RECONCILIATION_ATTESTED` | Protection reconciliation finished | The Authority's reconciliation of a field finished; see the state for whether completion was attested (current versions only). | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_RECONCILIATION_REQUESTED` | Protection reconciliation requested | A reconciliation of the field against the Authority's complete record population was queued. | L-BE-TEXT (Audit) |
+| `FIELD_PROTECTION_STRENGTHENED` | Field protection strengthened | A field's classification or protection was strengthened (audited migration). | L-BE-TEXT (Audit) |
+| `FIELD_SEARCHERS_CHANGED` | Field search access changed | Who may search the form's fields changed. | L-BE-TEXT (Audit) |
+| `FIELD_SEARCH_APPROVED` | Field search approved | Plaintext value search was approved for a field. | L-BE-TEXT (Audit) |
+| `FIELD_SEARCH_WITHDRAWN` | Field search withdrawn | A plaintext value search approval was withdrawn for a field. | L-BE-TEXT (Audit) |
+| `FIELD_VALUES_DEPROTECTED` | Field values decrypted | Encrypted values of a field were re-written as typed plaintext in a new accepted content revision. | L-BE-TEXT (Audit) |
+| `FIELD_VALUES_REPROTECTED` | Field values encrypted | Plaintext values of a field were re-sealed as ciphertext in a new accepted content revision. | L-BE-TEXT (Audit) |
+| `FORM_ACCESS_GRANTED` | Form access granted | A user or team may now create records with the form (committed by the Authority). | L-BE-TEXT (Audit) |
+| `FORM_ACCESS_REVOKED` | Form access revoked | A user or team may no longer create records with the form (committed by the Authority). | L-BE-TEXT (Audit) |
+| `FORM_CREATED` | Form created | A form definition was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
+| `FORM_DEFINITION_TRANSLATIONS_UPDATED` | Form name translations changed | The translations of the form's name and description changed; no translated text is recorded. | L-BE-TEXT (Audit) |
+| `FORM_DRAFT_UPDATED` | Form draft changed | The form's draft changed (layout saved, restored from a version, a field, repeating group or related list defined). | L-BE-TEXT (Audit) |
+| `FORM_RENAMED` | Form renamed | The form's display name changed; identity, versions, records and permissions are unchanged. | L-BE-TEXT (Audit) |
+| `FORM_TRANSLATIONS_PUBLISHED` | Form translations published | A published form version's translations or source language changed; no translated text is recorded. | L-BE-TEXT (Audit) |
+| `FORM_VERSION_AUTHORITY_PUBLICATION_ABANDONED` | Unpublished version withdrawn from the Authority | A version staged with the Authorization Authority was never published, so it was withdrawn; nothing was registered. | L-BE-TEXT (Audit) |
+| `FORM_VERSION_AUTHORITY_REGISTERED` | Form version registered | A published form version was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
+| `FORM_VERSION_AUTHORITY_REGISTRATION_FAILED` | Form version registration failed | A published form version could not be registered with the Authorization Authority; field search on the form stays unavailable until it is. | L-BE-TEXT (Audit) |
+| `FORM_VERSION_BEHAVIOR_CHANGED` | Form version behaviour changed | Which published layout the form's records are viewed and edited with changed; no record, value or version changed. | L-BE-TEXT (Audit) |
+| `FORM_VERSION_PUBLISHED` | Form version published | An immutable form version was published. | L-BE-TEXT (Audit) |
+| `IMPORT_APPROVED` | Import approved | The importer approved the dry run with step-up; the Authority bound the approved item set. | L-BE-TEXT (Audit) |
+| `IMPORT_ARTIFACTS_ERASED` | Import artifacts erased | Source parts, reports and the sealed job seed were deleted and their keys erased. | L-BE-TEXT (Audit) |
+| `IMPORT_CANCELLED` | Import cancelled | The importer cancelled the import; the Authority revoked its authorization. | L-BE-TEXT (Audit) |
+| `IMPORT_COMPLETED` | Import completed | Every approved item of the import was committed (Authority evidence). | L-BE-TEXT (Audit) |
+| `IMPORT_DOCUMENT_REJECTED` | Import document rejected | A document version of an import was rejected by the document pipeline and is never visible. | L-BE-TEXT (Audit) |
+| `IMPORT_DRY_RUN_COMPLETED` | Import dry run completed | A no-write dry run validated the import source against the target form. | L-BE-TEXT (Audit) |
+| `IMPORT_DUPLICATES_RESOLVED` | Import duplicates resolved | The importer chose explicitly how each duplicate collision group is handled. | L-BE-TEXT (Audit) |
+| `IMPORT_EXPIRED` | Import expired | The sweeper revoked an expired or abandoned import authorization. | L-BE-TEXT (Audit) |
+| `IMPORT_FAILED` | Import failed | The import stopped on a security, integrity, permission or Authority failure. | L-BE-TEXT (Audit) |
+| `IMPORT_OUTCOMES_RECONCILED` | Import outcomes reconciled | An import that ended without readable Authority evidence had its row outcomes and counts derived from the Authority's evidence afterwards. | L-BE-TEXT (Audit) |
+| `IMPORT_PARTIALLY_COMPLETED` | Import partially completed | The import ended with per-item data errors or rejected documents (Authority evidence). | L-BE-TEXT (Audit) |
+| `IMPORT_PAUSED` | Import paused | Processing of an import paused (retryable). | L-BE-TEXT (Audit) |
+| `IMPORT_QUARANTINED` | Import quarantined | The import stopped on an integrity incident. | L-BE-TEXT (Audit) |
+| `IMPORT_RECONCILIATION_UNRESOLVED` | Import reconciliation unresolved | An ended import's outcomes or duplicate ledger could not be reconciled from the Authority's evidence; its source record keys stay held for other imports until it is reconciled or an operator resolves it (Phase C16). | L-BE-TEXT (Audit) |
+| `IMPORT_REPORT_DOWNLOADED` | Import report downloaded | The importer downloaded an import report. | L-BE-TEXT (Audit) |
+| `IMPORT_RESUMED` | Import resumed | Processing of an import resumed from its last committed item. | L-BE-TEXT (Audit) |
+| `IMPORT_RETRIED` | Import retried | A refused registration batch was retried under the next attempt number. | L-BE-TEXT (Audit) |
+| `IMPORT_SESSION_REBOUND` | Import session rebound | The import authorization was rebound to the importer's new session with step-up. | L-BE-TEXT (Audit) |
+| `IMPORT_SOURCE_REJECTED` | Import source rejected | The import source was refused (scan, format or limit). | L-BE-TEXT (Audit) |
+| `IMPORT_SOURCE_UPLOADED` | Import source uploaded | The import source was uploaded, encrypted at rest and identified. | L-BE-TEXT (Audit) |
+| `IMPORT_STALE` | Import stale | The target form version or layout changed; the import needs a new dry run and approval. | L-BE-TEXT (Audit) |
+| `IMPORT_SUBMITTED` | Import submitted | An import job was created for a target form. | L-BE-TEXT (Audit) |
+| `MEMBERSHIP_DISABLED` | Membership disabled | A membership was disabled; sessions were revoked and roles and shares kept. | L-BE-TEXT (Audit) |
+| `MEMBERSHIP_ENABLED` | Membership re-enabled | A membership was re-enabled. | L-BE-TEXT (Audit) |
+| `MEMBERSHIP_REQUESTED` | Membership requested | A membership was requested and awaits two operator approvals. | L-BE-TEXT (Audit) |
+| `MEMBERSHIP_REQUEST_CANCELLED` | Membership request cancelled | A pending membership request was cancelled. | L-BE-TEXT (Audit) |
+| `MEMBERSHIP_REQUEST_REPLACED` | Membership request edited | A pending membership request was replaced by a new request awaiting two operator approvals. | L-BE-TEXT (Audit) |
+| `MEMBER_OWNED_RECORDS_VIEWED` | Member's owned records listed | The records a member owns were listed for reassignment. | L-BE-TEXT (Audit) |
+| `OPTION_LIST_CHANGED` | Shared option list changed | A shared option list was created or changed; fields keep their own copies until they sync. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_LOGO_REPLACED` | Organization logo replaced | The organization logo was replaced. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_LOGO_UPLOADED` | Organization logo uploaded | The organization logo was uploaded. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_OWNER_CHANGE_PROPOSED` | Owner change proposed | An organization owner change was proposed and needs a second owner. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_ROLE_GRANTED` | Organization role granted | An organization role was granted (committed by the Authority). | L-BE-TEXT (Audit) |
+| `ORGANIZATION_ROLE_REVOKED` | Organization role revoked | An organization role was revoked (committed by the Authority). | L-BE-TEXT (Audit) |
+| `ORGANIZATION_SECURITY_POLICY_UPDATED` | Data-protection policy changed | The organization's data-protection policy was changed by an organization owner. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_SETTINGS_UPDATED` | Organization settings changed | The organization's regional defaults or branding changed. | L-BE-TEXT (Audit) |
+| `RECORD_ACCESS_GRANTED` | Record shared | A field-scoped share was committed by the Authority. | L-BE-TEXT (Audit) |
+| `RECORD_ACCESS_REVOKED` | Record share revoked | A share was revoked at the Authority barrier. | L-BE-TEXT (Audit) |
+| `RECORD_ARCHIVED` | Record archived | The record's status changed. | L-BE-TEXT (Audit) |
+| `RECORD_CREATED` | Record created | A record was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
+| `RECORD_EXPORTERS_CHANGED` | Record export permission changed | Who may export the form's records changed (users only; committed by the Authority). | L-BE-TEXT (Audit) |
+| `RECORD_IMPORTERS_CHANGED` | Record import permission changed | Who may import records into the form changed (users only; committed by the Authority). | L-BE-TEXT (Audit) |
+| `RECORD_LIFECYCLE_DENIED` | Record status change refused | A record status change was refused. | L-BE-TEXT (Audit) |
+| `RECORD_OWNERSHIP_HISTORY_VIEWED` | Ownership history viewed | A record's ownership history was viewed. | L-BE-TEXT (Audit) |
+| `RECORD_OWNERSHIP_TRANSFERRED` | Record ownership transferred | The record's owner changed. | L-BE-TEXT (Audit) |
+| `RECORD_REOPENED` | Record reopened | The record's status changed. | L-BE-TEXT (Audit) |
+| `RECORD_SUBMITTED` | Record submitted | The record's status changed. | L-BE-TEXT (Audit) |
+| `RECORD_UNARCHIVED` | Record unarchived | The record's status changed. | L-BE-TEXT (Audit) |
+| `RECORD_UPDATED` | Record edited | A new accepted content revision of the record was committed. | L-BE-TEXT (Audit) |
+| `RECORD_VERSION_RESTORED` | Earlier record version restored | An earlier version of the record was restored as a new revision. | L-BE-TEXT (Audit) |
+| `RECORD_VERSION_VIEWED` | Earlier record version viewed | An earlier verified version of the record was opened read-only. | L-BE-TEXT (Audit) |
+| `RECORD_VIEWED` | Record viewed | A verified record was read. | L-BE-TEXT (Audit) |
+| `SECURITY_ADMINISTRATOR_APPOINTED` | Security Administrator appointed | A member was appointed Security Administrator. | L-BE-TEXT (Audit) |
+| `SECURITY_ADMINISTRATOR_REMOVED` | Security Administrator removed | A member's Security Administrator role was removed. | L-BE-TEXT (Audit) |
+| `SECURITY_AUDITOR_APPOINTED` | Security Auditor appointed | A member was appointed Security Auditor. | L-BE-TEXT (Audit) |
+| `SECURITY_AUDITOR_REMOVED` | Security Auditor removed | A member's Security Auditor role was removed. | L-BE-TEXT (Audit) |
+| `SECURITY_INCIDENT_ASSIGNED` | Security incident assigned | A security incident's investigator changed. | L-BE-TEXT (Audit) |
+| `SECURITY_INCIDENT_DETECTED` | Security incident detected | A verification problem was observed while serving a request. | L-BE-TEXT (Audit) |
+| `SECURITY_INCIDENT_NOTE_ADDED` | Investigation note added | An investigation note was added; its text is not in the audit. | L-BE-TEXT (Audit) |
+| `SECURITY_INCIDENT_STATUS_CHANGED` | Security incident status changed | A security incident's status changed. | L-BE-TEXT (Audit) |
+| `SECURITY_INCIDENT_VIEWED` | Security incident viewed | A security incident was viewed. | L-BE-TEXT (Audit) |
+| `TEAM_MEMBERSHIP_OPERATION_RECHECKED` | Team membership operation rechecked | A team membership operation was checked again; no command was submitted. | L-BE-TEXT (Audit) |
+| `TEAM_MEMBERSHIP_OPERATION_REVIEWED` | Team membership failure reviewed | A team membership operation failure was reviewed by an administrator. | L-BE-TEXT (Audit) |
+| `TEAM_MEMBERSHIP_PROJECTION_DRIFT` | Team roster corrected | The team roster differed from the Authority at the same membership revision and was corrected to the Authority state. | L-BE-TEXT (Audit) |
+| `TEAM_MEMBERSHIP_RECONCILIATION_FAILED` | Team membership reconciliation failed | A team membership command could not be reconciled with the Authority. | L-BE-TEXT (Audit) |
+| `TEAM_RENAMED` | Team renamed | A team's display label changed; Authority membership is unchanged. | L-BE-TEXT (Audit) |
+| `USER_PREFERENCES_UPDATED` | Personal preferences changed | A member changed their regional preferences (modes only). | L-BE-TEXT (Audit) |
+| `USER_PROFILE_UPDATED` | Profile updated | A member's profile was updated. | L-BE-TEXT (Audit) |
+
+## Audit metadata keys
+
+Metadata items carry their catalog `key`; the client labels them from these rows (`label` in responses is a deprecated fallback).
+Withheld items now also carry `key` and `policyCode`. Phase 3: a boolean item carries `booleanValue` (true/false), its authoritative
+value for the client; its `value` "Yes"/"No" is a deprecated English fallback. Kinds: Identifier, Count, Status, Code (a comma-separated list of codes is shown
+as a list), DirectoryName, or Withheld with its policy code. A key whose English label differs by action is also listed per action
+(column Action); the client prefers the per-action row.
+
+| Key | Action | Kind | English label | Owner lane |
+|---|---|---|---|---|
+| `accessKind` | — | Code | Access kind | L-BE-TEXT (Audit) |
+| `added` | — | Count | Options added | L-BE-TEXT (Audit) |
+| `addedElements` | — | Count | Elements added | L-BE-TEXT (Audit) |
+| `approvalReference` | — | Withheld FREE_TEXT | Approval reference | L-BE-TEXT (Audit) |
+| `approvalScope` | — | Code | Approval scope | L-BE-TEXT (Audit) |
+| `approvedItemCount` | — | Count | Approved items | L-BE-TEXT (Audit) |
+| `approverUserId` | — | Identifier | Approver | L-BE-TEXT (Audit) |
+| `assigneeUserId` | — | Identifier | Investigator | L-BE-TEXT (Audit) |
+| `attachmentVersionIds` | — | Count | Document versions | L-BE-TEXT (Audit) |
+| `attemptCount` | — | Count | Attempts | L-BE-TEXT (Audit) |
+| `attemptNumber` | — | Count | Attempt | L-BE-TEXT (Audit) |
+| `attempts` | — | Count | Attempts | L-BE-TEXT (Audit) |
+| `attestationId` | — | Identifier | Attestation | L-BE-TEXT (Audit) |
+| `authorityCommandId` | — | Identifier | Authority command | L-BE-TEXT (Audit) |
+| `authorityCommandOperationId` | — | Identifier | Operation | L-BE-TEXT (Audit) |
+| `authorityJournalRevision` | — | Count | Authority audit-stream revision | L-BE-TEXT (Audit) |
+| `authorizationRevision` | — | Count | Authorization revision | L-BE-TEXT (Audit) |
+| `behaviourChanges` | — | Count | Behaviour changes | L-BE-TEXT (Audit) |
+| `businessMissingRecordCount` | — | Count | Records missing in the application | L-BE-TEXT (Audit) |
+| `businessOnlyRecordCount` | — | Count | Records only in the application | L-BE-TEXT (Audit) |
+| `cancelledMigrationId` | — | Identifier | Cancelled migration | L-BE-TEXT (Audit) |
+| `change` | — | Code | Change | L-BE-TEXT (Audit) |
+| `changeReason` | — | Withheld FREE_TEXT | Change reason | L-BE-TEXT (Audit) |
+| `changedFieldKeys` | — | Withheld DESIGN_LABEL | Changed fields | L-BE-TEXT (Audit) |
+| `changedFields` | — | Code | Changed profile fields | L-BE-TEXT (Audit) |
+| `changedTranslationCount` | — | Count | Changed translations | L-BE-TEXT (Audit) |
+| `changes` | — | Count | Changes | L-BE-TEXT (Audit) |
+| `childFormDefinitionId` | — | Identifier | Child form | L-BE-TEXT (Audit) |
+| `chunkCount` | — | Count | Chunks | L-BE-TEXT (Audit) |
+| `classification` | — | Code | Classification | L-BE-TEXT (Audit) |
+| `clearedFieldKeys` | — | Withheld DESIGN_LABEL | Cleared fields | L-BE-TEXT (Audit) |
+| `code` | — | Code | Refusal code | L-BE-TEXT (Audit) |
+| `commandId` | — | Identifier | Authority command | L-BE-TEXT (Audit) |
+| `commandKind` | — | Code | Command kind | L-BE-TEXT (Audit) |
+| `committedItemCount` | — | Count | Committed items | L-BE-TEXT (Audit) |
+| `complete` | — | Status | Complete projection | L-BE-TEXT (Audit) |
+| `completedRecordCount` | — | Count | Records completed | L-BE-TEXT (Audit) |
+| `compliantRecordCount` | — | Count | Compliant records | L-BE-TEXT (Audit) |
+| `conditionCode` | — | Code | Condition | L-BE-TEXT (Audit) |
+| `contentRevision` | — | Count | Content revision | L-BE-TEXT (Audit) |
+| `convertedValueCount` | — | Count | Values converted | L-BE-TEXT (Audit) |
+| `correctedRowCount` | — | Count | Rows corrected | L-BE-TEXT (Audit) |
+| `current.defaultCountryCode` | — | Code | Country | L-BE-TEXT (Audit) |
+| `current.defaultDateFormatPresetKey` | — | Code | Date format | L-BE-TEXT (Audit) |
+| `current.defaultIanaTimeZoneId` | — | Code | Time zone | L-BE-TEXT (Audit) |
+| `current.defaultLanguageCode` | — | Code | Language | L-BE-TEXT (Audit) |
+| `current.defaultNumberFormatPresetKey` | — | Code | Number format | L-BE-TEXT (Audit) |
+| `currentContentRevision` | — | Count | Current revision | L-BE-TEXT (Audit) |
+| `currentFormVersionId` | — | Identifier | Current version | L-BE-TEXT (Audit) |
+| `dataErrorItemCount` | — | Count | Items with data errors | L-BE-TEXT (Audit) |
+| `dataType` | — | Code | Data type | L-BE-TEXT (Audit) |
+| `dateFormat` | — | Status | Date format mode | L-BE-TEXT (Audit) |
+| `deactivated` | — | Count | Options deactivated | L-BE-TEXT (Audit) |
+| `decryptFailedValueCount` | — | Count | Values that failed to decrypt | L-BE-TEXT (Audit) |
+| `decryptedRecordsToReencrypt` | — | Count | Records to re-encrypt | L-BE-TEXT (Audit) |
+| `deliveryOutcome` | — | Status | Delivery (business-reported) | L-BE-TEXT (Audit) |
+| `descriptionChanged` | — | Status | Description changed | L-BE-TEXT (Audit) |
+| `detail` | — | Withheld DESIGN_DIFF | Change detail | L-BE-TEXT (Audit) |
+| `detectedContentType` | — | Code | Detected content type | L-BE-TEXT (Audit) |
+| `detectionSource` | — | Code | Detection source | L-BE-TEXT (Audit) |
+| `direction` | — | Status | Direction | L-BE-TEXT (Audit) |
+| `documentCount` | — | Count | Documents | L-BE-TEXT (Audit) |
+| `documentEntryCount` | — | Count | Documents | L-BE-TEXT (Audit) |
+| `downloadAuthorizationId` | — | Identifier | Download authorization | L-BE-TEXT (Audit) |
+| `draftRevision` | — | Count | Draft revision | L-BE-TEXT (Audit) |
+| `dryRunDigest` | — | Identifier | Dry-run digest | L-BE-TEXT (Audit) |
+| `editBasis` | — | Status | Edit basis | L-BE-TEXT (Audit) |
+| `effectiveMember` | — | Status | Member at that revision | L-BE-TEXT (Audit) |
+| `effectiveMembershipRevision` | — | Count | Membership revision | L-BE-TEXT (Audit) |
+| `elements` | — | Count | Layout elements | L-BE-TEXT (Audit) |
+| `errorCode` | — | Code | Error code | L-BE-TEXT (Audit) |
+| `errorItemCount` | — | Count | Items with errors | L-BE-TEXT (Audit) |
+| `excludedGroupCount` | — | Count | Groups excluded | L-BE-TEXT (Audit) |
+| `excludedItemCount` | — | Count | Excluded items | L-BE-TEXT (Audit) |
+| `expectedRecordCount` | — | Count | Expected records | L-BE-TEXT (Audit) |
+| `explanationProvided` | — | Status | Explanation provided | L-BE-TEXT (Audit) |
+| `exportFormat` | — | Code | Format | L-BE-TEXT (Audit) |
+| `exportJobId` | — | Identifier | Export job | L-BE-TEXT (Audit) |
+| `exposureWindowEnd` | — | Code | Exposure window end | L-BE-TEXT (Audit) |
+| `exposureWindowStart` | — | Code | Exposure window start | L-BE-TEXT (Audit) |
+| `failedRecordCount` | — | Count | Records failed | L-BE-TEXT (Audit) |
+| `failureCode` | — | Code | Failure code | L-BE-TEXT (Audit) |
+| `fieldDefinitionRevision` | — | Count | Field revision | L-BE-TEXT (Audit) |
+| `fieldKey` | — | Withheld DESIGN_LABEL | Field key | L-BE-TEXT (Audit) |
+| `fieldKeys` | — | Withheld RECORD_SCOPE | Shared fields | L-BE-TEXT (Audit) |
+| `fieldValueItemId` | — | Identifier | Field value item | L-BE-TEXT (Audit) |
+| `fields` | — | Count | Fields | L-BE-TEXT (Audit) |
+| `fileAttachmentId` | — | Identifier | Document | L-BE-TEXT (Audit) |
+| `filterDigest` | — | Identifier | Filter digest | L-BE-TEXT (Audit) |
+| `formDefinitionName` | — | DirectoryName | New name | L-BE-TEXT (Audit) |
+| `formDefinitionRevision` | — | Count | Form revision | L-BE-TEXT (Audit) |
+| `formRecordId` | — | Identifier | Record | L-BE-TEXT (Audit) |
+| `fromStatus` | — | Status | From | L-BE-TEXT (Audit) |
+| `fromVersionNumber` | — | Count | Restored from version | L-BE-TEXT (Audit) |
+| `grantTeams` | — | Count | Teams granted | L-BE-TEXT (Audit) |
+| `grantUsers` | — | Count | Users granted | L-BE-TEXT (Audit) |
+| `groupChanges` | — | Withheld DESIGN_DIFF | Repeating group changes | L-BE-TEXT (Audit) |
+| `groupDefinitionId` | — | Identifier | Repeating group | L-BE-TEXT (Audit) |
+| `groupKey` | — | Withheld DESIGN_LABEL | Group key | L-BE-TEXT (Audit) |
+| `idempotencyKeyDigest` | — | Identifier | Idempotency key digest | L-BE-TEXT (Audit) |
+| `importAuthorizationId` | — | Identifier | Import authorization | L-BE-TEXT (Audit) |
+| `importJobId` | — | Identifier | Import job | L-BE-TEXT (Audit) |
+| `importedGroupCount` | — | Count | Groups imported as new | L-BE-TEXT (Audit) |
+| `incidentStatus` | — | Status | Status | L-BE-TEXT (Audit) |
+| `incidentType` | — | Code | Incident type | L-BE-TEXT (Audit) |
+| `independentlyReconciled` | — | Status | Independently reconciled | L-BE-TEXT (Audit) |
+| `initialRole` | — | Code | Initial role | L-BE-TEXT (Audit) |
+| `initiatedByUserId` | — | Identifier | Initiated by | L-BE-TEXT (Audit) |
+| `itemCount` | — | Count | Items | L-BE-TEXT (Audit) |
+| `items` | — | Count | Options | L-BE-TEXT (Audit) |
+| `key` | — | Withheld DESIGN_LABEL | Related list key | L-BE-TEXT (Audit) |
+| `language` | — | Status | Language mode | L-BE-TEXT (Audit) |
+| `languagesAdded` | — | Code | Languages added | L-BE-TEXT (Audit) |
+| `languagesChanged` | — | Code | Languages changed | L-BE-TEXT (Audit) |
+| `languagesRemoved` | — | Code | Languages removed | L-BE-TEXT (Audit) |
+| `lastErrorCode` | — | Code | Last error code | L-BE-TEXT (Audit) |
+| `lateCommitDetected` | — | Status | Late commit detected | L-BE-TEXT (Audit) |
+| `logoSha256` | — | Identifier | Logo SHA-256 | L-BE-TEXT (Audit) |
+| `logoSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
+| `loosened` | — | Status | Loosened | L-BE-TEXT (Audit) |
+| `manifestSha256` | — | Identifier | Manifest SHA-256 | L-BE-TEXT (Audit) |
+| `memberUserId` | — | Identifier | Member | L-BE-TEXT (Audit) |
+| `minimumFieldClassification` | — | Code | Minimum classification | L-BE-TEXT (Audit) |
+| `mode` | — | Status | Mode | L-BE-TEXT (Audit) |
+| `nameSourceLanguage` | — | Code | Name source language | L-BE-TEXT (Audit) |
+| `nameTranslationsRevision` | — | Count | Name translations revision | L-BE-TEXT (Audit) |
+| `newDisplayName` | — | Withheld DESIGN_LABEL | New field label | L-BE-TEXT (Audit) |
+| `notStartedItemCount` | — | Count | Not started | L-BE-TEXT (Audit) |
+| `noteLength` | — | Withheld FREE_TEXT | Note length | L-BE-TEXT (Audit) |
+| `numberFormat` | — | Status | Number format mode | L-BE-TEXT (Audit) |
+| `oldFormRemainingRecordCount` | — | Count | Records in the old form | L-BE-TEXT (Audit) |
+| `operationId` | — | Identifier | Content operation | L-BE-TEXT (Audit) |
+| `operationState` | — | Status | State | L-BE-TEXT (Audit) |
+| `operators` | — | Code | Operators | L-BE-TEXT (Audit) |
+| `optionListId` | — | Identifier | Option list | L-BE-TEXT (Audit) |
+| `optionListRevision` | — | Count | Option list revision | L-BE-TEXT (Audit) |
+| `optionSelectionMode` | — | Code | Option selection | L-BE-TEXT (Audit) |
+| `originalRequestId` | — | Identifier | Original request | L-BE-TEXT (Audit) |
+| `partCount` | — | Count | Parts | L-BE-TEXT (Audit) |
+| `partsDigest` | — | Identifier | Parts digest | L-BE-TEXT (Audit) |
+| `pendingCreationRecordCount` | — | Count | Records pending creation | L-BE-TEXT (Audit) |
+| `plaintextAcknowledged` | — | Status | Plaintext acknowledged | L-BE-TEXT (Audit) |
+| `plaintextDowngradePermitted` | — | Status | Encryption release | L-BE-TEXT (Audit) |
+| `plaintextInternalFieldsPermitted` | — | Status | Plaintext Internal fields | L-BE-TEXT (Audit) |
+| `plaintextSearchPermitted` | — | Status | Plaintext search | L-BE-TEXT (Audit) |
+| `plaintextSizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
+| `presentationChanges` | — | Count | Presentation changes | L-BE-TEXT (Audit) |
+| `previous.defaultCountryCode` | — | Code | Previous country | L-BE-TEXT (Audit) |
+| `previous.defaultDateFormatPresetKey` | — | Code | Previous date format | L-BE-TEXT (Audit) |
+| `previous.defaultIanaTimeZoneId` | — | Code | Previous time zone | L-BE-TEXT (Audit) |
+| `previous.defaultLanguageCode` | — | Code | Previous language | L-BE-TEXT (Audit) |
+| `previous.defaultNumberFormatPresetKey` | — | Code | Previous number format | L-BE-TEXT (Audit) |
+| `previous.fieldClassification` | — | Code | Previous classification | L-BE-TEXT (Audit) |
+| `previous.fieldProtectionMode` | — | Code | Previous protection | L-BE-TEXT (Audit) |
+| `previous.minimumFieldClassification` | — | Code | Previous minimum classification | L-BE-TEXT (Audit) |
+| `previous.plaintextDowngradePermitted` | — | Status | Previously: encryption release | L-BE-TEXT (Audit) |
+| `previous.plaintextInternalFieldsPermitted` | — | Status | Previously: plaintext Internal fields | L-BE-TEXT (Audit) |
+| `previous.plaintextSearchPermitted` | — | Status | Previously: plaintext search | L-BE-TEXT (Audit) |
+| `previous.protectionPolicyRevision` | — | Count | Previous policy revision | L-BE-TEXT (Audit) |
+| `previousAssigneeUserId` | — | Identifier | Previous investigator | L-BE-TEXT (Audit) |
+| `previousClassification` | — | Code | Previous classification | L-BE-TEXT (Audit) |
+| `previousDisplayName` | — | Withheld DESIGN_LABEL | Previous field label | L-BE-TEXT (Audit) |
+| `previousErrorCode` | — | Code | Previous error code | L-BE-TEXT (Audit) |
+| `previousFormDefinitionName` | — | DirectoryName | Previous name | L-BE-TEXT (Audit) |
+| `previousNameSourceLanguage` | — | Code | Previous name source language | L-BE-TEXT (Audit) |
+| `previousOperationState` | — | Status | Previous state | L-BE-TEXT (Audit) |
+| `previousSourceLanguage` | — | Code | Previous source language | L-BE-TEXT (Audit) |
+| `previousStatus` | — | Status | Previous status | L-BE-TEXT (Audit) |
+| `previousTeamName` | — | DirectoryName | Previous name | L-BE-TEXT (Audit) |
+| `previousVersionBehavior` | — | Code | Previous behaviour | L-BE-TEXT (Audit) |
+| `proposalId` | — | Identifier | Proposal | L-BE-TEXT (Audit) |
+| `protectedItemKind` | — | Code | Item kind | L-BE-TEXT (Audit) |
+| `protectionMode` | — | Code | Protection | L-BE-TEXT (Audit) |
+| `protectionPolicyRevision` | — | Count | Policy revision | L-BE-TEXT (Audit) |
+| `quarantinedRecordCount` | — | Count | Quarantined records | L-BE-TEXT (Audit) |
+| `reactivated` | — | Count | Options reactivated | L-BE-TEXT (Audit) |
+| `reason` | — | Withheld FREE_TEXT | Reason | L-BE-TEXT (Audit) |
+| `reasonCode` | — | Code | Reason code | L-BE-TEXT (Audit) |
+| `receivedBytes` | — | Count | Bytes received | L-BE-TEXT (Audit) |
+| `recipientTeamId` | — | Identifier | Recipient team | L-BE-TEXT (Audit) |
+| `recipientUserId` | — | Identifier | Recipient user | L-BE-TEXT (Audit) |
+| `reconciliationId` | — | Identifier | Reconciliation | L-BE-TEXT (Audit) |
+| `recordCount` | — | Count | Records | L-BE-TEXT (Audit) |
+| `recordSetDigest` | — | Identifier | Record-set digest | L-BE-TEXT (Audit) |
+| `recordShareId` | — | Identifier | Share | L-BE-TEXT (Audit) |
+| `registeredOnlyItemCount` | — | Count | Registered only | L-BE-TEXT (Audit) |
+| `registrationSource` | — | Code | Registered by / Withdrawn by | L-BE-TEXT (Audit) |
+| `registrationSource` | `FORM_VERSION_AUTHORITY_PUBLICATION_ABANDONED` | Code | Withdrawn by | L-BE-TEXT (Audit) |
+| `registrationSource` | `FORM_VERSION_AUTHORITY_REGISTERED` | Code | Registered by | L-BE-TEXT (Audit) |
+| `registrationSource` | `FORM_VERSION_AUTHORITY_REGISTRATION_FAILED` | Code | Registered by | L-BE-TEXT (Audit) |
+| `rejectedDocumentCount` | — | Count | Rejected documents | L-BE-TEXT (Audit) |
+| `relabeled` | — | Count | Options relabeled | L-BE-TEXT (Audit) |
+| `relationship` | — | Withheld DESIGN_LABEL | Related list key | L-BE-TEXT (Audit) |
+| `remaining` | — | Count | Remaining | L-BE-TEXT (Audit) |
+| `removedElements` | — | Count | Elements removed | L-BE-TEXT (Audit) |
+| `replacementRequestId` | — | Identifier | Replacement request | L-BE-TEXT (Audit) |
+| `reportKind` | — | Code | Report kind | L-BE-TEXT (Audit) |
+| `reportRegenerated` | — | Status | Report regenerated | L-BE-TEXT (Audit) |
+| `requestDigest` | — | Identifier | Request digest | L-BE-TEXT (Audit) |
+| `requestId` | — | Identifier | Request | L-BE-TEXT (Audit) |
+| `requestReason` | — | Withheld FREE_TEXT | Request reason | L-BE-TEXT (Audit) |
+| `requestedFormRecordIds` | — | Count | Requested records | L-BE-TEXT (Audit) |
+| `requestedRole` | — | Code | Requested role | L-BE-TEXT (Audit) |
+| `requeued` | — | Count | Records requeued | L-BE-TEXT (Audit) |
+| `retainedHistoryRevisionCount` | — | Count | Retained history revisions | L-BE-TEXT (Audit) |
+| `retryReason` | — | Withheld FREE_TEXT | Retry reason | L-BE-TEXT (Audit) |
+| `returnedCount` | — | Count | Changes shown / Records listed | L-BE-TEXT (Audit) |
+| `returnedCount` | `MEMBER_OWNED_RECORDS_VIEWED` | Count | Records listed | L-BE-TEXT (Audit) |
+| `returnedCount` | `RECORD_OWNERSHIP_HISTORY_VIEWED` | Count | Changes shown | L-BE-TEXT (Audit) |
+| `reviewRequired` | — | Status | Review required | L-BE-TEXT (Audit) |
+| `revision` | — | Count | List revision / Policy revision / Profile revision / Branding revision / Settings revision / Preference revision | L-BE-TEXT (Audit) |
+| `revision` | `OPTION_LIST_CHANGED` | Count | List revision | L-BE-TEXT (Audit) |
+| `revision` | `ORGANIZATION_LOGO_REPLACED` | Count | Branding revision | L-BE-TEXT (Audit) |
+| `revision` | `ORGANIZATION_LOGO_UPLOADED` | Count | Branding revision | L-BE-TEXT (Audit) |
+| `revision` | `ORGANIZATION_SECURITY_POLICY_UPDATED` | Count | Policy revision | L-BE-TEXT (Audit) |
+| `revision` | `ORGANIZATION_SETTINGS_UPDATED` | Count | Settings revision | L-BE-TEXT (Audit) |
+| `revision` | `USER_PREFERENCES_UPDATED` | Count | Preference revision | L-BE-TEXT (Audit) |
+| `revision` | `USER_PROFILE_UPDATED` | Count | Profile revision | L-BE-TEXT (Audit) |
+| `revokeTeams` | — | Count | Teams revoked | L-BE-TEXT (Audit) |
+| `revokeUsers` | — | Count | Users revoked | L-BE-TEXT (Audit) |
+| `role` | — | Code | Access role | L-BE-TEXT (Audit) |
+| `roleName` | — | Code | Role | L-BE-TEXT (Audit) |
+| `rollbackOfMigrationId` | — | Identifier | Rolls back migration | L-BE-TEXT (Audit) |
+| `scanner` | — | Code | Scanner | L-BE-TEXT (Audit) |
+| `scopeDigest` | — | Identifier | Scope digest | L-BE-TEXT (Audit) |
+| `scopeKind` | — | Code | Scope kind | L-BE-TEXT (Audit) |
+| `securityCommandId` | — | Identifier | Authority command | L-BE-TEXT (Audit) |
+| `securityIncidentNoteId` | — | Identifier | Note | L-BE-TEXT (Audit) |
+| `self` | — | Status | Own profile | L-BE-TEXT (Audit) |
+| `sharedEdit` | — | Status | Shared edit | L-BE-TEXT (Audit) |
+| `signature` | — | Code | Detection | L-BE-TEXT (Audit) |
+| `sizeBytes` | — | Count | Size (bytes) | L-BE-TEXT (Audit) |
+| `sourceBytes` | — | Count | Bytes | L-BE-TEXT (Audit) |
+| `sourceContentRevision` | — | Count | Restored from revision | L-BE-TEXT (Audit) |
+| `sourceFormat` | — | Code | Format | L-BE-TEXT (Audit) |
+| `sourceLanguage` | — | Code | Source language | L-BE-TEXT (Audit) |
+| `sourceOperationId` | — | Identifier | Restored from operation | L-BE-TEXT (Audit) |
+| `state` | — | Status | State | L-BE-TEXT (Audit) |
+| `subjectId` | — | Identifier | Principal | L-BE-TEXT (Audit) |
+| `subjectIdentifier` | — | Code | Identity subject | L-BE-TEXT (Audit) |
+| `subjectKind` | — | Code | Principal kind | L-BE-TEXT (Audit) |
+| `targetClassification` | — | Code | New classification | L-BE-TEXT (Audit) |
+| `teamName` | — | DirectoryName | New name | L-BE-TEXT (Audit) |
+| `timeZone` | — | Status | Time zone mode | L-BE-TEXT (Audit) |
+| `toStatus` | — | Status | To | L-BE-TEXT (Audit) |
+| `totalRecordCount` | — | Count | Records | L-BE-TEXT (Audit) |
+| `totalValueCount` | — | Count | Values | L-BE-TEXT (Audit) |
+| `transition` | — | Status | Transition | L-BE-TEXT (Audit) |
+| `translatableTextCount` | — | Count | Translatable texts | L-BE-TEXT (Audit) |
+| `translatedTextCount` | — | Count | Translated texts | L-BE-TEXT (Audit) |
+| `translationLanguageCount` | — | Count | Translation languages (count) | L-BE-TEXT (Audit) |
+| `translationLanguages` | — | Code | Translation languages | L-BE-TEXT (Audit) |
+| `unverified` | — | Count | Unverified | L-BE-TEXT (Audit) |
+| `unverifiedRecordCount` | — | Count | Unverified records | L-BE-TEXT (Audit) |
+| `validItemCount` | — | Count | Valid items | L-BE-TEXT (Audit) |
+| `verdict` | — | Code | Verdict | L-BE-TEXT (Audit) |
+| `verificationErrorCode` | — | Code | Verification error | L-BE-TEXT (Audit) |
+| `verifiedRecords` | — | Count | Records verified | L-BE-TEXT (Audit) |
+| `verifiedRemaining` | — | Count | Verified remaining | L-BE-TEXT (Audit) |
+| `versionBehavior` | — | Code | New behaviour | L-BE-TEXT (Audit) |
+| `versionNumber` | — | Count | Version | L-BE-TEXT (Audit) |
+| `viewedContentRevision` | — | Count | Viewed revision | L-BE-TEXT (Audit) |
+
+## Audit and history presentation codes
+
+Codes the audit explorer, the security-command timeline and record history return for the client to render instead of English
+sentences: withheld policy codes (`policyCode`), description sources (`descriptionSource`: `Catalog` or `StoredEvidence`, the original
+stored text shown unaltered as a labelled fallback marked `lang="en"`), statement codes (`orderingStatementCode`,
+`evidenceStatementCode`, `accessEvidence.statementCode`) and history actor name kinds (`actorNameKind`). Phase 3 adds the Security Home statements (`listStatementCode` with
+`listStatementParameters.listLimit`, `archiveStatementCode`, `coverageStatementCode`, `stalenessStatementCode`, `formNameStatementCode`),
+the security incident statements (`coverageStatementCode`, `evidenceStatementCode`) and the member directory codes (`sourceCode`,
+`coverageStatementCode`, `rolesUnavailableReasonCode`). The English statements,
+labels and actor names in responses remain as deprecated fallbacks until the web app has moved.
+
+| Code | Kind | English meaning | Owner lane |
+|---|---|---|---|
+| `FREE_TEXT` | withheldPolicy | Free text — withheld by policy (D8-67) | L-BE-TEXT |
+| `DESIGN_LABEL` | withheldPolicy | Field or group key, label or option text — withheld by policy (D8-67a) | L-BE-TEXT |
+| `DESIGN_DIFF` | withheldPolicy | Design or content change detail — withheld by policy (D8-67a) | L-BE-TEXT |
+| `RECORD_SCOPE` | withheldPolicy | Record content scope — withheld by policy (D8-67) | L-BE-TEXT |
+| `UNEXPECTED_SHAPE` | withheldPolicy | Value not in the expected form — withheld | L-BE-TEXT |
+| `Catalog` | descriptionSource | The description is the action's catalog sentence | L-BE-TEXT |
+| `StoredEvidence` | descriptionSource | Original stored description (evidence, shown unaltered, in its source language) | L-BE-TEXT |
+| `AUDIT_EVENT_TIME_ORDER` | statement | Newest first by event time, with the sequence number as tie-break. This is event-time order, not commit order. Times are the application server's clock when the event was recorded, in UTC. | L-BE-TEXT |
+| `AUDIT_BUSINESS_PROJECTION_UNVERIFIED` | statement | Business projection — not independently verified (AUD-C7-01/G24 open). These rows are held in the application database, where a database administrator could add, change or delete them; they have no archive receipt. | L-BE-TEXT |
+| `AUDIT_ACCESS_AUTHORITY_RECORDED` | statement | Access authorized and recorded by the Authorization Authority; delivery is business-reported. | L-BE-TEXT |
+| `COMMAND_TIMELINE_EVENT_TIME_ORDER` | statement | Newest first by event time; at an equal time, command rows come before audit-stream entries. Times are the Authorization Authority's, in UTC. | L-BE-TEXT |
+| `COMMAND_TIMELINE_AUTHORITY_ROWS_UNVERIFIED` | statement | Read from the Authorization Authority's own database. A command item's kind, state, revision and details are read from the Authority's command row, which is not cryptographically verified. "Journal-backed" means a journal entry naming the command was found (its stream, revision, digest and archive state are shown; local meaning): the command row's fields are not checked against that entry, and this page does not re-verify the journal's hash chain. "Command row only" items, such as most rejected commands, have no such entry: this is expected and is not a sign of tampering. | L-BE-TEXT |
+| `COMMAND_TIMELINE_ACCESS_AUTHORITY_RECORDED` | statement | Read and served by the Authorization Authority after it recorded this access; receipt by your browser is not attested. | L-BE-TEXT |
+| `Directory` | historyActorName | The user's directory display name (user content, shown as given) | L-BE-TEXT |
+| `UnknownUser` | historyActorName | Unknown user | L-BE-TEXT |
+| `ProtectionMigrationSystem` | historyActorName | System (field protection update) | L-BE-TEXT |
+| `SECURITY_COMMANDS_UNRESOLVED_LIST` | statement | Unresolved commands only, oldest first, at most {listLimit}; kind, state, revision and times only (rejected and effective commands are in the security-command timeline) | L-BE-TEXT |
+| `SECURITY_ARCHIVE_LOCAL_RECEIPTS_ONLY` | statement | Delivery state of the Authority journal streams to the configured archive; outside production the archive is not immutable and Anchored means only that a local archive receipt was recorded | L-BE-TEXT |
+| `SECURITY_COVERAGE_CURRENT_DECISIONS` | statement | Every current field protection decision with its latest Authority attestation (point in time; current versions only) | L-BE-TEXT |
+| `SECURITY_COVERAGE_STALENESS_ORGANIZATION_WIDE` | statement | Staleness is an organization-wide comparison, not a sign that this form changed or a new verification | L-BE-TEXT |
+| `SECURITY_COVERAGE_FORM_NAMES_FROM_DIRECTORY` | statement | Form names are the business directory's current names; fields are identified by id only. | L-BE-TEXT |
+| `SECURITY_INCIDENTS_NOT_A_SCAN` | statement | Incidents are recorded when the application observes a verification problem while serving a request. They are not a scan: no incidents does not mean every record was verified or that the system is secure. The independent evidence of a confirmed mismatch is the Authorization Authority's journal and record quarantine; this list is a triage copy held in the application database. | L-BE-TEXT |
+| `SECURITY_INCIDENT_TECHNICAL_EVIDENCE_ONLY` | statement | Technical evidence only: codes, identifiers, revisions and times. Record content that failed verification is never shown. Resolving an incident does not lift the Authority's quarantine or restore access to the record. | L-BE-TEXT |
+| `MEMBER_DIRECTORY_AUTHORITY_ROSTER` | memberDirectory | Authorization Authority roster of identity bindings and organization roles, with names, sign-in times and teams from the business directory | L-BE-TEXT |
+| `MEMBER_DIRECTORY_BUSINESS_DIRECTORY_ONLY` | memberDirectory | business directory only (the Authorization Authority roster is unavailable) | L-BE-TEXT |
+| `MEMBER_DIRECTORY_COMPLETE` | memberDirectory | Lists every identity the Authorization Authority has bound to this organization, enabled or disabled, with its organization roles. | L-BE-TEXT |
+| `MEMBER_DIRECTORY_ROSTER_UNAVAILABLE` | memberDirectory | The Authorization Authority roster is unavailable: only people known to this application are listed, without roles or membership state, and no change can be made. | L-BE-TEXT |
+| `MEMBER_DIRECTORY_ROLES_UNAVAILABLE` | memberDirectory | The Authorization Authority roster is unavailable; no role or membership state is shown and no change can be made | L-BE-TEXT |
+| `Directory` | auditActorName | The actor's directory display name (user content, shown as given) | L-BE-TEXT |
+| `FormerMember` | auditActorName | Former member | L-BE-TEXT |
+
+## Server-side English kept as justified exceptions (phase 3 sweep)
+
+A sweep of the non-forms features (string literals that read as English sentences in response construction) found the items below.
+Each is either already accompanied by a code the client renders (the English is a deprecated fallback) or is not interface text.
+Exception `detail` diagnostics, stored audit evidence text (`EventDescription`, shown only as marked evidence) and user-entered text are
+out of scope by design (§3.3).
+
+| Where | English text | Why it stays | Client renders |
+|---|---|---|---|
+| Dashboard widget titles (`DashboardHandler`) | "My Records", "Upload Activity", … | Deprecated fallback | the widget key (`my-records`, …) |
+| Security Auditor appointment/removal reason labels (`SecurityAuditorsHandlers`) | "Assigned to audit coverage", … | Deprecated fallback | the reason code (`AuditCoverageAssignment`, …) |
+| Time zone display names (`RegionalCatalog`) | "Eastern Time (Toronto)", … | Deprecated fallback (design §3.3: regional names come from the client) | the IANA id, through `Intl` |
+| Field search administration form title fallback (`FieldSearchPolicyHandlers`) | "Untitled form (publish again to register its title)" | Deprecated fallback | the `formTitleRegistered` flag |
+| Security policy development default (`SecurityPolicyHandlers.DevelopmentDefaultStatement`) | "Development default, not yet reviewed: …" | Stored organization policy text (data an owner replaces), Development/Testing seed only | shown as stored content |
+| Audit explorer actor "Former member" | "Former member" | Deprecated fallback | `actor.displayNameKind` (`FormerMember`) |
+| Audit explorer link labels | "Open the record (authorized separately)", … | Deprecated fallback | the link `relation` |
+| Record history labels, restore preview `blockedReason`, `RestoreValidationResponse.message` | "Edited", "This version has the same values …" | Deprecated fallbacks | `changeKind`, `actorNameKind`, `blockedReasonCode` + `blockedSubReason`, `reason` |
+| Audit catalog labels and descriptions, metadata labels, statements | (catalog sentences) | Deprecated fallbacks | action codes, metadata keys, statement codes |
+| Testing-only stack identity endpoint (`TestStackIdentityEndpoints`) | "Stack not identified", "Authority not identified" | Mapped only in the isolated Testing stack; never reaches users | — |
+| Team membership outcome validator reasons (`TeamMembershipOutcomeValidator`) | "correlation id differs from the request", … | Internal reconciliation diagnostics (logs), not returned to the client | — |
+
+## Form-name translations on read surfaces (R-BF-4, AC-C14-19)
+
+Each response below that names a form now also carries `formNameSourceLanguage` and `formNameTranslations` (language → `{formDefinitionName,
+formDefinitionDescription}`), filled through `FormNameLocalization` (FormRecords port over the FormDefinitions `FormNameTranslationProjection`)
+only for the forms whose name the same response already shows to the caller; a collapsed or unauthorized item carries neither.
+
+| Surface | Response | Visible forms |
+|---|---|---|
+| My Records (both engines) | `RecordListItemResponse`, `RecordListFormOption` | forms of the records and filter options the Authority listed |
+| Field search results (both engines) | `RecordListItemResponse` | the searched form |
+| Record workspace / projection | `RecordProjectionResponse`; its `relationships[].childFormName*` | the record's form; child forms of the related lists returned |
+| Earlier record version | `RecordVersionViewResponse.projection` | the record's form |
+| Child record list | `ChildRecordListResponse.relationship.childFormName*` | the list's child form |
+| Notifications | `NotificationResponse` | forms of reachable targets only (collapsed rows: none) |
+| Access requests | `AccessRequestResponse` | forms of reachable requests (requester) or of the approver's requests |
+| My access | `MyAccessEntryResponse` | forms of the records the Authority lists |
+| Audit explorer | `AuditExplorerEventResponse` | forms named on the authorized page or detail |
+| Security Home coverage | `SecurityCoverageDecisionResponse` | forms of the decisions returned |
+| Dashboard forms | `FormDefinitionSummaryResponse` | (L-BE-FORMS) |
+| Imports, exports | — | their responses carry form ids, not names; export files keep invariant source labels (OD-C14-8 A) |
+
+## Authority and Platform Console text codes (phase 4, R-CONSOLE-2)
+
+Producers: the Authorization Authority (`src/authority`, codes in `AuthorizationAuthority.Contracts.V1.AuthorityTextCodes` and
+`AssuranceModes`) and the Platform Console BFF (`src/platform-console`). Each item travels as `CodedText` (`code` + `parameters`: strings,
+integers or ISO 8601 instants) beside the deprecated English: `consequenceItems` beside `consequences` (membership request detail,
+membership approval and Security Administrator provisioning responses), `warningItems` beside `warnings` (onboarding and owner recovery
+create/dry-run responses), `keyCustody.detailCode` beside `keyCustody.detail`, `coverageStatementCode` beside an attestation's
+`coverageStatement`, and `approvalAssuranceMode` / `evidenceAssuranceMode` beside every `approvalAssurance` / `evidenceAssurance`. Parameters
+named `subjectIdentifier`, `issuerUri`, `organizationDisplayName` and `incidentReference` are identity or directory values already shown
+to the operator (user content, shown as given); `role` is `None` or `Designer`; `assuranceMode` is an assurance mode code.
+
+| Code | Kind | Parameters | English meaning | Producer |
+|---|---|---|---|---|
+| `MEMBERSHIP_GRANTED` | consequence | subjectIdentifier, issuerUri, organizationDisplayName, role | {subjectIdentifier} ({issuerUri}) becomes a member of "{organizationDisplayName}" with {role: no organization role / the designer role} | Authority |
+| `MEMBERSHIP_IS_NOT_SIGN_IN` | consequence | — | Membership is not sign-in: the person can sign in only through the organization's identity provider | Authority |
+| `NO_OTHER_ACCESS_GRANTED` | consequence | — | No organization owner, Security Administrator, record, share or team access is granted | Authority |
+| `REQUESTED_BY_OWNER` | consequence | ownerUserId, expiresOn | Requested by owner {ownerUserId}; expires {expiresOn} | Authority |
+| `APPROVALS_REQUIRED_REGISTERED_APPROVERS` | consequence | count, assuranceMode | Requires {count} approvals from distinct registered approvers ({assuranceMode}) | Authority |
+| `APPROVALS_REQUIRED_PLATFORM_OPERATORS` | consequence | count, assuranceMode | Requires {count} approvals from different Platform Operators, each with their own evidence ({assuranceMode}) | Authority |
+| `SECURITY_ADMINISTRATOR_GRANTED` | consequence | subjectIdentifier, issuerUri, organizationDisplayName | {subjectIdentifier} ({issuerUri}) becomes a Security Administrator in "{organizationDisplayName}" | Authority |
+| `SECURITY_ADMINISTRATOR_POWERS` | consequence | — | Security Administrators approve plaintext field search, grant search access and appoint or remove Security Administrators (with step-up) | Authority |
+| `SECURITY_ADMINISTRATOR_NO_OTHER_ACCESS` | consequence | — | No Form Designer rights, record ownership, record content, encryption-policy change or access to another organization is granted | Authority |
+| `RECOVERY_REMOVES_ADMINISTRATORS` | consequence | incidentReference, removedCount | Recovery under incident {incidentReference}: {removedCount} named administrators lose the role; a critical security alert is raised | Authority |
+| `ALLOWED_ONLY_WITHOUT_SECURITY_ADMINISTRATOR` | consequence | — | Allowed only while the organization has no Security Administrator with an enabled identity | Authority |
+| `FEWER_THAN_RECOMMENDED_OWNERS` | warning | count, recommended | Only {count} initial owners: {recommended} are recommended, because with two owners neither can later be removed or disabled | Authority |
+| `OWNER_MEMBER_ELSEWHERE` | warning | subjectIdentifier, organizationCount | {subjectIdentifier} is already a member of {organizationCount} other organizations; memberships stay independent | Authority |
+| `RECOVERY_LEAVES_FEW_OWNERS` | warning | count, recommended | The case leaves {count} eligible owners: {recommended} are recommended | Authority |
+| `KEY_NOT_FOUND` | keyCustody | — | No key exists under this name | Authority |
+| `KEY_NOT_HMAC` | keyCustody | — | The key is not an HMAC key | Authority |
+| `KEY_EXPORTABLE` | keyCustody | — | The key is exportable or allows plaintext backup | Authority |
+| `KEY_HAS_NO_VERSION` | keyCustody | — | The key has no version | Authority |
+| `KEY_USABLE` | keyCustody | — | Non-exportable HMAC key | Authority |
+| `LOCAL_TEST_KEY` | keyCustody | — | Local test key | Authority |
+| `SIGNING_PROVIDER_UNREACHABLE` | keyCustody | — | The signing provider cannot be reached | Authority |
+| `PROTECTION_ATTESTATION_COVERAGE` | statement | — (counts are the attestation's fields) | Current accepted revision of every record the Authority registers for this form; retained earlier revisions and retired records are not covered; pending creations hold no accepted content | Authority |
+| `SyntheticDevelopment` | assuranceMode | — | Synthetic development evidence: development-only keys; not two-human approval evidence | Authority / BFF |
+| `None` | assuranceMode | — | Not available in this environment | Authority / BFF |
+| `DEVELOPMENT_OPERATORS_SYNTHETIC` | environmentNotice | — | Development operators: approvals made here are synthetic and are not two-person evidence | BFF |
+| `RECORDS_QUARANTINED` | attestationIncompleteReason | — | Records are quarantined | Authority |
+| `RECORDS_UNVERIFIED` | attestationIncompleteReason | — | Records could not be verified | Authority |
+| `RECORDS_NOT_CENSUSED` | attestationIncompleteReason | — | Records have not been counted yet | Authority |
+| `OLD_FORM_REMAINING` | attestationIncompleteReason | — | Records still hold values in the old form | Authority |
+| `ENVELOPE_ISSUES` | attestationIncompleteReason | — | Records have encryption envelope issues | Authority |
+| `SEARCH_APPROVAL_ACTIVE` | attestationIncompleteReason | — | A search approval is active | Authority |
+
+`authenticationModeCode` (BFF) uses the assurance mode code `SyntheticDevelopment`. The owner-recovery eligibility texts
+(`approveRefusalText`, `executeRefusalText`) accompany their Authority error codes (`approveRefusalCode`, `executeRefusalCode`) and are
+deprecated fallbacks of those codes.

@@ -82,7 +82,7 @@ public sealed class PreferenceHandlers(IBusinessStore store, TimeProvider clock)
     {
         if (mode is null || !Modes.Contains(mode))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"the {label} mode must be OrganizationDefault, BrowserDefault or Explicit");
+            throw new BusinessException("INVALID_REQUEST", 422, $"the {label} mode must be OrganizationDefault, BrowserDefault or Explicit") { Reason = ErrorReason.Of("PREFERENCE_MODE_INVALID").Code("preference", label.Replace(' ', '_')) };
         }
 
         if (mode == "Explicit")
@@ -94,7 +94,7 @@ public sealed class PreferenceHandlers(IBusinessStore store, TimeProvider clock)
         }
         else if (value is not null)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"a {label} value is only allowed in Explicit mode");
+            throw new BusinessException("INVALID_REQUEST", 422, $"a {label} value is only allowed in Explicit mode") { Reason = ErrorReason.Of("VALUE_ONLY_IN_EXPLICIT_MODE").Code("preference", label.Replace(' ', '_')) };
         }
     }
 }

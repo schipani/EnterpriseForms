@@ -579,7 +579,7 @@ public sealed class ExportGenerationService(
                 var projected = group.All(r => r.CompleteProjection)
                     ? selection is null ? layout : AuthorizedRecordLayout.ProjectToSelection(layout, selection, job.DocumentsIncluded ? selection : new HashSet<Guid>())
                     : AuthorizedRecordLayout.Project(layout, group.SelectMany(r => r.Items.Select(i => i.FieldDefinitionId)).ToHashSet(), group.SelectMany(r => r.DocumentFieldIds).ToHashSet());
-                entries.Add((ExportEntryNames.Layout(group.Key), System.Text.Encoding.UTF8.GetBytes(FormLayoutCodec.Serialize(projected))));
+                entries.Add((ExportEntryNames.Layout(group.Key), System.Text.Encoding.UTF8.GetBytes(FormLayoutCodec.SerializePresentation(projected))));
             }
         }
 

@@ -37,6 +37,7 @@ internal static partial class C14TextCodeScanner
         ["Key"] = "key",
         ["Code"] = "code",
         ["Identifier"] = "id",
+        ["DecimalNumber"] = "decimal",
     };
 
     public static bool IsCode(string value) => CodePattern().IsMatch(value);
@@ -115,7 +116,8 @@ internal static partial class C14TextCodeScanner
 
             if (harvest)
             {
-                foreach (Match literal in Literal().Matches(text))
+                // Reason sub-codes and parameter names are not error codes (they are read by Reasons below).
+                foreach (Match literal in Literal().Matches(ReasonStart().Replace(text, string.Empty)))
                 {
                     if (MultiSegmentCode().IsMatch(literal.Groups[1].Value))
                     {
@@ -346,7 +348,7 @@ internal static partial class C14TextCodeScanner
     [GeneratedRegex(@"ErrorReason\s*\.\s*Of\s*\(\s*""([^""]*)""\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex ReasonStart();
 
-    [GeneratedRegex(@"\G\s*\.\s*(Number|Boolean|Key|Code|Identifier)\s*\(", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\G\s*\.\s*(Number|Boolean|Key|Code|Identifier|DecimalNumber)\s*\(", RegexOptions.CultureInvariant)]
     private static partial Regex ReasonAdder();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]

@@ -179,7 +179,11 @@ public sealed record ProtectionAttestation(
     long AuditJournalRevision,
     DateTimeOffset AttestedOn,
     string CoverageStatement,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the code of <c>CoverageStatement</c> (its counts are this attestation's own fields); the sentence is a deprecated English fallback.</summary>
+    public string? CoverageStatementCode => CoverageStatement is null ? null : AuthorityTextCodes.ProtectionAttestationCoverage;
+}
 
 /// <summary>Organization-wide coverage: every current protection decision of the organization and its latest attestation.</summary>
 public sealed record ProtectionCoverageRequest(Guid OrganizationId);

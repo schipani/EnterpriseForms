@@ -16,6 +16,12 @@ public interface IRecordDisplayDirectory
     Task<RecordDisplayNames> GetNamesAsync(Guid organizationId, CancellationToken cancellationToken);
 
     string ReferenceFor(Guid formRecordId);
+
+    /// <summary>
+    /// C14 (WP-0 §3.5): the language and translations of one form's name, for a caller that already shows that form's name (it was
+    /// authorized for the form); null when the form is unknown.
+    /// </summary>
+    Task<LocalizedFormName?> GetFormNameLocalizationAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken) => Task.FromResult<LocalizedFormName?>(null);
 }
 
 public sealed class RecordDisplayDirectory(IBusinessStore store) : IRecordDisplayDirectory
@@ -29,4 +35,10 @@ public sealed class RecordDisplayDirectory(IBusinessStore store) : IRecordDispla
     }
 
     public string ReferenceFor(Guid formRecordId) => RecordListQuery.ReferenceFor(formRecordId);
+
+    public async Task<LocalizedFormName?> GetFormNameLocalizationAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken)
+    {
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        return (await FormNameLocalization.LoadAsync(scope, organizationId, [formDefinitionId], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(formDefinitionId);
+    }
 }

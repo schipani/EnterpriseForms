@@ -1,3 +1,4 @@
+import { uiText } from "@enterpriseforms/i18n";
 import * as Label from "@radix-ui/react-label";
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 
@@ -92,12 +93,13 @@ export const errorTextClass = "text-help font-medium text-danger";
 
 /** The required-field marker: a decorative asterisk plus "(required)" for screen readers. */
 export function RequiredMarker() {
+  const t = uiText.useText();
   return (
     <>
       <span className="ml-1 text-danger" aria-hidden="true">
         *
       </span>
-      <span className="sr-only"> (required)</span>
+      <span className="sr-only"> {t("ui.field.required")}</span>
     </>
   );
 }

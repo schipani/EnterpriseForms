@@ -107,7 +107,7 @@ public sealed record ShareEffectiveScopeResponse(Guid RecordShareId, Guid FormRe
 public sealed record ShareLineageStepResponse(Guid RecordShareId, int DelegationDepth, DateTimeOffset? ShareExpiresOn);
 
 /// <summary>C10 M2 (PG-066): one of the caller's own access sources; the form name is a display hint from the local directory.</summary>
-public sealed record MyAccessEntryResponse(Guid FormRecordId, string? FormDefinitionName, string AccessSource, Guid? RecordShareId, Guid? TeamId, string? RecipientRole, DateTimeOffset? EffectiveExpiresOn, bool ExpiringSoon);
+public sealed record MyAccessEntryResponse(Guid FormRecordId, string? FormDefinitionName, string AccessSource, Guid? RecordShareId, Guid? TeamId, string? RecipientRole, DateTimeOffset? EffectiveExpiresOn, bool ExpiringSoon, string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 public sealed record MyAccessResponse(IReadOnlyList<MyAccessEntryResponse> Entries, bool Truncated, int ExpiringWithinDays, long AuthorizationRevision);
 

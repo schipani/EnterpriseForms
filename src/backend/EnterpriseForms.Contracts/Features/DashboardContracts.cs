@@ -86,7 +86,8 @@ public sealed record SecurityIncidentSummaryResponse(
     int PeriodDays,
     string TimeZoneId,
     IReadOnlyList<SecurityIncidentBucketResponse> Detections,
-    string CoverageStatement);
+    string CoverageStatement,
+    string? CoverageStatementCode = null);
 
 public sealed record SecurityIncidentOccurrenceResponse(Guid SecurityIncidentOccurrenceId, DateTimeOffset OccurrenceDetectedOn, string ObservedIncidentTypeName, string DetectionSourceName, string VerificationErrorCode, string? ObservedByDisplayName, Guid RequestCorrelationIdentifier, long? CommittedContentRevision);
 
@@ -107,7 +108,8 @@ public sealed record SecurityIncidentDetailResponse(
     IReadOnlyList<SecurityIncidentNoteResponse> Notes,
     IReadOnlyList<AuditEventResponse> AuditTrail,
     IReadOnlyList<SecurityIncidentInvestigatorResponse> AssignableInvestigators,
-    string EvidenceStatement);
+    string EvidenceStatement,
+    string? EvidenceStatementCode = null);
 
 /// <summary>
 /// Investigation change. Leave a member null to keep it; <c>ClearAssignment</c> removes the investigator. Resolved and

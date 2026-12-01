@@ -76,6 +76,7 @@ public sealed partial class OwnerRecoveryService(
         var exact = clock.GetUtcNow();
         var now = new DateTimeOffset(exact.UtcTicks - (exact.UtcTicks % 10), TimeSpan.Zero); // the statement freezes these instants (PostgreSQL microseconds)
         var warnings = new List<string>();
+        var warningItems = new List<CodedText>(); // C14 (R-CONSOLE-2): the same warnings as codes; the English list is a deprecated fallback
         try
         {
             var org = await OrganizationViewAsync(scope, state, cancellationToken).ConfigureAwait(false);
@@ -102,11 +103,12 @@ public sealed partial class OwnerRecoveryService(
             if (draft.EligibleAfter < 3)
             {
                 warnings.Add($"The case leaves {draft.EligibleAfter} eligible owners: three are recommended, because with two owners neither can later be removed or disabled.");
+                warningItems.Add(CodedText.Of(AuthorityTextCodes.RecoveryLeavesFewOwners, ("count", draft.EligibleAfter), ("recommended", 3)));
             }
 
             if (input.DryRun)
             {
-                return new OwnerRecoveryCreateResponse(true, true, null, null, warnings, null, false, correlationId);
+                return new OwnerRecoveryCreateResponse(true, true, null, null, warnings, null, false, correlationId, warningItems);
             }
 
             var recoveryCase = new OrganizationOwnerRecoveryCase
@@ -197,11 +199,11 @@ public sealed partial class OwnerRecoveryService(
                 $"owner recovery case opened for organization {state.OrganizationId} (incident {draft.Incident}) by operator {me.PlatformOperatorId}", correlationId));
             var detail = await DetailAsync(scope, recoveryCase, me, now, correlationId, cancellationToken).ConfigureAwait(false);
             await TryDeliverAsync(cancellationToken).ConfigureAwait(false);
-            return new OwnerRecoveryCreateResponse(false, true, null, null, warnings, detail, false, correlationId);
+            return new OwnerRecoveryCreateResponse(false, true, null, null, warnings, detail, false, correlationId, warningItems);
         }
         catch (AuthorityException ex) when (input.DryRun)
         {
-            return new OwnerRecoveryCreateResponse(true, false, ex.ErrorCode, ex.Detail, warnings, null, false, correlationId);
+            return new OwnerRecoveryCreateResponse(true, false, ex.ErrorCode, ex.Detail, warnings, null, false, correlationId, warningItems);
         }
         catch (AuthorityException ex)
         {

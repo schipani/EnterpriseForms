@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Common;
 using System.Globalization;
 using System.Text;
 using EnterpriseForms.Contracts.Features;
@@ -22,23 +23,23 @@ public static class FieldSearchRequestValidator
         ArgumentNullException.ThrowIfNull(limits);
         if (request is null)
         {
-            throw SearchException.RequestInvalid("request body required");
+            throw SearchException.RequestInvalid("request body required", ErrorReason.Of("REQUEST_BODY_REQUIRED"));
         }
 
         if (request.FormDefinitionId == Guid.Empty)
         {
-            throw SearchException.RequestInvalid("select a form: advanced field search runs over one form");
+            throw SearchException.RequestInvalid("select a form: advanced field search runs over one form", ErrorReason.Of("FORM_REQUIRED"));
         }
 
         var conditions = request.Conditions ?? [];
         if (conditions.Count == 0)
         {
-            throw SearchException.RequestInvalid("at least one condition is required");
+            throw SearchException.RequestInvalid("at least one condition is required", ErrorReason.Of("CONDITION_REQUIRED"));
         }
 
         if (conditions.Count > limits.MaximumConditions)
         {
-            throw SearchException.RequestInvalid($"at most {limits.MaximumConditions} conditions are allowed (combined with AND)");
+            throw SearchException.RequestInvalid($"at most {limits.MaximumConditions} conditions are allowed (combined with AND)", ErrorReason.Of("TOO_MANY_CONDITIONS").Number("maxConditions", limits.MaximumConditions));
         }
 
         for (var i = 0; i < conditions.Count; i++)
@@ -48,22 +49,22 @@ public static class FieldSearchRequestValidator
 
         if (request.RecordStatus is not null && !RecordStatuses.Contains(request.RecordStatus, StringComparer.Ordinal))
         {
-            throw SearchException.RequestInvalid("recordStatus must be Draft, Submitted or Archived");
+            throw SearchException.RequestInvalid("recordStatus must be Draft, Submitted or Archived", ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", "recordStatus"));
         }
 
         if (request.SortBy is not null && !SortFields.Contains(request.SortBy, StringComparer.Ordinal))
         {
-            throw SearchException.RequestInvalid("sortBy must be modifiedOn, createdOn, formName or recordStatus (sorting by field values is not supported in V1)");
+            throw SearchException.RequestInvalid("sortBy must be modifiedOn, createdOn, formName or recordStatus (sorting by field values is not supported in V1)", ErrorReason.Of("SORT_FIELD_INVALID"));
         }
 
         if (request.SortDirection is not null && !SortDirections.Contains(request.SortDirection, StringComparer.Ordinal))
         {
-            throw SearchException.RequestInvalid("sortDirection must be asc or desc");
+            throw SearchException.RequestInvalid("sortDirection must be asc or desc", ErrorReason.Of("SORT_DIRECTION_INVALID"));
         }
 
         if (!FieldSearchLimits.PageSizes.Contains(request.PageSize))
         {
-            throw SearchException.RequestInvalid("pageSize must be 10, 25, 50 or 100");
+            throw SearchException.RequestInvalid("pageSize must be 10, 25, 50 or 100", ErrorReason.Of("PAGE_SIZE_NOT_OFFERED"));
         }
     }
 
@@ -71,7 +72,7 @@ public static class FieldSearchRequestValidator
     {
         if (request is null || string.IsNullOrWhiteSpace(request.Cursor) || request.Cursor.Length > FieldSearchCursor.MaximumTokenLength)
         {
-            throw SearchException.RequestInvalid("cursor required");
+            throw SearchException.RequestInvalid("cursor required", ErrorReason.Of("CURSOR_REQUIRED"));
         }
     }
 
@@ -79,12 +80,12 @@ public static class FieldSearchRequestValidator
     {
         if (condition is null)
         {
-            throw SearchException.RequestInvalid($"condition {number} is empty");
+            throw SearchException.RequestInvalid($"condition {number} is empty", ErrorReason.Of("CONDITION_EMPTY").Number("conditionNumber", number));
         }
 
         if (condition.FieldDefinitionId == Guid.Empty)
         {
-            throw SearchException.RequestInvalid($"condition {number}: choose a field");
+            throw SearchException.RequestInvalid($"condition {number}: choose a field", ErrorReason.Of("CONDITION_FIELD_REQUIRED").Number("conditionNumber", number));
         }
 
         if (!FieldSearchOperators.IsKnownOperator(condition.Operator))
@@ -94,7 +95,7 @@ public static class FieldSearchRequestValidator
 
         if (!FieldSearchOperators.IsKnownValueType(condition.ValueType))
         {
-            throw SearchException.RequestInvalid($"condition {number}: unknown value type");
+            throw SearchException.RequestInvalid($"condition {number}: unknown value type", ErrorReason.Of("CONDITION_VALUE_TYPE_UNKNOWN").Number("conditionNumber", number));
         }
 
         if (!FieldSearchOperators.AppliesTo(condition.ValueType, condition.Operator))
@@ -106,7 +107,7 @@ public static class FieldSearchRequestValidator
         {
             if (condition.Value is not null || condition.LowerBound is not null || condition.UpperBound is not null)
             {
-                throw SearchException.RequestInvalid($"condition {number}: this condition takes no value");
+                throw SearchException.RequestInvalid($"condition {number}: this condition takes no value", ErrorReason.Of("CONDITION_TAKES_NO_VALUE").Number("conditionNumber", number));
             }
 
             return;
@@ -116,14 +117,14 @@ public static class FieldSearchRequestValidator
         {
             if (condition.Value is not null || condition.LowerBound is null || condition.UpperBound is null)
             {
-                throw SearchException.RequestInvalid($"condition {number}: enter both the lower and the upper bound");
+                throw SearchException.RequestInvalid($"condition {number}: enter both the lower and the upper bound", ErrorReason.Of("CONDITION_BOUNDS_REQUIRED").Number("conditionNumber", number));
             }
 
             var lower = Parse(condition.ValueType, condition.LowerBound, number, limits);
             var upper = Parse(condition.ValueType, condition.UpperBound, number, limits);
             if (Comparer<IComparable>.Default.Compare(lower, upper) > 0)
             {
-                throw SearchException.RequestInvalid($"condition {number}: the lower bound is after the upper bound");
+                throw SearchException.RequestInvalid($"condition {number}: the lower bound is after the upper bound", ErrorReason.Of("CONDITION_BOUNDS_REVERSED").Number("conditionNumber", number));
             }
 
             return;
@@ -131,26 +132,26 @@ public static class FieldSearchRequestValidator
 
         if (condition.Value is null || condition.LowerBound is not null || condition.UpperBound is not null)
         {
-            throw SearchException.RequestInvalid($"condition {number}: enter a value");
+            throw SearchException.RequestInvalid($"condition {number}: enter a value", ErrorReason.Of("CONDITION_VALUE_REQUIRED").Number("conditionNumber", number));
         }
 
         Parse(condition.ValueType, condition.Value, number, limits);
         if (FieldSearchOperators.IsPartialText(condition.Operator) && condition.Value.Trim().Length < limits.MinimumPartialTextLength)
         {
-            throw SearchException.RequestInvalid($"condition {number}: enter at least {limits.MinimumPartialTextLength} characters");
+            throw SearchException.RequestInvalid($"condition {number}: enter at least {limits.MinimumPartialTextLength} characters", ErrorReason.Of("CONDITION_TEXT_TOO_SHORT").Number("conditionNumber", number).Number("minLength", limits.MinimumPartialTextLength));
         }
     }
 
     /// <summary>Strict invariant parsing (also used by the evaluator, Phase C7 M3, so request validation and evaluation agree).</summary>
     internal static IComparable Parse(string valueType, string text, int number, FieldSearchLimits limits)
     {
-        var invalid = SearchException.RequestInvalid($"condition {number}: the value is not a valid {valueType.ToLowerInvariant()}");
+        var invalid = SearchException.RequestInvalid($"condition {number}: the value is not a valid {valueType.ToLowerInvariant()}", ErrorReason.Of("CONDITION_VALUE_INVALID").Number("conditionNumber", number).Code("valueType", valueType));
         switch (valueType)
         {
             case FieldSearchValueTypes.StringType:
                 if (text.Length == 0 || text.Length > limits.MaximumTextValueLength || text.Trim().Length == 0)
                 {
-                    throw SearchException.RequestInvalid($"condition {number}: enter 1 to {limits.MaximumTextValueLength} characters");
+                    throw SearchException.RequestInvalid($"condition {number}: enter 1 to {limits.MaximumTextValueLength} characters", ErrorReason.Of("CONDITION_TEXT_LENGTH_INVALID").Number("conditionNumber", number).Number("maxLength", limits.MaximumTextValueLength));
                 }
 
                 if (!text.IsNormalized(NormalizationForm.FormC) || text.Any(char.IsControl))
