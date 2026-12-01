@@ -52,7 +52,7 @@ export function AppShellLayout({ children }: PropsWithChildren) {
   const authenticated = session.status === "authenticated";
   // The form designer is a three-pane workspace (C1 designer rebuild): it uses the full viewport width below the same
   // global header instead of the reading-width container every other page keeps.
-  const wide = useRouterState({ select: (state) => /^\/app\/forms\/[^/]+\/design$/.test(state.location.pathname) });
+  const wide = useRouterState({ select: (state) => /^\/app\/forms\/[^/]+\/(design|translations)$/.test(state.location.pathname) });
   const compact = useCompactHeader() && authenticated;
   const width = wide ? "max-w-[100rem]" : "max-w-7xl";
   const t = shellText.useText();

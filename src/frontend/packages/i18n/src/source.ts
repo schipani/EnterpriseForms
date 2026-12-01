@@ -17,8 +17,10 @@ export type LanguageSource = {
   /** The resolved language preference (any BCP 47 tag; one of the ten supported languages in practice). */
   getLanguage(): string;
   subscribe(listener: () => void): () => void;
-  /** Optional number formatter of the source (the shared formatter), used for plural `{count}` insertion. */
+  /** Optional number formatter of the source (the shared formatter), used for plural `{count}` and numeric parameters. */
   formatNumber?(value: number): string;
+  /** Optional instant formatter of the source (the shared formatter), used for ISO 8601 instant parameters of coded texts. */
+  formatInstant?(value: string): string;
 };
 
 /** The browser's own languages, re-read on every call and on the `languagechange` event. */
@@ -98,4 +100,9 @@ export function useRenderedLanguage(): InterfaceLanguage {
 /** Formats a count with the bound source's number formatter (the shared formatter in the web app), else plainly. */
 export function formatCount(value: number): string {
   return source.formatNumber ? source.formatNumber(value) : String(value);
+}
+
+/** Formats an ISO 8601 instant with the bound source's formatter (the shared formatter in the web app), else unchanged. */
+export function formatInstant(value: string): string {
+  return source.formatInstant ? source.formatInstant(value) : value;
 }

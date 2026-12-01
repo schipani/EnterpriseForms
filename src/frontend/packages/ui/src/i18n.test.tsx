@@ -47,3 +47,12 @@ describe("packages/ui interface text", () => {
     expect(screen.getByText("Langue")).toBeInTheDocument();
   });
 });
+
+describe("Pager summary (R-CONSOLE-1)", () => {
+  it("lets the caller render the whole position text from its own catalog", () => {
+    french();
+    render(<Pager pageStart={11} itemCount={5} totalCount={15} pageSize={10} hasPrevious hasNext={false} onPrevious={() => undefined} onNext={() => undefined} label="Pages" summary={(r) => `${r.first}–${r.last} / ${r.total} demandes · ${r.page}/${r.pages}`} />);
+    expect(screen.getByText("11–15 / 15 demandes · 2/2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Précédent" })).toBeEnabled();
+  });
+});

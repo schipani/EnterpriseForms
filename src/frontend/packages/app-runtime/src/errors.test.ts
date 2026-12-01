@@ -19,45 +19,48 @@ describe("presentError (Phase C14 §3.3)", () => {
     setLanguageSource(fixed("fr-CA"));
     const presented = presentError(failure(403, "FORBIDDEN", { title: "FORBIDDEN", detail: "The caller lacks records.read" }));
     expect(presented.title).toBe(errorText.textIn("fr")("errors.code.FORBIDDEN"));
-    expect(presented.title).not.toMatch(/permission for this action/);
-    expect(presented).toMatchObject({ code: "FORBIDDEN", kind: "access-denied", correlationId: "corr-1" });
+    expect(presented).toMatchObject({ code: "FORBIDDEN", kind: "access-denied", correlationId: "corr-1", detail: "" });
   });
 
-  it("shows the server's English detail only as a fallback marked lang=en", () => {
+  it("never shows the server's English detail for a catalogued code; an uncatalogued code falls back to it, marked lang=en", () => {
     setLanguageSource(fixed("fr"));
-    const presented = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", detail: "the label exceeds 200 characters", field_keys: ["name", 3 as unknown as string] }));
-    expect(presented.detail).toBe("the label exceeds 200 characters");
-    expect(presented.detailLanguage).toBe("en");
-    expect(detailLangProps(presented)).toEqual({ lang: "en" });
-    expect(presented.fieldKeys).toEqual(["name"]);
+    const catalogued = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", detail: "the label exceeds 200 characters", field_keys: ["name", 3 as unknown as string] }));
+    expect(catalogued).toMatchObject({ detail: "", detailLanguage: undefined, reasonText: undefined, fieldKeys: ["name"] });
+    const future = presentError(failure(422, "SOME_FUTURE_CODE", { title: "SOME_FUTURE_CODE", detail: "diagnostic text" }));
+    expect(future).toMatchObject({ detail: "diagnostic text", detailLanguage: "en" });
+    expect(future.title).toBe(errorText.textIn("fr")("errors.generic.unknownCode", { code: "SOME_FUTURE_CODE" }));
+    expect(detailLangProps(future)).toEqual({ lang: "en" });
+    expect(detailLangProps(catalogued)).toEqual({});
+    expect(presentError(failure(503, "SOME_FUTURE_CODE")).title).toBe(errorText.textIn("fr")("errors.generic.unavailable"));
   });
 
-  it("renders a catalogued reason with its typed parameters and tolerates a dropped parameter", () => {
-    // Uses a reason key added to the catalog at run time through `lookup` semantics: an unknown reason falls back to the detail.
+  it("renders a catalogued reason with typed parameters: numbers and decimals formatted, a dropped parameter as a dash", () => {
+    setLanguageSource({ ...fixed("fr"), formatNumber: (value) => String(value).replace(".", ",") });
+    const count = presentError(failure(422, "GROUP_OCCURRENCE_COUNT", { title: "GROUP_OCCURRENCE_COUNT", detail: "English", reason: "ENTRY_COUNT_OUT_OF_RANGE", reason_parameters: { groupKey: "addresses", minEntries: 1, maxEntries: 5, givenEntries: 7 } }));
+    expect(count.reasonText).toBe(errorText.textIn("fr")("errors.reason.GROUP_OCCURRENCE_COUNT.ENTRY_COUNT_OUT_OF_RANGE", { groupKey: "addresses", minEntries: 1, maxEntries: 5, givenEntries: 7 }));
+    expect(count).toMatchObject({ detail: count.reasonText, detailLanguage: undefined, reason: "ENTRY_COUNT_OUT_OF_RANGE" });
+    const range = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", reason: "NUMBER_OUT_OF_RANGE", reason_parameters: { fieldKey: "amount", minimum: "0.5" } }));
+    expect(range.reasonText).toContain("0,5");
+    expect(range.reasonText).toContain("—");
+    expect(range.reasonText).not.toContain("{maximum}");
+  });
+
+  it("an unknown reason leaves the code's title alone; malformed reasons and parameters are dropped", () => {
     setLanguageSource(fixed("en"));
     const unknown = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", detail: "diagnostic", reason: "NOT_A_KNOWN_REASON", reason_parameters: { maxLength: 200 } }));
-    expect(unknown).toMatchObject({ reason: "NOT_A_KNOWN_REASON", reasonParameters: { maxLength: 200 }, detail: "diagnostic", detailLanguage: "en" });
+    expect(unknown).toMatchObject({ reason: "NOT_A_KNOWN_REASON", reasonParameters: { maxLength: 200 }, detail: "", reasonText: undefined });
     expect(errorReasonText("VALIDATION_FAILED", "NOT_A_KNOWN_REASON")).toBeUndefined();
     expect(errorReasonText("not a code", "X")).toBeUndefined();
-    // Malformed reasons and parameters are dropped, never rendered.
     const malformed = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", reason: "<b>x</b>", reason_parameters: { "bad name": "x", ok: "y", nested: {} as unknown as string } }));
     expect(malformed.reason).toBeUndefined();
     expect(malformed.reasonParameters).toEqual({ ok: "y" });
   });
 
-  it("names an uncatalogued code in a generic message (version skew) and never shows text as the code", () => {
-    setLanguageSource(fixed("fr"));
-    const presented = presentError(failure(409, "SOME_FUTURE_CODE", { title: "SOME_FUTURE_CODE" }));
-    expect(presented.title).toBe(errorText.textIn("fr")("errors.generic.unknownCode", { code: "SOME_FUTURE_CODE" }));
-    expect(presentError(failure(503, "SOME_FUTURE_CODE")).title).toBe(errorText.textIn("fr")("errors.generic.unavailable"));
-  });
-
-  it("client transport kinds take their title from the catalog; a browser or script message is only a marked fallback", () => {
+  it("client transport kinds render from the catalog only; a script error message is a marked fallback", () => {
     setLanguageSource(fixed("fr"));
     const network = presentError(failure(0, "NETWORK_ERROR", { detail: "Failed to fetch" }));
     expect(network.title).toBe(errorText.textIn("fr")("errors.code.NETWORK_ERROR"));
-    expect(network).toMatchObject({ detail: "Failed to fetch", detailLanguage: "en" });
-    expect(presentError(failure(0, "CANCELLED"))).toMatchObject({ detail: "", detailLanguage: undefined });
+    expect(network).toMatchObject({ detail: "", detailLanguage: undefined });
     const unknown = presentError(new Error("boom"));
     expect(unknown).toMatchObject({ code: "UNKNOWN", title: errorText.textIn("fr")("errors.code.UNKNOWN"), detail: "boom", detailLanguage: "en" });
   });
