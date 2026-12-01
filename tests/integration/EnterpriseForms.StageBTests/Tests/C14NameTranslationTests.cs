@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using EnterpriseForms.SecurityTests.Harness;
@@ -194,5 +195,66 @@ public sealed class C14NameTranslationTests(StageBFixture fixture)
         Assert.True(revoked.IsSuccess, revoked.Body);
         Assert.DoesNotContain("Accusé (fiche)", revoked.Body, StringComparison.Ordinal);
         Assert.DoesNotContain(ArabicTitle, revoked.Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Review M-1: the map's token is not an EF concurrency token, so a name-translation PUT that commits while a publish, rename or
+    /// version-behaviour change of the same form is in flight never refuses that change (no 503 STORE_UNAVAILABLE, no publish left pending
+    /// after the Authority staged it). Map PUTs carrying the same token serialize on the definition row: exactly one succeeds, the others are
+    /// 412 NAME_TRANSLATIONS_STALE, and the revision advances by one per race.
+    /// </summary>
+    [Fact]
+    public async Task PublishRenameAndVersionBehaviourAreNeverRefusedByAConcurrentNameTranslationWrite()
+    {
+        var s = new StageBScenario(fixture, "c14-names-race");
+        await s.BootstrapAsync();
+        var h = new C14LocalizationHarness(s);
+        var form = await s.CreateFormAsync("Race " + s.Name, s.Clerk);
+        var field = await s.AddFieldAsync(form, "given_name", "Given name", "String");
+        string LayoutWith(string label) => StageBScenario.Layout("Race", StageBScenario.Section("main", "Main", StageBScenario.Field(field, "text", label, 4)));
+        await h.SaveAndPublishAsync(form, LayoutWith("Given name"), "v1");
+        var where = $"form_definition_id = '{form:D}'";
+        long Revision() => long.Parse(h.Business($"SELECT name_translations_revision FROM form_definitions WHERE {where};"), CultureInfo.InvariantCulture);
+
+        async Task<HttpResult> RaceAsync(string round, Func<Task<HttpResult>> change)
+        {
+            var token = NameETag(await h.GetNameTranslationsAsync(form, s.Designer));
+            var before = Revision();
+            var puts = Enumerable.Range(1, 3).Select(i => h.PutNameTranslationsAsync(form, s.Designer, token, "en", ("fr", $"Course {round} {i}", null))).ToList();
+            var changed = change();
+            await Task.WhenAll(puts.Cast<Task>().Append(changed));
+            var result = await changed;
+            Assert.True(result.IsSuccess, $"{round}: {(int)result.Status} {result.Body}");
+            var outcomes = puts.Select(p => p.Result).ToList();
+            Assert.Single(outcomes, o => o.IsSuccess);
+            Assert.All(outcomes.Where(o => !o.IsSuccess), o => AssertProblem(o, HttpStatusCode.PreconditionFailed, "PRECONDITION_FAILED", "NAME_TRANSLATIONS_STALE"));
+            Assert.Equal(before + 1, Revision());
+            return result;
+        }
+
+        for (var round = 1; round <= 2; round++)
+        {
+            var saved = await h.SaveDraftRawAsync(form, LayoutWith("Given name " + round.ToString(CultureInfo.InvariantCulture)));
+            Assert.True(saved.IsSuccess, saved.Body);
+            var draftRevision = saved.Root.GetProperty("draftRevision").GetInt64();
+            var detail = await s.GetFormAsync(form);
+            var current = detail.GetProperty("summary").GetProperty("currentVersionNumber").GetInt32();
+            var published = await RaceAsync("publish " + round.ToString(CultureInfo.InvariantCulture), () => fixture.Api.PostAsync($"/api/v1/form-definitions/{form:D}/publish", s.Token(s.Designer), new { expectedDraftRevision = draftRevision, expectedCurrentVersionNumber = current, changeReason = "raced publish " + round.ToString(CultureInfo.InvariantCulture) }));
+            Assert.True(published.Root.GetProperty("authorityRegistered").GetBoolean(), "the raced publish must be registered, not left pending: " + published.Body);
+            Assert.False(published.Root.GetProperty("authorityRegistrationPending").GetBoolean(), published.Body);
+            Assert.Equal(current + 1, published.Root.GetProperty("versionNumber").GetInt32());
+        }
+
+        var formRevision = (await s.GetFormAsync(form)).GetProperty("summary").GetProperty("formDefinitionRevision").GetInt64();
+        await RaceAsync("rename", () => fixture.Api.PatchAsync($"/api/v1/form-definitions/{form:D}", s.Token(s.Designer), new { formDefinitionName = "Race renamed " + s.Name, expectedFormDefinitionRevision = formRevision }));
+        Assert.Equal("Race renamed " + s.Name, h.Business($"SELECT form_definition_name FROM form_definitions WHERE {where};"));
+
+        formRevision = (await s.GetFormAsync(form)).GetProperty("summary").GetProperty("formDefinitionRevision").GetInt64();
+        await RaceAsync("version behaviour", () => fixture.Api.SendAsync(HttpMethod.Put, $"/api/v1/form-definitions/{form:D}/version-behavior", s.Token(s.Designer), new { versionBehavior = "Historical", expectedFormDefinitionRevision = formRevision, changeReason = "Records keep the layout they were created with" }, null));
+        Assert.Equal("Historical", h.Business($"SELECT version_behavior FROM form_definitions WHERE {where};"));
+
+        // Every winning map write was audited once; the definition row carries the last revision and the third published version.
+        Assert.Equal(4, h.BusinessCount($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND {where} AND event_action = 'FORM_DEFINITION_TRANSLATIONS_UPDATED';"));
+        Assert.Equal("5|3", h.Business($"SELECT f.name_translations_revision || '|' || v.version_number FROM form_definitions f JOIN form_versions v ON v.form_version_id = f.current_form_version_id WHERE f.{where};"));
     }
 }

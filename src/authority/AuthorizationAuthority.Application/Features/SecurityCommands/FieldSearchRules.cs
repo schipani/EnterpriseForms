@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using AuthorizationAuthority.Application.Common;
 using AuthorizationAuthority.Application.Common.Ports;
@@ -41,13 +42,37 @@ public static class FieldSearchRules
         JsonSerializer.Serialize((options ?? []).Select(o => new FieldSearchOption(o.FieldOptionId, o.OptionLabel)).ToList(), Json);
 
     /// <summary>
-    /// Whether a published option set equals the approval's snapshot: the same option ids with the same labels, in any
-    /// order. Compared as values, never as JSON text (the snapshot is stored as jsonb, which PostgreSQL reformats).
+    /// Whether a published option set equals the approval's snapshot: the same option ids with the same labels (compared
+    /// under Unicode NFC, <see cref="SameLabel"/>), in any order. Compared as values, never as JSON text (the snapshot is
+    /// stored as jsonb, which PostgreSQL reformats).
     /// </summary>
     public static bool SameOptions(FieldSearchApproval approval, IEnumerable<PublishedOptionEntry>? options)
     {
-        static IEnumerable<(Guid, string)> Key(IEnumerable<(Guid Id, string Label)> items) => items.OrderBy(i => i.Id).ThenBy(i => i.Label, StringComparer.Ordinal);
+        static IEnumerable<(Guid, string)> Key(IEnumerable<(Guid Id, string Label)> items) => items.Select(i => (i.Id, ComparableLabel(i.Label))).OrderBy(i => i.Id).ThenBy(i => i.Item2, StringComparer.Ordinal);
         return Key(ReadOptions(approval).Select(o => (o.FieldOptionId, o.OptionLabel))).SequenceEqual(Key((options ?? []).Select(o => (o.FieldOptionId, o.OptionLabel))));
+    }
+
+    /// <summary>
+    /// Phase C14 (review m-1, AC-C14-12): whether an approved label snapshot and a published label are the same text. Compared
+    /// ordinally after Unicode NFC normalization of both sides, because layout schema v3 publishes source labels in NFC while an
+    /// approval frozen from a v1/v2 version may hold the canonically equivalent decomposed form; a translation-only republish
+    /// must not invalidate the approval. Only the comparison normalizes: stored snapshots, manifests and digests are unchanged.
+    /// A genuinely different label still differs.
+    /// </summary>
+    public static bool SameLabel(string? approvedLabel, string? publishedLabel) =>
+        string.Equals(approvedLabel is null ? null : ComparableLabel(approvedLabel), publishedLabel is null ? null : ComparableLabel(publishedLabel), StringComparison.Ordinal);
+
+    /// <summary>The NFC form of a label for comparison; a text that is not valid Unicode is compared as stored (ordinally).</summary>
+    private static string ComparableLabel(string label)
+    {
+        try
+        {
+            return label.IsNormalized(NormalizationForm.FormC) ? label : label.Normalize(NormalizationForm.FormC);
+        }
+        catch (ArgumentException)
+        {
+            return label;
+        }
     }
 
     public static IReadOnlyList<string> PermittedOperators(string fieldDataType) =>
