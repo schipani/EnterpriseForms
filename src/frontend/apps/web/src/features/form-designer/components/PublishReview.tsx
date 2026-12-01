@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ErrorPanel } from "../../support";
 import { LayoutComparisonView } from "./LayoutComparisonView";
 import { noticeText } from "./comparisonText";
+import { TranslationCompletenessSummary } from "../translations/translationAspects";
 
 /**
  * Phase C9 M2 (WP-4, PG-038): before publishing, what the new version would change — the semantic comparison with the
@@ -121,6 +122,7 @@ export function PublishReview({ impact, onRetry }: { impact: ReturnType<typeof u
       <Card title={data.currentVersionNumber === null || data.currentVersionNumber === undefined ? "What the first version contains" : `Changes from v${String(data.currentVersionNumber)} to v${String(data.nextVersionNumber)}`}>
         <LayoutComparisonView comparison={data.comparison} headingLevel={4} />
       </Card>
+      <TranslationCompletenessSummary impact={data} />
       <div>
         <Button size="sm" variant="ghost" onClick={onRetry}>
           Refresh review
