@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type OnboardingDecisionKind, type OnboardingDecisionResponse, type OnboardingDetail } from "../api/client";
 import { refusalMessage } from "../app/errors";
-import { EnglishText } from "../app/ErrorText";
-import { closureReasonLabel, formatDateTime, formatNumber, identitySummary, stateLabel, verificationMethodLabel } from "../app/format";
+import { LocalizedTextView } from "../app/ErrorText";
+import { closureReasonLabel, formatDateTime, formatNumber, identitySummary, keyCustodyDetail, stateLabel, verificationMethodLabel } from "../app/format";
 import { navigate, organizationPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { t as currentText, useText } from "../i18n";
@@ -255,6 +255,7 @@ function DetailBody({
   const initializeWhy = !e.canInitialize && awaitingKey ? (refusalMessage(e.initializeRefusalCode) ?? t("console.onboardingDetail.reason.cannotInitialize")) : null;
   const closed = currentStep(data.displayState) < 0;
   const custody = data.keyCustody;
+  const custodyDetail = keyCustodyDetail(custody.detailCode, custody.detail);
   const refreshButton = (
     <Button variant="secondary" size="sm" onClick={onReload} busy={reloading}>
       {t("console.common.refresh")}
@@ -361,9 +362,9 @@ function DetailBody({
           ) : (
             <p className="text-sm">
               {custody.status === "Invalid" ? t("console.onboardingDetail.keyInvalid") : t("console.onboardingDetail.keyUnavailable")}
-              {custody.detail ? (
+              {custodyDetail ? (
                 <span className="mt-1 block text-help">
-                  {t("console.onboardingDetail.custodyDetail")} <EnglishText>{custody.detail}</EnglishText>
+                  {custodyDetail.english ? t("console.onboardingDetail.custodyDetail") : t("console.onboardingDetail.custodyDetailCoded")} <LocalizedTextView value={custodyDetail} />
                 </span>
               ) : null}
             </p>
@@ -392,7 +393,7 @@ function DetailBody({
         </Card>
       ) : null}
       <Card title={t("console.decision.yourDecision")}>
-        <AssuranceText value={data.approvalAssurance} />
+        <AssuranceText mode={data.approvalAssuranceMode} value={data.approvalAssurance} />
         <TextArea
           label={t("console.common.yourJustification")}
           required
