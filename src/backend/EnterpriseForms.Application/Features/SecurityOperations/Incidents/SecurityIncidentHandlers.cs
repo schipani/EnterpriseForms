@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using EnterpriseForms.Application.Common;
@@ -196,7 +197,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             incident.IncidentRevision,
             occurrences.Select(o => new SecurityIncidentOccurrenceResponse(o.SecurityIncidentOccurrenceId, o.OccurrenceDetectedOn, o.ObservedIncidentTypeName, o.DetectionSourceName, o.VerificationErrorCode, Name(o.ObservedByUserId), o.RequestCorrelationIdentifier, o.CommittedContentRevision)).ToList(),
             notes.Select(n => new SecurityIncidentNoteResponse(n.SecurityIncidentNoteId, n.NoteCreatedOn, Name(n.NoteAuthorUserId)!, n.InvestigationNoteText)).ToList(),
-            trail.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, Name(e.ActorUserId), e.EventDescription, e.CorrelationIdentifier, null, e.TargetEntityId)).ToList(),
+            trail.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, Name(e.ActorUserId), e.EventDescription, e.CorrelationIdentifier, null, e.TargetEntityId, SharedEditClassifier.Of(e))).ToList(),
             investigators,
             EvidenceStatement,
             EvidenceStatementCode);
