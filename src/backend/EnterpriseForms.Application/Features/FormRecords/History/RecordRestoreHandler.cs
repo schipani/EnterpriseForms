@@ -134,7 +134,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         }
         catch (BusinessException ex) when (ex.HttpStatusCode is 403 or 422)
         {
-            throw new BusinessException("RESTORE_VALIDATION_FAILED", 422, "the restored values do not pass the current form's rules (" + ex.ErrorCode + "): " + ex.Message) { FieldKeys = ex.FieldKeys };
+            throw new BusinessException("RESTORE_VALIDATION_FAILED", 422, "the restored values do not pass the current form's rules (" + ex.ErrorCode + "): " + ex.Message) { FieldKeys = ex.FieldKeys, Reason = ex.Reason }; // C14: the rule's reason still applies
         }
 
         var header = CandidateBuilder.CloneHeader(current.Header); // status, creator and links stay as they are now

@@ -31,4 +31,11 @@ public class BusinessException(string errorCode, int httpStatusCode, string? det
     /// for entry n (1-based) of a repeating section (C-31). Returned to the client as the <c>field_keys</c> problem extension.
     /// </summary>
     public IReadOnlyList<string> FieldKeys { get; init; } = [];
+
+    /// <summary>
+    /// C14 (OD-C14-12 B): the stable sub-code of this failure with its typed safe parameters, returned to the client as the
+    /// <c>reason</c> and <c>reason_parameters</c> problem extensions; the client renders it from its catalogs. Null when the
+    /// failure has no sub-code yet. Wrapping a business failure in another must carry this along.
+    /// </summary>
+    public ErrorReason? Reason { get; init; }
 }
