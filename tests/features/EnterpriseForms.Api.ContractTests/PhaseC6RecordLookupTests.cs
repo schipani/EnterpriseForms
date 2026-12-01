@@ -317,6 +317,7 @@ public sealed class PhaseC6RecordLookupTests
             {
                 nameof(IBusinessScope.GetFormRecordsAsync) => Task.FromResult(Requested((IReadOnlyCollection<Guid>)args[1]!)),
                 nameof(IBusinessScope.GetFormDefinitionsAsync) => Task.FromResult(new List<FormDefinition> { new() { FormDefinitionId = Form, TenantId = Org, FormDefinitionName = "Case intake" } }),
+                nameof(IBusinessScope.GetFormDefinitionTranslationsAsync) => Task.FromResult(new List<FormDefinitionTranslation>()), // C14: form-name translations (none here)
                 nameof(IBusinessScope.GetUsersAsync) => Task.FromResult(new List<User> { new() { UserId = Me, TenantId = Org, DisplayName = "Tester" } }),
                 nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
                 _ => throw new NotSupportedException(method.Name),

@@ -1,3 +1,5 @@
+using EnterpriseForms.Application.Features.FormDefinitions.Layout;
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using System.Text.Json;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
@@ -124,9 +126,11 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
 
         var (names, labels, restoredFrom, sharedEdits) = await DescribeAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
         RecordProjectionSummaryResponse summary;
+        LocalizedFormName? localizedName;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             var row = await scope.FindFormRecordAsync(context.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+            localizedName = (await FormNameLocalization.LoadAsync(scope, context.OrganizationId, [verified.Definition.FormDefinitionId], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(verified.Definition.FormDefinitionId);
             summary = new RecordProjectionSummaryResponse(RecordListQuery.ReferenceFor(formRecordId), row?.CreatedOn, row?.ModifiedOn, names.GetValueOrDefault(verified.Header.CreatedByUserId), verified.Header.CreatedByUserId == context.LocalUserId);
             AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.RecordVersionViewed, "earlier record version opened (verified, read-only)", formRecordId, verified.Definition.FormDefinitionId,
                 metadata: new { viewedContentRevision = entry.ContentRevision, operationId = entry.CommittedOperationId, currentContentRevision = page.CurrentContentRevision });
@@ -148,7 +152,7 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
         var projection = new RecordProjectionResponse(
             record,
             verified.Definition.FormDefinitionName,
-            new FormVersionResponse(version.FormVersionId, version.VersionNumber, version.LayoutSchemaVersion, version.LayoutJson, version.ChangeReason, version.RestoredFromFormVersionId, version.PublishedOn, version.PublishedByUserId),
+            new FormVersionResponse(version.FormVersionId, version.VersionNumber, version.LayoutSchemaVersion, FormLayoutCodec.SerializePresentation(verified.Layout), version.ChangeReason, version.RestoredFromFormVersionId, version.PublishedOn, version.PublishedByUserId),
             fields,
             documents,
             [], // related (child) records have their own versions and are not part of this one
@@ -158,7 +162,11 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
             string.Empty, // read-only: no edit precondition is ever issued for an earlier version
             summary,
             null,
-            new RecordLifecycleStateResponse(verified.Header.RecordStatus, verified.Header.SubmittedOn, [], false));
+            new RecordLifecycleStateResponse(verified.Header.RecordStatus, verified.Header.SubmittedOn, [], false))
+        {
+            FormNameSourceLanguage = localizedName?.SourceLanguage,
+            FormNameTranslations = localizedName?.Translations,
+        };
         return new RecordVersionViewResponse(ToItem(entry, names, labels, restoredFrom, sharedEdits), projection, page.CurrentContentRevision);
     }
 

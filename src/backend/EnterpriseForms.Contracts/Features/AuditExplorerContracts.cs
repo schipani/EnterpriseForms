@@ -6,7 +6,8 @@ namespace EnterpriseForms.Contracts.Features;
 // labels, free text or share scopes; record and field identifiers only. ----
 
 /// <summary>Who performed the event: the local user id with its directory display name (D8-67a), and the actor type.</summary>
-public sealed record AuditExplorerActorResponse(Guid? UserId, string? DisplayName, string ActorType);
+/// <summary>C14: <c>DisplayNameKind</c> is <c>Directory</c> (a directory name) or <c>FormerMember</c> (rendered by the client; the English is a deprecated fallback).</summary>
+public sealed record AuditExplorerActorResponse(Guid? UserId, string? DisplayName, string ActorType, string? DisplayNameKind = null);
 
 public sealed record AuditExplorerTargetResponse(string? EntityType, Guid? EntityId);
 
@@ -16,7 +17,8 @@ public sealed record AuditExplorerTargetResponse(string? EntityType, Guid? Entit
 /// <c>Evidence</c> is always <c>BusinessProjection</c>.
 /// </summary>
 public sealed record AuditExplorerEventResponse(Guid AuditEventId, DateTimeOffset OccurredOn, long Sequence, string Category, string Action, string ActionLabel, bool Recognized, string Outcome,
-    AuditExplorerActorResponse Actor, AuditExplorerTargetResponse Target, Guid? FormDefinitionId, string? FormDisplayName, Guid? FormRecordId, Guid? FieldDefinitionId, Guid CorrelationId, int SchemaVersion, string Evidence);
+    AuditExplorerActorResponse Actor, AuditExplorerTargetResponse Target, Guid? FormDefinitionId, string? FormDisplayName, Guid? FormRecordId, Guid? FieldDefinitionId, Guid CorrelationId, int SchemaVersion, string Evidence,
+    string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 /// <summary>
 /// The Authority's evidence for this response: the audit-stream revision of its AuditAccessAuthorized entry. Delivery is business-reported.
@@ -34,9 +36,10 @@ public sealed record AuditExplorerPageResponse(IReadOnlyList<AuditExplorerEventR
 
 /// <summary>
 /// An allowlisted metadata value. <c>Kind</c>: Identifier, Count, Status, Code or DirectoryName (no free text in M4). C14: the client
-/// labels it from <c>Key</c> (the catalog key); <c>Label</c> is a deprecated English fallback.
+/// labels it from <c>Key</c> (the catalog key); <c>Label</c> is a deprecated English fallback. <c>BooleanValue</c> is set for a boolean
+/// item and is its authoritative value (the client renders it); <c>Value</c> "Yes"/"No" is then a deprecated English fallback.
 /// </summary>
-public sealed record AuditMetadataItemResponse(string Key, string Label, string Kind, string Value);
+public sealed record AuditMetadataItemResponse(string Key, string Label, string Kind, string Value, bool? BooleanValue = null);
 
 /// <summary>
 /// A metadata item present but withheld by policy: its label and the policy only, never the value or its length. C14: <c>Key</c>

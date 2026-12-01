@@ -235,7 +235,7 @@ public static class FieldValueCodec
 
         if (parsed < (v.Minimum ?? long.MinValue) || parsed > (v.Maximum ?? long.MaxValue))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside {v.Minimum}..{v.Maximum}") { Reason = ErrorReason.Of("NUMBER_OUT_OF_RANGE").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside {v.Minimum}..{v.Maximum}") { Reason = ErrorReason.Of("NUMBER_OUT_OF_RANGE").Key("fieldKey", field.FieldKey).DecimalNumber("minimum", v.Minimum).DecimalNumber("maximum", v.Maximum), FieldKeys = [field.FieldKey] };
         }
 
         return parsed;
@@ -250,7 +250,7 @@ public static class FieldValueCodec
 
         if (parsed < (v.Minimum ?? decimal.MinValue) || parsed > (v.Maximum ?? decimal.MaxValue))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside {v.Minimum}..{v.Maximum}") { Reason = ErrorReason.Of("NUMBER_OUT_OF_RANGE").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside {v.Minimum}..{v.Maximum}") { Reason = ErrorReason.Of("NUMBER_OUT_OF_RANGE").Key("fieldKey", field.FieldKey).DecimalNumber("minimum", v.Minimum).DecimalNumber("maximum", v.Maximum), FieldKeys = [field.FieldKey] };
         }
 
         return parsed;

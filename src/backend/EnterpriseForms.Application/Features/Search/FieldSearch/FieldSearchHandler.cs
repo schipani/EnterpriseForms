@@ -405,8 +405,9 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
 
         var names = await directory.GetNamesAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
         var formName = names.FormNames.GetValueOrDefault(cursor.FormDefinitionId, string.Empty);
+        var localizedName = await directory.GetFormNameLocalizationAsync(context.OrganizationId, cursor.FormDefinitionId, cancellationToken).ConfigureAwait(false); // C14: the searched form only
         var items = page.Select(m => new RecordListItemResponse(m.FormRecordId, cursor.FormDefinitionId, formName, m.RecordStatus, m.CreatedOn, m.ModifiedOn, m.ParentFormRecordId, true,
-                directory.ReferenceFor(m.FormRecordId), names.UserNames.GetValueOrDefault(m.CreatedByUserId), m.CreatedByUserId == context.LocalUserId, editable.Contains(m.FormRecordId)))
+                directory.ReferenceFor(m.FormRecordId), names.UserNames.GetValueOrDefault(m.CreatedByUserId), m.CreatedByUserId == context.LocalUserId, editable.Contains(m.FormRecordId)) { FormNameSourceLanguage = localizedName?.SourceLanguage, FormNameTranslations = localizedName?.Translations })
             .ToList();
         var now = clock.GetUtcNow();
         var next = offset + page.Count < cursor.Matches.Count ? cursor.Encode(cursors, offset + page.Count, now) : null;

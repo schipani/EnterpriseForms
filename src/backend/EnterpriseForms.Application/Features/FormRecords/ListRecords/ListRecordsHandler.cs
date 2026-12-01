@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
@@ -57,12 +58,16 @@ public sealed class ListRecordsHandler(IBusinessStore store, IAuthorizationAutho
 
         List<Domain.Features.FormRecords.FormRecord> records = [];
         Dictionary<Guid, string> formNames = [];
+        IReadOnlyDictionary<Guid, LocalizedFormName> localized = new Dictionary<Guid, LocalizedFormName>();
         Dictionary<Guid, string> userNames = [];
         if (searchIds.Count > 0)
         {
             await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
             records = await scope.GetFormRecordsAsync(context.OrganizationId, searchIds, cancellationToken).ConfigureAwait(false);
-            formNames = (await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(d => d.FormDefinitionId, d => d.FormDefinitionName);
+            var definitions = await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+            formNames = definitions.ToDictionary(d => d.FormDefinitionId, d => d.FormDefinitionName);
+            // C14: only the forms of records the Authority listed for this caller (the names shown) get their translations.
+            localized = await FormNameLocalization.LoadAsync(scope, context.OrganizationId, definitions, records.Select(r => r.FormDefinitionId), cancellationToken).ConfigureAwait(false);
             userNames = (await scope.GetUsersAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.UserId, u => u.DisplayName);
         }
 
@@ -72,7 +77,7 @@ public sealed class ListRecordsHandler(IBusinessStore store, IAuthorizationAutho
         var unavailable = searchIds.Where(id => !described.Contains(id)).ToList();
         var scopeRecords = records.Where(r => search is not null || query.IncludeChildren || r.ParentFormRecordId is null).ToList();
         var availableForms = scopeRecords.Select(r => r.FormDefinitionId).Distinct()
-            .Select(id => new RecordListFormOption(id, formNames.GetValueOrDefault(id, string.Empty)))
+            .Select(id => new RecordListFormOption(id, formNames.GetValueOrDefault(id, string.Empty)) { FormNameSourceLanguage = localized.GetValueOrDefault(id)?.SourceLanguage, FormNameTranslations = localized.GetValueOrDefault(id)?.Translations })
             .OrderBy(f => f.FormDefinitionName, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.FormDefinitionId)
             .ToList();
 
@@ -100,7 +105,8 @@ public sealed class ListRecordsHandler(IBusinessStore store, IAuthorizationAutho
 
         var items = page.Select(r => new RecordListItemResponse(
                 r.FormRecordId, r.FormDefinitionId, formNames.GetValueOrDefault(r.FormDefinitionId, string.Empty), r.RecordStatus, r.CreatedOn, r.ModifiedOn, r.ParentFormRecordId, false,
-                RecordListQuery.ReferenceFor(r.FormRecordId), userNames.GetValueOrDefault(r.CreatedByUserId), r.CreatedByUserId == context.LocalUserId, editable.Contains(r.FormRecordId)))
+                RecordListQuery.ReferenceFor(r.FormRecordId), userNames.GetValueOrDefault(r.CreatedByUserId), r.CreatedByUserId == context.LocalUserId, editable.Contains(r.FormRecordId))
+                { FormNameSourceLanguage = localized.GetValueOrDefault(r.FormDefinitionId)?.SourceLanguage, FormNameTranslations = localized.GetValueOrDefault(r.FormDefinitionId)?.Translations })
             .ToList();
         var digest = query.ScopeDigest();
         var next = offset + page.Count < ordered.Count ? new RecordListCursor(context.OrganizationId, context.LocalUserId, authorized.AuthorizationRevision, digest, offset + page.Count).Encode(cursors) : null;

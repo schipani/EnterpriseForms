@@ -739,6 +739,7 @@ public sealed class C11AccessRequestContractTests
                 nameof(IBusinessScope.GetUsersAsync) => Task.FromResult(new List<User> { new() { UserId = Requester, TenantId = Organization, DisplayName = "Riley Requester" } }),
                 nameof(IBusinessScope.FindFormRecordAsync) => Task.FromResult(Records.TryGetValue((Guid)args[1]!, out var form) ? new FormRecord { FormRecordId = (Guid)args[1]!, TenantId = Organization, FormDefinitionId = form } : null),
                 nameof(IBusinessScope.FindFormDefinitionAsync) => Task.FromResult<FormDefinition?>(new FormDefinition { FormDefinitionId = Form, TenantId = Organization, FormDefinitionName = "Inspection" }),
+                nameof(IBusinessScope.GetFormDefinitionTranslationsAsync) => Task.FromResult(new List<FormDefinitionTranslation>()), // C14: form-name translations (none here)
                 nameof(IBusinessScope.FindStagedHeaderAsync) => Task.FromResult<FormRecordRevision?>(new FormRecordRevision { FormRecordId = Record, FormDefinitionId = Form }),
                 nameof(IBusinessScope.GetStagedRowsAsync) => Task.FromResult(new List<ISignedContentRow> { new FieldStringValue { FormRecordId = Record, FieldDefinitionId = Field, FieldValueItemId = Item, StringValue = "a" } }),
                 nameof(IBusinessScope.GetFieldDefinitionsAsync) => Task.FromResult(new List<FieldDefinition> { new() { FieldDefinitionId = Field, FormDefinitionId = Form, FieldKey = "first" } }),

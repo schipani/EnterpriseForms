@@ -259,6 +259,7 @@ public sealed class DashboardSecurityMonitoringTests
         {
             nameof(IBusinessScope.GetFormDefinitionsAsync) => Task.FromResult(definitions),
             nameof(IBusinessScope.GetFormVersionSummariesAsync) => Task.FromResult(versions),
+            nameof(IBusinessScope.GetFormDefinitionTranslationsAsync) => Task.FromResult(new List<FormDefinitionTranslation>()), // C14 R-BF-2: the forms list reads name translations
             nameof(IBusinessScope.GetFormDefinitionIdsWithDraftAsync) => Task.FromResult(new HashSet<Guid>()),
             nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
             _ => throw new NotSupportedException(method.Name),

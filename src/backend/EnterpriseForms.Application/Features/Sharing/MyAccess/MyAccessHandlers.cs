@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
@@ -15,18 +16,16 @@ public sealed class MyAccessHandlers(IBusinessStore store, IShareDetailsAuthorit
     {
         ArgumentNullException.ThrowIfNull(context);
         var access = await authority.GetMyAccessAsync(context.ToDelegatedUser(), context.OrganizationId, cancellationToken).ConfigureAwait(false);
-        var names = new Dictionary<Guid, string?>();
+        Dictionary<Guid, RecordFormName?> names;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            foreach (var recordId in access.Entries.Select(e => e.FormRecordId).Distinct())
-            {
-                var record = await scope.FindFormRecordAsync(context.OrganizationId, recordId, cancellationToken).ConfigureAwait(false);
-                names[recordId] = record is null ? null : (await scope.FindFormDefinitionAsync(context.OrganizationId, record.FormDefinitionId, cancellationToken).ConfigureAwait(false))?.FormDefinitionName;
-            }
+            // The records the Authority lists for the caller; their form names with language and translations (C14).
+            names = await FormNameLocalization.ForRecordsAsync(scope, context.OrganizationId, access.Entries.Select(e => e.FormRecordId), cancellationToken).ConfigureAwait(false);
         }
 
         return new MyAccessResponse(
-            access.Entries.Select(e => new MyAccessEntryResponse(e.FormRecordId, names.GetValueOrDefault(e.FormRecordId), e.AccessSource, e.RecordShareId, e.TeamId, e.RecipientRole, e.EffectiveExpiresOn, e.ExpiringSoon)).ToList(),
+            access.Entries.Select(e => new MyAccessEntryResponse(e.FormRecordId, names.GetValueOrDefault(e.FormRecordId)?.Name, e.AccessSource, e.RecordShareId, e.TeamId, e.RecipientRole, e.EffectiveExpiresOn, e.ExpiringSoon,
+                names.GetValueOrDefault(e.FormRecordId)?.SourceLanguage, names.GetValueOrDefault(e.FormRecordId)?.Translations)).ToList(),
             access.Truncated, access.ExpiringWithinDays, access.AuthorizationRevision);
     }
 
