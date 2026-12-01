@@ -12907,6 +12907,10 @@
           },
           "basis": {
             "type": "string"
+          },
+          "basisCode": {
+            "type": "string",
+            "default": "PROTECTION_RECONCILIATION_BASIS"
           }
         }
       },
@@ -13086,6 +13090,10 @@
           },
           "basis": {
             "type": "string"
+          },
+          "basisCode": {
+            "type": "string",
+            "default": "PROTECTION_MIGRATION_VERIFICATION_BASIS"
           }
         }
       },
@@ -15060,6 +15068,24 @@
               "null",
               "string"
             ]
+          },
+          "valueKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "beforeValues": {
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "afterValues": {
+            "type": [
+              "null",
+              "object"
+            ]
           }
         }
       },
@@ -15101,6 +15127,10 @@
             "items": {
               "$ref": "#/components/schemas/LayoutChangeDetailResponse"
             }
+          },
+          "labelMissing": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -16813,6 +16843,36 @@
           }
         }
       },
+      "PublishImpactNoticeItemResponse": {
+        "required": [
+          "target",
+          "elementId",
+          "label",
+          "labelMissing",
+          "optionLabel"
+        ],
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "elementId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "labelMissing": {
+            "type": "boolean"
+          },
+          "optionLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PublishImpactNoticeResponse": {
         "required": [
           "code",
@@ -16831,6 +16891,15 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PublishImpactNoticeItemResponse"
             }
           }
         }
@@ -16926,6 +16995,20 @@
             "items": {
               "$ref": "#/components/schemas/TranslationCompletenessResponse"
             }
+          },
+          "dataStatementCode": {
+            "type": "string",
+            "default": "PUBLISH_PRESERVES_STORED_VALUES"
+          },
+          "blockedSubReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ErrorReasonResponse"
+              }
+            ]
           }
         }
       },
@@ -16986,6 +17069,10 @@
           },
           "scopeStatement": {
             "type": "string"
+          },
+          "scopeStatementCode": {
+            "type": "string",
+            "default": "COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE"
           }
         }
       },
@@ -22592,6 +22679,10 @@
           },
           "scopeStatement": {
             "type": "string"
+          },
+          "scopeStatementCode": {
+            "type": "string",
+            "default": "COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE"
           }
         }
       },
