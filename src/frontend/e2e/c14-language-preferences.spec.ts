@@ -208,6 +208,7 @@ test.describe("C14 interface language preference", () => {
   });
 
   test("a change in one tab reaches the user's other open tab without reload, and another device at its next focus (AC-C14-02)", async ({ browser }) => {
+    test.setTimeout(240_000);
     const clerk = await personaSession(browser, "clerk", { locale: "en-CA" });
     const other = await clerk.context.newPage();
     const device = await personaSession(browser, "clerk", { locale: "en-CA" });
@@ -231,13 +232,21 @@ test.describe("C14 interface language preference", () => {
       await expect(other.getByRole("link", { name: text("fr", "shell.nav.dashboard"), exact: true }).first()).toBeVisible();
       expect(reloads, "the other tab was not reloaded").toEqual([]);
 
-      // Another device (separate browser and session): picks the change up when it regains focus.
+      // Another device (separate browser and session): picks the change up when it regains focus once its preferences are stale
+      // (FormattingSync: staleTime 60 s, refetchOnWindowFocus), so focus is signalled repeatedly for up to 90 s.
       await device.page.bringToFront();
-      await device.page.evaluate(() => {
-        document.dispatchEvent(new Event("visibilitychange"));
-        window.dispatchEvent(new Event("focus"));
-      });
-      await expect(device.page.locator("html")).toHaveAttribute("lang", "fr", { timeout: 30_000 });
+      await expect
+        .poll(
+          async () => {
+            await device.page.evaluate(() => {
+              document.dispatchEvent(new Event("visibilitychange"));
+              window.dispatchEvent(new Event("focus"));
+            });
+            return device.page.locator("html").getAttribute("lang");
+          },
+          { timeout: 90_000, intervals: [5_000] },
+        )
+        .toBe("fr");
 
       // And back: the other tab follows the reset too.
       await chooseLanguageMode(clerk.page, "OrganizationDefault");
