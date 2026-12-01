@@ -31,6 +31,31 @@ public static class FormDesignerEndpoints
             .WithName("RenameFormDefinition")
             .WithSummary("Renames a form (display name only; no new version). Requires the Authority design permission on the form (404 otherwise); 409 FORM_DEFINITION_MODIFIED_CONCURRENTLY when expectedFormDefinitionRevision is stale; 422 for an empty, over-long or control-character name; audited (FORM_RENAMED).");
 
+        group.MapGet("/{formDefinitionId:guid}/name-translations", static async Task<Ok<FormNameTranslationsResponse>> (Guid formDefinitionId, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                var response = await handlers.GetNameTranslationsAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, cancellationToken).ConfigureAwait(false);
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers.ETag = FormDesignerHandlers.NameTranslationsETag(response.NameTranslationsRevision);
+                return TypedResults.Ok(response);
+            })
+            .WithName("GetFormNameTranslations")
+            .WithSummary("Phase C14: the form-name translation map (name source language, source name and description, active per-language translations with source-changed flags). ETag \"{nameTranslationsRevision}\". Requires the Authority design permission on the form (404 otherwise).")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{formDefinitionId:guid}/name-translations", static async Task<Ok<FormNameTranslationsResponse>> (Guid formDefinitionId, ReplaceFormNameTranslationsRequest request, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
+            {
+                var response = await handlers.ReplaceNameTranslationsAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, request, http.Request.Headers.IfMatch.ToString(), cancellationToken).ConfigureAwait(false);
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers.ETag = FormDesignerHandlers.NameTranslationsETag(response.NameTranslationsRevision);
+                return TypedResults.Ok(response);
+            })
+            .WithName("ReplaceFormNameTranslations")
+            .WithSummary("Phase C14: replaces the whole active form-name translation map in one transaction (inserts, updates, soft removal of unlisted languages) and may change the name source language (rows are kept). If-Match with the map ETag is required: 428 PRECONDITION_REQUIRED when missing, 412 PRECONDITION_FAILED when stale or when a concurrent write won. Requires the Authority design permission on the form (404 otherwise); 422 for an unsupported, repeated or source-language entry or an invalid text; audited (FORM_DEFINITION_TRANSLATIONS_UPDATED, language codes only).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapPut("/{formDefinitionId:guid}/version-behavior", static async Task<Ok<FormDefinitionDetailResponse>> (Guid formDefinitionId, ChangeVersionBehaviorRequest request, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await handlers.ChangeVersionBehaviorAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, request, cancellationToken).ConfigureAwait(false)))
             .WithName("ChangeFormVersionBehavior")

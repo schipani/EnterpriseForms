@@ -21,6 +21,10 @@ namespace EnterpriseForms.Application.Features.FormRecords.UpdateFormRecord;
 public sealed class UpdateFormRecordHandler(VerifiedRecordReader reader, IBusinessStore store, RecordCandidateStager stager, TimeProvider clock, Lifecycle.LifecycleTestingHooks testingHooks)
 {
     /// <summary>Audit description of a share editor's committed change (Phase C5 collaboration history).</summary>
+    /// <summary>
+    /// The stored description of a shared edit. C14: new events also carry the <c>sharedEdit</c> metadata flag, which history reads
+    /// first; this constant only classifies events recorded before the flag existed.
+    /// </summary>
     public const string SharedEditAuditDescription = "shared fields changed by a person with shared edit access";
 
     public async Task<FormRecordResponse> HandleAsync(RequestContext context, Guid formRecordId, UpdateFormRecordRequest request, string idempotencyKey, CancellationToken cancellationToken)
@@ -29,7 +33,7 @@ public sealed class UpdateFormRecordHandler(VerifiedRecordReader reader, IBusine
         ArgumentNullException.ThrowIfNull(request);
         if (request.Values is null || (request.Values.Count == 0 && (request.Groups is null || request.Groups.Count == 0)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "at least one value or repeating-section change is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "at least one value or repeating-section change is required") { Reason = ErrorReason.Of("NO_CHANGES_SUBMITTED") };
         }
 
         // The current accepted content must verify before it is used as the base of a new candidate (no building on tampered rows).
@@ -159,7 +163,7 @@ public sealed class UpdateFormRecordHandler(VerifiedRecordReader reader, IBusine
         // Shared edits are described distinctly so owners can see collaboration history (values and unshared fields are never logged).
         var description = editBasis == "share" ? SharedEditAuditDescription : "record content revision committed";
         AuditRecorder.Record(scope, context, clock, AuditCategories.Record, AuditActions.RecordUpdated, description, formRecordId, verified.Definition.FormDefinitionId,
-            metadata: new { contentRevision = accepted.CommittedContentRevision, changedFieldKeys, complete = verified.IsComplete, editBasis, detail = extra });
+            metadata: new { contentRevision = accepted.CommittedContentRevision, changedFieldKeys, complete = verified.IsComplete, editBasis, sharedEdit = editBasis == "share", detail = extra });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 }

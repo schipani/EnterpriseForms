@@ -418,14 +418,24 @@
       "bytes": 12521
     },
     {
+      "path": "docs/architecture/c14-handoff/be-forms-codes.md",
+      "sha256": "630b74998b6312824b5e568945aefcdaea717bf844fa71ddb648306c6cefdfdf",
+      "bytes": 8603
+    },
+    {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "663c58fee99e68c6ede60058d384b8d95e8f8800e4710d7da7e45870af669d48",
-      "bytes": 54913
+      "sha256": "8db3c1cf9df50fd2db667b1b2eb386098157018517e42bf2015dcca93ea20d03",
+      "bytes": 128504
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
+      "sha256": "6c66803f98c0f104d0114df3404f5c7fe12c496755cb83437e8c83d85a07ef5b",
+      "bytes": 7278
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-text.md",
-      "sha256": "042432eb05fce2c43e804191e30bfe648103c9ed4d952d031effeaa3247409c0",
-      "bytes": 3708
+      "sha256": "8ac5f28c133ef6cb70b2702aa5721e7a0f69b49ad92be170d785fa87388bd295",
+      "bytes": 7046
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-g21.md",
@@ -581,6 +591,11 @@
       "path": "docs/dynamic-forms/import-records-format.md",
       "sha256": "f8ffd6ed00f213ed49d230b74815eeac2c6d976be3dfd16276ac564149ef3a00",
       "bytes": 7129
+    },
+    {
+      "path": "docs/dynamic-forms/layout-schema-v3.md",
+      "sha256": "292f85ac3b07170e6e28e7eedf69d08f6260009f3f553a5bea81e8f7b8c43096",
+      "bytes": 8313
     },
     {
       "path": "docs/dynamic-forms/row-integrity-format.md",

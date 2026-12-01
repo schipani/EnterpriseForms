@@ -58,6 +58,7 @@ public sealed class DatabaseNamingTests
     [InlineData("countries", "country_id")]
     [InlineData("audit_event_outbox", "audit_event_outbox_id")]
     [InlineData("organization_catalog_option_policies", "organization_catalog_option_policy_id")]
+    [InlineData("form_definition_translations", "form_definition_translation_id")]
     public void PrimaryKeyFollowsSingularEntityNamePlusId(string table, string pk)
     {
         Assert.Null(DatabaseColumnNamingRules.EvaluatePrimaryKey(table, pk));
@@ -78,6 +79,27 @@ public sealed class DatabaseNamingTests
         Assert.Null(DatabaseColumnNamingRules.EvaluateColumn("form_records", "owner_user_id", isPrimaryOrForeignKey: true));
         Assert.NotNull(DatabaseColumnNamingRules.EvaluateColumn("form_records", "owner_user", isPrimaryOrForeignKey: true));
         Assert.NotNull(DatabaseColumnNamingRules.EvaluateColumn("form_records", "id", isPrimaryOrForeignKey: true));
+    }
+
+    /// <summary>Phase C14 (AC-C14-22): the form-name translation table and the two new form_definitions columns are mapped with descriptive multiword names and a table-derived primary key.</summary>
+    [Fact]
+    public void FormNameTranslationSchemaFollowsTheNamingRules()
+    {
+        var options = new DbContextOptionsBuilder<BusinessDbContext>()
+            .UseNpgsql("Host=model-only.invalid;Database=unused;Username=unused;Password=unused")
+            .Options;
+        using var context = new BusinessDbContext(options);
+        var translations = context.Model.GetEntityTypes().Single(e => e.GetTableName() == "form_definition_translations");
+        var columns = translations.GetProperties().Select(p => p.GetColumnName()).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(
+            ["created_by_user_id", "created_on", "form_definition_id", "form_definition_translation_id", "language_code", "modified_by_user_id", "modified_on", "tenant_id",
+                "translated_form_definition_description", "translated_form_definition_name", "translation_removed_by_user_id", "translation_removed_on", "translation_source_digest"],
+            columns);
+        Assert.Equal("form_definition_translation_id", translations.FindPrimaryKey()!.Properties.Single().GetColumnName());
+        Assert.All(columns, c => Assert.Null(DatabaseColumnNamingRules.EvaluateColumn("form_definition_translations", c, isPrimaryOrForeignKey: c.EndsWith("_id", StringComparison.Ordinal))));
+        var definitions = context.Model.GetEntityTypes().Single(e => e.GetTableName() == "form_definitions").GetProperties().Select(p => p.GetColumnName()).ToList();
+        Assert.Contains("name_source_language_code", definitions);
+        Assert.Contains("name_translations_revision", definitions);
     }
 
     [Fact]

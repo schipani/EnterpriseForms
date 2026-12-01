@@ -53,7 +53,7 @@ public sealed class PresenceHandlers(IBusinessStore store, TimeProvider clock)
         ArgumentNullException.ThrowIfNull(request);
         if (request.InteractionAgeSeconds is < 0 or > PresenceRules.MaximumInteractionAgeSeconds)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "interactionAgeSeconds must be between 0 and 86400");
+            throw new BusinessException("INVALID_REQUEST", 422, "interactionAgeSeconds must be between 0 and 86400") { Reason = ErrorReason.Of("INTERACTION_AGE_OUT_OF_RANGE").Number("minimum", 0).Number("maximum", 86400) };
         }
 
         var now = clock.GetUtcNow();
@@ -77,7 +77,7 @@ public sealed class PresenceHandlers(IBusinessStore store, TimeProvider clock)
         var ids = userIds.Distinct().ToList();
         if (ids.Count is 0 or > PresenceRules.MaximumQueryIds)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"ask for 1 to {PresenceRules.MaximumQueryIds} people at a time");
+            throw new BusinessException("INVALID_REQUEST", 422, $"ask for 1 to {PresenceRules.MaximumQueryIds} people at a time") { Reason = ErrorReason.Of("PRESENCE_QUERY_SIZE_INVALID").Number("maximum", PresenceRules.MaximumQueryIds) };
         }
 
         var now = clock.GetUtcNow();

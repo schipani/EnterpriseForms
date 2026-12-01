@@ -77,7 +77,7 @@ public sealed class SecurityAuditorsHandlers(IBusinessStore store, IAuthorizatio
 
         if (userId == Guid.Empty || code.Length is 0 or > 64)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "choose a person and a reason");
+            throw new BusinessException("INVALID_REQUEST", 422, "choose a person and a reason") { Reason = ErrorReason.Of("PERSON_AND_REASON_REQUIRED") };
         }
 
         // B3/B4/B5: sealed exactly once, before anything is sent; the same envelope is reused on every retry of this request.

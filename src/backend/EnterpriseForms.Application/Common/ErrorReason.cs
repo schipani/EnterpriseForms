@@ -23,6 +23,12 @@ public enum ErrorReasonParameterKind
 
     /// <summary>A stable id (uuid), for an item the caller already addresses (for example a field option id).</summary>
     Identifier,
+
+    /// <summary>
+    /// A decimal number (a configured bound), emitted as an invariant-culture string (<c>-?digits[.digits]</c>, no exponent, no
+    /// trailing fraction zeros) so no precision is lost; the client parses it and formats it in the rendered language.
+    /// </summary>
+    DecimalNumber,
 }
 
 /// <summary>One safe reason parameter: a camelCase name, its type and its invariant value (never protected or free text).</summary>
@@ -84,6 +90,18 @@ public sealed partial class ErrorReason
 
     public ErrorReason Identifier(string name, Guid value) => With(name, ErrorReasonParameterKind.Identifier, value.ToString("D", CultureInfo.InvariantCulture));
 
+    /// <summary>A decimal number as an invariant string; dropped when <paramref name="value"/> is null (an unset bound).</summary>
+    public ErrorReason DecimalNumber(string name, decimal? value)
+    {
+        if (value is not { } number)
+        {
+            return Checked(name);
+        }
+
+        var text = number.ToString("0.############################", CultureInfo.InvariantCulture);
+        return DecimalPattern().IsMatch(text) ? With(name, ErrorReasonParameterKind.DecimalNumber, text) : Checked(name);
+    }
+
     /// <summary>The parameters as the Problem Details extension value: name → invariant JSON scalar.</summary>
     public IReadOnlyDictionary<string, object> ToExtensionValue()
     {
@@ -95,6 +113,9 @@ public sealed partial class ErrorReason
 
         return map;
     }
+
+    /// <summary>The reason as a response DTO field (for responses that report a refusal without failing).</summary>
+    public Contracts.Features.ErrorReasonResponse ToResponse() => new(ReasonCode, ToExtensionValue());
 
     private ErrorReason With(string name, ErrorReasonParameterKind kind, object value)
     {
@@ -135,4 +156,7 @@ public sealed partial class ErrorReason
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_.\-]{0,99}$", RegexOptions.CultureInvariant)]
     private static partial Regex ValueCodePattern();
+
+    [GeneratedRegex(@"^-?(?:0|[1-9][0-9]{0,28})(?:\.[0-9]{1,28})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex DecimalPattern();
 }

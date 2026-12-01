@@ -26,7 +26,12 @@ public sealed record DirectoryUserResponse(Guid UserId, string DisplayName);
 // ---- Form definitions / designer (B-03) ----
 
 /// <summary><c>VersionBehavior</c> (Phase C9): Historical, Latest or Hybrid — which published layout records are viewed and edited with.</summary>
-public sealed record FormDefinitionSummaryResponse(Guid FormDefinitionId, string FormDefinitionName, string FormDefinitionDescription, string LifecycleStatus, int? CurrentVersionNumber, Guid? CurrentFormVersionId, bool HasDraft, bool CanDesign, bool CanCreateRecord, DateTimeOffset ModifiedOn, long FormDefinitionRevision, string VersionBehavior = "Latest");
+/// <summary>
+/// A form of the catalog. Phase C14 (WP-0 §3.5): <c>FormNameSourceLanguage</c> is the language of <c>FormDefinitionName</c> and
+/// <c>FormDefinitionDescription</c>; <c>FormNameTranslations</c> maps language codes to translated texts (empty when none). Both are
+/// returned only with an authorized form name.
+/// </summary>
+public sealed record FormDefinitionSummaryResponse(Guid FormDefinitionId, string FormDefinitionName, string FormDefinitionDescription, string LifecycleStatus, int? CurrentVersionNumber, Guid? CurrentFormVersionId, bool HasDraft, bool CanDesign, bool CanCreateRecord, DateTimeOffset ModifiedOn, long FormDefinitionRevision, string VersionBehavior = "Latest", string FormNameSourceLanguage = "en", IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 /// <summary>Phase C9: change of a form's version behaviour (no record, value or version changes). Reason 3-500 characters; ExpectedFormDefinitionRevision is the revision the editor saw.</summary>
 public sealed record ChangeVersionBehaviorRequest(string VersionBehavior, long ExpectedFormDefinitionRevision, string ChangeReason);
@@ -88,7 +93,8 @@ public sealed record FormAuthorityRegistrationResponse(Guid FormDefinitionId, in
 
 public sealed record FormDraftResponse(Guid FormDraftId, Guid? BasedOnFormVersionId, int LayoutSchemaVersion, string LayoutJson, long DraftRevision, DateTimeOffset UpdatedOn);
 
-public sealed record RelationshipDefinitionResponse(Guid FormRelationshipDefinitionId, Guid ParentFormDefinitionId, Guid ChildFormDefinitionId, string ChildFormDefinitionName, string RelationshipDefinitionKey, string RelationshipDisplayName, int MinimumChildCount, int MaximumChildCount, string LifecycleStatus);
+/// <summary>Phase C14: <c>ChildFormNameSourceLanguage</c> / <c>ChildFormNameTranslations</c> describe the child form's name like <see cref="FormDefinitionSummaryResponse"/> (null where not provided).</summary>
+public sealed record RelationshipDefinitionResponse(Guid FormRelationshipDefinitionId, Guid ParentFormDefinitionId, Guid ChildFormDefinitionId, string ChildFormDefinitionName, string RelationshipDefinitionKey, string RelationshipDisplayName, int MinimumChildCount, int MaximumChildCount, string LifecycleStatus, string? ChildFormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? ChildFormNameTranslations = null);
 
 public sealed record FormDefinitionDetailResponse(
     FormDefinitionSummaryResponse Summary,
@@ -98,7 +104,8 @@ public sealed record FormDefinitionDetailResponse(
     IReadOnlyList<RelationshipDefinitionResponse> Relationships,
     IReadOnlyList<GroupDefinitionResponse>? Groups = null);
 
-public sealed record CreateFormDefinitionV2Request(string FormDefinitionName, string FormDefinitionDescription, IReadOnlyList<Guid> FormUserUserIds, IReadOnlyList<Guid> FormUserTeamIds);
+/// <summary>Phase C14: <c>SourceLanguage</c> (one of the ten form languages; default <c>en</c>) is the first draft's layout source language and the form name's source language.</summary>
+public sealed record CreateFormDefinitionV2Request(string FormDefinitionName, string FormDefinitionDescription, IReadOnlyList<Guid> FormUserUserIds, IReadOnlyList<Guid> FormUserTeamIds, string? SourceLanguage = null);
 
 /// <summary>
 /// Edits the catalog metadata of an existing field. <c>FieldKey</c> and <c>FieldDataType</c> are accepted only so a client can
@@ -236,9 +243,11 @@ public sealed record CreateRecordV2Request(IReadOnlyDictionary<string, string> V
 /// metadata (allowlisted discovery metadata only — never a field value). <c>CanEdit</c> is the authority's current answer.
 /// </summary>
 public sealed record RecordListItemResponse(Guid FormRecordId, Guid FormDefinitionId, string FormDefinitionName, string RecordStatus, DateTimeOffset CreatedOn, DateTimeOffset ModifiedOn, Guid? ParentFormRecordId, bool ProjectionVerified,
-    string RecordReference = "", string? CreatedByDisplayName = null, bool CreatedByCurrentUser = false, bool CanEdit = false);
+    string RecordReference = "", string? CreatedByDisplayName = null, bool CreatedByCurrentUser = false, bool CanEdit = false,
+    string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
-public sealed record RecordListFormOption(Guid FormDefinitionId, string FormDefinitionName);
+/// <summary>C14 (WP-0 §3.5): <c>FormNameSourceLanguage</c> / <c>FormNameTranslations</c> describe the form name (only for forms the caller may see).</summary>
+public sealed record RecordListFormOption(Guid FormDefinitionId, string FormDefinitionName, string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 /// <summary>
 /// A page of the caller's discoverable records (C-29). <c>TotalCount</c> counts the listed records matching the filters
@@ -275,7 +284,8 @@ public sealed record RecordProjectionResponse(
     int? CreatedFormVersionNumber = null,
     Guid? EditLayoutVersionId = null,
     int? EditLayoutVersionNumber = null,
-    IReadOnlyList<Guid>? ReplaceableDocumentIds = null);
+    IReadOnlyList<Guid>? ReplaceableDocumentIds = null,
+    string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 /// <summary>
 /// Phase C5: for a share editor's partial projection, whether each readable field can be changed and, if not, why
@@ -307,9 +317,11 @@ public sealed record RecordLifecycleStateResponse(string Status, DateTimeOffset?
 /// C14 (design §3.3): <c>ChangeKind</c> is the stable code of the same action (Created, ProtectionUpdated, Edited, SharedEdited,
 /// Submitted, Reopened, Archived, Unarchived, DocumentAdded, DocumentRemoved, Restored; null when no action is shown), with
 /// <c>RestoredFromVersion</c> for Restored; the client renders it from its catalogs. <c>ActionLabel</c> is the English label,
-/// kept until the client has moved to the codes.
+/// kept until the client has moved to the codes (deprecated). <c>ActorNameKind</c> says where <c>ActorDisplayName</c> comes from:
+/// <c>Directory</c> (the user's directory name, user content), <c>UnknownUser</c> or <c>ProtectionMigrationSystem</c> (the client
+/// renders these from its catalogs; the English display name is a deprecated fallback), or null when no actor is shown.
 /// </summary>
-public sealed record RecordVersionItemResponse(long ContentRevision, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorUserId, string? ActorDisplayName, bool IsCurrent, bool VerifiableNow, string? ActionLabel, string ActionSource, string? ChangeKind = null, long? RestoredFromVersion = null);
+public sealed record RecordVersionItemResponse(long ContentRevision, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorUserId, string? ActorDisplayName, bool IsCurrent, bool VerifiableNow, string? ActionLabel, string ActionSource, string? ChangeKind = null, long? RestoredFromVersion = null, string? ActorNameKind = null);
 
 /// <summary>Phase C6 M2: accepted versions of a record in chronological order; <c>NextAfterRevision</c> continues the list.</summary>
 public sealed record RecordVersionListResponse(Guid FormRecordId, long CurrentContentRevision, IReadOnlyList<RecordVersionItemResponse> Versions, long? NextAfterRevision, long AuthorizationRevision);
@@ -344,13 +356,24 @@ public sealed record RestoreFieldChangeResponse(string FieldKey, string Label, s
 /// <summary>Phase C6 M3: entries of one repeating section before and after a restore (new entries get new identities).</summary>
 public sealed record RestoreSectionChangeResponse(string GroupKey, string Label, int CurrentEntryCount, int RestoredEntryCount, int NewEntryCount, int RemovedEntryCount, bool InCurrentForm);
 
-/// <summary>Phase C6 M3: why the restored record would not pass the current form's rules (nothing is restored partially).</summary>
-public sealed record RestoreValidationResponse(string Code, string Message, IReadOnlyList<string> FieldKeys);
+/// <summary>
+/// C14 (OD-C14-12 B): the stable sub-code of an error code with its typed safe parameters (name → string, integer or boolean),
+/// rendered by the client catalogs; the same shape as the Problem Details <c>reason</c> / <c>reason_parameters</c> extensions.
+/// </summary>
+public sealed record ErrorReasonResponse(string Reason, IReadOnlyDictionary<string, object> Parameters);
+
+/// <summary>
+/// Phase C6 M3: why the restored record would not pass the current form's rules (nothing is restored partially). C14:
+/// <c>Reason</c> is the rule's stable sub-code; <c>Message</c> is a deprecated English diagnostic kept as a fallback.
+/// </summary>
+public sealed record RestoreValidationResponse(string Code, string Message, IReadOnlyList<string> FieldKeys, ErrorReasonResponse? Reason = null);
 
 /// <summary>
 /// Phase C6 M3: restore preview of one verified earlier version against the verified current head. Nothing is written.
 /// <c>CanRestore</c> is false with a reason when the record is not a Draft, the version cannot be restored exactly, or the result
 /// would fail validation. Documents and related records are never restored; the counts say what stays as it is.
+/// C14: <c>BlockedReasonCode</c> is the code and <c>BlockedSubReason</c> its sub-code with parameters, rendered by the client;
+/// <c>BlockedReason</c> is a deprecated English fallback.
 /// </summary>
 public sealed record RestorePreviewResponse(
     Guid FormRecordId,
@@ -370,7 +393,8 @@ public sealed record RestorePreviewResponse(
     RestoreValidationResponse? Validation,
     IReadOnlyList<string> PlaintextAcknowledgementFieldKeys,
     Guid? LayoutVersionId = null,
-    int? LayoutVersionNumber = null);
+    int? LayoutVersionNumber = null,
+    ErrorReasonResponse? BlockedSubReason = null);
 
 /// <summary>Request of a lifecycle transition. <c>ExpectedStatus</c> guards against acting on a stale view; <c>Reason</c> is mandatory for Reopen (1..500 characters) and optional for Archive. <c>ExpectedLayoutVersionId</c> (Phase C9, D9-5, Submit only, optional): the edit layout the client validated against; a different current edit layout is 409 EDIT_LAYOUT_CHANGED. Omitted: validated against the current edit layout without stale-layout detection (compatibility exception). Other transitions validate no content and ignore it.</summary>
 public sealed record RecordLifecycleRequest(long ExpectedContentRevision, string? ExpectedStatus = null, string? Reason = null, Guid? ExpectedLayoutVersionId = null);

@@ -40,3 +40,36 @@ Lane L-BE-TEXT cannot edit these files; the orchestrator routes each request to 
    `## Codes and reasons`, columns Code | Reason | Parameters | English meaning | Owner lane); the scan
    (`C14TextCoverageScanTests.FormsFeatureCodesAndReasonsAreListedInAHandoffList`) is skipped until the file exists and enforced
    afterwards. Write reasons as one fluent `ErrorReason.Of("…").Key("…", …)…` expression with literal names so the scan reads them.
+
+## Phase 2 (L-BE-TEXT phase 2 commit)
+
+7. **To L-BE-FORMS:** `AuditActions.FormTranslationsPublished` and `AuditActions.FormDefinitionTranslationsUpdated` now exist in
+   `Domain.Features.Audit.AuditActions` (identical values) with catalog entries in `AuditEventCatalog` that show exactly the metadata
+   keys your writers record (`versionNumber`, `sourceLanguage`, `previousSourceLanguage`, `translationLanguages`,
+   `translationLanguageCount`, `translatedTextCount`, `translatableTextCount`, `changedTranslationCount`; `languagesAdded`,
+   `languagesChanged`, `languagesRemoved`, `previousNameSourceLanguage`, `nameSourceLanguage`, `nameTranslationsRevision`). The
+   catalog shows comma-separated code lists (`"fr,es"`) as lists. Replace `FormTranslationAuditActions` with these constants and delete
+   it, as your own comment plans. `AuditExplorerTests.EveryCatalogKeyExistsAtSomeCallSite` checks the keys against the writers as soon
+   as they name the actions.
+8. **To L-I18N (and L-WEB-2/L-WEB-1):** catalog entries for the new handoff rows: about 134 reason rows (`## Codes and reasons`), 126
+   audit actions (`## Audit actions`), the metadata key labels (`## Audit metadata keys`, with per-action labels for `revision`,
+   `returnedCount`, `registrationSource`), and the presentation codes (`## Audit and history presentation codes`: withheld policy codes,
+   description sources, statement codes, history actor name kinds). Clients should render `reason`/`reason_parameters`,
+   `blockedSubReason`, `RestoreValidationResponse.reason`, `policyCode`, `descriptionSource` (mark `StoredEvidence` text `lang="en"`),
+   the statement codes and `actorNameKind`; the English fields stay as deprecated fallbacks until the switch.
+9. **To the orchestrator:** regenerate the OpenAPI contract and the client again (phase 2 adds `ErrorReasonResponse`,
+   `RestorePreviewResponse.blockedSubReason`, `RestoreValidationResponse.reason`, `AuditWithheldMetadataResponse.key`/`policyCode`,
+   `AuditEventDetailResponse.descriptionSource`, statement codes on the audit page/detail/timeline responses,
+   `AuditAccessEvidenceResponse.statementCode`, `RecordVersionItemResponse.actorNameKind`).
+
+## Phase 3 (L-BE-TEXT phase 3 commits)
+
+10. **To L-BE-FORMS:** `be-forms-codes.md` lists only the new C14 reasons; 28 pre-C14 FormDefinitions/FormDesigner codes are still not
+    listed in any handoff list (`C14TextCoverageScanTests.FormsFeatureCodesAndReasonsAreListedInAHandoffList` reports them and is
+    skipped until they are, because the file is yours). Its tables are read in your format (any `| Code | Reason | … |` table).
+11. **To the orchestrator:** R-BF-2, R-BF-3 and R-BF-4 are done on this branch (see the handoff list's "Form-name translations on read
+    surfaces" section). Regenerate the contract and client again (phase 3: statement codes, `booleanValue`, `displayNameKind`,
+    `formNameSourceLanguage`/`formNameTranslations` on eight responses; `decimal` reason parameters are JSON strings).
+12. **To L-I18N / web lanes:** render the new statement and member-directory codes, `booleanValue`, `actor.displayNameKind`, the
+    `decimal` parameter type (parse the invariant string, format in the rendered language), and form names through
+    `formNameTranslations` with the §4F chain on the surfaces listed in the handoff file.

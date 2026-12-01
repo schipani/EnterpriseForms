@@ -65,7 +65,7 @@ public sealed class ImportJobHandlers(
         ImportJobLifecycle.RequireSession(context);
         if (request.TargetFormDefinitionId == Guid.Empty)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a target form is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "a target form is required") { Reason = ErrorReason.Of("TARGET_FORM_REQUIRED") };
         }
 
         await RequireImportPermissionAsync(imports, context, [request.TargetFormDefinitionId], cancellationToken).ConfigureAwait(false);

@@ -4,7 +4,8 @@ namespace EnterpriseForms.Contracts.Features;
 // metadata only (labels, rules, limits, options as published); no record values are ever part of these responses.
 
 /// <summary>One changed aspect of an element. <c>Aspect</c> is a stable code (Label, Required, MaxLength, OptionDeactivated, …); <c>Subject</c> names the option it concerns; <c>Tightened</c> marks a rule or limit that is proven to refuse input it accepted before (a replaced rule or pattern is a behaviour change of unknown direction and is not marked).</summary>
-public sealed record LayoutChangeDetailResponse(string Aspect, string Significance, string? Before, string? After, string? Subject, bool Tightened);
+/// <remarks>Phase C14 (D9-9a): translation aspects (TitleTranslation, DescriptionTranslation, LabelTranslation, HelpTextTranslation, PlaceholderTranslation, OptionLabelTranslation) carry the translation's <c>LanguageCode</c>; SourceLanguage carries the before and after codes.</remarks>
+public sealed record LayoutChangeDetailResponse(string Aspect, string Significance, string? Before, string? After, string? Subject, bool Tightened, string? LanguageCode = null);
 
 /// <summary>
 /// One changed element, identified by its stable id. <c>Target</c>: Form, Section, Field, DocumentCollection, RelatedFormList.
@@ -41,7 +42,8 @@ public sealed record PublishRecordImpactResponse(int VisibleRecordCount, int Sho
 /// <summary>
 /// Phase C9 WP-4: what publishing the current draft would change, before confirming. <c>Comparison</c> is the current
 /// version against the draft exactly as it would be published. <c>CanPublish</c> is false with a reason when the draft is
-/// identical to the current version or invalid. Read-only: nothing is written or audited.
+/// identical to the current version or invalid. Read-only: nothing is written or audited. Phase C14: the draft's <c>SourceLanguage</c> and
+/// per-language <c>TranslationCompleteness</c> (publishing with missing translations is allowed, OD-C14-6 A).
 /// </summary>
 public sealed record PublishImpactResponse(
     Guid FormDefinitionId,
@@ -55,4 +57,6 @@ public sealed record PublishImpactResponse(
     LayoutComparisonResponse Comparison,
     IReadOnlyList<PublishImpactNoticeResponse> Notices,
     PublishRecordImpactResponse Records,
-    string DataStatement);
+    string DataStatement,
+    string SourceLanguage = "en",
+    IReadOnlyList<TranslationCompletenessResponse>? TranslationCompleteness = null);

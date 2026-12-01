@@ -17,7 +17,7 @@ public sealed class CreateTeamHandler(IBusinessStore store, IAuthorizationAuthor
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.TeamName) || request.TeamName.Length > 200)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "team_name is required (max 200)");
+            throw new BusinessException("INVALID_REQUEST", 422, "team_name is required (max 200)") { Reason = ErrorReason.Of("TEAM_NAME_INVALID").Number("maxLength", 200) };
         }
 
         var user = context.ToDelegatedUser();

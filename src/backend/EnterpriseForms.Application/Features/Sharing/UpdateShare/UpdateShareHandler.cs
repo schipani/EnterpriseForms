@@ -31,14 +31,14 @@ public sealed class UpdateShareHandler(IBusinessStore store, IAuthorizationAutho
         if (fieldKeys.Count + (request.Documents?.Count ?? 0) == 0 || fieldKeys.Any(string.IsNullOrWhiteSpace) ||
             request.RecipientRole is not (RecipientRoleNames.Reader or RecipientRoleNames.Contributor or RecipientRoleNames.Manager))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a valid role and at least one field key or document are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "a valid role and at least one field key or document are required") { Reason = ErrorReason.Of("SHARE_REQUEST_INCOMPLETE") };
         }
 
         // The Authority replaces the expiry with what is sent (none means no expiry), so the caller must decide it explicitly:
         // an omitted expiry never silently removes an existing one.
         if ((request.ShareExpiresOn is null) == (request.NoExpiry != true))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "state the expiry explicitly: either share_expires_on or no_expiry = true");
+            throw new BusinessException("INVALID_REQUEST", 422, "state the expiry explicitly: either share_expires_on or no_expiry = true") { Reason = ErrorReason.Of("EXPIRY_NOT_STATED") };
         }
 
         var user = context.ToDelegatedUser();

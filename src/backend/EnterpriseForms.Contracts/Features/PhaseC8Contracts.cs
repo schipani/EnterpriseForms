@@ -48,12 +48,15 @@ public sealed record MembershipRequestResponse(Guid RequestId, Guid RequestedUse
 /// One server page (default 15) of the people directory. <c>Source</c> and <c>CoverageStatement</c> say where rows come from
 /// and what is missing; <c>IncludesMembersWhoNeverSignedIn</c> is true only when the Authority roster listed every enabled
 /// binding (Security Administrators); <c>RolesAvailable</c> says whether the Authority roster answered.
+/// C14: <c>SourceCode</c>, <c>CoverageStatementCode</c> and <c>RolesUnavailableReasonCode</c> are the stable codes the client renders;
+/// <c>Source</c>, <c>CoverageStatement</c> and <c>RolesUnavailableReason</c> are deprecated English fallbacks.
 /// </summary>
 public sealed record OrganizationMemberDirectoryResponse(string Source, IReadOnlyList<OrganizationMemberResponse> Members, bool RolesAvailable, string? RolesUnavailableReason,
     int TotalCount = 0, int PageStart = 0, int PageSize = 0, string? NextToken = null, string? PreviousToken = null, bool IncludesMembersWhoNeverSignedIn = false, string CoverageStatement = "",
     bool SecurityAdministratorChangesOperational = false, string? SecurityAdministratorChangesUnavailableReason = null,
     bool CanManageMembers = false, bool MembershipCommandsOperational = false, string? MembershipCommandsUnavailableReason = null, bool OperatorApprovalOperational = false, string? OrganizationIdentityIssuer = null,
-    IReadOnlyList<OwnerProposalResponse>? OwnerProposals = null, IReadOnlyList<MembershipRequestResponse>? MembershipRequests = null);
+    IReadOnlyList<OwnerProposalResponse>? OwnerProposals = null, IReadOnlyList<MembershipRequestResponse>? MembershipRequests = null,
+    string? SourceCode = null, string? CoverageStatementCode = null, string? RolesUnavailableReasonCode = null);
 
 /// <summary>C8 M2: grant or revoke the Designer role (one owner). Owner changes go through proposals.</summary>
 public sealed record MemberRoleChangeRequest(string RoleName, string Reason, bool UseDevelopmentStepUp = false);

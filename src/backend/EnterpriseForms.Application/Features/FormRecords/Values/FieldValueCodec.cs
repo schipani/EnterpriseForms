@@ -59,7 +59,7 @@ public static class FieldValueCodec
             FieldDataTypes.Guid => new FieldGuidValue { FieldGuidValueId = Guid.CreateVersion7(), GuidValue = ValidateGuid(field, wireValue) },
             FieldDataTypes.Boolean => new FieldBooleanValue { FieldBooleanValueId = Guid.CreateVersion7(), BooleanValue = ValidateBoolean(field, wireValue) },
             FieldDataTypes.Option => new FieldOptionValue { FieldOptionValueId = Guid.CreateVersion7(), FieldOptionId = ValidateOption(field, options, wireValue, requireAvailableOption) },
-            _ => throw new BusinessException("INVALID_REQUEST", 422, $"field '{field.FieldKey}' of type {field.FieldDataType} does not accept values"),
+            _ => throw new BusinessException("INVALID_REQUEST", 422, $"field '{field.FieldKey}' of type {field.FieldDataType} does not accept values") { Reason = ErrorReason.Of("FIELD_ACCEPTS_NO_VALUES").Key("fieldKey", field.FieldKey).Code("dataType", field.FieldDataType) },
         };
         row.TenantId = tenantId;
         row.FormRecordId = formRecordId;
@@ -206,7 +206,7 @@ public static class FieldValueCodec
             .ToList();
         if (missing.Count > 0)
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, "required fields missing: " + string.Join(", ", missing)) { FieldKeys = missing };
+            throw new BusinessException("VALIDATION_FAILED", 422, "required fields missing: " + string.Join(", ", missing)) { Reason = ErrorReason.Of("REQUIRED_VALUE_MISSING"), FieldKeys = missing };
         }
     }
 
@@ -215,12 +215,12 @@ public static class FieldValueCodec
         var max = v.MaxLength ?? 4000;
         if (value.Length > max || value.Length < (v.MinLength ?? 0))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' length must be {v.MinLength ?? 0}..{max}") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' length must be {v.MinLength ?? 0}..{max}") { Reason = ErrorReason.Of("LENGTH_OUT_OF_RANGE").Key("fieldKey", field.FieldKey).Number("minLength", v.MinLength ?? 0).Number("maxLength", max), FieldKeys = [field.FieldKey] };
         }
 
         if (v.Pattern is not null && !Regex.IsMatch(value, "^(?:" + v.Pattern + ")$", RegexOptions.None, TimeSpan.FromMilliseconds(100)))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' does not match the required pattern") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' does not match the required pattern") { Reason = ErrorReason.Of("PATTERN_MISMATCH").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
         return value;
@@ -230,12 +230,12 @@ public static class FieldValueCodec
     {
         if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be an integer") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be an integer") { Reason = ErrorReason.Of("INTEGER_REQUIRED").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
         if (parsed < (v.Minimum ?? long.MinValue) || parsed > (v.Maximum ?? long.MaxValue))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside {v.Minimum}..{v.Maximum}") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside {v.Minimum}..{v.Maximum}") { Reason = ErrorReason.Of("NUMBER_OUT_OF_RANGE").Key("fieldKey", field.FieldKey).DecimalNumber("minimum", v.Minimum).DecimalNumber("maximum", v.Maximum), FieldKeys = [field.FieldKey] };
         }
 
         return parsed;
@@ -245,12 +245,12 @@ public static class FieldValueCodec
     {
         if (!decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed) || decimal.Round(parsed, 4) != parsed || Math.Abs(parsed) >= 1_000_000_000_000_000m)
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be a decimal with at most 4 fraction digits") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be a decimal with at most 4 fraction digits") { Reason = ErrorReason.Of("DECIMAL_FORMAT_INVALID").Key("fieldKey", field.FieldKey).Number("maxFractionDigits", 4), FieldKeys = [field.FieldKey] };
         }
 
         if (parsed < (v.Minimum ?? decimal.MinValue) || parsed > (v.Maximum ?? decimal.MaxValue))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside {v.Minimum}..{v.Maximum}") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside {v.Minimum}..{v.Maximum}") { Reason = ErrorReason.Of("NUMBER_OUT_OF_RANGE").Key("fieldKey", field.FieldKey).DecimalNumber("minimum", v.Minimum).DecimalNumber("maximum", v.Maximum), FieldKeys = [field.FieldKey] };
         }
 
         return parsed;
@@ -260,12 +260,12 @@ public static class FieldValueCodec
     {
         if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be an ISO date (yyyy-MM-dd)") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be an ISO date (yyyy-MM-dd)") { Reason = ErrorReason.Of("DATE_FORMAT_INVALID").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
         if (parsed < (v.MinDate ?? DateOnly.MinValue) || parsed > (v.MaxDate ?? DateOnly.MaxValue))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside the permitted date range") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside the permitted date range") { Reason = ErrorReason.Of("DATE_OUT_OF_RANGE").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
         return parsed;
@@ -276,13 +276,13 @@ public static class FieldValueCodec
     {
         if (!DateTimeOffset.TryParseExact(value, ["yyyy-MM-dd'T'HH:mm:ssK", "yyyy-MM-dd'T'HH:mmK"], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var parsed))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be an ISO 8601 instant with offset (yyyy-MM-ddTHH:mm:ssZ)") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be an ISO 8601 instant with offset (yyyy-MM-ddTHH:mm:ssZ)") { Reason = ErrorReason.Of("DATE_TIME_FORMAT_INVALID").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
         var date = DateOnly.FromDateTime(parsed.UtcDateTime);
         if (date < (v.MinDate ?? DateOnly.MinValue) || date > (v.MaxDate ?? DateOnly.MaxValue))
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside the permitted date range") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' is outside the permitted date range") { Reason = ErrorReason.Of("DATE_OUT_OF_RANGE").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
         return new DateTimeOffset(parsed.UtcDateTime, TimeSpan.Zero);
@@ -292,7 +292,7 @@ public static class FieldValueCodec
     {
         if (!Guid.TryParseExact(value, "D", out var parsed) || parsed == Guid.Empty)
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be a non-empty UUID in canonical form") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be a non-empty UUID in canonical form") { Reason = ErrorReason.Of("UUID_FORMAT_INVALID").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
         return parsed;
@@ -302,7 +302,7 @@ public static class FieldValueCodec
     {
         "true" => true,
         "false" => false,
-        _ => throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be true or false"),
+        _ => throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be true or false") { Reason = ErrorReason.Of("BOOLEAN_REQUIRED").Key("fieldKey", field.FieldKey) },
     };
 
     private static Guid ValidateOption(FieldDefinition field, IReadOnlyList<FieldOption> options, string value, bool requireAvailable)
@@ -310,7 +310,7 @@ public static class FieldValueCodec
         var option = options.FirstOrDefault(o => o.FieldDefinitionId == field.FieldDefinitionId && o.OptionKey == value);
         if (option is null)
         {
-            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' has no option '{value}'") { FieldKeys = [field.FieldKey] };
+            throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' has no option '{value}'") { Reason = ErrorReason.Of("OPTION_UNKNOWN").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
         if (requireAvailable && !option.IsActive)

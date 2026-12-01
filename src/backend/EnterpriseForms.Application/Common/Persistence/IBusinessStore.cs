@@ -109,6 +109,14 @@ public interface IBusinessScope : IAsyncDisposable
 
     Task<List<FormDefinition>> GetFormDefinitionsAsync(Guid tenantId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Phase C14 (WP-0 §3.5): the active (not soft-removed) name translations of the given forms of this organization. Tracked, so the
+    /// map editor can change and soft-remove them; other organizations' rows are never returned.
+    /// </summary>
+    Task<List<FormDefinitionTranslation>> GetFormDefinitionTranslationsAsync(Guid tenantId, IReadOnlyCollection<Guid> formDefinitionIds, CancellationToken cancellationToken);
+
+    void AddFormDefinitionTranslation(FormDefinitionTranslation translation);
+
     Task<List<FieldDefinition>> GetFieldDefinitionsAsync(Guid formDefinitionId, CancellationToken cancellationToken);
 
     void AddFieldDefinition(FieldDefinition field);

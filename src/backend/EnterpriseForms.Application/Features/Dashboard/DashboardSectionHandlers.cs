@@ -41,7 +41,7 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
         "Completed" => [UploadSessionStates.Committed],
         "Failed" => [UploadSessionStates.Rejected, UploadSessionStates.Failed],
         "Cancelled" => [UploadSessionStates.Cancelled, UploadSessionStates.Expired],
-        _ => throw new BusinessException("INVALID_REQUEST", 422, "unknown upload status"),
+        _ => throw new BusinessException("INVALID_REQUEST", 422, "unknown upload status") { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", "uploadStatus") },
     };
 
     public async Task<DashboardRecordStatisticsResponse> RecordStatisticsAsync(RequestContext context, int? periodDays, string? timeZoneId, CancellationToken cancellationToken)
@@ -186,17 +186,17 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
         }
 
         var trimmed = text.Trim();
-        return trimmed.Length <= maximumLength ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long");
+        return trimmed.Length <= maximumLength ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long") { Reason = ErrorReason.Of("SEARCH_TEXT_TOO_LONG").Number("maxLength", maximumLength) };
     }
 
     private static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
-        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name);
+        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", name) };
 
     private static void RequireRange(DateTimeOffset? from, DateTimeOffset? before)
     {
         if (from is { } f && before is { } b && b <= f)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "the end date must be after the start date");
+            throw new BusinessException("INVALID_REQUEST", 422, "the end date must be after the start date") { Reason = ErrorReason.Of("PERIOD_END_BEFORE_START") };
         }
     }
 }
