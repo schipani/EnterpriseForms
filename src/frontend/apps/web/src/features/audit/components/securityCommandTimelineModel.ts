@@ -1,6 +1,7 @@
 import type { SecurityCommandTimelineDetailResponse, SecurityCommandTimelineQuery } from "@enterpriseforms/api-client";
+import { auditBooleanText, timelineCodeText } from "@enterpriseforms/i18n";
 import { localDateRange } from "@enterpriseforms/ui";
-import { lookup, t } from "../i18n";
+import { t } from "../i18n";
 
 /**
  * C8 M4-3 security-command timeline (AC-8.2) filters and display helpers. The server (Authorization Authority) validates every
@@ -95,7 +96,7 @@ export function humanizeKey(key: string): string {
 
 /** A command state's label in the rendered interface language; an unknown state is shown as its code. */
 export function stateLabel(state: string | null | undefined): string {
-  return state ? (lookup(`audit.commandState.${state}`) ?? state) : "—";
+  return state ? (timelineCodeText("commandState", state) ?? state) : "—";
 }
 
 export function validateTimelineFilters(state: TimelineFilterState): { toDate?: string } {
@@ -141,7 +142,7 @@ export function formatDetail(detail: SecurityCommandTimelineDetailResponse): { t
     case "PrincipalList":
       return { text: values.map(formatPrincipal).join(", ") || t("audit.timeline.none"), full };
     case "Flag":
-      return { text: detail.value === "true" ? t("audit.timeline.yes") : t("audit.timeline.no"), full };
+      return { text: auditBooleanText(detail.value === "true"), full };
     case "Digest":
       return { text: `${(detail.value ?? "").slice(0, 12)}…`, full };
     default:

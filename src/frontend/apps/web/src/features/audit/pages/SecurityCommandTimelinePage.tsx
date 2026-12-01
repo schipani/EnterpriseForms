@@ -21,7 +21,7 @@ import {
   type TimelineFilterState,
 } from "../components/securityCommandTimelineModel";
 import { useText, type AuditText } from "../i18n";
-import { AuditStatement, DirectoryName, TimelineDetailKey, archiveStateLabel, timelineDetailKeyText, timelineKindLabel } from "../i18n/auditCodes";
+import { AuditStatement, DirectoryName, TimelineDetailKey, archiveStateLabel, timelineKindLabel, timelineLabel, timelineWithheldFieldText } from "../i18n/auditCodes";
 
 /**
  * Security-command timeline (C8 M4-3, AC-8.2; a tab of PG-054). Security Auditors only. Every page is read and served by the
@@ -198,7 +198,7 @@ function timelineColumns(t: AuditText) {
         <span className="flex flex-col">
           <span>{timelineKindLabel(row.kind)}</span>
           <span className="font-mono text-help text-muted">{row.kind}</span>
-          <span className="text-help text-muted">{row.source === "Command" ? t("audit.timeline.sourceCommand") : t("audit.timeline.sourceAuditEntry")}</span>
+          <span className="text-help text-muted">{timelineLabel("source", row.source)}</span>
         </span>
       ),
     },
@@ -226,13 +226,13 @@ function timelineColumns(t: AuditText) {
       header: t("audit.timeline.columnEvidence"),
       render: (row: SecurityCommandTimelineItemResponse) => (
         <span className="flex flex-col gap-1">
-          {row.evidenceBasis === "JournalBacked" ? <Badge tone="info">{t("audit.timeline.journalBacked")}</Badge> : <Badge tone="neutral">{t("audit.timeline.commandRowOnly")}</Badge>}
+          <Badge tone={row.evidenceBasis === "JournalBacked" ? "info" : "neutral"}>{timelineLabel("evidenceBasis", row.evidenceBasis)}</Badge>
           {row.evidence ? (
             <span className="text-help text-muted" title={row.evidence.entryDigestHex}>
               {t("audit.timeline.evidenceLine", { stream: row.evidence.stream, revision: String(row.evidence.streamRevision), archiveState: archiveStateLabel(row.evidence.archiveState) })}
             </span>
           ) : null}
-          {row.reportedBy === "BusinessRuntime" ? <Badge tone="warning">{t("audit.timeline.reportedByBusiness")}</Badge> : null}
+          {row.reportedBy === "BusinessRuntime" ? <Badge tone="warning">{timelineLabel("reportedBy", row.reportedBy)}</Badge> : null}
         </span>
       ),
     },
@@ -260,7 +260,7 @@ function timelineColumns(t: AuditText) {
           ) : (
             <span className="text-muted">—</span>
           )}
-          {row.withheldFields.length > 0 ? <span className="text-help text-muted">{t("audit.timeline.withheld", { fields: row.withheldFields.map(timelineDetailKeyText).join(", ") })}</span> : null}
+          {row.withheldFields.length > 0 ? <span className="text-help text-muted">{row.withheldFields.map(timelineWithheldFieldText).join("; ")}</span> : null}
         </span>
       ),
     },
