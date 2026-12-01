@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Features.Audit;
-using EnterpriseForms.Application.Features.FormDefinitions.NameTranslations;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.FormDefinitions;
@@ -48,7 +47,7 @@ public sealed partial class FormDesignerHandlers
         var definition = await FindActiveDefinitionAsync(scope, context, formDefinitionId, cancellationToken).ConfigureAwait(false);
         if (definition.NameTranslationsRevision != expectedRevision)
         {
-            throw new BusinessException("PRECONDITION_FAILED", 412, "the form's name translations changed; reload them and try again");
+            throw new BusinessException("PRECONDITION_FAILED", 412, "the form's name translations changed; reload them and try again") { Reason = ErrorReason.Of("NAME_TRANSLATIONS_STALE") };
         }
 
         var rows = await scope.GetFormDefinitionTranslationsAsync(context.OrganizationId, [formDefinitionId], cancellationToken).ConfigureAwait(false);
@@ -123,7 +122,7 @@ public sealed partial class FormDesignerHandlers
         definition.NameTranslationsRevision++;
         definition.ModifiedOn = now;
         definition.ModifiedByUserId = context.LocalUserId;
-        AuditRecorder.Record(scope, context, clock, AuditCategories.Form, FormTranslationAuditActions.FormDefinitionTranslationsUpdated, "form name translations updated (languages only)", formDefinitionId: formDefinitionId,
+        AuditRecorder.Record(scope, context, clock, AuditCategories.Form, AuditActions.FormDefinitionTranslationsUpdated, "form name translations updated (languages only)", formDefinitionId: formDefinitionId,
             metadata: new
             {
                 languagesAdded = Codes(added),
@@ -143,7 +142,7 @@ public sealed partial class FormDesignerHandlers
             // Any other refusal is rethrown unchanged.
             if (await RevisionMovedAsync(context, formDefinitionId, expectedRevision, cancellationToken).ConfigureAwait(false))
             {
-                throw new BusinessException("PRECONDITION_FAILED", 412, "the form's name translations changed; reload them and try again");
+                throw new BusinessException("PRECONDITION_FAILED", 412, "the form's name translations changed; reload them and try again") { Reason = ErrorReason.Of("NAME_TRANSLATIONS_STALE") };
             }
 
             throw;
@@ -183,12 +182,12 @@ public sealed partial class FormDesignerHandlers
         var value = (ifMatch ?? string.Empty).Trim();
         if (value.Length == 0)
         {
-            throw new BusinessException("PRECONDITION_REQUIRED", 428, "If-Match with the name translations ETag is required");
+            throw new BusinessException("PRECONDITION_REQUIRED", 428, "If-Match with the name translations ETag is required") { Reason = ErrorReason.Of("NAME_TRANSLATIONS_ETAG_REQUIRED") };
         }
 
         if (value.StartsWith("W/", StringComparison.Ordinal) || !long.TryParse(value.Trim('"'), NumberStyles.None, CultureInfo.InvariantCulture, out var revision))
         {
-            throw new BusinessException("PRECONDITION_FAILED", 412, "If-Match does not carry the name translations ETag; reload them and try again");
+            throw new BusinessException("PRECONDITION_FAILED", 412, "If-Match does not carry the name translations ETag; reload them and try again") { Reason = ErrorReason.Of("NAME_TRANSLATIONS_STALE") };
         }
 
         return revision;
@@ -205,13 +204,13 @@ public sealed partial class FormDesignerHandlers
     {
         if (!FormLanguages.IsSupported(request.NameSourceLanguage))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "nameSourceLanguage must be one of the ten form languages") { FieldKeys = ["nameSourceLanguage"] };
+            throw new BusinessException("INVALID_REQUEST", 422, "nameSourceLanguage must be one of the ten form languages") { Reason = ErrorReason.Of("NAME_SOURCE_LANGUAGE_UNSUPPORTED"), FieldKeys = ["nameSourceLanguage"] };
         }
 
         var entries = request.Translations ?? [];
         if (entries.Count > FormLanguages.All.Count)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "at most one translation per form language");
+            throw new BusinessException("INVALID_REQUEST", 422, "at most one translation per form language") { Reason = ErrorReason.Of("TRANSLATION_TOO_MANY").Number("maxCount", FormLanguages.All.Count) };
         }
 
         var result = new List<NameTranslationEntry>();
@@ -220,12 +219,12 @@ public sealed partial class FormDesignerHandlers
         {
             if (entry is null || !FormLanguages.IsSupported(entry.LanguageCode))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "a translation language must be one of the ten form languages") { FieldKeys = ["languageCode"] };
+                throw new BusinessException("INVALID_REQUEST", 422, "a translation language must be one of the ten form languages") { Reason = ErrorReason.Of("TRANSLATION_LANGUAGE_UNSUPPORTED"), FieldKeys = ["languageCode"] };
             }
 
             if (!seen.Add(entry.LanguageCode))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "a language may appear only once") { FieldKeys = [entry.LanguageCode] };
+                throw new BusinessException("INVALID_REQUEST", 422, "a language may appear only once") { Reason = ErrorReason.Of("TRANSLATION_LANGUAGE_DUPLICATE").Code("languageCode", entry.LanguageCode), FieldKeys = [entry.LanguageCode] };
             }
 
             var name = TranslatedNameText(entry.FormDefinitionName, entry.LanguageCode);
@@ -241,7 +240,7 @@ public sealed partial class FormDesignerHandlers
         var name = FormDefinitionNameRules.Normalize(Nfc(text, languageCode));
         if (name is null || !PlainText(name, allowLineBreaks: false))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a translated form name is required (max 200, no markup, control, bidirectional or other format characters except ZWNJ/ZWJ)") { FieldKeys = [languageCode] };
+            throw new BusinessException("INVALID_REQUEST", 422, "a translated form name is required (max 200, no markup, control, bidirectional or other format characters except ZWNJ/ZWJ)") { Reason = ErrorReason.Of("TRANSLATED_NAME_INVALID").Code("languageCode", languageCode).Number("maxLength", FormDefinitionNameRules.MaximumLength), FieldKeys = [languageCode] };
         }
 
         return name;
@@ -257,7 +256,7 @@ public sealed partial class FormDesignerHandlers
 
         if (description.Length > MaximumDescriptionLength || !PlainText(description, allowLineBreaks: true))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"a translated form description has at most {MaximumDescriptionLength} characters and no markup, control, bidirectional or other format characters except ZWNJ/ZWJ") { FieldKeys = [languageCode] };
+            throw new BusinessException("INVALID_REQUEST", 422, $"a translated form description has at most {MaximumDescriptionLength} characters and no markup, control, bidirectional or other format characters except ZWNJ/ZWJ") { Reason = ErrorReason.Of("TRANSLATED_DESCRIPTION_INVALID").Code("languageCode", languageCode).Number("maxLength", MaximumDescriptionLength), FieldKeys = [languageCode] };
         }
 
         return description;
@@ -276,7 +275,7 @@ public sealed partial class FormDesignerHandlers
         }
         catch (ArgumentException)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a translated text is not valid Unicode") { FieldKeys = [languageCode] };
+            throw new BusinessException("INVALID_REQUEST", 422, "a translated text is not valid Unicode") { Reason = ErrorReason.Of("TRANSLATION_INVALID_UNICODE").Code("languageCode", languageCode), FieldKeys = [languageCode] };
         }
     }
 
@@ -310,7 +309,7 @@ public sealed partial class FormDesignerHandlers
     }
 
     private static BusinessException SourceLanguageEntry(string languageCode) =>
-        new("INVALID_REQUEST", 422, "the name is already in this language; a translation cannot be added or changed in the name source language") { FieldKeys = [languageCode] };
+        new("INVALID_REQUEST", 422, "the name is already in this language; a translation cannot be added or changed in the name source language") { FieldKeys = [languageCode], Reason = ErrorReason.Of("TRANSLATION_IN_SOURCE_LANGUAGE").Code("languageCode", languageCode) };
 
     private static string? Codes(List<string> codes) => codes.Count == 0 ? null : string.Join(",", codes.OrderBy(c => FormLanguages.All.ToList().IndexOf(c)));
 

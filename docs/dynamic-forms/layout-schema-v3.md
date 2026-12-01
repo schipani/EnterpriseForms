@@ -99,7 +99,8 @@ instead of `translations` on its option entries (a draft option snapshot entry m
   `languageCode`; `subject` names the option for option labels) and `SourceLanguage`. The publish impact reports the draft's
   `sourceLanguage` and per-language completeness (`translatedTextCount` of `translatableTextCount`); publishing with missing translations
   is allowed (OD-C14-6 A). A translation-only change is publishable. Publishing a translation change is audited as
-  `FORM_TRANSLATIONS_PUBLISHED` (languages and counts only, never text).
+  `FORM_TRANSLATIONS_PUBLISHED` (languages and counts only, never text). Every refusal of the codec carries `LAYOUT_INVALID` with a
+  reason sub-code and typed parameters (`docs/architecture/c14-handoff/be-forms-codes.md`).
 
 ## 5. Form names outside the layout
 
