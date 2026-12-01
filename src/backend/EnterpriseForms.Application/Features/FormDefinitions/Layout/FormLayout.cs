@@ -152,6 +152,19 @@ public static class FormLayoutCodec
 
     private static FormLayout Parse(string layoutJson, bool normalizeInput)
     {
+        try
+        {
+            return ParseDocument(layoutJson, normalizeInput);
+        }
+        catch (InvalidOperationException)
+        {
+            // System.Text.Json refuses to materialize a string holding an escaped unpaired surrogate.
+            throw new BusinessException("LAYOUT_INVALID", 422, "layout text is not valid Unicode");
+        }
+    }
+
+    private static FormLayout ParseDocument(string layoutJson, bool normalizeInput)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(layoutJson);
         if (layoutJson.Length > 1_000_000)
         {

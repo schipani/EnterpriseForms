@@ -21,8 +21,8 @@ public sealed class C14FormsLegacyLayoutVectorTests
     /// decomposed (non-NFC) "é" that must survive untouched.
     /// </summary>
     public const string V2Stored = """
-        {"layoutSchemaVersion":2,"title":"Intake d'été & co + caf\u0065\u0301","sections":[
-          {"sectionKey":"main","title":"Données","description":"Résumé","gridColumns":4,"layout":{"columnGap":"medium"},"elements":[
+        {"layoutSchemaVersion":2,"title":"Intake d'\u00E9t\u00E9 & co + caf\u0065\u0301","sections":[
+          {"sectionKey":"main","title":"Donn\u00E9es","description":"R\u00E9sum\u00E9","gridColumns":4,"layout":{"columnGap":"medium"},"elements":[
             {"kind":"field","fieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf0","control":"select","label":"Statut","helpText":"Aide","placeholder":"Choisir","required":true,
              "layout":{"columnSpan":2,"startOnNewRow":true,"columnStart":3},
              "protection":{"classification":"Internal","protectionMode":"Standard"},
@@ -32,10 +32,10 @@ public sealed class C14FormsLegacyLayoutVectorTests
              "visibleWhen":{"op":"equals","fieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf3","value":"yes"},
              "optionFilter":{"parentFieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf4","parentOptionKeysByOption":{"inactive":["b","a"]}}},
             {"kind":"field","fieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf3","control":"text","label":"Nom","validation":{"maxLength":100,"pattern":"^[a-z]+$"}},
-            {"kind":"documentCollection","fieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf5","label":"Pièces","upload":{"allowMultiple":true,"maxFiles":5,"maxFileSizeBytes":1048576,"allowedContentTypes":["application/pdf"]}},
+            {"kind":"documentCollection","fieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf5","label":"Pi\u00E8ces","upload":{"allowMultiple":true,"maxFiles":5,"maxFileSizeBytes":1048576,"allowedContentTypes":["application/pdf"]}},
             {"kind":"relatedFormList","formRelationshipDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf6","label":"Adresses","summaryFieldKeys":["street"]}]},
-          {"sectionKey":"people","title":"Témoins","gridColumns":4,"repeat":{"groupDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf7","minOccurrences":0,"maxOccurrences":5,"allowAdd":true,"allowRemove":true,"allowReorder":false},"elements":[
-            {"kind":"field","fieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf8","control":"number","label":"Âge","validation":{"minimum":0,"maximum":120}}]}]}
+          {"sectionKey":"people","title":"T\u00E9moins","gridColumns":4,"repeat":{"groupDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf7","minOccurrences":0,"maxOccurrences":5,"allowAdd":true,"allowRemove":true,"allowReorder":false},"elements":[
+            {"kind":"field","fieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdf8","control":"number","label":"\u00C2ge","validation":{"minimum":0,"maximum":120}}]}]}
         """;
 
     public const string V1Canonical = """{"layoutSchemaVersion":1,"title":"Accused","sections":[{"sectionKey":"main","title":"Main","gridColumns":4,"elements":[{"kind":"field","fieldDefinitionId":"0199a2b3-c4d5-7e6f-8123-456789abcdef","control":"text","label":"First name","layout":{"columnSpan":2,"startOnNewRow":false},"required":true,"validation":{}}]}]}""";

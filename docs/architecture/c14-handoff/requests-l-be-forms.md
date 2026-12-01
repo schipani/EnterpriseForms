@@ -1,0 +1,81 @@
+# C14 requests from lane L-BE-FORMS (phase 1)
+
+Branch `c14/lane-be-forms`. Requests for files this lane does not own, routed by the orchestrator. Helpers named below are public and on
+this branch.
+
+## R-BF-1 → L-BE-TEXT: audit actions (AuditActions + AuditEventCatalog)
+
+Add `AuditActions.FormTranslationsPublished = "FORM_TRANSLATIONS_PUBLISHED"` and
+`AuditActions.FormDefinitionTranslationsUpdated = "FORM_DEFINITION_TRANSLATIONS_UPDATED"` (Domain `AuditEvent.cs`) and their
+`AuditEventCatalog` entries with the metadata keys of `be-forms-codes.md` §4 (all codes/counts, no withheld text); raise the count in
+`AuditExplorerTests.EveryAuditActionHasExactlyOneCatalogEntry` from 124 to 126. **Orchestrator integration point:** then replace
+`FormTranslationAuditActions.FormTranslationsPublished` / `.FormDefinitionTranslationsUpdated` by the `AuditActions` constants
+(identical values) and delete `Application/Features/FormDefinitions/NameTranslations/FormTranslationAuditActions.cs`.
+
+## R-BF-2 → L-BE-TEXT: test stub (DashboardSecurityMonitoringTests)
+
+`FormDesignerHandlers.ListAsync` now also reads form-name translations. In
+`tests/features/EnterpriseForms.Api.ContractTests/DashboardSecurityMonitoringTests.cs` (scope stub near line 260) add:
+`nameof(IBusinessScope.GetFormDefinitionTranslationsAsync) => Task.FromResult(new List<FormDefinitionTranslation>()),`
+(`PermittedFormsArePagedOnTheServerWithFiltersAndAStableOrder` fails without it; no behaviour change).
+
+## R-BF-3 → L-BE-TEXT (FormRecords, Exports): strip `sourceDigest` from non-designer layouts (AC-C14-09)
+
+`sourceDigest` is designer metadata; record, history, sharing and export layouts must not carry it. Use
+`FormLayoutCodec.SerializePresentation(layout)` (identical to `Serialize` except no `sourceDigest`; unchanged output for v1/v2):
+- `Application/Features/FormRecords/GetFormRecord/GetFormRecordHandler.cs:103` — today a complete reader receives the raw
+  `version.LayoutJson`; use `FormLayoutCodec.SerializePresentation(verified.IsComplete ? verified.Layout : layout)` for both branches.
+- `Application/Features/FormRecords/History/RecordHistoryHandler.cs:107` — `version.LayoutJson` →
+  `FormLayoutCodec.SerializePresentation(FormLayoutCodec.Parse(version.LayoutJson))` (or the verified layout).
+- `Application/Features/Exports/Generation/ExportGenerationService.cs:582` — `FormLayoutCodec.Serialize(projected)` →
+  `FormLayoutCodec.SerializePresentation(projected)` (export layout entries; the export's own digests are over these bytes, so this is a
+  deliberate, versioned change of the export layout entry for v3 layouts only).
+Translations of unauthorized elements are already removed by `AuthorizedRecordLayout.Project/ProjectToSelection` (they travel on the
+element); `C14FormsProjectionTests` prove it for the port.
+
+## R-BF-4 → L-BE-TEXT (several features): `formNameSourceLanguage` + `formNameTranslations` on authorized form-name surfaces (AC-C14-19)
+
+Design §3.5 lists every surface that shows a form name. This lane added them to `FormDefinitionSummaryResponse` (form catalog, designer
+lists, dashboard forms page via `FormDesignerHandlers.ListAsync`) and to `RelationshipDefinitionResponse` (child form names in the designer
+detail). The remaining surfaces are in features owned by L-BE-TEXT; for each response that returns `FormDefinitionName`, add
+`string? FormNameSourceLanguage` and `IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations` and fill them with
+`FormNameTranslationProjection.LoadAsync(scope, organizationId, definitions, ct)` (one query; `Application/Features/FormDefinitions/NameTranslations`)
+**only for forms whose name the caller is already authorized to see**:
+`RecordListItemResponse`, `RecordListFormOption` (ListRecords, RecordListIndexedEngine), `RecordProjectionResponse` (GetFormRecord,
+History), `ChildRecordHandlers`, `Notifications` (`CollaborationContracts`), `MyAccessEntryResponse` / `AccessRequestHandlers` (Sharing),
+audit explorer targets and security overview (Audit), dashboard sections, import and export center responses, `IRecordDisplayDirectory`.
+
+## R-BF-5 → orchestrator: shared persistence files edited by this lane
+
+The C14 migration needed small edits outside `Features/FormDefinitions`: `Application/Common/Persistence/IBusinessStore.cs` and
+`Infrastructure/Persistence/BusinessStore.cs` (two form-name translation accessors), `Infrastructure/Persistence/BusinessRuntimeGrants.cs`
+(insert-only + column-scoped UPDATE for `form_definition_translations`), the model snapshot, and three FormDefinitions/FormDesigner contract
+records in the flat files `StageBContracts.cs` / `VersionComparisonContracts.cs` (additive trailing parameters only). Optional: add
+`20261201043134_BusinessC14FormDefinitionTranslations` to `BusinessSchemaRequirements.RequiredMigrationIds` (this build maps the new
+`form_definitions` columns; C12/C13 did not add theirs, so left to the orchestrator).
+
+## R-BF-6 → orchestrator / owner: RLS statement of the design (deviation, open question)
+
+Design §3.5 asks for `ENABLE`/`FORCE` RLS on `form_definition_translations` "with the same tenant policies as `form_definitions`". The
+business database has **no RLS on any table** today, including `form_definitions` (no policies, no tenant session context), so the
+literal requirement cannot be met by copying a policy, and enabling FORCE RLS without a tenant context would block every read. This lane
+therefore applied the same protection as `form_definitions` plus more: a tenant-safe composite FK `(tenant_id, form_definition_id)` →
+`form_definitions(tenant_id, form_definition_id)` (new unique constraint `uq_form_definitions_tenant_definition`), tenant-scoped store
+queries, insert-only runtime grants with column-scoped UPDATE (identity, tenant, form, language and creation columns not updatable, no
+DELETE), and a schema-owned guard trigger (identity immutable, soft removal final). Business-DB RLS remains a cross-cutting gap (G08)
+for a later decision; not silently claimed here.
+
+## R-BF-7 → L-G21: unsigned form-name translations
+
+`form_definition_translations` rows and the two new `form_definitions` columns are unsigned (like `form_definitions`); the G21 design and
+the §11 #82 coverage inventory should list them. v3 layout translations are inside the registered layout digest but not verified at read
+time (unchanged gap, `VerifiedRecordReader.cs:221`).
+
+## R-BF-8 → L-PG036 / L-WEB-1 (frontend contract notes, not a file request)
+
+- Server writes v3 on every draft save/restore/publish; the client must accept `layoutSchemaVersion: 3`, `sourceLanguage`,
+  `titleTranslations`, section/element `translations`, option snapshot `translations` and draft `optionTranslations` (strict shapes in
+  `docs/dynamic-forms/layout-schema-v3.md`). Related lists translate `label` only; document collections `label` and `helpText`.
+- A draft's option snapshot entries must not carry `translations` (422); keep option translations in `optionTranslations`.
+- A translation whose source text is empty is accepted but not counted in completeness; the designer should prune it (design §3.4).
+- The client must send NFC text (the server normalizes anyway); the server never trusts a client digest for registration.

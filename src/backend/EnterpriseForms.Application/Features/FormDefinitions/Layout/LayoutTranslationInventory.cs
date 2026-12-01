@@ -70,9 +70,9 @@ public static class LayoutTranslationInventory
 
     /// <summary>
     /// A deterministic description of the layout's source language and translated texts (texts only, never digests), so two layouts
-    /// carry the same translations exactly when their signatures are equal. Used to decide whether a publish changed translations.
+    /// carry the same translations exactly when their fingerprints are equal. Used to decide whether a publish changed translations.
     /// </summary>
-    public static string Signature(FormLayout layout)
+    public static string Fingerprint(FormLayout layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
         var builder = new StringBuilder(layout.EffectiveSourceLanguage);

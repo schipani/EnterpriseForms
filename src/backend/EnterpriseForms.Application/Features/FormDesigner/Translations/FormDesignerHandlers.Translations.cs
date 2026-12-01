@@ -92,7 +92,7 @@ public sealed partial class FormDesignerHandlers
         var completeness = LayoutTranslationInventory.Completeness(published);
         var changed = previous is null
             ? completeness.Count > 0
-            : !string.Equals(LayoutTranslationInventory.Signature(previous), LayoutTranslationInventory.Signature(published), StringComparison.Ordinal);
+            : !string.Equals(LayoutTranslationInventory.Fingerprint(previous), LayoutTranslationInventory.Fingerprint(published), StringComparison.Ordinal);
         if (!changed)
         {
             return;
