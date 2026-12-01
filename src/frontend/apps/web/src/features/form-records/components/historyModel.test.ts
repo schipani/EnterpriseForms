@@ -1,21 +1,40 @@
 import type { FieldDefinitionResponse, FieldValueResponse } from "@enterpriseforms/api-client";
 import type { FormLayout } from "@enterpriseforms/form-renderer";
+import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
 import { describe, expect, it } from "vitest";
 import { actorText, changeText, otherRecordedValues, placedFieldIds } from "./historyModel";
 
 describe("record history presentation (Phase C6 M2)", () => {
-  it("shows Authority change labels plainly, activity-log labels with their source, and never invents one", () => {
-    expect(changeText({ actionLabel: "Created", actionSource: "Authority" })).toEqual({ text: "Created" });
-    expect(changeText({ actionLabel: "Submitted", actionSource: "ActivityLog" })).toEqual({ text: "Submitted", note: "from the activity log" });
-    expect(changeText({ actionLabel: null, actionSource: "None" })).toEqual({ text: "Not recorded" });
-    expect(changeText({ actionLabel: "Edited", actionSource: "None" })).toEqual({ text: "Not recorded" });
+  it("renders the change from its changeKind code, activity-log changes with their source, and never invents one", () => {
+    expect(changeText({ changeKind: "Created", actionSource: "Authority" })).toEqual({ text: "Created" });
+    expect(changeText({ changeKind: "Submitted", actionSource: "ActivityLog" })).toEqual({ text: "Submitted", note: "from the activity log" });
+    expect(changeText({ changeKind: "Restored", restoredFromVersion: 3, actionSource: "ActivityLog" }).text).toBe("Restored version 3");
+    expect(changeText({ changeKind: null, actionSource: "None" })).toEqual({ text: "Not recorded", notRecorded: true });
+    expect(changeText({ changeKind: "Edited", actionSource: "None" })).toEqual({ text: "Not recorded", notRecorded: true });
+    // An unknown code is shown as itself; English display text is never an input.
+    expect(changeText({ changeKind: "FutureKind", actionSource: "Authority" }).text).toBe("FutureKind");
   });
 
-  it("names the person, the system migration or 'Not known'", () => {
-    expect(actorText({ actorKind: "User", actorDisplayName: "Avery Owner" })).toBe("Avery Owner");
+  it("names the person by actorNameKind, the system migration or 'Not known'", () => {
+    expect(actorText({ actorKind: "User", actorNameKind: "Directory", actorDisplayName: "Avery Owner" })).toBe("Avery Owner");
+    expect(actorText({ actorKind: "User", actorNameKind: "UnknownUser", actorDisplayName: null })).toBe("Unknown user");
+    expect(actorText({ actorKind: "ProtectionMigration", actorNameKind: "ProtectionMigrationSystem", actorDisplayName: "System (field protection update)" })).toBe("System (field protection update)");
     expect(actorText({ actorKind: "User", actorDisplayName: null })).toBe("Unknown user");
     expect(actorText({ actorKind: "ProtectionMigration", actorDisplayName: null })).toBe("System (field protection update)");
     expect(actorText({ actorKind: "Unknown", actorDisplayName: null })).toBe("Not known");
+  });
+
+  it("renders history in French from the same codes", () => {
+    setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
+    try {
+      expect(changeText({ changeKind: "Submitted", actionSource: "ActivityLog" })).toEqual({ text: "Soumise", note: "selon le journal d'activité" });
+      expect(changeText({ changeKind: null, actionSource: "None" }).text).toBe("Non consignée");
+      expect(actorText({ actorKind: "User", actorNameKind: "UnknownUser", actorDisplayName: null })).toBe("Utilisateur inconnu");
+      // A person's name is user content: never translated.
+      expect(actorText({ actorKind: "User", actorNameKind: "Directory", actorDisplayName: "Avery Owner" })).toBe("Avery Owner");
+    } finally {
+      resetLanguageSource();
+    }
   });
 
   it("lists values of fields the current form no longer places, with their current name", () => {

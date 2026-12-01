@@ -1,15 +1,18 @@
 import { DOWNLOAD_PATH, presentError, resolvePath, useApi } from "@enterpriseforms/app-runtime";
 import type { RecordRestoreResponse, RecordVersionViewResponse } from "@enterpriseforms/api-client";
-import { FormRenderer, type FormLayout } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, contentNode, useFormDisplayLanguageState, type FormLayout } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Card, DescriptionList, LoadingBlock, PageHeader, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "@tanstack/react-router";
+import { FORM_NAME_SLOT, formNameText, usePreferenceLanguage } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
 import { actorText, changeText, otherRecordedValues } from "../components/historyModel";
 import { RestoreVersionAction } from "../components/RecordRestore";
 import { formatDateTime, recordStatusLabel } from "../components/recordList";
+import { RegionMessage } from "../components/RegionMessage";
 import { parseProjectionLayout, toGroupInfos, toGroups, toRendererFields, toValueMap } from "../components/recordModel";
+import { useText } from "../i18n";
 
 /**
  * Phase C6 M2 — one earlier version of a record, read-only. The server shows it only after the Authorization Authority has
@@ -19,6 +22,8 @@ import { parseProjectionLayout, toGroupInfos, toGroups, toRendererFields, toValu
  */
 export function RecordVersionPage() {
   useFormatter();
+  const t = useText();
+  const preference = usePreferenceLanguage();
   const { formRecordId, contentRevision } = useParams({ from: "/app/records/$formRecordId/versions/$contentRevision" });
   const revision = Number(contentRevision);
   const api = useApi();
@@ -31,28 +36,32 @@ export function RecordVersionPage() {
   // The current record (permissions and status) decides whether Restore is offered; the server decides whether it happens.
   const current = useQuery({ queryKey: ["records", "projection", formRecordId], queryFn: () => api.records.projection(formRecordId).then((r) => r.result), retry: false });
   const [restored, setRestored] = useState<RecordRestoreResponse | null>(null);
+  const parsedVersion = useMemo(() => (version.data ? parseProjectionLayout(version.data.projection) : { layout: null, error: null }), [version.data]);
+  const versionFields = useMemo(() => (version.data ? toRendererFields(version.data.projection.fields) : undefined), [version.data]);
+  // Phase C14 (OD-C14-15 B): the form display language of this view, from the version's authorized projection.
+  const display = useFormDisplayLanguageState(parsedVersion.layout, versionFields);
   const back = (
     <Link to="/app/records/$formRecordId" params={{ formRecordId }} search={{ tab: "history" }}>
-      <Button variant="secondary">Back to version history</Button>
+      <Button variant="secondary">{t("formRecords.version.backToHistory")}</Button>
     </Link>
   );
 
   if (!Number.isInteger(revision) || revision < 1) {
-    return <VersionUnavailable formRecordId={formRecordId} title="This version isn't available" detail="The version number in the address isn't valid." />;
+    return <VersionUnavailable formRecordId={formRecordId} title={t("formRecords.version.invalidTitle")} detail={t("formRecords.version.invalidNumber")} />;
   }
   if (version.isPending) {
-    return <LoadingBlock label={`Checking version ${revision}`} />;
+    return <LoadingBlock label={t("formRecords.version.checking", { version: String(revision) })} />;
   }
   if (version.isError) {
     const error = presentError(version.error);
     if (error.status === 404) {
-      return <VersionUnavailable formRecordId={formRecordId} title="This version isn't available" detail="It doesn't exist, or you can't see this record's history." />;
+      return <VersionUnavailable formRecordId={formRecordId} title={t("formRecords.version.invalidTitle")} detail={t("formRecords.version.notFound")} />;
     }
     if (error.code === "INTEGRITY_VERIFICATION_FAILED" || error.code === "INTEGRITY_QUARANTINE") {
-      return <VersionUnavailable formRecordId={formRecordId} tone="danger" title="This version could not be verified" detail="Its saved content doesn't match what was accepted, so it can't be shown. The record has been locked for review." />;
+      return <VersionUnavailable formRecordId={formRecordId} tone="danger" title={t("formRecords.version.unverifiedTitle")} detail={t("formRecords.version.unverifiedBody")} />;
     }
     if (error.code === "HISTORIC_VERSION_UNVERIFIABLE" || error.code === "KEY_UNAVAILABLE" || error.code === "ENCRYPTION_UNAVAILABLE") {
-      return <VersionUnavailable formRecordId={formRecordId} title="This version can't be opened right now" detail="A key needed to check or decrypt it isn't available. Nothing from this version is shown." />;
+      return <VersionUnavailable formRecordId={formRecordId} title={t("formRecords.version.keyTitle")} detail={t("formRecords.version.keyBody")} />;
     }
     return <ErrorPanel error={version.error} onRetry={() => void version.refetch()} />;
   }
@@ -60,7 +69,7 @@ export function RecordVersionPage() {
   const data = version.data;
   const projection = data.projection;
   const item = data.version;
-  const { layout, error } = parseProjectionLayout(projection);
+  const { layout, error } = parsedVersion;
   const currentRevision = Number(data.currentContentRevision);
   const change = changeText(item);
   const others = layout ? otherRecordedValues(layout, projection.record.values, projection.fields) : [];
@@ -69,13 +78,13 @@ export function RecordVersionPage() {
   return (
     <>
       <PageHeader
-        title={projection.formDefinitionName}
-        lead={`Version ${revision} of ${currentRevision} (read-only)`}
+        title={formNameText(projection, preference)}
+        lead={t("formRecords.version.lead", { version: String(revision), current: String(currentRevision) })}
         actions={
           <>
             {back}
             <Link to="/app/records/$formRecordId" params={{ formRecordId }}>
-              <Button>Open current record</Button>
+              <Button>{t("formRecords.version.openCurrent")}</Button>
             </Link>
           </>
         }
@@ -84,25 +93,25 @@ export function RecordVersionPage() {
         <div className="mb-4">
           <StatusMessage
             tone="success"
-            title={`Version ${revision} was restored as version ${String(restored.contentRevision)}`}
+            title={t("formRecords.version.restoredTitle", { version: String(revision), newVersion: String(restored.contentRevision) })}
             actions={
               <>
                 <Link to="/app/records/$formRecordId/edit" params={{ formRecordId }}>
-                  <Button size="sm" icon={ActionIcons.edit}>Edit the record</Button>
+                  <Button size="sm" icon={ActionIcons.edit}>{t("formRecords.version.editRecord")}</Button>
                 </Link>
                 <Link to="/app/records/$formRecordId" params={{ formRecordId }} search={{ tab: "history" }}>
-                  <Button size="sm" variant="secondary">Version history</Button>
+                  <Button size="sm" variant="secondary">{t("formRecords.version.history")}</Button>
                 </Link>
               </>
             }
           >
-            The record now has this version's values as a new version. Every earlier version, including the one you replaced, is still in the history.
+            {t("formRecords.version.restoredBody")}
           </StatusMessage>
         </div>
       ) : null}
       <div className="mb-4 flex flex-col gap-3">
-        <StatusMessage tone={item.isCurrent ? "info" : "warning"} title={item.isCurrent ? `This is the current version (${revision})` : `You are viewing an earlier version: version ${revision} of ${currentRevision}`}>
-          Saved {formatDateTime(item.acceptedOn)} by {actorText(item)}. This page is read-only: nothing can be changed here.
+        <StatusMessage tone={item.isCurrent ? "info" : "warning"} title={item.isCurrent ? t("formRecords.version.currentTitle", { version: String(revision) }) : t("formRecords.version.earlierTitle", { version: String(revision), current: String(currentRevision) })}>
+          {t("formRecords.version.savedBy", { time: formatDateTime(item.acceptedOn), actor: actorText(item) })}
         </StatusMessage>
         {restored ? null : (
           <div className="flex flex-wrap items-start gap-2">
@@ -110,26 +119,33 @@ export function RecordVersionPage() {
           </div>
         )}
       </div>
-      <Card title="About this version" aria-label="About this version" className="mb-4">
+      <Card title={t("formRecords.version.about")} aria-label={t("formRecords.version.about")} className="mb-4">
         <div className="flex flex-wrap gap-2">
-          <Badge tone="neutral">Version {revision}</Badge>
-          <Badge tone="success">Checked when opened</Badge>
-          <Badge tone="neutral">Status in this version: {recordStatusLabel(projection.lifecycle?.status ?? projection.record.recordStatus)}</Badge>
+          <Badge tone="neutral">{t("formRecords.version.badgeVersion", { version: String(revision) })}</Badge>
+          <Badge tone="success">{t("formRecords.version.checked")}</Badge>
+          <Badge tone="neutral">{t("formRecords.version.statusInVersion", { status: recordStatusLabel(projection.lifecycle?.status ?? projection.record.recordStatus) })}</Badge>
         </div>
         <DescriptionList
           items={[
-            { term: "Reference", detail: projection.summary?.recordReference ?? "—" },
-            { term: "Saved", detail: formatDateTime(item.acceptedOn) },
-            { term: "By", detail: actorText(item) },
-            { term: "Change", detail: change.note ? `${change.text} (${change.note})` : change.text },
+            { term: t("formRecords.version.reference"), detail: projection.summary?.recordReference ?? t("formRecords.common.empty") },
+            { term: t("formRecords.version.saved"), detail: formatDateTime(item.acceptedOn) },
+            { term: t("formRecords.version.by"), detail: actorText(item) },
+            { term: t("formRecords.version.change"), detail: change.note ? t("formRecords.version.changeWithNote", { change: change.text, note: change.note }) : change.text },
           ]}
         />
-        <p className="text-sm text-muted">Field names and the arrangement of the form are shown as they are today. The values, documents and status are those saved in this version. Related records keep their own history and are not part of this version.</p>
+        <p className="text-sm text-muted">{t("formRecords.version.aboutNote")}</p>
       </Card>
-      {error ? <StatusMessage tone="danger" title="The form layout could not be read">{error}</StatusMessage> : null}
+      {error ? (
+        <StatusMessage tone="danger" title={t("formRecords.version.layoutError")}>
+          {/* The parser's message is a technical English diagnostic (no code). */}
+          <span lang="en">{error}</span>
+        </StatusMessage>
+      ) : null}
       {layout ? (
-        <Card title={`Details in version ${revision}`} aria-label={`Details in version ${revision}`} className="mb-4">
+        <Card title={t("formRecords.version.details", { version: String(revision) })} aria-label={t("formRecords.version.details", { version: String(revision) })} className="mb-4">
+          <FormLanguageSelector className="mb-4" offered={display.offered} value={display.language} onChange={display.choose} />
           <FormRenderer
+            displayLanguage={display.language}
             layout={layout as FormLayout}
             fields={toRendererFields(projection.fields)}
             values={toValueMap(projection.record)}
@@ -137,26 +153,30 @@ export function RecordVersionPage() {
             groupInfos={toGroupInfos(projection.record.groups)}
             readOnly
             applyRules={false}
-            renderRelatedList={(element) => (
+            renderRelatedList={(element, text) => (
               <p key={element.formRelationshipDefinitionId} className="rounded-control border border-line bg-page px-3 py-2 text-sm text-muted">
-                {element.label || "Related records"}: related records are not part of this version.
+                <RegionMessage message={t("formRecords.version.relatedNotPart", { label: FORM_NAME_SLOT })} label={text.label(element)} fallbackLabel={t("formRecords.common.relatedRecords")} text={text} />
               </p>
             )}
-            renderDocumentCollection={(element, field) => {
+            renderDocumentCollection={(element, field, text) => {
               const documents = documentsOf(element.fieldDefinitionId);
               return (
                 <div key={element.fieldDefinitionId} className="rounded-control border border-line bg-page px-3 py-2">
-                  <p className="font-medium">{element.label || field?.fieldDisplayName || "Documents"}</p>
+                  <p className="font-medium">{text.label(element) ? contentNode(text.label(element), text.region.lang) : field?.fieldDisplayName || t("formRecords.common.documents")}</p>
                   {documents.length === 0 ? (
-                    <p className="text-sm text-muted">No documents in this version.</p>
+                    <p className="text-sm text-muted">
+                      <RegionMessage message={t("formRecords.version.noDocuments")} label={null} fallbackLabel="" text={text} />
+                    </p>
                   ) : (
                     <ul className="mt-1 flex flex-col gap-1 text-sm">
                       {documents.map((document) => (
                         <li key={`${document.fileAttachmentId}-${document.currentVersionNumber}`} className="flex flex-wrap items-center gap-2">
                           <span>{document.originalFileName}</span>
-                          <span className="text-muted">document version {document.currentVersionNumber}</span>
-                          <a href={`${resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: document.fileAttachmentId })}?versionNumber=${document.currentVersionNumber}`} download={document.originalFileName} className="underline underline-offset-4" aria-label={`Download ${document.originalFileName}, document version ${document.currentVersionNumber}`}>
-                            Download
+                          <span className="text-muted">
+                            <RegionMessage message={t("formRecords.version.documentVersion", { version: String(document.currentVersionNumber) })} label={null} fallbackLabel="" text={text} />
+                          </span>
+                          <a href={`${resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: document.fileAttachmentId })}?versionNumber=${document.currentVersionNumber}`} download={document.originalFileName} className="underline underline-offset-4" aria-label={t("formRecords.version.downloadLabel", { fileName: document.originalFileName, version: String(document.currentVersionNumber) })}>
+                            <RegionMessage message={t("formRecords.version.download")} label={null} fallbackLabel="" text={text} />
                           </a>
                         </li>
                       ))}
@@ -169,9 +189,9 @@ export function RecordVersionPage() {
         </Card>
       ) : null}
       {others.length > 0 ? (
-        <Card title="Other values saved in this version" aria-label="Other values saved in this version" className="mb-4">
-          <p className="text-sm text-muted">These fields are no longer part of the current form. Their values are shown as they were saved in this version.</p>
-          <DescriptionList items={others.map((other) => ({ term: other.label + (other.retired ? " (retired field)" : ""), detail: other.value || "—" }))} />
+        <Card title={t("formRecords.version.otherValues")} aria-label={t("formRecords.version.otherValues")} className="mb-4">
+          <p className="text-sm text-muted">{t("formRecords.version.otherValuesNote")}</p>
+          <DescriptionList items={others.map((other) => ({ term: other.retired ? t("formRecords.version.retired", { label: other.label }) : other.label, detail: other.value ? <bdi dir="auto">{other.value}</bdi> : t("formRecords.common.empty") }))} />
         </Card>
       ) : null}
     </>
@@ -179,18 +199,19 @@ export function RecordVersionPage() {
 }
 
 function VersionUnavailable({ formRecordId, title, detail, tone = "info" }: { formRecordId: string; title: string; detail: string; tone?: "info" | "danger" }) {
+  const t = useText();
   return (
     <>
-      <PageHeader title="Record version" lead="Read-only" />
+      <PageHeader title={t("formRecords.version.pageTitle")} lead={t("formRecords.version.readOnly")} />
       <StatusMessage tone={tone} title={title}>
         {detail}
       </StatusMessage>
       <div className="mt-3 flex gap-2">
         <Link to="/app/records/$formRecordId" params={{ formRecordId }}>
-          <Button variant="secondary">Back to the record</Button>
+          <Button variant="secondary">{t("formRecords.common.backToRecord")}</Button>
         </Link>
         <Link to="/app/records">
-          <Button variant="ghost">My Records</Button>
+          <Button variant="ghost">{t("formRecords.version.myRecords")}</Button>
         </Link>
       </div>
     </>
