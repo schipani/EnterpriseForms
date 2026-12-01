@@ -24,7 +24,7 @@ public sealed class DesignerTests(StageBFixture fixture)
         Assert.Contains("relatedFormList", publishedKinds);
         Assert.Contains("documentCollection", publishedKinds);
         Assert.Equal(7, publishedKinds.Count(k => k == "field"));
-        Assert.Equal(2, detail.GetProperty("currentVersion").GetProperty("layoutSchemaVersion").GetInt32());
+        Assert.Equal(3, detail.GetProperty("currentVersion").GetProperty("layoutSchemaVersion").GetInt32()); // C14: every publish writes layout schema v3
 
         // Stale draft revision is rejected (optimistic concurrency), the fresh one is accepted.
         var stale = await fixture.Api.SendAsync(HttpMethod.Put, $"/api/v1/form-definitions/{s.AccusedFormId:D}/draft", s.Token(s.Designer), new { expectedDraftRevision = 0, layoutJson = s.AccusedLayout(maxFiles: 3) }, null);
