@@ -207,8 +207,31 @@ export async function expectAxeClean(page: Page, label: string, include?: string
 }
 
 export async function expectNoHorizontalScroll(page: Page, label: string): Promise<void> {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, `${label}: horizontal page scroll`).toBeLessThanOrEqual(1);
+  const result = await page.evaluate(() => {
+    const viewport = document.documentElement.clientWidth;
+    const overflow = document.documentElement.scrollWidth - viewport;
+    if (overflow <= 1) {
+      return { overflow, culprits: [] as string[] };
+    }
+    // Name the deepest elements that extend past the viewport (outside horizontally scrollable containers), so a failure says where.
+    const culprits: string[] = [];
+    for (const element of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
+      const box = element.getBoundingClientRect();
+      if (box.right <= viewport + 1 || box.width === 0) {
+        continue;
+      }
+      if (Array.from(element.children).some((child) => (child as HTMLElement).getBoundingClientRect().right > viewport + 1)) {
+        continue;
+      }
+      const name = `${element.tagName.toLowerCase()}${element.id ? "#" + element.id : ""}${typeof element.className === "string" && element.className ? "." + element.className.trim().split(/\s+/).slice(0, 4).join(".") : ""}`;
+      culprits.push(`${name} "${(element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60)}" right=${Math.round(box.right)}`);
+      if (culprits.length >= 5) {
+        break;
+      }
+    }
+    return { overflow, culprits };
+  });
+  expect(result.overflow, `${label}: horizontal page scroll; elements past the ${await page.evaluate(() => document.documentElement.clientWidth)} px viewport: ${result.culprits.join(" | ")}`).toBeLessThanOrEqual(1);
 }
 
 /**
@@ -223,7 +246,8 @@ export async function expectNoClippedText(page: Page, label: string): Promise<vo
     const selector = "main h1, main h2, main h3, main button, main a, main label, main legend, main th, main [role=tab], header button, header a, nav a";
     for (const element of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
       const box = element.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0 || element.closest("[aria-hidden=true],[data-c14-ignore]")) {
+      // Visually hidden (sr-only) text is 1 x 1 px with clipping by design: it is read in full by assistive technology, not clipped.
+      if (box.width <= 1 || box.height <= 1 || element.closest("[aria-hidden=true],[data-c14-ignore],.sr-only")) {
         continue;
       }
       const style = getComputedStyle(element);

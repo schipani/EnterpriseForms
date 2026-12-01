@@ -43,7 +43,12 @@ async function openTranslations(page: Page, formDefinitionId: string, language: 
     await page.goto(path);
     // The heading is "<title> — <form name>".
     const heading = page.getByRole("heading", { level: 1, name: new RegExp(`^${escapeRegExp(title)}`) });
-    if (await heading.isVisible({ timeout: 20_000 }).catch(() => false)) {
+    // `isVisible()` does not wait (its timeout option is ignored): wait for the lazily loaded page explicitly.
+    const found = await expect(heading)
+      .toBeVisible({ timeout: 30_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (found) {
       await expect(page.getByRole("list", { name: text(language, "translationEditor.table.caption") })).toBeVisible({ timeout: 30_000 });
       return;
     }

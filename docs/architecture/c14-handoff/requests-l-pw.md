@@ -92,3 +92,30 @@ outside the form region, and `FormRenderer` marks an option with `lang` only whe
 under an English interface is announced as English. AC-C14-05 requires form-content text outside the form region to carry its own
 language. `c14-form-languages.spec.ts` ("built-in validation messages and option labels…") asserts `lang="fr"` on those options and is
 expected to fail until the options (or the portalled content) carry the form language's `lang`/`dir`.
+
+## Phase 3 — verdicts on the orchestrator's early run (integration cd5a9c16)
+
+1. Arabic RTL form, label not found — **spec bug**: on the edit page the required field's label also contains the required marker,
+   so an exact text match on "الاسم الأول" cannot match. Now a substring match inside the form region.
+2. "Condition 1" clipped on My Records at 1440 — **spec bug**: it is the visually hidden (`sr-only`) legend of the advanced-search
+   condition (`features/search/components/AdvancedFieldSearch.tsx:209`), 1 × 1 px by design. The clipping check now skips `.sr-only`
+   and 1 px boxes.
+3. zh-Hans native name — fixed in integration (ed8fde03); the spec reads `NATIVE_LANGUAGE_NAMES`, nothing to change.
+4. Other-device refresh — **spec bug**: `FormattingSync` relies on TanStack Query v5 `refetchOnWindowFocus` (staleTime 60 s), whose
+   `focusManager` listens for `visibilitychange` on **window**; the spec dispatched a non-bubbling event on `document` (and `focus`,
+   which is not listened to). It now dispatches a bubbling `visibilitychange`, polled for up to 90 s past the stale time. The app has a
+   cross-device path (refetch on visibility change), so no product defect.
+5. PG-036 "not found" — **spec bug**: `locator.isVisible({ timeout })` does not wait (the option is ignored), so the lazily loaded page
+   was not yet rendered. Now `expect(heading).toBeVisible({ timeout: 30_000 })`. The route and heading are correct.
+6. Console `/platform/organizations` 4 px overflow at 320 px in French — **probable product defect** (L-CONSOLE),
+   `apps/platform-console/src/pages/OrganizationsPage.tsx:38`: below 768 px each organization is a card whose `<dl>` uses
+   `grid-cols-[max-content_minmax(0,1fr)]`; the first column takes the unbreakable max-content width of the longest term, in French
+   "Administrateurs de la sécurité" (`console.organizations.securityAdministrators`), which with the 16 px gap exceeds the ≈246 px
+   content width of a 320 px card (main `px-4`, Card `p-5` + border). Suggested fix: let the term column wrap
+   (`grid-cols-[minmax(0,max-content)_minmax(0,1fr)]` plus `break-words`) or stack term and value at narrow widths. Not measured
+   (no run here): `expectNoHorizontalScroll` now names the deepest elements past the viewport in its failure message, so the re-run
+   will confirm the element.
+7. Console refusal test, `browserContext.close` after the 240 s timeout — **spec bug**: `createRequest` returned the
+   `waitForResponse` promise from an async function and the spec clicked "Créer la demande" only after `await`, but awaiting an async
+   function also awaits the promise it returns, so the click never happened (the failure snapshot shows the completed form, not
+   submitted). The helper now clicks and returns the response.
