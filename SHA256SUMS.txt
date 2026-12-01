@@ -88,7 +88,7 @@ df3f94bb2945505ae6f20f177e0bb8b7d78ec93a201c2d186efe5419a4c72e4c  docs/architect
 9024f16d1bede95d6753307d409124fce3c54de2ceb5aac03aeb8be190801093  docs/architecture/c14-handoff/requests-l-console.md
 ff6016045446df074a0d1b7d4e0ec18872ddfad99105ee64165bb443e3450800  docs/architecture/c14-handoff/requests-l-g21.md
 2255185f586042a72a4e29980dbb542088faef2a5cf8c3b223eac8f45b14733e  docs/architecture/c14-handoff/requests-l-i18n.md
-e99b3ec87860533554b25aabaf01921df753a0a0e5d78110fd80e1ca7ec488d3  docs/architecture/c14-handoff/requests-l-pg036.md
+6a0f1b6ac8a6a14164c6f35aa76cba68a929f330470c9f6d9251fdd27a4025b8  docs/architecture/c14-handoff/requests-l-pg036.md
 ca117e4d599b3c46b60dbb33cbe8a441702bb48954a74a6ef45f2500c8c8f128  docs/architecture/c14-handoff/requests-l-pw.md
 3748020f05ee3ab29b7b3b71449ba86fdf51fd7ce62ec5c23c7b278c26d0f50f  docs/architecture/c14-handoff/requests-l-sb.md
 2b13dcec9d2e2ae162103263f820e908011f89d0a1096151382b89d3a5636a95  docs/architecture/c14-handoff/requests-l-web-1.md
