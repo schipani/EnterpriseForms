@@ -4,13 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
 import { IncidentList } from "./IncidentList";
+import { Statement } from "./Statement";
 
-const PERIODS = [
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "90", label: "Last 90 days" },
-];
+const PERIOD_VALUES = ["7", "30", "90"] as const;
 
 /**
  * Security monitoring for Security Administrators (shown only with the security.administer capability; every request is
@@ -19,6 +17,9 @@ const PERIODS = [
  */
 export function SecurityMonitoringSection() {
   useFormatter();
+  const t = useText();
+  const periodLabel = (value: string) => (value === "7" ? t("securityOperations.monitoring.period7") : value === "90" ? t("securityOperations.monitoring.period90") : t("securityOperations.monitoring.period30"));
+  const periods = PERIOD_VALUES.map((value) => ({ value, label: periodLabel(value) }));
   const api = useApi();
   const [period, setPeriod] = useState<"7" | "30" | "90">("30");
   const timeZone = browserTimeZone();
@@ -33,66 +34,66 @@ export function SecurityMonitoringSection() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 id="security-monitoring-heading" className="text-lg font-semibold">
-            Security monitoring
+            {t("securityOperations.monitoring.title")}
           </h2>
-          <p className="text-help text-muted">Verification problems observed by the application. Visible to Security Administrators only.</p>
+          <p className="text-help text-muted">{t("securityOperations.monitoring.lead")}</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-44">
-            <Select label="Period" value={period} options={PERIODS} onValueChange={(value) => setPeriod(value as "7" | "30" | "90")} />
+            <Select label={t("securityOperations.monitoring.period")} value={period} options={periods} onValueChange={(value) => setPeriod(value as "7" | "30" | "90")} />
           </div>
           <Link to="/app/security/incidents" className="inline-flex min-h-control items-center underline underline-offset-4">
-            All incidents
+            {t("securityOperations.common.allIncidents")}
           </Link>
         </div>
       </div>
       {summary.isError ? <ErrorPanel error={summary.error} onRetry={() => void summary.refetch()} /> : null}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <KpiTile label="Open incidents" value={kpi(data?.openIncidentCount)} loading={summary.isPending} failed={summary.isError} />
-        <KpiTile label="Confirmed integrity failures" value={kpi(data?.confirmedIntegrityFailureCount)} detail="All time" loading={summary.isPending} failed={summary.isError} />
-        <KpiTile label="Under investigation" value={kpi(data?.investigatingIncidentCount)} loading={summary.isPending} failed={summary.isError} />
-        <KpiTile label="Resolved" value={kpi(data?.resolvedIncidentCount)} detail={data ? `${Number(data.falsePositiveIncidentCount)} false positive` : undefined} loading={summary.isPending} failed={summary.isError} />
-        <KpiTile label="Detected in period" value={kpi(data?.recentIncidentCount)} detail={PERIODS.find((p) => p.value === period)?.label} loading={summary.isPending} failed={summary.isError} />
+        <KpiTile label={t("securityOperations.monitoring.openIncidents")} value={kpi(data?.openIncidentCount)} loading={summary.isPending} failed={summary.isError} />
+        <KpiTile label={t("securityOperations.monitoring.confirmedFailures")} value={kpi(data?.confirmedIntegrityFailureCount)} detail={t("securityOperations.monitoring.allTime")} loading={summary.isPending} failed={summary.isError} />
+        <KpiTile label={t("securityOperations.monitoring.investigating")} value={kpi(data?.investigatingIncidentCount)} loading={summary.isPending} failed={summary.isError} />
+        <KpiTile label={t("securityOperations.monitoring.resolved")} value={kpi(data?.resolvedIncidentCount)} detail={data ? t("securityOperations.monitoring.falsePositives", { count: Number(data.falsePositiveIncidentCount) }) : undefined} loading={summary.isPending} failed={summary.isError} />
+        <KpiTile label={t("securityOperations.monitoring.detectedInPeriod")} value={kpi(data?.recentIncidentCount)} detail={periodLabel(period)} loading={summary.isPending} failed={summary.isError} />
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <Card title="Incidents by status">
+        <Card title={t("securityOperations.monitoring.byStatus")}>
           {summary.isPending ? (
-            <LoadingBlock label="Loading incident status" />
+            <LoadingBlock label={t("securityOperations.monitoring.loadingStatus")} />
           ) : data ? (
             <DonutChart
-              title="Incidents by status"
-              totalLabel="incidents"
-              emptyMessage="No incidents recorded."
+              title={t("securityOperations.monitoring.byStatus")}
+              totalLabel={t("securityOperations.monitoring.incidentsNoun")}
+              emptyMessage={t("securityOperations.monitoring.noIncidents")}
               slices={[
-                { key: "open", label: "Open", value: Number(data.openIncidentCount), color: "chart-2" },
-                { key: "investigating", label: "Investigating", value: Number(data.investigatingIncidentCount), color: "chart-1" },
-                { key: "resolved", label: "Resolved", value: Number(data.resolvedIncidentCount), color: "chart-3" },
-                { key: "false-positive", label: "False positive", value: Number(data.falsePositiveIncidentCount), color: "chart-neutral" },
+                { key: "open", label: t("securityOperations.status.Open"), value: Number(data.openIncidentCount), color: "chart-2" },
+                { key: "investigating", label: t("securityOperations.status.Investigating"), value: Number(data.investigatingIncidentCount), color: "chart-1" },
+                { key: "resolved", label: t("securityOperations.status.Resolved"), value: Number(data.resolvedIncidentCount), color: "chart-3" },
+                { key: "false-positive", label: t("securityOperations.status.FalsePositive"), value: Number(data.falsePositiveIncidentCount), color: "chart-neutral" },
               ]}
             />
           ) : null}
         </Card>
-        <Card title="Incidents detected over time">
+        <Card title={t("securityOperations.monitoring.overTime")}>
           {summary.isPending ? (
-            <LoadingBlock label="Loading detections" />
+            <LoadingBlock label={t("securityOperations.monitoring.loadingDetections")} />
           ) : data ? (
             <ColumnChart
-              title="Incidents detected over time"
-              valueNoun="incidents"
+              title={t("securityOperations.monitoring.overTime")}
+              valueNoun={t("securityOperations.monitoring.incidentsNoun")}
               stacked
-              emptyMessage="No incidents detected in this period."
-              buckets={data.detections.map((b) => ({ key: b.bucketStartDate, label: formatCalendarDate(b.bucketStartDate), fullLabel: Number(b.bucketDayCount) > 1 ? `Week of ${formatCalendarDate(b.bucketStartDate, "long")}` : formatCalendarDate(b.bucketStartDate, "long") }))}
+              emptyMessage={t("securityOperations.monitoring.noDetections")}
+              buckets={data.detections.map((b) => ({ key: b.bucketStartDate, label: formatCalendarDate(b.bucketStartDate), fullLabel: Number(b.bucketDayCount) > 1 ? t("securityOperations.monitoring.weekOf", { date: formatCalendarDate(b.bucketStartDate, "long") }) : formatCalendarDate(b.bucketStartDate, "long") }))}
               series={[
-                { key: "integrity", label: "Integrity", color: "chart-2", values: data.detections.map((b) => Number(b.integrityIncidentCount)) },
-                { key: "operational", label: "Operational", color: "chart-1", values: data.detections.map((b) => Number(b.operationalIncidentCount)) },
+                { key: "integrity", label: t("securityOperations.monitoring.integrity"), color: "chart-2", values: data.detections.map((b) => Number(b.integrityIncidentCount)) },
+                { key: "operational", label: t("securityOperations.monitoring.operational"), color: "chart-1", values: data.detections.map((b) => Number(b.operationalIncidentCount)) },
               ]}
             />
           ) : null}
         </Card>
       </div>
-      {data ? <p className="text-help text-muted">{data.coverageStatement}</p> : null}
-      <Card title="Security incidents">
-        <IncidentList caption="Security incidents list" compact />
+      {data ? <p className="text-help text-muted"><Statement code={data.coverageStatementCode} fallback={data.coverageStatement} /></p> : null}
+      <Card title={t("securityOperations.monitoring.incidentsCard")}>
+        <IncidentList caption={t("securityOperations.list.pageCaption")} compact />
       </Card>
     </section>
   );

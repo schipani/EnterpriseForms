@@ -28,6 +28,8 @@ type S = components["schemas"];
 export type SessionResponse = S["SessionResponse"];
 export type BootstrapResponse = S["BootstrapResponse"];
 export type BrandingResponse = S["BrandingResponse"];
+export type FormNameTranslationsResponse = S["FormNameTranslationsResponse"];
+export type ReplaceFormNameTranslationsRequest = S["ReplaceFormNameTranslationsRequest"];
 export type UpdateBrandingRequest = S["UpdateBrandingRequest"];
 export type UiPreferenceResponse = S["UiPreferenceResponse"];
 export type UpdateUiPreferenceRequest = S["UpdateUiPreferenceRequest"];
@@ -443,6 +445,10 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       versions: (formDefinitionId: string, signal?: AbortSignal) => read<FormVersionResponse[]>("forms.versions", { formDefinitionId }, undefined, "interactive-read", signal),
       /** Phase C9 M2: what publishing the draft at this revision would change (read-only). */
       publishImpact: (formDefinitionId: string, expectedDraftRevision: number, signal?: AbortSignal) => read<PublishImpactResponse>("forms.publishImpact", { formDefinitionId }, { expectedDraftRevision }, "interactive-read", signal),
+      /** C14 WP4b (OD-C14-11 B): the form name/description translations (design authority). */
+      nameTranslations: (formDefinitionId: string, signal?: AbortSignal) => read<FormNameTranslationsResponse>("forms.nameTranslations", { formDefinitionId }, undefined, "interactive-read", signal),
+      /** Replaces the whole map; `expectedRevision` is the aggregate `nameTranslationsRevision` (If-Match; 412 stale, 428 missing). */
+      replaceNameTranslations: (formDefinitionId: string, request: ReplaceFormNameTranslationsRequest, expectedRevision: string) => write<FormNameTranslationsResponse>("PUT", "forms.replaceNameTranslations", { formDefinitionId }, request, { resourceKey: `form-name-translations:${formDefinitionId}`, expectedRevision }),
       /** C-188 BF-1: whether the current published version is registered with the Authority (designers only). */
       authorityRegistration: (formDefinitionId: string, signal?: AbortSignal) => read<FormAuthorityRegistrationResponse>("forms.authorityRegistration", { formDefinitionId }, undefined, "interactive-read", signal),
       /** C-188 BF-1: completes or withdraws a pending registration without publishing again (idempotent, audited). */

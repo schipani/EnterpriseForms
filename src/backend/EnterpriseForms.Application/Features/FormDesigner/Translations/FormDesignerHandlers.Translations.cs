@@ -2,7 +2,6 @@ using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
-using EnterpriseForms.Application.Features.FormDefinitions.NameTranslations;
 using EnterpriseForms.Application.Features.FormRecords.Values;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.FormDefinitions;
@@ -26,7 +25,7 @@ public sealed partial class FormDesignerHandlers
         var canonical = FormLayoutCodec.Serialize(layout);
         return FormLayoutCodec.Serialize(FormLayoutCodec.Parse(canonical)) == canonical
             ? canonical
-            : throw new BusinessException("LAYOUT_INVALID", 422, "the layout does not serialize deterministically");
+            : throw new BusinessException("LAYOUT_INVALID", 422, "the layout does not serialize deterministically") { Reason = ErrorReason.Of("LAYOUT_NOT_DETERMINISTIC") };
     }
 
     /// <summary>
@@ -68,18 +67,18 @@ public sealed partial class FormDesignerHandlers
         {
             if (field.FieldDataType != FieldDataTypes.Option)
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': option translations apply to dropdown fields only");
+                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': option translations apply to dropdown fields only") { Reason = ErrorReason.Of("OPTION_TRANSLATIONS_NOT_DROPDOWN").Key("fieldKey", field.FieldKey) };
             }
 
             if (draftSave && map.Keys.Any(id => options.All(o => o.FieldOptionId != id)))
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': option translations name an option this field does not have");
+                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': option translations name an option this field does not have") { Reason = ErrorReason.Of("OPTION_TRANSLATION_UNKNOWN_OPTION").Key("fieldKey", field.FieldKey) };
             }
         }
 
         if (draftSave && element.Options?.Any(o => o.Translations is { Count: > 0 }) == true)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': a draft keeps option translations in optionTranslations, not on option snapshot entries");
+            throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': a draft keeps option translations in optionTranslations, not on option snapshot entries") { Reason = ErrorReason.Of("OPTION_TRANSLATIONS_ON_SNAPSHOT").Key("fieldKey", field.FieldKey) };
         }
     }
 
@@ -98,7 +97,7 @@ public sealed partial class FormDesignerHandlers
             return;
         }
 
-        AuditRecorder.Record(scope, context, clock, AuditCategories.Form, FormTranslationAuditActions.FormTranslationsPublished, "form translations published with the version (languages and counts only)",
+        AuditRecorder.Record(scope, context, clock, AuditCategories.Form, AuditActions.FormTranslationsPublished, "form translations published with the version (languages and counts only)",
             formDefinitionId: formDefinitionId, targetEntityType: "form_version", targetEntityId: version.FormVersionId,
             metadata: new
             {

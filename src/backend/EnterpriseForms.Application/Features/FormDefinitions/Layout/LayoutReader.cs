@@ -47,7 +47,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
         {
             if (element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null)
             {
-                throw Invalid($"{name} requires layoutSchemaVersion 3");
+                throw Invalid($"{name} requires layoutSchemaVersion 3", ErrorReason.Of("TRANSLATIONS_REQUIRE_SCHEMA_3").Key("property", name));
             }
         }
     }
@@ -67,11 +67,11 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
 
         if (value.ValueKind != JsonValueKind.String)
         {
-            throw Invalid($"{name} must be a plain string (max {maxLength}, no markup)");
+            throw Invalid($"{name} must be a plain string (max {maxLength}, no markup)", ErrorReason.Of("TEXT_INVALID").Key("property", name).Number("maxLength", maxLength));
         }
 
         var text = Normalized(value.GetString()!, name);
-        return text.Length > maxLength || text.Contains('<', StringComparison.Ordinal) ? throw Invalid($"{name} must be a plain string (max {maxLength}, no markup)") : text;
+        return text.Length > maxLength || text.Contains('<', StringComparison.Ordinal) ? throw Invalid($"{name} must be a plain string (max {maxLength}, no markup)", ErrorReason.Of("TEXT_INVALID").Key("property", name).Number("maxLength", maxLength)) : text;
     }
 
     /// <summary>A language → text map (root title, option snapshot entry), or null when absent or empty.</summary>
@@ -138,7 +138,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
 
         if (map.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid("optionTranslations must map option ids to translations");
+            throw Invalid("optionTranslations must map option ids to translations", ErrorReason.Of("OPTION_TRANSLATION_KEY_INVALID"));
         }
 
         var result = new Dictionary<Guid, IReadOnlyDictionary<string, LayoutText>>();
@@ -146,7 +146,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
         {
             if (!Guid.TryParse(entry.Name, out var optionId) || optionId == Guid.Empty)
             {
-                throw Invalid("optionTranslations keys must be option ids");
+                throw Invalid("optionTranslations keys must be option ids", ErrorReason.Of("OPTION_TRANSLATION_KEY_INVALID"));
             }
 
             var texts = new Dictionary<string, LayoutText>(StringComparer.Ordinal);
@@ -157,12 +157,12 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
 
             if (!result.TryAdd(optionId, texts))
             {
-                throw Invalid("optionTranslations names an option twice");
+                throw Invalid("optionTranslations names an option twice", ErrorReason.Of("OPTION_TRANSLATION_DUPLICATE"));
             }
 
             if (result.Count > MaximumOptionTranslations)
             {
-                throw Invalid($"optionTranslations may cover at most {MaximumOptionTranslations} options");
+                throw Invalid($"optionTranslations may cover at most {MaximumOptionTranslations} options", ErrorReason.Of("OPTION_TRANSLATIONS_TOO_MANY").Number("maxCount", MaximumOptionTranslations));
             }
         }
 
@@ -174,7 +174,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
     {
         if (map.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid($"{name} must map language codes to translations");
+            throw Invalid($"{name} must map language codes to translations", ErrorReason.Of("TRANSLATION_SHAPE_INVALID").Key("property", name));
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -182,17 +182,17 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
         {
             if (!FormLanguages.IsSupported(entry.Name))
             {
-                throw Invalid($"{name}: a translation language must be one of the ten form languages (" + string.Join(", ", FormLanguages.All) + ")");
+                throw Invalid($"{name}: a translation language must be one of the ten form languages (" + string.Join(", ", FormLanguages.All) + ")", ErrorReason.Of("TRANSLATION_LANGUAGE_UNSUPPORTED").Key("property", name));
             }
 
             if (entry.Name == SourceLanguage)
             {
-                throw Invalid($"{name}: a translation cannot be in the layout's source language ({SourceLanguage})");
+                throw Invalid($"{name}: a translation cannot be in the layout's source language ({SourceLanguage})", ErrorReason.Of("TRANSLATION_SAME_AS_SOURCE").Key("property", name).Code("languageCode", SourceLanguage));
             }
 
             if (!seen.Add(entry.Name))
             {
-                throw Invalid($"{name}: a language appears twice");
+                throw Invalid($"{name}: a language appears twice", ErrorReason.Of("TRANSLATION_LANGUAGE_DUPLICATE").Key("property", name));
             }
 
             yield return (entry.Name, entry.Value);
@@ -203,7 +203,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
     {
         if (value.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid($"{context} must be objects of texts");
+            throw Invalid($"{context} must be objects of texts", ErrorReason.Of("TRANSLATION_SHAPE_INVALID").Key("property", "translations"));
         }
 
         var result = new Dictionary<string, LayoutText>(StringComparer.Ordinal);
@@ -212,7 +212,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
             var rule = allowed.FirstOrDefault(a => a.Name == property.Name);
             if (rule.Name is null)
             {
-                throw Invalid($"{context}: '{(property.Name.Length <= 40 ? property.Name : property.Name[..40])}' cannot be translated here (allowed: {string.Join(", ", allowed.Select(a => a.Name))})");
+                throw Invalid($"{context}: '{(property.Name.Length <= 40 ? property.Name : property.Name[..40])}' cannot be translated here (allowed: {string.Join(", ", allowed.Select(a => a.Name))})", ErrorReason.Of("TRANSLATION_TEXT_NOT_ALLOWED").Key("property", property.Name));
             }
 
             if (property.Value.ValueKind == JsonValueKind.Null)
@@ -222,11 +222,11 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
 
             if (!result.TryAdd(property.Name, TranslationText(property.Value, property.Name, rule.MaxLength)))
             {
-                throw Invalid($"{context}: '{property.Name}' appears twice");
+                throw Invalid($"{context}: '{property.Name}' appears twice", ErrorReason.Of("TRANSLATION_SHAPE_INVALID").Key("property", property.Name));
             }
         }
 
-        return result.Count == 0 ? throw Invalid($"{context}: each language needs at least one text (omit the language instead)") : result;
+        return result.Count == 0 ? throw Invalid($"{context}: each language needs at least one text (omit the language instead)", ErrorReason.Of("TRANSLATION_LANGUAGE_EMPTY").Key("property", "translations")) : result;
     }
 
     /// <summary>One translated text <c>{ "text": "…", "sourceDigest": "&lt;hex&gt;" }</c>.</summary>
@@ -234,7 +234,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
     {
         if (value.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid($"{name}: a translation is an object with a text");
+            throw Invalid($"{name}: a translation is an object with a text", ErrorReason.Of("TRANSLATION_SHAPE_INVALID").Key("property", name));
         }
 
         string? text = null;
@@ -252,29 +252,29 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
                     digest = property.Value.GetString();
                     if (!DigestPattern().IsMatch(digest!))
                     {
-                        throw Invalid($"{name}: sourceDigest must be 64 lowercase hexadecimal characters");
+                        throw Invalid($"{name}: sourceDigest must be 64 lowercase hexadecimal characters", ErrorReason.Of("TRANSLATION_SOURCE_DIGEST_INVALID").Key("property", name));
                     }
 
                     break;
                 default:
-                    throw Invalid($"{name}: a translation has only a text and an optional sourceDigest");
+                    throw Invalid($"{name}: a translation has only a text and an optional sourceDigest", ErrorReason.Of("TRANSLATION_SHAPE_INVALID").Key("property", name));
             }
         }
 
         if (text is null)
         {
-            throw Invalid($"{name}: a translation needs a text");
+            throw Invalid($"{name}: a translation needs a text", ErrorReason.Of("TRANSLATION_SHAPE_INVALID").Key("property", name));
         }
 
         text = Normalized(text, name);
         if (string.IsNullOrWhiteSpace(text))
         {
-            throw Invalid($"{name}: a translation cannot be empty (omit it instead)");
+            throw Invalid($"{name}: a translation cannot be empty (omit it instead)", ErrorReason.Of("TRANSLATION_EMPTY").Key("property", name));
         }
 
         if (text.Length > maxLength)
         {
-            throw Invalid($"{name}: a translation may have at most {maxLength} characters");
+            throw Invalid($"{name}: a translation may have at most {maxLength} characters", ErrorReason.Of("TRANSLATION_TOO_LONG").Key("property", name).Number("maxLength", maxLength));
         }
 
         RequirePlainText(text, name);
@@ -290,18 +290,18 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
         {
             if (text[i] == '<')
             {
-                throw Invalid($"{name}: a translation cannot contain markup ('<')");
+                throw Invalid($"{name}: a translation cannot contain markup ('<')", ErrorReason.Of("TRANSLATION_MARKUP").Key("property", name));
             }
 
             if (!Rune.TryGetRuneAt(text, i, out var rune))
             {
-                throw Invalid($"{name}: a translation is not valid Unicode");
+                throw Invalid($"{name}: a translation is not valid Unicode", ErrorReason.Of("TEXT_INVALID_UNICODE"));
             }
 
             var category = Rune.GetUnicodeCategory(rune);
             if (category == UnicodeCategory.Control || (category == UnicodeCategory.Format && rune.Value is not (0x200C or 0x200D)))
             {
-                throw Invalid($"{name}: a translation cannot contain control, bidirectional or other invisible format characters (U+{rune.Value:X4})");
+                throw Invalid($"{name}: a translation cannot contain control, bidirectional or other invisible format characters (U+{rune.Value:X4})", ErrorReason.Of("TRANSLATION_FORMAT_CHARACTER").Key("property", name).Number("codePoint", rune.Value));
             }
 
             if (rune.IsBmp)
@@ -330,8 +330,8 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
             normalized = false;
         }
 
-        return normalized ? text : throw Invalid($"{name} is not in Unicode normalization form C");
+        return normalized ? text : throw Invalid($"{name} is not in Unicode normalization form C", ErrorReason.Of("TEXT_NOT_NFC").Key("property", name));
     }
 
-    private static BusinessException Invalid(string detail) => new("LAYOUT_INVALID", 422, detail);
+    private static BusinessException Invalid(string detail, ErrorReason reason) => new("LAYOUT_INVALID", 422, detail) { Reason = reason };
 }

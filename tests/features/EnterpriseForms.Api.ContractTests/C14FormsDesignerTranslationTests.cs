@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
-using EnterpriseForms.Application.Features.FormDefinitions.NameTranslations;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using Xunit;
@@ -150,7 +149,7 @@ public sealed class C14FormsDesignerTranslationTests
         var handlers = world.Handlers();
         await world.SaveAsync(handlers, DraftLayout());
         await world.PublishAsync(handlers, "v1 source only");
-        Assert.DoesNotContain(world.AuditEvents, e => e.EventAction == FormTranslationAuditActions.FormTranslationsPublished); // nothing translated yet
+        Assert.DoesNotContain(world.AuditEvents, e => e.EventAction == AuditActions.FormTranslationsPublished); // nothing translated yet
 
         // Identical draft: nothing to publish.
         var identical = await Assert.ThrowsAsync<BusinessException>(() => world.PublishAsync(handlers, "nothing"));
@@ -172,7 +171,7 @@ public sealed class C14FormsDesignerTranslationTests
         Assert.Equal(world.Registrations[0].GetProperty("form_title").GetRawText(), world.Registrations[1].GetProperty("form_title").GetRawText());
         Assert.NotEqual(world.Registrations[0].GetProperty("layout_digest_hex").GetString(), world.Registrations[1].GetProperty("layout_digest_hex").GetString()); // translations are inside the digest
 
-        var audit = Assert.Single(world.AuditEvents, e => e.EventAction == FormTranslationAuditActions.FormTranslationsPublished);
+        var audit = Assert.Single(world.AuditEvents, e => e.EventAction == AuditActions.FormTranslationsPublished);
         using var metadata = JsonDocument.Parse(audit.EventMetadataJson);
         Assert.Equal("fr,ar,hi", metadata.RootElement.GetProperty("translationLanguages").GetString());
         Assert.Equal(13, metadata.RootElement.GetProperty("translatedTextCount").GetInt32());

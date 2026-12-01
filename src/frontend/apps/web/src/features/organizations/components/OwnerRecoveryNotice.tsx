@@ -1,9 +1,10 @@
 import type { OwnerRecoveryNoticeCaseResponse } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
-import { Button, Card, Checkbox, StatusMessage, TextArea, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { Button, Card, Checkbox, StatusMessage, TextArea, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
 
 export const ownerRecoveryNoticeKey = ["organization", "owner-recovery-notice"];
 
@@ -19,7 +20,8 @@ const names = (c: OwnerRecoveryNoticeCaseResponse, role: string) => c.subjects.f
  * never evidence summaries or record content. A confirmation appears only after the server has recorded the objection.
  */
 export function OwnerRecoveryNotice() {
-  useFormatter();
+  const formatter = useFormatter();
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const notice = useQuery({ queryKey: ownerRecoveryNoticeKey, queryFn: ({ signal }) => api.organization.ownerRecoveryNotice(signal).then((r) => r.result) });
@@ -43,9 +45,9 @@ export function OwnerRecoveryNotice() {
   const recoveryCase = data?.case;
   if (confirmed !== null && !recoveryCase) {
     return (
-      <Card title="Owner recovery case" aria-label="Owner recovery case" className="mb-6">
-        <StatusMessage tone="success" title="Objection recorded">
-          Your objection was recorded. The recovery is blocked. (Case {confirmed}.)
+      <Card title={t("organizations.recovery.case")} aria-label={t("organizations.recovery.case")} className="mb-6">
+        <StatusMessage tone="success" title={t("organizations.recovery.objectionRecorded")}>
+          {t("organizations.recovery.objectionRecordedWithCase", { reference: confirmed })}
         </StatusMessage>
       </Card>
     );
@@ -57,35 +59,43 @@ export function OwnerRecoveryNotice() {
   }
 
   const trimmed = reason.trim();
-  const reasonError = reason.length > 0 && (trimmed.length < REASON_MIN || trimmed.length > REASON_MAX) ? `Enter ${REASON_MIN} to ${REASON_MAX} characters.` : undefined;
+  const reasonError = reason.length > 0 && (trimmed.length < REASON_MIN || trimmed.length > REASON_MAX) ? t("organizations.recovery.reasonLength", { minimum: formatter.number(REASON_MIN), maximum: formatter.number(REASON_MAX) }) : undefined;
   const reasonValid = trimmed.length >= REASON_MIN && trimmed.length <= REASON_MAX;
   const replacements = names(recoveryCase, "Replacement");
   const unavailable = names(recoveryCase, "DeclaredUnavailable");
+  // People's names are user data: each is bidi-isolated, never translated; only the separator and "None" are interface text.
+  const nameList = (list: string[]) =>
+    list.length > 0
+      ? list.map((name, index) => (
+          <span key={`${index}-${name}`}>
+            {index > 0 ? ", " : null}
+            <bdi dir="auto">{name}</bdi>
+          </span>
+        ))
+      : t("organizations.recovery.none");
 
   return (
-    <Card title="Owner recovery case in progress" aria-label="Owner recovery case in progress" className="mb-6">
-      <p className="m-0 text-sm">
-        Platform Operators opened a case to restore owners to this organization. If you do not recognise it, object: an objection blocks the recovery, and operators must investigate before any new case.
-      </p>
+    <Card title={t("organizations.recovery.caseInProgress")} aria-label={t("organizations.recovery.caseInProgress")} className="mb-6">
+      <p className="m-0 text-sm">{t("organizations.recovery.intro")}</p>
       <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted">Reference</dt>
+        <dt className="text-muted">{t("organizations.recovery.reference")}</dt>
         <dd className="m-0 break-words">{recoveryCase.incidentReference}</dd>
-        <dt className="text-muted">Justification</dt>
-        <dd className="m-0 whitespace-pre-wrap break-words">{recoveryCase.justification}</dd>
-        <dt className="text-muted">Waiting period ends</dt>
-        <dd className="m-0">{getActiveFormatter().instant(recoveryCase.waitingPeriodEndsOn)}</dd>
-        <dt className="text-muted">Operator approvals</dt>
-        <dd className="m-0">
-          {Number(recoveryCase.approvalsRecorded)} of {Number(recoveryCase.approvalsRequired)}
+        <dt className="text-muted">{t("organizations.recovery.justification")}</dt>
+        <dd className="m-0 whitespace-pre-wrap break-words" dir="auto">
+          {recoveryCase.justification}
         </dd>
-        <dt className="text-muted">Proposed new owners</dt>
-        <dd className="m-0 break-words">{replacements.length > 0 ? replacements.join(", ") : "None"}</dd>
-        <dt className="text-muted">Owners declared unavailable</dt>
-        <dd className="m-0 break-words">{unavailable.length > 0 ? unavailable.join(", ") : "None"}</dd>
+        <dt className="text-muted">{t("organizations.recovery.waitingPeriodEnds")}</dt>
+        <dd className="m-0">{formatter.instant(recoveryCase.waitingPeriodEndsOn)}</dd>
+        <dt className="text-muted">{t("organizations.recovery.operatorApprovals")}</dt>
+        <dd className="m-0">{t("organizations.recovery.approvalsCount", { recorded: formatter.number(Number(recoveryCase.approvalsRecorded)), required: formatter.number(Number(recoveryCase.approvalsRequired)) })}</dd>
+        <dt className="text-muted">{t("organizations.recovery.proposedOwners")}</dt>
+        <dd className="m-0 break-words">{nameList(replacements)}</dd>
+        <dt className="text-muted">{t("organizations.recovery.unavailableOwners")}</dt>
+        <dd className="m-0 break-words">{nameList(unavailable)}</dd>
       </dl>
       {confirmed !== null ? (
-        <StatusMessage tone="success" title="Objection recorded">
-          Your objection was recorded. The recovery is blocked.
+        <StatusMessage tone="success" title={t("organizations.recovery.objectionRecorded")}>
+          {t("organizations.recovery.objectionRecordedBody")}
         </StatusMessage>
       ) : null}
       {confirmed !== null ? null : data.canObject ? (
@@ -101,25 +111,25 @@ export function OwnerRecoveryNotice() {
             }}
           >
             <TextArea
-              label="Why are you objecting?"
+              label={t("organizations.recovery.reasonLabel")}
               required
               rows={3}
               value={reason}
               maxLength={REASON_MAX + 100}
               onChange={(event) => setReason(event.target.value)}
               error={reasonError}
-              helpText={`${trimmed.length} of ${REASON_MAX} characters. Recorded with your name and shown to the Platform Operators.`}
+              helpText={t("organizations.recovery.reasonHelp", { count: trimmed.length, maximum: formatter.number(REASON_MAX) })}
             />
             <Checkbox
-              label="Confirm with the development-only step-up"
+              label={t("organizations.common.stepUp")}
               checked={stepUp}
               onCheckedChange={(checked) => setStepUp(checked === true)}
-              helpText="A synthetic stand-in for a passkey confirmation that exists only in local development and test. It proves nothing about the person and can never be enabled in staging or production."
+              helpText={t("organizations.common.stepUpHelp")}
             />
             {objection.isError ? <ErrorPanel error={objection.error} /> : null}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" variant="danger" busy={objection.isPending} disabled={!reasonValid || !stepUp}>
-                Record objection
+                {t("organizations.recovery.record")}
               </Button>
               <Button
                 type="button"
@@ -130,19 +140,18 @@ export function OwnerRecoveryNotice() {
                   objection.reset();
                 }}
               >
-                Cancel
+                {t("organizations.common.cancel")}
               </Button>
             </div>
           </form>
         ) : (
           <Button variant="danger" className="self-start" onClick={() => setObjecting(true)}>
-            Object to this recovery
+            {t("organizations.recovery.object")}
           </Button>
         )
       ) : (
-        <StatusMessage tone="info" title="Objections are not available here">
-          An objection needs a fresh step-up confirmation, which this environment does not provide. Contact the Platform Operators through your
-          support channel.
+        <StatusMessage tone="info" title={t("organizations.recovery.unavailableTitle")}>
+          {t("organizations.recovery.unavailableBody")}
         </StatusMessage>
       )}
     </Card>

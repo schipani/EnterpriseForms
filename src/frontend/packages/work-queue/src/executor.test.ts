@@ -133,3 +133,45 @@ describe("OperationExecutor (same-origin transport policy)", () => {
     expect(failed.type).toBe("failed");
   });
 });
+
+describe("OperationExecutor stable failure kinds (Phase C14)", () => {
+  const write = { lane: "interactive-write", method: "PATCH", endpointKey: "records.update", pathParams: { formRecordId: "r1" }, payload: {} } as const;
+
+  it("reports a non-Problem-Details body as UNEXPECTED_RESPONSE, never as text from the response", async () => {
+    const events: OperationEvent[] = [];
+    const executor = new OperationExecutor((e) => events.push(e), async () => new Response("<html>Bad gateway page</html>", { status: 409, headers: { "Content-Type": "text/html" } }));
+    executor.handle({ type: "enqueue", operation: { operationId: "u1", ...write } });
+    expect(await settle(events, (e) => e.type === "failed")).toMatchObject({ errorCode: "UNEXPECTED_RESPONSE", status: 409 });
+    const lower: OperationEvent[] = [];
+    const executor2 = new OperationExecutor((e) => lower.push(e), async () => jsonResponse(409, { title: "Not Found" }));
+    executor2.handle({ type: "enqueue", operation: { operationId: "u2", ...write } });
+    expect(await settle(lower, (e) => e.type === "failed")).toMatchObject({ errorCode: "UNEXPECTED_RESPONSE" });
+  });
+
+  it("carries the reason and reason parameters of a Problem Details body", async () => {
+    const events: OperationEvent[] = [];
+    const executor = new OperationExecutor((e) => events.push(e), async () => jsonResponse(422, { title: "VALIDATION_FAILED", reason: "LABEL_TOO_LONG", reason_parameters: { maxLength: 200 } }));
+    executor.handle({ type: "enqueue", operation: { operationId: "r1", ...write } });
+    expect(await settle(events, (e) => e.type === "failed")).toMatchObject({ errorCode: "VALIDATION_FAILED", problem: { reason: "LABEL_TOO_LONG", reason_parameters: { maxLength: 200 } } });
+  });
+
+  it("reports a timeout as TIMEOUT (not CANCELLED) and an offline browser as OFFLINE", async () => {
+    const events: OperationEvent[] = [];
+    const hang = (_url: string, init: RequestInit) => new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    const executor = new OperationExecutor((e) => events.push(e), hang);
+    executor.handle({ type: "enqueue", operation: { operationId: "t1", ...write, timeoutMilliseconds: 10 } });
+    expect(await settle(events, (e) => e.type === "failed")).toMatchObject({ errorCode: "TIMEOUT", retryable: false });
+
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    try {
+      const offline: OperationEvent[] = [];
+      const executor2 = new OperationExecutor((e) => offline.push(e), async () => {
+        throw new TypeError("Failed to fetch");
+      });
+      executor2.handle({ type: "enqueue", operation: { operationId: "o1", ...write } });
+      expect(await settle(offline, (e) => e.type === "failed")).toMatchObject({ errorCode: "OFFLINE" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -3224,6 +3224,7 @@ export interface components {
             fileAttachmentId: null | string;
             /** Format: uuid */
             targetEntityId: null | string;
+            sharedEdit?: null | boolean;
         };
         AuditExplorerActorResponse: {
             /** Format: uuid */
@@ -3941,6 +3942,8 @@ export interface components {
             /** Format: int32 */
             activeSearchApprovalCount: number | string;
             coverageStatement: string;
+            /** @default PROTECTION_ATTESTATION_COVERAGE */
+            coverageStatementCode: string;
         };
         FieldProtectionMigrationResponse: {
             /** Format: uuid */
@@ -4008,6 +4011,8 @@ export interface components {
             retainedOldFormRowCount: null | number | string;
             attestation: null | components["schemas"]["FieldProtectionAttestationResponse"];
             basis: string;
+            /** @default PROTECTION_RECONCILIATION_BASIS */
+            basisCode: string;
         };
         FieldProtectionResponse: {
             /** Format: uuid */
@@ -4057,6 +4062,8 @@ export interface components {
             /** Format: int32 */
             unverifiedRecordCount: number | string;
             basis: string;
+            /** @default PROTECTION_MIGRATION_VERIFICATION_BASIS */
+            basisCode: string;
         };
         FieldResponse: {
             /** Format: uuid */
@@ -4543,6 +4550,9 @@ export interface components {
             subject: null | string;
             tightened: boolean;
             languageCode?: null | string;
+            valueKind?: null | string;
+            beforeValues?: null | Record<string, never>;
+            afterValues?: null | Record<string, never>;
         };
         LayoutChangeResponse: {
             target: string;
@@ -4552,6 +4562,8 @@ export interface components {
             label: string;
             sectionTitle: null | string;
             details: components["schemas"]["LayoutChangeDetailResponse"][];
+            /** @default false */
+            labelMissing: boolean;
         };
         LayoutComparisonResponse: {
             /** Format: int32 */
@@ -4996,10 +5008,18 @@ export interface components {
             expectedCurrentVersionNumber: number | string;
             changeReason: string;
         };
+        PublishImpactNoticeItemResponse: {
+            target: string;
+            elementId: string;
+            label: string;
+            labelMissing: boolean;
+            optionLabel: null | string;
+        };
         PublishImpactNoticeResponse: {
             code: string;
             severity: string;
             elementLabels: string[];
+            items?: null | components["schemas"]["PublishImpactNoticeItemResponse"][];
         };
         PublishImpactResponse: {
             /** Format: uuid */
@@ -5021,6 +5041,9 @@ export interface components {
             /** @default en */
             sourceLanguage: string;
             translationCompleteness?: null | components["schemas"]["TranslationCompletenessResponse"][];
+            /** @default PUBLISH_PRESERVES_STORED_VALUES */
+            dataStatementCode: string;
+            blockedSubReason?: null | components["schemas"]["ErrorReasonResponse"];
         };
         PublishRecordImpactResponse: {
             /** Format: int32 */
@@ -5035,6 +5058,8 @@ export interface components {
             authorizationRevision: number | string;
             countsAreApproximate: boolean;
             scopeStatement: string;
+            /** @default COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE */
+            scopeStatementCode: string;
         };
         ReassignedRecordResponse: {
             /** Format: uuid */
@@ -5080,6 +5105,7 @@ export interface components {
             formRecordId: string;
             events: components["schemas"]["AuditEventResponse"][];
             trustNote: string;
+            trustNoteCode?: null | string;
         };
         RecordExportersResponse: {
             /** Format: uuid */
@@ -6368,6 +6394,8 @@ export interface components {
             authorizationRevision: number | string;
             countsAreApproximate: boolean;
             scopeStatement: string;
+            /** @default COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE */
+            scopeStatementCode: string;
         };
         VersionComparisonResponse: {
             /** Format: uuid */

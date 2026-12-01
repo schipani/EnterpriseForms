@@ -1,15 +1,13 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Button, Card, LoadingBlock, Select, StatusMessage } from "@enterpriseforms/ui";
+import { Button, Card, LoadingBlock, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
 
-const SCALES = [
-  { value: "100", label: "100% (default)" },
-  { value: "112.5", label: "112.5%" },
-  { value: "125", label: "125%" },
-  { value: "150", label: "150%" },
-];
+/** The offered scales (stable values); their labels are formatted in the rendered language at render time. */
+const SCALES = ["100", "112.5", "125", "150"] as const;
+const DEFAULT_SCALE = "100";
 
 /**
  * The organization's default text size: what members see unless they choose their own on their Preferences page. It is stored
@@ -19,6 +17,8 @@ const SCALES = [
 export function OrganizationTextSizeCard() {
   const api = useApi();
   const session = useSession();
+  const t = useText();
+  const formatter = useFormatter();
   const queryClient = useQueryClient();
   const canManage = session.hasCapability("organization.manage");
   const branding = useQuery({ queryKey: ["organization", "branding"], queryFn: () => api.organization.branding().then((r) => r.result) });
@@ -55,16 +55,20 @@ export function OrganizationTextSizeCard() {
     return <ErrorPanel error={branding.error} onRetry={() => void branding.refetch()} />;
   }
   if (!branding.data) {
-    return <LoadingBlock label="Loading text size" />;
+    return <LoadingBlock label={t("organizations.textSize.loading")} />;
   }
   const current = String(branding.data.organizationDefaultTextScalePercent);
   const value = choice ?? current;
+  const scaleOptions = SCALES.map((scale) => {
+    const percent = formatter.number(Number(scale), { maximumFractionDigits: 1 });
+    return { value: scale, label: scale === DEFAULT_SCALE ? t("organizations.textSize.percentDefault", { percent }) : t("organizations.textSize.percent", { percent }) };
+  });
   return (
-    <Card title={<span id="organization-text-size-heading">Default text size</span>} aria-labelledby="organization-text-size-heading">
-      <p className="text-sm text-muted">The base text size members see unless they choose their own on their Preferences page. Layouts reflow; nothing is clipped at 200% or 400% zoom.</p>
+    <Card title={<span id="organization-text-size-heading">{t("organizations.textSize.title")}</span>} aria-labelledby="organization-text-size-heading">
+      <p className="text-sm text-muted">{t("organizations.textSize.intro")}</p>
       {canManage ? null : (
-        <StatusMessage tone="info" title="Read only">
-          Only an organization owner can change the default text size.
+        <StatusMessage tone="info" title={t("organizations.textSize.readOnlyTitle")}>
+          {t("organizations.textSize.readOnlyBody")}
         </StatusMessage>
       )}
       <form
@@ -77,13 +81,13 @@ export function OrganizationTextSizeCard() {
           }
         }}
       >
-        <Select label="Organization default text size" value={value} disabled={!canManage} options={SCALES} onValueChange={(next) => { setSaved(false); setChoice(next); }} />
+        <Select label={t("organizations.textSize.select")} value={value} disabled={!canManage} options={scaleOptions} onValueChange={(next) => { setSaved(false); setChoice(next); }} />
         {save.isError ? <ErrorPanel error={save.error} /> : null}
-        {saved ? <StatusMessage tone="success" title="Default text size saved" /> : null}
+        {saved ? <StatusMessage tone="success" title={t("organizations.textSize.saved")} /> : null}
         {canManage ? (
           <div>
             <Button type="submit" busy={save.isPending} disabled={value === current}>
-              Save default text size
+              {t("organizations.textSize.save")}
             </Button>
           </div>
         ) : null}

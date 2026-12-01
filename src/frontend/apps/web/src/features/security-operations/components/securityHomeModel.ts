@@ -1,9 +1,13 @@
 import { OperationError } from "@enterpriseforms/app-runtime";
-import type { StatusTone } from "@enterpriseforms/ui";
+import { getRenderedLanguage } from "@enterpriseforms/i18n";
+import { getActiveFormatter, type StatusTone } from "@enterpriseforms/ui";
+import { lookup, t } from "../i18n";
 
 /**
  * Display rules for the Security Home (PG-052, C8 M4-4). Pure functions only, so the wording that limits what a widget claims is
  * unit-tested. Nothing here decides access: every widget asks the server, and the server asks the Authorization Authority.
+ * Server states and kinds are codes; their wording comes from the feature catalog in the rendered interface language (C14),
+ * read at call time (components call these during render and re-render on a language change through `useText()`).
  */
 
 /** How a failed widget request is presented. `forbidden` is shown as "not available to your role", never as an outage. */
@@ -25,68 +29,48 @@ export function widgetFailure(error: unknown): WidgetFailure {
   return error.status === 503 || error.status === 0 ? "unavailable" : "other";
 }
 
-/** Wording for incidents and search approvals, which keep their live permission check (OD-6). */
-export const LIVE_CHECK_UNAVAILABLE =
-  "Available to Security Administrators. This widget uses the authorization service's live permission check, which cannot confirm access right now — for example while the organization's authorization gate is closed. It is not shown from cached or committed state.";
-
-export const OVERVIEW_STATEMENT =
-  "Operational state read from the Authorization Authority's committed records. It is not independently verified evidence and is not a compliance or certification result.";
-
-const GATE_STATES: Record<string, { label: string; tone: StatusTone; explanation: string }> = {
-  Ready: { label: "Open", tone: "success", explanation: "Every committed authorization change is applied and archived; protected access is permitted." },
-  AwaitingProjection: { label: "Closed — applying changes", tone: "warning", explanation: "A committed authorization change is not yet applied to the permission service. Protected access is refused until it is." },
-  AwaitingArchive: { label: "Closed — awaiting archive", tone: "warning", explanation:
-      "The newest authorization change has no currently verified archive receipt: either it is still awaiting delivery to the archive, or archive receipt verification is temporarily unavailable. Protected access is refused until the receipt is verified.",
-  },
-  Quarantined: { label: "Closed — integrity quarantine", tone: "danger", explanation: "The organization is in integrity quarantine. Protected access is refused until a separately reviewed recovery." },
-};
+const GATE_TONES: Record<string, StatusTone> = { Ready: "success", AwaitingProjection: "warning", AwaitingArchive: "warning", Quarantined: "danger" };
 
 export function gateStateOf(value: string): { label: string; tone: StatusTone; explanation: string } {
-  return GATE_STATES[value] ?? { label: value, tone: "warning", explanation: "Unrecognized gate state; treat protected access as unavailable." };
+  const tone = GATE_TONES[value];
+  if (!tone) {
+    return { label: value, tone: "warning", explanation: t("securityOperations.gateState.unknown.explanation") };
+  }
+  return { label: lookup(`securityOperations.gateState.${value}`) ?? value, tone, explanation: lookup(`securityOperations.gateState.${value}.explanation`) ?? "" };
 }
-
-const COMMAND_STATES: Record<string, string> = {
-  Pending: "Pending",
-  CommittedAwaitingProjection: "Committed, awaiting projection",
-  FailedReconciliation: "Failed reconciliation",
-};
 
 export function commandStateLabel(value: string): string {
-  return COMMAND_STATES[value] ?? value;
+  return lookup(`securityOperations.commandState.${value}`) ?? value;
 }
 
-/** "GrantSystemRole" → "Grant system role". Kinds are codes; this only spaces them. */
+/**
+ * "GrantSystemRole" → "Grant system role". Kinds are codes: a catalogued kind is shown from the catalog; an uncatalogued one (version
+ * skew) is spaced in English and shown as the code itself in any other interface language (never invented wording).
+ */
 export function commandKindLabel(value: string): string {
+  const catalogued = lookup(`securityOperations.commandKind.${value}`);
+  if (catalogued !== undefined) {
+    return catalogued;
+  }
+  if (getRenderedLanguage() !== "en") {
+    return value;
+  }
   const spaced = value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-const STREAMS: Record<string, string> = {
-  authorization: "Authorization journal",
-  content: "Content journal",
-  audit: "Audit journal",
-};
-
 export function streamLabel(value: string): string {
-  return STREAMS[value] ?? value;
+  return lookup(`securityOperations.stream.${value}`) ?? value;
 }
 
-const COVERAGE_STATES: Record<string, { label: string; tone: StatusTone | "neutral"; explanation: string }> = {
-  Missing: { label: "No attestation", tone: "warning", explanation: "This protection decision has no Authority attestation yet." },
-  StaleOrganizationWide: {
-    label: "Possibly stale (organization-wide)",
-    tone: "warning",
-    explanation: "Content somewhere in the organization changed after this attestation. This form may not have changed; the comparison is organization-wide, not a check of this form.",
-  },
-  NoLaterOrganizationContentChange: {
-    label: "No later organization change",
-    tone: "neutral",
-    explanation: "No content in the organization changed after this attestation. This is not a new verification.",
-  },
-};
+const COVERAGE_TONES: Record<string, StatusTone | "neutral"> = { Missing: "warning", StaleOrganizationWide: "warning", NoLaterOrganizationContentChange: "neutral" };
 
 export function coverageStateOf(value: string): { label: string; tone: StatusTone | "neutral"; explanation: string } {
-  return COVERAGE_STATES[value] ?? { label: value, tone: "warning", explanation: "Unrecognized coverage state." };
+  const tone = COVERAGE_TONES[value];
+  if (!tone) {
+    return { label: value, tone: "warning", explanation: t("securityOperations.coverageState.unknown.explanation") };
+  }
+  return { label: lookup(`securityOperations.coverageState.${value}`) ?? value, tone, explanation: lookup(`securityOperations.coverageState.${value}.explanation`) ?? "" };
 }
 
 /**
@@ -94,16 +78,16 @@ export function coverageStateOf(value: string): { label: string; tone: StatusTon
  * is never shown in a success tone (a stale attestation must not read as verified now).
  */
 export function attestationBadge(attestationComplete: boolean): { label: string; tone: StatusTone | "neutral" } {
-  return attestationComplete ? { label: "Complete when attested", tone: "neutral" } : { label: "Incomplete when attested", tone: "warning" };
+  return attestationComplete ? { label: t("securityOperations.coverage.completeWhenAttested"), tone: "neutral" } : { label: t("securityOperations.coverage.incompleteWhenAttested"), tone: "warning" };
 }
 
 /** Detail for the "complete when attested" count: how many of those attestations are possibly stale (organization-wide). */
 export function completeWhenAttestedDetail(decisions: ReadonlyArray<{ attestationState: string; attestation?: { attestationComplete: boolean } | null }>): string {
   const stale = decisions.filter((d) => d.attestation?.attestationComplete === true && d.attestationState === "StaleOrganizationWide").length;
-  return stale > 0 ? `${String(stale)} of these possibly stale; not re-verified` : "As recorded; not re-verified";
+  return stale > 0 ? t("securityOperations.coverage.staleOfThese", { count: stale }) : t("securityOperations.coverage.asRecorded");
 }
 
-/** A compact age such as "45 s", "12 min", "3 h 5 min" or "2 d 4 h". */
+/** A compact age such as "45 s", "12 min", "3 h 5 min" or "2 d 4 h" (units from the catalog, numbers from the shared formatter). */
 export function formatAge(seconds: number | string | null | undefined): string {
   if (seconds === null || seconds === undefined || seconds === "") {
     return "—";
@@ -114,24 +98,25 @@ export function formatAge(seconds: number | string | null | undefined): string {
     return "—";
   }
 
+  const n = (value: number) => getActiveFormatter().number(value);
   if (total < 60) {
-    return `${total} s`;
+    return t("securityOperations.age.seconds", { seconds: n(total) });
   }
 
   const minutes = Math.floor(total / 60);
   if (minutes < 60) {
-    return `${minutes} min`;
+    return t("securityOperations.age.minutes", { minutes: n(minutes) });
   }
 
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
     const rest = minutes % 60;
-    return rest ? `${hours} h ${rest} min` : `${hours} h`;
+    return rest ? t("securityOperations.age.hoursMinutes", { hours: n(hours), minutes: n(rest) }) : t("securityOperations.age.hours", { hours: n(hours) });
   }
 
   const days = Math.floor(hours / 24);
   const restHours = hours % 24;
-  return restHours ? `${days} d ${restHours} h` : `${days} d`;
+  return restHours ? t("securityOperations.age.daysHours", { days: n(days), hours: n(restHours) }) : t("securityOperations.age.days", { days: n(days) });
 }
 
 /** The Security Home link is shown to either role (D8-70) from the existing capabilities only (OD-5): nothing new is granted. */

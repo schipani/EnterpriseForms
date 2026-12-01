@@ -14,10 +14,13 @@ export type SideNavGroup = { id: string; title: string; icon: NavigationIconComp
  *    The router sets `aria-current="page"`; the style reads that attribute, so there is no separate selection state. The active
  *    item has a background, semibold text and a solid underline in the primary token under its label (not colour alone).
  *  - Icons are decorative (aria-hidden) beside visible text: 18px on headings, 16px on items, 2px stroke.
+ *  - `label` names the navigation (translated by the caller); `navId` is a stable, language-independent id prefix.
  *  - The column is 18rem wide from `lg`; below it the groups stack above the content (no scrolling strip), links are 44px high.
  *  - Sticky from `lg` below the compact application header (4.5rem = 3.5rem header + 1rem gap).
  */
-export function SideNavLayout({ label, groups, children }: PropsWithChildren<{ label: string; groups: SideNavGroup[] }>) {
+export function SideNavLayout({ label, navId, groups, children }: PropsWithChildren<{ label: string; navId?: string | undefined; groups: SideNavGroup[] }>) {
+  // Element ids must not change with the interface language: callers pass a stable `navId`; the label is the legacy fallback.
+  const idPrefix = navId ?? label.toLowerCase();
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start">
       <nav aria-label={label} className="min-w-0 rounded-panel border border-line bg-surface p-3 lg:sticky lg:top-[4.5rem]">
@@ -25,11 +28,11 @@ export function SideNavLayout({ label, groups, children }: PropsWithChildren<{ l
           const GroupIcon = group.icon;
           return (
             <div key={group.id} className={index === 0 ? "" : "mt-3 border-t border-line pt-3"}>
-              <h2 id={`${label.toLowerCase()}-nav-${group.id}`} className="m-0 flex min-h-9 items-center gap-2 px-3 text-base font-semibold text-body">
+              <h2 id={`${idPrefix}-nav-${group.id}`} className="m-0 flex min-h-9 items-center gap-2 px-3 text-base font-semibold text-body">
                 <GroupIcon aria-hidden="true" focusable="false" size={18} strokeWidth={2} className="shrink-0" />
                 <span>{group.title}</span>
               </h2>
-              <ul aria-labelledby={`${label.toLowerCase()}-nav-${group.id}`} className="m-0 mt-1 flex list-none flex-col gap-1 p-0 pl-3">
+              <ul aria-labelledby={`${idPrefix}-nav-${group.id}`} className="m-0 mt-1 flex list-none flex-col gap-1 p-0 pl-3">
                 {group.items.map((item) => {
                   const ItemIcon = item.icon;
                   return (

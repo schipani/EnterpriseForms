@@ -2,58 +2,60 @@ import { Badge, Button, Card, Checkbox, DescriptionList, Dialog, LoadingBlock, S
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type RecoveryDecisionKind, type RecoveryDecisionResponse, type RecoveryDetail } from "../api/client";
-import { describeError } from "../app/errors";
-import { formatDateTime, identitySummary } from "../app/format";
+import { refusalMessage } from "../app/errors";
+import { closureReasonLabel, formatDateTime, formatNumber, identitySummary, stateLabel, unavailabilityReasonLabel, verificationMethodLabel } from "../app/format";
 import { navigate, organizationPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
-import { recoveryStateLabel, recoveryStateTone } from "./RecoveryQueuePage";
-import { unavailabilityReasons } from "./RecoveryNewPage";
-import { verificationMethods } from "./OnboardingNewPage";
+import { t as currentText, useText } from "../i18n";
+import { AssuranceText, ErrorStatus, MAX_JUSTIFICATION, MIN_JUSTIFICATION, StatementCard, SuccessBanner, SyntheticDecisionNotice, useJustification } from "./DecisionParts";
+import { recoveryStateTone } from "./RecoveryQueuePage";
 
-const MIN_JUSTIFICATION = 10;
-const MAX_JUSTIFICATION = 500;
+type TextFn = ReturnType<typeof useText>;
 
-const verbs: Record<RecoveryDecisionKind, { action: string; title: string; confirm: string; variant: "primary" | "danger" | "secondary" }> = {
-  approve: { action: "Approve", title: "Approve this recovery case", confirm: "Record my approval", variant: "primary" },
-  withdraw: { action: "Withdraw my approval", title: "Withdraw your approval", confirm: "Withdraw my approval", variant: "secondary" },
-  cancel: { action: "Cancel case", title: "Cancel this recovery case", confirm: "Cancel case", variant: "danger" },
-  execute: { action: "Execute recovery", title: "Execute this recovery", confirm: "Execute recovery", variant: "primary" },
-};
-
-const labelOf = (list: Array<{ value: string; label: string }>, value: string | null): string => list.find((o) => o.value === value)?.label ?? value ?? "";
+const verbs = (t: TextFn): Record<RecoveryDecisionKind, { title: string; confirm: string; variant: "primary" | "danger" | "secondary" }> => ({
+  approve: { title: t("console.recoveryDetail.dialog.approveTitle"), confirm: t("console.decision.recordMyApproval"), variant: "primary" },
+  withdraw: { title: t("console.decision.withdrawTitle"), confirm: t("console.decision.withdrawMyApproval"), variant: "secondary" },
+  cancel: { title: t("console.recoveryDetail.dialog.cancelTitle"), confirm: t("console.recoveryDetail.cancelCase"), variant: "danger" },
+  execute: { title: t("console.recoveryDetail.dialog.executeTitle"), confirm: t("console.recoveryDetail.execute"), variant: "primary" },
+});
 
 /** What the Authority reported, in the words of the screen. Only a confirmed response produces a success message. */
-export function recoverySuccessMessage(kind: RecoveryDecisionKind, response: RecoveryDecisionResponse): string {
+export function recoverySuccessMessage(kind: RecoveryDecisionKind, response: RecoveryDecisionResponse, t: TextFn = currentText): string {
   const recorded = Number(response.approvalsRecorded);
   const required = Number(response.approvalsRequired);
   switch (kind) {
     case "approve":
-      return recorded >= required ? `Approval recorded — ${required} of ${required}. Next: the waiting period.` : `Approval recorded — ${recorded} of ${required}`;
+      return recorded >= required
+        ? t("console.recoveryDetail.success.approvalsComplete", { required: formatNumber(required) })
+        : t("console.decision.success.approvalRecorded", { recorded: formatNumber(recorded), required: formatNumber(required) });
     case "withdraw":
-      return "Approval withdrawn";
+      return t("console.decision.success.withdrawn");
     case "cancel":
-      return "Case cancelled";
+      return t("console.recoveryDetail.success.cancelled");
     default:
-      return response.displayState === "Recovered" ? "Recovery executed — the owners were restored" : "Recovery started — refresh to see when it completes";
+      return response.displayState === "Recovered" ? t("console.recoveryDetail.success.recovered") : t("console.recoveryDetail.success.started");
   }
 }
 
 /** Whole seconds left, never negative. The server stays authoritative; this only paces the screen. */
 export const secondsUntil = (iso: string, now: number): number => Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000));
 
-export function formatCountdown(totalSeconds: number): string {
+/** A countdown such as "1 h 2 min 5 s" (French: « 1 j 1 h 0 min »), in the rendered language. */
+export function formatCountdown(totalSeconds: number, t: TextFn = currentText): string {
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  if (days > 0) return `${days} d ${hours} h ${minutes} min`;
-  if (hours > 0) return `${hours} h ${minutes} min ${seconds} s`;
-  if (minutes > 0) return `${minutes} min ${seconds} s`;
-  return `${seconds} s`;
+  const n = (value: number) => formatNumber(value);
+  if (days > 0) return t("console.recoveryDetail.countdown.days", { days: n(days), hours: n(hours), minutes: n(minutes) });
+  if (hours > 0) return t("console.recoveryDetail.countdown.hours", { hours: n(hours), minutes: n(minutes), seconds: n(seconds) });
+  if (minutes > 0) return t("console.recoveryDetail.countdown.minutes", { minutes: n(minutes), seconds: n(seconds) });
+  return t("console.recoveryDetail.countdown.seconds", { seconds: n(seconds) });
 }
 
 /** PG-075 case details: the operator reads the Authority's current case and statement fingerprint, then decides through the BFF. */
 export function RecoveryDetailPage({ caseId }: { caseId: string }) {
+  const t = useText();
   const { touch, handleError } = useConsoleSession();
   // Every view is audited by the Authority: fetch once per visit, and again only on an explicit refresh, a decision or the end of the waiting period.
   const detail = useQuery({ queryKey: ["recovery-detail", caseId], queryFn: () => consoleApi.recoveryDetail(caseId), staleTime: Infinity, gcTime: 0 });
@@ -61,8 +63,8 @@ export function RecoveryDetailPage({ caseId }: { caseId: string }) {
   const [dialog, setDialog] = useState<RecoveryDecisionKind | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<ReturnType<typeof describeError> | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
+  const [success, setSuccess] = useState<{ kind: RecoveryDecisionKind; response: RecoveryDecisionResponse } | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => headingRef.current?.focus(), []);
@@ -78,10 +80,7 @@ export function RecoveryDetailPage({ caseId }: { caseId: string }) {
   }, [detail.isError, detail.error, handleError]);
 
   const data = detail.data;
-  const trimmed = justification.trim();
-  const justificationError =
-    justification.length > 0 && (trimmed.length < MIN_JUSTIFICATION || trimmed.length > MAX_JUSTIFICATION) ? `Enter ${MIN_JUSTIFICATION} to ${MAX_JUSTIFICATION} characters.` : undefined;
-  const justificationOk = trimmed.length >= MIN_JUSTIFICATION && trimmed.length <= MAX_JUSTIFICATION;
+  const { trimmed, error: justificationError, ok: justificationOk, help } = useJustification(justification);
 
   const reload = async () => {
     setFailure(null);
@@ -125,12 +124,12 @@ export function RecoveryDetailPage({ caseId }: { caseId: string }) {
       touch();
       setDialog(null);
       setJustification("");
-      setSuccess(recoverySuccessMessage(kind, response));
+      setSuccess({ kind, response });
       await detail.refetch();
     } catch (error) {
       setDialog(null);
       if (!handleError(error)) {
-        setFailure(describeError(error));
+        setFailure(error);
         if (error instanceof ConsoleApiError && error.status === 409) {
           // Changed, objected, expired, still waiting: show the current case, never the stale one.
           void detail.refetch();
@@ -141,57 +140,27 @@ export function RecoveryDetailPage({ caseId }: { caseId: string }) {
     }
   };
 
-  const loadFailure = detail.isError ? describeError(detail.error) : null;
+  const reloadAction = (view: { retryable: boolean; reload: boolean }) =>
+    view.retryable || view.reload ? (
+      <Button variant="secondary" size="sm" onClick={() => void reload()}>
+        {t("console.recoveryDetail.reloadCase")}
+      </Button>
+    ) : undefined;
+  const dialogVerbs = verbs(t);
   return (
     <div className="flex flex-col gap-4">
       <div>
         <Button variant="ghost" size="sm" onClick={() => navigate("/platform/recovery")}>
-          ← Back to owner recovery
+          {t("console.recovery.back")}
         </Button>
         <h1 ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold">
-          Recovery case
+          {t("console.recoveryDetail.heading")}
         </h1>
       </div>
-      {detail.isLoading ? <LoadingBlock label="Loading case" /> : null}
-      {loadFailure ? (
-        <StatusMessage
-          tone={loadFailure.tone}
-          title={loadFailure.title}
-          actions={
-            loadFailure.retryable || loadFailure.reload ? (
-              <Button variant="secondary" size="sm" onClick={() => void reload()}>
-                Reload case
-              </Button>
-            ) : undefined
-          }
-        >
-          {loadFailure.message}
-          {loadFailure.reference ? ` Reference ${loadFailure.reference}.` : ""}
-        </StatusMessage>
-      ) : null}
-      <div aria-live="polite">
-        {success ? (
-          <div role="status" className="rounded-control border-l-4 border-[#166534] bg-[#f0fdf4] px-4 py-3 font-semibold text-[#14532d]">
-            {success}
-          </div>
-        ) : null}
-      </div>
-      {failure ? (
-        <StatusMessage
-          tone={failure.tone}
-          title={failure.title}
-          actions={
-            failure.reload || failure.retryable ? (
-              <Button variant="secondary" size="sm" onClick={() => void reload()}>
-                Reload case
-              </Button>
-            ) : undefined
-          }
-        >
-          {failure.message}
-          {failure.reference ? ` Reference ${failure.reference}.` : ""}
-        </StatusMessage>
-      ) : null}
+      {detail.isLoading ? <LoadingBlock label={t("console.recoveryDetail.loading")} /> : null}
+      {detail.isError ? <ErrorStatus error={detail.error} action={reloadAction} /> : null}
+      <div aria-live="polite">{success ? <SuccessBanner live={false}>{recoverySuccessMessage(success.kind, success.response, t)}</SuccessBanner> : null}</div>
+      {failure ? <ErrorStatus error={failure} action={reloadAction} /> : null}
       {data ? (
         <DetailBody
           data={data}
@@ -199,6 +168,7 @@ export function RecoveryDetailPage({ caseId }: { caseId: string }) {
           justification={justification}
           onJustification={setJustification}
           justificationError={justificationError}
+          justificationHelp={help}
           justificationOk={justificationOk}
           onDecide={open}
           onReload={() => void reload()}
@@ -210,30 +180,30 @@ export function RecoveryDetailPage({ caseId }: { caseId: string }) {
           open
           onOpenChange={(next) => !next && setDialog(null)}
           locked={busy}
-          title={verbs[dialog].title}
-          description="Check the details below. The Authority verifies that this is the exact case you reviewed."
+          title={dialogVerbs[dialog].title}
+          description={t("console.decision.dialogCheckCase")}
           footer={
             <>
               <Button variant="secondary" onClick={() => setDialog(null)} disabled={busy}>
-                Go back
+                {t("console.common.goBack")}
               </Button>
-              <Button variant={verbs[dialog].variant} busy={busy} disabled={!reviewed} onClick={() => void submit()}>
-                {verbs[dialog].confirm}
+              <Button variant={dialogVerbs[dialog].variant} busy={busy} disabled={!reviewed} onClick={() => void submit()}>
+                {dialogVerbs[dialog].confirm}
               </Button>
             </>
           }
         >
           <DescriptionList
             items={[
-              { term: "Organization", detail: data.organizationDisplayName },
-              { term: "Incident", detail: data.incidentReference },
-              { term: "Replacement owners", detail: String(data.subjects.filter((s) => s.role === "Replacement").length) },
-              { term: "Case fingerprint", detail: <code className="break-all text-help">{data.statementSha256.slice(0, 16)}…</code> },
-              { term: "Your justification", detail: <span className="whitespace-pre-wrap">{trimmed}</span> },
+              { term: t("console.common.organization"), detail: data.organizationDisplayName },
+              { term: t("console.recovery.incident"), detail: data.incidentReference },
+              { term: t("console.recoveryDetail.replacementOwners"), detail: formatNumber(data.subjects.filter((s) => s.role === "Replacement").length) },
+              { term: t("console.recoveryDetail.caseFingerprint"), detail: <code className="break-all text-help">{data.statementSha256.slice(0, 16)}…</code> },
+              { term: t("console.common.yourJustification"), detail: <span className="whitespace-pre-wrap">{trimmed}</span> },
             ]}
           />
-          <p className="text-help text-muted">Development operators: this decision is signed with synthetic evidence and is not independent human approval.</p>
-          <Checkbox label="I have reviewed the current case details and fingerprint" checked={reviewed} onCheckedChange={setReviewed} />
+          <SyntheticDecisionNotice />
+          <Checkbox label={t("console.decision.reviewedCase")} checked={reviewed} onCheckedChange={setReviewed} />
         </Dialog>
       ) : null}
     </div>
@@ -246,6 +216,7 @@ function DetailBody({
   justification,
   onJustification,
   justificationError,
+  justificationHelp,
   justificationOk,
   onDecide,
   onReload,
@@ -256,112 +227,116 @@ function DetailBody({
   justification: string;
   onJustification: (value: string) => void;
   justificationError: string | undefined;
+  justificationHelp: string;
   justificationOk: boolean;
   onDecide: (kind: RecoveryDecisionKind) => void;
   onReload: () => void;
   reloading: boolean;
 }) {
+  const t = useText();
   const e = data.myEligibility;
   const display = data.displayState;
   const open = display === "AwaitingApprovals" || display === "WaitingPeriod" || display === "ReadyForRecovery" || display === "BlockedByObjection";
   const anyAction = e.canApprove || e.canWithdraw || e.canCancel || e.canExecute;
-  const refusalText = (code: string | null, detail: string | null): string | null => (code ? describeError(new ConsoleApiError(409, code, detail ?? "", false)).message : null);
-  const approveWhy = !e.canApprove && open ? (refusalText(e.approveRefusalCode, e.approveRefusalDetail) ?? "You cannot approve this case.") : null;
-  const executeWhy = !e.canExecute && open ? (refusalText(e.executeRefusalCode, e.executeRefusalDetail) ?? "The recovery cannot be executed yet.") : null;
+  const approveWhy = !e.canApprove && open ? (refusalMessage(e.approveRefusalCode) ?? t("console.recoveryDetail.reason.cannotApprove")) : null;
+  const executeWhy = !e.canExecute && open ? (refusalMessage(e.executeRefusalCode) ?? t("console.recoveryDetail.reason.cannotExecute")) : null;
   const replacements = data.subjects.filter((s) => s.role === "Replacement");
   const declaredSubjects = data.subjects.filter((s) => s.role === "DeclaredUnavailable");
-  const recorded = Number(data.approvalsRecorded);
-  const required = Number(data.approvalsRequired);
+  const recorded = formatNumber(data.approvalsRecorded);
+  const required = formatNumber(data.approvalsRequired);
   return (
     <>
       <Card
-        title="Status"
+        title={t("console.common.status")}
         actions={
           <Button variant="secondary" size="sm" onClick={onReload} busy={reloading}>
-            Refresh
+            {t("console.common.refresh")}
           </Button>
         }
       >
         <p className="text-sm">
-          Status: <Badge tone={recoveryStateTone(display)}>{recoveryStateLabel[display] ?? display}</Badge>
-          {data.closureReason ? <span> · {data.closureReason}</span> : null}
+          {t("console.common.statusLabel")} <Badge tone={recoveryStateTone(display)}>{stateLabel(display)}</Badge>
+          {data.closureReason ? <span> · {closureReasonLabel(data.closureReason)}</span> : null}
         </p>
         <p className="text-sm">
-          Approvals recorded: <span data-testid="approval-progress">{recorded} of {required}</span>
+          {t("console.recoveryDetail.approvalsRecordedLabel")} <span data-testid="approval-progress">{t("console.common.countOf", { recorded, required })}</span>
         </p>
         {data.closureJustification ? <p className="whitespace-pre-wrap text-sm">{data.closureJustification}</p> : null}
         {display === "WaitingPeriod" ? (
           <p className="text-sm">
-            Waiting period: <strong data-testid="waiting-remaining">{remaining > 0 ? `${formatCountdown(remaining)} remaining` : "ended — refreshing"}</strong> (ends {formatDateTime(data.waitingPeriodEndsOn)}).
-            The organization's owners can object until then.
+            {t("console.recoveryDetail.waitingPeriodLabel")}{" "}
+            <strong data-testid="waiting-remaining">{remaining > 0 ? t("console.recoveryDetail.remaining", { time: formatCountdown(remaining, t) }) : t("console.recoveryDetail.waitingEnded")}</strong>{" "}
+            {t("console.recoveryDetail.waitingEnds", { time: formatDateTime(data.waitingPeriodEndsOn) })}
           </p>
         ) : null}
         {display === "BlockedByObjection" || data.objection ? (
-          <StatusMessage tone="danger" title="An owner objected">
+          <StatusMessage tone="danger" title={t("console.error.recoveryObjected.title")}>
             {data.objection ? (
               <>
-                Objection recorded {formatDateTime(data.objection.objectedOn)} by {data.objection.objectedBySubjectIdentifier}.
+                {t("console.recoveryDetail.objectionRecorded", { time: formatDateTime(data.objection.objectedOn), subject: data.objection.objectedBySubjectIdentifier })}
                 <span className="mt-1 block whitespace-pre-wrap">{data.objection.reason}</span>
               </>
             ) : (
-              "The recovery is blocked."
+              t("console.recoveryDetail.blocked")
             )}
-            <span className="mt-1 block">The case cannot be executed. Cancel it and investigate before opening a new one.</span>
+            <span className="mt-1 block">{t("console.recoveryDetail.objectionAdvice")}</span>
           </StatusMessage>
         ) : (
-          <p className="text-sm text-muted">No owner has objected.</p>
+          <p className="text-sm text-muted">{t("console.recoveryDetail.noObjection")}</p>
         )}
         {data.lastExecutionFailureCode ? (
-          <StatusMessage tone="warning" title="The last execution attempt failed">
-            Code {data.lastExecutionFailureCode}
-            {data.lastExecutionFailureOn ? ` at ${formatDateTime(data.lastExecutionFailureOn)}` : ""}. The owners were not restored by that attempt; check the case and try again.
+          <StatusMessage tone="warning" title={t("console.recoveryDetail.lastFailureTitle")}>
+            {data.lastExecutionFailureOn
+              ? t("console.recoveryDetail.lastFailureAt", { code: data.lastExecutionFailureCode, time: formatDateTime(data.lastExecutionFailureOn) })
+              : t("console.recoveryDetail.lastFailure", { code: data.lastExecutionFailureCode })}
           </StatusMessage>
         ) : null}
         {display === "Recovered" ? (
           <p className="text-sm font-medium" role="status">
-            Recovered {data.recoveredOn ? formatDateTime(data.recoveredOn) : ""}: {Number(data.eligibleOwnersBefore)} enabled {Number(data.eligibleOwnersBefore) === 1 ? "owner" : "owners"} before,{" "}
-            {Number(data.eligibleOwnersAfter)} after.
+            {t("console.recoveryDetail.recoveredSummary", {
+              time: data.recoveredOn ? formatDateTime(data.recoveredOn) : "",
+              before: t("console.common.enabledOwnerCount", { count: Number(data.eligibleOwnersBefore) }),
+              after: formatNumber(data.eligibleOwnersAfter),
+            })}
           </p>
         ) : null}
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Case">
+        <Card title={t("console.recoveryDetail.caseCard")}>
           <DescriptionList
             items={[
-              { term: "Organization", detail: data.organizationDisplayName },
-              { term: "Incident", detail: <span className="break-words">{data.incidentReference}</span> },
-              { term: "Opened by", detail: data.openedByOperatorDisplayName },
-              { term: "Justification", detail: <span className="whitespace-pre-wrap">{data.justification}</span> },
-              { term: "Opened", detail: formatDateTime(data.openedOn) },
-              { term: "Waiting period ends", detail: formatDateTime(data.waitingPeriodEndsOn) },
-              { term: "Expires", detail: formatDateTime(data.expiresOn) },
-              ...(data.closedOn ? [{ term: "Closed", detail: formatDateTime(data.closedOn) }] : []),
-              { term: "Case ID", detail: <code className="break-all text-help">{data.caseId}</code> },
+              { term: t("console.common.organization"), detail: data.organizationDisplayName },
+              { term: t("console.recovery.incident"), detail: <span className="break-words">{data.incidentReference}</span> },
+              { term: t("console.recovery.openedBy"), detail: data.openedByOperatorDisplayName },
+              { term: t("console.common.justification"), detail: <span className="whitespace-pre-wrap">{data.justification}</span> },
+              { term: t("console.recovery.opened"), detail: formatDateTime(data.openedOn) },
+              { term: t("console.recovery.waitingPeriodEnds"), detail: formatDateTime(data.waitingPeriodEndsOn) },
+              { term: t("console.common.expires"), detail: formatDateTime(data.expiresOn) },
+              ...(data.closedOn ? [{ term: t("console.recoveryDetail.closed"), detail: formatDateTime(data.closedOn) }] : []),
+              { term: t("console.recoveryDetail.caseId"), detail: <code className="break-all text-help">{data.caseId}</code> },
             ]}
           />
           <Button variant="secondary" size="sm" className="self-start" onClick={() => navigate(organizationPath(data.organizationId))}>
-            View organization
+            {t("console.common.viewOrganization")}
           </Button>
         </Card>
-        <Card title="Approvals">
-          <p className="text-sm">
-            Approvals recorded: {recorded} of {required}
-          </p>
+        <Card title={t("console.common.approvals")}>
+          <p className="text-sm">{t("console.common.approvalsRecorded", { recorded, required })}</p>
           {data.approvals.length === 0 ? (
-            <p className="text-sm text-muted">No operator has approved yet.</p>
+            <p className="text-sm text-muted">{t("console.common.noApprovalsYet")}</p>
           ) : (
-            <ul aria-label="Approvals" className="flex list-none flex-col gap-3 p-0">
+            <ul aria-label={t("console.common.approvals")} className="flex list-none flex-col gap-3 p-0">
               {data.approvals.map((a) => {
                 const inactive = a.state === "Withdrawn" || a.state === "Invalidated";
                 return (
                   <li key={a.approvalId} className={`rounded-control border border-line p-3 ${inactive ? "bg-page text-muted" : ""}`}>
                     <p className="font-medium">
-                      <span className={inactive ? "line-through" : ""}>{a.operatorDisplayName}</span> {a.isMine ? <Badge tone="info">You</Badge> : null}{" "}
-                      <Badge tone={inactive ? "neutral" : "success"}>{a.state}</Badge>
+                      <span className={inactive ? "line-through" : ""}>{a.operatorDisplayName}</span> {a.isMine ? <Badge tone="info">{t("console.common.you")}</Badge> : null}{" "}
+                      <Badge tone={inactive ? "neutral" : "success"}>{stateLabel(a.state)}</Badge>
                     </p>
                     <p className="text-help text-muted">{formatDateTime(a.recordedOn)}</p>
                     <p className={`mt-1 whitespace-pre-wrap text-sm ${inactive ? "line-through" : ""}`}>{a.justification}</p>
-                    {inactive && a.closureReason ? <p className="mt-1 text-help">Reason: {a.closureReason}</p> : null}
+                    {inactive && a.closureReason ? <p className="mt-1 text-help">{t("console.common.reason", { reason: closureReasonLabel(a.closureReason) })}</p> : null}
                   </li>
                 );
               })}
@@ -369,11 +344,11 @@ function DetailBody({
           )}
         </Card>
       </div>
-      <Card title="Current owners">
+      <Card title={t("console.recovery.currentOwners")}>
         {data.currentOwners.length === 0 ? (
-          <p className="text-sm text-muted">This organization has no owners.</p>
+          <p className="text-sm text-muted">{t("console.common.noOwners")}</p>
         ) : (
-          <ul aria-label="Current owners" className="flex list-none flex-col gap-2 p-0">
+          <ul aria-label={t("console.recovery.currentOwners")} className="flex list-none flex-col gap-2 p-0">
             {data.currentOwners.map((o) => {
               const identity = identitySummary(o);
               return (
@@ -383,9 +358,9 @@ function DetailBody({
                     <p className="break-words text-help text-muted">{identity.issuer}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Badge tone={o.enabled ? "success" : "neutral"}>{o.enabled ? "Enabled" : "Disabled"}</Badge>
-                    {o.declaredUnavailable ? <Badge tone="warning">Declared unavailable</Badge> : null}
-                    {o.activeSinceCaseOpened ? <Badge tone="danger">Signed in since the case opened</Badge> : null}
+                    <Badge tone={o.enabled ? "success" : "neutral"}>{o.enabled ? t("console.common.enabled") : t("console.common.disabled")}</Badge>
+                    {o.declaredUnavailable ? <Badge tone="warning">{t("console.recoveryDetail.declaredUnavailable")}</Badge> : null}
+                    {o.activeSinceCaseOpened ? <Badge tone="danger">{t("console.recoveryDetail.signedInSinceOpened")}</Badge> : null}
                   </div>
                 </li>
               );
@@ -393,38 +368,34 @@ function DetailBody({
           </ul>
         )}
       </Card>
-      <Card title="Proposed owners">
-        <ul aria-label="Proposed owners" className="flex list-none flex-col gap-2 p-0">
+      <Card title={t("console.recoveryDetail.proposedOwners")}>
+        <ul aria-label={t("console.recoveryDetail.proposedOwners")} className="flex list-none flex-col gap-2 p-0">
           {replacements.map((s) => {
             const identity = identitySummary(s);
             return (
               <li key={s.authorityUserId} className="rounded-control border border-line p-3">
                 <p className="break-words font-medium">
-                  {s.displayNameHint} {s.isNewIdentity ? <Badge tone="info">New identity</Badge> : <Badge tone="neutral">Existing member</Badge>}
+                  {s.displayNameHint} {s.isNewIdentity ? <Badge tone="info">{t("console.recovery.newIdentity")}</Badge> : <Badge tone="neutral">{t("console.recovery.existingMember")}</Badge>}
                 </p>
                 <p className="break-words text-help text-muted">
                   {identity.subject} · {identity.issuer}
                 </p>
-                <p className="text-help">
-                  Verified by {labelOf(verificationMethods, s.verificationMethod)} · reference {s.verificationReference}
-                </p>
+                <p className="text-help">{t("console.common.verifiedBy", { method: verificationMethodLabel(s.verificationMethod), reference: s.verificationReference ?? "" })}</p>
               </li>
             );
           })}
         </ul>
       </Card>
       {declaredSubjects.length > 0 ? (
-        <Card title="Owners declared unavailable">
-          <ul aria-label="Owners declared unavailable" className="flex list-none flex-col gap-2 p-0">
+        <Card title={t("console.recoveryDetail.declaredOwners")}>
+          <ul aria-label={t("console.recoveryDetail.declaredOwners")} className="flex list-none flex-col gap-2 p-0">
             {declaredSubjects.map((s) => {
               const identity = identitySummary(s);
               return (
                 <li key={s.authorityUserId} className="rounded-control border border-line p-3">
                   <p className="break-words font-medium">{identity.subject}</p>
                   <p className="break-words text-help text-muted">{identity.issuer}</p>
-                  <p className="text-help">
-                    {labelOf(unavailabilityReasons, s.unavailabilityReason)} · evidence {s.evidenceReference}
-                  </p>
+                  <p className="text-help">{t("console.recoveryDetail.declaredReason", { reason: unavailabilityReasonLabel(s.unavailabilityReason), evidence: s.evidenceReference ?? "" })}</p>
                   {s.evidenceSummary ? <p className="mt-1 whitespace-pre-wrap text-sm">{s.evidenceSummary}</p> : null}
                 </li>
               );
@@ -433,88 +404,60 @@ function DetailBody({
         </Card>
       ) : null}
       {data.activation ? (
-        <Card title="Activation">
+        <Card title={t("console.common.activation")}>
           <p className="text-sm" role="status">
-            {data.activation.status === "Active" ? "The organization is active." : "The Authority is applying its authorization state; refresh to see when it completes."}
+            {data.activation.status === "Active" ? t("console.common.organizationActive") : t("console.recoveryDetail.applying")}
           </p>
           <DescriptionList
             items={[
-              { term: "Status", detail: <Badge tone={data.activation.status === "Active" ? "success" : "info"}>{data.activation.status}</Badge> },
-              { term: "Authorization revision", detail: String(data.activation.authorizationRevision) },
-              { term: "Projection applied revision", detail: String(data.activation.projectionAppliedRevision) },
+              { term: t("console.common.status"), detail: <Badge tone={data.activation.status === "Active" ? "success" : "info"}>{stateLabel(data.activation.status)}</Badge> },
+              { term: t("console.common.authorizationRevision"), detail: String(data.activation.authorizationRevision) },
+              { term: t("console.common.projectionAppliedRevision"), detail: String(data.activation.projectionAppliedRevision) },
             ]}
           />
         </Card>
       ) : null}
-      <Card title="Exact statement">
-        <p className="text-sm">
-          Fingerprint (SHA-256 of the statement the Authority built from its own records):{" "}
-          <code className="break-all" data-testid="fingerprint">
-            {data.statementSha256.slice(0, 16)}
-          </code>
-        </p>
-        <details>
-          <summary className="cursor-pointer text-sm font-medium">Show statement</summary>
-          <p className="mt-2 break-all text-help">
-            <code>{data.statementSha256}</code>
-          </p>
-          <pre tabIndex={0} aria-label="Statement the Authority built" className="mt-2 max-h-72 overflow-auto rounded-control bg-page p-3 text-help">
-            {prettyJson(data.statementJson)}
-          </pre>
-        </details>
-      </Card>
-      <Card title="Your decision">
-        <p className="text-sm text-muted">{data.approvalAssurance}</p>
+      <StatementCard statementSha256={data.statementSha256} statementJson={data.statementJson} />
+      <Card title={t("console.decision.yourDecision")}>
+        <AssuranceText mode={data.approvalAssuranceMode} value={data.approvalAssurance} />
         <TextArea
-          label="Your justification"
+          label={t("console.common.yourJustification")}
           required
           rows={3}
           value={justification}
           maxLength={MAX_JUSTIFICATION + 100}
           onChange={(event) => onJustification(event.target.value)}
           error={justificationError}
-          helpText={`${justification.trim().length} of ${MAX_JUSTIFICATION} characters. Required for every decision; it is recorded with your name.`}
+          helpText={justificationHelp}
           disabled={!anyAction}
         />
         <div className="flex flex-wrap gap-2">
           {open ? (
             <>
               <Button variant="primary" disabled={!e.canApprove || !justificationOk} onClick={() => onDecide("approve")}>
-                Approve
+                {t("console.decision.approve")}
               </Button>
               {e.canWithdraw ? (
                 <Button variant="secondary" disabled={!justificationOk} onClick={() => onDecide("withdraw")}>
-                  Withdraw my approval
+                  {t("console.decision.withdrawMyApproval")}
                 </Button>
               ) : null}
               <Button variant="primary" disabled={!e.canExecute || !justificationOk} onClick={() => onDecide("execute")}>
-                Execute recovery
+                {t("console.recoveryDetail.execute")}
               </Button>
               <Button variant="danger" disabled={!e.canCancel || !justificationOk} onClick={() => onDecide("cancel")}>
-                Cancel case
+                {t("console.recoveryDetail.cancelCase")}
               </Button>
             </>
           ) : null}
         </div>
-        <ul className="space-y-1 text-help text-muted" aria-label="Why an action may be unavailable">
-          {approveWhy ? <li>Approve is unavailable: {approveWhy}</li> : null}
-          {executeWhy ? <li>Execute recovery is unavailable: {executeWhy}</li> : null}
-          {anyAction && !justificationOk ? (
-            <li>
-              Enter a justification of {MIN_JUSTIFICATION} to {MAX_JUSTIFICATION} characters to enable the decision buttons.
-            </li>
-          ) : null}
-          {!anyAction ? <li>No decision is available for this case{open ? "" : ", which is closed"}.</li> : null}
+        <ul className="space-y-1 text-help text-muted" aria-label={t("console.decision.whyUnavailable")}>
+          {approveWhy ? <li>{t("console.decision.unavailable.approve", { reason: approveWhy })}</li> : null}
+          {executeWhy ? <li>{t("console.recoveryDetail.unavailable.execute", { reason: executeWhy })}</li> : null}
+          {anyAction && !justificationOk ? <li>{t("console.decision.enterJustification", { min: formatNumber(MIN_JUSTIFICATION), max: formatNumber(MAX_JUSTIFICATION) })}</li> : null}
+          {!anyAction ? <li>{open ? t("console.recoveryDetail.noDecision") : t("console.recoveryDetail.noDecisionClosed")}</li> : null}
         </ul>
       </Card>
     </>
   );
-}
-
-function prettyJson(value: string): string {
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
 }

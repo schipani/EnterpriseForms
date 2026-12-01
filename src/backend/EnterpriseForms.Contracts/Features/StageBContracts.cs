@@ -54,7 +54,8 @@ public sealed record VersionBehaviorImpactResponse(
     long FormDefinitionRevision,
     long AuthorizationRevision,
     bool CountsAreApproximate,
-    string ScopeStatement);
+    string ScopeStatement,
+    string ScopeStatementCode = "COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE");
 
 /// <summary>Visible records created with one published version (<c>VersionNumber</c> null when that version no longer exists).</summary>
 public sealed record VersionRecordCountResponse(int? VersionNumber, int RecordCount);
@@ -163,13 +164,16 @@ public sealed record FieldProtectionResponse(Guid FieldDefinitionId, string Fiel
 public sealed record FieldProtectionReconciliationResponse(Guid FieldProtectionReconciliationId, string Mode, string State, string? LastErrorCode, DateTimeOffset RequestedOn, DateTimeOffset? CompletedOn,
     int RoundCount, int? CatalogueEntryCount, int CensusProcessedCount, int CensusVerifiedRecordCount, int CensusReusedRecordCount, int CensusFailedRecordCount,
     int? BusinessOnlyRecordCount, int? BusinessMissingRecordCount, int DecryptCheckedValueCount, int DecryptFailedValueCount, int LogicalTypeMismatchCount, int? RetainedOldFormRowCount,
-    FieldProtectionAttestationResponse? Attestation, string Basis);
+    FieldProtectionAttestationResponse? Attestation, string Basis, string BasisCode = "PROTECTION_RECONCILIATION_BASIS");
 
-/// <summary>Phase C7 M4: the Authority's attestation (copy). Complete only when nothing is quarantined, unverified, uncensused or still in the old form and no search approval is active.</summary>
+/// <summary>Phase C7 M4: the Authority's attestation (copy). Complete only when nothing is quarantined, unverified, uncensused or still in the old form and no search approval is active.
+/// C14: <c>IncompleteReason</c> is already a stable code (RECORDS_QUARANTINED, RECORDS_UNVERIFIED, RECORDS_NOT_CENSUSED, OLD_FORM_REMAINING, ENVELOPE_ISSUES,
+/// SEARCH_APPROVAL_ACTIVE); <c>CoverageStatementCode</c> is the code of <c>CoverageStatement</c> (a deprecated English fallback; its counts are this response's fields).</summary>
 public sealed record FieldProtectionAttestationResponse(Guid AttestationId, string DigestHex, long AuditJournalRevision, DateTimeOffset AttestedOn, bool Complete, string? IncompleteReason,
     int ExpectedRecordCount, int AcceptedRecordCount, int PendingCreationRecordCount, int QuarantinedRecordCount, int CompliantRecordCount, int NotApplicableRecordCount,
     int OldFormRemainingRecordCount, int OldFormRemainingOccurrenceCount, int TargetFormOccurrenceCount, int UnverifiedRecordCount, int NotYetCensusedRecordCount, int EnvelopeIssueRecordCount,
-    int ArchivedRecordCount, int RetiredRecordCount, long RetainedHistoryRevisionCount, int ActiveSearchApprovalCount, string CoverageStatement);
+    int ArchivedRecordCount, int RetiredRecordCount, long RetainedHistoryRevisionCount, int ActiveSearchApprovalCount, string CoverageStatement,
+    string CoverageStatementCode = "PROTECTION_ATTESTATION_COVERAGE");
 
 /// <summary>Phase C7 M4: an authorized request to verify a field's protection against the Authority's complete record population (never converts anything).</summary>
 public sealed record RequestFieldProtectionReconciliationRequest(string RequestReason);
@@ -182,7 +186,7 @@ public sealed record RequestFieldProtectionReconciliationRequest(string RequestR
 /// stored in the business database, so it is not protected against a hostile business-database administrator, and it covers
 /// only the records the business database lists (G19). <c>Basis</c> says this in words for display.
 /// </summary>
-public sealed record FieldProtectionVerificationResponse(DateTimeOffset CheckedOn, int? CheckedRecordCount, int RemainingRecordCount, int RemainingValueCount, int UnverifiedRecordCount, string Basis);
+public sealed record FieldProtectionVerificationResponse(DateTimeOffset CheckedOn, int? CheckedRecordCount, int RemainingRecordCount, int RemainingValueCount, int UnverifiedRecordCount, string Basis, string BasisCode = "PROTECTION_MIGRATION_VERIFICATION_BASIS");
 
 /// <summary>
 /// Progress of the background plaintext→encrypted migration of a field (B-28). <c>MigrationState</c>: Queued, Running,
@@ -412,9 +416,16 @@ public sealed record ChildRecordSummaryResponse(Guid FormRecordId, long ListSort
 
 public sealed record UnlinkChildRecordRequest(string RemovalReason);
 
-public sealed record AuditEventResponse(Guid AuditEventId, DateTimeOffset EventOccurredOn, string EventCategory, string EventAction, string EventOutcome, Guid? ActorUserId, string? ActorDisplayName, string EventDescription, Guid CorrelationIdentifier, Guid? FileAttachmentId, Guid? TargetEntityId);
+/// <summary>
+/// One local audit event. C14: <c>SharedEdit</c> is true for a record edit committed by a share editor (false for another edit, null for any
+/// other action), from the event's <c>sharedEdit</c> metadata flag or, for older events, the server's fixed description; clients classify by it,
+/// never by <c>EventDescription</c> (stored evidence text).
+/// </summary>
+public sealed record AuditEventResponse(Guid AuditEventId, DateTimeOffset EventOccurredOn, string EventCategory, string EventAction, string EventOutcome, Guid? ActorUserId, string? ActorDisplayName, string EventDescription, Guid CorrelationIdentifier, Guid? FileAttachmentId, Guid? TargetEntityId,
+    bool? SharedEdit = null);
 
-public sealed record RecordActivityResponse(Guid FormRecordId, IReadOnlyList<AuditEventResponse> Events, string TrustNote);
+/// <summary>C14: <c>TrustNoteCode</c> is rendered by the client; <c>TrustNote</c> is a deprecated English fallback.</summary>
+public sealed record RecordActivityResponse(Guid FormRecordId, IReadOnlyList<AuditEventResponse> Events, string TrustNote, string? TrustNoteCode = null);
 
 // ---- Documents (B-05) ----
 

@@ -4,12 +4,15 @@ import { useQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { roleLabel } from "../components/MemberTable";
+import { useText } from "../i18n";
 
 /**
  * PG-001 sign-in. Production uses the Entra ID BFF flow (ADR-PB-008); this build fails closed for Entra and offers
  * the seeded development personas only when the server reports the test identity provider (Development/Testing).
  */
 export function LoginPage() {
+  const text = useText();
   const session = useSession();
   const api = useApi();
   const navigate = useNavigate();
@@ -24,17 +27,17 @@ export function LoginPage() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Sign in" lead="Enterprise Forms uses your organization's identity provider. No passwords are stored by this application." />
+      <PageHeader title={text("identity.login.title")} lead={text("identity.login.lead")} />
       {!developmentAvailable ? (
-        <StatusMessage tone="warning" title="Organization sign-in is not configured in this build">
-          Microsoft Entra ID sign-in is specified (ADR-PB-008) but not operable here; the server refuses to start a session without a verified identity provider. Development personas are disabled outside Development/Testing environments.
+        <StatusMessage tone="warning" title={text("identity.login.notConfiguredTitle")}>
+          {text("identity.login.notConfiguredBody")}
         </StatusMessage>
       ) : (
-        <Card title="Development sign-in (synthetic identities)">
-          <StatusMessage tone="info" title="Development only">
-            These personas are seeded through the authority operator plane and exist only in Development/Testing. The server refuses this login path in any other environment, so it is not a production bypass.
+        <Card title={text("identity.login.developmentTitle")}>
+          <StatusMessage tone="info" title={text("identity.login.developmentOnlyTitle")}>
+            {text("identity.login.developmentOnlyBody")}
           </StatusMessage>
-          {personas.isPending ? <LoadingBlock label="Loading personas" /> : null}
+          {personas.isPending ? <LoadingBlock label={text("identity.login.loadingPersonas")} /> : null}
           {personas.isError ? <ErrorPanel error={personas.error} onRetry={() => void personas.refetch()} /> : null}
           {error ? <ErrorPanel error={error} /> : null}
           <ul className="flex flex-col gap-2">
@@ -43,13 +46,13 @@ export function LoginPage() {
                 <div>
                   <p className="font-medium">{persona.displayName}</p>
                   <p className="text-sm text-muted">
-                    {persona.organizationDisplayName} · {persona.organizationRoles.join(", ") || "member"}
+                    {persona.organizationDisplayName} · {persona.organizationRoles.map((role) => roleLabel(role, "full")).join(", ") || text("identity.login.member")}
                   </p>
                 </div>
                 <Button
                   busy={busyPersona === persona.personaKey}
                   disabled={busyPersona !== null}
-                  aria-label={`Sign in as ${persona.displayName} (${persona.personaKey})`}
+                  aria-label={text("identity.login.signInAsLabel", { name: persona.displayName, personaKey: persona.personaKey })}
                   onClick={() => {
                     setBusyPersona(persona.personaKey);
                     setError(null);
@@ -60,7 +63,7 @@ export function LoginPage() {
                       .finally(() => setBusyPersona(null));
                   }}
                 >
-                  Sign in as {persona.displayName.split(" ")[0]}
+                  {text("identity.login.signInAs", { name: persona.displayName.split(" ")[0] ?? persona.displayName })}
                 </Button>
               </li>
             ))}

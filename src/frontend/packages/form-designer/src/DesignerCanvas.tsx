@@ -1,10 +1,26 @@
-import { packElements, visibleColumns, type Breakpoint, type FormLayout, type LayoutElement, type LayoutSection, type RendererField } from "@enterpriseforms/form-renderer";
+import { packElements, sourceLanguageOf, visibleColumns, type Breakpoint, type FormLayout, type LayoutElement, type LayoutSection, type RendererField } from "@enterpriseforms/form-renderer";
+import { langAttributes, useRenderedLanguage, type TextDirection } from "@enterpriseforms/i18n";
 import { IconButton as SharedIconButton, OverflowMenu } from "@enterpriseforms/ui";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { appendRow, emptyCells, fieldCells, isEmptyRow, maxSpanFor, moveByColumn, moveToCell, moveToNewRow, neighbourKey, placementProblem, refusalMessage, removeFromGrid, sectionGrid, setSpan, swapElements, type GridEditResult } from "./gridEdits";
 import { has, useText, type DesignerText } from "./i18n";
 import { duplicateSection, elementKey, findElement, moveSection, newSectionKey, sameScope, updateElement, updateSection } from "./layoutEdits";
 import type { GridOperation } from "./rowColumnEdits";
+
+/**
+ * Phase C14 (§3.4, RTL designer keyboard moves): Alt+ArrowLeft/Right move a field visually. In a left-to-right canvas the
+ * visual left is the inline start (column − 1); in a right-to-left canvas (an Arabic source language) the visual left is the
+ * inline end (column + 1). The move itself stays a logical column change, so drag and keyboard moves give identical layouts.
+ */
+export function columnDeltaForArrow(key: "ArrowLeft" | "ArrowRight", direction: TextDirection): -1 | 1 {
+  const towardLeft = key === "ArrowLeft";
+  return direction === "rtl" ? (towardLeft ? 1 : -1) : towardLeft ? -1 : 1;
+}
+
+/** `lang`/`dir` of a layout's source texts as shown in the canvas (the canvas shows source texts). */
+export function canvasContentLanguage(layout: FormLayout): { lang: string; dir: TextDirection } {
+  return langAttributes(sourceLanguageOf(layout));
+}
 
 export interface DesignerRelationship {
   formRelationshipDefinitionId: string;
@@ -254,7 +270,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
         >
           <Chevron open={!collapsed} />
         </SharedIconButton>
-        <h2 id={headingId} className="min-w-0 flex-1 text-lg font-semibold">
+        <h2 id={headingId} className="min-w-0 flex-1 text-lg font-semibold" {...canvasContentLanguage(layout)}>
           {renaming ? (
             <InlineText
               label={t("formDesigner.section.rename")}
@@ -273,7 +289,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
           ) : (
             <button
               type="button"
-              className="max-w-full truncate rounded-control px-1 text-left hover:bg-page"
+              className="max-w-full truncate rounded-control px-1 text-start hover:bg-page"
               aria-pressed={selected}
               onClick={(event) => {
                 event.stopPropagation();
@@ -307,9 +323,15 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
           }
         }}
       >
-        {section.description ? <p className="mb-3 text-sm text-muted">{section.description}</p> : null}
+        {section.description ? (
+          <p className="mb-3 text-sm text-muted" {...canvasContentLanguage(layout)}>
+            {section.description}
+          </p>
+        ) : null}
         {section.elements.length === 0 && readOnly ? <p className="text-sm text-muted">{t("formDesigner.section.empty")}</p> : null}
-        <ol ref={gridRef} aria-label={t("formDesigner.section.fieldsIn", { title })} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={breakpoint}>
+        {/* C14: the grid follows the source language's inline direction — logical column 1 at the inline start (the right
+            in RTL) — while the DOM order, tab order and the deterministic packer stay unchanged. */}
+        <ol ref={gridRef} aria-label={t("formDesigner.section.fieldsIn", { title })} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={breakpoint} dir={canvasContentLanguage(layout).dir}>
           {packed.map((cell) => {
             const style = { gridColumn: `${cell.column} / span ${cell.span}`, gridRow: cell.row };
             if (cell.element.type === "slot") {
@@ -414,7 +436,10 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
       apply(moveToNewRow(layout, key, target, true), key, t("formDesigner.tile.movedToSection", { label, section: sectionTitle(layout.sections[target]!) }));
     }
   };
-  const moveColumn = (delta: -1 | 1) => apply(moveByColumn(layout, key, delta), key, t("formDesigner.tile.movedToColumn", { label, column: position.column + delta }));
+  const content = canvasContentLanguage(layout);
+  const rtl = content.dir === "rtl";
+  // RTL canvas: announcements are logical ("column 2 of 4 from the start"), never "left"/"right".
+  const moveColumn = (delta: -1 | 1) => apply(moveByColumn(layout, key, delta), key, rtl ? t("formDesigner.tile.movedToColumnFromStart", { label, column: position.column + delta }) : t("formDesigner.tile.movedToColumn", { label, column: position.column + delta }));
   const setWidth = (value: number) => {
     const columnSpan = Math.min(4, Math.max(1, value)) as 1 | 2 | 3 | 4;
     apply(setSpan(layout, key, columnSpan), key, t("formDesigner.tile.width", { label, span: columnSpan }));
@@ -430,12 +455,9 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
       moveLater();
-    } else if (event.key === "ArrowLeft") {
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
-      moveColumn(-1);
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      moveColumn(1);
+      moveColumn(columnDeltaForArrow(event.key, content.dir));
     }
   };
   // Keep focus on a tile moved with Alt+Arrow so repeated presses keep working, even across sections.
@@ -454,8 +476,8 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
     : [
         { key: "earlier", label: t("formDesigner.menu.moveEarlier"), disabled: previous === null, run: moveEarlier },
         { key: "later", label: t("formDesigner.menu.moveLater"), disabled: following === null, run: moveLater },
-        { key: "left", label: t("formDesigner.menu.moveLeft"), disabled: position.column <= 1, run: () => moveColumn(-1) },
-        { key: "right", label: t("formDesigner.menu.moveRight"), disabled: position.column + span > 4, run: () => moveColumn(1) },
+        { key: "left", label: rtl ? t("formDesigner.menu.moveTowardStart") : t("formDesigner.menu.moveLeft"), disabled: position.column <= 1, run: () => moveColumn(-1) },
+        { key: "right", label: rtl ? t("formDesigner.menu.moveTowardEnd") : t("formDesigner.menu.moveRight"), disabled: position.column + span > 4, run: () => moveColumn(1) },
         ...layout.sections
           .map((candidate, candidateIndex) => ({ candidate, candidateIndex }))
           .filter(({ candidate, candidateIndex }) => candidateIndex !== sectionIndex && sameScope(candidate, section))
@@ -524,13 +546,13 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
               aria-pressed={selected}
               aria-describedby={`${key}-desc`}
               aria-keyshortcuts={readOnly ? undefined : "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"}
-              className="min-w-0 flex-1 truncate rounded-control text-left text-sm font-semibold text-body"
+              className="min-w-0 flex-1 truncate rounded-control text-start text-sm font-semibold text-body"
               onClick={select}
               onDoubleClick={() => !readOnly && setRenaming(true)}
               onKeyDown={onKeyDown}
               title={readOnly ? undefined : t("formDesigner.tile.hint")}
             >
-              {label}
+              <span {...content}>{label}</span>
               {element.kind !== "relatedFormList" && element.required ? (
                 <span aria-hidden="true" className="text-danger">
                   {" "}
@@ -540,7 +562,7 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
             </button>
           )}
           {selected && !readOnly && !renaming ? (
-            <div role="group" aria-label={t("formDesigner.tile.actionsFor", { label })} className="absolute -top-4 right-2 z-10 flex items-center gap-0.5 rounded-control border border-line bg-surface px-0.5 shadow-sm">
+            <div role="group" aria-label={t("formDesigner.tile.actionsFor", { label })} className="absolute -top-4 end-2 z-10 flex items-center gap-0.5 rounded-control border border-line bg-surface px-0.5 shadow-sm">
               {props.onOpenConfig ? (
                 <IconButton label={t("formDesigner.tile.configure", { label })} onClick={() => props.onOpenConfig!(key)}>
                   <GearIcon />
@@ -616,12 +638,13 @@ function behaviorFlags(element: LayoutElement, field: RendererField | undefined,
 
 function TileBadges({ element, field }: { element: LayoutElement; field: RendererField | undefined }) {
   const t = useText();
+  const interfaceLanguage = useRenderedLanguage();
   const flags = behaviorFlags(element, field, t);
   if (flags.length === 0) {
     return null;
   }
   return (
-    <ul aria-hidden="true" className="flex flex-wrap gap-1" data-tile-flags="true">
+    <ul aria-hidden="true" className="flex flex-wrap gap-1" data-tile-flags="true" lang={interfaceLanguage}>
       {flags.map((flag) => (
         <li
           key={flag.key}
@@ -668,7 +691,7 @@ function TilePreview({ element, field, relationship }: { element: LayoutElement;
       case "Boolean":
         body = (
           <span className="inline-flex h-6 w-11 items-center rounded-full bg-primary p-0.5">
-            <span className="ml-auto h-5 w-5 rounded-full bg-primary-foreground" />
+            <span className="ms-auto h-5 w-5 rounded-full bg-primary-foreground" />
           </span>
         );
         break;

@@ -1,8 +1,10 @@
+import { SUPPORTED_LANGUAGES } from "@enterpriseforms/i18n";
 import { z } from "zod";
 import { ruleConditionSchema, ruleShapeProblem } from "./rules";
 
 /**
- * TypeScript mirror of the server layout contract (Application/FormDefinitions/Layout/FormLayout.cs, schema v2).
+ * TypeScript mirror of the server layout contract (Application/FormDefinitions/Layout/FormLayout.cs; schema v1 and v2 read,
+ * schema v3 read and written from Phase C14 - docs/dynamic-forms/layout-schema-v3.md).
  * The server remains authoritative: this schema exists so the designer and renderer can parse/produce the same
  * document and give early feedback. Unknown properties are rejected so nothing executable can ride along.
  */
@@ -44,8 +46,61 @@ const upload = z
 /** Published declaration of a field's classification and storage protection (ADR-PB-004); informational for the renderer. */
 const protection = z.object({ classification: z.enum(["Public", "Internal", "Confidential", "Restricted"]), protectionMode: z.enum(["Standard", "ApplicationEncrypted"]) }).strict();
 
-/** Option as published (snapshot): stable id and key, the label and order shown at publish time, and whether it was selectable. */
-const optionSnapshot = z.object({ fieldOptionId: z.guid(), optionKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), label: z.string().max(200), sortOrder: jsInteger(), isActive: z.boolean() }).strict();
+/**
+ * Phase C14 (layout v3, §3.4): the ten form languages. A form's source language and every translation language is one of
+ * these exact codes (case-sensitive); the interface language (English/French) is a separate concern.
+ */
+export const FORM_LANGUAGES = SUPPORTED_LANGUAGES;
+export type FormLanguage = (typeof FORM_LANGUAGES)[number];
+const formLanguage = z.enum(FORM_LANGUAGES);
+
+export type TranslationTextProblem = "empty" | "tooLong" | "markup" | "invisible";
+
+/**
+ * Text rules of a translation (mirror of the server's `LayoutReader.RequirePlainText`): not empty or whitespace only, at most
+ * the source limit, no `<`, no control character (Cc), no unpaired surrogate and no Unicode format character (Cf:
+ * bidirectional controls and the like) except U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER, which Arabic and
+ * Devanagari text need. Direction comes from the language, never from embedded controls.
+ */
+export function translationTextProblem(text: string, maxLength: number): TranslationTextProblem | null {
+  if (text.trim().length === 0) {
+    return "empty";
+  }
+  if (text.length > maxLength) {
+    return "tooLong";
+  }
+  if (text.includes("<")) {
+    return "markup";
+  }
+  for (const character of text) {
+    const code = character.codePointAt(0)!;
+    if (code >= 0xd800 && code <= 0xdfff) {
+      return "invisible"; // an unpaired surrogate
+    }
+    if (/\p{Cc}/u.test(character) || (/\p{Cf}/u.test(character) && code !== 0x200c && code !== 0x200d)) {
+      return "invisible";
+    }
+  }
+  return null;
+}
+
+/** One translated text `{ text, sourceDigest? }` (`sourceDigest`: SHA-256 of the NFC source text at translation time; designer metadata). */
+const translatedText = (maxLength: number) =>
+  z
+    .object({
+      text: z.string().refine((text) => translationTextProblem(text, maxLength) === null, "The translation is empty, too long or contains characters that are not allowed"),
+      sourceDigest: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+    })
+    .strict();
+const textMap = (maxLength: number) => z.partialRecord(formLanguage, translatedText(maxLength));
+const atLeastOne = (value: Record<string, unknown>) => Object.values(value).some((entry) => entry !== undefined);
+const perLanguage = <T extends z.ZodRawShape>(shape: T) => z.partialRecord(formLanguage, z.object(shape).strict().refine(atLeastOne, "Each language needs at least one text"));
+
+/** Option as published (snapshot): stable id and key, the label and order shown at publish time, and whether it was selectable. v3: its frozen translations. */
+const optionSnapshot = z.object({ fieldOptionId: z.guid(), optionKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), label: z.string().max(200), sortOrder: jsInteger(), isActive: z.boolean(), translations: textMap(200).optional() }).strict();
 
 const ruleSchema = ruleConditionSchema.refine((condition) => ruleShapeProblem(condition) === null, "The rule is nested too deeply or has too many conditions");
 
@@ -107,6 +162,13 @@ const fieldElement = z
     requiredWhen: ruleSchema.optional(),
     /** Dropdowns: choices filtered by another dropdown's selection (the server refuses combinations the filter does not allow). */
     optionFilter: optionFilter.optional(),
+    /** v3: translations of the label, help text and placeholder, per form language. */
+    translations: perLanguage({ label: translatedText(200).optional(), helpText: translatedText(1000).optional(), placeholder: translatedText(200).optional() }).optional(),
+    /** v3 draft dropdowns: option-label translations keyed by the stable option id (a published version keeps them on its option snapshot). */
+    optionTranslations: z
+      .record(z.guid(), textMap(200))
+      .refine((map) => Object.keys(map).length <= 500, "At most 500 options can carry translations")
+      .optional(),
   })
   .strict();
 const documentElement = z
@@ -122,6 +184,8 @@ const documentElement = z
     validation: validation.optional(),
     upload: upload.optional(),
     protection: protection.optional(),
+    /** v3: translations of the label and help text, per form language. */
+    translations: perLanguage({ label: translatedText(200).optional(), helpText: translatedText(1000).optional() }).optional(),
   })
   .strict();
 const relatedElement = z
@@ -134,6 +198,8 @@ const relatedElement = z
     required: z.boolean().optional(),
     validation: validation.optional(),
     summaryFieldKeys: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(6).default([]),
+    /** v3: translations of the list label, per form language. */
+    translations: perLanguage({ label: translatedText(200).optional() }).optional(),
   })
   .strict();
 
@@ -149,17 +215,31 @@ export const layoutSectionSchema = z
     gridColumns: z.literal(4).default(4),
     layout: z.object({ columnGap: z.enum(["small", "medium", "large"]).optional(), rowGap: z.enum(["small", "medium", "large"]).optional() }).strict().optional(),
     elements: z.array(layoutElementSchema).max(250),
+    /** v3: translations of the section title and description, per form language (repeating sections included). */
+    translations: perLanguage({ title: translatedText(200).optional(), description: translatedText(1000).optional() }).optional(),
   })
   .strict();
 export const formLayoutSchema = z
   .object({
-    /** Schema 1 (Stage A) layouts are readable; the designer always writes schema 2. */
-    layoutSchemaVersion: z.union([z.literal(1), z.literal(2)]),
+    /** Schema 1 (Stage A) and 2 (C1-C13) layouts are readable; from C14 the designer writes schema 3. */
+    layoutSchemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    /** v3: the language of every source text in the layout (one of the ten form languages; `en` when absent). */
+    sourceLanguage: formLanguage.optional(),
     title: safeText(200).default(""),
+    /** v3: translations of the layout title, per form language. */
+    titleTranslations: textMap(200).optional(),
     sections: z.array(layoutSectionSchema).min(1).max(50),
   })
-  .strict();
+  .strict()
+  .superRefine((layout, context) => {
+    const problem = translationPlacementProblem(layout);
+    if (problem) {
+      context.addIssue({ code: "custom", message: problem });
+    }
+  });
 
+export type LayoutText = z.infer<ReturnType<typeof translatedText>>;
+export type LayoutTextMap = Partial<Record<FormLanguage, LayoutText>>;
 export type LayoutPlacement = z.infer<typeof placement>;
 export type LayoutValidation = z.infer<typeof validation>;
 export type LayoutUploadPolicy = z.infer<typeof upload>;
@@ -184,13 +264,148 @@ export function tryParseLayout(json: string): { ok: true; layout: FormLayout } |
   }
 }
 
-/** Deterministic serialization (stable key order) so the designer's "dirty" check and the server's canonical form agree. */
+/**
+ * Deterministic serialization (stable key order) of a draft as layout schema v3 (Phase C14): `sourceLanguage` is always
+ * written (`en` when absent), every text is NFC-normalized, translations of removed or empty source texts and translations in
+ * the source language are pruned, empty translation maps are omitted and every translation map is written with ordinally
+ * sorted keys, so the designer's "dirty" check is stable. The registered layout digest is computed only by the server.
+ */
 export function serializeLayout(layout: FormLayout): string {
-  return JSON.stringify(formLayoutSchema.parse({ ...layout, layoutSchemaVersion: 2 }), null, 2);
+  return JSON.stringify(formLayoutSchema.parse(canonicalDraft(layout)), null, 2);
 }
 
-export function emptyLayout(title: string): FormLayout {
-  return { layoutSchemaVersion: 2, title, sections: [{ sectionKey: "main", title, gridColumns: 4, elements: [] }] };
+type PerLanguageTexts<K extends string> = Partial<Record<FormLanguage, Partial<Record<K, LayoutText | undefined>>>>;
+
+const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const nfc = (text: string) => text.normalize("NFC");
+const hasText = (text: string | undefined) => text !== undefined && text.trim().length > 0;
+
+function cleanText(text: LayoutText): LayoutText {
+  return text.sourceDigest ? { text: nfc(text.text), sourceDigest: text.sourceDigest } : { text: nfc(text.text) };
+}
+
+/** A language -> text map without the source language, NFC, sorted; undefined when empty or when its source text is absent. */
+function cleanTextMap(map: LayoutTextMap | undefined, sourceLanguage: string, sourcePresent: boolean): LayoutTextMap | undefined {
+  if (!map || !sourcePresent) {
+    return undefined;
+  }
+  const entries = (Object.entries(map) as Array<[FormLanguage, LayoutText | undefined]>).filter((entry): entry is [FormLanguage, LayoutText] => entry[1] !== undefined && entry[0] !== sourceLanguage).sort(([a], [b]) => ordinal(a, b));
+  return entries.length === 0 ? undefined : (Object.fromEntries(entries.map(([language, text]) => [language, cleanText(text)])) as LayoutTextMap);
+}
+
+/** Per-language text objects: only texts whose source text is present; languages without a text and the source language dropped. */
+function cleanPerLanguage<K extends string>(map: PerLanguageTexts<K> | undefined, sourceLanguage: string, sources: Record<K, boolean>): PerLanguageTexts<K> | undefined {
+  if (!map) {
+    return undefined;
+  }
+  const result: PerLanguageTexts<K> = {};
+  for (const language of (Object.keys(map) as FormLanguage[]).filter((code) => code !== sourceLanguage).sort(ordinal)) {
+    const kept: Partial<Record<K, LayoutText>> = {};
+    for (const name of Object.keys(sources) as K[]) {
+      const text = map[language]?.[name];
+      if (text !== undefined && sources[name]) {
+        kept[name] = cleanText(text);
+      }
+    }
+    if (Object.keys(kept).length > 0) {
+      result[language] = kept;
+    }
+  }
+  return Object.keys(result).length === 0 ? undefined : result;
+}
+
+/** A copy of `target` with `key` set to `value`, or without `key` when `value` is undefined (so absent properties stay absent). */
+function withOptional<T extends object>(target: T, key: string, value: unknown): T {
+  const next: Record<string, unknown> = { ...(target as Record<string, unknown>) };
+  if (value === undefined) {
+    delete next[key];
+  } else {
+    next[key] = value;
+  }
+  return next as T;
+}
+
+function canonicalElement(element: LayoutElement, sourceLanguage: string): LayoutElement {
+  const label = nfc(element.label ?? "");
+  const helpText = element.helpText === undefined ? undefined : nfc(element.helpText);
+  if (element.kind === "field") {
+    const placeholder = element.placeholder === undefined ? undefined : nfc(element.placeholder);
+    let field: FieldElement = withOptional(withOptional({ ...element, label }, "helpText", helpText), "placeholder", placeholder);
+    field = withOptional(field, "translations", cleanPerLanguage(element.translations, sourceLanguage, { label: hasText(label), helpText: hasText(helpText), placeholder: hasText(placeholder) }));
+    const optionEntries = Object.keys(element.optionTranslations ?? {})
+      .sort(ordinal)
+      .flatMap((optionId) => {
+        const map = cleanTextMap(element.optionTranslations![optionId], sourceLanguage, true);
+        return map ? [[optionId, map] as const] : [];
+      });
+    field = withOptional(field, "optionTranslations", optionEntries.length > 0 ? Object.fromEntries(optionEntries) : undefined);
+    if (field.options) {
+      field = { ...field, options: field.options.map((option) => withOptional({ ...option, label: nfc(option.label) }, "translations", cleanTextMap(option.translations, sourceLanguage, hasText(option.label)))) };
+    }
+    return field;
+  }
+  if (element.kind === "documentCollection") {
+    const documents: DocumentElement = withOptional({ ...element, label }, "helpText", helpText);
+    return withOptional(documents, "translations", cleanPerLanguage(element.translations, sourceLanguage, { label: hasText(label), helpText: hasText(helpText) }));
+  }
+  const related: RelatedElement = withOptional({ ...element, label }, "helpText", helpText);
+  return withOptional(related, "translations", cleanPerLanguage(element.translations, sourceLanguage, { label: hasText(label) }));
+}
+
+/**
+ * The draft exactly as `serializeLayout` writes it, as an object: schema v3, `sourceLanguage` set, NFC texts, translations of
+ * removed (absent or blank) source texts pruned (for example the help text was deleted), translations in the source language
+ * dropped, translation maps sorted. Translations of an edited source text are kept: PG-036 flags them as source-changed through
+ * their `sourceDigest`.
+ */
+export function canonicalDraft(layout: FormLayout): FormLayout {
+  const sourceLanguage = layout.sourceLanguage ?? "en";
+  const title = nfc(layout.title ?? "");
+  const sections = layout.sections.map((section) => {
+    const sectionTitle = section.title === undefined ? undefined : nfc(section.title);
+    const description = section.description === undefined ? undefined : nfc(section.description);
+    let next: LayoutSection = withOptional(withOptional({ ...section }, "title", sectionTitle), "description", description);
+    next = withOptional(next, "translations", cleanPerLanguage(section.translations, sourceLanguage, { title: hasText(sectionTitle), description: hasText(description) }));
+    return { ...next, elements: section.elements.map((element) => canonicalElement(element, sourceLanguage)) };
+  });
+  const result: FormLayout = { ...layout, layoutSchemaVersion: 3, sourceLanguage, title, sections };
+  return withOptional(result, "titleTranslations", cleanTextMap(layout.titleTranslations, sourceLanguage, hasText(title)));
+}
+
+/** A new draft (schema v3) in the given source language (default `en`, OD-C14-13 A). */
+export function emptyLayout(title: string, sourceLanguage: FormLanguage = "en"): FormLayout {
+  return { layoutSchemaVersion: 3, sourceLanguage, title, sections: [{ sectionKey: "main", title, gridColumns: 4, elements: [] }] };
+}
+
+/**
+ * Where translation properties may appear (server rules): only in schema v3, never in the layout's source language, and
+ * option-label translations either on published option snapshot entries or in a draft's `optionTranslations`, not both.
+ */
+function translationPlacementProblem(layout: { layoutSchemaVersion: number; sourceLanguage?: string | undefined; titleTranslations?: object | undefined; sections: ReadonlyArray<{ translations?: object | undefined; elements: ReadonlyArray<object> }> }): string | null {
+  const maps: object[] = [];
+  const add = (map: unknown) => {
+    if (map && typeof map === "object") {
+      maps.push(map);
+    }
+  };
+  add(layout.titleTranslations);
+  for (const section of layout.sections) {
+    add(section.translations);
+    for (const element of section.elements as ReadonlyArray<{ translations?: object; optionTranslations?: Record<string, object>; options?: ReadonlyArray<{ translations?: object }> }>) {
+      add(element.translations);
+      const snapshot = (element.options ?? []).filter((option) => option.translations !== undefined);
+      if (element.optionTranslations && snapshot.length > 0) {
+        return "Option translations belong either to the published option snapshot or to the draft, not both";
+      }
+      Object.values(element.optionTranslations ?? {}).forEach(add);
+      snapshot.forEach((option) => add(option.translations));
+    }
+  }
+  if (layout.layoutSchemaVersion < 3) {
+    return maps.length > 0 || layout.sourceLanguage !== undefined ? "Translations and a source language require layout schema version 3" : null;
+  }
+  const source = layout.sourceLanguage ?? "en";
+  return maps.some((map) => Object.prototype.hasOwnProperty.call(map, source)) ? "A translation cannot be in the layout's source language" : null;
 }
 
 export const FIELD_DATA_TYPES = ["String", "Integer", "Decimal", "Date", "DateTime", "Guid", "Boolean", "Option", "File"] as const;
