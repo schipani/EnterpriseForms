@@ -147,3 +147,22 @@ export function FormName({ form, description = false, className }: { form: FormN
     </bdi>
   );
 }
+
+/**
+ * Where a form name goes inside an interface message: pass `FORM_NAME_SLOT` as the message's name parameter, then render the
+ * message with {@link FormNameMessage}, which puts the bidi-isolated name element in that place. The message itself stays one
+ * catalog entry in the interface language; only the name carries the form name's own `lang`/`dir`.
+ */
+export const FORM_NAME_SLOT = "\u0000";
+
+/** Renders `message` with the form name (as {@link FormName}) in place of {@link FORM_NAME_SLOT}. */
+export function FormNameMessage({ message, form }: { message: string; form: FormNameSource }): JSX.Element {
+  const [before, ...rest] = message.split(FORM_NAME_SLOT);
+  return (
+    <>
+      {before}
+      {rest.length > 0 ? <FormName form={form} /> : null}
+      {rest.join("")}
+    </>
+  );
+}
