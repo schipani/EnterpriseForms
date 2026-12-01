@@ -92,7 +92,7 @@ ff6016045446df074a0d1b7d4e0ec18872ddfad99105ee64165bb443e3450800  docs/architect
 ca117e4d599b3c46b60dbb33cbe8a441702bb48954a74a6ef45f2500c8c8f128  docs/architecture/c14-handoff/requests-l-pw.md
 3748020f05ee3ab29b7b3b71449ba86fdf51fd7ce62ec5c23c7b278c26d0f50f  docs/architecture/c14-handoff/requests-l-sb.md
 2b13dcec9d2e2ae162103263f820e908011f89d0a1096151382b89d3a5636a95  docs/architecture/c14-handoff/requests-l-web-1.md
-17a31475657c0349aad6c7df166fa0b80797f2e6145411fdbb6f2c656944c742  docs/architecture/c14-handoff/requests-l-web-2.md
+444a32c42563483727b069390411d63085d984813bedaa1a710ee29d81c1b665  docs/architecture/c14-handoff/requests-l-web-2.md
 a8b47c967e93ea717a6776a6aee831852a12aac012b7e634e626bb3ac1ba9c4b  docs/architecture/c14-handoff/requests-l-web-3.md
 601d3bd714ada33016c5ad2a39b8d2b2711e112813340a247d45aca2b19790c2  docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md
 d10ff4a49cfd3c0703de8dc5e02e42616b0bf0201457f960c7e2d777a1f01dbf  docs/decisions/ADR-AMENDMENT-PB-004-A1-ENCRYPTED-TO-PLAINTEXT-MIGRATION.md
