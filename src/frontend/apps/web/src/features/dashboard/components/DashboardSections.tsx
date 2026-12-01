@@ -1,11 +1,11 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { auditText } from "@enterpriseforms/i18n";
 import type { AuditEventResponse, DashboardUploadItemResponse, DashboardUploadQuery, FormDefinitionSummaryResponse, RecordListItemResponse } from "@enterpriseforms/api-client";
 import { Badge, DataTable, EmptyState, Select, TextInput, localDateRange, useDebouncedValue, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { RECORD_STATUSES, parseLookupInput, recordStatusLabel } from "../../form-records";
+import { AuditEvidenceText } from "../../audit";
 import { FormName, formNameOf, useFormNameText } from "../i18n/formName";
 import { has, t as text, useText } from "../i18n";
 import { DashboardSection, useCursorRestart, usePageCursor } from "./DashboardSection";
@@ -306,9 +306,9 @@ export function ActivitySection() {
           rowKey={(row) => row.auditEventId}
           columns={[
             { key: "when", header: t("dashboard.activity.columnWhen"), isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.eventOccurredOn)}</span> },
-            // The action is named from the shared audit catalog by its code (C14 §3.3); only an action the catalog does not know falls back
-            // to the stored description, which is immutable audit evidence in its source language: shown unaltered and marked as such.
-            { key: "what", header: t("dashboard.activity.columnActivity"), render: (row) => auditText.lookup(`audit.action.${row.eventAction}.label`) ?? <span lang="en">{row.eventDescription}</span> },
+            // The stored description is immutable audit evidence in its source language: shown unaltered and marked as such through the
+            // audit feature's single switch point (R-L-WEB-2-10).
+            { key: "what", header: t("dashboard.activity.columnActivity"), render: (row) => <AuditEvidenceText text={row.eventDescription} /> },
             { key: "type", header: t("dashboard.activity.columnType"), render: (row) => categoryLabel(row.eventCategory) },
             {
               key: "outcome",

@@ -6,6 +6,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { INCIDENT_STATUSES, detectionSourceLabel, formatInstant, incidentTypeLabel, isClosedStatus, severityOf, statusOf } from "../components/incidentModel";
+import { AuditActionName, AuditEvidenceText } from "../../audit";
 import { Statement } from "../components/Statement";
 import { useText } from "../i18n";
 
@@ -129,9 +130,9 @@ export function SecurityIncidentPage() {
             emptyMessage={t("securityOperations.incident.auditEmpty")}
             columns={[
               { key: "when", header: t("securityOperations.incident.when"), isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.eventOccurredOn)}</span> },
-              { key: "action", header: t("securityOperations.incident.action"), render: (row) => <code className="text-help">{row.eventAction}</code> },
-              { key: "description", header: t("securityOperations.incident.description"), render: (row) => <span lang="en">{row.eventDescription}</span> },
-              { key: "actor", header: t("securityOperations.incident.by"), render: (row) => row.actorDisplayName ?? t("securityOperations.common.system") },
+              { key: "action", header: t("securityOperations.incident.action"), render: (row) => <AuditActionName action={row.eventAction} /> },
+              { key: "description", header: t("securityOperations.incident.description"), render: (row) => <AuditEvidenceText text={row.eventDescription} /> },
+              { key: "actor", header: t("securityOperations.incident.by"), render: (row) => (row.actorDisplayName ? <bdi dir="auto">{row.actorDisplayName}</bdi> : t("securityOperations.common.system")) },
             ]}
           />
         </Card>
