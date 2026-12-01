@@ -1,8 +1,11 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Card, FormattingPreview, LoadingBlock, Select, StatusMessage, SearchableSelect, resolveFormatting, type FormattingSettings } from "@enterpriseforms/ui";
+import { useRenderedLanguage } from "@enterpriseforms/i18n";
+import { Badge, Button, Card, FormattingPreview, LoadingBlock, RadioGroup, Select, StatusMessage, SearchableSelect, resolveFormatting, useFormatter, type FormattingSettings } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "../../support";
+import { LanguageName, countryLabel, presetLabel, sortedLanguages, timeZoneOptionLabel } from "../../user-preferences";
+import { useText } from "../i18n";
 
 type Draft = { country: string; zone: string; language: string; date: string; number: string };
 
@@ -14,6 +17,9 @@ type Draft = { country: string; zone: string; language: string; date: string; nu
  */
 export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" | "language" }) {
   const api = useApi();
+  const t = useText();
+  const language = useRenderedLanguage();
+  const formatter = useFormatter();
   const session = useSession();
   const queryClient = useQueryClient();
   const canManage = session.hasCapability("organization.manage");
@@ -80,7 +86,7 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
   const dateList = dates.data;
   const numberList = numbers.data;
   if (queries.some((q) => q.isPending) || !draft || !preview || !settings.data || !countryList || !languageList || !dateList || !numberList) {
-    return <LoadingBlock label="Loading regional settings" />;
+    return <LoadingBlock label={t("organizations.regional.loading")} />;
   }
   const valid = draft.country && draft.zone && draft.language && draft.date && draft.number;
   const set = (patch: Partial<Draft>) => {
@@ -90,18 +96,18 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
   const readOnly = !canManage;
   const regional = area === "regional";
 
+  const languageEntries = sortedLanguages(languageList.languages);
+
   return (
     <div className={regional ? "grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]" : "grid min-w-0 grid-cols-1 items-start gap-4"}>
-      <Card title={<span id="regional-defaults-heading">{regional ? "Regional defaults" : "Default language"}</span>} aria-labelledby="regional-defaults-heading">
+      <Card title={<span id="regional-defaults-heading">{regional ? t("organizations.regional.title") : t("organizations.language.title")}</span>} aria-labelledby="regional-defaults-heading">
         <p className="text-sm text-muted">
-          {regional
-            ? "These defaults apply to every member who has not chosen their own. They change only how dates, times and numbers are shown; stored values, permissions and audit history are not affected."
-            : "The language members use unless they choose their own on their Preferences page. It changes nothing that is stored."}{" "}
-          {settings.data.isSystemDefault ? <Badge tone="warning">Not yet saved — showing the Canadian default</Badge> : <Badge tone="success">{`Revision ${settings.data.organizationSettingRevision}`}</Badge>}
+          {regional ? t("organizations.regional.intro") : t("organizations.language.intro")}{" "}
+          {settings.data.isSystemDefault ? <Badge tone="warning">{t("organizations.regional.notSaved")}</Badge> : <Badge tone="success">{t("organizations.regional.revision", { revision: formatter.number(settings.data.organizationSettingRevision) })}</Badge>}
         </p>
         {readOnly ? (
-          <StatusMessage tone="info" title="Read only">
-            Only an organization owner can change {regional ? "the regional defaults" : "the default language"}.
+          <StatusMessage tone="info" title={t("organizations.regional.readOnlyTitle")}>
+            {regional ? t("organizations.regional.readOnlyBody") : t("organizations.language.readOnlyBody")}
           </StatusMessage>
         ) : null}
         <form
@@ -116,35 +122,44 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
           {regional ? (
             <>
             <Select
-              label="Default country"
+              label={t("organizations.regional.country")}
               value={draft.country}
               disabled={readOnly}
-              helpText="Europe is a region: choose the country. The country puts its time zones first in the list."
+              helpText={t("organizations.regional.countryHelp")}
               onValueChange={(country) => set({ country })}
-              options={countryList.countries.map((c) => ({ value: c.countryCode, label: c.geographicRegionCode === "Europe" ? `${c.countryDisplayName} (Europe)` : c.countryDisplayName }))}
+              options={countryList.countries.map((c) => ({ value: c.countryCode, label: countryLabel(c.countryCode, c.countryDisplayName, c.geographicRegionCode, language) }))}
             />
             <SearchableSelect
-              label="Default time zone"
-              filterLabel="Filter time zones"
+              label={t("organizations.regional.timeZone")}
+              filterLabel={t("organizations.regional.timeZoneFilter")}
+              noMatchText={t("organizations.regional.timeZoneNoMatch")}
               value={draft.zone}
               disabled={readOnly}
-              helpText="An IANA time zone such as America/Toronto. Canada spans several zones; confirm the one that fits your head office."
+              helpText={t("organizations.regional.timeZoneHelp")}
               onValueChange={(zone) => set({ zone })}
-              options={orderedZones.map((z) => ({ value: z.ianaTimeZoneId, label: `${z.timeZoneDisplayName} · ${z.ianaTimeZoneId}` }))}
+              options={orderedZones.map((z) => ({ value: z.ianaTimeZoneId, label: timeZoneOptionLabel(z.ianaTimeZoneId, z.timeZoneDisplayName, language) }))}
             />
-            <Select label="Default date format" value={draft.date} disabled={readOnly} onValueChange={(date) => set({ date })} options={dateList.presets.map((p) => ({ value: p.dateFormatPresetKey, label: p.presetDisplayName }))} />
-            <Select label="Default number format" value={draft.number} disabled={readOnly} onValueChange={(number) => set({ number })} options={numberList.presets.map((p) => ({ value: p.numberFormatPresetKey, label: p.presetDisplayName }))} />
+            <Select label={t("organizations.regional.dateFormat")} value={draft.date} disabled={readOnly} onValueChange={(date) => set({ date })} options={dateList.presets.map((p) => ({ value: p.dateFormatPresetKey, label: presetLabel("date", p.dateFormatPresetKey, p.presetDisplayName, language) }))} />
+            <Select label={t("organizations.regional.numberFormat")} value={draft.number} disabled={readOnly} onValueChange={(number) => set({ number })} options={numberList.presets.map((p) => ({ value: p.numberFormatPresetKey, label: presetLabel("number", p.numberFormatPresetKey, p.presetDisplayName, language) }))} />
             </>
           ) : (
-            <Select label="Default language" helpText="Saved as the organization's default language. Translation of the application is planned but not available yet, so the application is shown in English for now. Values people enter and uploaded documents are never translated automatically." value={draft.language} disabled={readOnly} onValueChange={(language) => set({ language })} options={languageList.languages.map((l) => ({ value: l.languageCode, label: `${l.languageDisplayName} — ${l.nativeLanguageName}` }))} />
+            // Every language picker lists the ten languages in the catalog's sort order by native name, each marked with its own
+            // language and direction (AC-C14-26); radio buttons rather than a list box so that each name can carry its `lang`.
+            <RadioGroup
+              legend={t("organizations.language.legend")}
+              helpText={t("organizations.language.help")}
+              value={draft.language}
+              onValueChange={(language) => set({ language })}
+              options={languageEntries.map((l) => ({ value: l.languageCode, disabled: readOnly, label: <LanguageName code={l.languageCode} nativeName={l.nativeLanguageName} /> }))}
+            />
           )}
           {readOnly ? null : (
             <>
               {save.isError ? <ErrorPanel error={save.error} /> : null}
-              {saved ? <StatusMessage tone="success" title={regional ? "Regional defaults saved" : "Default language saved"} /> : null}
+              {saved ? <StatusMessage tone="success" title={regional ? t("organizations.regional.saved") : t("organizations.language.saved")} /> : null}
               <div>
                 <Button type="submit" busy={save.isPending} disabled={!valid}>
-                  {regional ? "Save regional defaults" : "Save default language"}
+                  {regional ? t("organizations.regional.save") : t("organizations.language.save")}
                 </Button>
               </div>
             </>
@@ -152,8 +167,8 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
         </form>
       </Card>
       {regional ? (
-        <Card title={<span id="regional-preview-heading">Preview</span>} aria-labelledby="regional-preview-heading">
-          <p className="text-sm text-muted">How a member who uses the organization defaults will see a fixed sample just after the March daylight-saving change.</p>
+        <Card title={<span id="regional-preview-heading">{t("organizations.regional.previewTitle")}</span>} aria-labelledby="regional-preview-heading">
+          <p className="text-sm text-muted">{t("organizations.regional.previewIntro")}</p>
           <FormattingPreview settings={preview} />
         </Card>
       ) : null}
