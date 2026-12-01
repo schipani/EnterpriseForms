@@ -129,7 +129,7 @@ export function RulesTab({ layout, element, field, fields, canDesign, onElementC
 
       {cycle ? (
         <StatusMessage tone="danger" title={t("designer.rules.cycleTitle")}>
-          {t("designer.rules.cycleBody", { path: cycle.map(named).join(" → ") })}
+          {fragments(t("designer.rules.cycleBody", { path: slot("path") }), { path: <CyclePath ids={cycle} name={named} known={(id) => sources.some((source) => source.fieldDefinitionId === id)} language={sourceLanguageOf(layout)} /> })}
         </StatusMessage>
       ) : null}
 
@@ -232,7 +232,7 @@ export function DependentChoices({ layout, element, field, fields, canDesign, on
       ) : null}
       {cycle ? (
         <StatusMessage tone="danger" title={t("designer.rules.filterCycleTitle")}>
-          {t("designer.rules.filterCycleBody", { path: cycle.map(named).join(" → ") })}
+          {fragments(t("designer.rules.filterCycleBody", { path: slot("path") }), { path: <CyclePath ids={cycle} name={named} known={(id) => fields.some((candidate) => candidate.fieldDefinitionId === id)} language={sourceLanguageOf(layout)} /> })}
         </StatusMessage>
       ) : null}
     </section>
@@ -471,5 +471,23 @@ function TryIt({ layout, element, sources, fields }: { layout: FormLayout; eleme
         {t("designer.rules.tryResult", { visibility: t(state?.visible === false ? "designer.rules.tryHidden" : "designer.rules.tryShown"), requirement: t(state?.required ? "designer.rules.tryRequired" : "designer.rules.tryOptional") })}
       </p>
     </section>
+  );
+}
+
+/**
+ * A dependency cycle as an ordered path (C14 phase 4): each field name is a designer text in the form's source language and is
+ * marked with it; an unknown field's placeholder is interface text. The arrow separator keeps the order the path is followed in
+ * (a list conjunction such as "a, b and c" would lose which field depends on which), and it needs no translation.
+ */
+export function CyclePath({ ids, name, known, language }: { ids: readonly string[]; name: (id: string) => string; known: (id: string) => boolean; language: string }) {
+  return (
+    <>
+      {ids.map((id, index) => (
+        <span key={`${id}-${index}`}>
+          {index > 0 ? " → " : null}
+          {known(id) ? <span {...langAttributes(language)}>{name(id)}</span> : name(id)}
+        </span>
+      ))}
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { getLanguageSource, languageDirection, type TextDirection } from "@enterpriseforms/i18n";
+import { getLanguageSource, languageDirection, selectByFallbackChain, type TextDirection } from "@enterpriseforms/i18n";
 import { FORM_LANGUAGES, type DocumentElement, type FieldElement, type FormLanguage, type FormLayout, type LayoutElement, type LayoutSection, type LayoutText, type LayoutTextMap, type RelatedElement } from "./layout";
 import type { RendererField } from "./validation";
 
@@ -54,20 +54,21 @@ export function fallbackChain(displayLanguage: string, sourceLanguage: string): 
 }
 
 /**
- * Selects one text by the §4F chain: the first language of the chain that is the source language (the source text) or has a
- * translation. Ends at the source text, never an empty label, a key or another element's text.
+ * Selects one text by the §4F chain, delegating to the platform's one selection rule (`selectByFallbackChain`,
+ * `@enterpriseforms/i18n`): the display language exactly, then a translation with the same primary subtag, then English, then
+ * the source text. A blank translation does not count, the source language is matched by primary subtag, and a translation in
+ * the source's own language is never shown. Ends at the source text, never an empty label, a key or another element's text.
  */
 export function pickText(sourceText: string, translations: LayoutTextMap | undefined, displayLanguage: string, sourceLanguage: string): ShownText {
-  for (const language of fallbackChain(displayLanguage, sourceLanguage)) {
-    if (language === sourceLanguage) {
-      return shown(sourceText, sourceLanguage, displayLanguage);
-    }
-    const translation = translations?.[language as FormLanguage];
-    if (translation && translation.text.length > 0) {
-      return shown(translation.text, language, displayLanguage);
+  const texts: Record<string, string> = {};
+  for (const [language, translation] of Object.entries(translations ?? {}) as Array<[string, LayoutText | undefined]>) {
+    if (translation) {
+      texts[language] = translation.text;
     }
   }
-  return shown(sourceText, sourceLanguage, displayLanguage);
+  const selected = selectByFallbackChain(sourceText, sourceLanguage, texts, displayLanguage);
+  const lang = selected.lang ?? sourceLanguage;
+  return { text: selected.text, lang, dir: selected.dir === "auto" ? languageDirection(lang) : selected.dir, fallback: selected.isFallback };
 }
 
 function shown(text: string, lang: string, displayLanguage: string): ShownText {

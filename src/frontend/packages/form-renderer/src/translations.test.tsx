@@ -145,6 +145,15 @@ describe("§4F fallback chain", () => {
     expect(pickText("Admisión", { en: { text: "Intake" } }, "es", "es")).toMatchObject({ text: "Admisión", lang: "es", fallback: false });
   });
 
+  it("follows the platform's shared selection rule (selectByFallbackChain): blank translations and source-language matches", () => {
+    // A blank (whitespace-only) translation does not count: the chain continues to English.
+    expect(pickText("Admisión", { fr: { text: "  " }, en: { text: "Intake" } }, "fr", "es")).toMatchObject({ text: "Intake", lang: "en", fallback: true });
+    // The source language is matched by primary subtag: a regional request for the source language shows the source text.
+    expect(pickText("Accueil", { en: { text: "Intake" } }, "fr-CA", "fr")).toMatchObject({ text: "Accueil", lang: "fr", fallback: false });
+    // A base/regional match of the display language is used before English.
+    expect(pickText("Intake", { "zh-Hans": { text: "受理" } }, "zh", "en")).toMatchObject({ text: "受理", lang: "zh-Hans", dir: "ltr", fallback: false });
+  });
+
   it("resolves every text of a layout per text, including option labels from snapshot translations", () => {
     const text = createFormText(v3(), "fr");
     const [name, status] = v3().sections[0]!.elements as [never, never];
