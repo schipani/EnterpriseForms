@@ -110,12 +110,13 @@ export function importRetentionText(job: { stateReasonCode?: string | null; last
 }
 
 /**
- * Title and sentence for an import refusal. The title is the shared presentation of the code; the sentence is the import catalog's for
- * the code, else a general sentence (with the correlation reference when there is one). The server's English `detail` is never shown.
+ * Title and sentence for an import refusal. The title is the shared presentation of the code; the sentence is the shared localized
+ * reason sentence when the server sent a catalogued reason, else the import catalog's for the code, else a general sentence (with the
+ * correlation reference when there is one). The server's English `detail` is never shown.
  */
 export function importErrorMessage(error: unknown): { code: string; title: string; detail: string } {
   const presented = presentError(error);
-  const detail = codeSentence(presented.code) ?? (presented.correlationId ? t("imports.error.genericReference", { reference: presented.correlationId }) : t("imports.error.generic"));
+  const detail = presented.reasonText ?? codeSentence(presented.code) ?? (presented.correlationId ? t("imports.error.genericReference", { reference: presented.correlationId }) : t("imports.error.generic"));
   return { code: presented.code, title: presented.title, detail };
 }
 

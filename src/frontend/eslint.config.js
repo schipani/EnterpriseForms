@@ -142,7 +142,7 @@ export default tseslint.config(
     files: ["apps/web/src/**/*.tsx", "apps/platform-console/src/**/*.tsx", "packages/*/src/**/*.tsx"],
     ignores: ["**/*.test.{ts,tsx}", "**/*.stories.{ts,tsx}", "apps/web/src/features/support/pages/GalleryPage.tsx", "apps/web/src/features/support/developmentGallery.ts"],
     plugins: { enterpriseforms: enterpriseFormsPlugin },
-    rules: { "enterpriseforms/no-literal-interface-text": "warn" },
+    rules: { "enterpriseforms/no-literal-interface-text": "error" },
   },
   {
     // Phase C14: packages/i18n is a platform package. It depends on React only: never on business features, the API client,

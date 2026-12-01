@@ -1,5 +1,6 @@
 import type { RecordProjectionResponse } from "@enterpriseforms/api-client";
 import { StatusMessage } from "@enterpriseforms/ui";
+import { t as text, useText } from "../i18n";
 
 /*
  * Phase C9 (CLAUDE.md §3): which published layout a record is shown and edited with depends on the form's version
@@ -17,24 +18,25 @@ const versionNumber = (value: number | string | null | undefined): number | null
 export function layoutBadgeText(projection: VersionInfo): string {
   const shown = Number(projection.layoutVersion.versionNumber);
   const created = versionNumber(projection.createdFormVersionNumber);
-  return created !== null && created !== shown ? `Layout v${shown} (created with v${created})` : `Layout v${shown}`;
+  return created !== null && created !== shown ? text("formRecords.layout.badgeCreated", { shown: String(shown), created: String(created) }) : text("formRecords.layout.badge", { shown: String(shown) });
 }
 
 /** On the record page: says when edits use another layout than the one shown, or when no edit layout is available. */
 export function ViewLayoutNotice({ projection, canEdit }: { projection: VersionInfo; canEdit: boolean }) {
+  const t = useText();
   const shown = Number(projection.layoutVersion.versionNumber);
   const edit = versionNumber(projection.editLayoutVersionNumber);
   if (canEdit && (projection.editLayoutVersionId === null || projection.editLayoutVersionId === undefined)) {
     return (
-      <StatusMessage tone="warning" title="This record can't be edited right now">
-        The form version this record is edited with is not available, so changes can't be validated. Nothing about the record has changed. Contact the form&apos;s designer.
+      <StatusMessage tone="warning" title={t("formRecords.layout.notEditableTitle")}>
+        {t("formRecords.layout.notEditableBody")}
       </StatusMessage>
     );
   }
   if (projection.versionBehavior === "Hybrid" && edit !== null && edit !== shown) {
     return (
-      <StatusMessage tone="info" title={`Shown with layout v${shown}; edits use layout v${edit}`}>
-        This form shows each record with the version it was created with, and edits it with the current version. Fields added since may be empty or required when you edit.
+      <StatusMessage tone="info" title={t("formRecords.layout.hybridTitle", { shown: String(shown), edit: String(edit) })}>
+        {t("formRecords.layout.hybridBody")}
       </StatusMessage>
     );
   }
@@ -43,13 +45,14 @@ export function ViewLayoutNotice({ projection, canEdit }: { projection: VersionI
 
 /** On the edit page: which layout this edit is validated against, and how it relates to the version the record was created with. */
 export function EditLayoutNotice({ projection }: { projection: VersionInfo }) {
+  const t = useText();
   const editing = Number(projection.layoutVersion.versionNumber);
   const created = versionNumber(projection.createdFormVersionNumber);
   if (projection.versionBehavior === "Historical") {
     return (
       <div className="mb-4">
-        <StatusMessage tone="info" title={`Editing with layout v${editing}, the version this record was created with`}>
-          This form keeps each record on the version it was created with, for viewing and editing.
+        <StatusMessage tone="info" title={t("formRecords.layout.historicalTitle", { version: String(editing) })}>
+          {t("formRecords.layout.historicalBody")}
         </StatusMessage>
       </div>
     );
@@ -59,11 +62,8 @@ export function EditLayoutNotice({ projection }: { projection: VersionInfo }) {
   }
   return (
     <div className="mb-4">
-      <StatusMessage tone="info" title={`Editing with the current layout v${editing}`}>
-        {projection.versionBehavior === "Hybrid"
-          ? `This record was created with layout v${created} and is shown with it; edits use the current version. Fields added since may be empty or required.`
-          : `This record was created with layout v${created}. Fields added since may be empty or required.`}{" "}
-        Values of fields that are no longer part of the form are kept unchanged.
+      <StatusMessage tone="info" title={t("formRecords.layout.currentTitle", { version: String(editing) })}>
+        {projection.versionBehavior === "Hybrid" ? t("formRecords.layout.currentHybrid", { created: String(created) }) : t("formRecords.layout.currentLatest", { created: String(created) })} {t("formRecords.layout.keptValues")}
       </StatusMessage>
     </div>
   );

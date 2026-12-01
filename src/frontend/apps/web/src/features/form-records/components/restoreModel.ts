@@ -1,4 +1,5 @@
 import type { FieldDefinitionResponse, RecordProjectionResponse, RestoreFieldChangeResponse, RestorePreviewResponse } from "@enterpriseforms/api-client";
+import { t } from "../i18n";
 import { formatDateTime } from "./recordList";
 
 /**
@@ -23,10 +24,10 @@ export function restoreEligibility(isCurrentVersion: boolean, projection: Record
     return { kind: "eligible" };
   }
   if (status === "Submitted") {
-    return { kind: "explain", title: "This version can't be restored while the record is submitted", detail: "Only a draft can be restored to an earlier version. Reopen the record as a draft first, then come back to this version." };
+    return { kind: "explain", title: t("formRecords.restore.submittedTitle"), detail: t("formRecords.restore.submittedBody") };
   }
   if (status === "Archived") {
-    return { kind: "explain", title: "This version can't be restored while the record is archived", detail: "Only a draft can be restored to an earlier version. Unarchive the record (and reopen it as a draft if it was submitted) first." };
+    return { kind: "explain", title: t("formRecords.restore.archivedTitle"), detail: t("formRecords.restore.archivedBody") };
   }
   return { kind: "hidden" };
 }
@@ -39,13 +40,13 @@ export function changedFields(preview: Pick<RestorePreviewResponse, "fields">): 
 export function changeLabel(change: string): string {
   switch (change) {
     case "Added":
-      return "Value comes back";
+      return t("formRecords.restore.change.Added");
     case "Cleared":
-      return "Value is removed";
+      return t("formRecords.restore.change.Cleared");
     case "Changed":
-      return "Value changes";
+      return t("formRecords.restore.change.Changed");
     default:
-      return "Unchanged";
+      return t("formRecords.restore.change.Unchanged");
   }
 }
 
@@ -55,7 +56,7 @@ export function changeLabel(change: string): string {
  */
 export function displayValue(wire: string, field: FieldDefinitionResponse | undefined): string {
   if (wire === "") {
-    return "Empty";
+    return t("formRecords.restore.empty");
   }
   if (!field) {
     return wire;
@@ -69,7 +70,7 @@ export function displayValue(wire: string, field: FieldDefinitionResponse | unde
         .join(", ");
     }
     case "Boolean":
-      return wire === "true" ? "Yes" : wire === "false" ? "No" : wire;
+      return wire === "true" ? t("formRecords.restore.yes") : wire === "false" ? t("formRecords.restore.no") : wire;
     case "DateTime":
       return formatDateTime(wire);
     default:
@@ -93,12 +94,11 @@ export function canConfirmRestore(preview: Pick<RestorePreviewResponse, "canRest
 /** What a restore never brings back, always shown so nobody expects it to. */
 export function exclusions(preview: Pick<RestorePreviewResponse, "unchangedDocumentCount" | "formHasRelatedRecords">): string[] {
   const count = Number(preview.unchangedDocumentCount);
-  const documents = count === 1 ? "The record's 1 current document stays as it is." : `The record's ${count} current documents stay as they are.`;
   return [
-    count > 0 ? documents : "Documents are not restored.",
-    preview.formHasRelatedRecords ? "Related records are not restored; they keep their own history." : "Related records are not restored.",
-    "Sharing, access and ownership stay as they are now.",
-    "The record's status stays Draft.",
-    "Values are stored under the form's current protection settings, not the settings used when the version was saved.",
+    count > 0 ? t("formRecords.restore.exclusion.documents", { count }) : t("formRecords.restore.exclusion.noDocuments"),
+    preview.formHasRelatedRecords ? t("formRecords.restore.exclusion.relatedOwnHistory") : t("formRecords.restore.exclusion.related"),
+    t("formRecords.restore.exclusion.sharing"),
+    t("formRecords.restore.exclusion.status"),
+    t("formRecords.restore.exclusion.protection"),
   ];
 }

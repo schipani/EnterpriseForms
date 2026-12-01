@@ -1,111 +1,128 @@
 import type { LayoutChangeDetailResponse, LayoutChangeResponse, PublishImpactNoticeResponse } from "@enterpriseforms/api-client";
+import { has, t, type DesignerPageText } from "../i18n";
+import { codeLabel, type PlainTextKey } from "./AddFieldDialog";
 
 /*
  * Phase C9 M2: plain-language wording of the server's semantic layout comparison and publish-impact notices. The server
  * decides what changed (by stable ids); this module only words it. Nothing here says data is deleted, because publishing
  * never deletes or changes stored values.
+ *
+ * Phase C14: every sentence is catalog text (`designer.compare.*`, `designer.publish.notice.*`) chosen by the server's stable
+ * codes (target, aspect, notice code); an unknown code is shown as itself. Each helper takes an optional text function (a
+ * component passes its `useText()` result); it defaults to the text of the interface language rendered now. Designer content
+ * (`before`, `after`, `subject`) is inserted unchanged.
  */
 
-const TARGET_NAMES: Record<string, string> = {
-  Form: "Form",
-  Section: "Section",
-  Field: "Field",
-  DocumentCollection: "Document collection",
-  RelatedFormList: "Related list",
+const TARGET_KEYS: Readonly<Record<string, PlainTextKey>> = {
+  Form: "designer.compare.target.Form",
+  Section: "designer.compare.target.Section",
+  Field: "designer.compare.target.Field",
+  DocumentCollection: "designer.compare.target.DocumentCollection",
+  RelatedFormList: "designer.compare.target.RelatedFormList",
 };
 
-export function targetName(target: string): string {
-  return TARGET_NAMES[target] ?? target;
+export function targetName(target: string, text: DesignerPageText = t): string {
+  return codeLabel(text, TARGET_KEYS, target);
 }
 
-const ASPECT_NAMES: Record<string, string> = {
-  Title: "Title",
-  Description: "Description",
-  Label: "Label",
-  HelpText: "Help text",
-  Placeholder: "Placeholder",
-  Control: "Control",
-  Placement: "Width and position on the grid",
-  MinLength: "Minimum length",
-  MaxLength: "Maximum length",
-  Pattern: "Required format",
-  Minimum: "Minimum value",
-  Maximum: "Maximum value",
-  MinDate: "Earliest date",
-  MaxDate: "Latest date",
-  DefaultOptions: "Default selection",
-  Protection: "Classification and protection",
-  UploadPolicy: "Upload limits",
-  SummaryFields: "Summary columns",
-  RepeatLimits: "Entry limits",
-  OptionRelabelled: "Option label",
+const ASPECT_KEYS: Readonly<Record<string, PlainTextKey>> = {
+  Title: "designer.compare.aspect.Title",
+  Description: "designer.compare.aspect.Description",
+  Label: "designer.compare.aspect.Label",
+  HelpText: "designer.compare.aspect.HelpText",
+  Placeholder: "designer.compare.aspect.Placeholder",
+  Control: "designer.compare.aspect.Control",
+  Placement: "designer.compare.aspect.Placement",
+  MinLength: "designer.compare.aspect.MinLength",
+  MaxLength: "designer.compare.aspect.MaxLength",
+  Pattern: "designer.compare.aspect.Pattern",
+  Minimum: "designer.compare.aspect.Minimum",
+  Maximum: "designer.compare.aspect.Maximum",
+  MinDate: "designer.compare.aspect.MinDate",
+  MaxDate: "designer.compare.aspect.MaxDate",
+  DefaultOptions: "designer.compare.aspect.DefaultOptions",
+  Protection: "designer.compare.aspect.Protection",
+  UploadPolicy: "designer.compare.aspect.UploadPolicy",
+  SummaryFields: "designer.compare.aspect.SummaryFields",
+  RepeatLimits: "designer.compare.aspect.RepeatLimits",
+  OptionRelabelled: "designer.compare.aspect.OptionRelabelled",
 };
 
-const quote = (value: string | null | undefined) => (value === null || value === undefined || value === "" ? "none" : `“${value}”`);
+/** A designer-content value in quotes, or the word for "none". */
+function quote(text: DesignerPageText, value: string | null | undefined): string {
+  return value === null || value === undefined || value === "" ? text("designer.compare.none") : text("designer.compare.quoted", { value });
+}
+
+type RuleSentenceKeys = { added: PlainTextKey; removed: PlainTextKey; changed: PlainTextKey };
+
+const RULE_SENTENCES: Readonly<Record<"VisibleWhen" | "RequiredWhen" | "OptionFilter", RuleSentenceKeys>> = {
+  VisibleWhen: { added: "designer.compare.detail.visibleWhenAdded", removed: "designer.compare.detail.visibleWhenRemoved", changed: "designer.compare.detail.visibleWhenChanged" },
+  RequiredWhen: { added: "designer.compare.detail.requiredWhenAdded", removed: "designer.compare.detail.requiredWhenRemoved", changed: "designer.compare.detail.requiredWhenChanged" },
+  OptionFilter: { added: "designer.compare.detail.optionFilterAdded", removed: "designer.compare.detail.optionFilterRemoved", changed: "designer.compare.detail.optionFilterChanged" },
+};
 
 /** One sentence per changed aspect. */
-export function describeDetail(detail: LayoutChangeDetailResponse): string {
+export function describeDetail(detail: LayoutChangeDetailResponse, text: DesignerPageText = t): string {
+  const q = (value: string | null | undefined) => quote(text, value);
   switch (detail.aspect) {
     case "Position":
-      return "Order changed";
+      return text("designer.compare.detail.position");
     case "Section":
-      return `Moved from section ${quote(detail.before)} to ${quote(detail.after)}`;
+      return text("designer.compare.detail.section", { before: q(detail.before), after: q(detail.after) });
     case "Required":
-      return detail.after === "yes" ? "Now required" : "No longer required";
+      return text(detail.after === "yes" ? "designer.compare.detail.nowRequired" : "designer.compare.detail.noLongerRequired");
     case "ReadOnly":
-      return detail.after === "yes" ? "Now read-only" : "No longer read-only";
+      return text(detail.after === "yes" ? "designer.compare.detail.nowReadOnly" : "designer.compare.detail.noLongerReadOnly");
     case "ShowInForm":
-      return detail.after === "yes" ? "Now shown in the form" : "No longer shown in the form (its stored values are kept)";
+      return text(detail.after === "yes" ? "designer.compare.detail.nowShown" : "designer.compare.detail.noLongerShown");
     case "ClearWhenHidden":
-      return detail.after === "yes" ? "Now cleared when a rule hides it" : "No longer cleared when a rule hides it";
+      return text(detail.after === "yes" ? "designer.compare.detail.nowCleared" : "designer.compare.detail.noLongerCleared");
     case "VisibleWhen":
-      return ruleSentence("Visibility rule", detail);
     case "RequiredWhen":
-      return ruleSentence("Conditional requirement", detail);
     case "OptionFilter":
-      return ruleSentence("Dependent-choice filter", detail);
+      return ruleSentence(text, RULE_SENTENCES[detail.aspect], detail);
     case "OptionAdded":
-      return `Option ${quote(detail.subject)} added`;
+      return text("designer.compare.detail.optionAdded", { option: q(detail.subject) });
     case "OptionRemoved":
-      return `Option ${quote(detail.subject)} no longer offered (existing selections are kept)`;
+      return text("designer.compare.detail.optionRemoved", { option: q(detail.subject) });
     case "OptionDeactivated":
-      return `Option ${quote(detail.subject)} no longer available for new selections (existing selections are kept)`;
+      return text("designer.compare.detail.optionDeactivated", { option: q(detail.subject) });
     case "OptionReactivated":
-      return `Option ${quote(detail.subject)} available again`;
+      return text("designer.compare.detail.optionReactivated", { option: q(detail.subject) });
     case "OptionOrder":
-      return "Order of the options changed";
+      return text("designer.compare.detail.optionOrder");
     case "Repeat":
-      return detail.after ? `Now allows multiple entries (${detail.after})` : "No longer allows multiple entries";
+      return detail.after ? text("designer.compare.detail.repeatOn", { limits: detail.after }) : text("designer.compare.detail.repeatOff");
     case "RepeatGroup":
-      return "Now places a different repeating group (entries of the previous one are kept)";
+      return text("designer.compare.detail.repeatGroup");
     case "Kind":
-      return `Element type changed from ${quote(detail.before)} to ${quote(detail.after)}`;
+      return text("designer.compare.detail.kind", { before: q(detail.before), after: q(detail.after) });
     case "Protection":
       return detail.before === null || detail.before === undefined
-        ? `Classification and protection recorded with this version: ${quote(detail.after)}`
+        ? text("designer.compare.detail.protectionRecorded", { after: q(detail.after) })
         : detail.after === null || detail.after === undefined
-          ? "Classification and protection no longer recorded with this version"
-          : `Classification and protection: ${quote(detail.before)} → ${quote(detail.after)}`;
+          ? text("designer.compare.detail.protectionNotRecorded")
+          : text("designer.compare.detail.protectionChanged", { before: q(detail.before), after: q(detail.after) });
     case "UploadPolicy":
       if (detail.before === null || detail.before === undefined || detail.after === null || detail.after === undefined) {
-        return detail.after ? `Upload limits set: ${quote(detail.after)}` : "Upload limits no longer set";
+        return detail.after ? text("designer.compare.detail.uploadSet", { after: q(detail.after) }) : text("designer.compare.detail.uploadUnset");
       }
-      return `Upload limits: ${quote(detail.before)} → ${quote(detail.after)}${detail.tightened ? " (stricter)" : ""}`;
+      return text(detail.tightened ? "designer.compare.detail.uploadChangedStricter" : "designer.compare.detail.uploadChanged", { before: q(detail.before), after: q(detail.after) });
     default: {
-      const name = ASPECT_NAMES[detail.aspect] ?? detail.aspect;
-      return `${name}: ${quote(detail.before)} → ${quote(detail.after)}${detail.tightened ? " (stricter)" : ""}`;
+      const aspect = codeLabel(text, ASPECT_KEYS, detail.aspect);
+      return text(detail.tightened ? "designer.compare.detail.changedStricter" : "designer.compare.detail.changed", { aspect, before: q(detail.before), after: q(detail.after) });
     }
   }
 }
 
-function ruleSentence(name: string, detail: LayoutChangeDetailResponse): string {
+function ruleSentence(text: DesignerPageText, keys: RuleSentenceKeys, detail: LayoutChangeDetailResponse): string {
   if (detail.before === "none") {
-    return `${name} added`;
+    return text(keys.added);
   }
   if (detail.after === "none") {
-    return `${name} removed`;
+    return text(keys.removed);
   }
-  return `${name} changed`;
+  return text(keys.changed);
 }
 
 export type ChangeGroup = "added" | "removed" | "behaviour" | "presentation";
@@ -121,50 +138,68 @@ export function changeGroup(change: LayoutChangeResponse): ChangeGroup {
   return change.significance === "Presentation" ? "presentation" : "behaviour";
 }
 
-export const GROUP_HEADINGS: Record<ChangeGroup, string> = {
-  added: "Added",
-  removed: "Removed from the layout",
-  behaviour: "Changes to how the form behaves",
-  presentation: "Presentation-only changes",
+const GROUP_HEADING_KEYS: Readonly<Record<ChangeGroup, PlainTextKey>> = {
+  added: "designer.compare.group.added",
+  removed: "designer.compare.group.removed",
+  behaviour: "designer.compare.group.behaviour",
+  presentation: "designer.compare.group.presentation",
 };
 
-export const GROUP_EXPLANATIONS: Record<ChangeGroup, string> = {
-  added: "New in the later layout.",
-  removed: "No longer shown or edited with the later layout. Stored values are kept and stay in each record's history.",
-  behaviour: "Validation, rules, read-only settings, options, limits or protection. Existing values are kept; records are checked against these rules when they are next edited with this version.",
-  presentation: "Wording, width, position or order only. Nothing a person enters is checked differently.",
+const GROUP_EXPLANATION_KEYS: Readonly<Record<ChangeGroup, PlainTextKey>> = {
+  added: "designer.compare.explain.added",
+  removed: "designer.compare.explain.removed",
+  behaviour: "designer.compare.explain.behaviour",
+  presentation: "designer.compare.explain.presentation",
 };
 
-const NOTICE_TEXT: Record<string, { title: string; body: string }> = {
-  NEW_REQUIRED_FIELDS: { title: "Newly required fields", body: "Records edited with the new version will need a value for these fields." },
-  VALIDATION_TIGHTENED: { title: "Stricter validation", body: "Existing values are kept, but records edited with the new version must meet the new rules for these fields." },
-  OPTIONS_NO_LONGER_AVAILABLE: { title: "Options no longer available", body: "Records that already hold these choices keep them; a record that still holds one can't be saved until it is changed." },
-  LIMITS_TIGHTENED: { title: "Tighter limits", body: "New uploads or entries must fit the new limits; existing documents and entries are kept." },
-  ELEMENTS_REMOVED: { title: "Removed from the layout", body: "Their stored values and documents are kept and stay in record history; they are no longer shown or edited with the new version." },
-  READ_ONLY_OR_HIDDEN: { title: "Read-only or hidden", body: "These can no longer be changed in the form; their stored values are kept." },
-  REPEATING_SECTIONS_CHANGED: { title: "Repeating sections changed", body: "A section now repeats, no longer repeats or places a different repeating group; existing entries are kept." },
-  PROTECTION_CHANGED: { title: "Protection recorded with this version", body: "The version records each field's current classification and protection (changed through the field's protection settings)." },
-  PRESENTATION_ONLY: { title: "Presentation changes only", body: "Nothing a person enters is checked differently." },
-  NO_CHANGES: { title: "No changes", body: "The draft is the same as the current version." },
-};
-
-export function noticeText(notice: PublishImpactNoticeResponse): { title: string; body: string } {
-  return NOTICE_TEXT[notice.code] ?? { title: notice.code, body: "" };
+export function groupHeading(group: ChangeGroup, text: DesignerPageText = t): string {
+  return text(GROUP_HEADING_KEYS[group]);
 }
 
-export function comparisonSummary(counts: { addedCount: number | string; removedCount: number | string; behaviourChangeCount: number | string; presentationChangeCount: number | string; hasChanges: boolean }): string {
+export function groupExplanation(group: ChangeGroup, text: DesignerPageText = t): string {
+  return text(GROUP_EXPLANATION_KEYS[group]);
+}
+
+/** A record whose values are read from the catalog on each access (in the interface language rendered then). */
+function textRecord(keys: Readonly<Record<ChangeGroup, PlainTextKey>>): Readonly<Record<ChangeGroup, string>> {
+  const record = {} as Record<ChangeGroup, string>;
+  for (const group of Object.keys(keys) as ChangeGroup[]) {
+    Object.defineProperty(record, group, { enumerable: true, get: () => t(keys[group]) });
+  }
+  return record;
+}
+
+/** Group headings, read in the rendered interface language on access (kept for compatibility; prefer `groupHeading`). */
+export const GROUP_HEADINGS: Readonly<Record<ChangeGroup, string>> = textRecord(GROUP_HEADING_KEYS);
+
+/** Group explanations, read in the rendered interface language on access (kept for compatibility; prefer `groupExplanation`). */
+export const GROUP_EXPLANATIONS: Readonly<Record<ChangeGroup, string>> = textRecord(GROUP_EXPLANATION_KEYS);
+
+/** The title and explanation of a publish-impact notice, by its stable code; an unknown code is shown as itself. */
+export function noticeText(notice: PublishImpactNoticeResponse, text: DesignerPageText = t): { title: string; body: string } {
+  const titleKey = `designer.publish.notice.${notice.code}.title`;
+  const bodyKey = `designer.publish.notice.${notice.code}.body`;
+  if (!has(titleKey) || !has(bodyKey)) {
+    return { title: notice.code, body: "" };
+  }
+  return { title: text(titleKey as PlainTextKey), body: text(bodyKey as PlainTextKey) };
+}
+
+type SummaryKey = "designer.compare.summaryAdded" | "designer.compare.summaryRemoved" | "designer.compare.summaryBehaviour" | "designer.compare.summaryPresentation";
+
+export function comparisonSummary(counts: { addedCount: number | string; removedCount: number | string; behaviourChangeCount: number | string; presentationChangeCount: number | string; hasChanges: boolean }, text: DesignerPageText = t): string {
   if (!counts.hasChanges) {
-    return "No differences.";
+    return text("designer.compare.noDifferences");
   }
   const parts: string[] = [];
-  const add = (n: number, one: string, many: string) => {
-    if (n > 0) {
-      parts.push(n === 1 ? one : `${n} ${many}`);
+  const add = (count: number, key: SummaryKey) => {
+    if (count > 0) {
+      parts.push(text(key, { count }));
     }
   };
-  add(Number(counts.addedCount), "1 added", "added");
-  add(Number(counts.removedCount), "1 removed from the layout", "removed from the layout");
-  add(Number(counts.behaviourChangeCount), "1 behaviour change", "behaviour changes");
-  add(Number(counts.presentationChangeCount), "1 presentation-only change", "presentation-only changes");
-  return parts.length === 0 ? "Only the form title changed." : `${parts.join(", ")}.`;
+  add(Number(counts.addedCount), "designer.compare.summaryAdded");
+  add(Number(counts.removedCount), "designer.compare.summaryRemoved");
+  add(Number(counts.behaviourChangeCount), "designer.compare.summaryBehaviour");
+  add(Number(counts.presentationChangeCount), "designer.compare.summaryPresentation");
+  return parts.length === 0 ? text("designer.compare.titleOnly") : text("designer.compare.summaryList", { list: parts.join(text("designer.compare.summarySeparator")) });
 }

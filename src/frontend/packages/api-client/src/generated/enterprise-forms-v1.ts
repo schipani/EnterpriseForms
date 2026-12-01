@@ -4201,6 +4201,8 @@ export interface components {
             continuationToken?: null | string;
             previousToken?: null | string;
             resultBasis?: null | string;
+            scopeStatementCode?: null | string;
+            scopeStatementParameters?: null | Record<string, never>;
         };
         FieldSearchStatusResponse: {
             /** Format: uuid */
@@ -4245,6 +4247,8 @@ export interface components {
             designers: components["schemas"]["FormAccessSubjectResponse"][];
             formUsers: components["schemas"]["FormAccessSubjectResponse"][];
             availableTeams: components["schemas"]["DirectoryTeamResponse"][];
+            /** @default FORM_ACCESS_AUTHORITY_STATE */
+            sourceCode: string;
         };
         FormAccessSubjectResponse: {
             subjectKind: string;
@@ -6027,6 +6031,7 @@ export interface components {
             members: components["schemas"]["TeamMemberResponse"][];
             availableMembers: components["schemas"]["DirectoryUserResponse"][];
             membershipOperations: components["schemas"]["TeamMembershipOperationResponse"][];
+            sourceCode?: null | string;
         };
         TeamDirectoryResponse: {
             source: string;

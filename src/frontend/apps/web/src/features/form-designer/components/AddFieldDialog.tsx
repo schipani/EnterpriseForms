@@ -7,17 +7,59 @@ import { FIELD_DATA_TYPES } from "@enterpriseforms/form-renderer";
 import { Button, Dialog, Select, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import type { MessagePlaceholders } from "@enterpriseforms/i18n";
+import { useText, type DesignerPageText, type DesignerPageTextKey } from "../i18n";
+import type { en } from "../i18n/en";
 
 const KEY = /^[a-z][a-z0-9_]{0,63}$/;
 
 /** User-facing field types. A dropdown is stored as the permanent "Option" storage type; the user picks single or multi select here. */
 const DROPDOWN_SINGLE = "DropdownSingle";
 const DROPDOWN_MULTI = "DropdownMulti";
-const TYPE_CHOICES: Array<{ value: string; label: string }> = [
-  ...FIELD_DATA_TYPES.filter((type) => type !== "Option").map((type) => ({ value: type, label: type === "File" ? "File (document collection)" : type })),
-  { value: DROPDOWN_SINGLE, label: "Dropdown (Single Select)" },
-  { value: DROPDOWN_MULTI, label: "Dropdown (Multi Select)" },
-];
+
+/** A catalog key whose message has no parameters (the label of a code). */
+export type PlainTextKey = { [K in DesignerPageTextKey]: [MessagePlaceholders<(typeof en)[K]>] extends [never] ? K : never }[DesignerPageTextKey];
+
+/**
+ * The label of a stable code shown to people (a status, kind or type code): the catalog message mapped to the code, or the raw
+ * code itself for a code this client does not know. Codes stay identifiers; the label is never used to classify anything.
+ */
+export function codeLabel(t: DesignerPageText, keys: Readonly<Record<string, PlainTextKey>>, code: string): string {
+  const key = Object.prototype.hasOwnProperty.call(keys, code) ? keys[code] : undefined;
+  return key ? t(key) : code;
+}
+
+/** Catalog keys of the storage-type labels, keyed by the stable `FieldDataType` code. */
+const DATA_TYPE_LABEL_KEY: Readonly<Record<string, PlainTextKey>> = {
+  String: "designer.fields.dataType.String",
+  Integer: "designer.fields.dataType.Integer",
+  Decimal: "designer.fields.dataType.Decimal",
+  Date: "designer.fields.dataType.Date",
+  DateTime: "designer.fields.dataType.DateTime",
+  Guid: "designer.fields.dataType.Guid",
+  Boolean: "designer.fields.dataType.Boolean",
+  Option: "designer.fields.dataType.Option",
+  File: "designer.fields.dataType.File",
+};
+
+/**
+ * The user-facing label of a field's storage type (Phase C14): a dropdown (stored as `Option`) shows its selection mode, any
+ * other type its catalog label — or the raw code for a type this client does not know. Never used as an identifier.
+ */
+export function fieldTypeLabel(t: DesignerPageText, dataType: string, optionSelectionMode?: string | null): string {
+  if (dataType === "Option") {
+    return t(optionSelectionMode === "Multiple" ? "designer.fields.dropdownMulti" : "designer.fields.dropdownSingle");
+  }
+  return codeLabel(t, DATA_TYPE_LABEL_KEY, dataType);
+}
+
+function typeChoices(t: DesignerPageText): Array<{ value: string; label: string }> {
+  return [
+    ...FIELD_DATA_TYPES.filter((type) => type !== "Option").map((type) => ({ value: type, label: fieldTypeLabel(t, type) })),
+    { value: DROPDOWN_SINGLE, label: t("designer.fields.dropdownSingle") },
+    { value: DROPDOWN_MULTI, label: t("designer.fields.dropdownMulti") },
+  ];
+}
 
 export function toKey(text: string): string {
   return text
@@ -34,6 +76,7 @@ export function toKey(text: string): string {
  * `documentCollection` element on the Design canvas (immutable per published version).
  */
 export function AddFieldDialog({ open, onOpenChange, onSubmit, pending, error, kind = "field", group }: { open: boolean; onOpenChange: (open: boolean) => void; onSubmit: (request: AddFieldDefinitionRequest) => void; pending: boolean; error: unknown; kind?: "field" | "documents"; group?: { groupDefinitionId: string; sectionTitle: string } | undefined }) {
+  const t = useText();
   // A field created for a section that allows multiple entries belongs to that group for life (one value per entry).
   const documents = kind === "documents" && !group;
   const [displayName, setDisplayName] = useState("");
@@ -73,56 +116,54 @@ export function AddFieldDialog({ open, onOpenChange, onSubmit, pending, error, k
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={documents ? "Add document collection" : "Add field"}
-      description={documents ? "A document collection is a File field: a stable identity whose uploads are scanned, encrypted and bound to the record. Allowed types, maximum files and size are set in the designer inspector after you place it on the Design canvas." : "A field is a stable identity with an immutable storage type. Its label, width and validation are set per layout version."}
+      title={documents ? t("designer.addField.titleDocuments") : t("designer.addField.titleField")}
+      description={documents ? t("designer.addField.descriptionDocuments") : t("designer.addField.descriptionField")}
       locked={pending}
       footer={
         <>
           <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
-            Cancel
+            {t("designer.addField.cancel")}
           </Button>
           <Button busy={pending} disabled={!valid} onClick={() => onSubmit({ fieldKey: effectiveKey, fieldDisplayName: displayName.trim(), fieldDescription: description.trim(), fieldDataType: documents ? "File" : dataType, options: dataType === "Option" && !useList ? options : null, fieldClassification: classification, fieldProtectionMode: security.protectionMode, ...(dataType === "Option" ? { optionSelectionMode: selectionMode, ...(useList && optionListId ? { optionListId } : {}) } : {}), ...(group ? { groupDefinitionId: group.groupDefinitionId } : {}) })}>
-            {documents ? "Add document collection" : "Add field"}
+            {documents ? t("designer.addField.titleDocuments") : t("designer.addField.titleField")}
           </Button>
         </>
       }
     >
-      {group ? <p className="rounded-control border border-line bg-page p-2 text-sm">This field belongs to “{group.sectionTitle}”, which allows multiple entries: it has one value per entry and stays in that section. This cannot be changed later.</p> : null}
-      <TextInput label="Display name" value={displayName} required maxLength={200} onChange={(event) => setDisplayName(event.target.value)} />
-      <TextInput label="Field key" value={effectiveKey} required helpText="Lowercase letters, numbers and underscores only. Unique within this form, and cannot be changed after the field is created." error={effectiveKey && !KEY.test(effectiveKey) ? "Use lowercase letters, digits and underscores, starting with a letter" : undefined} onChange={(event) => { setKeyTouched(true); setKey(event.target.value); }} />
+      {group ? <p className="rounded-control border border-line bg-page p-2 text-sm">{t("designer.addField.groupNote", { section: group.sectionTitle })}</p> : null}
+      <TextInput label={t("designer.addField.displayName")} value={displayName} required maxLength={200} onChange={(event) => setDisplayName(event.target.value)} />
+      <TextInput label={t("designer.addField.fieldKey")} value={effectiveKey} required helpText={t("designer.addField.fieldKeyHelp")} error={effectiveKey && !KEY.test(effectiveKey) ? t("designer.addField.fieldKeyError") : undefined} onChange={(event) => { setKeyTouched(true); setKey(event.target.value); }} />
       {documents ? (
-        <TextInput label="Storage type" value="File (document collection)" readOnly helpText="Documents are attachment references, never file bytes in the record." />
+        <TextInput label={t("designer.addField.storageType")} value={fieldTypeLabel(t, "File")} readOnly helpText={t("designer.addField.storageTypeDocumentsHelp")} />
       ) : (
-        <Select label="Storage type" value={typeChoice} required options={group ? TYPE_CHOICES.filter((choice) => choice.value !== "File") : TYPE_CHOICES} onValueChange={setDataType} />
+        <Select label={t("designer.addField.storageType")} value={typeChoice} required options={group ? typeChoices(t).filter((choice) => choice.value !== "File") : typeChoices(t)} onValueChange={setDataType} />
       )}
-      <TextArea label="Description" value={description} maxLength={1000} rows={2} onChange={(event) => setDescription(event.target.value)} />
+      <TextArea label={t("designer.addField.description")} value={description} maxLength={1000} rows={2} onChange={(event) => setDescription(event.target.value)} />
       {isDropdown ? (
         <>
-          <p className="text-sm text-muted">
-            {selectionMode === "Multiple" ? "People can choose several of the choices." : "People choose one of the choices."} This cannot be changed later: stored selections and published layouts depend on it.
-          </p>
+          <p className="text-sm text-muted">{selectionMode === "Multiple" ? t("designer.addField.selectionMultiple") : t("designer.addField.selectionSingle")}</p>
           <Select
-            label="Choices"
+            label={t("designer.addField.choices")}
             value={useList ? "list" : "own"}
             options={[
-              { value: "own", label: "Enter choices for this field" },
-              { value: "list", label: "Use Existing List" },
+              { value: "own", label: t("designer.addField.choicesOwn") },
+              { value: "list", label: t("designer.addField.choicesList") },
             ]}
             onValueChange={(value) => setUseList(value === "list")}
           />
           {useList ? (
             <Select
-              label="Existing list"
+              label={t("designer.addField.existingList")}
               value={optionListId || undefined}
               required
-              placeholder={lists.length === 0 ? "No lists yet — create one under Fields → Option lists" : "Choose a list"}
+              placeholder={lists.length === 0 ? t("designer.addField.noLists") : t("designer.addField.chooseList")}
               disabled={lists.length === 0}
-              options={lists.map((list) => ({ value: list.optionListId, label: `${list.optionListName} (${list.items.filter((item) => item.isActive).length} choices)` }))}
+              options={lists.map((list) => ({ value: list.optionListId, label: t("designer.addField.listChoice", { name: list.optionListName, count: list.items.filter((item) => item.isActive).length }) }))}
               onValueChange={setOptionListId}
-              helpText="The list is copied into the field. Later list edits reach this field only when you sync it, and published versions never change."
+              helpText={t("designer.addField.listHelp")}
             />
           ) : (
-            <TextArea label="Options (one per line)" value={optionsText} required helpText="One choice per line; keys are derived and stay stable. You can add, relabel, reorder and deactivate choices later in the field properties." onChange={(event) => setOptionsText(event.target.value)} />
+            <TextArea label={t("designer.addField.options")} value={optionsText} required helpText={t("designer.addField.optionsHelp")} onChange={(event) => setOptionsText(event.target.value)} />
           )}
         </>
       ) : null}

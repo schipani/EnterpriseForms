@@ -1,10 +1,12 @@
 import { Button } from "@enterpriseforms/ui";
 import { useEffect, useRef, useState } from "react";
+import { useText } from "../i18n";
 
 type CopyState = "idle" | "copied" | "failed";
 
 /** The record's short reference with a Copy reference action (Phase C6); paste it into Find a record on My Records. */
 export function CopyReference({ reference }: { reference: string }) {
+  const t = useText();
   const [state, setState] = useState<CopyState>("idle");
   const textRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -41,11 +43,11 @@ export function CopyReference({ reference }: { reference: string }) {
       <span ref={textRef} className="font-mono">
         {reference}
       </span>
-      <Button size="sm" variant="secondary" onClick={() => void copy()} aria-label={`Copy reference ${reference}`}>
-        Copy reference
+      <Button size="sm" variant="secondary" onClick={() => void copy()} aria-label={t("formRecords.copy.label", { reference })}>
+        {t("formRecords.copy.button")}
       </Button>
       <span role="status" className="text-sm text-muted">
-        {state === "copied" ? "Reference copied" : state === "failed" ? "Couldn't copy automatically. The reference is selected: copy it with Ctrl+C (Cmd+C on a Mac)" : ""}
+        {state === "copied" ? t("formRecords.copy.copied") : state === "failed" ? t("formRecords.copy.failed") : ""}
       </span>
     </span>
   );

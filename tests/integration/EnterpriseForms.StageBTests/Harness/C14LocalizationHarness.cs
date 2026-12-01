@@ -175,7 +175,7 @@ public sealed class C14LocalizationHarness(StageBScenario s)
     }
 
     public Task<HttpResult> RestoreToDraftAsync(Guid formId, Guid formVersionId) =>
-        Fixture.Api.PostAsync($"/api/v1/form-definitions/{formId:D}/restore-draft", Scenario.Token(Scenario.Designer), new { formVersionId });
+        Fixture.Api.PostAsync($"/api/v1/form-definitions/{formId:D}/restore-draft", Scenario.Token(Scenario.Designer), new { fromFormVersionId = formVersionId });
 
     public Task<HttpResult> CompareAsync(Guid formId, string from, string to, TestUser? user = null) =>
         Fixture.Api.GetAsync($"/api/v1/form-definitions/{formId:D}/versions/compare?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}", Scenario.Token(user ?? Scenario.Designer));

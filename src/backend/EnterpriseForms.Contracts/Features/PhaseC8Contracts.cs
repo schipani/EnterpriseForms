@@ -88,7 +88,8 @@ public sealed record TeamDirectoryResponse(string Source, bool CanManage, IReadO
 public sealed record TeamMemberResponse(Guid UserId, string DisplayName, DateTimeOffset MemberSince, Guid? AuthorityCommandId);
 
 /// <summary><c>MembershipOperations</c> (C8-M1-01): the team's open add/remove operations from the server, so every administrator sees them; never their idempotency keys.</summary>
-public sealed record TeamDetailResponse(Guid TeamId, string TeamName, bool IsActive, DateTimeOffset CreatedOn, DateTimeOffset ModifiedOn, string Source, bool CanManage, IReadOnlyList<TeamMemberResponse> Members, IReadOnlyList<DirectoryUserResponse> AvailableMembers, IReadOnlyList<TeamMembershipOperationResponse> MembershipOperations);
+/// <remarks>C14: <c>SourceCode</c> is rendered by the client (the same code as the team directory); <c>Source</c> is a deprecated English fallback.</remarks>
+public sealed record TeamDetailResponse(Guid TeamId, string TeamName, bool IsActive, DateTimeOffset CreatedOn, DateTimeOffset ModifiedOn, string Source, bool CanManage, IReadOnlyList<TeamMemberResponse> Members, IReadOnlyList<DirectoryUserResponse> AvailableMembers, IReadOnlyList<TeamMembershipOperationResponse> MembershipOperations, string? SourceCode = null);
 
 /// <summary>
 /// Phase C8 (C8-M1-01, R-4): one durable add/remove operation as the business side tracks it. <c>Completed</c> means terminal;

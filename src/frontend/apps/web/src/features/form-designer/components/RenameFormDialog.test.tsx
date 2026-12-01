@@ -52,7 +52,7 @@ describe("formNameProblem", () => {
 describe("RenameFormDialog", () => {
   it("shows the current name and keeps Save disabled until the name changes", () => {
     renderDialog();
-    expect(screen.getByText("Case intake", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("Case intake", { selector: "bdi" })).toBeInTheDocument();
     expect(screen.getByLabelText(/New name/)).toHaveValue("Case intake");
     expect(screen.getByRole("button", { name: "Save name" })).toBeDisabled();
   });

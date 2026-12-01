@@ -1,6 +1,7 @@
 import { GRID_OPERATION_LABEL, type GridOperationPlan } from "@enterpriseforms/form-designer";
 import type { LayoutElement } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Button, Dialog, StatusMessage } from "@enterpriseforms/ui";
+import { useText, type DesignerPageText } from "../i18n";
 
 type ReadyPlan = Extract<GridOperationPlan, { ok: true }>;
 
@@ -13,26 +14,26 @@ type ReadyPlan = Extract<GridOperationPlan, { ok: true }>;
  * operation is blocked here, exactly as the server would reject the saved layout.
  */
 export function GridOperationDialog({ plan, sectionTitle, fieldName, onConfirm, onClose }: { plan: ReadyPlan; sectionTitle: string; fieldName: (fieldDefinitionId: string) => string; onConfirm: () => void; onClose: () => void }) {
+  const t = useText();
   const { operation, removed, affected, shifted, dependencies } = plan;
   const label = GRID_OPERATION_LABEL[operation.kind];
-  const count = removed.length === 1 ? "1 field" : `${removed.length} fields`;
   const blocked = dependencies.length > 0;
   const explanation = {
-    clearRow: `Clearing removes the fields from ${affected} and keeps the row as four empty cells, ready for new fields or for fields dragged into it.`,
-    deleteRow: `Deleting removes ${affected} and its fields. The rows below move up one row; every other field keeps its columns.`,
-    clearColumn: `Clearing removes the field in ${affected} and leaves ${removed[0] && removed[0].layout.columnSpan > 1 ? "those cells" : "that cell"} empty. Every other field stays where it is.`,
-    deleteColumn: `Deleting removes ${affected} from this row: the field in it is removed${shifted > 0 ? ` and ${shifted === 1 ? "the field to its right moves" : `the ${shifted} fields to its right move`} one column left` : ""}. Other rows do not change, and the grid stays four columns wide.`,
+    clearRow: t("designer.grid.explainClearRow", { affected }),
+    deleteRow: t("designer.grid.explainDeleteRow", { affected }),
+    clearColumn: removed[0] && removed[0].layout.columnSpan > 1 ? t("designer.grid.explainClearCells", { affected }) : t("designer.grid.explainClearCell", { affected }),
+    deleteColumn: shifted > 0 ? t("designer.grid.explainDeleteColumnShift", { affected, count: shifted }) : t("designer.grid.explainDeleteColumn", { affected }),
   }[operation.kind];
   return (
     <Dialog
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
-      title={`${label} — ${capitalize(affected)} of “${sectionTitle}”?`}
+      title={t("designer.grid.title", { label, affected: capitalize(affected), section: sectionTitle })}
       description={explanation}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            Cancel
+            {t("designer.grid.cancel")}
           </Button>
           <Button variant="danger" icon={operation.kind.startsWith("clear") ? ActionIcons.clear : ActionIcons.delete} disabled={blocked} onClick={onConfirm}>
             {label}
@@ -42,31 +43,31 @@ export function GridOperationDialog({ plan, sectionTitle, fieldName, onConfirm, 
     >
       <div className="flex flex-col gap-3 text-sm">
         <p className="font-medium" data-testid="grid-operation-count">
-          {count} will be removed from the layout:
+          {t("designer.grid.count", { count: removed.length })}
         </p>
         <ul className="list-disc pl-5">
           {removed.map((element) => (
             <li key={key(element)}>
-              {nameOf(element, fieldName)}
-              {element.layout.columnSpan > 1 ? <span className="text-muted"> (spans {element.layout.columnSpan} columns)</span> : null}
+              {nameOf(element, fieldName, t)}
+              {element.layout.columnSpan > 1 ? <span className="text-muted"> {t("designer.grid.spans", { columns: element.layout.columnSpan })}</span> : null}
             </li>
           ))}
         </ul>
         {blocked ? (
-          <StatusMessage tone="danger" title={`${label} is not available yet`}>
-            <p>Other fields still depend on {removed.length === 1 ? "this field" : "these fields"}. Change or remove these first:</p>
+          <StatusMessage tone="danger" title={t("designer.grid.unavailableTitle", { label })}>
+            <p>{t("designer.grid.dependsIntro", { count: removed.length })}</p>
             <ul className="mt-1 list-disc pl-5">
               {dependencies.map((dependency) => (
                 <li key={`${dependency.dependentFieldDefinitionId}:${dependency.sourceFieldDefinitionId}:${dependency.reference}`}>
                   {dependency.reference === "rule"
-                    ? `“${fieldName(dependency.dependentFieldDefinitionId)}” has a rule that reads “${fieldName(dependency.sourceFieldDefinitionId)}”.`
-                    : `The choices of “${fieldName(dependency.dependentFieldDefinitionId)}” depend on “${fieldName(dependency.sourceFieldDefinitionId)}”.`}
+                    ? t("designer.grid.dependencyRule", { dependent: fieldName(dependency.dependentFieldDefinitionId), source: fieldName(dependency.sourceFieldDefinitionId) })
+                    : t("designer.grid.dependencyChoices", { dependent: fieldName(dependency.dependentFieldDefinitionId), source: fieldName(dependency.sourceFieldDefinitionId) })}
                 </li>
               ))}
             </ul>
           </StatusMessage>
         ) : (
-          <p className="text-muted">Removing a field from the layout keeps the field, its stored values and its documents; you can place it again. Undo (Ctrl+Z) puts the fields back in their original positions.</p>
+          <p className="text-muted">{t("designer.grid.keepNote")}</p>
         )}
       </div>
     </Dialog>
@@ -77,11 +78,11 @@ function key(element: LayoutElement): string {
   return element.kind === "relatedFormList" ? element.formRelationshipDefinitionId : element.fieldDefinitionId;
 }
 
-function nameOf(element: LayoutElement, fieldName: (id: string) => string): string {
+function nameOf(element: LayoutElement, fieldName: (id: string) => string, t: DesignerPageText): string {
   if (element.label.trim()) {
     return element.label.trim();
   }
-  return element.kind === "relatedFormList" ? "Related list" : fieldName(element.fieldDefinitionId);
+  return element.kind === "relatedFormList" ? t("designer.grid.relatedList") : fieldName(element.fieldDefinitionId);
 }
 
 function capitalize(text: string): string {

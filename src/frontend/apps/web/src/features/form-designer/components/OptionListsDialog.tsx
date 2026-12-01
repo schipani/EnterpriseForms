@@ -4,6 +4,7 @@ import { ActionIcons, Badge, Button, Checkbox, Dialog, LoadingBlock, Select, Tex
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
 import { toKey } from "./AddFieldDialog";
 
 interface ItemRow {
@@ -23,6 +24,7 @@ const rowsOf = (list: OptionListResponse): ItemRow[] =>
  */
 export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boolean; onOpenChange: (open: boolean) => void; canDesign: boolean }) {
   const api = useApi();
+  const t = useText();
   const queryClient = useQueryClient();
   const lists = useQuery({ queryKey: ["option-lists"], queryFn: () => api.optionLists.list().then((r) => r.result), enabled: open });
   const [selectedId, setSelectedId] = useState<string>("");
@@ -99,34 +101,34 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Shared option lists"
-      description="Reusable dropdown choices. A list is copied into a field when you create the field from it; later list edits reach a field only when you sync it, and published forms and stored records are never changed."
+      title={t("designer.optionLists.title")}
+      description={t("designer.optionLists.description")}
       footer={
         <Button variant="secondary" onClick={() => onOpenChange(false)}>
-          Close
+          {t("designer.optionLists.close")}
         </Button>
       }
     >
-      {lists.isPending ? <LoadingBlock label="Loading option lists" /> : null}
+      {lists.isPending ? <LoadingBlock label={t("designer.optionLists.loading")} /> : null}
       {lists.isError ? <ErrorPanel error={lists.error} onRetry={() => void lists.refetch()} /> : null}
       {lists.data ? (
         <div className="flex flex-col gap-4">
           <div>
             <div>
-              <Select actions={canDesign ? <Button variant="secondary" icon={ActionIcons.add} onClick={() => { setCreating(true); setSelectedId(""); }}>New list…</Button> : undefined} label="Option list" value={selectedId || undefined} placeholder={lists.data.length === 0 ? "No lists yet" : "Choose a list"} options={lists.data.map((list) => ({ value: list.optionListId, label: `${list.optionListName} (${list.items.filter((item) => item.isActive).length} active${list.boundFieldCount ? `, used by ${list.boundFieldCount} field${list.boundFieldCount === 1 ? "" : "s"}` : ""})` }))} onValueChange={(value) => { setCreating(false); setSelectedId(value); }} />
+              <Select actions={canDesign ? <Button variant="secondary" icon={ActionIcons.add} onClick={() => { setCreating(true); setSelectedId(""); }}>{t("designer.optionLists.newList")}</Button> : undefined} label={t("designer.optionLists.optionList")} value={selectedId || undefined} placeholder={t(lists.data.length === 0 ? "designer.optionLists.noLists" : "designer.optionLists.chooseList")} options={lists.data.map((list) => { const active = String(list.items.filter((item) => item.isActive).length); return { value: list.optionListId, label: list.boundFieldCount ? t("designer.optionLists.choiceUsed", { name: list.optionListName, active, count: Number(list.boundFieldCount) }) : t("designer.optionLists.choiceActive", { name: list.optionListName, active }) }; })} onValueChange={(value) => { setCreating(false); setSelectedId(value); }} />
             </div>
           </div>
 
           {creating ? (
-            <section aria-label="New option list" className="flex flex-col gap-2 rounded-control border border-line bg-page p-3">
-              <TextInput label="List name" value={createName} required maxLength={200} onChange={(event) => setCreateName(event.target.value.replace(/[<>]/g, ""))} />
-              <TextArea label="Options (one per line)" value={createItems} rows={5} helpText="Keys are derived from the labels and then never change." onChange={(event) => setCreateItems(event.target.value.replace(/[<>]/g, ""))} />
+            <section aria-label={t("designer.optionLists.newListAria")} className="flex flex-col gap-2 rounded-control border border-line bg-page p-3">
+              <TextInput label={t("designer.optionLists.listName")} value={createName} required maxLength={200} onChange={(event) => setCreateName(event.target.value.replace(/[<>]/g, ""))} />
+              <TextArea label={t("designer.optionLists.options")} value={createItems} rows={5} helpText={t("designer.optionLists.optionsHelp")} onChange={(event) => setCreateItems(event.target.value.replace(/[<>]/g, ""))} />
               <div className="flex gap-2">
                 <Button busy={create.isPending} disabled={createName.trim() === "" || createItems.trim() === ""} onClick={() => create.mutate()}>
-                  Create list
+                  {t("designer.optionLists.create")}
                 </Button>
                 <Button variant="secondary" onClick={() => setCreating(false)}>
-                  Cancel
+                  {t("designer.optionLists.cancel")}
                 </Button>
               </div>
               {create.isError ? <ErrorPanel error={create.error} /> : null}
@@ -134,30 +136,30 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
           ) : null}
 
           {selected ? (
-            <section aria-label={`Edit ${selected.optionListName}`} className="flex flex-col gap-3 rounded-control border border-line bg-page p-3">
+            <section aria-label={t("designer.optionLists.editAria", { name: selected.optionListName })} className="flex flex-col gap-3 rounded-control border border-line bg-page p-3">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="neutral">Revision {String(selected.optionListRevision)}</Badge>
-                <span className="text-xs text-muted">Fields that were created from this list keep their own copy until you sync them.</span>
+                <Badge tone="neutral">{t("designer.optionLists.revision", { revision: String(selected.optionListRevision) })}</Badge>
+                <span className="text-xs text-muted">{t("designer.optionLists.keepCopy")}</span>
               </div>
-              <TextInput label="List name" value={name} maxLength={200} disabled={!canDesign} onChange={(event) => setName(event.target.value.replace(/[<>]/g, ""))} />
-              <TextArea label="Description" value={description} rows={2} maxLength={1000} disabled={!canDesign} onChange={(event) => setDescription(event.target.value.replace(/[<>]/g, ""))} />
-              <ol className="flex flex-col gap-2" aria-label="List items">
+              <TextInput label={t("designer.optionLists.listName")} value={name} maxLength={200} disabled={!canDesign} onChange={(event) => setName(event.target.value.replace(/[<>]/g, ""))} />
+              <TextArea label={t("designer.optionLists.listDescription")} value={description} rows={2} maxLength={1000} disabled={!canDesign} onChange={(event) => setDescription(event.target.value.replace(/[<>]/g, ""))} />
+              <ol className="flex flex-col gap-2" aria-label={t("designer.optionLists.itemsAria")}>
                 {rows.map((row, index) => (
                   <li key={row.optionKey} className="flex flex-col gap-1 rounded-control border border-line bg-surface p-2">
-                    <TextInput label={`Label of item ${index + 1}`} value={row.label} maxLength={200} disabled={!canDesign} onChange={(event) => setRows((current) => current.map((candidate, at) => (at === index ? { ...candidate, label: event.target.value.replace(/[<>]/g, "") } : candidate)))} />
+                    <TextInput label={t("designer.optionLists.labelOf", { number: index + 1 })} value={row.label} maxLength={200} disabled={!canDesign} onChange={(event) => setRows((current) => current.map((candidate, at) => (at === index ? { ...candidate, label: event.target.value.replace(/[<>]/g, "") } : candidate)))} />
                     <p className="text-xs text-muted">
-                      Key <code>{row.optionKey}</code>
-                      {row.optionListItemId === null ? " · not saved yet" : ""}
+                      {t("designer.options.key")} <code>{row.optionKey}</code>
+                      {row.optionListItemId === null ? t("designer.optionLists.notSavedYet") : ""}
                     </p>
                     <div className="flex flex-wrap items-center gap-3">
-                      <Checkbox label="Active" checked={row.isActive} disabled={!canDesign} onCheckedChange={(checked) => setRows((current) => current.map((candidate, at) => (at === index ? { ...candidate, isActive: checked } : candidate)))} />
+                      <Checkbox label={t("designer.optionLists.active")} checked={row.isActive} disabled={!canDesign} onCheckedChange={(checked) => setRows((current) => current.map((candidate, at) => (at === index ? { ...candidate, isActive: checked } : candidate)))} />
                       {canDesign ? (
                         <>
-                          <Button size="sm" variant="secondary" disabled={index === 0} aria-label={`Move ${row.label} earlier`} onClick={() => move(index, -1)}>
-                            Move earlier
+                          <Button size="sm" variant="secondary" disabled={index === 0} aria-label={t("designer.options.moveEarlierAria", { name: row.label })} onClick={() => move(index, -1)}>
+                            {t("designer.inspector.moveEarlier")}
                           </Button>
-                          <Button size="sm" variant="secondary" disabled={index === rows.length - 1} aria-label={`Move ${row.label} later`} onClick={() => move(index, 1)}>
-                            Move later
+                          <Button size="sm" variant="secondary" disabled={index === rows.length - 1} aria-label={t("designer.options.moveLaterAria", { name: row.label })} onClick={() => move(index, 1)}>
+                            {t("designer.inspector.moveLater")}
                           </Button>
                         </>
                       ) : null}
@@ -167,10 +169,10 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
               </ol>
               {canDesign ? (
                 <>
-                  <TextInput label="New item" value={newLabel} maxLength={200} actions={<Button variant="secondary" icon={ActionIcons.add} disabled={newLabel.trim() === ""} onClick={addItem}>Add item</Button>} onChange={(event) => setNewLabel(event.target.value.replace(/[<>]/g, ""))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addItem(); } }} />
+                  <TextInput label={t("designer.optionLists.newItem")} value={newLabel} maxLength={200} actions={<Button variant="secondary" icon={ActionIcons.add} disabled={newLabel.trim() === ""} onClick={addItem}>{t("designer.optionLists.addItem")}</Button>} onChange={(event) => setNewLabel(event.target.value.replace(/[<>]/g, ""))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addItem(); } }} />
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" busy={save.isPending} disabled={!dirty || name.trim() === "" || rows.some((row) => row.label.trim() === "")} onClick={() => save.mutate()}>
-                      Save list
+                      {t("designer.optionLists.save")}
                     </Button>
                   </div>
                 </>

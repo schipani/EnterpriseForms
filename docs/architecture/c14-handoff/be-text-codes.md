@@ -538,6 +538,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `TEAM_MODIFIED_CONCURRENTLY` | — | — | The team was changed by someone else; reload | L-BE-TEXT (Teams) |
 | `TESTING_FAULT_INJECTED` | — | — | Testing fault injected | L-BE-TEXT (Api) |
 | `THEME_CONTRAST_FAILED` | — | — | The colours do not meet the accessibility floor | L-BE-TEXT (Organizations) |
+| `THEME_CONTRAST_FAILED` | `CONTRAST_PAIR_BELOW_MINIMUM` | pairKey:code, ratio:decimal, required:decimal, failedPairCount:number | The {pairKey} contrast is {ratio}:1; at least {required}:1 is required ({failedPairCount} pairs fail). pairKey: primaryButtonText, primaryButtonBoundarySurface, primaryButtonBoundaryPage, secondaryButtonText, secondaryButtonBorderSurface, secondaryButtonBorderBackground | L-BE-TEXT (Organizations) |
 | `UNAUTHORIZED` | — | — | Your session has ended | L-BE-TEXT (framework); L-BE-TEXT (Api, Search); Authority pass-through (AuthorityErrorCodes) |
 | `UNKNOWN_PERSONA` | — | — | That development persona does not exist | L-BE-TEXT (Api) |
 | `UNSELECTED_FIELD_RELEASED` | — | — | Unselected field released | L-BE-TEXT (Exports) |
@@ -1044,6 +1045,10 @@ labels and actor names in responses remain as deprecated fallbacks until the web
 | `AUTHORITY_ROSTER_UNAVAILABLE` | organizationOverview | The Authorization Authority roster is unavailable | L-BE-TEXT |
 | `BUSINESS_PROJECTION_AND_AUTHORITY_ROSTER_UNAVAILABLE` | organizationOverview | The business projection could not be read; the Authorization Authority roster is unavailable | L-BE-TEXT |
 | `PASSWORDLESS_FEDERATED_FIDO2_NOT_ENFORCED` | organizationOverview | Sign-in is delegated to the organization's identity provider; no application password exists. FIDO2-only enforcement is not configured and cannot be enabled until PB-08 is delivered. | L-BE-TEXT |
+| `FIELD_SEARCH_SCOPE_VERIFIED` | searchScope | Complete: all {scopeRecordCount} records of this form that you can find were verified at one Authority snapshot ({pendingCreationCount} pending creations without accepted content cannot match). Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched. | L-BE-TEXT |
+| `FIELD_SEARCH_SCOPE_VERIFIED_INDEX_FALLBACK` | searchScope | As FIELD_SEARCH_SCOPE_VERIFIED; the search index could not answer this search, so every record in scope was verified instead. | L-BE-TEXT |
+| `FIELD_SEARCH_SCOPE_INDEXED` | searchScope | Complete: all {scopeRecordCount} records of this form that you can find were searched at one Authority snapshot ({pendingCreationCount} pending creations cannot match); results reflect the content the Authority last accepted for each record. | L-BE-TEXT |
+| `FORM_ACCESS_AUTHORITY_STATE` | formAccess | Authorization Authority (independent desired state, projection applied) | L-BE-TEXT |
 
 ## Server-side English kept as justified exceptions (phase 3 sweep)
 
@@ -1419,3 +1424,18 @@ those labels: `formVersions[]` (`formDefinitionId`, `formVersionId`, `labelLangu
 layout schema 3) and `fields[].labelLanguage` (the language of that field's label). Schema 1 (C12) manifests keep their exact bytes and
 still verify; the reader refuses any mixture. Format and verification rules: `docs/dynamic-forms/export-manifest-seal-format.md`
 ("Schema versions"). The client shows a label language as data (`lang` on the label), not as a catalog text.
+
+## Phase 7 notes
+
+- `TeamDetailResponse.sourceCode` uses `TEAM_DIRECTORY_BUSINESS_PROJECTION` (the team directory's code).
+- Theme contrast pairs: the server's `THEME_CONTRAST_FAILED` carries reason `CONTRAST_PAIR_BELOW_MINIMUM` (first failing pair, see the row
+  above). The client-side check (`packages/design-tokens` `validateThemePairs`) now reports `pairKey` (`CONTRAST_PAIR_KEYS`:
+  primaryButtonLabel, secondaryButtonLabel, secondaryButtonBorder, bodyTextOnPage, bodyTextOnSurface, mutedTextOnSurface, mutedTextOnPage,
+  inputBorderSurface, inputBorderPage, focusRingSurface, focusRingPage), equal to the branding catalog suffixes
+  `organizations.branding.pair.<pairKey>`; the English `pair` stays as a deprecated fallback.
+- `FieldSearchResponse.scopeStatementCode` with `scopeStatementParameters` (`scopeRecordCount`, `pendingCreationCount`); a cursor issued
+  before C14 pages without them (the English `scopeStatement` remains).
+- Confirmed already present (R-WEB1-2): `VersionBehaviorImpactResponse` / publish impact `scopeStatementCode`
+  (`COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE`), `dataStatementCode` (`PUBLISH_PRESERVES_STORED_VALUES`), field protection `basisCode`
+  (verification and reconciliation), attestation `coverageStatementCode` (phase 4), comparison `valueKind` with `beforeValues/afterValues`.
+- `tryParseLayout` errors are produced client-side by `packages/form-renderer`, not by the server: no server code applies (owner L-PG036).
