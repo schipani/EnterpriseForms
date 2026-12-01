@@ -44,7 +44,7 @@ describe("WCAG contrast utilities", () => {
   });
 
   it("reports a stable pair key for every failing pair (C14), never only the English name", () => {
-    const worst = { ...defaultTheme, primaryForeground: "#f0f0f0", secondaryForeground: "#f0f0f0", secondaryBorder: "#f0f0f0", bodyText: "#f0f0f0", mutedText: "#f0f0f0", inputBorder: "#f0f0f0", focus: "#f0f0f0" } as const;
+    const worst = { ...defaultTheme, primaryForeground: defaultTheme.primaryBackground, secondaryForeground: "#f0f0f0", secondaryBorder: "#f0f0f0", bodyText: "#f0f0f0", mutedText: "#f0f0f0", inputBorder: "#f0f0f0", focus: "#f0f0f0" } as const;
     const failures = validateThemePairs(worst);
     expect(failures.map((f) => f.pairKey)).toEqual([...CONTRAST_PAIR_KEYS]);
     expect(new Set(CONTRAST_PAIR_KEYS).size).toBe(CONTRAST_PAIR_KEYS.length);
