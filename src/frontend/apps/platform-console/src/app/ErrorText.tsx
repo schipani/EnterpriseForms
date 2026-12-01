@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import type { LocalizedText } from "./format";
 import { useText } from "../i18n";
 import type { ErrorView } from "./errors";
 
@@ -37,7 +38,28 @@ export function EnglishText({ children, block = false }: { children: ReactNode; 
   );
 }
 
-/** Text from the Console catalog, or the server's English fallback marked with its actual language. */
-export function LocalizedTextView({ value }: { value: { text: string; english: boolean } }) {
-  return value.english ? <EnglishText>{value.text}</EnglishText> : <>{value.text}</>;
+/**
+ * Text from the Console catalog, or the server's English fallback marked with its actual language. Coded sentences with parts show
+ * each free-text parameter value bidi-isolated (`<bdi dir="auto">`); every piece stays a React text node (escaped, never markup).
+ */
+export function LocalizedTextView({ value }: { value: LocalizedText }) {
+  if (value.english) {
+    return <EnglishText>{value.text}</EnglishText>;
+  }
+  if (!value.parts) {
+    return <>{value.text}</>;
+  }
+  return (
+    <>
+      {value.parts.map((part, index) =>
+        part.kind === "value" && part.isolate ? (
+          <bdi key={index} dir="auto">
+            {part.text}
+          </bdi>
+        ) : (
+          <Fragment key={index}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  );
 }

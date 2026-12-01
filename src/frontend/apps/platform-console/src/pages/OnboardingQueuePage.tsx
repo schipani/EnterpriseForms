@@ -1,8 +1,9 @@
 import { Badge, Button, Card, DataTable, EmptyState, LoadingBlock, Pager, Select, TextInput, useDebouncedValue, type DataTableColumn } from "@enterpriseforms/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { consoleApi, type OnboardingItem } from "../api/client";
-import { formatDateTime, formatNumber, stateLabel, type StateTone as StatusTone } from "../app/format";
+import { formatDateTime, formatNumber, type StateTone as StatusTone } from "../app/format";
+import { stateNode } from "../app/labels";
 import { navigate, onboardingPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { lookup, t as currentText, useText } from "../i18n";
@@ -17,12 +18,12 @@ export const displayStateTone = (state: string): StatusTone =>
   state === "Active" ? "success" : state === "Rejected" ? "danger" : state === "Cancelled" || state === "Expired" ? "neutral" : state === "Activating" ? "info" : "warning";
 
 /** Progress in words from the Authority's own numbers; the colour only repeats it. */
-export function onboardingChip(item: Pick<OnboardingItem, "displayState" | "approvalsRecorded" | "approvalsRequired" | "approvedByMe">): { text: string; tone: StatusTone } {
+export function onboardingChip(item: Pick<OnboardingItem, "displayState" | "approvalsRecorded" | "approvalsRequired" | "approvedByMe">): { text: ReactNode; tone: StatusTone } {
   if (item.displayState === "AwaitingApproval") {
     const params = { recorded: formatNumber(item.approvalsRecorded), required: formatNumber(item.approvalsRequired) };
     return { text: item.approvedByMe ? currentText("console.common.approvalsChipYouApproved", params) : currentText("console.common.approvalsChip", params), tone: Number(item.approvalsRecorded) > 0 ? "warning" : "neutral" };
   }
-  return { text: stateLabel(item.displayState), tone: displayStateTone(item.displayState) };
+  return { text: stateNode(item.displayState), tone: displayStateTone(item.displayState) };
 }
 
 function OnboardingCard({ r }: { r: OnboardingItem }) {

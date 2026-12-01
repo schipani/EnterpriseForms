@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type OnboardingDecisionKind, type OnboardingDecisionResponse, type OnboardingDetail } from "../api/client";
 import { refusalMessage } from "../app/errors";
 import { LocalizedTextView } from "../app/ErrorText";
-import { closureReasonLabel, formatDateTime, formatNumber, identitySummary, keyCustodyDetail, stateLabel, verificationMethodLabel } from "../app/format";
+import { formatDateTime, formatNumber, identitySummary, keyCustodyDetail } from "../app/format";
+import { closureReasonNode, stateNode, Template, verificationMethodNode } from "../app/labels";
 import { navigate, organizationPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { t as currentText, useText } from "../i18n";
@@ -266,8 +267,8 @@ function DetailBody({
       <Card title={t("console.common.progress")}>
         <Stepper displayState={data.displayState} />
         <p className="text-sm">
-          {t("console.common.statusLabel")} <Badge tone={stateTone}>{stateLabel(data.displayState)}</Badge>
-          {closed && data.closureReason ? <span> · {closureReasonLabel(data.closureReason)}</span> : null}
+          {t("console.common.statusLabel")} <Badge tone={stateTone}>{stateNode(data.displayState)}</Badge>
+          {closed && data.closureReason ? <span> · {closureReasonNode(data.closureReason)}</span> : null}
         </p>
         {closed && data.closureJustification ? <p className="whitespace-pre-wrap text-sm">{data.closureJustification}</p> : null}
         {data.lastInitializationFailureCode ? (
@@ -306,11 +307,11 @@ function DetailBody({
                   <li key={a.approvalId} className={`rounded-control border border-line p-3 ${inactive ? "bg-page text-muted" : ""}`}>
                     <p className="font-medium">
                       <span className={inactive ? "line-through" : ""}>{a.operatorDisplayName}</span> {a.isMine ? <Badge tone="info">{t("console.common.you")}</Badge> : null}{" "}
-                      <Badge tone={inactive ? "neutral" : "success"}>{stateLabel(a.state)}</Badge>
+                      <Badge tone={inactive ? "neutral" : "success"}>{stateNode(a.state)}</Badge>
                     </p>
                     <p className="text-help text-muted">{formatDateTime(a.recordedOn)}</p>
                     <p className={`mt-1 whitespace-pre-wrap text-sm ${inactive ? "line-through" : ""}`}>{a.justification}</p>
-                    {inactive && a.closureReason ? <p className="mt-1 text-help">{t("console.common.reason", { reason: closureReasonLabel(a.closureReason) })}</p> : null}
+                    {inactive && a.closureReason ? <p className="mt-1 text-help"><Template messageKey="console.common.reason" values={{ reason: closureReasonNode(a.closureReason) }} /></p> : null}
                   </li>
                 );
               })}
@@ -328,7 +329,7 @@ function DetailBody({
                 <p className="break-words text-help text-muted">
                   {identity.subject} · {identity.issuer}
                 </p>
-                <p className="text-help">{t("console.common.verifiedBy", { method: verificationMethodLabel(o.verificationMethod), reference: o.verificationReference })}</p>
+                <p className="text-help"><Template messageKey="console.common.verifiedBy" values={{ method: verificationMethodNode(o.verificationMethod), reference: o.verificationReference }} /></p>
                 {o.memberOfOtherOrganizations ? <p className="text-help">{t("console.onboardingDetail.memberElsewhere")}</p> : null}
               </li>
             );
@@ -341,7 +342,7 @@ function DetailBody({
           <DescriptionList
             items={[
               { term: t("console.onboardingDetail.keyName"), detail: <code className="break-all">{custody.keyName}</code> },
-              { term: t("console.onboardingDetail.keyStatus"), detail: <Badge tone={custody.status === "Ready" ? "success" : custody.status === "Missing" ? "warning" : "danger"}>{stateLabel(custody.status)}</Badge> },
+              { term: t("console.onboardingDetail.keyStatus"), detail: <Badge tone={custody.status === "Ready" ? "success" : custody.status === "Missing" ? "warning" : "danger"}>{stateNode(custody.status)}</Badge> },
               ...(data.keyCustodyExpiresOn ? [{ term: t("console.onboardingDetail.custodyDeadline"), detail: formatDateTime(data.keyCustodyExpiresOn) }] : []),
             ]}
           />
@@ -382,7 +383,7 @@ function DetailBody({
           </p>
           <DescriptionList
             items={[
-              { term: t("console.common.status"), detail: <Badge tone={displayStateTone(data.activation.status)}>{stateLabel(data.activation.status)}</Badge> },
+              { term: t("console.common.status"), detail: <Badge tone={displayStateTone(data.activation.status)}>{stateNode(data.activation.status)}</Badge> },
               { term: t("console.common.authorizationRevision"), detail: String(data.activation.authorizationRevision) },
               { term: t("console.common.projectionAppliedRevision"), detail: String(data.activation.projectionAppliedRevision) },
             ]}

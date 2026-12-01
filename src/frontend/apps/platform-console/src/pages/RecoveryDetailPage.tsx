@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type RecoveryDecisionKind, type RecoveryDecisionResponse, type RecoveryDetail } from "../api/client";
 import { refusalMessage } from "../app/errors";
-import { closureReasonLabel, formatDateTime, formatNumber, identitySummary, stateLabel, unavailabilityReasonLabel, verificationMethodLabel } from "../app/format";
+import { formatDateTime, formatNumber, identitySummary } from "../app/format";
+import { closureReasonNode, stateNode, Template, unavailabilityReasonNode, verificationMethodNode } from "../app/labels";
 import { navigate, organizationPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { t as currentText, useText } from "../i18n";
@@ -255,8 +256,8 @@ function DetailBody({
         }
       >
         <p className="text-sm">
-          {t("console.common.statusLabel")} <Badge tone={recoveryStateTone(display)}>{stateLabel(display)}</Badge>
-          {data.closureReason ? <span> · {closureReasonLabel(data.closureReason)}</span> : null}
+          {t("console.common.statusLabel")} <Badge tone={recoveryStateTone(display)}>{stateNode(display)}</Badge>
+          {data.closureReason ? <span> · {closureReasonNode(data.closureReason)}</span> : null}
         </p>
         <p className="text-sm">
           {t("console.recoveryDetail.approvalsRecordedLabel")} <span data-testid="approval-progress">{t("console.common.countOf", { recorded, required })}</span>
@@ -332,11 +333,11 @@ function DetailBody({
                   <li key={a.approvalId} className={`rounded-control border border-line p-3 ${inactive ? "bg-page text-muted" : ""}`}>
                     <p className="font-medium">
                       <span className={inactive ? "line-through" : ""}>{a.operatorDisplayName}</span> {a.isMine ? <Badge tone="info">{t("console.common.you")}</Badge> : null}{" "}
-                      <Badge tone={inactive ? "neutral" : "success"}>{stateLabel(a.state)}</Badge>
+                      <Badge tone={inactive ? "neutral" : "success"}>{stateNode(a.state)}</Badge>
                     </p>
                     <p className="text-help text-muted">{formatDateTime(a.recordedOn)}</p>
                     <p className={`mt-1 whitespace-pre-wrap text-sm ${inactive ? "line-through" : ""}`}>{a.justification}</p>
-                    {inactive && a.closureReason ? <p className="mt-1 text-help">{t("console.common.reason", { reason: closureReasonLabel(a.closureReason) })}</p> : null}
+                    {inactive && a.closureReason ? <p className="mt-1 text-help"><Template messageKey="console.common.reason" values={{ reason: closureReasonNode(a.closureReason) }} /></p> : null}
                   </li>
                 );
               })}
@@ -380,7 +381,7 @@ function DetailBody({
                 <p className="break-words text-help text-muted">
                   {identity.subject} · {identity.issuer}
                 </p>
-                <p className="text-help">{t("console.common.verifiedBy", { method: verificationMethodLabel(s.verificationMethod), reference: s.verificationReference ?? "" })}</p>
+                <p className="text-help"><Template messageKey="console.common.verifiedBy" values={{ method: verificationMethodNode(s.verificationMethod), reference: s.verificationReference ?? "" }} /></p>
               </li>
             );
           })}
@@ -395,7 +396,7 @@ function DetailBody({
                 <li key={s.authorityUserId} className="rounded-control border border-line p-3">
                   <p className="break-words font-medium">{identity.subject}</p>
                   <p className="break-words text-help text-muted">{identity.issuer}</p>
-                  <p className="text-help">{t("console.recoveryDetail.declaredReason", { reason: unavailabilityReasonLabel(s.unavailabilityReason), evidence: s.evidenceReference ?? "" })}</p>
+                  <p className="text-help"><Template messageKey="console.recoveryDetail.declaredReason" values={{ reason: unavailabilityReasonNode(s.unavailabilityReason), evidence: s.evidenceReference ?? "" }} /></p>
                   {s.evidenceSummary ? <p className="mt-1 whitespace-pre-wrap text-sm">{s.evidenceSummary}</p> : null}
                 </li>
               );
@@ -410,7 +411,7 @@ function DetailBody({
           </p>
           <DescriptionList
             items={[
-              { term: t("console.common.status"), detail: <Badge tone={data.activation.status === "Active" ? "success" : "info"}>{stateLabel(data.activation.status)}</Badge> },
+              { term: t("console.common.status"), detail: <Badge tone={data.activation.status === "Active" ? "success" : "info"}>{stateNode(data.activation.status)}</Badge> },
               { term: t("console.common.authorizationRevision"), detail: String(data.activation.authorizationRevision) },
               { term: t("console.common.projectionAppliedRevision"), detail: String(data.activation.projectionAppliedRevision) },
             ]}

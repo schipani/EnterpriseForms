@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { consoleApi, type RequestItem } from "../api/client";
 import { describeError } from "../app/errors";
 import { ErrorText } from "../app/ErrorText";
-import { approvalChip, formatDateTime, identitySummary, roleLabel, STATUS_FILTERS, statusFilterOptions } from "../app/format";
+import { approvalChip, formatDateTime, identitySummary, STATUS_FILTERS, statusFilterOptions } from "../app/format";
+import { RoleLabel } from "../app/labels";
 import { navigate, reviewPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { useText } from "../i18n";
@@ -49,7 +50,9 @@ function RequestCard({ r }: { r: RequestItem }) {
           <dt className="break-words text-muted">{t("console.common.organization")}</dt>
           <dd className="break-words">{r.organizationDisplayName}</dd>
           <dt className="break-words text-muted">{t("console.approvals.requestedRole")}</dt>
-          <dd>{roleLabel(r.initialRoleName)}</dd>
+          <dd>
+            <RoleLabel role={r.initialRoleName} />
+          </dd>
           <dt className="break-words text-muted">{t("console.approvals.requested")}</dt>
           <dd>{formatDateTime(r.requestedOn)}</dd>
           <dt className="break-words text-muted">{t("console.common.expires")}</dt>
@@ -126,7 +129,7 @@ export function ApprovalsPage() {
         );
       },
     },
-    { key: "role", header: t("console.approvals.requestedRole"), render: (r) => roleLabel(r.initialRoleName) },
+    { key: "role", header: t("console.approvals.requestedRole"), render: (r) => <RoleLabel role={r.initialRoleName} /> },
     { key: "requested", header: t("console.approvals.requested"), render: (r) => formatDateTime(r.requestedOn) },
     { key: "expires", header: t("console.common.expires"), render: (r) => formatDateTime(r.expiresOn) },
     {

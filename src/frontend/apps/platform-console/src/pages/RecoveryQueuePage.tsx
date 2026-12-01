@@ -1,8 +1,9 @@
 import { Badge, Button, Card, DataTable, EmptyState, LoadingBlock, Pager, Select, TextInput, useDebouncedValue, type DataTableColumn } from "@enterpriseforms/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { consoleApi, type RecoveryItem } from "../api/client";
-import { formatDateTime, formatNumber, stateLabel, type StateTone as StatusTone } from "../app/format";
+import { formatDateTime, formatNumber, type StateTone as StatusTone } from "../app/format";
+import { stateNode } from "../app/labels";
 import { navigate, organizationPath, recoveryPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { lookup, t as currentText, useText } from "../i18n";
@@ -17,12 +18,12 @@ export const recoveryStateTone = (state: string): StatusTone =>
   state === "Recovered" ? "success" : state === "BlockedByObjection" ? "danger" : state === "Cancelled" || state === "Expired" || state === "Invalidated" ? "neutral" : state === "ReadyForRecovery" || state === "Recovering" ? "info" : "warning";
 
 /** Progress in words from the Authority's own numbers; the colour only repeats it. */
-export function recoveryChip(item: Pick<RecoveryItem, "displayState" | "approvalsRecorded" | "approvalsRequired" | "approvedByMe">): { text: string; tone: StatusTone } {
+export function recoveryChip(item: Pick<RecoveryItem, "displayState" | "approvalsRecorded" | "approvalsRequired" | "approvedByMe">): { text: ReactNode; tone: StatusTone } {
   if (item.displayState === "AwaitingApprovals") {
     const params = { recorded: formatNumber(item.approvalsRecorded), required: formatNumber(item.approvalsRequired) };
     return { text: item.approvedByMe ? currentText("console.common.approvalsChipYouApproved", params) : currentText("console.common.approvalsChip", params), tone: Number(item.approvalsRecorded) > 0 ? "warning" : "neutral" };
   }
-  return { text: stateLabel(item.displayState), tone: recoveryStateTone(item.displayState) };
+  return { text: stateNode(item.displayState), tone: recoveryStateTone(item.displayState) };
 }
 
 function RecoveryCard({ r }: { r: RecoveryItem }) {
