@@ -3,8 +3,9 @@ import { PageHeader, Select, getActiveFormatter, useFormatter } from "@enterpris
 import { useState } from "react";
 import { SecurityMonitoringSection } from "../../security-operations";
 import { WelcomeDashboardCard } from "../../support";
-import { DashboardAnalytics, PERIOD_OPTIONS, type DashboardPeriod } from "../components/DashboardAnalytics";
+import { DashboardAnalytics, usePeriodOptions, type DashboardPeriod } from "../components/DashboardAnalytics";
 import { ActivitySection, FormsSection, RecordsSection, UploadsSection } from "../components/DashboardSections";
+import { useText } from "../i18n";
 
 /**
  * PG-006 dashboard: summary KPIs and charts, then independently loading, searchable, server-paged sections (15 rows),
@@ -14,17 +15,19 @@ import { ActivitySection, FormsSection, RecordsSection, UploadsSection } from ".
  */
 export function DashboardPage() {
   useFormatter();
+  const t = useText();
   const session = useSession();
+  const periodOptions = usePeriodOptions();
   const [period, setPeriod] = useState<DashboardPeriod>(30);
   const today = getActiveFormatter().longDate(new Date());
   return (
     <>
       <PageHeader
-        title={`Welcome, ${session.session?.displayName ?? ""}`}
-        lead={`${session.session?.organizationDisplayName ?? ""}${session.session?.organizationDisplayName ? " · " : ""}${today}`}
+        title={t("dashboard.page.welcome", { name: session.session?.displayName ?? "" })}
+        lead={session.session?.organizationDisplayName ? t("dashboard.page.leadWithOrganization", { organization: session.session.organizationDisplayName, date: today }) : today}
         actions={
           <div className="w-44">
-            <Select label="Period" value={String(period)} options={PERIOD_OPTIONS} helpText="Charts and period counts" onValueChange={(value) => setPeriod(Number(value) as DashboardPeriod)} />
+            <Select label={t("dashboard.page.period")} value={String(period)} options={periodOptions} helpText={t("dashboard.page.periodHelp")} onValueChange={(value) => setPeriod(Number(value) as DashboardPeriod)} />
           </div>
         }
       />

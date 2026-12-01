@@ -5,6 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { RECORD_STATUSES, parseLookupInput, recordStatusLabel } from "../../form-records";
+import { formNameText, FormName } from "../i18n/formName";
+import { has, t as text, useText } from "../i18n";
 import { DashboardSection, useCursorRestart, usePageCursor } from "./DashboardSection";
 
 /** Every dashboard list shows 15 rows per page by default (server-side). */
@@ -19,6 +21,7 @@ const recordStatusTone = (status: string) => (status === "Submitted" ? "success"
 /** My Records (exact reference/ID lookup, status and form filters). The full search lives on the My Records page. */
 export function RecordsSection() {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("all");
@@ -48,28 +51,28 @@ export function RecordsSection() {
   return (
     <DashboardSection
       id="dashboard-records"
-      title="My records"
-      description="Records you own or that are shared with you, most recently changed first."
-      fullPage={{ to: "/app/records", label: "Advanced search in My Records" }}
+      title={t("dashboard.records.title")}
+      description={t("dashboard.records.description")}
+      fullPage={{ to: "/app/records", label: t("dashboard.records.fullPage") }}
       filtered={filtered}
       onClear={() => paging.change(() => (setText(""), setStatus("all"), setForm("all")))}
       filters={
         <>
           <TextInput
-            label="Find a record"
-            placeholder="REC-1A2B3C4D or record ID"
+            label={t("dashboard.records.find")}
+            placeholder={t("dashboard.records.findPlaceholder")}
             value={text}
             autoComplete="off"
             spellCheck={false}
-            error={invalidSearch ? "Enter a record reference such as REC-1A2B3C4D or a full record ID." : undefined}
+            error={invalidSearch ? t("dashboard.records.findInvalid") : undefined}
             onChange={(event) => paging.change(() => setText(event.target.value))}
           />
           <div className={filterGrid}>
-            <Select label="Status" value={status} options={[{ value: "all", label: "All statuses" }, ...RECORD_STATUSES.map((s) => ({ value: s, label: recordStatusLabel(s) }))]} onValueChange={(value) => paging.change(() => setStatus(value))} />
+            <Select label={t("dashboard.common.status")} value={status} options={[{ value: "all", label: t("dashboard.common.allStatuses") }, ...RECORD_STATUSES.map((s) => ({ value: s, label: recordStatusLabel(s) }))]} onValueChange={(value) => paging.change(() => setStatus(value))} />
             <Select
-              label="Form"
+              label={t("dashboard.common.form")}
               value={form}
-              options={[{ value: "all", label: "All forms" }, ...(form !== "all" && !formOptions.some((f) => f.formDefinitionId === form) ? [{ value: form, label: "Selected form" }] : []), ...formOptions.map((f) => ({ value: f.formDefinitionId, label: f.formDefinitionName || "Unnamed form" }))]}
+              options={[{ value: "all", label: t("dashboard.records.allForms") }, ...(form !== "all" && !formOptions.some((f) => f.formDefinitionId === form) ? [{ value: form, label: t("dashboard.records.selectedForm") }] : []), ...formOptions.map((f) => ({ value: f.formDefinitionId, label: f.formDefinitionName ? formNameText(f.formDefinitionName) : t("dashboard.common.unnamedForm") }))]}
               onValueChange={(value) => paging.change(() => setForm(value))}
             />
           </div>
@@ -80,22 +83,22 @@ export function RecordsSection() {
       onRetry={() => void records.refetch()}
       page={data ? { totalCount: data.totalCount, pageStart: data.pageStart, pageSize: data.pageSize, nextToken: data.continuationToken ?? null, previousToken: data.previousToken ?? null } : undefined}
       itemCount={data?.items.length ?? 0}
-      noun="records"
+      noun={t("dashboard.records.noun")}
       busy={records.isFetching}
       onPage={paging.setCursor}
     >
       {data && Number(data.totalCount) === 0 ? (
-        <EmptyState title={filtered ? "No records match" : "No records yet"}>{filtered ? "Check the reference, or try another status or form." : "Records you create, and records shared with you, appear here."}</EmptyState>
+        <EmptyState title={filtered ? t("dashboard.records.noneMatch") : t("dashboard.records.noneYet")}>{filtered ? t("dashboard.records.noneMatchHelp") : t("dashboard.records.noneYetHelp")}</EmptyState>
       ) : null}
       {data && Number(data.totalCount) > 0 ? (
         <DataTable<RecordListItemResponse>
-          caption="My records list"
+          caption={t("dashboard.records.caption")}
           rows={[...data.items]}
           rowKey={(row) => row.formRecordId}
           columns={[
             {
               key: "reference",
-              header: "Record",
+              header: t("dashboard.records.columnRecord"),
               isRowHeader: true,
               render: (row) => (
                 <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }} className="font-mono underline-offset-4 hover:underline">
@@ -103,9 +106,9 @@ export function RecordsSection() {
                 </Link>
               ),
             },
-            { key: "form", header: "Form", render: (row) => row.formDefinitionName || "Unnamed form" },
-            { key: "status", header: "Status", render: (row) => <Badge tone={recordStatusTone(row.recordStatus)}>{recordStatusLabel(row.recordStatus)}</Badge> },
-            { key: "changed", header: "Last changed", render: (row) => <span className="whitespace-nowrap">{formatInstant(row.modifiedOn)}</span> },
+            { key: "form", header: t("dashboard.common.form"), render: (row) => (row.formDefinitionName ? <FormName name={row.formDefinitionName} /> : t("dashboard.common.unnamedForm")) },
+            { key: "status", header: t("dashboard.common.status"), render: (row) => <Badge tone={recordStatusTone(row.recordStatus)}>{recordStatusLabel(row.recordStatus)}</Badge> },
+            { key: "changed", header: t("dashboard.records.columnLastChanged"), render: (row) => <span className="whitespace-nowrap">{formatInstant(row.modifiedOn)}</span> },
           ]}
         />
       ) : null}
@@ -113,18 +116,31 @@ export function RecordsSection() {
   );
 }
 
+/** Upload status groups by server code; the label comes from the catalog (`dashboard.uploads.status.<code>`). */
 const UPLOAD_GROUPS = [
-  { value: "InProgress", label: "In progress", tone: "info" },
-  { value: "Completed", label: "Completed", tone: "success" },
-  { value: "Failed", label: "Failed", tone: "danger" },
-  { value: "Cancelled", label: "Cancelled or expired", tone: "neutral" },
+  { value: "InProgress", tone: "info" },
+  { value: "Completed", tone: "success" },
+  { value: "Failed", tone: "danger" },
+  { value: "Cancelled", tone: "neutral" },
 ] as const;
 
-const formatBytes = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
+const uploadGroupLabel = (code: string) => (has(`dashboard.uploads.status.${code}`) ? text(`dashboard.uploads.status.${code}` as "dashboard.uploads.status.Completed") : code);
+
+/** A size in bytes, kilobytes or megabytes; the number through the shared formatter, the unit from the catalog. */
+const formatBytes = (bytes: number) => {
+  const formatter = getActiveFormatter();
+  const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  return bytes < 1024
+    ? text("dashboard.uploads.sizeBytes", { size: formatter.number(bytes) })
+    : bytes < 1024 * 1024
+      ? text("dashboard.uploads.sizeKilobytes", { size: formatter.number(bytes / 1024, oneDecimal) })
+      : text("dashboard.uploads.sizeMegabytes", { size: formatter.number(bytes / (1024 * 1024), oneDecimal) });
+};
 
 /** The caller's own uploads: file name search, status and date filters. */
 export function UploadsSection() {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("all");
@@ -149,20 +165,20 @@ export function UploadsSection() {
   return (
     <DashboardSection
       id="dashboard-uploads"
-      title="Upload activity"
-      description="Your own uploads and their processing outcome, newest first."
-      fullPage={{ to: "/app/uploads", label: "Upload Center" }}
+      title={t("dashboard.uploads.title")}
+      description={t("dashboard.uploads.description")}
+      fullPage={{ to: "/app/uploads", label: t("dashboard.uploads.fullPage") }}
       filtered={filtered}
       onClear={() => paging.change(() => (setText(""), setStatus("all"), setFromDate(""), setToDate("")))}
       filters={
         <>
           <div className={filterGrid}>
-            <TextInput label="File name" placeholder="Search file names" value={text} autoComplete="off" onChange={(event) => paging.change(() => setText(event.target.value))} />
-            <Select label="Status" value={status} options={[{ value: "all", label: "All statuses" }, ...UPLOAD_GROUPS.map((g) => ({ value: g.value, label: g.label }))]} onValueChange={(value) => paging.change(() => setStatus(value))} />
+            <TextInput label={t("dashboard.uploads.fileName")} placeholder={t("dashboard.uploads.fileNamePlaceholder")} value={text} autoComplete="off" onChange={(event) => paging.change(() => setText(event.target.value))} />
+            <Select label={t("dashboard.common.status")} value={status} options={[{ value: "all", label: t("dashboard.common.allStatuses") }, ...UPLOAD_GROUPS.map((g) => ({ value: g.value, label: uploadGroupLabel(g.value) }))]} onValueChange={(value) => paging.change(() => setStatus(value))} />
           </div>
           <div className={filterGrid}>
-            <TextInput label="From" type="date" value={fromDate} max={toDate || undefined} onChange={(event) => paging.change(() => setFromDate(event.target.value))} />
-            <TextInput label="To" type="date" value={toDate} min={fromDate || undefined} onChange={(event) => paging.change(() => setToDate(event.target.value))} />
+            <TextInput label={t("dashboard.common.from")} type="date" value={fromDate} max={toDate || undefined} onChange={(event) => paging.change(() => setFromDate(event.target.value))} />
+            <TextInput label={t("dashboard.common.to")} type="date" value={toDate} min={fromDate || undefined} onChange={(event) => paging.change(() => setToDate(event.target.value))} />
           </div>
         </>
       }
@@ -171,20 +187,20 @@ export function UploadsSection() {
       onRetry={() => void uploads.refetch()}
       page={data}
       itemCount={data?.items.length ?? 0}
-      noun="uploads"
+      noun={t("dashboard.uploads.noun")}
       busy={uploads.isFetching}
       onPage={paging.setCursor}
     >
-      {data && Number(data.totalCount) === 0 ? <EmptyState title={filtered ? "No uploads match" : "No uploads yet"}>{filtered ? "Try another file name, status or date range." : "Documents you upload to records appear here."}</EmptyState> : null}
+      {data && Number(data.totalCount) === 0 ? <EmptyState title={filtered ? t("dashboard.uploads.noneMatch") : t("dashboard.uploads.noneYet")}>{filtered ? t("dashboard.uploads.noneMatchHelp") : t("dashboard.uploads.noneYetHelp")}</EmptyState> : null}
       {data && Number(data.totalCount) > 0 ? (
         <DataTable<DashboardUploadItemResponse>
-          caption="Upload activity list"
+          caption={t("dashboard.uploads.caption")}
           rows={[...data.items]}
           rowKey={(row) => row.uploadSessionId}
           columns={[
             {
               key: "file",
-              header: "File",
+              header: t("dashboard.uploads.columnFile"),
               isRowHeader: true,
               render: (row) => (
                 <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }} className="break-all underline-offset-4 hover:underline">
@@ -194,14 +210,14 @@ export function UploadsSection() {
             },
             {
               key: "status",
-              header: "Status",
+              header: t("dashboard.common.status"),
               render: (row) => {
                 const group = UPLOAD_GROUPS.find((g) => g.value === row.statusGroup);
-                return <Badge tone={group?.tone ?? "neutral"}>{group?.label ?? row.statusGroup}</Badge>;
+                return <Badge tone={group?.tone ?? "neutral"}>{uploadGroupLabel(row.statusGroup)}</Badge>;
               },
             },
-            { key: "started", header: "Started", render: (row) => <span className="whitespace-nowrap">{formatInstant(row.sessionCreatedOn)}</span> },
-            { key: "size", header: "Size", render: (row) => <span className="tabular-nums">{formatBytes(Number(row.declaredSizeBytes))}</span> },
+            { key: "started", header: t("dashboard.uploads.columnStarted"), render: (row) => <span className="whitespace-nowrap">{formatInstant(row.sessionCreatedOn)}</span> },
+            { key: "size", header: t("dashboard.uploads.columnSize"), render: (row) => <span className="tabular-nums">{formatBytes(Number(row.declaredSizeBytes))}</span> },
           ]}
         />
       ) : null}
@@ -209,15 +225,22 @@ export function UploadsSection() {
   );
 }
 
+/** Activity outcomes by server code; the label comes from the catalog (`dashboard.activity.outcome.<code>`). */
 const OUTCOMES = [
-  { value: "Success", label: "Succeeded", tone: "success" },
-  { value: "Failed", label: "Failed", tone: "danger" },
-  { value: "Denied", label: "Denied", tone: "warning" },
+  { value: "Success", tone: "success" },
+  { value: "Failed", tone: "danger" },
+  { value: "Denied", tone: "warning" },
 ] as const;
+
+const outcomeLabel = (code: string) => (has(`dashboard.activity.outcome.${code}`) ? text(`dashboard.activity.outcome.${code}` as "dashboard.activity.outcome.Success") : code);
+
+/** An audit category code's label; an uncatalogued (future) category shows its code, never English prose. */
+const categoryLabel = (code: string) => (has(`dashboard.activity.category.${code}`) ? text(`dashboard.activity.category.${code}` as "dashboard.activity.category.Record") : code);
 
 /** The caller's own activity (audit events): type, outcome and date filters. */
 export function ActivitySection() {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const [category, setCategory] = useState("all");
   const [outcome, setOutcome] = useState("all");
@@ -242,25 +265,25 @@ export function ActivitySection() {
   return (
     <DashboardSection
       id="dashboard-activity"
-      title="Recent personal activity"
-      description="What you did in the application, newest first."
-      fullPage={{ to: "/app/activity", label: "My activity" }}
+      title={t("dashboard.activity.title")}
+      description={t("dashboard.activity.description")}
+      fullPage={{ to: "/app/activity", label: t("dashboard.activity.fullPage") }}
       filtered={filtered}
       onClear={() => paging.change(() => (setCategory("all"), setOutcome("all"), setFromDate(""), setToDate("")))}
       filters={
         <>
           <div className={filterGrid}>
             <Select
-              label="Activity type"
+              label={t("dashboard.activity.type")}
               value={category}
-              options={[{ value: "all", label: "All types" }, ...(category !== "all" && !categories.includes(category) ? [{ value: category, label: category }] : []), ...categories.map((c) => ({ value: c, label: c }))]}
+              options={[{ value: "all", label: t("dashboard.activity.allTypes") }, ...(category !== "all" && !categories.includes(category) ? [{ value: category, label: categoryLabel(category) }] : []), ...categories.map((c) => ({ value: c, label: categoryLabel(c) }))]}
               onValueChange={(value) => paging.change(() => setCategory(value))}
             />
-            <Select label="Outcome" value={outcome} options={[{ value: "all", label: "All outcomes" }, ...OUTCOMES.map((o) => ({ value: o.value, label: o.label }))]} onValueChange={(value) => paging.change(() => setOutcome(value))} />
+            <Select label={t("dashboard.activity.outcome")} value={outcome} options={[{ value: "all", label: t("dashboard.activity.allOutcomes") }, ...OUTCOMES.map((o) => ({ value: o.value, label: outcomeLabel(o.value) }))]} onValueChange={(value) => paging.change(() => setOutcome(value))} />
           </div>
           <div className={filterGrid}>
-            <TextInput label="From" type="date" value={fromDate} max={toDate || undefined} onChange={(event) => paging.change(() => setFromDate(event.target.value))} />
-            <TextInput label="To" type="date" value={toDate} min={fromDate || undefined} onChange={(event) => paging.change(() => setToDate(event.target.value))} />
+            <TextInput label={t("dashboard.common.from")} type="date" value={fromDate} max={toDate || undefined} onChange={(event) => paging.change(() => setFromDate(event.target.value))} />
+            <TextInput label={t("dashboard.common.to")} type="date" value={toDate} min={fromDate || undefined} onChange={(event) => paging.change(() => setToDate(event.target.value))} />
           </div>
         </>
       }
@@ -269,26 +292,27 @@ export function ActivitySection() {
       onRetry={() => void activity.refetch()}
       page={data}
       itemCount={data?.items.length ?? 0}
-      noun="events"
+      noun={t("dashboard.activity.noun")}
       busy={activity.isFetching}
       onPage={paging.setCursor}
     >
-      {data && Number(data.totalCount) === 0 ? <EmptyState title={filtered ? "No activity matches" : "No activity yet"}>{filtered ? "Try another type, outcome or date range." : "Your actions in the application appear here."}</EmptyState> : null}
+      {data && Number(data.totalCount) === 0 ? <EmptyState title={filtered ? t("dashboard.activity.noneMatch") : t("dashboard.activity.noneYet")}>{filtered ? t("dashboard.activity.noneMatchHelp") : t("dashboard.activity.noneYetHelp")}</EmptyState> : null}
       {data && Number(data.totalCount) > 0 ? (
         <DataTable<AuditEventResponse>
-          caption="Recent personal activity list"
+          caption={t("dashboard.activity.caption")}
           rows={[...data.items]}
           rowKey={(row) => row.auditEventId}
           columns={[
-            { key: "when", header: "When", isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.eventOccurredOn)}</span> },
-            { key: "what", header: "Activity", render: (row) => row.eventDescription },
-            { key: "type", header: "Type", render: (row) => row.eventCategory },
+            { key: "when", header: t("dashboard.activity.columnWhen"), isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.eventOccurredOn)}</span> },
+            // The stored description is immutable audit evidence in its source language (English): shown unaltered and marked as such.
+            { key: "what", header: t("dashboard.activity.columnActivity"), render: (row) => <span lang="en">{row.eventDescription}</span> },
+            { key: "type", header: t("dashboard.activity.columnType"), render: (row) => categoryLabel(row.eventCategory) },
             {
               key: "outcome",
-              header: "Outcome",
+              header: t("dashboard.activity.outcome"),
               render: (row) => {
                 const known = OUTCOMES.find((o) => o.value === row.eventOutcome);
-                return <Badge tone={known?.tone ?? "neutral"}>{known?.label ?? row.eventOutcome}</Badge>;
+                return <Badge tone={known?.tone ?? "neutral"}>{outcomeLabel(row.eventOutcome)}</Badge>;
               },
             },
           ]}
@@ -301,6 +325,7 @@ export function ActivitySection() {
 /** Forms the caller may use (create records) or design, by name. */
 export function FormsSection() {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const session = useSession();
   const designer = session.hasCapability("forms.design");
@@ -326,28 +351,28 @@ export function FormsSection() {
   return (
     <DashboardSection
       id="dashboard-forms"
-      title="Permitted forms"
-      description="Forms you can use to create records, or design, by name."
-      fullPage={{ to: "/app/forms", label: "All forms" }}
+      title={t("dashboard.forms.title")}
+      description={t("dashboard.forms.description")}
+      fullPage={{ to: "/app/forms", label: t("dashboard.forms.fullPage") }}
       filtered={filtered}
       onClear={() => paging.change(() => (setText(""), setAccess("all"), setStatus("all")))}
       filters={
         <>
-          <TextInput label="Form name" placeholder="Search forms" value={text} autoComplete="off" onChange={(event) => paging.change(() => setText(event.target.value))} />
+          <TextInput label={t("dashboard.forms.name")} placeholder={t("dashboard.forms.namePlaceholder")} value={text} autoComplete="off" onChange={(event) => paging.change(() => setText(event.target.value))} />
           <div className={filterGrid}>
             <Select
-              label="Access"
+              label={t("dashboard.forms.access")}
               value={access}
-              options={[{ value: "all", label: "Any access" }, { value: "create", label: "Can create records" }, ...(designer ? [{ value: "design", label: "Can design" }] : [])]}
+              options={[{ value: "all", label: t("dashboard.forms.anyAccess") }, { value: "create", label: t("dashboard.forms.canCreate") }, ...(designer ? [{ value: "design", label: t("dashboard.forms.canDesign") }] : [])]}
               onValueChange={(value) => paging.change(() => setAccess(value))}
             />
             <Select
-              label="Status"
+              label={t("dashboard.common.status")}
               value={status}
               options={[
-                { value: "all", label: "All statuses" },
-                { value: "published", label: "Published" },
-                { value: "unpublished", label: "Not published" },
+                { value: "all", label: t("dashboard.common.allStatuses") },
+                { value: "published", label: t("dashboard.forms.published") },
+                { value: "unpublished", label: t("dashboard.forms.notPublished") },
               ]}
               onValueChange={(value) => paging.change(() => setStatus(value))}
             />
@@ -359,35 +384,35 @@ export function FormsSection() {
       onRetry={() => void forms.refetch()}
       page={data}
       itemCount={data?.items.length ?? 0}
-      noun="forms"
+      noun={t("dashboard.forms.noun")}
       busy={forms.isFetching}
       onPage={paging.setCursor}
     >
-      {data && Number(data.totalCount) === 0 ? <EmptyState title={filtered ? "No forms match" : "No forms available"}>{filtered ? "Try another name, access or status." : "Forms you are allowed to use or design appear here."}</EmptyState> : null}
+      {data && Number(data.totalCount) === 0 ? <EmptyState title={filtered ? t("dashboard.forms.noneMatch") : t("dashboard.forms.noneYet")}>{filtered ? t("dashboard.forms.noneMatchHelp") : t("dashboard.forms.noneYetHelp")}</EmptyState> : null}
       {data && Number(data.totalCount) > 0 ? (
         <DataTable<FormDefinitionSummaryResponse>
-          caption="Permitted forms list"
+          caption={t("dashboard.forms.caption")}
           rows={[...data.items]}
           rowKey={(row) => row.formDefinitionId}
           stickyActions
           columns={[
-            { key: "name", header: "Form", isRowHeader: true, render: (row) => row.formDefinitionName || "Unnamed form" },
-            { key: "version", header: "Version", render: (row) => (row.currentVersionNumber === null || row.currentVersionNumber === undefined ? <Badge tone="neutral">Not published</Badge> : `v${String(row.currentVersionNumber)}`) },
-            { key: "access", header: "Access", render: (row) => [row.canCreateRecord ? "Create records" : null, row.canDesign ? "Design" : null].filter(Boolean).join(" · ") },
+            { key: "name", header: t("dashboard.common.form"), isRowHeader: true, render: (row) => (row.formDefinitionName ? <FormName name={row.formDefinitionName} /> : t("dashboard.common.unnamedForm")) },
+            { key: "version", header: t("dashboard.forms.columnVersion"), render: (row) => (row.currentVersionNumber === null || row.currentVersionNumber === undefined ? <Badge tone="neutral">{t("dashboard.forms.notPublished")}</Badge> : t("dashboard.forms.versionNumber", { version: String(row.currentVersionNumber) })) },
+            { key: "access", header: t("dashboard.forms.access"), render: (row) => [row.canCreateRecord ? t("dashboard.forms.accessCreate") : null, row.canDesign ? t("dashboard.forms.accessDesign") : null].filter(Boolean).join(t("dashboard.forms.accessSeparator")) },
             {
               key: "actions",
-              header: "Actions",
+              header: t("dashboard.forms.columnActions"),
               isActions: true,
               render: (row) => (
                 <span className="flex justify-end gap-3">
                   {row.canCreateRecord && row.currentVersionNumber !== null && row.currentVersionNumber !== undefined ? (
-                    <Link to="/app/forms/$formDefinitionId/records/new" params={{ formDefinitionId: row.formDefinitionId }} className="underline underline-offset-4" aria-label={`New record for ${row.formDefinitionName}`}>
-                      New record
+                    <Link to="/app/forms/$formDefinitionId/records/new" params={{ formDefinitionId: row.formDefinitionId }} className="underline underline-offset-4" aria-label={t("dashboard.forms.newRecordFor", { form: formNameText(row.formDefinitionName) })}>
+                      {t("dashboard.forms.newRecord")}
                     </Link>
                   ) : null}
                   {row.canDesign ? (
-                    <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }} className="underline underline-offset-4" aria-label={`Design ${row.formDefinitionName}`}>
-                      Design
+                    <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }} className="underline underline-offset-4" aria-label={t("dashboard.forms.designForm", { form: formNameText(row.formDefinitionName) })}>
+                      {t("dashboard.forms.design")}
                     </Link>
                   ) : null}
                 </span>
