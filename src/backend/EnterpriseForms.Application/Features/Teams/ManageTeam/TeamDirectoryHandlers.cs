@@ -19,6 +19,9 @@ public sealed class TeamDirectoryHandlers(IBusinessStore store, IAuthorizationAu
 {
     public const string Source = "business projection of Authority team commands (RegisterTeam, AddTeamMember, RemoveTeamMember); confers nothing";
 
+    /// <summary>C14: the code of <see cref="Source"/> (the client renders it; the English is a deprecated fallback).</summary>
+    public const string SourceCode = "TEAM_DIRECTORY_BUSINESS_PROJECTION";
+
     public async Task<TeamDirectoryResponse> GetDirectoryAsync(RequestContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -27,7 +30,7 @@ public sealed class TeamDirectoryHandlers(IBusinessStore store, IAuthorizationAu
         var teams = await scope.GetTeamsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
         var counts = (await scope.GetActiveTeamMembershipsAsync(context.OrganizationId, null, cancellationToken).ConfigureAwait(false)).GroupBy(m => m.TeamId).ToDictionary(g => g.Key, g => g.Count());
         return new TeamDirectoryResponse(Source, CanManageTeams(decision),
-            teams.Select(t => new TeamSummaryResponse(t.TeamId, t.TeamName, t.IsActive, counts.GetValueOrDefault(t.TeamId), t.CreatedOn, t.ModifiedOn)).OrderBy(t => t.TeamName, StringComparer.OrdinalIgnoreCase).ToList());
+            teams.Select(t => new TeamSummaryResponse(t.TeamId, t.TeamName, t.IsActive, counts.GetValueOrDefault(t.TeamId), t.CreatedOn, t.ModifiedOn)).OrderBy(t => t.TeamName, StringComparer.OrdinalIgnoreCase).ToList(), SourceCode);
     }
 
     public async Task<TeamDetailResponse> GetDetailAsync(RequestContext context, Guid teamId, CancellationToken cancellationToken)
