@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { en as designerEn } from "../apps/web/src/features/form-designer/i18n/en";
+import { fr as designerFr } from "../apps/web/src/features/form-designer/i18n/fr";
 import { en as consoleEn } from "../apps/platform-console/src/i18n/en";
 import { fr as consoleFr } from "../apps/platform-console/src/i18n/fr";
 import { en as errorsEn } from "../packages/i18n/src/catalogs/errors/en";
@@ -8,7 +11,7 @@ import { en as shellEn } from "../packages/i18n/src/catalogs/shell/en";
 import { fr as shellFr } from "../packages/i18n/src/catalogs/shell/fr";
 import { en as uiEn } from "../packages/i18n/src/catalogs/ui/en";
 import { fr as uiFr } from "../packages/i18n/src/catalogs/ui/fr";
-import { englishOnlyTexts, fill, frenchFor, frenchForTemplate, interfaceCatalogFiles, interfaceCatalogs, messagePattern, parseCatalogSource, text } from "./c14-catalogs";
+import { englishOnlyTexts, fill, frenchFor, frenchForTemplate, interfaceCatalogFiles, interfaceCatalogs, messagePattern, parseCatalogFile, parseCatalogSource, text } from "./c14-catalogs";
 
 /**
  * The C14 browser specs read their English and French texts from the catalog sources at run time (`c14-catalogs.ts`). This proves the
@@ -45,6 +48,24 @@ export const en = {
       "en",
     );
     expect(Object.fromEntries(parsed)).toEqual({ "a.b": 'Say "hi" now', plain: "single 'quoted'", "a.count": { one: "{count} item", other: "{count} items" }, "a.long": "wrapped value" });
+  });
+
+  it.each([
+    ["../apps/web/src/features/form-designer/i18n/en.ts", "en", designerEn],
+    ["../apps/web/src/features/form-designer/i18n/fr.ts", "fr", designerFr],
+  ] as const)("follows spreads of local and imported area catalogs in %s", (path, name, expected) => {
+    expect(parseCatalogFile(fileURLToPath(new URL(path, import.meta.url)), name)).toEqual(asMap(expected as Record<string, unknown>));
+  });
+
+  it("resolves spreads of local objects and through the resolver, later entries winning", () => {
+    const parsed = parseCatalogSource(
+      `const localEn = { "a.one": "One", "a.two": "Two" } as const;
+export const en = { ...localEn, ...importedEn, "a.two": "Second" } as const satisfies Catalog;`,
+      "en",
+      (identifier) => new Map([[`b.${identifier}`, "Imported"]]),
+    );
+    expect(Object.fromEntries(parsed)).toEqual({ "a.one": "One", "a.two": "Second", "b.importedEn": "Imported" });
+    expect(() => parseCatalogSource(`export const en = { ...missing } as const;`, "en")).toThrow(/cannot resolve the spread/);
   });
 
   it("finds every catalog pair, including the shared, Console and package catalogs", () => {
