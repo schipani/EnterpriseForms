@@ -57,11 +57,64 @@ export function useRegionMarks() {
   return useLanguageMarks(region ?? interfaceLanguage);
 }
 
+/** `lang`/`dir` of the interface language for an element inside a form region in another language (nothing when they agree). */
+export function interfaceAttributes(interfaceLanguage: string, regionLanguage: string): { lang?: string; dir?: "ltr" | "rtl" } {
+  return interfaceLanguage === regionLanguage ? {} : { lang: interfaceLanguage, dir: languageDirection(interfaceLanguage) };
+}
+
+/**
+ * A hidden accessible name (referenced with `aria-labelledby`) whose wording is interface text in the interface language and
+ * whose embedded form text (a section title, a field label) keeps its own language. An `aria-label` attribute cannot carry two
+ * languages; a hidden labelling element can (accessible-name computation reads hidden referenced elements).
+ */
+export function InterfaceLabel({ id, message, fragment, interfaceLanguage }: { id: string; message: string; fragment?: ShownText | null | undefined; interfaceLanguage: string }) {
+  return (
+    <span id={id} hidden lang={interfaceLanguage} dir={languageDirection(interfaceLanguage)}>
+      {fragment ? withFragment(message, contentNode(fragment, interfaceLanguage)) : message}
+    </span>
+  );
+}
+
+/**
+ * A user-entered (or otherwise unknown-language) value: `lang=""` (language unknown — it is not the form's language, CLAUDE.md
+ * §4F: values are never translated) and bidi-isolated. Use it wherever a stored value is displayed: the renderer's read-only
+ * view, record history, restore and conflict screens (M2). Inputs and text areas take `lang=""` and `dir="auto"` directly.
+ */
+export function UserValue({ children, className }: { children: ReactNode; className?: string | undefined }) {
+  return (
+    <bdi lang="" className={className}>
+      {children}
+    </bdi>
+  );
+}
+
+/** Attributes for an input or text area holding user-entered text: language unknown, direction from the text itself. */
+export const USER_TEXT_ATTRIBUTES = { lang: "", dir: "auto" } as const;
+
+/**
+ * A list of nodes joined by the interface language's list format (`Intl.ListFormat`, conjunction), each node keeping its own
+ * marking (m7). Falls back to ", " where `Intl.ListFormat` is unavailable.
+ */
+export function listNode(items: readonly ReactNode[], interfaceLanguage: string): ReactNode {
+  const placeholders = items.map((_, index) => `\u0002${index}\u0002`);
+  let parts: Array<{ type: string; value: string }>;
+  try {
+    parts = new Intl.ListFormat(interfaceLanguage, { style: "long", type: "conjunction" }).formatToParts(placeholders);
+  } catch {
+    parts = placeholders.flatMap((value, index) => (index === 0 ? [{ type: "element", value }] : [{ type: "literal", value: ", " }, { type: "element", value }]));
+  }
+  return parts.map((part, index) => {
+    const match = /^\u0002(\d+)\u0002$/.exec(part.value);
+    return <Fragment key={index}>{part.type === "element" && match ? items[Number(match[1])] : part.value}</Fragment>;
+  });
+}
+
 /** React: helpers bound to the current interface language and a region language. */
 export function useLanguageMarks(regionLanguage: string) {
   const interfaceLanguage = useRenderedLanguage();
   return {
     interfaceLanguage,
+    regionLanguage,
     content: (shown: ShownText | null | undefined) => contentNode(shown, regionLanguage),
     ui: (text: string) => interfaceNode(text, interfaceLanguage, regionLanguage),
     /** An interface message with one embedded form-content fragment, the whole message marked with the interface language. */

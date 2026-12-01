@@ -26,12 +26,15 @@ export interface LanguageCompleteness {
   language: FormLanguage;
   translated: number;
   sourceChanged: number;
+  /** Translated without a source digest (written elsewhere): not yet reviewed against the current source. */
+  unverified: number;
   total: number;
 }
 
 export function languageCompleteness(texts: readonly TranslatableText[], language: FormLanguage): LanguageCompleteness {
   let translated = 0;
   let sourceChanged = 0;
+  let unverified = 0;
   for (const text of texts) {
     const state = translationState(text, language);
     if (state !== "missing") {
@@ -40,8 +43,11 @@ export function languageCompleteness(texts: readonly TranslatableText[], languag
     if (state === "sourceChanged") {
       sourceChanged += 1;
     }
+    if (state === "unverified") {
+      unverified += 1;
+    }
   }
-  return { language, translated, sourceChanged, total: texts.length };
+  return { language, translated, sourceChanged, unverified, total: texts.length };
 }
 
 /** Identifies one translatable text (the `key` of `translatableTexts`). */

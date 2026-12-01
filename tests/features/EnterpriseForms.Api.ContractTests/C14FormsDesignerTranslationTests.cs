@@ -4,6 +4,7 @@ using AuthorizationAuthority.Application.Features.SecurityCommands;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
+using EnterpriseForms.Application.Features.FormDesigner;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.FormDefinitions;
@@ -299,6 +300,77 @@ public sealed class C14FormsDesignerTranslationTests
         v2.LayoutJson = json.Replace(title, new string('T', 200), StringComparison.Ordinal);
         await handlers.RestoreToDraftAsync(Context, world.Definition.FormDefinitionId, new RestoreVersionRequest(v2.FormVersionId), CancellationToken.None);
         Assert.Equal(200, FormLayoutCodec.Parse(world.Draft!.LayoutJson).Title.Length);
+    }
+
+    /// <summary>
+    /// R-BF-10 (option a): a form name may contain <c>&lt;</c>/<c>&gt;</c>, but layout v3 refuses them in titles. A new form's first draft
+    /// derives its root and section titles from the name with both removed (the name keeps them), so the draft saves and publishes.
+    /// </summary>
+    [Fact]
+    public async Task AFormNamedWithAngleBracketsGetsADraftThatSavesAndPublishesWithTheBracketsRemovedFromItsTitles()
+    {
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        var created = await handlers.CreateAsync(Context, new CreateFormDefinitionV2Request("A<b>c", string.Empty, [], [], "en"), "c14-create-angle-0001", CancellationToken.None);
+        var id = created.Summary.FormDefinitionId;
+        Assert.Equal("A<b>c", Assert.Single(world.CreatedForms).FormDefinitionName); // form-name validation is unchanged
+        var draft = FormLayoutCodec.Parse(world.Draft!.LayoutJson);
+        Assert.Equal(("Abc", "Abc", "main"), (draft.Title, draft.Sections.Single().Title, draft.Sections.Single().SectionKey));
+
+        // The designer round-trips the draft (titles unchanged) and places a field: it saves and publishes; the published title is "Abc".
+        await handlers.SaveDraftAsync(Context, id, new SaveDraftRequest(world.Draft.DraftRevision, world.Draft.LayoutJson), CancellationToken.None);
+        var placed = JsonNode.Parse(world.Draft.LayoutJson)!;
+        placed["sections"]![0]!["elements"]!.AsArray().Add(JsonNode.Parse($"{{\"kind\":\"field\",\"fieldDefinitionId\":\"{NameField}\",\"control\":\"text\",\"label\":\"Full name\"}}"));
+        await handlers.SaveDraftAsync(Context, id, new SaveDraftRequest(world.Draft.DraftRevision, placed.ToJsonString()), CancellationToken.None);
+        var published = await handlers.PublishAsync(Context, id, new PublishFormRequest(world.Draft.DraftRevision, 0, "first version of A<b>c"), CancellationToken.None);
+        Assert.Equal("Abc", FormLayoutCodec.Parse(published.LayoutJson).Title);
+
+        // Nothing left after removal: the section title falls back to its key, the root title to the section title; plain names unchanged.
+        var empty = FormDesignerHandlers.FirstDraftLayout("<>");
+        Assert.Equal(("main", "main"), (empty.Title, empty.Sections.Single().Title));
+        var plain = FormDesignerHandlers.FirstDraftLayout("Intake 2026");
+        Assert.Equal(("Intake 2026", "Intake 2026"), (plain.Title, plain.Sections.Single().Title));
+        Assert.Equal(("xy", "a b", "keep  me ", "fallback"), (FormLayoutCodec.DerivedTitle("x<y", "fallback"), FormLayoutCodec.DerivedTitle(" <a b> ", "fallback"), FormLayoutCodec.DerivedTitle("keep  me ", "fallback"), FormLayoutCodec.DerivedTitle(" <> ", "fallback")));
+    }
+
+    /// <summary>
+    /// R-BF-10 (option a): a v1/v2 root title was read without the markup rule. Lifting it to v3 removes <c>&lt;</c>/<c>&gt;</c> from the root
+    /// title only, deterministically: restoring such a version succeeds with the stripped title, the restored draft compares equal to the
+    /// lifted version (no spurious change; publishing it unchanged is NO_DRAFT_CHANGES), and v3 input still refuses markup in a title.
+    /// </summary>
+    [Fact]
+    public async Task ARestoredV2VersionWhoseTitleContainsMarkupLiftsToTheStrippedTitleAndComparesUnchanged()
+    {
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        await world.SaveAsync(handlers, DraftLayout());
+        var v1 = await world.PublishAsync(handlers, "v1");
+        // The same version as a pre-C14 (v2) layout whose root title carries markup.
+        var stored = world.Versions.Single(v => v.FormVersionId == v1.FormVersionId);
+        var legacy = JsonNode.Parse(stored.LayoutJson)!.AsObject();
+        legacy["layoutSchemaVersion"] = 2;
+        legacy.Remove("sourceLanguage");
+        legacy["title"] = "x<y";
+        stored.LayoutSchemaVersion = 2;
+        stored.LayoutJson = legacy.ToJsonString();
+        Assert.Equal("x<y", FormLayoutCodec.Parse(stored.LayoutJson).Title); // v2 reads it as stored
+
+        await handlers.RestoreToDraftAsync(Context, world.Definition.FormDefinitionId, new RestoreVersionRequest(stored.FormVersionId), CancellationToken.None);
+        Assert.Equal("xy", FormLayoutCodec.Parse(world.Draft!.LayoutJson).Title);
+        Assert.True(FormDesignerHandlers.SameAsPublished(stored, world.Draft.LayoutJson));
+        var nothing = await Assert.ThrowsAsync<BusinessException>(() => world.PublishAsync(handlers, "restored unchanged"));
+        Assert.Equal("NO_DRAFT_CHANGES", nothing.ErrorCode);
+        Assert.Equal(FormLayoutCodec.Serialize(FormLayoutCodec.ToCurrentVersion(FormLayoutCodec.Parse(stored.LayoutJson))), FormLayoutCodec.Serialize(FormLayoutCodec.ToCurrentVersion(FormLayoutCodec.ToCurrentVersion(FormLayoutCodec.Parse(stored.LayoutJson))))); // idempotent
+
+        // Nothing left after removal: the lifted title falls back to the first section's title.
+        legacy["title"] = "<>";
+        Assert.Equal("Main", FormLayoutCodec.ToCurrentVersion(FormLayoutCodec.Parse(legacy.ToJsonString())).Title);
+
+        // v3 input keeps the markup rule for titles.
+        var v3 = JsonNode.Parse(world.Draft.LayoutJson)!.AsObject();
+        v3["title"] = "x<y";
+        var refused = Assert.Throws<BusinessException>(() => FormLayoutCodec.ParseInput(v3.ToJsonString()));
+        Assert.Equal("TEXT_INVALID", refused.Reason?.ReasonCode);
     }
 
     [Fact]

@@ -43,9 +43,13 @@ export function identitySummary(identity: { issuerUri: string; subjectIdentifier
   return { subject: identity.subjectIdentifier, issuer };
 }
 
-/** A server code shown through the catalog (`console.<area>.<Code>`); an unknown code is shown as the code itself (a technical identifier). */
-function codeLabel(area: string, code: string): string {
-  return lookup(`console.${area}.${code}`) ?? code;
+/**
+ * A server code shown through the catalog (`console.<area>.<Code>`), as plain text for sentences and chips. An unknown code gets a
+ * localized generic label naming the code (`Unrecognized value (X)`); where a label is displayed on its own, `CodeLabel`
+ * (`labels.tsx`) renders the code inside `<code lang="en">` instead.
+ */
+export function codeLabel(area: string, code: string): string {
+  return lookup(`console.${area}.${code}`) ?? t("console.common.unknownCode", { code });
 }
 
 /** Organization role names are codes (`Designer`, …). */
@@ -67,8 +71,17 @@ export const UNAVAILABILITY_REASONS = ["LeftOrganization", "AccountDeleted", "De
 export const unavailabilityReasonLabel = (reason: string | null | undefined): string => (reason ? codeLabel("unavailabilityReason", reason) : "");
 export const unavailabilityReasonOptions = (): Array<{ value: string; label: string }> => UNAVAILABILITY_REASONS.map((value) => ({ value, label: unavailabilityReasonLabel(value) }));
 
-/** Text that is either from the Console catalog or, when the code is unknown, the server's English fallback (rendered with `lang="en"`). */
-export type LocalizedText = { text: string; english: boolean };
+/**
+ * A piece of a coded sentence: catalog text, or a parameter value. Free-text values (identity, directory and operator-entered values)
+ * are rendered bidi-isolated (`<bdi dir="auto">`); every piece is a plain string rendered as a React text node.
+ */
+export type TextPart = { kind: "text"; text: string } | { kind: "value"; text: string; isolate: boolean };
+
+/**
+ * Text that is either from the Console catalog or, when the code is unknown, the server's English fallback (rendered with `lang="en"`).
+ * `parts`, when present, is the same text split into catalog text and parameter values (for bidi isolation).
+ */
+export type LocalizedText = { text: string; english: boolean; parts?: TextPart[] };
 
 /**
  * A mode code from the server (`approvalAssuranceMode`, `evidenceAssuranceMode`, `authenticationModeCode`: `SyntheticDevelopment`,
@@ -92,7 +105,32 @@ export type CodedTextItem = { code: string; parameters: Record<string, unknown> 
 /** The coded server texts the Console renders, by catalog area (`console.<area>.<CODE>`). */
 export type CodedTextArea = "consequence" | "warning";
 
-const PLACEHOLDER_LEFT = /\{[A-Za-z_][A-Za-z0-9_]*\}/;
+/** `{name}` placeholders of a catalog template (same syntax as `@enterpriseforms/i18n`). */
+const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+
+/** Parameters whose values are free text from people (identity, directory or operator-entered values): bidi-isolated when shown. */
+const FREE_TEXT_PARAMETERS: ReadonlySet<string> = new Set(["subjectIdentifier", "issuerUri", "organizationDisplayName", "incidentReference", "ownerUserId"]);
+
+/** Splits a template into text and the given values; `null` when a placeholder has no value (checked before anything is inserted). */
+export function templateParts(template: string, values: Readonly<Record<string, string>>, isolate: (name: string) => boolean = () => false): TextPart[] | null {
+  const parts: TextPart[] = [];
+  let last = 0;
+  for (const match of template.matchAll(PLACEHOLDER)) {
+    const name = match[1]!;
+    if (!Object.prototype.hasOwnProperty.call(values, name)) {
+      return null;
+    }
+    if (match.index > last) {
+      parts.push({ kind: "text", text: template.slice(last, match.index) });
+    }
+    parts.push({ kind: "value", text: values[name]!, isolate: isolate(name) });
+    last = match.index + match[0].length;
+  }
+  if (last < template.length) {
+    parts.push({ kind: "text", text: template.slice(last) });
+  }
+  return parts;
+}
 
 /**
  * Parameters as display text: counts formatted in the rendered language, the expiry instant as a date and time, the role and the
@@ -130,10 +168,12 @@ function codedParameters(parameters: Record<string, unknown>): Record<string, st
 }
 
 /**
- * Renders a coded server text from the catalog. Returns `null` for an unknown code, unusable parameters or a message whose
- * placeholders the parameters do not fill — the caller then shows the deprecated English text as a marked fallback.
+ * Renders a coded server text from the catalog as parts (catalog text and parameter values; free-text values marked for bidi
+ * isolation). Returns `null` for an unknown code, unusable parameters or a template placeholder without a parameter — checked against
+ * the template before inserting, so a value that itself contains braces (`Acme {Canada}`) is shown as given. The caller then shows the
+ * deprecated English text as a marked fallback.
  */
-export function codedText(area: CodedTextArea, item: CodedTextItem | null | undefined): string | null {
+export function codedParts(area: CodedTextArea, item: CodedTextItem | null | undefined): TextPart[] | null {
   if (!item || typeof item.code !== "string") {
     return null;
   }
@@ -141,8 +181,15 @@ export function codedText(area: CodedTextArea, item: CodedTextItem | null | unde
   if (!parameters) {
     return null;
   }
-  const text = lookup(`console.${area}.${item.code}`, parameters);
-  return text === undefined || PLACEHOLDER_LEFT.test(text) ? null : text;
+  // Without parameters `lookup` returns the template of the rendered language (with the English fallback of the catalog).
+  const template = lookup(`console.${area}.${item.code}`);
+  return template === undefined ? null : templateParts(template, parameters, (name) => FREE_TEXT_PARAMETERS.has(name));
+}
+
+/** `codedParts` joined to plain text (`null` when the code cannot be rendered from the catalog). */
+export function codedText(area: CodedTextArea, item: CodedTextItem | null | undefined): string | null {
+  const parts = codedParts(area, item);
+  return parts === null ? null : parts.map((part) => part.text).join("");
 }
 
 /**
@@ -155,8 +202,8 @@ export function codedList(area: CodedTextArea, items: readonly CodedTextItem[] |
     return fallback.map((text) => ({ text, english: true }));
   }
   return items.map((item, index) => {
-    const text = codedText(area, item);
-    return text !== null ? { text, english: false } : { text: fallback[index] ?? item.code, english: true };
+    const parts = codedParts(area, item);
+    return parts !== null ? { text: parts.map((part) => part.text).join(""), english: false, parts } : { text: fallback[index] ?? item.code, english: true };
   });
 }
 

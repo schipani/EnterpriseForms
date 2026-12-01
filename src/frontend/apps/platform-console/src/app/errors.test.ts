@@ -5,7 +5,7 @@ import { en } from "../i18n/en";
 import { fr } from "../i18n/fr";
 import { bindConsoleLanguage, chooseConsoleLanguage, reloadConsoleLanguageChoice } from "../i18n/language";
 import { CONSOLE_ERROR_CODES, describeError, ERROR_GROUPS, errorKeys, FALLBACK_GROUPS, refusalMessage } from "./errors";
-import { codedList, codedText, environmentNoticeText, keyCustodyDetail, modeText } from "./format";
+import { codedList, codedParts, codedText, codeLabel, environmentNoticeText, keyCustodyDetail, modeText, templateParts } from "./format";
 
 /**
  * Console error catalog coverage (Phase C14 §3.3, AC-C14-03/04/21): every code the Console can receive has an English and a
@@ -286,7 +286,10 @@ describe("Coded server texts (R-CONSOLE-2)", () => {
       ],
       ["English 1", "English 2", "English 3", "English 4"],
     );
-    expect(list[0]).toEqual({ text: "person-1 (https://idp) devient membre de «\u00a0Harbour Legal\u00a0» avec le rôle de concepteur.", english: false });
+    expect(list[0]).toMatchObject({ text: "person-1 (https://idp) devient membre de «\u00a0Harbour Legal\u00a0» avec le rôle de concepteur.", english: false });
+    // Free-text parameter values are separate parts marked for bidi isolation; catalog words and formatted values are not.
+    expect(list[0]!.parts!.filter((part) => part.kind === "value" && part.isolate).map((part) => part.text)).toEqual(["person-1", "https://idp", "Harbour Legal"]);
+    expect(list[0]!.parts!.find((part) => part.text === "le rôle de concepteur")).toMatchObject({ kind: "value", isolate: false });
     expect(list[1]!.text).toContain("preuve de développement synthétique");
     expect(list[1]!.english).toBe(false);
     expect(list[2]).toEqual({ text: "English 3", english: true });
@@ -302,9 +305,40 @@ describe("Coded server texts (R-CONSOLE-2)", () => {
     expect(keyCustodyDetail(null, null)).toBeNull();
     expect(modeText("assurance", "None", "None (not available)")).toEqual({ text: fr["console.assurance.None"], english: false });
     expect(modeText("assurance", "FutureMode", "FutureMode (described)")).toEqual({ text: "FutureMode (described)", english: true });
+    // The explicit mode field decides; the English text's leading word is never consulted when the field is present.
+    expect(modeText("assurance", "None", "SyntheticDevelopment (development-only operator keys)")).toEqual({ text: fr["console.assurance.None"], english: false });
     expect(modeText("assurance", null, "SyntheticDevelopment (development-only operator keys)").english).toBe(false);
     expect(modeText("authenticationMode", "SyntheticDevelopment", "x")).toEqual({ text: fr["console.authenticationMode.SyntheticDevelopment"], english: false });
     expect(environmentNoticeText("DEVELOPMENT_OPERATORS_SYNTHETIC", "x").english).toBe(false);
     expect(environmentNoticeText("FUTURE_NOTICE", "English notice")).toEqual({ text: "English notice", english: true });
+  });
+});
+
+describe("Coded-text templates and unknown codes (accessibility review m4, m6)", () => {
+  it("checks placeholders against the template, so a value containing braces is shown as given", () => {
+    for (const language of ["en", "fr"] as const) {
+      chooseConsoleLanguage(language);
+      const text = codedText("consequence", {
+        code: "MEMBERSHIP_GRANTED",
+        parameters: { subjectIdentifier: "person-{1}", issuerUri: "https://idp/{tenant}", organizationDisplayName: "Acme {Canada}", role: "None" },
+      });
+      expect(text, language).not.toBeNull();
+      expect(text).toContain("Acme {Canada}");
+      expect(text).toContain("person-{1}");
+      expect(text).toContain(language === "en" ? "no organization role" : "aucun rôle dans l'organisation");
+    }
+  });
+
+  it("falls back when the template needs a parameter the server did not send, before inserting anything", () => {
+    expect(codedParts("warning", { code: "FEWER_THAN_RECOMMENDED_OWNERS", parameters: { count: 2 } })).toBeNull();
+    expect(templateParts("A {x} and {y}", { x: "{y}" })).toBeNull();
+    expect(templateParts("A {x} and {y}", { x: "{y}", y: "z" })?.map((part) => part.text).join("")).toBe("A {y} and z");
+  });
+
+  it("frames an unknown code in sentences and chips with a localized label", () => {
+    expect(codeLabel("state", "Frozen")).toBe("Unrecognized value (Frozen)");
+    chooseConsoleLanguage("fr");
+    expect(codeLabel("state", "Frozen")).toBe("Valeur non reconnue (Frozen)");
+    expect(codeLabel("state", "Pending")).toBe(fr["console.state.Pending"]);
   });
 });

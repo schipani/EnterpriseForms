@@ -126,7 +126,7 @@ const onboardingItem: Body = {
   approvedByMe: false,
   createdByOperatorDisplayName: "Quinn Operator",
 };
-const onboardingPage: Body = { items: [onboardingItem], totalCount: 1, nextCursor: null, limit: 15, status: "all", approvedIdentityIssuers: [ISSUER], approvalAssurance: "SyntheticDevelopment", correlationId: "x" };
+const onboardingPage: Body = { items: [onboardingItem], totalCount: 1, nextCursor: null, limit: 15, status: "all", approvedIdentityIssuers: [ISSUER], approvalAssurance: "SyntheticDevelopment", approvalAssuranceMode: "SyntheticDevelopment", correlationId: "x" };
 const onboardingDetail: Body = {
   requestId: REQUEST,
   organizationId: ORG,
@@ -168,6 +168,7 @@ const onboardingDetail: Body = {
   },
   rowRevision: 1,
   approvalAssurance: "SyntheticDevelopment (development-only operator keys)",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
 };
 const recoveryItem: Body = {
@@ -186,7 +187,7 @@ const recoveryItem: Body = {
   replacementCount: 1,
   openedByOperatorDisplayName: "Quinn Operator",
 };
-const recoveryPage: Body = { items: [recoveryItem], totalCount: 1, nextCursor: null, limit: 15, status: "all", waitingPeriodSeconds: 20, approvalAssurance: "SyntheticDevelopment", correlationId: "x" };
+const recoveryPage: Body = { items: [recoveryItem], totalCount: 1, nextCursor: null, limit: 15, status: "all", waitingPeriodSeconds: 20, approvalAssurance: "SyntheticDevelopment", approvalAssuranceMode: "SyntheticDevelopment", correlationId: "x" };
 const recoveryDetail: Body = {
   caseId: CASE,
   organizationId: ORG,
@@ -224,6 +225,7 @@ const recoveryDetail: Body = {
   myEligibility: { canApprove: false, canWithdraw: false, canCancel: true, canExecute: false, approveRefusalCode: "OPERATOR_ALREADY_APPROVED", approveRefusalDetail: null, executeRefusalCode: "OWNER_RECOVERY_WAITING_PERIOD", executeRefusalDetail: null },
   rowRevision: 1,
   approvalAssurance: "SyntheticDevelopment (development-only operator keys)",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
 };
 const memberPage: Body = {
@@ -346,7 +348,10 @@ describe("French rendering of every Console page (AC-C14-21)", () => {
     expect(await screen.findByRole("heading", { name: fr["console.review.heading"] })).toBeInTheDocument();
     expect(await screen.findByText("joins the intake team")).toBeInTheDocument();
     // A known consequence code renders in French; an unknown one falls back to its English twin, marked lang="en".
-    expect(screen.getByText(text("person-1 (https://test-idp.enterpriseforms.invalid) devient membre de «\u00a0Northwind Crown Office (synthetic)\u00a0» avec le rôle de concepteur."))).toBeInTheDocument();
+    const granted = text("person-1 (https://test-idp.enterpriseforms.invalid) devient membre de «\u00a0Northwind Crown Office (synthetic)\u00a0» avec le rôle de concepteur.");
+    const grantedItem = screen.getByText((_content, element) => element?.tagName === "LI" && text(element.textContent ?? "") === granted);
+    // The free-text values are bidi-isolated inside the French sentence.
+    expect([...grantedItem.querySelectorAll("bdi[dir=auto]")].map((element) => element.textContent)).toEqual(["person-1", "https://test-idp.enterpriseforms.invalid", "Northwind Crown Office (synthetic)"]);
     expect(screen.queryByText(/becomes a member \(English\)/)).not.toBeInTheDocument();
     const fallback = screen.getByText("A future consequence the Console does not know yet.");
     expect(fallback.closest("[lang]")?.getAttribute("lang")).toBe("en");

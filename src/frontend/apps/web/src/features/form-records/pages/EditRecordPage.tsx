@@ -1,6 +1,7 @@
 import { presentError, useApi } from "@enterpriseforms/app-runtime";
 import type { RecordProjectionResponse } from "@enterpriseforms/api-client";
-import { FormLanguageSelector, FormRenderer, displayValue, groupPayload, useFormDisplayLanguage, validateGroups, validateValues, type ErrorMap, type FormLayout, type GroupValueMap, type RecordGroupPayload, type RendererField, type ValueMap } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, UserValue, displayValue, groupPayload, SelectionText, sentinel, sourceLanguageOf, useFormDisplayLanguage, validateAll, withFragment, type ErrorMap, type FormLayout, type GroupValueMap, type RecordGroupPayload, type RendererField, type ValueMap } from "@enterpriseforms/form-renderer";
+import { langAttributes } from "@enterpriseforms/i18n";
 import { ActionIcons, Button, Dialog, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -56,6 +57,8 @@ export function EditRecordPage() {
   const [values, setValues] = useState<ValueMap>({});
   const [groups, setGroups] = useState<GroupValueMap>({});
   const [errors, setErrors] = useState<ErrorMap>({});
+  // The form display language the client validation messages were written in (C14 M1): they are re-worded when it changes.
+  const [errorsLanguage, setErrorsLanguage] = useState<string | null>(null);
   const [report, setReport] = useState<MergeReport | null>(null);
   const [revoked, setRevoked] = useState(false);
   // Fields the server named in its last validation failure (C-31); labelled at render time.
@@ -202,8 +205,9 @@ export function EditRecordPage() {
     }
     // Validation first: an unchanged record can still hold a value that is no longer valid (for example an option the
     // organization deactivated), and the user must see that rather than "nothing to save".
-    const validation = { ...validateValues(layout, fields, values, "edit", { applyRules, language: display.language }), ...validateGroups(layout, fields, values, groups, infos, "edit", applyRules, display.language) };
+    const validation = validateAll(layout, fields, values, groups, infos, "edit", applyRules, display.language);
     setErrors(validation);
+    setErrorsLanguage(display.language);
     setServerFieldKeys([]);
     if (Object.keys(validation).length > 0) {
       focusSummary();
@@ -284,7 +288,9 @@ export function EditRecordPage() {
     control?.focus();
   };
 
-  const shownErrors: ErrorMap = { ...errors };
+  // Client validation messages are in the form display language; after a language switch they are produced again (never stale).
+  const clientErrors = errorsLanguage !== null && errorsLanguage !== display.language && Object.keys(errors).length > 0 ? validateAll(layout, fields, values, groups, infos, "edit", applyRules, display.language) : errors;
+  const shownErrors: ErrorMap = { ...clientErrors };
   // Server messages are interface-language text (the error code's title): the renderer marks them with the interface language.
   const interfaceErrorKeys = new Set<string>();
   for (const key of update.isError ? serverFieldKeys : []) {
@@ -372,7 +378,7 @@ export function EditRecordPage() {
                     {report.withheld.map((item) => (
                       <li key={item.label}>
                         {t("formRecords.edit.withheldItemBefore", { label: item.label })}
-                        <bdi dir="auto">{item.mine}</bdi>
+                        <UserValue>{item.mine}</UserValue>
                         {t("formRecords.edit.withheldItemAfter")}
                       </li>
                     ))}
@@ -388,8 +394,8 @@ export function EditRecordPage() {
                   {unresolved.map((item) => (
                     <li key={item.fieldKey} className="rounded-control border border-line bg-surface p-2">
                       <p className="font-medium">{labelForKey(layout, fields, item.fieldKey)}</p>
-                      <p>{t("formRecords.edit.yourValue", { value: shown(layout, fields, item.fieldKey, item.mine) })}</p>
-                      <p>{t("formRecords.edit.theirValue", { value: shown(layout, fields, item.fieldKey, item.theirs) })}</p>
+                      <p>{withFragment(t("formRecords.edit.yourValue", { value: sentinel() }), shownValue(layout, fields, item.fieldKey, item.mine))}</p>
+                      <p>{withFragment(t("formRecords.edit.theirValue", { value: sentinel() }), shownValue(layout, fields, item.fieldKey, item.theirs))}</p>
                       <div className="mt-1 flex flex-wrap gap-2">
                         <Button size="sm" variant="secondary" onClick={() => resolve(item, "mine")}>
                           {t("formRecords.edit.keepMine")}
@@ -411,7 +417,8 @@ export function EditRecordPage() {
                 {errorEntries.map(([key, message]) => (
                   <li key={key}>
                     <button type="button" className="text-left underline underline-offset-4" onClick={() => focusField(key)}>
-                      {message}
+                      {/* Outside the form region: a validation message carries the form display language itself (C14 M1). */}
+                      {interfaceErrorKeys.has(key) ? message : <span {...langAttributes(display.language)}>{message}</span>}
                     </button>
                   </li>
                 ))}
@@ -509,6 +516,17 @@ function shown(layout: FormLayout, fields: readonly RendererField[], fieldKey: s
   const { field, element } = elementFor(layout, fields, fieldKey);
   const shownText = field ? displayValue(field, value, element) : value;
   return shownText === "" ? text("formRecords.edit.emptyValue") : shownText;
+}
+
+/** A conflicting value: stored data shown with language unknown and bidi-isolated (C14 M2); "empty" is interface text. */
+function shownValue(layout: FormLayout, fields: readonly RendererField[], fieldKey: string, value: string) {
+  const { field, element } = elementFor(layout, fields, fieldKey);
+  if (field?.fieldDataType === "Option" && value !== "") {
+    // Option labels are form content (the layout's source texts), each marked; a "no longer available" notice is interface text.
+    return <SelectionText element={element} field={field} value={value} contentLanguage={sourceLanguageOf(layout)} />;
+  }
+  const shownText = field ? displayValue(field, value, element) : value;
+  return shownText === "" ? text("formRecords.edit.emptyValue") : <UserValue>{shownText}</UserValue>;
 }
 
 function sectionTitle(layout: FormLayout, infos: ReadonlyArray<{ groupDefinitionId: string; groupKey: string }>, groupKey: string): string {

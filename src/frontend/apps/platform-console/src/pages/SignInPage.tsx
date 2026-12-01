@@ -76,7 +76,7 @@ export function SignInPage({ notice }: { notice?: SessionNotice | undefined }) {
               <li key={operator.subjectIdentifier} className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line px-3 py-2">
                 <div className="min-w-0">
                   <p className="font-medium">{operator.displayName}</p>
-                  <p className="truncate text-help text-muted">{operator.subjectIdentifier}</p>
+                  <p className="break-all text-help text-muted">{operator.subjectIdentifier}</p>
                 </div>
                 <Button
                   variant="primary"

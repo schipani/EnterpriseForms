@@ -95,6 +95,7 @@ const queuePage = (items: OnboardingItem[], over: Record<string, unknown> = {}) 
   status: "all",
   approvedIdentityIssuers: [ISSUER],
   approvalAssurance: "SyntheticDevelopment",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
   ...over,
 });
@@ -159,6 +160,7 @@ const detailOf = (over: Partial<OnboardingDetail> = {}): OnboardingDetail => ({
   },
   rowRevision: 1,
   approvalAssurance: "SyntheticDevelopment (development-only operator keys)",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "01a194c3-cbb0-70ef-8e74-0000000000aa",
   ...over,
 });
@@ -182,6 +184,7 @@ const decision = (over: Partial<OnboardingDecisionResponse>): OnboardingDecision
   archiveState: null,
   replayed: false,
   approvalAssurance: "x",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
   ...over,
 });

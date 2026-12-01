@@ -18,6 +18,8 @@ import {
 import { Badge, Button, Checkbox, errorTextClass, legendClass, Select, StatusMessage, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useState } from "react";
 import { useText, type DesignerPageText } from "../i18n";
+import { fragments, slot } from "../translations/languageName";
+import { langAttributes } from "@enterpriseforms/i18n";
 import { codeLabel, type PlainTextKey } from "./AddFieldDialog";
 
 type Source = RuleField & { fieldDisplayName: string };
@@ -147,6 +149,9 @@ const byOrder = (a: { optionSortOrder: number | string }, b: { optionSortOrder: 
  * split across two different tabs.
  */
 export function DependentChoices({ layout, element, field, fields, canDesign, onElementChange }: { layout: FormLayout; element: FieldElement; field: FieldDefinitionResponse; fields: readonly FieldDefinitionResponse[]; canDesign: boolean; onElementChange: (next: FieldElement) => void }) {
+  // C14: field names and option labels are designer texts in the form's source language; inside interface sentences they keep it.
+  const source = langAttributes(sourceLanguageOf(layout));
+  const inSource = (name: string) => <span {...source}>{name}</span>;
   const t = useText();
   const candidates = candidateFilterParents(layout, field.fieldDefinitionId, fields.map(toSource)).map((candidate) => fields.find((f) => f.fieldDefinitionId === candidate.fieldDefinitionId)!);
   const filter = element.optionFilter;
@@ -191,21 +196,30 @@ export function DependentChoices({ layout, element, field, fields, canDesign, on
       {candidates.length === 0 && filter === undefined ? <p className="text-xs text-muted">{t(scopes.get(field.fieldDefinitionId) ? "designer.rules.placeDropdownInSection" : "designer.rules.placeDropdownOutside")}</p> : null}
       {filter && parent ? (
         <>
-          <Select label={t("designer.rules.dependsOn")} value={parent.fieldDefinitionId} disabled={!canDesign} options={parentChoices.map((candidate) => ({ value: candidate.fieldDefinitionId, label: candidate.fieldDisplayName }))} onValueChange={(id) => id !== parent.fieldDefinitionId && write({ parentFieldDefinitionId: id, parentOptionKeysByOption: {} })} />
-          <p className="text-xs text-muted">{t("designer.rules.tickHelp", { parent: parent.fieldDisplayName })}</p>
+          <Select label={t("designer.rules.dependsOn")} value={parent.fieldDefinitionId} disabled={!canDesign} options={parentChoices.map((candidate) => ({ value: candidate.fieldDefinitionId, label: candidate.fieldDisplayName, ...source }))} onValueChange={(id) => id !== parent.fieldDefinitionId && write({ parentFieldDefinitionId: id, parentOptionKeysByOption: {} })} />
+          <p className="text-xs text-muted">{fragments(t("designer.rules.tickHelp", { parent: slot("parent") }), { parent: inSource(parent.fieldDisplayName) })}</p>
           {childOptions.map((option) => {
             const mapped = filter.parentOptionKeysByOption[option.optionKey] ?? [];
             return (
               <fieldset key={option.optionKey} className="flex flex-col gap-1 rounded-control border border-line p-2" data-dependent-choice={option.optionKey}>
                 <legend className={`px-1 ${legendClass}`}>
                   {mapped.length === 0
-                    ? t("designer.rules.choiceAlways", { option: option.optionDisplayText })
-                    : t("designer.rules.choiceWhen", { option: option.optionDisplayText, parent: parent.fieldDisplayName, values: mapped.map((key) => parent.options.find((candidate) => candidate.optionKey === key)?.optionDisplayText ?? key).join(` ${t("designer.rules.valuesOr")} `) })}
+                    ? fragments(t("designer.rules.choiceAlways", { option: slot("option") }), { option: inSource(option.optionDisplayText) })
+                    : fragments(t("designer.rules.choiceWhen", { option: slot("option"), parent: slot("parent"), values: slot("values") }), {
+                        option: inSource(option.optionDisplayText),
+                        parent: inSource(parent.fieldDisplayName),
+                        values: mapped.map((key, index) => (
+                          <span key={key}>
+                            {index > 0 ? ` ${t("designer.rules.valuesOr")} ` : null}
+                            {inSource(parent.options.find((candidate) => candidate.optionKey === key)?.optionDisplayText ?? key)}
+                          </span>
+                        )),
+                      })}
                 </legend>
                 {parentOptions.map((parentOption) => (
                   <Checkbox
                     key={parentOption.optionKey}
-                    label={t("designer.rules.choiceWhenOption", { option: option.optionDisplayText, parentOption: parentOption.optionDisplayText })}
+                    label={fragments(t("designer.rules.choiceWhenOption", { option: slot("option"), parentOption: slot("parentOption") }), { option: inSource(option.optionDisplayText), parentOption: inSource(parentOption.optionDisplayText) })}
                     checked={mapped.includes(parentOption.optionKey)}
                     disabled={!canDesign}
                     onCheckedChange={(checked) => setMapping(option.optionKey, parentOptions.map((candidate) => candidate.optionKey).filter((key) => (key === parentOption.optionKey ? checked : mapped.includes(key))))}

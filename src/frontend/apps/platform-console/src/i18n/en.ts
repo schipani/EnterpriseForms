@@ -93,6 +93,8 @@ export const en = {
   "console.common.activation": "Activation",
   "console.common.organizationActive": "The organization is active.",
   "console.common.viewOrganization": "View organization",
+  "console.common.unknownCode": "Unrecognized value ({code})",
+  "console.common.unknownValue": "Unrecognized value:",
   "console.identity.unknown": "Unknown",
 
   // Owner entry (onboarding and recovery forms).

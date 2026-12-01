@@ -91,6 +91,8 @@ export const fr = {
   "console.common.activation": "Activation",
   "console.common.organizationActive": "L'organisation est active.",
   "console.common.viewOrganization": "Voir l'organisation",
+  "console.common.unknownCode": "Valeur non reconnue ({code})",
+  "console.common.unknownValue": "Valeur non reconnue :",
   "console.identity.unknown": "Inconnu",
 
   "console.owner.subjectHelp": "Le sujet stable du fournisseur d'identité, jamais une adresse de courriel.",

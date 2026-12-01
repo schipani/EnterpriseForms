@@ -63,7 +63,7 @@ export function draftFromPublished(layout: FormLayout): FormLayout {
   };
 }
 
-export type TranslationFilter = "all" | "missing" | "sourceChanged";
+export type TranslationFilter = "all" | "missing" | "sourceChanged" | "unverified";
 
 export interface TranslationRow {
   text: TranslatableText;
@@ -83,6 +83,9 @@ export function filterRows(rows: readonly TranslationRow[], filter: TranslationF
   }
   if (filter === "sourceChanged") {
     return rows.filter((row) => row.state === "sourceChanged");
+  }
+  if (filter === "unverified") {
+    return rows.filter((row) => row.state === "unverified");
   }
   return [...rows];
 }

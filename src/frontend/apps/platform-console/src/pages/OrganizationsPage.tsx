@@ -2,7 +2,8 @@ import { Badge, Button, Card, DataTable, DescriptionList, EmptyState, LoadingBlo
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { consoleApi, type DirectoryItem } from "../api/client";
-import { formatList, formatNumber, identitySummary, stateLabel, type StateTone as StatusTone } from "../app/format";
+import { formatList, formatNumber, identitySummary, type StateTone as StatusTone } from "../app/format";
+import { stateNode } from "../app/labels";
 import { navigate, onboardingPath, organizationPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { useText } from "../i18n";
@@ -33,7 +34,7 @@ function OrganizationCard({ o }: { o: DirectoryItem }) {
       <Card as="article" aria-label={o.organizationDisplayName}>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <p className="min-w-0 break-words font-semibold">{o.organizationDisplayName}</p>
-          <Badge tone={lifecycleTone(o.lifecycle)}>{stateLabel(o.lifecycle)}</Badge>
+          <Badge tone={lifecycleTone(o.lifecycle)}>{stateNode(o.lifecycle)}</Badge>
         </div>
         <dl className="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
           <dt className="break-words text-muted">{t("console.organizations.enabledOwners")}</dt>
@@ -94,7 +95,7 @@ export function OrganizationsPage() {
 
   const columns: Array<DataTableColumn<DirectoryItem>> = [
     { key: "name", header: t("console.common.organization"), isRowHeader: true, render: (o) => o.organizationDisplayName },
-    { key: "lifecycle", header: t("console.organizations.lifecycle"), render: (o) => <Badge tone={lifecycleTone(o.lifecycle)}>{stateLabel(o.lifecycle)}</Badge> },
+    { key: "lifecycle", header: t("console.organizations.lifecycle"), render: (o) => <Badge tone={lifecycleTone(o.lifecycle)}>{stateNode(o.lifecycle)}</Badge> },
     { key: "owners", header: t("console.organizations.enabledOwners"), render: (o) => <OwnerCoverage item={o} /> },
     { key: "admins", header: t("console.organizations.securityAdministrators"), render: (o) => formatNumber(o.securityAdministratorCount) },
     { key: "members", header: t("console.organizations.members"), render: (o) => formatNumber(o.memberCount) },
@@ -227,7 +228,7 @@ export function OrganizationDetailPage({ organizationId }: { organizationId: str
             >
               <DescriptionList
                 items={[
-                  { term: t("console.organizations.lifecycle"), detail: <Badge tone={lifecycleTone(summary.lifecycle)}>{stateLabel(summary.lifecycle)}</Badge> },
+                  { term: t("console.organizations.lifecycle"), detail: <Badge tone={lifecycleTone(summary.lifecycle)}>{stateNode(summary.lifecycle)}</Badge> },
                   { term: t("console.organizations.enabledOwners"), detail: <OwnerCoverage item={summary} /> },
                   { term: t("console.organizations.securityAdministrators"), detail: formatNumber(summary.securityAdministratorCount) },
                   { term: t("console.organizations.members"), detail: formatNumber(summary.memberCount) },

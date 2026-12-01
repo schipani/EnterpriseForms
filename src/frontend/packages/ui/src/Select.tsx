@@ -1,4 +1,4 @@
-import { uiText } from "@enterpriseforms/i18n";
+import { langAttributes, uiText, useRenderedLanguage } from "@enterpriseforms/i18n";
 import * as RadixSelect from "@radix-ui/react-select";
 import type { ReactNode } from "react";
 import { FieldShell } from "./Field";
@@ -35,6 +35,7 @@ export interface SelectProps {
 /** Radix Select: keyboard typeahead, roving focus, portal-safe; the trigger is the labelled control. */
 export function Select({ label, value, onValueChange, options, placeholder, helpText, note, error, required, disabled, name, actions }: SelectProps) {
   const t = uiText.useText();
+  const language = useRenderedLanguage();
   return (
     <FieldShell label={label} helpText={helpText} note={note} error={error} required={required} actions={actions}>
       {({ inputId, describedBy, invalid }) => (
@@ -45,7 +46,8 @@ export function Select({ label, value, onValueChange, options, placeholder, help
             aria-invalid={invalid || undefined}
             className="flex min-h-control w-full items-center justify-between gap-2 rounded-control border border-input bg-surface px-3 py-2 text-start text-control text-body data-[placeholder]:text-muted disabled:cursor-not-allowed disabled:bg-page disabled:text-muted aria-[invalid=true]:border-danger"
           >
-            <RadixSelect.Value placeholder={placeholder ?? t("ui.select.placeholder")} />
+            {/* The placeholder is interface text: it carries the interface language (C14 M1), also inside a form in another language. */}
+            <RadixSelect.Value placeholder={<span {...langAttributes(language)}>{placeholder ?? t("ui.select.placeholder")}</span>} />
             <RadixSelect.Icon aria-hidden="true">
               <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M4 6l4 4 4-4" />
