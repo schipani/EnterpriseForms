@@ -159,7 +159,7 @@ public static class FormLayoutCodec
         catch (InvalidOperationException)
         {
             // System.Text.Json refuses to materialize a string holding an escaped unpaired surrogate.
-            throw new BusinessException("LAYOUT_INVALID", 422, "layout text is not valid Unicode");
+            throw new BusinessException("LAYOUT_INVALID", 422, "layout text is not valid Unicode") { Reason = ErrorReason.Of("TEXT_INVALID_UNICODE") };
         }
     }
 
@@ -168,20 +168,20 @@ public static class FormLayoutCodec
         ArgumentException.ThrowIfNullOrWhiteSpace(layoutJson);
         if (layoutJson.Length > 1_000_000)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "layout exceeds 1 MB");
+            throw new BusinessException("LAYOUT_INVALID", 422, "layout exceeds 1 MB") { Reason = ErrorReason.Of("LAYOUT_TOO_LARGE").Number("maxBytes", 1_000_000) };
         }
 
         using var document = JsonDocument.Parse(layoutJson);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "layout must be an object");
+            throw new BusinessException("LAYOUT_INVALID", 422, "layout must be an object") { Reason = ErrorReason.Of("LAYOUT_NOT_AN_OBJECT") };
         }
 
         var schemaVersion = root.TryGetProperty("layoutSchemaVersion", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetInt32() : 0;
         if (schemaVersion is not (1 or 2 or 3))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "layoutSchemaVersion must be 1, 2 or 3");
+            throw new BusinessException("LAYOUT_INVALID", 422, "layoutSchemaVersion must be 1, 2 or 3") { Reason = ErrorReason.Of("LAYOUT_SCHEMA_VERSION_UNSUPPORTED") };
         }
 
         var reader = new LayoutReader(schemaVersion, normalizeInput, ParseSourceLanguage(root, schemaVersion));
@@ -197,7 +197,7 @@ public static class FormLayoutCodec
         var placedRelationships = new HashSet<Guid>();
         if (!root.TryGetProperty("sections", out var sectionsElement) || sectionsElement.ValueKind != JsonValueKind.Array || sectionsElement.GetArrayLength() is 0 or > 50)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "1..50 sections are required");
+            throw new BusinessException("LAYOUT_INVALID", 422, "1..50 sections are required") { Reason = ErrorReason.Of("SECTION_COUNT_INVALID").Number("maxCount", 50) };
         }
 
         foreach (var section in sectionsElement.EnumerateArray())
@@ -205,13 +205,13 @@ public static class FormLayoutCodec
             var key = RequiredString(section, "sectionKey", 64);
             if (!sectionKeys.Add(key))
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, $"duplicate sectionKey '{key}'");
+                throw new BusinessException("LAYOUT_INVALID", 422, $"duplicate sectionKey '{key}'") { Reason = ErrorReason.Of("SECTION_KEY_DUPLICATE").Key("sectionKey", key) };
             }
 
             var gridColumns = section.TryGetProperty("gridColumns", out var gc) && gc.ValueKind == JsonValueKind.Number ? gc.GetInt32() : 4;
             if (gridColumns != 4)
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, "gridColumns must be 4 (CLAUDE.md §4I)");
+                throw new BusinessException("LAYOUT_INVALID", 422, "gridColumns must be 4 (CLAUDE.md §4I)") { Reason = ErrorReason.Of("GRID_COLUMNS_INVALID") };
             }
 
             if (section.TryGetProperty("layout", out var sectionLayout) && sectionLayout.ValueKind == JsonValueKind.Object)
@@ -220,7 +220,7 @@ public static class FormLayoutCodec
                 {
                     if (sectionLayout.TryGetProperty(name, out var gap) && (gap.ValueKind != JsonValueKind.String || !Spacing.Contains(gap.GetString()!)))
                     {
-                        throw new BusinessException("LAYOUT_INVALID", 422, $"unknown spacing token for {name}");
+                        throw new BusinessException("LAYOUT_INVALID", 422, $"unknown spacing token for {name}") { Reason = ErrorReason.Of("SPACING_TOKEN_UNKNOWN").Key("property", name) };
                     }
                 }
             }
@@ -230,7 +230,7 @@ public static class FormLayoutCodec
             {
                 if (elementsElement.GetArrayLength() > 250)
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, "a section may contain at most 250 elements");
+                    throw new BusinessException("LAYOUT_INVALID", 422, "a section may contain at most 250 elements") { Reason = ErrorReason.Of("SECTION_ELEMENT_COUNT_EXCEEDED").Number("maxCount", 250) };
                 }
 
                 foreach (var element in elementsElement.EnumerateArray())
@@ -238,12 +238,12 @@ public static class FormLayoutCodec
                     var parsed = ParseElement(element, reader);
                     if (parsed.FieldDefinitionId is { } fieldId && !placedFields.Add(fieldId))
                     {
-                        throw new BusinessException("LAYOUT_INVALID", 422, "a field may be placed only once");
+                        throw new BusinessException("LAYOUT_INVALID", 422, "a field may be placed only once") { Reason = ErrorReason.Of("FIELD_PLACED_TWICE") };
                     }
 
                     if (parsed.FormRelationshipDefinitionId is { } relId && !placedRelationships.Add(relId))
                     {
-                        throw new BusinessException("LAYOUT_INVALID", 422, "a related form list may be placed only once");
+                        throw new BusinessException("LAYOUT_INVALID", 422, "a related form list may be placed only once") { Reason = ErrorReason.Of("RELATED_LIST_PLACED_TWICE") };
                     }
 
                     elements.Add(parsed);
@@ -271,7 +271,7 @@ public static class FormLayoutCodec
 
         return value.ValueKind == JsonValueKind.String && FormLanguages.IsSupported(value.GetString())
             ? value.GetString()!
-            : throw new BusinessException("LAYOUT_INVALID", 422, "sourceLanguage must be one of the ten form languages (" + string.Join(", ", FormLanguages.All) + ")");
+            : throw new BusinessException("LAYOUT_INVALID", 422, "sourceLanguage must be one of the ten form languages (" + string.Join(", ", FormLanguages.All) + ")") { Reason = ErrorReason.Of("SOURCE_LANGUAGE_UNSUPPORTED") };
     }
 
     /// <summary>
@@ -285,7 +285,7 @@ public static class FormLayoutCodec
         var language = sourceLanguage ?? layout.SourceLanguage ?? FormLanguages.English;
         if (!FormLanguages.IsSupported(language))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "sourceLanguage must be one of the ten form languages");
+            throw new BusinessException("LAYOUT_INVALID", 422, "sourceLanguage must be one of the ten form languages") { Reason = ErrorReason.Of("SOURCE_LANGUAGE_UNSUPPORTED") };
         }
 
         return MapTexts(layout with { LayoutSchemaVersion = FormLayout.CurrentSchemaVersion, SourceLanguage = language }, Nfc, t => t with { Text = Nfc(t.Text) });
@@ -346,7 +346,7 @@ public static class FormLayoutCodec
         }
         catch (ArgumentException)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "layout text is not valid Unicode");
+            throw new BusinessException("LAYOUT_INVALID", 422, "layout text is not valid Unicode") { Reason = ErrorReason.Of("TEXT_INVALID_UNICODE") };
         }
     }
 
@@ -417,7 +417,7 @@ public static class FormLayoutCodec
         reader.RefuseBeforeVersion3(element, "translations", "optionTranslations");
         if (kind != LayoutElementKinds.Field && element.TryGetProperty("optionTranslations", out var stray) && stray.ValueKind != JsonValueKind.Null)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "optionTranslations apply to dropdown fields only");
+            throw new BusinessException("LAYOUT_INVALID", 422, "optionTranslations apply to dropdown fields only") { Reason = ErrorReason.Of("OPTION_TRANSLATIONS_NOT_FIELD").Code("kind", kind) };
         }
         var placement = ParsePlacement(element);
         var validation = ParseValidation(element);
@@ -429,7 +429,7 @@ public static class FormLayoutCodec
                 var control = OptionalString(element, "control", 40) ?? "text";
                 if (!Controls.Contains(control) || control == "fileUpload")
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, $"unknown control '{control}'");
+                    throw new BusinessException("LAYOUT_INVALID", 422, $"unknown control '{control}'") { Reason = ErrorReason.Of("CONTROL_UNKNOWN").Code("control", control) };
                 }
 
                 return new LayoutElement(kind, fieldId, null, control, label, help, placement, validation, null, null, ParseProtection(element), reader.Text(element, "placeholder", 200),
@@ -455,7 +455,7 @@ public static class FormLayoutCodec
             }
 
             default:
-                throw new BusinessException("LAYOUT_INVALID", 422, $"unknown element kind '{kind}'");
+                throw new BusinessException("LAYOUT_INVALID", 422, $"unknown element kind '{kind}'") { Reason = ErrorReason.Of("ELEMENT_KIND_UNKNOWN").Code("kind", kind) };
         }
     }
 
@@ -468,20 +468,20 @@ public static class FormLayoutCodec
 
         if (repeat.ValueKind != JsonValueKind.Object)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "repeat must be an object");
+            throw new BusinessException("LAYOUT_INVALID", 422, "repeat must be an object") { Reason = ErrorReason.Of("REPEAT_INVALID") };
         }
 
         var min = OptionalInt(repeat, "minOccurrences") ?? 0;
         var max = OptionalInt(repeat, "maxOccurrences") ?? 10;
         if (min < 0 || max < 1 || min > max || max > LayoutRepeat.CeilingOccurrences)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, $"a repeating section needs 0 <= minimum <= maximum <= {LayoutRepeat.CeilingOccurrences} entries");
+            throw new BusinessException("LAYOUT_INVALID", 422, $"a repeating section needs 0 <= minimum <= maximum <= {LayoutRepeat.CeilingOccurrences} entries") { Reason = ErrorReason.Of("REPEAT_LIMITS_INVALID").Number("maxCount", LayoutRepeat.CeilingOccurrences) };
         }
 
         var allowAdd = OptionalBool(repeat, "allowAdd") ?? true;
         if (!allowAdd && min == 0)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "when people cannot add entries, the section needs a minimum of at least one entry (that many are created with the record)");
+            throw new BusinessException("LAYOUT_INVALID", 422, "when people cannot add entries, the section needs a minimum of at least one entry (that many are created with the record)") { Reason = ErrorReason.Of("REPEAT_MINIMUM_REQUIRED") };
         }
 
         return new LayoutRepeat(RequiredGuid(repeat, "groupDefinitionId"), min, max, allowAdd, OptionalBool(repeat, "allowRemove") ?? true, OptionalBool(repeat, "allowReorder") ?? true);
@@ -496,7 +496,7 @@ public static class FormLayoutCodec
 
         if (filter.ValueKind != JsonValueKind.Object || !filter.TryGetProperty("parentOptionKeysByOption", out var map) || map.ValueKind != JsonValueKind.Object)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "optionFilter needs a parentFieldDefinitionId and a parentOptionKeysByOption map");
+            throw new BusinessException("LAYOUT_INVALID", 422, "optionFilter needs a parentFieldDefinitionId and a parentOptionKeysByOption map") { Reason = ErrorReason.Of("OPTION_FILTER_INVALID") };
         }
 
         var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
@@ -505,7 +505,7 @@ public static class FormLayoutCodec
             if (!KeyRegex.IsMatch(entry.Name) || entry.Value.ValueKind != JsonValueKind.Array || entry.Value.GetArrayLength() > 500
                 || entry.Value.EnumerateArray().Any(k => k.ValueKind != JsonValueKind.String || !KeyRegex.IsMatch(k.GetString()!)))
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, "optionFilter maps option keys to lists of parent option keys");
+                throw new BusinessException("LAYOUT_INVALID", 422, "optionFilter maps option keys to lists of parent option keys") { Reason = ErrorReason.Of("OPTION_FILTER_INVALID") };
             }
 
             result[entry.Name] = entry.Value.EnumerateArray().Select(k => k.GetString()!).Distinct(StringComparer.Ordinal).ToList();
@@ -513,7 +513,7 @@ public static class FormLayoutCodec
 
         if (result.Count > 500)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "optionFilter may map at most 500 options");
+            throw new BusinessException("LAYOUT_INVALID", 422, "optionFilter may map at most 500 options") { Reason = ErrorReason.Of("OPTION_FILTER_TOO_LARGE").Number("maxCount", 500) };
         }
 
         return new LayoutOptionFilter(RequiredGuid(filter, "parentFieldDefinitionId"), result);
@@ -528,7 +528,7 @@ public static class FormLayoutCodec
             return null;
         }
 
-        return value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : throw new BusinessException("LAYOUT_INVALID", 422, $"{name} must be true or false");
+        return value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : throw new BusinessException("LAYOUT_INVALID", 422, $"{name} must be true or false") { Reason = ErrorReason.Of("BOOLEAN_EXPECTED").Key("property", name) };
     }
 
     private static RuleCondition? ParseRule(JsonElement element, string name) =>
@@ -543,7 +543,7 @@ public static class FormLayoutCodec
 
         if (keys.ValueKind != JsonValueKind.Array || keys.GetArrayLength() > 100 || keys.EnumerateArray().Any(k => k.ValueKind != JsonValueKind.String || !System.Text.RegularExpressions.Regex.IsMatch(k.GetString()!, "^[a-z][a-z0-9_]{0,63}$")))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "defaultOptionKeys must be a list of option keys");
+            throw new BusinessException("LAYOUT_INVALID", 422, "defaultOptionKeys must be a list of option keys") { Reason = ErrorReason.Of("DEFAULT_OPTION_KEYS_INVALID") };
         }
 
         return keys.EnumerateArray().Select(k => k.GetString()!).Distinct(StringComparer.Ordinal).ToList();
@@ -558,7 +558,7 @@ public static class FormLayoutCodec
 
         if (options.ValueKind != JsonValueKind.Array || options.GetArrayLength() > 500)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "options must be a list of at most 500 option snapshots");
+            throw new BusinessException("LAYOUT_INVALID", 422, "options must be a list of at most 500 option snapshots") { Reason = ErrorReason.Of("OPTION_SNAPSHOT_INVALID").Number("maxCount", 500) };
         }
 
         var result = new List<LayoutOption>();
@@ -568,7 +568,7 @@ public static class FormLayoutCodec
             var label = reader.Text(option, "label", 200);
             if (string.IsNullOrWhiteSpace(label))
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, "label is required");
+                throw new BusinessException("LAYOUT_INVALID", 422, "label is required") { Reason = ErrorReason.Of("TEXT_REQUIRED").Key("property", "label") };
             }
 
             var sort = option.TryGetProperty("sortOrder", out var so) && so.ValueKind == JsonValueKind.Number && so.TryGetInt32(out var sortValue) ? sortValue : 0;
@@ -591,7 +591,7 @@ public static class FormLayoutCodec
             {
                 if (cs.ValueKind != JsonValueKind.Number || !cs.TryGetInt32(out span) || span is < 1 or > 4)
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, "columnSpan must be 1..4");
+                    throw new BusinessException("LAYOUT_INVALID", 422, "columnSpan must be 1..4") { Reason = ErrorReason.Of("COLUMN_SPAN_INVALID") };
                 }
             }
 
@@ -599,7 +599,7 @@ public static class FormLayoutCodec
             {
                 if (nr.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, "startOnNewRow must be boolean");
+                    throw new BusinessException("LAYOUT_INVALID", 422, "startOnNewRow must be boolean") { Reason = ErrorReason.Of("BOOLEAN_EXPECTED").Key("property", "startOnNewRow") };
                 }
 
                 newRow = nr.GetBoolean();
@@ -610,12 +610,12 @@ public static class FormLayoutCodec
             {
                 if (start.ValueKind != JsonValueKind.Number || !start.TryGetInt32(out var value) || value is < 1 or > 4)
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, "columnStart must be 1..4");
+                    throw new BusinessException("LAYOUT_INVALID", 422, "columnStart must be 1..4") { Reason = ErrorReason.Of("COLUMN_START_INVALID") };
                 }
 
                 if (value + span - 1 > 4)
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, "columnStart and columnSpan extend beyond the four-column grid");
+                    throw new BusinessException("LAYOUT_INVALID", 422, "columnStart and columnSpan extend beyond the four-column grid") { Reason = ErrorReason.Of("COLUMN_PLACEMENT_OUTSIDE_GRID") };
                 }
 
                 columnStart = value;
@@ -636,12 +636,12 @@ public static class FormLayoutCodec
         var mode = OptionalString(protection, "protectionMode", 24) ?? string.Empty;
         if (classification is not ("Public" or "Internal" or "Confidential" or "Restricted") || mode is not ("Standard" or "ApplicationEncrypted"))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "protection must name a classification (Public, Internal, Confidential, Restricted) and a protectionMode (Standard, ApplicationEncrypted)");
+            throw new BusinessException("LAYOUT_INVALID", 422, "protection must name a classification (Public, Internal, Confidential, Restricted) and a protectionMode (Standard, ApplicationEncrypted)") { Reason = ErrorReason.Of("PROTECTION_INVALID") };
         }
 
         if (classification is "Confidential" or "Restricted" && mode != "ApplicationEncrypted")
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "Confidential and Restricted fields must be ApplicationEncrypted");
+            throw new BusinessException("LAYOUT_INVALID", 422, "Confidential and Restricted fields must be ApplicationEncrypted") { Reason = ErrorReason.Of("PROTECTION_BELOW_CLASSIFICATION") };
         }
 
         return new LayoutProtection(classification, mode);
@@ -671,13 +671,13 @@ public static class FormLayoutCodec
                 }
                 catch (ArgumentException)
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, "pattern is not a valid regular expression");
+                    throw new BusinessException("LAYOUT_INVALID", 422, "pattern is not a valid regular expression") { Reason = ErrorReason.Of("PATTERN_INVALID") };
                 }
             }
 
             if ((minLength is < 0) || (maxLength is < 1 or > 4000) || (minLength > maxLength) || (minimum > maximum) || (minDate > maxDate))
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, "validation bounds are inconsistent");
+                throw new BusinessException("LAYOUT_INVALID", 422, "validation bounds are inconsistent") { Reason = ErrorReason.Of("VALIDATION_BOUNDS_INCONSISTENT") };
             }
         }
 
@@ -712,7 +712,7 @@ public static class FormLayoutCodec
         // System ceilings a designer cannot exceed (ADR-PB-009: 500 MB standard uploads, 100 documents per record).
         if (maxFiles is < 1 or > 100 || maxSize is < 1 or > 500L * 1024 * 1024 || types.Count == 0 || types.Any(x => x.Length > 127 || !x.Contains('/', StringComparison.Ordinal)))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "upload policy outside the permitted ceilings");
+            throw new BusinessException("LAYOUT_INVALID", 422, "upload policy outside the permitted ceilings") { Reason = ErrorReason.Of("UPLOAD_POLICY_OUTSIDE_CEILINGS").Number("maxCount", 100).Number("maxBytes", 500L * 1024 * 1024) };
         }
 
         return new LayoutUploadPolicy(allowMultiple, allowMultiple ? maxFiles : 1, maxSize, types);
@@ -721,7 +721,7 @@ public static class FormLayoutCodec
     private static string RequiredString(JsonElement element, string name, int maxLength)
     {
         var value = OptionalString(element, name, maxLength);
-        return string.IsNullOrWhiteSpace(value) ? throw new BusinessException("LAYOUT_INVALID", 422, $"{name} is required") : value;
+        return string.IsNullOrWhiteSpace(value) ? throw new BusinessException("LAYOUT_INVALID", 422, $"{name} is required") { Reason = ErrorReason.Of("TEXT_REQUIRED").Key("property", name) } : value;
     }
 
     internal static string? OptionalString(JsonElement element, string name, int maxLength)
@@ -733,14 +733,14 @@ public static class FormLayoutCodec
 
         if (value.ValueKind != JsonValueKind.String || value.GetString()!.Length > maxLength || value.GetString()!.Contains('<', StringComparison.Ordinal))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, $"{name} must be a plain string (max {maxLength}, no markup)");
+            throw new BusinessException("LAYOUT_INVALID", 422, $"{name} must be a plain string (max {maxLength}, no markup)") { Reason = ErrorReason.Of("TEXT_INVALID").Key("property", name).Number("maxLength", maxLength) };
         }
 
         return value.GetString();
     }
 
     private static Guid RequiredGuid(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var id) ? id : throw new BusinessException("LAYOUT_INVALID", 422, $"{name} must be a UUID");
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var id) ? id : throw new BusinessException("LAYOUT_INVALID", 422, $"{name} must be a UUID") { Reason = ErrorReason.Of("UUID_EXPECTED").Key("property", name) };
 
     private static int? OptionalInt(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : null;

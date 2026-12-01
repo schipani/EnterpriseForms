@@ -31,7 +31,7 @@ public sealed partial class FormDesignerHandlers
         var reason = request.ChangeReason?.Trim() ?? string.Empty;
         if (reason.Length is < VersionBehaviorReasonMinimumLength or > VersionBehaviorReasonMaximumLength || reason.Any(char.IsControl))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"a change reason of {VersionBehaviorReasonMinimumLength}-{VersionBehaviorReasonMaximumLength} characters (no control characters) is required") { FieldKeys = ["changeReason"] };
+            throw new BusinessException("INVALID_REQUEST", 422, $"a change reason of {VersionBehaviorReasonMinimumLength}-{VersionBehaviorReasonMaximumLength} characters (no control characters) is required") { Reason = ErrorReason.Of("CHANGE_REASON_INVALID").Number("minLength", VersionBehaviorReasonMinimumLength).Number("maxLength", VersionBehaviorReasonMaximumLength), FieldKeys = ["changeReason"] };
         }
 
         await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
@@ -114,9 +114,9 @@ public sealed partial class FormDesignerHandlers
             .ToList();
         int? currentNumber = current is { } c && numbers.TryGetValue(c, out var cn) ? cn : null;
         return new VersionBehaviorImpactResponse(formDefinitionId, definition.VersionBehavior, target, currentNumber, ofForm.Count, viewChanges, editChanges, unavailable, byVersion,
-            definition.FormDefinitionRevision, authorized.AuthorizationRevision, CountsAreApproximate: true, VersionBehaviorImpactScopeStatement);
+            definition.FormDefinitionRevision, authorized.AuthorizationRevision, CountsAreApproximate: true, VersionBehaviorImpactScopeStatement, CountsScopeStatementCode);
     }
 
     private static string RequireKnownBehavior(string? value) =>
-        VersionBehaviors.IsKnown(value) ? value! : throw new BusinessException("INVALID_REQUEST", 422, "versionBehavior must be Historical, Latest or Hybrid") { FieldKeys = ["versionBehavior"] };
+        VersionBehaviors.IsKnown(value) ? value! : throw new BusinessException("INVALID_REQUEST", 422, "versionBehavior must be Historical, Latest or Hybrid") { Reason = ErrorReason.Of("VERSION_BEHAVIOR_UNKNOWN"), FieldKeys = ["versionBehavior"] };
 }

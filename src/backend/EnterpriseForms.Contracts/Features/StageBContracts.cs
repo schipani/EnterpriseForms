@@ -54,7 +54,8 @@ public sealed record VersionBehaviorImpactResponse(
     long FormDefinitionRevision,
     long AuthorizationRevision,
     bool CountsAreApproximate,
-    string ScopeStatement);
+    string ScopeStatement,
+    string ScopeStatementCode = "COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE");
 
 /// <summary>Visible records created with one published version (<c>VersionNumber</c> null when that version no longer exists).</summary>
 public sealed record VersionRecordCountResponse(int? VersionNumber, int RecordCount);
@@ -163,7 +164,7 @@ public sealed record FieldProtectionResponse(Guid FieldDefinitionId, string Fiel
 public sealed record FieldProtectionReconciliationResponse(Guid FieldProtectionReconciliationId, string Mode, string State, string? LastErrorCode, DateTimeOffset RequestedOn, DateTimeOffset? CompletedOn,
     int RoundCount, int? CatalogueEntryCount, int CensusProcessedCount, int CensusVerifiedRecordCount, int CensusReusedRecordCount, int CensusFailedRecordCount,
     int? BusinessOnlyRecordCount, int? BusinessMissingRecordCount, int DecryptCheckedValueCount, int DecryptFailedValueCount, int LogicalTypeMismatchCount, int? RetainedOldFormRowCount,
-    FieldProtectionAttestationResponse? Attestation, string Basis);
+    FieldProtectionAttestationResponse? Attestation, string Basis, string BasisCode = "PROTECTION_RECONCILIATION_BASIS");
 
 /// <summary>Phase C7 M4: the Authority's attestation (copy). Complete only when nothing is quarantined, unverified, uncensused or still in the old form and no search approval is active.</summary>
 public sealed record FieldProtectionAttestationResponse(Guid AttestationId, string DigestHex, long AuditJournalRevision, DateTimeOffset AttestedOn, bool Complete, string? IncompleteReason,
@@ -182,7 +183,7 @@ public sealed record RequestFieldProtectionReconciliationRequest(string RequestR
 /// stored in the business database, so it is not protected against a hostile business-database administrator, and it covers
 /// only the records the business database lists (G19). <c>Basis</c> says this in words for display.
 /// </summary>
-public sealed record FieldProtectionVerificationResponse(DateTimeOffset CheckedOn, int? CheckedRecordCount, int RemainingRecordCount, int RemainingValueCount, int UnverifiedRecordCount, string Basis);
+public sealed record FieldProtectionVerificationResponse(DateTimeOffset CheckedOn, int? CheckedRecordCount, int RemainingRecordCount, int RemainingValueCount, int UnverifiedRecordCount, string Basis, string BasisCode = "PROTECTION_MIGRATION_VERIFICATION_BASIS");
 
 /// <summary>
 /// Progress of the background plaintext→encrypted migration of a field (B-28). <c>MigrationState</c>: Queued, Running,

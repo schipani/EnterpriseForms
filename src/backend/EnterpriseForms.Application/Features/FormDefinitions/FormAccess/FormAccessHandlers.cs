@@ -40,7 +40,7 @@ public sealed class FormAccessHandlers(IBusinessStore store, IAuthorizationAutho
         var total = grantUsers.Count + grantTeams.Count + revokeUsers.Count + revokeTeams.Count;
         if (total == 0 || total > MaxChangesPerCommand || reason.Length is < 3 or > 500 || grantUsers.Concat(grantTeams).Concat(revokeUsers).Concat(revokeTeams).Any(id => id == Guid.Empty))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "1..200 principal changes and a change reason of 3..500 characters are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "1..200 principal changes and a change reason of 3..500 characters are required") { Reason = ErrorReason.Of("FORM_ACCESS_CHANGE_INVALID").Number("maxCount", 200).Number("minLength", 3).Number("maxLength", 500) };
         }
 
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
