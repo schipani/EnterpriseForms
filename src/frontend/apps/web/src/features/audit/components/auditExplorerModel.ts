@@ -1,5 +1,6 @@
 import type { AuditExplorerQuery } from "@enterpriseforms/api-client";
 import { getActiveFormatter, localDateRange } from "@enterpriseforms/ui";
+import { t } from "../i18n";
 
 /**
  * C8 M4-2 audit explorer filters (PG-054). The server accepts ids, codes and dates only and validates them again; this model
@@ -35,12 +36,8 @@ export const EMPTY_AUDIT_FILTERS: AuditFilterState = {
 
 export const AUDIT_CATEGORIES = ["Record", "Form", "Document", "Access", "Relationship", "Security", "Organization", "Preferences"] as const;
 
-/** The values `audit_events.event_outcome` can hold (ck_audit_events_outcome). */
-export const AUDIT_OUTCOMES = [
-  { value: "Success", label: "Success" },
-  { value: "Failed", label: "Failed" },
-  { value: "Denied", label: "Denied" },
-] as const;
+/** The values `audit_events.event_outcome` can hold (ck_audit_events_outcome); labelled from the catalog by code. */
+export const AUDIT_OUTCOMES = ["Success", "Failed", "Denied"] as const;
 
 export const AUDIT_PAGE_SIZE = 25;
 
@@ -54,27 +51,27 @@ function normalizedId(value: string): string {
   return value.trim().replace(/^\{(.*)\}$/, "$1").toLowerCase();
 }
 
-/** Field errors for the current filters (empty when every filter can be sent). */
+/** Field errors for the current filters (empty when every filter can be sent), in the rendered interface language. */
 export function validateAuditFilters(state: AuditFilterState): AuditFilterErrors {
   const errors: AuditFilterErrors = {};
-  const id = (key: "actorUserId" | "entityId" | "formRecordId" | "correlationId", label: string) => {
+  const id = (key: "actorUserId" | "entityId" | "formRecordId" | "correlationId", message: () => string) => {
     const value = state[key].trim();
     if (value !== "" && !UUID.test(normalizedId(value))) {
-      errors[key] = `Enter a full ${label} identifier.`;
+      errors[key] = message();
     }
   };
-  id("actorUserId", "user");
-  id("entityId", "entity");
-  id("formRecordId", "record");
-  id("correlationId", "correlation");
+  id("actorUserId", () => t("audit.filters.userIdInvalid"));
+  id("entityId", () => t("audit.filters.entityIdInvalid"));
+  id("formRecordId", () => t("audit.filters.recordIdInvalid"));
+  id("correlationId", () => t("audit.filters.correlationIdInvalid"));
   if (state.action.trim() !== "" && !ACTION.test(state.action.trim())) {
-    errors.action = "Enter an action code such as RECORD_VIEWED.";
+    errors.action = t("audit.filters.actionInvalid");
   }
   if (state.entityType.trim() !== "" && !ENTITY_TYPE.test(state.entityType.trim())) {
-    errors.entityType = "Enter an entity type code such as form_record.";
+    errors.entityType = t("audit.filters.entityTypeInvalid");
   }
   if (state.fromDate !== "" && state.toDate !== "" && state.toDate < state.fromDate) {
-    errors.toDate = "The end date must not be before the start date.";
+    errors.toDate = t("audit.common.endBeforeStart");
   }
   return errors;
 }
