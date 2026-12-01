@@ -15,4 +15,7 @@ export const fr = {
   "history.changeKind.DocumentRemoved": "Document retiré",
   "history.changeKind.Restored": "Version antérieure restaurée",
   "history.changeKind.Restored.withParameters": "Version {restoredFromVersion} restaurée",
+  "history.actorName.Directory": "Nom affiché de l'utilisateur dans l'annuaire (contenu d'utilisateur, affiché tel quel)",
+  "history.actorName.UnknownUser": "Utilisateur inconnu",
+  "history.actorName.ProtectionMigrationSystem": "Système (mise à jour de la protection des champs)",
 } as const satisfies Translation<typeof en>;

@@ -1037,6 +1037,13 @@ labels and actor names in responses remain as deprecated fallbacks until the web
 | `MEMBER_DIRECTORY_ROLES_UNAVAILABLE` | memberDirectory | The Authorization Authority roster is unavailable; no role or membership state is shown and no change can be made | L-BE-TEXT |
 | `Directory` | auditActorName | The actor's directory display name (user content, shown as given) | L-BE-TEXT |
 | `FormerMember` | auditActorName | Former member | L-BE-TEXT |
+| `DASHBOARD_RECORD_SCOPE` | statement | Counts cover every top-level record you can discover (business listing metadata; opening a record verifies it) | L-BE-TEXT |
+| `TEAM_DIRECTORY_BUSINESS_PROJECTION` | teamDirectory | Business projection of the Authority's team commands | L-BE-TEXT |
+| `MEMBER_COUNT_SIGNED_IN_PROJECTION` | organizationOverview | Business projection: identities that have signed in to this organization | L-BE-TEXT |
+| `BUSINESS_PROJECTION_UNREADABLE` | organizationOverview | The business projection could not be read | L-BE-TEXT |
+| `AUTHORITY_ROSTER_UNAVAILABLE` | organizationOverview | The Authorization Authority roster is unavailable | L-BE-TEXT |
+| `BUSINESS_PROJECTION_AND_AUTHORITY_ROSTER_UNAVAILABLE` | organizationOverview | The business projection could not be read; the Authorization Authority roster is unavailable | L-BE-TEXT |
+| `PASSWORDLESS_FEDERATED_FIDO2_NOT_ENFORCED` | organizationOverview | Sign-in is delegated to the organization's identity provider; no application password exists. FIDO2-only enforcement is not configured and cannot be enabled until PB-08 is delivered. | L-BE-TEXT |
 
 ## Server-side English kept as justified exceptions (phase 3 sweep)
 
@@ -1403,3 +1410,12 @@ The audit event detail (`AuditEventDetailResponse.event`) already carries `formN
 the same rule: only the form the detail names). **Justified exception:** the field search approvals list (`FieldSearchAdministrationFormResponse.formTitle`)
 is the Authority-registered title snapshot of the form version the approvals bind to (§3.9), not a directory form name; it stays
 untranslated and is shown as stored (with `formTitleRegistered` for the "untitled" case).
+
+## Export label language (phase 6, R-SB-1, OD-C14-8 A, AC-C14-13)
+
+Exports keep the invariant **source** labels of each exported form version (field labels, CSV headers, `layouts/*.json`) whatever the
+requester's interface or form display language. `manifest.json` is now written with `schemaVersion` **2**, which records the language of
+those labels: `formVersions[]` (`formDefinitionId`, `formVersionId`, `labelLanguage` = the version layout's `sourceLanguage`, `en` before
+layout schema 3) and `fields[].labelLanguage` (the language of that field's label). Schema 1 (C12) manifests keep their exact bytes and
+still verify; the reader refuses any mixture. Format and verification rules: `docs/dynamic-forms/export-manifest-seal-format.md`
+("Schema versions"). The client shows a label language as data (`lang` on the label), not as a catalog text.

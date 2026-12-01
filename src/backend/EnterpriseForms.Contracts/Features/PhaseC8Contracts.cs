@@ -3,20 +3,23 @@ namespace EnterpriseForms.Contracts.Features;
 // ---- Phase C8 M1: administration shell (no Authority change). Every value is organization-scoped and decided by the Authority. ----
 
 /// <summary>One independently computed part of the organization overview; an unavailable part never fails the page.</summary>
-public sealed record OverviewPartStatus(bool Available, string? UnavailableReason);
+/// <summary>C14: <c>UnavailableReasonCode</c> is rendered by the client; <c>UnavailableReason</c> is a deprecated English fallback.</summary>
+public sealed record OverviewPartStatus(bool Available, string? UnavailableReason, string? UnavailableReasonCode = null);
 
 /// <summary>Safe organization identity: display name and logo presence (no colours, no secrets).</summary>
 public sealed record OrganizationOverviewOrganization(OverviewPartStatus Status, string? OrganizationDisplayName, bool HasLogo, long? BrandingRevision);
 
 /// <summary>Member counts from the business projection (labelled) and Security Administrator count from the Authority roster.</summary>
-public sealed record OrganizationOverviewMembers(OverviewPartStatus Status, int? ProjectedMemberCount, string MemberCountSource, int? SecurityAdministratorCount, bool SecurityAdministratorsCanManage);
+/// <summary>C14: <c>MemberCountSourceCode</c> is rendered by the client; <c>MemberCountSource</c> is a deprecated English fallback.</summary>
+public sealed record OrganizationOverviewMembers(OverviewPartStatus Status, int? ProjectedMemberCount, string MemberCountSource, int? SecurityAdministratorCount, bool SecurityAdministratorsCanManage, string? MemberCountSourceCode = null);
 
 public sealed record OrganizationOverviewTeams(OverviewPartStatus Status, int? TeamCount);
 
 public sealed record OrganizationOverviewDataProtection(OverviewPartStatus Status, string? MinimumFieldClassification, bool? PlaintextInternalFieldsPermitted, bool? IsUnreviewedDefault, long? SecurityPolicyRevision);
 
 /// <summary>Authentication policy as it stands today: delegated passwordless sign-in; FIDO2 enforcement awaits PB-08. Status only.</summary>
-public sealed record OrganizationOverviewAuthentication(string AuthenticationRequirementName, string AuthenticationRolloutStatus, string StatusExplanation);
+/// <summary>C14: <c>StatusExplanationCode</c> is rendered by the client; <c>StatusExplanation</c> is a deprecated English fallback.</summary>
+public sealed record OrganizationOverviewAuthentication(string AuthenticationRequirementName, string AuthenticationRolloutStatus, string StatusExplanation, string? StatusExplanationCode = null);
 
 public sealed record OrganizationOverviewResponse(bool CanManageConfiguration, bool CanAdministerSecurity, OrganizationOverviewOrganization Organization, OrganizationOverviewMembers Members, OrganizationOverviewTeams Teams, OrganizationOverviewDataProtection DataProtection, OrganizationOverviewAuthentication Authentication);
 
@@ -79,7 +82,8 @@ public sealed record MemberCommandResponse(Guid CommandId, string CommandStatus,
 
 public sealed record TeamSummaryResponse(Guid TeamId, string TeamName, bool IsActive, int MemberCount, DateTimeOffset CreatedOn, DateTimeOffset ModifiedOn);
 
-public sealed record TeamDirectoryResponse(string Source, bool CanManage, IReadOnlyList<TeamSummaryResponse> Teams);
+/// <summary>C14: <c>SourceCode</c> is rendered by the client; <c>Source</c> is a deprecated English fallback.</summary>
+public sealed record TeamDirectoryResponse(string Source, bool CanManage, IReadOnlyList<TeamSummaryResponse> Teams, string? SourceCode = null);
 
 public sealed record TeamMemberResponse(Guid UserId, string DisplayName, DateTimeOffset MemberSince, Guid? AuthorityCommandId);
 
