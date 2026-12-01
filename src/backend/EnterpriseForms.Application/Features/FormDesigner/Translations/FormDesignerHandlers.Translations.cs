@@ -104,7 +104,9 @@ public sealed partial class FormDesignerHandlers
                 versionNumber = version.VersionNumber,
                 sourceLanguage = published.EffectiveSourceLanguage,
                 previousSourceLanguage = previous is not null && previous.EffectiveSourceLanguage != published.EffectiveSourceLanguage ? previous.EffectiveSourceLanguage : null,
-                translationLanguages = string.Join(",", completeness.Select(c => c.LanguageCode)),
+                // Null (not "") when the version carries no translation (all removed, or only the source language changed): an empty
+                // string is not a language-code list, and the audit catalog would withhold it as a value in an unexpected form.
+                translationLanguages = completeness.Count == 0 ? null : string.Join(",", completeness.Select(c => c.LanguageCode)),
                 translationLanguageCount = completeness.Count,
                 translatedTextCount = completeness.Sum(c => c.TranslatedTextCount),
                 translatableTextCount = LayoutTranslationInventory.Texts(published).Count,

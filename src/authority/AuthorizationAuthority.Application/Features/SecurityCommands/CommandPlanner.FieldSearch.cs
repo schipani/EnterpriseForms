@@ -541,7 +541,7 @@ public static partial class CommandPlanner
         approval.ApprovedFieldDataType == entry.FieldDataType
         && approval.ApprovedFieldClassification == entry.FieldClassification
         && approval.ApprovedProtectionMode == entry.ProtectionMode
-        && approval.ApprovedFieldLabelSnapshot == entry.FieldLabel
+        && FieldSearchRules.SameLabel(approval.ApprovedFieldLabelSnapshot, entry.FieldLabel) // C14 m-1: under NFC (v3 publishes NFC labels)
         && !entry.InRepeatingGroup
         && FieldSearchRules.SameOptions(approval, entry.Options);
 
