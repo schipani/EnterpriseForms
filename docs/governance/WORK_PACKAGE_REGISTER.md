@@ -383,3 +383,15 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** C14 implementation, design approval, merge of the design PR, C15.
 
 **Next permitted step:** the owner's decisions on OD-C14-1…14 and C14 design approval; implementation only after a separate authorization.
+
+## Direct development checkpoint 31 — 2026-11-30 (C14 WP-0 owner decisions approved; C-227)
+
+- **Approved (owner decisions of 2026-11-30):** OD-C14-1…15 as recorded in WP-0 §9; the C14/C14b split (C14b immediately after C14 and
+  before C15; C19 depends on both); Platform Console localization; ten form languages with right-to-left Arabic form presentation;
+  relational form-name translations; every error reason localized; independent form display language.
+- **Amended:** `docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md` (decisions, scope, lanes and file ownership, acceptance criteria
+  AC-C14-01…22, verification, estimate ≈ 40 / 64 / 102 h agent effort, ≈ 17 / 29 / 46 h elapsed); roadmap rows C14, C14b, C15, C19.
+- **Open:** CF-C14-1 (owner); AI delta review of the amendments; design integration under the owner's conditions.
+- **Not done:** C14 implementation, C14b, C15, formal acceptance, human French review, production or Azure change.
+
+**Next permitted step:** AI delta review and conditional design integration; then the authorized parallel C14 implementation.
