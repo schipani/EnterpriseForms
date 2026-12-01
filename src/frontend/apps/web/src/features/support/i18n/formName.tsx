@@ -1,4 +1,4 @@
-import { languageDirection } from "@enterpriseforms/i18n";
+import { languageDirection, selectByFallbackChain } from "@enterpriseforms/i18n";
 import { useFormatter } from "@enterpriseforms/ui";
 
 /**
@@ -29,39 +29,14 @@ export function formNameOf(row: { formDefinitionName: string; formNameSourceLang
   return { name: row.formDefinitionName, sourceLanguage: row.formNameSourceLanguage, translations: row.formNameTranslations };
 }
 
-const primary = (code: string) => (code.split("-")[0] ?? "").toLowerCase();
-
-function translated(translations: FormNameTranslations | null | undefined, code: string): string | undefined {
-  const entry = translations && Object.prototype.hasOwnProperty.call(translations, code) ? translations[code] : undefined;
-  const text = entry?.formDefinitionName;
-  return typeof text === "string" && text.trim() !== "" ? text : undefined;
-}
-
-/** Selects the form name to show for a preference language (pure; exported for tests). */
+/** Selects the form name to show for a preference language (pure; delegates to the one §4F chain of `@enterpriseforms/i18n`). */
 export function selectFormName(source: FormNameSource, preferenceLanguage: string): SelectedFormName {
-  const translations = source.translations;
-  const sourceLanguage = source.sourceLanguage ?? undefined;
-  const candidates: string[] = [preferenceLanguage];
-  if (translations) {
-    const base = primary(preferenceLanguage);
-    for (const code of Object.keys(translations)) {
-      if (code !== preferenceLanguage && primary(code) === base) {
-        candidates.push(code);
-      }
-    }
+  const texts: Record<string, string | null | undefined> = {};
+  for (const [code, entry] of Object.entries(source.translations ?? {})) {
+    texts[code] = entry?.formDefinitionName;
   }
-  candidates.push("en");
-  for (const code of candidates) {
-    // A translation in the source language itself is never shown ("same as source", §3.5): the source text is.
-    if (sourceLanguage && primary(code) === primary(sourceLanguage)) {
-      return { text: source.name, language: sourceLanguage };
-    }
-    const text = translated(translations, code);
-    if (text !== undefined) {
-      return { text, language: code };
-    }
-  }
-  return { text: source.name, language: sourceLanguage };
+  const selected = selectByFallbackChain(source.name, source.sourceLanguage, texts, preferenceLanguage);
+  return { text: selected.text, language: selected.lang };
 }
 
 /** React: the form-name text for string-only contexts (accessible names, option labels, document titles). */

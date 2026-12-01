@@ -62,3 +62,4 @@ export {
   type TimelineCodeKind,
   type ComparisonCodeKind,
 } from "./presentation";
+export { selectByFallbackChain, type FallbackSelection } from "./fallback";
