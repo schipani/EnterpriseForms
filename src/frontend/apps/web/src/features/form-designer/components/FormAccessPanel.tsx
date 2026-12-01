@@ -6,6 +6,15 @@ import { useState } from "react";
 import { RecordImportersCard } from "../../imports";
 import { FieldSearchersCard, RecordExportersCard } from "../../search";
 import { ErrorPanel } from "../../support";
+import { useText, type DesignerPageText } from "../i18n";
+import { codeLabel, type PlainTextKey } from "./AddFieldDialog";
+
+/** Catalog keys of the Authority subject kinds; an unknown kind is shown as its code. */
+const SUBJECT_KIND_KEY: Readonly<Record<string, PlainTextKey>> = { User: "designer.access.subjectKind.User", Team: "designer.access.subjectKind.Team" };
+
+function subjectKindLabel(t: DesignerPageText, kind: string): string {
+  return codeLabel(t, SUBJECT_KIND_KEY, kind);
+}
 
 /**
  * Form permissions: who may create records for this form. Everything shown is read from the independent Authorization
@@ -13,6 +22,7 @@ import { ErrorPanel } from "../../support";
  * effect immediately, needs no new form version, and grants no access to any existing record.
  */
 export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitionId: string; canManage: boolean }) {
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   // Read for everyone who opens the form: the Authority answers organization administrators too (who may not design this
@@ -43,7 +53,7 @@ export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitio
   if (!canManage) {
     return (
       <div className="flex flex-col gap-4">
-        <StatusMessage tone="info" title="Form permissions">Only designers of this form and organization administrators can see or change who may create records.</StatusMessage>
+        <StatusMessage tone="info" title={t("designer.access.permissionsTitle")}>{t("designer.access.notManageBody")}</StatusMessage>
         <FieldSearchersCard formDefinitionId={formDefinitionId} people={users.data ?? []} teams={access.data?.availableTeams ?? []} />
         <RecordExportersCard formDefinitionId={formDefinitionId} people={users.data ?? []} />
         <RecordImportersCard formDefinitionId={formDefinitionId} people={users.data ?? []} />
@@ -51,7 +61,7 @@ export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitio
     );
   }
   if (access.isPending) {
-    return <LoadingBlock label="Reading permissions from the Authorization Authority" />;
+    return <LoadingBlock label={t("designer.access.loading")} />;
   }
   if (access.isError) {
     return <ErrorPanel error={access.error} onRetry={() => void access.refetch()} />;
@@ -66,48 +76,51 @@ export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitio
   return (
     <div className="flex flex-col gap-4">
       <Card
-        title={`Who can create records (${data.formUsers.length})`}
+        title={t("designer.access.creatorsTitle", { count: String(data.formUsers.length) })}
         actions={
           <>
             <Button size="sm" variant="secondary" busy={access.isFetching} onClick={() => void access.refetch()}>
-              Refresh
+              {t("designer.access.refresh")}
             </Button>
             <Button size="sm" onClick={() => setGrantOpen(true)}>
-              Grant permission
+              {t("designer.access.grant")}
             </Button>
           </>
         }
       >
         <div className="flex flex-wrap gap-2">
-          <Badge tone="info">Source: {data.source}</Badge>
-          <Badge tone="neutral">Authorization revision {String(data.authorizationRevision)}</Badge>
+          {/* `source` is English prose from the server with no code (Phase C14): shown as is, marked English. */}
+          <Badge tone="info">
+            {t("designer.access.sourceLabel")} <span lang="en">{data.source}</span>
+          </Badge>
+          <Badge tone="neutral">{t("designer.access.authorizationRevision", { revision: String(data.authorizationRevision) })}</Badge>
         </div>
         <DataTable
-          caption="People and teams who can create records"
+          caption={t("designer.access.creatorsCaption")}
           rowKey={(row) => `${row.subjectKind}:${row.subjectId}`}
           rows={data.formUsers}
-          emptyMessage="Nobody can create records for this form yet."
+          emptyMessage={t("designer.access.creatorsEmpty")}
           columns={[
-            { key: "name", header: "Name", isRowHeader: true, render: (row) => row.displayName },
-            { key: "kind", header: "Type", render: (row) => row.subjectKind },
-            { key: "effective", header: "Effective permission", render: () => "Create records" },
-            { key: "actions", header: "Actions", isActions: true, render: (row) => <Button size="sm" variant="ghost" aria-label={`Revoke ${row.displayName}`} onClick={() => setRevokeTarget(row)}>Revoke</Button> },
+            { key: "name", header: t("designer.access.colName"), isRowHeader: true, render: (row) => row.displayName },
+            { key: "kind", header: t("designer.access.colType"), render: (row) => subjectKindLabel(t, row.subjectKind) },
+            { key: "effective", header: t("designer.access.colEffective"), render: () => t("designer.access.effectiveCreate") },
+            { key: "actions", header: t("designer.access.colActions"), isActions: true, render: (row) => <Button size="sm" variant="ghost" aria-label={t("designer.access.revokeName", { name: row.displayName })} onClick={() => setRevokeTarget(row)}>{t("designer.access.revoke")}</Button> },
           ]}
         />
-        <StatusMessage tone="info" title="What this changes">
-          Creating records only. It does not publish a new form version and does not give anyone access to existing records. Someone you remove keeps the records they own or that were shared with them; access to a record is managed on that record.
+        <StatusMessage tone="info" title={t("designer.access.whatChangesTitle")}>
+          {t("designer.access.whatChangesBody")}
         </StatusMessage>
       </Card>
-      <Card title={`Designers (${data.designers.length})`}>
+      <Card title={t("designer.access.designersTitle", { count: String(data.designers.length) })}>
         <DataTable
-          caption="People and teams who can design this form"
+          caption={t("designer.access.designersCaption")}
           rowKey={(row) => `${row.subjectKind}:${row.subjectId}`}
           rows={data.designers}
-          emptyMessage="No designers."
+          emptyMessage={t("designer.access.designersEmpty")}
           columns={[
-            { key: "name", header: "Name", isRowHeader: true, render: (row) => row.displayName },
-            { key: "kind", header: "Type", render: (row) => row.subjectKind },
-            { key: "effective", header: "Effective permission", render: () => "Design and publish (records are not readable by design alone)" },
+            { key: "name", header: t("designer.access.colName"), isRowHeader: true, render: (row) => row.displayName },
+            { key: "kind", header: t("designer.access.colType"), render: (row) => subjectKindLabel(t, row.subjectKind) },
+            { key: "effective", header: t("designer.access.colEffective"), render: () => t("designer.access.effectiveDesign") },
           ]}
         />
       </Card>
@@ -118,36 +131,36 @@ export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitio
       <Dialog
         open={grantOpen}
         onOpenChange={(open) => (open ? undefined : close())}
-        title="Grant permission to create records"
-        description="Choose a person, a team, or both. The change is a recorded authority command and takes effect immediately."
+        title={t("designer.access.grantTitle")}
+        description={t("designer.access.grantDescription")}
         locked={update.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={update.isPending}>
-              Cancel
+              {t("designer.access.cancel")}
             </Button>
             <Button busy={update.isPending} disabled={!grantReady} onClick={() => update.mutate({ grantUserIds: personId ? [personId] : [], grantTeamIds: teamId ? [teamId] : [], revokeUserIds: [], revokeTeamIds: [] })}>
-              Grant
+              {t("designer.access.grantConfirm")}
             </Button>
           </>
         }
       >
-        <Select label="Person" value={personId} placeholder={candidatePeople.length === 0 ? "Everyone already has permission" : "Choose a person"} options={candidatePeople.map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setPersonId} />
-        <Select label="Team" value={teamId} placeholder={candidateTeams.length === 0 ? "No teams available" : "Choose a team (optional)"} options={candidateTeams.map((team) => ({ value: team.teamId, label: team.teamName }))} onValueChange={setTeamId} />
-        <TextInput label="Reason" value={reason} required maxLength={500} helpText="Recorded with the change (3 to 500 characters)." onChange={(event) => setReason(event.target.value)} />
+        <Select label={t("designer.access.person")} value={personId} placeholder={candidatePeople.length === 0 ? t("designer.access.everyoneHas") : t("designer.access.choosePerson")} options={candidatePeople.map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setPersonId} />
+        <Select label={t("designer.access.team")} value={teamId} placeholder={candidateTeams.length === 0 ? t("designer.access.noTeams") : t("designer.access.chooseTeam")} options={candidateTeams.map((team) => ({ value: team.teamId, label: team.teamName }))} onValueChange={setTeamId} />
+        <TextInput label={t("designer.access.reason")} value={reason} required maxLength={500} helpText={t("designer.access.reasonHelp")} onChange={(event) => setReason(event.target.value)} />
         {update.isError ? <ErrorPanel error={update.error} /> : null}
       </Dialog>
 
       <Dialog
         open={revokeTarget !== null}
         onOpenChange={(open) => (open ? undefined : close())}
-        title={`Revoke ${revokeTarget?.displayName ?? ""}`}
-        description="They can no longer create records for this form from their next request. Records they already own stay theirs."
+        title={t("designer.access.revokeName", { name: revokeTarget?.displayName ?? "" })}
+        description={t("designer.access.revokeDescription")}
         locked={update.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={update.isPending}>
-              Keep permission
+              {t("designer.access.keep")}
             </Button>
             <Button
               variant="danger"
@@ -155,12 +168,12 @@ export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitio
               disabled={reason.trim().length < 3}
               onClick={() => revokeTarget && update.mutate({ grantUserIds: [], grantTeamIds: [], revokeUserIds: revokeTarget.subjectKind === "User" ? [revokeTarget.subjectId] : [], revokeTeamIds: revokeTarget.subjectKind === "Team" ? [revokeTarget.subjectId] : [] })}
             >
-              Revoke permission
+              {t("designer.access.revokeConfirm")}
             </Button>
           </>
         }
       >
-        <TextInput label="Reason" value={reason} required maxLength={500} helpText="Recorded with the change (3 to 500 characters)." onChange={(event) => setReason(event.target.value)} />
+        <TextInput label={t("designer.access.reason")} value={reason} required maxLength={500} helpText={t("designer.access.reasonHelp")} onChange={(event) => setReason(event.target.value)} />
         {update.isError ? <ErrorPanel error={update.error} /> : null}
       </Dialog>
     </div>

@@ -3,14 +3,17 @@ import { useApi } from "@enterpriseforms/app-runtime";
 import { Button, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
+import type { PlainTextKey } from "./AddFieldDialog";
 
 export const authorityRegistrationKey = (formDefinitionId: string) => ["forms", formDefinitionId, "authority-registration"] as const;
 
-const outcomeText: Record<string, string> = {
-  AlreadyRegistered: "The current version was already registered. Field search on this form is available again.",
-  Registered: "The current version is now registered. Field search on this form is available again.",
-  Abandoned: "A version that was never published was withdrawn from the Authority. Field search on this form is available again.",
-  NotRecoverable: "This version cannot be registered after the fact. Publish the form again to register a new version.",
+/** Catalog keys of the recovery outcome codes; an unknown outcome gets the generic "available again" message. */
+const OUTCOME_TEXT_KEY: Readonly<Record<string, PlainTextKey>> = {
+  AlreadyRegistered: "designer.registration.outcome.AlreadyRegistered",
+  Registered: "designer.registration.outcome.Registered",
+  Abandoned: "designer.registration.outcome.Abandoned",
+  NotRecoverable: "designer.registration.outcome.NotRecoverable",
 };
 
 /**
@@ -21,6 +24,7 @@ const outcomeText: Record<string, string> = {
  * separately authorized repair can end it, so the notice says so and tells the designer whom to contact.
  */
 export function AuthorityRegistrationNotice({ formDefinitionId }: { formDefinitionId: string }) {
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const status = useQuery<FormAuthorityRegistrationResponse>({
@@ -35,19 +39,18 @@ export function AuthorityRegistrationNotice({ formDefinitionId }: { formDefiniti
   const result = recover.data;
   const state = (result ?? status.data)?.registrationState;
   if (result?.outcome && result.registrationState === "Registered") {
+    const outcomeKey = Object.prototype.hasOwnProperty.call(OUTCOME_TEXT_KEY, result.outcome) ? OUTCOME_TEXT_KEY[result.outcome] : undefined;
     return (
-      <StatusMessage tone="success" title="Registration complete" actions={<Button size="sm" variant="ghost" onClick={() => recover.reset()}>Dismiss</Button>}>
-        {outcomeText[result.outcome] ?? "Field search on this form is available again."}
+      <StatusMessage tone="success" title={t("designer.registration.completeTitle")} actions={<Button size="sm" variant="ghost" onClick={() => recover.reset()}>{t("designer.registration.dismiss")}</Button>}>
+        {outcomeKey ? t(outcomeKey) : t("designer.registration.outcomeDefault")}
       </StatusMessage>
     );
   }
 
   if (state === "RecoveryBlocked") {
     return (
-      <StatusMessage tone="danger" title="Registration of this version is blocked">
-        The published version no longer matches the version the Authority recorded before it was published, so it cannot be registered
-        or withdrawn. Field search on this form stays unavailable and the form cannot be published again until a separately authorized
-        repair. Records and the form itself are unaffected. Contact your security administrator.
+      <StatusMessage tone="danger" title={t("designer.registration.blockedTitle")}>
+        {t("designer.registration.blockedBody")}
       </StatusMessage>
     );
   }
@@ -60,20 +63,19 @@ export function AuthorityRegistrationNotice({ formDefinitionId }: { formDefiniti
   return (
     <StatusMessage
       tone="warning"
-      title={pending ? "This version is not yet registered with the Authority" : "This version was never registered with the Authority"}
+      title={pending ? t("designer.registration.pendingTitle") : t("designer.registration.neverTitle")}
       actions={
         pending ? (
           <Button size="sm" variant="secondary" busy={recover.isPending} onClick={() => recover.mutate()}>
-            Retry registration
+            {t("designer.registration.retry")}
           </Button>
         ) : undefined
       }
     >
-      {pending
-        ? "Field search on this form is unavailable until the latest published version is registered. Records and the form itself are unaffected. Retrying does not publish anything again."
-        : "Field search uses the last version the Authority registered. Publish the form again to register its current layout."}
-      {result?.outcome === "Refused" ? ` The Authority refused the registration (${result.failureReason ?? "no reason given"}).` : null}
-      {result?.outcome === "NotRecoverable" ? ` ${outcomeText.NotRecoverable}` : null}
+      {pending ? t("designer.registration.pendingBody") : t("designer.registration.neverBody")}
+      {/* failureReason is a stable code (e.g. ABANDONMENT_ATTESTATION_UNAVAILABLE), shown as is. */}
+      {result?.outcome === "Refused" ? ` ${t("designer.registration.refused", { reason: result.failureReason ?? t("designer.registration.noReason") })}` : null}
+      {result?.outcome === "NotRecoverable" ? ` ${t("designer.registration.outcome.NotRecoverable")}` : null}
       {recover.isError ? <ErrorPanel error={recover.error} /> : null}
     </StatusMessage>
   );
