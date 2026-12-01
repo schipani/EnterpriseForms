@@ -1,4 +1,4 @@
-import type { CreateExportRequest, ExportFormat, ExportPreviewField, ExportPreviewResponse, ExportScopeRequest } from "@enterpriseforms/api-client";
+import type { CreateExportRequest, ExportFormat, FormDefinitionSummaryResponse, ExportPreviewField, ExportPreviewResponse, ExportScopeRequest } from "@enterpriseforms/api-client";
 import { OperationError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Card, Checkbox, LoadingBlock, PageHeader, RadioGroup, SearchableSelect, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
@@ -34,6 +34,11 @@ export const exportKeys = {
 const EXPORT_READY_HOURS = 24;
 
 /** Sentinel inserted for an element parameter: the translated sentence is split around it so the element keeps its own markup. */
+/** A form's catalog name from its summary, through the feature's form-name helper (translated name, `lang`/`dir`). */
+function FormNameOf({ form }: { form: FormDefinitionSummaryResponse }) {
+  return <FormName name={form.formDefinitionName} sourceLanguage={form.formNameSourceLanguage} translations={form.formNameTranslations} />;
+}
+
 const ELEMENT_SLOT = "\u0000";
 
 /** Renders a whole translated sentence with one element (a form name) in place of its parameter. */
@@ -157,7 +162,7 @@ export function NewExportPage() {
   }, [create.isError, create.failureCount]);
 
   const data = preview.data;
-  const formNames = new Map((forms.data ?? []).map((form) => [form.formDefinitionId, form.formDefinitionName]));
+  const formNames = new Map((forms.data ?? []).map((form) => [form.formDefinitionId, form] as const));
   const severalForms = (data?.formDefinitionIds.length ?? 0) > 1;
   const chosenIds = [...selected].sort();
   const canSubmit = scopeRequest !== null && previewSettled && data !== undefined && data.boundsHold && Number(data.recordCount) > 0 && stepUp && (fieldMode === "all" || chosenIds.length > 0) && !(csv && severalForms);
@@ -191,13 +196,13 @@ export function NewExportPage() {
               {forms.isPending ? <LoadingBlock label={t("exports.scope.loadingForms")} /> : null}
               {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
               {forms.data ? (
-                <Select label={t("exports.scope.formLabel")} value={pickedForm} placeholder={t("exports.scope.formPlaceholder")} options={forms.data.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName ? formNameText(form.formDefinitionName) : t("exports.scope.unnamedForm") }))} onValueChange={setPickedForm} />
+                <Select label={t("exports.scope.formLabel")} value={pickedForm} placeholder={t("exports.scope.formPlaceholder")} options={forms.data.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName ? formNameText(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) : t("exports.scope.unnamedForm") }))} onValueChange={setPickedForm} />
               ) : null}
             </div>
           ) : scope.scopeKind === "Form" ? (
             <p className="text-sm">
-              {formNames.get(scope.formDefinitionId)
-                ? withElement(t("exports.scope.everyRecordOfForm", { form: ELEMENT_SLOT }), <strong><FormName name={formNames.get(scope.formDefinitionId)!} /></strong>)
+              {formNames.get(scope.formDefinitionId)?.formDefinitionName
+                ? withElement(t("exports.scope.everyRecordOfForm", { form: ELEMENT_SLOT }), <strong><FormNameOf form={formNames.get(scope.formDefinitionId)!} /></strong>)
                 : t("exports.scope.everyRecordOfChosenForm")}
             </p>
           ) : (
@@ -319,7 +324,7 @@ function PreviewCard({
   onFieldModeChange: (mode: "all" | "chosen") => void;
   selected: ReadonlySet<string>;
   onToggle: (fieldDefinitionId: string, on: boolean) => void;
-  formNames: ReadonlyMap<string, string>;
+  formNames: ReadonlyMap<string, FormDefinitionSummaryResponse>;
   csvSeveralForms: boolean;
 }) {
   const t = useText();
@@ -403,7 +408,7 @@ function previewSummary(t: ExportsText, data: ExportPreviewResponse): string {
   return data.boundsHold ? t("exports.preview.summary", parameters) : t("exports.preview.summaryTooLarge", parameters);
 }
 
-function FieldPicker({ fields, mode, onModeChange, selected, onToggle, formNames, severalForms }: { fields: ExportPreviewField[]; mode: "all" | "chosen"; onModeChange: (mode: "all" | "chosen") => void; selected: ReadonlySet<string>; onToggle: (fieldDefinitionId: string, on: boolean) => void; formNames: ReadonlyMap<string, string>; severalForms: boolean }) {
+function FieldPicker({ fields, mode, onModeChange, selected, onToggle, formNames, severalForms }: { fields: ExportPreviewField[]; mode: "all" | "chosen"; onModeChange: (mode: "all" | "chosen") => void; selected: ReadonlySet<string>; onToggle: (fieldDefinitionId: string, on: boolean) => void; formNames: ReadonlyMap<string, FormDefinitionSummaryResponse>; severalForms: boolean }) {
   const t = useText();
   const idBase = useId();
   if (fields.length === 0) {
@@ -429,7 +434,7 @@ function FieldPicker({ fields, mode, onModeChange, selected, onToggle, formNames
             <li key={`${field.formDefinitionId}:${field.fieldDefinitionId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-line px-3 py-2">
               <div className="min-w-0 flex-1">
                 {mode === "chosen" ? <Checkbox label={field.fieldLabel} checked={selected.has(field.fieldDefinitionId)} onCheckedChange={(on) => onToggle(field.fieldDefinitionId, on)} describedBy={metaId} /> : <span className="font-medium break-words">{field.fieldLabel}</span>}
-                {severalForms ? <span className="block text-xs text-muted">{formNames.get(field.formDefinitionId) ? <FormName name={formNames.get(field.formDefinitionId)!} /> : t("exports.fields.relatedForm")}</span> : null}
+                {severalForms ? <span className="block text-xs text-muted">{formNames.get(field.formDefinitionId)?.formDefinitionName ? <FormNameOf form={formNames.get(field.formDefinitionId)!} /> : t("exports.fields.relatedForm")}</span> : null}
               </div>
               <span id={metaId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Badge tone="neutral">{dataTypeLabel(field.fieldDataType)}</Badge>

@@ -26,7 +26,7 @@ import {
   type AuditPageTrail,
 } from "../components/auditExplorerModel";
 import { useText, type AuditText } from "../i18n";
-import { AuditActionName, AuditStatement, DirectoryName, actorTypeLabel, auditActionText, categoryLabel, outcomeLabel } from "../i18n/auditCodes";
+import { AuditActionName, AuditActorName, AuditStatement, actorTypeLabel, auditActionText, categoryLabel, outcomeLabel } from "../i18n/auditCodes";
 import { FormName } from "../i18n/formName";
 
 /**
@@ -179,7 +179,7 @@ export function AuditExplorerPage() {
             ) : null}
             {data?.orderingStatement ? (
               <p className="text-help text-muted">
-                <AuditStatement text={data.orderingStatement} />
+                <AuditStatement code={data.orderingStatementCode} text={data.orderingStatement} />
               </p>
             ) : null}
           </div>
@@ -215,8 +215,8 @@ function eventColumns(t: AuditText) {
       ),
     },
     { key: "outcome", header: t("audit.explorer.columnOutcome"), render: (row: AuditExplorerEventResponse) => <Badge tone={row.outcome === "Success" ? "success" : row.outcome === "Denied" ? "warning" : "neutral"}>{outcomeLabel(row.outcome)}</Badge> },
-    { key: "actor", header: t("audit.explorer.columnActor"), render: (row: AuditExplorerEventResponse) => (row.actor.displayName ? <DirectoryName name={row.actor.displayName} /> : <span className="text-muted">{actorTypeLabel(row.actor.actorType)}</span>) },
-    { key: "form", header: t("audit.explorer.columnForm"), render: (row: AuditExplorerEventResponse) => (row.formDisplayName ? <FormName name={row.formDisplayName} /> : <span className="text-muted">—</span>) },
+    { key: "actor", header: t("audit.explorer.columnActor"), render: (row: AuditExplorerEventResponse) => (row.actor.displayName || row.actor.displayNameKind === "FormerMember" ? <AuditActorName actor={row.actor} /> : <span className="text-muted">{actorTypeLabel(row.actor.actorType)}</span>) },
+    { key: "form", header: t("audit.explorer.columnForm"), render: (row: AuditExplorerEventResponse) => (row.formDisplayName ? <FormName name={row.formDisplayName} sourceLanguage={row.formNameSourceLanguage} translations={row.formNameTranslations} /> : <span className="text-muted">—</span>) },
     { key: "record", header: t("audit.explorer.columnRecord"), render: (row: AuditExplorerEventResponse) => <span className="font-mono" title={row.formRecordId ?? undefined}>{shortId(row.formRecordId)}</span> },
     { key: "category", header: t("audit.explorer.columnCategory"), render: (row: AuditExplorerEventResponse) => categoryLabel(row.category) },
     {

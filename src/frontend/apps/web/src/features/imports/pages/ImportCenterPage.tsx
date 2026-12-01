@@ -132,7 +132,7 @@ function StartImport({ preselectedForm }: { preselectedForm: string | undefined 
                   label={t("imports.start.targetForm")}
                   value={formId}
                   placeholder={t("imports.start.targetFormPlaceholder")}
-                  options={importable.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName ? formNameText(form.formDefinitionName) : t("imports.start.unnamedForm") }))}
+                  options={importable.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName ? formNameText(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) : t("imports.start.unnamedForm") }))}
                   onValueChange={setFormId}
                   helpText={t("imports.start.targetFormHelp")}
                 />
@@ -303,7 +303,7 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
           {formName ? (
             <>
               {" · "}
-              {t("imports.job.targetForm")} <FormName name={formName} />
+              {t("imports.job.targetForm")} <FormName name={formName} sourceLanguage={form.data?.summary.formNameSourceLanguage} translations={form.data?.summary.formNameTranslations} />
             </>
           ) : null}
         </p>

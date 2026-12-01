@@ -78,7 +78,7 @@ export function OwnershipTransferPage() {
   const formatter = getActiveFormatter();
   return (
     <>
-      <PageHeader title={t("sharing.transfer.title")} lead={projection.data.formDefinitionName ? <FormName name={projection.data.formDefinitionName} /> : undefined} actions={back} />
+      <PageHeader title={t("sharing.transfer.title")} lead={projection.data.formDefinitionName ? <FormName name={projection.data.formDefinitionName} sourceLanguage={projection.data.formNameSourceLanguage} translations={projection.data.formNameTranslations} /> : undefined} actions={back} />
       <div className="flex flex-col gap-4">
         <Card title={t("sharing.transfer.newOwner")}>
           <div className="flex flex-col gap-3">

@@ -51,7 +51,7 @@ export function MyAccessPage() {
                 isRowHeader: true,
                 render: (row) => (
                   <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }}>
-                    {row.formDefinitionName ? <FormName name={row.formDefinitionName} /> : t("sharing.common.record")}
+                    {row.formDefinitionName ? <FormName name={row.formDefinitionName} sourceLanguage={row.formNameSourceLanguage} translations={row.formNameTranslations} /> : t("sharing.common.record")}
                   </Link>
                 ),
               },

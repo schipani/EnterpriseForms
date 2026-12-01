@@ -71,7 +71,7 @@ function VerifiedRecordSharingPage({ formRecordId, scope }: { formRecordId: stri
     <>
       <PageHeader
         title={t("sharing.page.title")}
-        lead={data.formDefinitionName ? <FormName name={data.formDefinitionName} /> : undefined}
+        lead={data.formDefinitionName ? <FormName name={data.formDefinitionName} sourceLanguage={data.formNameSourceLanguage} translations={data.formNameTranslations} /> : undefined}
         actions={
           <>
             {backLink}
