@@ -6,7 +6,7 @@ import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-ro
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support";
 import { useText, type ExportsText } from "../i18n";
-import { FormName, formNameText } from "../i18n/formName";
+import { FormName, formNameOption } from "../i18n/formName";
 import { useExportRunner } from "../components/ExportRunnerProvider";
 import { MAXIMUM_EXPORT_RECORD_IDS, acceptExportScope } from "../model/exportScope";
 import { classificationLabel, classificationTone, dataTypeLabel, exportErrorMessage, formatBytes } from "../model/exportText";
@@ -196,7 +196,7 @@ export function NewExportPage() {
               {forms.isPending ? <LoadingBlock label={t("exports.scope.loadingForms")} /> : null}
               {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
               {forms.data ? (
-                <Select label={t("exports.scope.formLabel")} value={pickedForm} placeholder={t("exports.scope.formPlaceholder")} options={forms.data.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName ? formNameText(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) : t("exports.scope.unnamedForm") }))} onValueChange={setPickedForm} />
+                <Select label={t("exports.scope.formLabel")} value={pickedForm} placeholder={t("exports.scope.formPlaceholder")} options={forms.data.map((form) => (form.formDefinitionName ? { value: form.formDefinitionId, ...formNameOption(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) } : { value: form.formDefinitionId, label: t("exports.scope.unnamedForm") }))} onValueChange={setPickedForm} />
               ) : null}
             </div>
           ) : scope.scopeKind === "Form" ? (

@@ -10,3 +10,4 @@ export { FieldSearchSection, encryptedNotSearchableText, fieldSearchKey } from "
 export { FieldSearchersCard } from "./components/FieldSearchersCard";
 export { RecordExportersCard } from "./components/RecordExportersCard";
 export { SearchApprovalsPage } from "./pages/SearchApprovalsPage";
+export { FieldSearchScopeStatement, fieldSearchScopeText } from "./components/FieldSearchScopeStatement";
