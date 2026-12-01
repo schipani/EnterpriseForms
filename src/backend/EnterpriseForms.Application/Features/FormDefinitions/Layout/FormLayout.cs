@@ -1,6 +1,9 @@
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Domain.Features.FormDefinitions;
 
 namespace EnterpriseForms.Application.Features.FormDefinitions.Layout;
 
@@ -18,10 +21,10 @@ namespace EnterpriseForms.Application.Features.FormDefinitions.Layout;
 /// </remarks>
 public sealed record FormLayout(int LayoutSchemaVersion, string Title, IReadOnlyList<LayoutSection> Sections, string? SourceLanguage = null, IReadOnlyDictionary<string, LayoutText>? TitleTranslations = null)
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     /// <summary>The language of the source texts (<c>en</c> for v1/v2 layouts, which carry none).</summary>
-    public string EffectiveSourceLanguage => SourceLanguage ?? Domain.Features.FormDefinitions.FormLanguages.English;
+    public string EffectiveSourceLanguage => SourceLanguage ?? FormLanguages.English;
 
     public IEnumerable<LayoutElement> Elements => Sections.SelectMany(s => s.Elements);
 
@@ -126,11 +129,28 @@ public sealed record LayoutElement(
 
 public static class FormLayoutCodec
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    /// <summary>
+    /// Phase C14 (WP-0 §3.4): the encoder is pinned explicitly to <see cref="JavaScriptEncoder.Default"/> - the encoder the serializer used
+    /// implicitly before C14 (every non-ASCII character and the HTML-sensitive ASCII characters escaped as <c>\uXXXX</c>) - so the
+    /// registered layout digest of every v1, v2 and v3 layout stays deterministic and unchanged.
+    /// </summary>
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Encoder = JavaScriptEncoder.Default };
     private static readonly HashSet<string> Controls = new(StringComparer.Ordinal) { "text", "textarea", "number", "decimal", "date", "dateTime", "guid", "checkbox", "select", "multiselect", "fileUpload" };
     private static readonly HashSet<string> Spacing = new(StringComparer.Ordinal) { "none", "small", "medium", "large" };
 
-    public static FormLayout Parse(string layoutJson)
+    /// <summary>
+    /// The strict reader of stored layouts (v1, v2, v3). v1/v2 are read exactly as before C14 (no normalization). A v3 layout whose texts
+    /// are not NFC is refused: stored v3 text is always written normalized, so non-NFC text can only come from a BusinessDb rewrite.
+    /// </summary>
+    public static FormLayout Parse(string layoutJson) => Parse(layoutJson, normalizeInput: false);
+
+    /// <summary>
+    /// Reader of a layout submitted in a request (draft save): v3 texts - source texts and translations - are normalized to NFC before
+    /// validation, storage and serialization (WP-0 §3.4). v1/v2 input is read as before.
+    /// </summary>
+    public static FormLayout ParseInput(string layoutJson) => Parse(layoutJson, normalizeInput: true);
+
+    private static FormLayout Parse(string layoutJson, bool normalizeInput)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(layoutJson);
         if (layoutJson.Length > 1_000_000)
@@ -146,12 +166,18 @@ public static class FormLayoutCodec
         }
 
         var schemaVersion = root.TryGetProperty("layoutSchemaVersion", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetInt32() : 0;
-        if (schemaVersion is not (1 or 2))
+        if (schemaVersion is not (1 or 2 or 3))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "layoutSchemaVersion must be 1 or 2");
+            throw new BusinessException("LAYOUT_INVALID", 422, "layoutSchemaVersion must be 1, 2 or 3");
         }
 
-        var title = root.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : string.Empty;
+        var reader = new LayoutReader(schemaVersion, normalizeInput, ParseSourceLanguage(root, schemaVersion));
+        reader.RefuseBeforeVersion3(root, "sourceLanguage", "titleTranslations");
+        // v1/v2: the title is read exactly as before (no limit, no normalization); v3: a plain NFC text of at most 200 characters.
+        var title = schemaVersion < 3
+            ? root.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : string.Empty
+            : reader.Text(root, "title", 200) ?? string.Empty;
+        var titleTranslations = reader.TextMap(root, "titleTranslations", 200);
         var sections = new List<LayoutSection>();
         var sectionKeys = new HashSet<string>(StringComparer.Ordinal);
         var placedFields = new HashSet<Guid>();
@@ -196,7 +222,7 @@ public static class FormLayoutCodec
 
                 foreach (var element in elementsElement.EnumerateArray())
                 {
-                    var parsed = ParseElement(element);
+                    var parsed = ParseElement(element, reader);
                     if (parsed.FieldDefinitionId is { } fieldId && !placedFields.Add(fieldId))
                     {
                         throw new BusinessException("LAYOUT_INVALID", 422, "a field may be placed only once");
@@ -211,24 +237,122 @@ public static class FormLayoutCodec
                 }
             }
 
-            sections.Add(new LayoutSection(key, OptionalString(section, "title", 200) ?? key, gridColumns, elements, OptionalString(section, "description", 1000), ParseRepeat(section)));
+            reader.RefuseBeforeVersion3(section, "translations");
+            sections.Add(new LayoutSection(key, reader.Text(section, "title", 200) ?? key, gridColumns, elements, reader.Text(section, "description", 1000), ParseRepeat(section), reader.SectionTranslations(section)));
         }
 
-        return new FormLayout(schemaVersion, title, sections);
+        return new FormLayout(schemaVersion, title, sections, schemaVersion >= 3 ? reader.SourceLanguage : null, titleTranslations);
+    }
+
+    private static string? ParseSourceLanguage(JsonElement root, int schemaVersion)
+    {
+        if (schemaVersion < 3)
+        {
+            return null;
+        }
+
+        if (!root.TryGetProperty("sourceLanguage", out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return FormLanguages.English;
+        }
+
+        return value.ValueKind == JsonValueKind.String && FormLanguages.IsSupported(value.GetString())
+            ? value.GetString()!
+            : throw new BusinessException("LAYOUT_INVALID", 422, "sourceLanguage must be one of the ten form languages (" + string.Join(", ", FormLanguages.All) + ")");
+    }
+
+    /// <summary>
+    /// The layout as a current (v3) layout: stamped v3, the source language set (<paramref name="sourceLanguage"/>, else the layout's, else
+    /// <c>en</c>) and every text normalized to NFC. Used where a layout is written as v3 that was not read from v3 input (a new form's first
+    /// draft, a restored v1/v2 version, the publish snapshot). Never applied to the re-serialization of a stored v1/v2 layout.
+    /// </summary>
+    public static FormLayout ToCurrentVersion(FormLayout layout, string? sourceLanguage = null)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        var language = sourceLanguage ?? layout.SourceLanguage ?? FormLanguages.English;
+        if (!FormLanguages.IsSupported(language))
+        {
+            throw new BusinessException("LAYOUT_INVALID", 422, "sourceLanguage must be one of the ten form languages");
+        }
+
+        return MapTexts(layout with { LayoutSchemaVersion = FormLayout.CurrentSchemaVersion, SourceLanguage = language }, Nfc, t => t with { Text = Nfc(t.Text) });
+    }
+
+    /// <summary>
+    /// The serialization for every non-designer projection (record view and edit, history, sharing, user previews, exports, search
+    /// builder): identical to <see cref="Serialize"/> except that no <c>sourceDigest</c> is written (designer metadata, WP-0 §3.6, §4).
+    /// </summary>
+    public static string SerializePresentation(FormLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        return Serialize(WithoutSourceDigests(layout));
+    }
+
+    /// <summary>The layout without any <c>sourceDigest</c> (texts and languages unchanged).</summary>
+    public static FormLayout WithoutSourceDigests(FormLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        return layout.LayoutSchemaVersion < 3 ? layout : MapTexts(layout, s => s, t => t.SourceDigest is null ? t : t with { SourceDigest = null });
+    }
+
+    /// <summary>Applies <paramref name="source"/> to every source text and <paramref name="translation"/> to every translated text.</summary>
+    private static FormLayout MapTexts(FormLayout layout, Func<string, string> source, Func<LayoutText, LayoutText> translation)
+    {
+        IReadOnlyDictionary<string, LayoutText>? Map(IReadOnlyDictionary<string, LayoutText>? map) => map?.ToDictionary(kv => kv.Key, kv => translation(kv.Value), StringComparer.Ordinal);
+        LayoutText? One(LayoutText? text) => text is null ? null : translation(text);
+        string? Optional(string? text) => text is null ? null : source(text);
+        return layout with
+        {
+            Title = source(layout.Title),
+            TitleTranslations = Map(layout.TitleTranslations),
+            Sections = layout.Sections.Select(section => section with
+            {
+                Title = source(section.Title),
+                Description = Optional(section.Description),
+                Translations = section.Translations?.ToDictionary(kv => kv.Key, kv => new SectionTranslation(One(kv.Value.Title), One(kv.Value.Description)), StringComparer.Ordinal),
+                Elements = section.Elements.Select(element => element with
+                {
+                    Label = source(element.Label),
+                    HelpText = Optional(element.HelpText),
+                    Placeholder = Optional(element.Placeholder),
+                    Options = element.Options?.Select(o => o with { Label = source(o.Label), Translations = Map(o.Translations) }).ToList(),
+                    Translations = element.Translations?.ToDictionary(kv => kv.Key, kv => new ElementTranslation(One(kv.Value.Label), One(kv.Value.HelpText), One(kv.Value.Placeholder)), StringComparer.Ordinal),
+                    OptionTranslations = element.OptionTranslations?.ToDictionary(kv => kv.Key, kv => Map(kv.Value)!),
+                }).ToList(),
+            }).ToList(),
+        };
+    }
+
+    /// <summary>NFC normalization; text that is not valid UTF-16 (an unpaired surrogate) is refused.</summary>
+    internal static string Nfc(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            return text.Normalize(NormalizationForm.FormC);
+        }
+        catch (ArgumentException)
+        {
+            throw new BusinessException("LAYOUT_INVALID", 422, "layout text is not valid Unicode");
+        }
     }
 
     public static string Serialize(FormLayout layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        var v3 = layout.LayoutSchemaVersion >= 3;
         var model = new
         {
             layoutSchemaVersion = layout.LayoutSchemaVersion,
+            sourceLanguage = v3 ? layout.EffectiveSourceLanguage : null,
             title = layout.Title,
+            titleTranslations = v3 ? TextMapModel(layout.TitleTranslations) : null,
             sections = layout.Sections.Select(s => new
             {
                 sectionKey = s.SectionKey,
                 title = s.Title,
                 description = s.Description,
+                translations = v3 ? Sorted(s.Translations, t => new { title = TextModel(t.Title), description = TextModel(t.Description) }) : null,
                 repeat = s.Repeat is null ? null : new { groupDefinitionId = s.Repeat.GroupDefinitionId, minOccurrences = s.Repeat.MinOccurrences, maxOccurrences = s.Repeat.MaxOccurrences, allowAdd = s.Repeat.AllowAdd, allowRemove = s.Repeat.AllowRemove, allowReorder = s.Repeat.AllowReorder },
                 gridColumns = 4,
                 elements = s.Elements.Select(e => new
@@ -246,7 +370,7 @@ public static class FormLayoutCodec
                     upload = e.Upload is null ? null : new { allowMultiple = e.Upload.AllowMultiple, maxFiles = e.Upload.MaxFiles, maxFileSizeBytes = e.Upload.MaxFileSizeBytes, allowedContentTypes = e.Upload.AllowedContentTypes },
                     summaryFieldKeys = e.SummaryFieldKeys,
                     protection = e.Protection is null ? null : new { classification = e.Protection.Classification, protectionMode = e.Protection.ProtectionMode },
-                    options = e.Options?.Select(o => new { fieldOptionId = o.FieldOptionId, optionKey = o.OptionKey, label = o.Label, sortOrder = o.SortOrder, isActive = o.IsActive }).ToArray(),
+                    options = e.Options?.Select(o => new { fieldOptionId = o.FieldOptionId, optionKey = o.OptionKey, label = o.Label, sortOrder = o.SortOrder, isActive = o.IsActive, translations = v3 ? TextMapModel(o.Translations) : null }).ToArray(),
                     defaultOptionKeys = e.DefaultOptionKeys is { Count: > 0 } ? e.DefaultOptionKeys : null,
                     showInForm = e.ShowInForm ? (bool?)null : false,
                     readOnly = e.ReadOnly ? true : (bool?)null,
@@ -254,17 +378,34 @@ public static class FormLayoutCodec
                     visibleWhen = e.VisibleWhen is null ? null : FormRulesCodec.ToJson(e.VisibleWhen),
                     requiredWhen = e.RequiredWhen is null ? null : FormRulesCodec.ToJson(e.RequiredWhen),
                     optionFilter = e.OptionFilter is null ? null : new { parentFieldDefinitionId = e.OptionFilter.ParentFieldDefinitionId, parentOptionKeysByOption = new SortedDictionary<string, string[]>(e.OptionFilter.ParentOptionKeysByOption.ToDictionary(kv => kv.Key, kv => kv.Value.OrderBy(k => k, StringComparer.Ordinal).ToArray()), StringComparer.Ordinal) },
+                    translations = v3 ? Sorted(e.Translations, t => new { label = TextModel(t.Label), helpText = TextModel(t.HelpText), placeholder = TextModel(t.Placeholder) }) : null,
+                    optionTranslations = v3 && e.OptionTranslations is { Count: > 0 } optionMap && optionMap.Any(kv => kv.Value.Count > 0)
+                        ? new SortedDictionary<string, object>(optionMap.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key.ToString("D"), kv => (object)TextMapModel(kv.Value)!, StringComparer.Ordinal), StringComparer.Ordinal)
+                        : null,
                 }).ToArray(),
             }).ToArray(),
         };
         return JsonSerializer.Serialize(model, Json);
     }
 
-    private static LayoutElement ParseElement(JsonElement element)
+    private static object? TextModel(LayoutText? text) => text is null ? null : new { text = text.Text, sourceDigest = text.SourceDigest };
+
+    /// <summary>A language -> text map with ordinal-sorted keys (deterministic bytes); null when absent or empty.</summary>
+    private static SortedDictionary<string, object>? TextMapModel(IReadOnlyDictionary<string, LayoutText>? map) => Sorted(map, TextModel);
+
+    private static SortedDictionary<string, object>? Sorted<T>(IReadOnlyDictionary<string, T>? map, Func<T, object?> model) =>
+        map is not { Count: > 0 } ? null : new SortedDictionary<string, object>(map.ToDictionary(kv => kv.Key, kv => model(kv.Value)!, StringComparer.Ordinal), StringComparer.Ordinal);
+
+    private static LayoutElement ParseElement(JsonElement element, LayoutReader reader)
     {
         var kind = RequiredString(element, "kind", 40);
-        var label = OptionalString(element, "label", 200) ?? string.Empty;
-        var help = OptionalString(element, "helpText", 1000);
+        var label = reader.Text(element, "label", 200) ?? string.Empty;
+        var help = reader.Text(element, "helpText", 1000);
+        reader.RefuseBeforeVersion3(element, "translations", "optionTranslations");
+        if (kind != LayoutElementKinds.Field && element.TryGetProperty("optionTranslations", out var stray) && stray.ValueKind != JsonValueKind.Null)
+        {
+            throw new BusinessException("LAYOUT_INVALID", 422, "optionTranslations apply to dropdown fields only");
+        }
         var placement = ParsePlacement(element);
         var validation = ParseValidation(element);
         switch (kind)
@@ -278,16 +419,17 @@ public static class FormLayoutCodec
                     throw new BusinessException("LAYOUT_INVALID", 422, $"unknown control '{control}'");
                 }
 
-                return new LayoutElement(kind, fieldId, null, control, label, help, placement, validation, null, null, ParseProtection(element), OptionalString(element, "placeholder", 200),
-                    ParseOptions(element), ParseDefaultOptionKeys(element), OptionalBool(element, "showInForm") ?? true, OptionalBool(element, "readOnly") ?? false, OptionalBool(element, "clearWhenHidden") ?? false,
-                    ParseRule(element, "visibleWhen"), ParseRule(element, "requiredWhen"), ParseOptionFilter(element));
+                return new LayoutElement(kind, fieldId, null, control, label, help, placement, validation, null, null, ParseProtection(element), reader.Text(element, "placeholder", 200),
+                    ParseOptions(element, reader), ParseDefaultOptionKeys(element), OptionalBool(element, "showInForm") ?? true, OptionalBool(element, "readOnly") ?? false, OptionalBool(element, "clearWhenHidden") ?? false,
+                    ParseRule(element, "visibleWhen"), ParseRule(element, "requiredWhen"), ParseOptionFilter(element),
+                    reader.ElementTranslations(element, "label", "helpText", "placeholder"), reader.OptionTranslations(element));
             }
 
             case LayoutElementKinds.DocumentCollection:
             {
                 var fieldId = RequiredGuid(element, "fieldDefinitionId");
                 var upload = ParseUpload(element);
-                return new LayoutElement(kind, fieldId, null, "fileUpload", label, help, placement, validation, upload, null, ParseProtection(element));
+                return new LayoutElement(kind, fieldId, null, "fileUpload", label, help, placement, validation, upload, null, ParseProtection(element), Translations: reader.ElementTranslations(element, "label", "helpText"));
             }
 
             case LayoutElementKinds.RelatedFormList:
@@ -296,7 +438,7 @@ public static class FormLayoutCodec
                 var summary = element.TryGetProperty("summaryFieldKeys", out var sf) && sf.ValueKind == JsonValueKind.Array
                     ? sf.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Take(6).ToList()
                     : [];
-                return new LayoutElement(kind, null, relationshipId, null, label, help, placement, validation, null, summary);
+                return new LayoutElement(kind, null, relationshipId, null, label, help, placement, validation, null, summary, Translations: reader.ElementTranslations(element, "label"));
             }
 
             default:
@@ -394,7 +536,7 @@ public static class FormLayoutCodec
         return keys.EnumerateArray().Select(k => k.GetString()!).Distinct(StringComparer.Ordinal).ToList();
     }
 
-    private static List<LayoutOption>? ParseOptions(JsonElement element)
+    private static List<LayoutOption>? ParseOptions(JsonElement element, LayoutReader reader)
     {
         if (!element.TryGetProperty("options", out var options) || options.ValueKind == JsonValueKind.Null)
         {
@@ -410,10 +552,16 @@ public static class FormLayoutCodec
         foreach (var option in options.EnumerateArray())
         {
             var key = RequiredString(option, "optionKey", 64);
-            var label = RequiredString(option, "label", 200);
+            var label = reader.Text(option, "label", 200);
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                throw new BusinessException("LAYOUT_INVALID", 422, "label is required");
+            }
+
             var sort = option.TryGetProperty("sortOrder", out var so) && so.ValueKind == JsonValueKind.Number && so.TryGetInt32(out var sortValue) ? sortValue : 0;
             var active = !option.TryGetProperty("isActive", out var ia) || ia.ValueKind != JsonValueKind.False;
-            result.Add(new LayoutOption(RequiredGuid(option, "fieldOptionId"), key, label, sort, active));
+            reader.RefuseBeforeVersion3(option, "translations");
+            result.Add(new LayoutOption(RequiredGuid(option, "fieldOptionId"), key, label, sort, active, reader.TextMap(option, "translations", 200)));
         }
 
         return result;
@@ -563,7 +711,7 @@ public static class FormLayoutCodec
         return string.IsNullOrWhiteSpace(value) ? throw new BusinessException("LAYOUT_INVALID", 422, $"{name} is required") : value;
     }
 
-    private static string? OptionalString(JsonElement element, string name, int maxLength)
+    internal static string? OptionalString(JsonElement element, string name, int maxLength)
     {
         if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
         {
