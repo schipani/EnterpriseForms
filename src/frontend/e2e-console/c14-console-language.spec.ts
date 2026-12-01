@@ -197,20 +197,21 @@ test.describe("C14 Platform Console language", () => {
           await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.onboardingNew.ownerReference", { n }))) }).fill(`TICKET-${RUN}-${label}-${n}`);
         }
         await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.common.yourJustification"))) }).fill("Nouveau contrat client signé ; propriétaires vérifiés par rappel.");
-        return page.waitForResponse((response) => response.request().method() === "POST" && /\/console-api\/.*\/organization-onboarding$/.test(new URL(response.url()).pathname));
+        // Submit and return the create response. (Returning the waitForResponse promise from this async function and clicking after
+        // the `await` deadlocked: awaiting an async function also awaits a promise it returns, so the click never happened.)
+        const response = page.waitForResponse((r) => r.request().method() === "POST" && /\/console-api\/.*\/organization-onboarding$/.test(new URL(r.url()).pathname));
+        await page.getByRole("button", { name: t("fr", "console.onboardingNew.createRequest") }).click();
+        return response;
       };
 
       const first = await createRequest("a");
-      await page.getByRole("button", { name: t("fr", "console.onboardingNew.createRequest") }).click();
-      expect((await first).ok(), "first onboarding request").toBe(true);
+      expect(first.ok(), "first onboarding request").toBe(true);
       await expect(page.getByRole("heading", { level: 1, name: t("fr", "console.shell.pageTitle.onboardingDetail") })).toBeVisible();
       await expectNoEnglishInterfaceText(page, "onboarding request details");
       await expectAxeClean(page, "onboarding request details in French");
 
       // The same organization name again: the Authority refuses; the page shows the catalogued French message for the code.
-      const second = await createRequest("b");
-      await page.getByRole("button", { name: t("fr", "console.onboardingNew.createRequest") }).click();
-      const refused = await second;
+      const refused = await createRequest("b");
       expect(refused.status(), "the duplicate name is refused").toBeGreaterThanOrEqual(400);
       const problem = (await refused.json().catch(() => ({}))) as { detail?: string };
       await expect(page.getByText(t("fr", "console.error.organizationNameConflict.title")).first()).toBeVisible();

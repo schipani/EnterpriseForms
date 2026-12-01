@@ -45,14 +45,14 @@ function RequestCard({ r }: { r: RequestItem }) {
           </div>
           <Badge tone={chip.tone}>{chip.text}</Badge>
         </div>
-        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">{t("console.common.organization")}</dt>
+        <dl className="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+          <dt className="break-words text-muted">{t("console.common.organization")}</dt>
           <dd className="break-words">{r.organizationDisplayName}</dd>
-          <dt className="text-muted">{t("console.approvals.requestedRole")}</dt>
+          <dt className="break-words text-muted">{t("console.approvals.requestedRole")}</dt>
           <dd>{roleLabel(r.initialRoleName)}</dd>
-          <dt className="text-muted">{t("console.approvals.requested")}</dt>
+          <dt className="break-words text-muted">{t("console.approvals.requested")}</dt>
           <dd>{formatDateTime(r.requestedOn)}</dd>
-          <dt className="text-muted">{t("console.common.expires")}</dt>
+          <dt className="break-words text-muted">{t("console.common.expires")}</dt>
           <dd>{formatDateTime(r.expiresOn)}</dd>
         </dl>
         <Button

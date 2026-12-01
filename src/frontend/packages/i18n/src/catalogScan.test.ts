@@ -132,6 +132,8 @@ describe("handoff coverage", () => {
       memberDirectory: ["presentation", "presentation.statement."],
       teamDirectory: ["presentation", "presentation.statement."],
       organizationOverview: ["presentation", "presentation.statement."],
+      searchScope: ["presentation", "presentation.statement."],
+      formAccess: ["presentation", "presentation.statement."],
     };
     for (const match of sectionOf(text, "Audit and history presentation codes").matchAll(/^\| `([A-Za-z_]+)` \| (\w+) \|/gm)) {
       const code = match[1]!;

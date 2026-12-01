@@ -723,4 +723,11 @@ export const en = {
   "errors.upload.Expired": "The upload session expired. Upload the file again.",
   "errors.upload.Failed": "The upload failed. Upload the file again.",
   "errors.upload.Cancelled": "The upload was cancelled.",
+  "errors.reason.THEME_CONTRAST_FAILED.CONTRAST_PAIR_BELOW_MINIMUM": "The contrast {pairKey} is {ratio}:1; at least {required}:1 is required ({failedPairCount} pairs fail)",
+  "errors.parameter.pairKey.primaryButtonText": "of the primary button label",
+  "errors.parameter.pairKey.primaryButtonBoundarySurface": "of the primary button against the surface",
+  "errors.parameter.pairKey.primaryButtonBoundaryPage": "of the primary button against the page",
+  "errors.parameter.pairKey.secondaryButtonText": "of the secondary button label",
+  "errors.parameter.pairKey.secondaryButtonBorderSurface": "of the secondary button border against the surface",
+  "errors.parameter.pairKey.secondaryButtonBorderBackground": "of the secondary button border against its background",
 } as const satisfies Catalog;

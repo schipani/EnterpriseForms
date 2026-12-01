@@ -36,16 +36,16 @@ function RecoveryCard({ r }: { r: RecoveryItem }) {
           <p className="min-w-0 break-words font-semibold">{r.organizationDisplayName}</p>
           <Badge tone={chip.tone}>{chip.text}</Badge>
         </div>
-        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">{t("console.recovery.incident")}</dt>
+        <dl className="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+          <dt className="break-words text-muted">{t("console.recovery.incident")}</dt>
           <dd className="break-words">{r.incidentReference}</dd>
-          <dt className="text-muted">{t("console.recovery.replacements")}</dt>
+          <dt className="break-words text-muted">{t("console.recovery.replacements")}</dt>
           <dd>{formatNumber(r.replacementCount)}</dd>
-          <dt className="text-muted">{t("console.recovery.openedBy")}</dt>
+          <dt className="break-words text-muted">{t("console.recovery.openedBy")}</dt>
           <dd className="break-words">{r.openedByOperatorDisplayName}</dd>
-          <dt className="text-muted">{t("console.recovery.opened")}</dt>
+          <dt className="break-words text-muted">{t("console.recovery.opened")}</dt>
           <dd>{formatDateTime(r.openedOn)}</dd>
-          <dt className="text-muted">{t("console.recovery.waitingPeriodEnds")}</dt>
+          <dt className="break-words text-muted">{t("console.recovery.waitingPeriodEnds")}</dt>
           <dd>{formatDateTime(r.waitingPeriodEndsOn)}</dd>
         </dl>
         <Button variant="secondary" size="sm" className="self-start" aria-label={t("console.common.reviewItem", { name })} onClick={() => navigate(recoveryPath(r.caseId))}>

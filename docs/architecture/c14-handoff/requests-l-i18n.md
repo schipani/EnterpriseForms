@@ -104,3 +104,11 @@ in French …").
 files, all in L-WEB-1 folders (form-designer 590, form-records 253, documents 35, form-catalog 24, related-forms 18; largest:
 DesignerPage 108, DesignerInspector 102, FieldSecuritySection 97, RulesTab 68, RecordsPage 68, EditRecordPage 49). The rule stays
 `warn` until they are migrated.
+
+## Phase 6 — for L-WEB-2 (R-L-WEB-2-12 answered)
+
+`searchScopeText(scopeStatementCode, scopeStatementParameters)` from `@enterpriseforms/i18n` renders the three
+`FIELD_SEARCH_SCOPE_*` statements (plural by `scopeRecordCount`, `pendingCreationCount` formatted) with the search feature's own
+wording adopted; it returns `undefined` for an unknown code or missing counts (keep the marked server fallback). The shared keys are
+`presentation.statement.FIELD_SEARCH_SCOPE_*` (statements, like the other page statements), not `presentation.searchScope.*`. Switch
+`FieldSearchScopeStatement` to it and delete `search.scope.*` from the search catalog.

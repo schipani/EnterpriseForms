@@ -127,6 +127,28 @@ export function statementText(code: string, params?: Params, language?: Interfac
   return CODE.test(code) ? settle(presentationText.lookup(`presentation.statement.${code}`, textParams(params), language)) : undefined;
 }
 
+/**
+ * An Advanced Search result's scope statement (`scopeStatementCode` with `scopeStatementParameters`: `scopeRecordCount`,
+ * `pendingCreationCount`), a plural sentence by the record count; undefined for an unknown code or missing counts (the caller then
+ * shows the server's deprecated sentence marked `lang="en"`). R-L-WEB-2-12.
+ */
+export function searchScopeText(code: string | null | undefined, parameters: unknown, language?: InterfaceLanguage): string | undefined {
+  if (!code || !/^FIELD_SEARCH_SCOPE_[A-Z_]+$/.test(code)) {
+    return undefined;
+  }
+  const count = (name: string): number | undefined => {
+    const value = parameters && typeof parameters === "object" ? (parameters as Record<string, unknown>)[name] : undefined;
+    const number = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : undefined;
+    return number !== undefined && Number.isSafeInteger(number) && number >= 0 ? number : undefined;
+  };
+  const records = count("scopeRecordCount");
+  const pending = count("pendingCreationCount");
+  if (records === undefined || pending === undefined) {
+    return undefined;
+  }
+  return presentationText.lookup(`presentation.statement.${code}`, { count: records, pending: formatCount(pending) }, language);
+}
+
 /** Publish-impact statement codes (`dataStatementCode`, `scopeStatementCode`) and protection `basisCode`. */
 export function publishStatementText(code: string, language?: InterfaceLanguage): string | undefined {
   return CODE.test(code) ? presentationText.lookup(`presentation.publish.${code}`, undefined, language) : undefined;

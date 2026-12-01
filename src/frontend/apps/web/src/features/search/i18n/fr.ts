@@ -291,13 +291,4 @@ export const fr = {
   "search.approvals.formHeading": "{form} — version publiée {version}",
   "search.approvals.close": "Fermer",
   "search.approvals.loadingFields": "Lecture des champs du formulaire auprès de l'autorité d'autorisation",
-  "search.scope.FIELD_SEARCH_SCOPE_VERIFIED": {
-    one: "Recherche complète : {count} fiche de ce formulaire que vous pouvez trouver a été vérifiée à un même instantané de l'autorité d'autorisation. Créations en attente sans contenu accepté, qui ne peuvent pas correspondre : {pending}. Les conditions ne portent que sur les valeurs que vous pouvez lire ; les sections répétitives, les fiches liées, les documents et les champs chiffrés ne sont pas recherchés.",
-    other: "Recherche complète : les {count} fiches de ce formulaire que vous pouvez trouver ont été vérifiées à un même instantané de l'autorité d'autorisation. Créations en attente sans contenu accepté, qui ne peuvent pas correspondre : {pending}. Les conditions ne portent que sur les valeurs que vous pouvez lire ; les sections répétitives, les fiches liées, les documents et les champs chiffrés ne sont pas recherchés.",
-  },
-  "search.scope.indexFallback": "L'index de recherche n'a pas pu répondre à cette recherche ; chaque fiche visée a donc été vérifiée.",
-  "search.scope.FIELD_SEARCH_SCOPE_INDEXED": {
-    one: "Recherche complète : {count} fiche de ce formulaire que vous pouvez trouver a été parcourue à un même instantané de l'autorité d'autorisation. Créations en attente, qui ne peuvent pas correspondre : {pending}. Les résultats reflètent le contenu que l'autorité a accepté en dernier pour chaque fiche.",
-    other: "Recherche complète : les {count} fiches de ce formulaire que vous pouvez trouver ont été parcourues à un même instantané de l'autorité d'autorisation. Créations en attente, qui ne peuvent pas correspondre : {pending}. Les résultats reflètent le contenu que l'autorité a accepté en dernier pour chaque fiche.",
-  },
 } as const satisfies Translation<typeof en>;
