@@ -105,7 +105,7 @@ export function AuditEventPage() {
                   { term: t("audit.event.actor"), detail: actor },
                   { term: t("audit.event.actorUserId"), detail: <span className="font-mono break-all">{e.actor.userId ?? "—"}</span> },
                   { term: t("audit.event.target"), detail: e.target.entityType ? <span className="font-mono break-all">{`${e.target.entityType} ${e.target.entityId ?? ""}`}</span> : "—" },
-                  { term: t("audit.event.form"), detail: e.formDisplayName ? <FormName name={e.formDisplayName} /> : e.formDefinitionId ? <span className="font-mono break-all">{e.formDefinitionId}</span> : "—" },
+                  { term: t("audit.event.form"), detail: e.formDisplayName ? <FormName name={e.formDisplayName} sourceLanguage={e.formNameSourceLanguage} translations={e.formNameTranslations} /> : e.formDefinitionId ? <span className="font-mono break-all">{e.formDefinitionId}</span> : "—" },
                   { term: t("audit.event.recordId"), detail: <span className="font-mono break-all">{e.formRecordId ?? "—"}</span> },
                   { term: t("audit.event.fieldId"), detail: <span className="font-mono break-all">{e.fieldDefinitionId ?? "—"}</span> },
                   { term: t("audit.event.correlationId"), detail: <span className="font-mono break-all">{e.correlationId}</span> },

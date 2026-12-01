@@ -11,7 +11,7 @@ import { ExecutionCounts, ImportRunStep } from "../components/ImportRunStep";
 import { useImportRunner, useImportRunnerEntry } from "../components/ImportRunnerProvider";
 import { importKeys } from "../model/importKeys";
 import { isExecutableImport, isTerminalImport, newerImport } from "../model/importRunner";
-import { FormName, formNameText } from "../i18n/formName";
+import { FormName, formNameOption } from "../i18n/formName";
 import { useText, type ImportsText } from "../i18n";
 import { importCodeText, importErrorMessage, importFormatLabel, importLimitParams, importPauseStatement, importStateLabel, importStep, importRetentionText, importStopText, importTitle, type ImportStep } from "../model/importText";
 import { targetCatalog } from "../model/mappingModel";
@@ -132,7 +132,7 @@ function StartImport({ preselectedForm }: { preselectedForm: string | undefined 
                   label={t("imports.start.targetForm")}
                   value={formId}
                   placeholder={t("imports.start.targetFormPlaceholder")}
-                  options={importable.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName ? formNameText(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) : t("imports.start.unnamedForm") }))}
+                  options={importable.map((form) => (form.formDefinitionName ? { value: form.formDefinitionId, ...formNameOption(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) } : { value: form.formDefinitionId, label: t("imports.start.unnamedForm") }))}
                   onValueChange={setFormId}
                   helpText={t("imports.start.targetFormHelp")}
                 />
