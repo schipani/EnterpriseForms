@@ -92,6 +92,7 @@ e99b3ec87860533554b25aabaf01921df753a0a0e5d78110fd80e1ca7ec488d3  docs/architect
 6a3b7ca8f1b8b5859c08785c04148ec5bb914fcb9b80c6119e73fb7c5aa54c35  docs/architecture/c14-handoff/requests-l-pw.md
 3748020f05ee3ab29b7b3b71449ba86fdf51fd7ce62ec5c23c7b278c26d0f50f  docs/architecture/c14-handoff/requests-l-sb.md
 18e50ae821913dc97d79c7819360b9dd49553f0dff05dca0ab8475a8fd92927e  docs/architecture/c14-handoff/requests-l-web-2.md
+58263d6a394f16e3f2d38f9fcf2208215241f02da0b2a913f93895a7c10cb786  docs/architecture/c14-handoff/requests-l-web-3.md
 601d3bd714ada33016c5ad2a39b8d2b2711e112813340a247d45aca2b19790c2  docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md
 d10ff4a49cfd3c0703de8dc5e02e42616b0bf0201457f960c7e2d777a1f01dbf  docs/decisions/ADR-AMENDMENT-PB-004-A1-ENCRYPTED-TO-PLAINTEXT-MIGRATION.md
 8467e4ca58535cda1a0777baaee7580b1d35b555aad2f7f1a8f97d19f09c7373  docs/decisions/ADR-AMENDMENT-PB-004-A2-AUTHORITY-SEARCH-INDEX.md
