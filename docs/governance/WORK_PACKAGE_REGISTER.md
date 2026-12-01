@@ -376,6 +376,27 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 
 **Next permitted step:** C14 WP-0 design (signed design PR, not merged).
 
+## Direct development checkpoint 30 — 2026-11-30 (C14 WP-0 proposed; C-225)
+
+- **Proposed:** `docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md`, corrected after one focused AI design review (nine material
+  findings incorporated); owner decisions OD-C14-1…14 open; estimate 23.5 / 37 / 59 h.
+- **Not done:** C14 implementation, design approval, merge of the design PR, C15.
+
+**Next permitted step:** the owner's decisions on OD-C14-1…14 and C14 design approval; implementation only after a separate authorization.
+
+## Direct development checkpoint 31 — 2026-11-30 (C14 WP-0 owner decisions approved; C-227)
+
+- **Approved (owner decisions of 2026-11-30):** OD-C14-1…15 as recorded in WP-0 §9; the C14/C14b split (C14b immediately after C14 and
+  before C15; C19 depends on both); Platform Console localization; ten form languages with right-to-left Arabic form presentation;
+  relational form-name translations; every error reason localized; independent form display language.
+- **Amended:** `docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md` (decisions, scope, lanes and file ownership, acceptance criteria
+  AC-C14-01…26, verification, estimate ≈ 44.5 / 72 / 114.5 h agent effort, ≈ 18 / 31 / 49 h elapsed); roadmap rows C14, C14b, C15, C19.
+- **AI delta review:** one blocking and nine material findings, all incorporated (WP-0 §16); CF-C14-1 resolved by the binding reading.
+- **Open:** design integration under the owner's conditions.
+- **Not done:** C14 implementation, C14b, C15, formal acceptance, human French review, production or Azure change.
+
+**Next permitted step:** AI delta review and conditional design integration; then the authorized parallel C14 implementation.
+
 ## Direct development checkpoint 32 — 2026-11-30 (C13 residual decisions and the R10 correction; C-226)
 
 - **Done:** owner decisions on R1 (option A, bounded acceptance), R14 (C16), OPT-4G1 (approved) recorded (C13 WP-0 §18.12); R10
