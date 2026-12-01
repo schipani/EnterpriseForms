@@ -3224,6 +3224,7 @@ export interface components {
             fileAttachmentId: null | string;
             /** Format: uuid */
             targetEntityId: null | string;
+            sharedEdit?: null | boolean;
         };
         AuditExplorerActorResponse: {
             /** Format: uuid */
@@ -5104,6 +5105,7 @@ export interface components {
             formRecordId: string;
             events: components["schemas"]["AuditEventResponse"][];
             trustNote: string;
+            trustNoteCode?: null | string;
         };
         RecordExportersResponse: {
             /** Format: uuid */

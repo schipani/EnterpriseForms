@@ -9723,6 +9723,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "sharedEdit": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -17249,6 +17255,12 @@
           },
           "trustNote": {
             "type": "string"
+          },
+          "trustNoteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
