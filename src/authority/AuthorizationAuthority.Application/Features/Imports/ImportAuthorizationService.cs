@@ -274,7 +274,8 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
 
         if (authorization.AuthorizationRevokedOn is { } already)
         {
-            return new ImportAuthorizationRevocation(authorization.ImportAuthorizationId, authorization.ImportJobId, already, authorization.AuthorizationRevocationReasonCode ?? request.ReasonCode!, true, correlationId);
+            // C-226: the recorded reason only (never the caller's); a revoked row always has one, STOPPED is the neutral fallback.
+            return new ImportAuthorizationRevocation(authorization.ImportAuthorizationId, authorization.ImportJobId, already, authorization.AuthorizationRevocationReasonCode ?? ImportRevocationReasons.Stopped, true, correlationId);
         }
 
         var now = clock.GetUtcNow();

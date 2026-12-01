@@ -266,6 +266,20 @@ public sealed partial class SecurityCommandTimelineTests : IDisposable
     }
 
     [Fact]
+    public void AnImportRevocationShowsItsRecordedReasonRevokerAndAuthorityHeldCounts()
+    {
+        // C-226 (C13 R10): the revocation reason is Authority-recorded and the journal carries the Authority-held counts.
+        var revoked = SecurityCommandTimelineCatalog.BuildAuditEnvelope("ImportAuthorizationRevoked", V1Envelope(new
+        {
+            import_authorization_id = Guid.CreateVersion7(), import_job_id = Guid.CreateVersion7(), authority_user_id = Guid.CreateVersion7(),
+            revocation_reason = "COMPLETED", revoked_by = "Requester", correlation_id = Guid.CreateVersion7(),
+            approved_item_count = 10, registered_item_count = 7, first_content_committed_item_count = 6,
+        }));
+        Assert.Equal(["approved_item_count", "authority_user_id", "correlation_id", "first_content_committed_item_count", "import_authorization_id", "import_job_id",
+            "registered_item_count", "revocation_reason", "revoked_by"], revoked.Details.Select(d => d.Key).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void TheWithheldValueScanFindsAnExposedValueAndIgnoresIdentifierDigits()
     {
         var identifier = Guid.ParseExact("01a206b2-97dc-737e-9178-8657c6d871d8", "D"); // the identifier that failed CI run 45112841517

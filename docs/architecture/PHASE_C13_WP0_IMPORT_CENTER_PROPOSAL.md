@@ -1093,7 +1093,7 @@ review; Dev/Test, unreviewed; contract tests `C13ImportSeventhReviewTests`, Auth
   the job's own authorization plus one hour of clock skew (at first 49 h after the business-held approval time); no schema change.
   (F7 b) Recorded: the sweeper revokes a terminal job with that job's own sanitized state reason, which a BusinessDb writer can choose, so a
   hostile database can choose the Authority's revocation reason label of a terminal job (labels only; never `COMPLETED`, which only the
-  completion sends, and the Authority keeps the first reason it receives). (F7 c) Recorded: m4's evidence-first read adds one evidence read
+  completion sends, and the Authority keeps the first reason it receives) — **superseded by C-226 (R10 corrected, §18.12)**. (F7 c) Recorded: m4's evidence-first read adds one evidence read
   (all pages) to the reconciliation of a job whose authorization is not yet revoked (read, revoke, read again); for an already revoked one it
   saves the revocation and the Authority's organization lock.
 - **Residuals (recorded).** A BusinessDb rewrite of both the authorization id and the approval time of a job, together with its state
@@ -1757,7 +1757,7 @@ Residuals recorded in §3.14 by the review rounds that remain open (no code chan
   availability and detection only, holder semantics corrected, §18.3 b);
 - seventh review: a rewrite of the authorization id, the approval time and the state leaves no business trace (Authority expiry bounds it);
   an integrity stop whose revocation is never answered stays in the sweeper's queue; an Authority approval answered but not bound stays live
-  until its expiry; F7 b: a hostile database can choose the revocation reason label of a terminal job (never `COMPLETED`);
+  until its expiry; F7 b: a hostile database can choose the revocation reason label of a terminal job (never `COMPLETED`) — superseded by C-226 (§18.12);
 - final review: F2 (a job partially completed only because an older Authority omits the approved document counts is not raised to
   `Completed` afterwards); F8 second item (an evidence outage after a cancellation's answered revocation ends the job through a later
   path, not as `Cancelled`); stops and expiries deferred by F1 repeat until the evidence is readable;
@@ -2077,7 +2077,7 @@ not yet accepted).
 | R7 | (seventh review) A rewrite of the authorization id, the approval time and the state leaves no business trace; the Authority expiry bounds it | Availability-only | the same Authority bindings as (b) 1–5 apply; nothing can be registered or committed without the job, the importer's session and the approved items |
 | R8 | (seventh review) An integrity stop whose revocation is never answered stays in the sweeper's queue | Availability-only (operational) | retried each sweep until the Authority states the authorization revoked or expired (+1 h skew); now also recorded as `IMPORT_RECONCILIATION_UNRESOLVED` on the escalation schedule |
 | R9 | (seventh review) An approval answered by the Authority but not bound by the business stays live until its expiry | Availability-only | nothing can be registered or committed without the job's binding and the importer's session; approving again replays and binds it |
-| R10 | (seventh review F7 b) A hostile database chooses the revocation **reason label** of a terminal job (never `COMPLETED`) | **Corrected (C-226, owner authorization)**: the reason reached the Authority journal and the security timeline, so it was not label-only; the business now sends fixed code-path reasons, the Authority enforces a closed allowlist per revoker and records EXPIRED / APPROVAL_NOT_BOUND only when its own facts support them (else STOPPED), and the journal records the Authority-held counts | the Authority keeps the first reason it receives; no decision reads the label except `COMPLETED`, which only the completion sends |
+| R10 | (seventh review F7 b; historical) A hostile database chose the revocation reason recorded in the Authority journal and timeline (never `COMPLETED`) — no longer possible after C-226 | **Corrected (C-226, owner authorization)**: the reason reached the Authority journal and the security timeline, so it was not label-only; the business now sends fixed code-path reasons, the Authority enforces a closed allowlist per revoker and records EXPIRED / APPROVAL_NOT_BOUND only when its own facts support them (else STOPPED), and the journal records the Authority-held counts | §18.12: fixed reasons, Authority allowlist per revoker, fact-based normalization, Authority-held counts in the journal |
 | R11 | (final review F2) A job partially completed only because an older Authority omitted the approved document counts is not raised to `Completed` later | **Production dependency** (PB-05 deployment order: Authority before business) | the outcomes stay provisional and are corrected; only the state label stays `PartiallyCompleted` |
 | R12 | (final review F8, second item) An evidence outage after a cancellation's answered revocation ends the job through a later path (for example the expiry, as `Failed`), not as `Cancelled` | Availability-only (terminal label) | the revocation is final at the Authority; counts and report come from the Authority's evidence |
 | R13 | (final review) Stops and expiries deferred by F1 repeat until the evidence can be read | Availability-only (outage-bound) — **wording corrected** | since `0c80d58b` (delta review m1) only an evidence **outage** defers; readable but incomplete evidence ends the job with provisional outcomes, escalated as `EvidenceIncomplete`; a deferred expiry is taken last (no starvation) |
@@ -2365,8 +2365,14 @@ key rotation; C17 identity mapping and the other PB-13 production-gate deferrals
     business workload: EXPIRED, STOPPED), refused before anything is read;
   - because a hostile BusinessDb can still steer which path runs (for example by moving the job's expiry forward), the Authority records
     `EXPIRED` only when its own expiry has passed and `APPROVAL_NOT_BOUND` only while no item is registered, otherwise the neutral, accurate
-    `STOPPED`; the journal entry and the timeline also carry the Authority-held approved, registered and first-committed item counts, so a
-    `COMPLETED` entry is self-describing;
+    `STOPPED`; the journal entry and the timeline also carry the Authority-held approved, registered and first-committed item counts;
+  - `COMPLETED` means "the completion step ran", not "every approved item was committed": a legitimate partial completion and a completion
+    a hostile BusinessDb steered (for example by marking rows as data errors or duplicate collisions, R1) look alike to the Authority, so the
+    journaled counts — not the reason — tell them apart; the Authority does not normalize `COMPLETED` because the business's completion
+    invariant depends on it;
+  - deployment rule: the Authority and the business are deployed together for this change (an older business sending its former stop
+    codes would be refused with 422 and its revocations retried until the Authority expiry); a refused revocation is never treated as
+    confirmed;
   - preserved: revoker identity, authorization identity, revocation time, the completion invariant (`COMPLETED` is sent only by the
     completion path and is the only reason a decision reads), cancel and expiry behaviour, idempotency (the first recorded reason is kept)
     and the immutable journal. The job's own state reason stays non-authoritative BusinessDb presentation metadata.

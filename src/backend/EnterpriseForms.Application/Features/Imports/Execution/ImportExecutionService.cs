@@ -2214,7 +2214,7 @@ public sealed class ImportExecutionService(
         AuthorityImportRevocation revocation;
         try
         {
-            revocation = await imports.RevokeAsync(context.ToDelegatedUser(), new AuthorityRevokeImportRequest(context.OrganizationId, null, job.ImportJobId, ImportRevocations.Completed), CancellationToken.None).ConfigureAwait(false);
+            revocation = await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, ImportRevocations.Completed), CancellationToken.None).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex)
         {
