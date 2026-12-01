@@ -79,3 +79,21 @@ translations) → *état des traductions*; fallback (language) → *langue de re
   after the comparison card.
 - `src/frontend/package-lock.json`: the workspace entry `packages/form-renderer` gains `"@enterpriseforms/i18n": "0.0.0"` (matches the
   package.json dependency; no new third-party package).
+
+## R-PG036-7 — L-WEB-1: rule summaries are now interface-language text (R-WEB1-3, phase 2)
+
+`describeCondition` and `OPERATOR_LABEL` (`@enterpriseforms/form-renderer`) are worded from the renderer catalog in the rendered
+interface language (English/French), so the `lang="en"` marking in `RulesTab.tsx:327-330` is now wrong. Replace it with the new
+component, which marks the summary with the interface language and each field name / option label with its own language:
+
+```tsx
+import { ConditionSummary, sourceLanguageOf } from "@enterpriseforms/form-renderer";
+<p className="text-xs text-muted">
+  <ConditionSummary data-testid={`${ruleKind}-summary`} condition={group} fieldsById={new Map(all.map((source) => [source.fieldDefinitionId, source]))} optionLabel={optionLabel} contentLanguage={sourceLanguageOf(layout)} />
+</p>
+```
+(`contentLanguage` = the layout's source language: the catalog names and option texts passed in are designer texts in that language.
+Pass `fieldLabel={(id) => text.fieldLabel(id, catalogName)}` from `createFormText(layout, displayLanguage)` to show a field's label in
+another language.) Do the same for the two `describeCondition(...)` calls in `DesignerPage.tsx:1314-1315` (the "Shown when"/"Required"
+columns); for `designer.views.requiredWhen` render the message with the summary node inserted. `describeConditionParts` gives the
+same pieces as data if a string-composing caller needs them.

@@ -79,11 +79,10 @@ export function useLanguageMarks(regionLanguage: string) {
 }
 
 /**
- * Text props of the shared `@enterpriseforms/ui` field controls are typed `string` today but rendered as React children. Until
- * those props accept `ReactNode` (requested from the owning lane, L-I18N), a language-marked node is passed through this one
- * adapter. It is used only for text props that the controls render as children (label, help text, note, error, option label),
- * never for attributes.
+ * A language-marked node for a text prop of the shared `@enterpriseforms/ui` field controls (label, help text, note, error,
+ * option label), which accept `ReactNode` since C14 (R-PG036-2). Kept as the single named place where marked form content is
+ * handed to those controls; never used for attributes.
  */
-export function asUiText(node: ReactNode): string {
-  return node as unknown as string;
+export function asUiText(node: ReactNode): ReactNode {
+  return node;
 }
