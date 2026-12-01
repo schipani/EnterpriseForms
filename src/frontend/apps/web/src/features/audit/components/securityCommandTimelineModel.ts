@@ -1,5 +1,6 @@
 import type { SecurityCommandTimelineDetailResponse, SecurityCommandTimelineQuery } from "@enterpriseforms/api-client";
 import { localDateRange } from "@enterpriseforms/ui";
+import { lookup, t } from "../i18n";
 
 /**
  * C8 M4-3 security-command timeline (AC-8.2) filters and display helpers. The server (Authorization Authority) validates every
@@ -77,32 +78,28 @@ export const TIMELINE_AUDIT_KINDS = [
   "ExportRefused",
 ] as const;
 
-export const TIMELINE_STATES = [
-  { value: "Pending", label: "Pending" },
-  { value: "CommittedAwaitingProjection", label: "Committed, awaiting projection" },
-  { value: "Effective", label: "Effective" },
-  { value: "Rejected", label: "Rejected" },
-  { value: "FailedReconciliation", label: "Failed reconciliation" },
-] as const;
+/** Command states a filter can select; labelled from the catalog by code (`audit.commandState.<State>`). */
+export const TIMELINE_STATES = ["Pending", "CommittedAwaitingProjection", "Effective", "Rejected", "FailedReconciliation"] as const;
 
-/** "CreateShare" → "Create share"; codes stay codes, this only spaces them for reading. */
+/** "CreateShare" → "Create share"; codes stay codes, this only spaces them (not used for display: kinds are labelled from the catalog). */
 export function humanizeKind(kind: string): string {
   const spaced = kind.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-/** "plaintext_search_permitted" → "Plaintext search permitted". */
+/** "plaintext_search_permitted" → "Plaintext search permitted" (the English fallback for an Authority detail key without a catalog entry). */
 export function humanizeKey(key: string): string {
   const spaced = key.replace(/_/g, " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
+/** A command state's label in the rendered interface language; an unknown state is shown as its code. */
 export function stateLabel(state: string | null | undefined): string {
-  return TIMELINE_STATES.find((s) => s.value === state)?.label ?? "—";
+  return state ? (lookup(`audit.commandState.${state}`) ?? state) : "—";
 }
 
 export function validateTimelineFilters(state: TimelineFilterState): { toDate?: string } {
-  return state.fromDate !== "" && state.toDate !== "" && state.toDate < state.fromDate ? { toDate: "The end date must not be before the start date." } : {};
+  return state.fromDate !== "" && state.toDate !== "" && state.toDate < state.fromDate ? { toDate: t("audit.common.endBeforeStart") } : {};
 }
 
 export function hasTimelineFilters(state: TimelineFilterState): boolean {
@@ -124,10 +121,11 @@ export function toTimelineQuery(state: TimelineFilterState, cursor?: string): Se
 /** "user:<id>" / "team:<id>" → "User 0199a2b3…" (identifiers are shortened for reading; the full value stays in the title). */
 export function formatPrincipal(value: string): string {
   const [kind, id] = value.split(":", 2);
-  return `${kind === "team" ? "Team" : "User"} ${id ? id.slice(0, 8) : ""}…`;
+  const shortened = id ? id.slice(0, 8) : "";
+  return kind === "team" ? t("audit.timeline.principalTeam", { id: shortened }) : t("audit.timeline.principalUser", { id: shortened });
 }
 
-/** A detail value for display; the full value is kept for the title attribute. */
+/** A detail value for display in the rendered interface language; the full value is kept for the title attribute. */
 export function formatDetail(detail: SecurityCommandTimelineDetailResponse): { text: string; full: string } {
   const values = detail.values ?? (detail.value === null || detail.value === undefined ? [] : [detail.value]);
   const full = values.join(", ");
@@ -138,12 +136,12 @@ export function formatDetail(detail: SecurityCommandTimelineDetailResponse): { t
   switch (detail.kind) {
     case "Identifier":
     case "IdentifierList":
-      return { text: values.map((v) => `${v.slice(0, 8)}…`).join(", ") || "none", full };
+      return { text: values.map((v) => `${v.slice(0, 8)}…`).join(", ") || t("audit.timeline.none"), full };
     case "Principal":
     case "PrincipalList":
-      return { text: values.map(formatPrincipal).join(", ") || "none", full };
+      return { text: values.map(formatPrincipal).join(", ") || t("audit.timeline.none"), full };
     case "Flag":
-      return { text: detail.value === "true" ? "Yes" : "No", full };
+      return { text: detail.value === "true" ? t("audit.timeline.yes") : t("audit.timeline.no"), full };
     case "Digest":
       return { text: `${(detail.value ?? "").slice(0, 12)}…`, full };
     default:

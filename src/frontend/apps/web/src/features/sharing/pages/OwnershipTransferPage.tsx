@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
+import { FormName } from "../i18n/formName";
 import { newTransferIdempotencyKey, submitUntilEffective } from "./ownershipTransferReplay";
 
 /**
@@ -15,6 +17,7 @@ import { newTransferIdempotencyKey, submitUntilEffective } from "./ownershipTran
  */
 export function OwnershipTransferPage() {
   useFormatter();
+  const t = useText();
   const { formRecordId } = useParams({ from: "/app/records/$formRecordId/ownership" });
   const api = useApi();
   const queryClient = useQueryClient();
@@ -43,18 +46,18 @@ export function OwnershipTransferPage() {
   });
   const back = (
     <Link to="/app/records/$formRecordId" params={{ formRecordId }} search={{ tab: "sharing" }} className={buttonClass("secondary")}>
-      Back to record
+      {t("sharing.common.backToRecord")}
     </Link>
   );
 
   if (projection.isPending) {
-    return <LoadingBlock label="Verifying your permissions on this record" />;
+    return <LoadingBlock label={t("sharing.transfer.verifying")} />;
   }
 
   if (projection.isError) {
     return (
       <>
-        <PageHeader title="Transfer ownership" actions={back} />
+        <PageHeader title={t("sharing.transfer.title")} actions={back} />
         <ErrorPanel error={projection.error} onRetry={() => void projection.refetch()} />
       </>
     );
@@ -63,9 +66,9 @@ export function OwnershipTransferPage() {
   if (!projection.data.permissions.canTransferOwnership) {
     return (
       <>
-        <PageHeader title="Transfer ownership" actions={back} />
-        <StatusMessage tone="info" title="You cannot transfer this record">
-          Only the record's owner can transfer it. A Security Administrator can reassign records as an audited override from the member's page.
+        <PageHeader title={t("sharing.transfer.title")} actions={back} />
+        <StatusMessage tone="info" title={t("sharing.transfer.cannotTitle")}>
+          {t("sharing.transfer.cannotBody")}
         </StatusMessage>
       </>
     );
@@ -75,34 +78,34 @@ export function OwnershipTransferPage() {
   const formatter = getActiveFormatter();
   return (
     <>
-      <PageHeader title="Transfer ownership" lead={projection.data.formDefinitionName} actions={back} />
+      <PageHeader title={t("sharing.transfer.title")} lead={projection.data.formDefinitionName ? <FormName name={projection.data.formDefinitionName} sourceLanguage={projection.data.formNameSourceLanguage} translations={projection.data.formNameTranslations} /> : undefined} actions={back} />
       <div className="flex flex-col gap-4">
-        <Card title="New owner">
+        <Card title={t("sharing.transfer.newOwner")}>
           <div className="flex flex-col gap-3">
-            {users.isPending ? <LoadingBlock label="Loading people" /> : null}
+            {users.isPending ? <LoadingBlock label={t("sharing.common.loadingPeople")} /> : null}
             {users.isError ? <ErrorPanel error={users.error} onRetry={() => void users.refetch()} /> : null}
-            {users.data ? <Select label="Person" required value={newOwner} placeholder="Choose a person" options={users.data.map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setNewOwner} /> : null}
-            <TextArea label="Reason" required value={reason} maxLength={1000} helpText="Recorded with the transfer by the authorization authority." onChange={(event) => setReason(event.target.value)} />
+            {users.data ? <Select label={t("sharing.common.person")} required value={newOwner} placeholder={t("sharing.common.choosePerson")} options={users.data.map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setNewOwner} /> : null}
+            <TextArea label={t("sharing.common.reason")} required value={reason} maxLength={1000} helpText={t("sharing.transfer.reasonHelp")} onChange={(event) => setReason(event.target.value)} />
             <Checkbox
-              label="Confirm with the development-only step-up"
+              label={t("sharing.stepUp.label")}
               checked={stepUp}
               onCheckedChange={(checked) => setStepUp(checked === true)}
-              helpText="Ownership transfer needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses the transfer until passkey step-up is available."
+              helpText={t("sharing.stepUp.helpTransfer")}
             />
-            <StatusMessage tone="info" title="What changes">
-              The new owner gets full control of the record. Shares you granted stay in place; you keep only access someone else granted you. The record's form design is not affected.
+            <StatusMessage tone="info" title={t("sharing.transfer.whatChangesTitle")}>
+              {t("sharing.transfer.whatChangesBody")}
             </StatusMessage>
             <div>
               <Button busy={transfer.isPending} disabled={outcome?.effective === true || (outcome === undefined && (!newOwner || reason.trim().length < 3 || !stepUp))} onClick={() => transfer.mutate()}>
-                {outcome && !outcome.effective ? "Check again" : "Transfer ownership"}
+                {outcome && !outcome.effective ? t("sharing.transfer.checkAgain") : t("sharing.transfer.submit")}
               </Button>
             </div>
             {outcome ? (
               outcome.effective ? (
-                <StatusMessage tone="success" title="Ownership transferred" />
+                <StatusMessage tone="success" title={t("sharing.transfer.doneTitle")} />
               ) : (
-                <StatusMessage tone="info" title="Transfer recorded, not yet in effect">
-                  The authorization authority accepted the transfer and is applying it. Refresh the history to see when it takes effect.
+                <StatusMessage tone="info" title={t("sharing.transfer.recordedTitle")}>
+                  {t("sharing.transfer.recordedBody")}
                 </StatusMessage>
               )
             ) : null}
@@ -110,27 +113,28 @@ export function OwnershipTransferPage() {
           </div>
         </Card>
         <Card
-          title="Ownership history"
+          title={t("sharing.transfer.historyTitle")}
           actions={
             <Button size="sm" variant="secondary" busy={history.isFetching} onClick={() => void history.refetch()}>
-              Refresh
+              {t("sharing.common.refresh")}
             </Button>
           }
         >
-          {history.isPending ? <LoadingBlock label="Loading ownership history" /> : null}
+          {history.isPending ? <LoadingBlock label={t("sharing.transfer.loadingHistory")} /> : null}
           {history.isError ? <ErrorPanel error={history.error} onRetry={() => void history.refetch()} /> : null}
           {history.data ? (
             history.data.items.length === 0 ? (
-              <p className="text-sm text-muted">No ownership changes yet.</p>
+              <p className="text-sm text-muted">{t("sharing.transfer.historyEmpty")}</p>
             ) : (
-              <ol className="flex flex-col gap-2" aria-label="Ownership changes, newest first">
+              <ol className="flex flex-col gap-2" aria-label={t("sharing.transfer.historyListLabel")}>
                 {history.data.items.map((item) => (
                   <li key={item.securityCommandId} className="flex flex-wrap items-center gap-2 text-sm">
                     <span>{formatter.instant(item.occurredOn)}</span>
-                    <Badge tone={item.commandState === "Effective" ? "success" : "warning"}>{item.commandState === "Effective" ? "In effect" : "Pending"}</Badge>
-                    <span>
-                      {item.changes.map((change) => `${change.changeKind === "OwnerAdded" ? "New owner" : "Previous owner"}: ${change.subjectDisplayName ?? change.subjectId ?? "unknown"}`).join("; ")}
-                    </span>
+                    <Badge tone={item.commandState === "Effective" ? "success" : "warning"}>{item.commandState === "Effective" ? t("sharing.common.inEffect") : t("sharing.common.pending")}</Badge>
+                    {item.changes.map((change, index) => {
+                      const name = change.subjectDisplayName ?? change.subjectId ?? t("sharing.transfer.unknownSubject");
+                      return <span key={index}>{change.changeKind === "OwnerAdded" ? t("sharing.transfer.newOwnerChange", { name }) : t("sharing.transfer.previousOwnerChange", { name })}</span>;
+                    })}
                   </li>
                 ))}
               </ol>

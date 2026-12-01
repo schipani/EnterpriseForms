@@ -74,6 +74,7 @@ public sealed partial class OrganizationOnboardingService(
         var now = new DateTimeOffset(exact.UtcTicks - (exact.UtcTicks % 10), TimeSpan.Zero);
         Draft draft;
         var warnings = new List<string>();
+        var warningItems = new List<CodedText>(); // C14 (R-CONSOLE-2): the same warnings as codes; the English list is a deprecated fallback
         try
         {
             draft = Validate(input);
@@ -94,6 +95,7 @@ public sealed partial class OrganizationOnboardingService(
             if (draft.Owners.Count < OrganizationOnboardingPolicy.RecommendedOwners)
             {
                 warnings.Add($"Only {draft.Owners.Count} initial owners: three are recommended, because with two owners neither can later be removed or disabled and one unavailable owner blocks every owner change.");
+                warningItems.Add(CodedText.Of(AuthorityTextCodes.FewerThanRecommendedOwners, ("count", draft.Owners.Count), ("recommended", OrganizationOnboardingPolicy.RecommendedOwners)));
             }
 
             foreach (var owner in draft.Owners)
@@ -102,12 +104,13 @@ public sealed partial class OrganizationOnboardingService(
                 if (elsewhere > 0)
                 {
                     warnings.Add($"{owner.SubjectIdentifier} is already a member of {elsewhere} other organization(s); memberships stay independent.");
+                    warningItems.Add(CodedText.Of(AuthorityTextCodes.OwnerMemberElsewhere, ("subjectIdentifier", owner.SubjectIdentifier), ("organizationCount", elsewhere)));
                 }
             }
 
             if (input.DryRun)
             {
-                return new OrganizationOnboardingCreateResponse(true, true, null, null, warnings, null, false, correlationId);
+                return new OrganizationOnboardingCreateResponse(true, true, null, null, warnings, null, false, correlationId, warningItems);
             }
 
             var request = new OrganizationOnboardingRequest
@@ -169,11 +172,11 @@ public sealed partial class OrganizationOnboardingService(
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             var detail = await DetailAsync(scope, request, me, now, correlationId, cancellationToken).ConfigureAwait(false);
             await TryDeliverAsync(cancellationToken).ConfigureAwait(false);
-            return new OrganizationOnboardingCreateResponse(false, true, null, null, warnings, detail, false, correlationId);
+            return new OrganizationOnboardingCreateResponse(false, true, null, null, warnings, detail, false, correlationId, warningItems);
         }
         catch (AuthorityException ex) when (input.DryRun)
         {
-            return new OrganizationOnboardingCreateResponse(true, false, ex.ErrorCode, ex.Detail, warnings, null, false, correlationId);
+            return new OrganizationOnboardingCreateResponse(true, false, ex.ErrorCode, ex.Detail, warnings, null, false, correlationId, warningItems);
         }
         catch (AuthorityException ex)
         {
@@ -747,11 +750,11 @@ public sealed partial class OrganizationOnboardingService(
         try
         {
             var inspection = await macProvider.InspectKeyAsync(request.IntegrityKeyName, cancellationToken).ConfigureAwait(false);
-            return new OrganizationOnboardingKeyCustody(request.IntegrityKeyName, !inspection.Exists ? "Missing" : inspection.Usable ? "Ready" : "Invalid", inspection.Detail);
+            return new OrganizationOnboardingKeyCustody(request.IntegrityKeyName, !inspection.Exists ? "Missing" : inspection.Usable ? "Ready" : "Invalid", inspection.Detail, inspection.DetailCode);
         }
         catch (IntegrityProviderUnavailableException)
         {
-            return new OrganizationOnboardingKeyCustody(request.IntegrityKeyName, "Unavailable", "the signing provider cannot be reached");
+            return new OrganizationOnboardingKeyCustody(request.IntegrityKeyName, "Unavailable", "the signing provider cannot be reached", AuthorityTextCodes.SigningProviderUnreachable);
         }
     }
 

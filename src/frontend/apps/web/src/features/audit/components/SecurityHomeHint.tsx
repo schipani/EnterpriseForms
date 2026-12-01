@@ -1,5 +1,7 @@
 import { OperationError } from "@enterpriseforms/app-runtime";
 import { Link } from "@tanstack/react-router";
+import { useText } from "../i18n";
+import { SLOT, interleave } from "../i18n/auditCodes";
 
 /** Whether a failed audit request was refused because the organization's authorization gate is closed. */
 export function isGateClosed(error: unknown): boolean {
@@ -12,13 +14,15 @@ export function isGateClosed(error: unknown): boolean {
  * grants nothing.
  */
 export function SecurityHomeHint() {
+  const t = useText();
   return (
     <p className="text-sm">
-      If the organization&apos;s authorization gate is closed, audit access cannot be confirmed or served. Security Administrators and Security Auditors can see the gate and archive state on the{" "}
-      <Link to="/app/security" className="underline underline-offset-4">
-        Security home
-      </Link>
-      .
+      {interleave(
+        t("audit.securityHome.hint", { link: SLOT }),
+        <Link to="/app/security" className="underline underline-offset-4">
+          {t("audit.securityHome.link")}
+        </Link>,
+      )}
     </p>
   );
 }

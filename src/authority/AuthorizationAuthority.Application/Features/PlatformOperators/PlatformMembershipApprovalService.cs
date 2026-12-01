@@ -123,7 +123,9 @@ public sealed class PlatformMembershipApprovalService(IAuthorityStore store, Pla
                 context.Approvals.Select(a => View(a, operators, me)).ToList(),
                 eligibility,
                 policy.Assurance,
-                correlationId);
+                correlationId,
+                MembershipProvisioningService.ConsequenceItems(state, request, CodedText.Of(AuthorityTextCodes.ApprovalsRequiredPlatformOperators,
+                    ("count", PlatformOperatorPolicy.RequiredMembershipApprovals), ("assuranceMode", AssuranceModes.Of(policy.Assurance) ?? string.Empty))));
             AuditJournal.Append(scope, state, "PlatformMembershipRequestViewed", new
             {
                 platform_operator_id = me.PlatformOperatorId,

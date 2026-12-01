@@ -9723,6 +9723,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "sharedEdit": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -12628,6 +12634,10 @@
           },
           "coverageStatement": {
             "type": "string"
+          },
+          "coverageStatementCode": {
+            "type": "string",
+            "default": "PROTECTION_ATTESTATION_COVERAGE"
           }
         }
       },
@@ -17245,6 +17255,12 @@
           },
           "trustNote": {
             "type": "string"
+          },
+          "trustNoteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

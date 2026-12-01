@@ -1,4 +1,4 @@
-import type { RecordProjectionResponse, RecordShareSummaryResponse } from "@enterpriseforms/api-client";
+import type { AuditEventResponse, RecordProjectionResponse, RecordShareSummaryResponse } from "@enterpriseforms/api-client";
 import { useApi, usePresence } from "@enterpriseforms/app-runtime";
 import { Badge, Button, buttonClass, Card, Checkbox, DataTable, type DataTableColumn, DescriptionList, Dialog, legendClass, LoadingBlock, PresenceIndicator, Select, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,23 +6,32 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ActivityTimeline } from "../../audit";
 import { ErrorPanel } from "../../support";
-import { contributorViewOnlyReasons } from "./contributorPreview";
+import { codeText, useText, type SharingText } from "../i18n";
+import { contributorViewOnlyReasons, viewOnlyReasonText, type ViewOnlyReason } from "./contributorPreview";
 import { EditShareDialog } from "./EditShareDialog";
 import { RecordSecurityHistoryCard } from "./RecordSecurityHistoryCard";
 import { ShareDocumentSelection, toDocumentRequests, type DocumentSelection } from "./ShareDocumentSelection";
 
 /** Role copy follows the Authority's contributor-write switch (Phase C5, D10): never promise an edit that cannot happen. */
-const rolesFor = (contributorWritesEnabled: boolean) => [
-  { value: "Reader", label: "Reader — view the selected fields" },
-  {
-    value: "Contributor",
-    label: contributorWritesEnabled ? "Contributor — view the selected fields and change their values" : "Contributor — view the selected fields (changing shared values is not enabled)",
-  },
-  { value: "Manager", label: contributorWritesEnabled ? "Manager — contributor, and can share these fields with others" : "Manager — view and share these fields with others (changing shared values is not enabled)" },
+const rolesFor = (contributorWritesEnabled: boolean, t: SharingText) => [
+  { value: "Reader", label: t("sharing.roleOption.reader") },
+  { value: "Contributor", label: contributorWritesEnabled ? t("sharing.roleOption.contributorWrites") : t("sharing.roleOption.contributorNoWrites") },
+  { value: "Manager", label: contributorWritesEnabled ? t("sharing.roleOption.managerWrites") : t("sharing.roleOption.managerNoWrites") },
 ];
 
-/** Audit description the server writes for a share editor's committed change (UpdateFormRecordHandler.SharedEditAuditDescription). */
-const SHARED_EDIT_DESCRIPTION = "shared fields changed by a person with shared edit access";
+/**
+ * A record-activity event with the shared-edit flag (C14 §3.3: shared edits carry the `sharedEdit` metadata flag instead of being told
+ * apart by their English description). The record-activity response does not carry the flag yet; lane L-BE-TEXT is asked to add it
+ * (request R-L-WEB-2). Until it does, no RECORD_UPDATED event is classified as a shared edit — never by its display text.
+ */
+type CollaborationEvent = AuditEventResponse & { sharedEdit?: boolean | null };
+
+const isCollaborationEvent = (event: CollaborationEvent) =>
+  event.eventAction === "RECORD_ACCESS_GRANTED" || event.eventAction === "RECORD_ACCESS_REVOKED" || (event.eventAction === "RECORD_UPDATED" && event.sharedEdit === true);
+
+/** The share recipient's name as the server gives it (display name, else id); `null` when the share names none. */
+const recipientOf = (share: Pick<RecordShareSummaryResponse, "recipientDisplayName" | "recipientUserId" | "recipientTeamId">): string | null =>
+  share.recipientDisplayName ?? share.recipientUserId ?? share.recipientTeamId ?? null;
 
 /**
  * PG-022 Access tab (CLAUDE.md §4H, ADR-PB-002 Stage B item 5): the caller's effective permissions as decided by the
@@ -32,6 +41,7 @@ const SHARED_EDIT_DESCRIPTION = "shared fields changed by a person with shared e
  */
 export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: { formRecordId: string; projection: RecordProjectionResponse; verifiedScope?: readonly (string | number | null)[] }) {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const canManage = projection.permissions.canManageAccess;
@@ -50,8 +60,9 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
   // C10 (independent review F-2): revocation is a human share command and needs the step-up, as edits and transfers do.
   const [revokeStepUp, setRevokeStepUp] = useState(false);
   const [editTarget, setEditTarget] = useState<RecordShareSummaryResponse | null>(null);
-  const [revokedNotice, setRevokedNotice] = useState<string | null>(null);
+  const [revokedNotice, setRevokedNotice] = useState<{ name: string | null } | null>(null);
   const writesEnabled = projection.permissions.contributorWritesEnabled;
+  const yesNo = (value: boolean) => (value ? t("sharing.common.yes") : t("sharing.common.no"));
   // Collaboration history (owners, who can read the record's activity): grants, revocations and shared edits only.
   const history = useQuery({
     queryKey: verifiedScope ? ["record-sharing", "history", ...verifiedScope, formRecordId, revision] : ["audit", "record", formRecordId],
@@ -63,13 +74,13 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
   const shareRevisionChanged = readOnly && sharesVerified && String(shares.data.authorizationRevision) !== String(revision);
   const shareData = !readOnly || (sharesVerified && !shareRevisionChanged) ? shares.data : undefined;
   const historyData = !readOnly || (history.isSuccess && history.isFetchedAfterMount && history.fetchStatus === "idle") ? history.data : undefined;
-  const collaboration = (historyData?.events ?? []).filter((event) => event.eventAction === "RECORD_ACCESS_GRANTED" || event.eventAction === "RECORD_ACCESS_REVOKED" || (event.eventAction === "RECORD_UPDATED" && event.eventDescription === SHARED_EDIT_DESCRIPTION));
+  const collaboration = ((historyData?.events ?? []) as CollaborationEvent[]).filter(isCollaborationEvent);
   const revoke = useMutation({
     mutationFn: (share: RecordShareSummaryResponse) => api.shares.revoke(formRecordId, share.recordShareId, revokeStepUp).then((r) => r.result),
     onSuccess: async (_result, share) => {
       setRevokeTarget(null);
       setRevokeStepUp(false);
-      setRevokedNotice(share.recipientDisplayName ?? share.recipientUserId ?? share.recipientTeamId ?? "the recipient");
+      setRevokedNotice({ name: recipientOf(share) });
       await queryClient.invalidateQueries({ queryKey: ["shares", formRecordId] });
       await queryClient.invalidateQueries({ queryKey: ["audit", "record", formRecordId] });
     },
@@ -79,17 +90,22 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
   const shareActions: DataTableColumn<RecordShareSummaryResponse>[] = readOnly ? [] : [
     {
       key: "actions",
-      header: "Actions",
+      header: t("sharing.panel.columnActions"),
       isActions: true,
-      render: (row) =>
-        row.shareStatus === "Active" ? (
+      render: (row) => {
+        if (row.shareStatus !== "Active") {
+          return null;
+        }
+        const name = recipientOf(row);
+        return (
           <div className="flex gap-1">
-            <Button size="sm" variant="ghost" aria-label={`Edit share for ${row.recipientDisplayName ?? row.recipientUserId ?? row.recipientTeamId ?? "recipient"}`} onClick={() => setEditTarget(row)}>
-              Edit
+            <Button size="sm" variant="ghost" aria-label={name ? t("sharing.panel.editShareFor", { name }) : t("sharing.panel.editShareForUnnamed")} onClick={() => setEditTarget(row)}>
+              {t("sharing.common.edit")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setRevokeTarget(row)}>Revoke</Button>
+            <Button size="sm" variant="ghost" onClick={() => setRevokeTarget(row)}>{t("sharing.common.revoke")}</Button>
           </div>
-        ) : null,
+        );
+      },
     },
   ];
 
@@ -97,79 +113,79 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
     <div className="flex flex-col gap-4">
       {canManage && !readOnly ? (
         <div>
-          <Link to="/app/records/$formRecordId/sharing" params={{ formRecordId }} className={buttonClass("secondary", "sm")}>Open sharing manager</Link>
+          <Link to="/app/records/$formRecordId/sharing" params={{ formRecordId }} className={buttonClass("secondary", "sm")}>{t("sharing.panel.openManager")}</Link>
           {projection.permissions.canTransferOwnership ? (
-            <Link to="/app/records/$formRecordId/ownership" params={{ formRecordId }} className={`ml-2 ${buttonClass("secondary", "sm")}`}>Transfer ownership</Link>
+            <Link to="/app/records/$formRecordId/ownership" params={{ formRecordId }} className={`ml-2 ${buttonClass("secondary", "sm")}`}>{t("sharing.panel.transferOwnership")}</Link>
           ) : null}
         </div>
       ) : null}
-      <Card title="Your permissions on this record">
+      <Card title={t("sharing.panel.permissionsTitle")}>
         <DescriptionList
           items={[
-            { term: "Read", detail: projection.permissions.canRead ? "Yes" : "No" },
+            { term: t("sharing.panel.termRead"), detail: yesNo(projection.permissions.canRead) },
             {
-              term: "Edit",
+              term: t("sharing.panel.termEdit"),
               detail: projection.permissions.canEdit
-                ? "Yes"
+                ? t("sharing.common.yes")
                 : !projection.permissions.isCompleteProjection && sharedEditable > 0
-                  ? `Shared fields you can change: ${sharedEditable}`
+                  ? t("sharing.panel.sharedFieldsYouCanChange", { count: sharedEditable })
                   : !projection.permissions.isCompleteProjection && !writesEnabled && (projection.sharedFieldAccess ?? []).length > 0
-                    ? "No (changing shared fields is not enabled)"
-                    : "No",
+                    ? t("sharing.panel.editNotEnabled")
+                    : t("sharing.common.no"),
             },
-            { term: "Manage access", detail: projection.permissions.canManageAccess ? "Yes" : "No" },
-            { term: "Transfer ownership", detail: projection.permissions.canTransferOwnership ? "Yes" : "No" },
-            { term: "View scope", detail: projection.permissions.isCompleteProjection ? "Complete record" : `Shared fields only (${projection.record.values.length})` },
-            { term: "Authorization revision", detail: String(projection.record.authorizationRevision) },
-            { term: "Committed operation", detail: projection.record.committedOperationId ?? "none" },
+            { term: t("sharing.panel.termManageAccess"), detail: yesNo(projection.permissions.canManageAccess) },
+            { term: t("sharing.panel.termTransferOwnership"), detail: yesNo(projection.permissions.canTransferOwnership) },
+            { term: t("sharing.panel.termViewScope"), detail: projection.permissions.isCompleteProjection ? t("sharing.panel.completeRecord") : t("sharing.panel.sharedFieldsOnly", { count: projection.record.values.length }) },
+            { term: t("sharing.panel.termAuthorizationRevision"), detail: String(projection.record.authorizationRevision) },
+            { term: t("sharing.panel.termCommittedOperation"), detail: projection.record.committedOperationId ?? t("sharing.panel.noCommittedOperation") },
           ]}
         />
-        <p className="text-sm text-muted">Permissions are decided by the independent authorization authority on every request; this list is informational.</p>
+        <p className="text-sm text-muted">{t("sharing.panel.permissionsNote")}</p>
       </Card>
       {canListShares ? (
         <Card
-          title={shareData ? `Shares (${activeShares.length} active)` : "Shares"}
+          title={shareData ? t("sharing.panel.sharesTitleActive", { count: activeShares.length }) : t("sharing.panel.sharesTitle")}
           actions={
             <>
               <Button size="sm" variant="secondary" busy={shares.isFetching} onClick={() => void shares.refetch()}>
-                Refresh
+                {t("sharing.common.refresh")}
               </Button>
               {!readOnly ? (
                 <Button size="sm" onClick={() => setOpen(true)} disabled={projection.record.values.length === 0}>
-                  Share fields
+                  {t("sharing.panel.shareFields")}
                 </Button>
               ) : null}
             </>
           }
         >
           {revokedNotice ? (
-            <StatusMessage tone="success" title={`Access revoked for ${revokedNotice}`} actions={<Button size="sm" variant="ghost" onClick={() => setRevokedNotice(null)}>Dismiss</Button>}>
-              They lose discovery, reading and editing of the shared fields on their next request. Changes they already saved stay in the record history.
+            <StatusMessage tone="success" title={revokedNotice.name ? t("sharing.panel.revokedTitle", { name: revokedNotice.name }) : t("sharing.panel.revokedTitleUnnamed")} actions={<Button size="sm" variant="ghost" onClick={() => setRevokedNotice(null)}>{t("sharing.common.dismiss")}</Button>}>
+              {t("sharing.panel.revokedBody")}
             </StatusMessage>
           ) : null}
-          {!shareData && !shares.isError && !shareRevisionChanged ? <LoadingBlock label="Loading shares" /> : null}
-          {shareRevisionChanged ? <StatusMessage tone="info" title="Sharing access changed. Refresh access to see the latest shares." /> : null}
+          {!shareData && !shares.isError && !shareRevisionChanged ? <LoadingBlock label={t("sharing.panel.loadingShares")} /> : null}
+          {shareRevisionChanged ? <StatusMessage tone="info" title={t("sharing.panel.revisionChanged")} /> : null}
           {shares.isError ? <ErrorPanel error={shares.error} onRetry={() => void shares.refetch()} /> : null}
           {shareData ? (
             <DataTable
-              caption="Shares of this record"
+              caption={t("sharing.panel.sharesCaption")}
               rowKey={(row) => row.recordShareId}
               rows={shareData.items}
-              emptyMessage="No shares to display."
+              emptyMessage={t("sharing.panel.noShares")}
               columns={[
-                { key: "recipient", header: "Recipient", isRowHeader: true, render: (row) => row.recipientDisplayName ?? (row.recipientTeamId ? `Team ${row.recipientTeamId}` : (row.recipientUserId ?? "unknown")) },
-                { key: "role", header: "Role", render: (row) => row.recipientRole },
-                { key: "changes", header: "Can change values", render: (row) => (row.recipientRole !== "Reader" && writesEnabled ? "Yes" : "No") },
-                { key: "fields", header: "Fields", render: (row) => row.fieldKeys.join(", ") },
-                { key: "status", header: "Status", render: (row) => <Badge tone={row.shareStatus === "Active" ? "success" : "neutral"}>{row.shareStatus}</Badge> },
-                { key: "by", header: "Shared by", render: (row) => row.sharedByDisplayName ?? row.sharedByUserId },
-                { key: "created", header: "Created", render: (row) => getActiveFormatter().instant(row.shareCreatedOn) },
+                { key: "recipient", header: t("sharing.panel.columnRecipient"), isRowHeader: true, render: (row) => row.recipientDisplayName ?? (row.recipientTeamId ? t("sharing.common.teamRecipient", { teamId: row.recipientTeamId }) : (row.recipientUserId ?? t("sharing.common.unknown"))) },
+                { key: "role", header: t("sharing.panel.columnRole"), render: (row) => codeText("sharing.role", row.recipientRole) },
+                { key: "changes", header: t("sharing.panel.columnCanChange"), render: (row) => yesNo(row.recipientRole !== "Reader" && writesEnabled) },
+                { key: "fields", header: t("sharing.panel.columnFields"), render: (row) => row.fieldKeys.join(", ") },
+                { key: "status", header: t("sharing.panel.columnStatus"), render: (row) => <Badge tone={row.shareStatus === "Active" ? "success" : "neutral"}>{codeText("sharing.shareStatus", row.shareStatus)}</Badge> },
+                { key: "by", header: t("sharing.panel.columnSharedBy"), render: (row) => row.sharedByDisplayName ?? row.sharedByUserId },
+                { key: "created", header: t("sharing.panel.columnCreated"), render: (row) => getActiveFormatter().instant(row.shareCreatedOn) },
                 {
                   key: "details",
-                  header: "Details",
+                  header: t("sharing.panel.columnDetails"),
                   render: (row) => (
-                    <Link to="/app/records/$formRecordId/sharing/$recordShareId" params={{ formRecordId, recordShareId: row.recordShareId }} aria-label={`Details of the share for ${row.recipientDisplayName ?? row.recipientUserId ?? row.recipientTeamId ?? "recipient"}`}>
-                      Details
+                    <Link to="/app/records/$formRecordId/sharing/$recordShareId" params={{ formRecordId, recordShareId: row.recordShareId }} aria-label={recipientOf(row) ? t("sharing.panel.detailsOf", { name: recipientOf(row) ?? "" }) : t("sharing.panel.detailsOfUnnamed")}>
+                      {t("sharing.common.details")}
                     </Link>
                   ),
                 },
@@ -177,25 +193,25 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
               ]}
             />
           ) : null}
-          <StatusMessage tone="info" title="What a share covers">
-            A share names exactly the fields chosen now. Fields added later, documents, and child records such as addresses are not included and need their own share. A share follows the current value of a field: if you clear a field or change a multiple choice, the new value is not covered until you share it again.
+          <StatusMessage tone="info" title={t("sharing.panel.coversTitle")}>
+            {t("sharing.panel.coversBody")}
           </StatusMessage>
         </Card>
       ) : null}
       {canListShares && projection.permissions.isCompleteProjection ? (
         <Card
-          title="Sharing history"
-          aria-label="Sharing history"
+          title={t("sharing.panel.historyTitle")}
+          aria-label={t("sharing.panel.historyTitle")}
           actions={
             <Button size="sm" variant="secondary" busy={history.isFetching} onClick={() => void history.refetch()}>
-              Refresh
+              {t("sharing.common.refresh")}
             </Button>
           }
         >
-          {!historyData && !history.isError ? <LoadingBlock label="Loading sharing history" /> : null}
+          {!historyData && !history.isError ? <LoadingBlock label={t("sharing.panel.loadingHistory")} /> : null}
           {history.isError ? <ErrorPanel error={history.error} onRetry={() => void history.refetch()} /> : null}
-          {historyData ? (collaboration.length > 0 ? <ActivityTimeline events={collaboration} /> : <p className="text-sm text-muted">No shares, revocations or shared edits yet.</p>) : null}
-          <p className="mt-2 text-sm text-muted">Shares granted and revoked, and changes made by people with shared edit access. Values are never shown here; the full audit history is under Activity and history.</p>
+          {historyData ? (collaboration.length > 0 ? <ActivityTimeline events={collaboration} /> : <p className="text-sm text-muted">{t("sharing.panel.historyEmpty")}</p>) : null}
+          <p className="mt-2 text-sm text-muted">{t("sharing.panel.historyNote")}</p>
         </Card>
       ) : null}
       {canListShares && !readOnly ? <RecordSecurityHistoryCard formRecordId={formRecordId} /> : null}
@@ -209,26 +225,26 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
             setRevokeStepUp(false);
           }
         }}
-        title="Revoke this share?"
-        description="The authority removes the grant immediately; the recipient loses discovery, reading and editing of the shared fields on their next request. Changes they already saved stay in the record history."
+        title={t("sharing.revoke.title")}
+        description={t("sharing.revoke.description")}
         locked={revoke.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={() => { setRevokeTarget(null); setRevokeStepUp(false); }} disabled={revoke.isPending}>
-              Keep
+              {t("sharing.common.keep")}
             </Button>
             <Button variant="danger" busy={revoke.isPending} disabled={!revokeStepUp} onClick={() => revokeTarget && revoke.mutate(revokeTarget)}>
-              Revoke share
+              {t("sharing.revoke.confirm")}
             </Button>
           </>
         }
       >
         {revokeTarget ? (
           <p className="text-sm">
-            {revokeTarget.recipientDisplayName ?? revokeTarget.recipientUserId ?? revokeTarget.recipientTeamId} ({revokeTarget.recipientRole}): {revokeTarget.fieldKeys.join(", ")}
+            {t("sharing.revoke.summary", { name: recipientOf(revokeTarget) ?? t("sharing.common.unknown"), role: codeText("sharing.role", revokeTarget.recipientRole), fields: revokeTarget.fieldKeys.join(", ") })}
           </p>
         ) : null}
-        <Checkbox label="Confirm with the development-only step-up" checked={revokeStepUp} onCheckedChange={(checked) => setRevokeStepUp(checked === true)} helpText="Sharing changes need a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses the change until passkey step-up is available." />
+        <Checkbox label={t("sharing.stepUp.label")} checked={revokeStepUp} onCheckedChange={(checked) => setRevokeStepUp(checked === true)} helpText={t("sharing.stepUp.helpSharing")} />
         {revoke.isError ? <ErrorPanel error={revoke.error} /> : null}
       </Dialog>
     </div>
@@ -252,6 +268,7 @@ export function CreateShareDialog({ formRecordId, projection, contributorWritesE
   title?: string;
   initialRole?: string;
 }) {
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const users = useQuery({ queryKey: ["users"], queryFn: () => api.organization.users().then((r) => r.result), enabled: !fixedRecipient });
@@ -270,7 +287,7 @@ export function CreateShareDialog({ formRecordId, projection, contributorWritesE
   const hasEntries = projection.record.values.some((value) => value.formRecordGroupId);
   // Phase C5: for a role that can change values, preview which selected fields would still be view only (advisory).
   const canChange = role !== "Reader" && contributorWritesEnabled;
-  const viewOnly = canChange ? contributorViewOnlyReasons(projection.layoutVersion.layoutJson, projection.fields, selected) : new Map<string, string>();
+  const viewOnly = canChange ? contributorViewOnlyReasons(projection.layoutVersion.layoutJson, projection.fields, selected) : new Map<string, ViewOnlyReason>();
   const create = useMutation({
     mutationFn: () =>
       submit
@@ -297,48 +314,48 @@ export function CreateShareDialog({ formRecordId, projection, contributorWritesE
     <Dialog
       open
       onOpenChange={(next) => (next ? undefined : onClose())}
-      title={title ?? "Share fields of this record"}
-      description="Choose one person, a role and the exact fields or documents. The authority commits the share; nothing outside the selection is exposed."
+      title={title ?? t("sharing.create.title")}
+      description={t("sharing.create.description")}
       locked={create.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={create.isPending}>
-            Cancel
+            {t("sharing.common.cancel")}
           </Button>
           <Button busy={create.isPending} disabled={!recipientUserId || selected.size + documents.size === 0 || !stepUp} onClick={() => create.mutate()}>
-            Share
+            {t("sharing.create.submit")}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        {fixedRecipient ? <DescriptionList items={[{ term: "Person", detail: fixedRecipient.displayName }]} /> : null}
-        {!fixedRecipient && users.isPending ? <LoadingBlock label="Loading people" /> : null}
+        {fixedRecipient ? <DescriptionList items={[{ term: t("sharing.common.person"), detail: fixedRecipient.displayName }]} /> : null}
+        {!fixedRecipient && users.isPending ? <LoadingBlock label={t("sharing.common.loadingPeople")} /> : null}
         {!fixedRecipient && users.isError ? <ErrorPanel error={users.error} onRetry={() => void users.refetch()} /> : null}
-        {!fixedRecipient && users.data ? <Select label="Person" required value={recipientUserId} placeholder="Choose a person" options={users.data.map((user) => ({ value: user.userId, label: user.displayName, trailing: <PresenceIndicator state={presence[user.userId] ?? "Unknown"} /> }))} onValueChange={setRecipientUserId} /> : null}
-        <Select label="Role" required value={role} options={rolesFor(contributorWritesEnabled)} onValueChange={setRole} />
+        {!fixedRecipient && users.data ? <Select label={t("sharing.common.person")} required value={recipientUserId} placeholder={t("sharing.common.choosePerson")} options={users.data.map((user) => ({ value: user.userId, label: user.displayName, trailing: <PresenceIndicator state={presence[user.userId] ?? "Unknown"} /> }))} onValueChange={setRecipientUserId} /> : null}
+        <Select label={t("sharing.common.role")} required value={role} options={rolesFor(contributorWritesEnabled, t)} onValueChange={setRole} />
         <fieldset className="flex flex-col gap-2 rounded-control border border-line p-3">
-          <legend className={`px-1 ${legendClass}`}>Fields to share</legend>
+          <legend className={`px-1 ${legendClass}`}>{t("sharing.create.fieldsLegend")}</legend>
           <div className="flex gap-2">
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(shareable))}>
-              Select all current fields
+              {t("sharing.create.selectAll")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
-              Clear
+              {t("sharing.create.clear")}
             </Button>
           </div>
           {shareable.map((key) => (
             <div key={key} className="flex flex-wrap items-center gap-2">
               <Checkbox label={displayNames.get(key) ?? key} checked={selected.has(key)} onCheckedChange={(checked) => toggle(key, checked === true)} />
-              {viewOnly.has(key) ? <Badge tone="neutral">View only: {viewOnly.get(key)}</Badge> : null}
+              {viewOnly.has(key) ? <Badge tone="neutral">{t("sharing.create.viewOnly", { reason: viewOnlyReasonText(viewOnly.get(key)!) })}</Badge> : null}
             </div>
           ))}
-          <p className="text-sm text-muted">Empty fields can't be shared yet: a share covers the values a record holds now.</p>
-          {hasEntries ? <p className="text-sm text-muted">Fields in sections that allow multiple entries cannot be shared on their own.</p> : null}
-          {canChange ? <p className="text-sm text-muted">A person with this role can change the values of the selected fields, except those marked View only. They cannot clear values, change multiple choices, entries, documents or related records.</p> : null}
+          <p className="text-sm text-muted">{t("sharing.create.emptyFieldsNote")}</p>
+          {hasEntries ? <p className="text-sm text-muted">{t("sharing.create.entriesNote")}</p> : null}
+          {canChange ? <p className="text-sm text-muted">{t("sharing.create.contributorNote")}</p> : null}
         </fieldset>
         <ShareDocumentSelection documents={projection.documents} selection={documents} onChange={setDocuments} allowReplace={projection.permissions.canTransferOwnership && role !== "Reader"} />
-        <Checkbox label="Confirm with the development-only step-up" checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} helpText="Sharing changes need a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses the change until passkey step-up is available." />
+        <Checkbox label={t("sharing.stepUp.label")} checked={stepUp} onCheckedChange={(checked) => setStepUp(checked === true)} helpText={t("sharing.stepUp.helpSharing")} />
         {create.isError ? <ErrorPanel error={create.error} /> : null}
       </div>
     </Dialog>

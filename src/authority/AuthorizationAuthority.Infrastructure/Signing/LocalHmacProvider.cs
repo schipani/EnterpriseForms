@@ -1,3 +1,4 @@
+using AuthorizationAuthority.Contracts.V1;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using AuthorizationAuthority.Application.Common.Ports;
@@ -87,8 +88,8 @@ public sealed class LocalHmacProvider : IIntegrityMacProvider
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(latestVersions.TryGetValue(providerKeyName, out var latest)
-            ? new IntegrityKeyInspection(true, true, latest, "local test key")
-            : new IntegrityKeyInspection(false, false, 0, "no key under this name"));
+            ? new IntegrityKeyInspection(true, true, latest, "local test key", AuthorityTextCodes.LocalTestKey)
+            : new IntegrityKeyInspection(false, false, 0, "no key under this name", AuthorityTextCodes.KeyNotFound));
     }
 
     private byte[]? ResolveKey(IntegrityKeyReference reference)

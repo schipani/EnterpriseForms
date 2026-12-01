@@ -1,3 +1,4 @@
+using AuthorizationAuthority.Contracts.V1;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -110,7 +111,7 @@ public sealed class VaultTransitHmacProvider(IHttpClientFactory httpClientFactor
             using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                return new IntegrityKeyInspection(false, false, 0, "no key under this name");
+                return new IntegrityKeyInspection(false, false, 0, "no key under this name", AuthorityTextCodes.KeyNotFound);
             }
 
             if (!response.IsSuccessStatusCode)
@@ -126,15 +127,15 @@ public sealed class VaultTransitHmacProvider(IHttpClientFactory httpClientFactor
             var version = data.TryGetProperty("latest_version", out var v) ? v.GetInt32() : 0;
             if (type != "hmac")
             {
-                return new IntegrityKeyInspection(true, false, version, "the key is not an HMAC key");
+                return new IntegrityKeyInspection(true, false, version, "the key is not an HMAC key", AuthorityTextCodes.KeyNotHmac);
             }
 
             if (exportable || plaintextBackup)
             {
-                return new IntegrityKeyInspection(true, false, version, "the key is exportable or allows plaintext backup");
+                return new IntegrityKeyInspection(true, false, version, "the key is exportable or allows plaintext backup", AuthorityTextCodes.KeyExportable);
             }
 
-            return version >= 1 ? new IntegrityKeyInspection(true, true, version, "non-exportable HMAC key") : new IntegrityKeyInspection(true, false, version, "the key has no version");
+            return version >= 1 ? new IntegrityKeyInspection(true, true, version, "non-exportable HMAC key", AuthorityTextCodes.KeyUsable) : new IntegrityKeyInspection(true, false, version, "the key has no version", AuthorityTextCodes.KeyHasNoVersion);
         }
         catch (HttpRequestException ex)
         {

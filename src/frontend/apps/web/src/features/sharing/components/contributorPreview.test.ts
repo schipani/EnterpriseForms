@@ -46,16 +46,16 @@ const json = serializeLayout(layout);
 describe("contributor share preview (Phase C5, advisory mirror of the server eligibility)", () => {
   it("marks read-only, restricted and multiple-choice fields as view only", () => {
     const reasons = contributorViewOnlyReasons(json, fields, new Set(["status", "tags", "secret_value", "given_name"]));
-    expect(reasons.get("status")).toBe("read-only in this form");
-    expect(reasons.get("tags")).toBe("a multiple-choice field");
-    expect(reasons.get("secret_value")).toBe("restricted information");
+    expect(reasons.get("status")).toBe("ReadOnly");
+    expect(reasons.get("tags")).toBe("MultipleChoice");
+    expect(reasons.get("secret_value")).toBe("Restricted");
     expect(reasons.has("given_name")).toBe(false);
   });
 
   it("applies R1 and R2 against the selected field set", () => {
     // Company depends on Kind: without Kind in the share it is view only (R1); Kind drives Company, so Kind alone is view only (R2).
-    expect(contributorViewOnlyReasons(json, fields, new Set(["company_name"])).get("company_name")).toBe("depends on fields not included in this share");
-    expect(contributorViewOnlyReasons(json, fields, new Set(["kind"])).get("kind")).toBe("affects fields not included in this share");
+    expect(contributorViewOnlyReasons(json, fields, new Set(["company_name"])).get("company_name")).toBe("DependsOnUnshared");
+    expect(contributorViewOnlyReasons(json, fields, new Set(["kind"])).get("kind")).toBe("AffectsUnshared");
     const both = contributorViewOnlyReasons(json, fields, new Set(["kind", "company_name"]));
     expect(both.has("kind")).toBe(false);
     expect(both.has("company_name")).toBe(false);

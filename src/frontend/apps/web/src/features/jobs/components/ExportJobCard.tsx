@@ -4,6 +4,7 @@ import { Badge, Button, Card, Checkbox, Dialog, ProgressBar, StatusMessage, useF
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { exportErrorMessage, exportFailureText, exportFormatLabel, exportInvalidationText, exportKeys, exportRunnerStopText, exportStateLabel, exportStateTone, formatBytes, isOpenExport, newerJob, useExportRunner, useExportRunnerEntry, type RunnerEntry } from "../../exports";
+import { useText } from "../i18n";
 import { startBrowserDownload } from "./browserDownload";
 
 export const exportJobKey = (organizationId: string | null, exportJobId: string) => [...exportKeys.all(organizationId), "job", exportJobId] as const;
@@ -20,6 +21,7 @@ const DOWNLOAD_REFRESH_DELAY_MS = 1500;
  * download, the manifest digest with the organization and signing-key fingerprint beside it, and how to verify the signature.
  */
 export function ExportJobCard({ initial, focusOnMount = false }: { initial: ExportJobResponse; focusOnMount?: boolean }) {
+  const t = useText();
   const formatter = useFormatter();
   const api = useApi();
   const session = useSession();
@@ -169,79 +171,80 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
   const signingKey = signature.data ? keys.data?.keys.find((key) => key.keyName === signature.data!.signingKeyName && Number(key.keyVersion) === Number(signature.data!.signingKeyVersion)) : undefined;
 
   const total = Number(job.totalRecordCount);
-  const title = `${exportFormatLabel(job.exportFormat)} export`;
+  const title = t("jobs.exportCard.title", { format: exportFormatLabel(job.exportFormat) });
+  const created = formatter.instant(job.createdOn);
   const signatureHref = `${resolvePath(EXPORT_MANIFEST_SIGNATURE_PATH, { exportJobId: id })}${viaDownloadAuthorization && lastAuthorization ? `?downloadAuthorizationId=${encodeURIComponent(lastAuthorization.id)}` : ""}`;
 
   return (
     <Card
       as="article"
-      aria-label={`${title}, created ${formatter.instant(job.createdOn)}`}
+      aria-label={t("jobs.card.label", { title, created })}
       title={
         <span ref={headingRef} tabIndex={-1} className="rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
           {title}
         </span>
       }
       actions={
-        <Button size="sm" variant="secondary" aria-label={`Refresh ${title} created ${formatter.instant(job.createdOn)}`} busy={query.isFetching} onClick={() => void query.refetch()}>
-          Refresh
+        <Button size="sm" variant="secondary" aria-label={t("jobs.card.refreshLabel", { title, created })} busy={query.isFetching} onClick={() => void query.refetch()}>
+          {t("jobs.card.refresh")}
         </Button>
       }
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge tone={exportStateTone(job.exportJobState)}>{exportStateLabel(job.exportJobState)}</Badge>
-        <span className="text-muted">Created {formatter.instant(job.createdOn)}</span>
-        <span className="text-muted">· {job.scopeKind === "Form" ? "a whole form" : `${String(job.totalRecordCount)} selected ${total === 1 ? "record" : "records"}`}</span>
-        {job.documentsIncluded ? <span className="text-muted">· with documents</span> : null}
-        {job.relatedRecordsIncluded ? <span className="text-muted">· with related records</span> : null}
+        <span className="text-muted">{t("jobs.card.created", { created })}</span>
+        <span className="text-muted">· {job.scopeKind === "Form" ? t("jobs.exportCard.scopeForm") : t("jobs.exportCard.scopeRecords", { count: total })}</span>
+        {job.documentsIncluded ? <span className="text-muted">· {t("jobs.exportCard.withDocuments")}</span> : null}
+        {job.relatedRecordsIncluded ? <span className="text-muted">· {t("jobs.exportCard.withRelated")}</span> : null}
       </div>
       {/* Announced politely when the state or the phase changes; progress numbers are not announced on every step. */}
       <p className="sr-only" role="status" aria-live="polite">
-        {`${title}: ${exportStateLabel(job.exportJobState)}${stoppedHere ? ", stopped in this tab" : paused ? ", paused" : ""}`}
+        {t(stoppedHere ? "jobs.card.statusStoppedHere" : paused ? "jobs.card.statusPaused" : "jobs.card.status", { title, state: exportStateLabel(job.exportJobState) })}
       </p>
 
       {open ? (
         <div className="flex flex-col gap-2">
           {job.exportJobState === "Publishing" ? (
-            <ProgressBar label="Records verified for publication" value={Number(job.publishedRecordCount)} max={total} />
+            <ProgressBar label={t("jobs.exportCard.publishingLabel")} value={Number(job.publishedRecordCount)} max={total} />
           ) : (
-            <ProgressBar label="Records processed" value={Number(job.processedRecordCount)} max={total} />
+            <ProgressBar label={t("jobs.exportCard.processedLabel")} value={Number(job.processedRecordCount)} max={total} />
           )}
           <p className="text-sm text-muted">
-            {String(job.processedRecordCount)} of {String(job.totalRecordCount)} records · {String(job.exportedDocumentCount)} {Number(job.exportedDocumentCount) === 1 ? "document" : "documents"} · {String(job.committedPartCount)} {Number(job.committedPartCount) === 1 ? "part" : "parts"}
+            {t("jobs.exportCard.processedRecords", { processed: formatter.number(Number(job.processedRecordCount)), count: total })} · {t("jobs.exportCard.documents", { count: Number(job.exportedDocumentCount) })} · {t("jobs.exportCard.parts", { count: Number(job.committedPartCount) })}
           </p>
-          {job.generationDeadlineOn ? <p className="text-sm text-muted">Must finish by {formatter.instant(job.generationDeadlineOn)}.</p> : null}
-          {entry?.phase === "waiting-for-other-tab" ? <p className="text-sm">Being prepared in another tab of this browser.</p> : null}
+          {job.generationDeadlineOn ? <p className="text-sm text-muted">{t("jobs.exportCard.deadline", { time: formatter.instant(job.generationDeadlineOn) })}</p> : null}
+          {entry?.phase === "waiting-for-other-tab" ? <p className="text-sm">{t("jobs.exportCard.otherTab")}</p> : null}
           {entry?.phase === "backing-off" && entry.consecutiveFailures > 0 && entry.nextAttemptAt ? (
-            <p className="text-sm">A temporary problem stopped the last step. Trying again at {formatter.instant(entry.nextAttemptAt, "time", { seconds: true })}.</p>
+            <p className="text-sm">{t("jobs.exportCard.backingOff", { time: formatter.instant(entry.nextAttemptAt, "time", { seconds: true }) })}</p>
           ) : null}
           {stoppedHere ? (
             <StatusMessage
               tone="warning"
-              title="Stopped in this tab"
+              title={t("jobs.card.stoppedHereTitle")}
               actions={
                 <Button size="sm" onClick={() => runner?.track(job)}>
-                  Continue here
+                  {t("jobs.card.continueHere")}
                 </Button>
               }
             >
-              {exportRunnerStopText(entry?.lastErrorCode)} Deadlines keep running while it is stopped.
+              {t("jobs.exportCard.stoppedHereBody", { reason: exportRunnerStopText(entry?.lastErrorCode) })}
             </StatusMessage>
           ) : null}
           {paused ? (
             <StatusMessage
               tone="warning"
-              title="Paused — open EnterpriseForms to continue"
+              title={t("jobs.card.pausedTitle")}
               actions={
                 resumeRequired ? (
                   <Button size="sm" onClick={() => setResumeOpen(true)}>
-                    Resume here
+                    {t("jobs.card.resumeHere")}
                   </Button>
                 ) : null
               }
             >
               {resumeRequired
-                ? "This export was started in another session (another browser, device or sign-in). Resume it here to continue; it needs a fresh confirmation."
-                : "Exports are prepared only while EnterpriseForms is open in the session that started them. Deadlines keep running while paused."}
+                ? t("jobs.exportCard.resumeRequiredBody")
+                : t("jobs.exportCard.pausedBody")}
             </StatusMessage>
           ) : null}
         </div>
@@ -250,56 +253,55 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
       {ready ? (
         <div className="flex flex-col gap-3">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
-            <dt className="font-medium text-muted">Records</dt>
+            <dt className="font-medium text-muted">{t("jobs.exportCard.records")}</dt>
             <dd>
-              {String(job.totalRecordCount)} · {String(job.exportedDocumentCount)} {Number(job.exportedDocumentCount) === 1 ? "document" : "documents"} · {formatBytes(Number(job.artifactPlaintextBytes))}
+              {formatter.number(total)} · {t("jobs.exportCard.documents", { count: Number(job.exportedDocumentCount) })} · {formatBytes(Number(job.artifactPlaintextBytes))}
             </dd>
-            <dt className="font-medium text-muted">Available until</dt>
+            <dt className="font-medium text-muted">{t("jobs.exportCard.availableUntil")}</dt>
             <dd>{job.expiresOn ? formatter.instant(job.expiresOn) : "—"}</dd>
-            <dt className="font-medium text-muted">Manifest digest (SHA-256)</dt>
+            <dt className="font-medium text-muted">{t("jobs.exportCard.manifestDigest")}</dt>
             <dd className="break-all font-mono text-xs">{job.manifestSha256 ?? "—"}</dd>
-            <dt className="font-medium text-muted">Organization</dt>
+            <dt className="font-medium text-muted">{t("jobs.exportCard.organization")}</dt>
             <dd className="break-all font-mono text-xs">{job.organizationId}</dd>
-            <dt className="font-medium text-muted">Signing key</dt>
+            <dt className="font-medium text-muted">{t("jobs.exportCard.signingKey")}</dt>
             <dd className="break-all text-xs">
               {signingKey ? (
                 <>
-                  {signingKey.keyName} version {String(signingKey.keyVersion)} · fingerprint <span className="font-mono">{signingKey.sha256Fingerprint}</span>
+                  {t("jobs.exportCard.keyVersion", { keyName: signingKey.keyName, version: String(signingKey.keyVersion) })} · {t("jobs.exportCard.fingerprint")} <span className="font-mono">{signingKey.sha256Fingerprint}</span>
                 </>
               ) : signature.isError ? (
-                "The signing key is shown in the session that created the export, or after a download."
+                t("jobs.exportCard.signingKeyElsewhere")
               ) : (
-                "Loading…"
+                t("jobs.exportCard.loading")
               )}
             </dd>
           </dl>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setDownloadOpen(true)}>Download</Button>
+            <Button onClick={() => setDownloadOpen(true)}>{t("jobs.exportCard.download")}</Button>
             {csv ? (
               <a href={signatureHref} download="manifest.signature.json" className="inline-flex min-h-11 items-center underline underline-offset-4">
-                Download the signature file (manifest.signature.json)
+                {t("jobs.exportCard.downloadSignature")}
               </a>
             ) : null}
           </div>
           {lastAuthorization ? (
-            <StatusMessage tone="info" title="Your download started">
-              The file is saved by your browser and is not encrypted on your device. If the download did not start or failed, choose Download again: each download needs a new confirmation.
+            <StatusMessage tone="info" title={t("jobs.exportCard.downloadStartedTitle")}>
+              {t("jobs.exportCard.downloadStartedBody")}
             </StatusMessage>
           ) : null}
           <details className="text-sm">
-            <summary className="cursor-pointer underline underline-offset-4">How to verify this export</summary>
+            <summary className="cursor-pointer underline underline-offset-4">{t("jobs.exportCard.verifySummary")}</summary>
             <ol className="mt-2 list-decimal space-y-1 pl-5">
               <li>
-                Get the trusted public key: compare the fingerprint above with the one published in your organization&apos;s release documentation. The platform&apos;s signing keys,
-                with each key&apos;s version, fingerprint and validity window:
+                {t("jobs.exportCard.verifyKey")}
                 <SigningKeyList keys={keys.data?.keys} loading={keys.isPending} failed={keys.isError} />
               </li>
-              <li>{csv ? "Open the signature file you downloaded beside the CSV file." : "Open manifest.signature.json inside the archive."} Verify its ES256 signature over the statement bytes with that key; the key&apos;s validity window must include the statement&apos;s publishedOn.</li>
-              <li>Check that the statement&apos;s domain is EnterpriseForms/ExportManifestSeal/v1 and that its organizationId and exportJobId are {job.organizationId} and {job.exportJobId}.</li>
-              <li>{csv ? "Check that contentSha256 equals the SHA-256 of the CSV file." : "Check that manifestSha256 equals the SHA-256 of manifest.json, and that every entry's SHA-256 matches manifest.json."}</li>
-              <li>Recompute recordSetDigest from the listed records (SHA-256 of the sorted formRecordId:formDefinitionId:committedOperationId lines).</li>
+              <li>{csv ? t("jobs.exportCard.verifySignatureCsv") : t("jobs.exportCard.verifySignatureArchive")}</li>
+              <li>{t("jobs.exportCard.verifyStatement", { organizationId: job.organizationId, exportJobId: job.exportJobId })}</li>
+              <li>{csv ? t("jobs.exportCard.verifyContentCsv") : t("jobs.exportCard.verifyContentArchive")}</li>
+              <li>{t("jobs.exportCard.verifyRecordSet")}</li>
             </ol>
-            <p className="mt-2 text-muted">A valid signature means the export was authorized and published at publishedOn. It does not mean you are still authorized today.</p>
+            <p className="mt-2 text-muted">{t("jobs.exportCard.verifyMeaning")}</p>
           </details>
         </div>
       ) : null}
@@ -310,11 +312,11 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
         <StatusMessage
           announce={false}
           tone="danger"
-          title="The export failed"
+          title={t("jobs.exportCard.failedTitle")}
           actions={
             job.retryable ? (
               <Button size="sm" busy={retry.isPending} onClick={() => retry.mutate()}>
-                Retry
+                {t("jobs.exportCard.retry")}
               </Button>
             ) : null
           }
@@ -322,14 +324,14 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
           {exportFailureText(job.lastErrorCode)}
         </StatusMessage>
       ) : null}
-      {job.exportJobState === "Invalidated" ? <StatusMessage announce={false} tone="danger" title="The export is no longer available">{exportInvalidationText(job.invalidationReasonCode)}</StatusMessage> : null}
-      {job.exportJobState === "Expired" ? <StatusMessage announce={false} tone="info" title="The export has expired">Its encrypted file was deleted. Start a new export if you still need it.</StatusMessage> : null}
-      {job.exportJobState === "Cancelled" ? <StatusMessage announce={false} tone="info" title="The export was cancelled">Its encrypted file is deleted.</StatusMessage> : null}
+      {job.exportJobState === "Invalidated" ? <StatusMessage announce={false} tone="danger" title={t("jobs.exportCard.invalidatedTitle")}>{exportInvalidationText(job.invalidationReasonCode)}</StatusMessage> : null}
+      {job.exportJobState === "Expired" ? <StatusMessage announce={false} tone="info" title={t("jobs.exportCard.expiredTitle")}>{t("jobs.exportCard.expiredBody")}</StatusMessage> : null}
+      {job.exportJobState === "Cancelled" ? <StatusMessage announce={false} tone="info" title={t("jobs.exportCard.cancelledTitle")}>{t("jobs.exportCard.cancelledBody")}</StatusMessage> : null}
 
       {open || ready ? (
         <div>
           <Button size="sm" variant="secondary" onClick={() => setConfirmCancel(true)}>
-            Cancel export
+            {t("jobs.exportCard.cancel")}
           </Button>
         </div>
       ) : null}
@@ -338,22 +340,22 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
       <Dialog
         open={confirmCancel}
         onOpenChange={(next) => !next && setConfirmCancel(false)}
-        title="Cancel this export?"
+        title={t("jobs.exportCard.cancelTitle")}
         returnFocusTo={returnFocusTo}
-        description="Its authorization is withdrawn at once and its encrypted file is deleted. A step already running stops at its next check."
+        description={t("jobs.exportCard.cancelDescription")}
         locked={cancel.isPending}
         footer={
           <>
             <Button variant="secondary" disabled={cancel.isPending} onClick={() => setConfirmCancel(false)}>
-              Keep it
+              {t("jobs.card.keepIt")}
             </Button>
             <Button variant="danger" busy={cancel.isPending} onClick={() => cancel.mutate()}>
-              Cancel export
+              {t("jobs.exportCard.cancel")}
             </Button>
           </>
         }
       >
-        {cancel.isError ? <ActionError error={cancel.error} /> : <p className="text-sm">{title}, created {formatter.instant(job.createdOn)}.</p>}
+        {cancel.isError ? <ActionError error={cancel.error} /> : <p className="text-sm">{t("jobs.card.dialogSubject", { title, created })}</p>}
       </Dialog>
 
       <Dialog
@@ -364,26 +366,26 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
             setResumeStepUp(false);
           }
         }}
-        title="Resume this export here?"
+        title={t("jobs.exportCard.resumeTitle")}
         returnFocusTo={returnFocusTo}
-        description="The export moves to this session; the session that started it can no longer continue it. The authorization service checks that what you can export has not changed."
+        description={t("jobs.exportCard.resumeDescription")}
         locked={resume.isPending}
         footer={
           <>
             <Button variant="secondary" disabled={resume.isPending} onClick={() => setResumeOpen(false)}>
-              Not now
+              {t("jobs.card.notNow")}
             </Button>
             <Button busy={resume.isPending} disabled={!resumeStepUp} onClick={() => resume.mutate()}>
-              Resume here
+              {t("jobs.card.resumeHere")}
             </Button>
           </>
         }
       >
         <Checkbox
-          label="Confirm with the development-only step-up"
+          label={t("jobs.card.stepUpLabel")}
           checked={resumeStepUp}
           onCheckedChange={setResumeStepUp}
-          helpText="Resuming an export needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses until passkey step-up is available."
+          helpText={t("jobs.exportCard.resumeStepUpHelp")}
         />
         {resume.isError ? <ActionError error={resume.error} /> : null}
       </Dialog>
@@ -396,25 +398,25 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
             setDownloadStepUp(false);
           }
         }}
-        title="Download this export?"
-        description="Every part is verified before the first byte is sent, and access is checked again while it downloads. The downloaded file is not encrypted on your device."
+        title={t("jobs.exportCard.downloadTitle")}
+        description={t("jobs.exportCard.downloadDescription")}
         locked={download.isPending}
         footer={
           <>
             <Button variant="secondary" disabled={download.isPending} onClick={() => setDownloadOpen(false)}>
-              Not now
+              {t("jobs.card.notNow")}
             </Button>
             <Button busy={download.isPending} disabled={!downloadStepUp} onClick={() => download.mutate()}>
-              Download
+              {t("jobs.exportCard.download")}
             </Button>
           </>
         }
       >
         <Checkbox
-          label="Confirm with the development-only step-up"
+          label={t("jobs.card.stepUpLabel")}
           checked={downloadStepUp}
           onCheckedChange={setDownloadStepUp}
-          helpText="Each download needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses the download until passkey step-up is available."
+          helpText={t("jobs.exportCard.downloadStepUpHelp")}
         />
         {download.isError ? <ActionError error={download.error} /> : null}
       </Dialog>
@@ -424,23 +426,31 @@ export function ExportJobCard({ initial, focusOnMount = false }: { initial: Expo
 
 /** The Authority's pinned export manifest seal keys, shown as text (review finding 5) rather than as a link to the raw JSON. */
 function SigningKeyList({ keys, loading, failed }: { keys: ExportSigningKeyResponse[] | undefined; loading: boolean; failed: boolean }) {
+  const t = useText();
   const formatter = useFormatter();
   if (loading) {
-    return <p className="mt-1 text-muted">Loading the signing keys…</p>;
+    return <p className="mt-1 text-muted">{t("jobs.signingKeys.loading")}</p>;
   }
   if (failed || !keys) {
-    return <p className="mt-1 text-muted">The signing keys could not be loaded. Refresh the card to try again.</p>;
+    return <p className="mt-1 text-muted">{t("jobs.signingKeys.failed")}</p>;
   }
   if (keys.length === 0) {
-    return <p className="mt-1 text-muted">No signing key is published in this environment.</p>;
+    return <p className="mt-1 text-muted">{t("jobs.signingKeys.none")}</p>;
   }
+  const validity = (key: ExportSigningKeyResponse) => {
+    const from = key.notBefore ? formatter.instant(key.notBefore) : null;
+    const until = key.notAfter ? formatter.instant(key.notAfter) : null;
+    if (from !== null) {
+      return until !== null ? t("jobs.signingKeys.validFromUntil", { from, until }) : t("jobs.signingKeys.validFromOpen", { from });
+    }
+    return until !== null ? t("jobs.signingKeys.validStartUntil", { until }) : t("jobs.signingKeys.validStartOpen");
+  };
   return (
-    <ul className="mt-1 flex flex-col gap-1" aria-label="Signing keys">
+    <ul className="mt-1 flex flex-col gap-1" aria-label={t("jobs.signingKeys.list")}>
       {keys.map((key) => (
         <li key={`${key.keyName}:${String(key.keyVersion)}`} className="break-all">
-          {key.keyName} version {String(key.keyVersion)}
-          {key.currentSigningKey ? " (current)" : ""} · fingerprint <span className="font-mono">{key.sha256Fingerprint}</span> · valid {key.notBefore ? `from ${formatter.instant(key.notBefore)}` : "from the start"}{" "}
-          {key.notAfter ? `until ${formatter.instant(key.notAfter)}` : "with no end date"}
+          {t("jobs.exportCard.keyVersion", { keyName: key.keyName, version: String(key.keyVersion) })}
+          {key.currentSigningKey ? ` ${t("jobs.signingKeys.current")}` : ""} · {t("jobs.exportCard.fingerprint")} <span className="font-mono">{key.sha256Fingerprint}</span> · {validity(key)}
         </li>
       ))}
     </ul>

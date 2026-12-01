@@ -25,6 +25,9 @@ import {
   type AuditFilterState,
   type AuditPageTrail,
 } from "../components/auditExplorerModel";
+import { useText, type AuditText } from "../i18n";
+import { AuditActionName, AuditActorName, AuditStatement, actorTypeLabel, auditActionText, categoryLabel, outcomeLabel } from "../i18n/auditCodes";
+import { FormName } from "../i18n/formName";
 
 /**
  * PG-054 audit explorer (C8 M4-2). Security Auditors only: navigation is a hint, and every page is authorized and recorded by
@@ -33,7 +36,8 @@ import {
  * keys or labels). Newest first by event time; this is not commit order.
  */
 export function AuditExplorerPage() {
-  useFormatter();
+  const formatter = useFormatter();
+  const t = useText();
   const session = useSession();
   const api = useApi();
   const search = useSearch({ strict: false }) as Record<string, unknown>;
@@ -55,9 +59,9 @@ export function AuditExplorerPage() {
   if (!allowed) {
     return (
       <>
-        <PageHeader title="Audit explorer" />
-        <StatusMessage tone="info" title="No permission">
-          The audit explorer is available to Security Auditors. Access is decided, and recorded, by the independent Authorization Authority.
+        <PageHeader title={t("audit.explorer.title")} />
+        <StatusMessage tone="info" title={t("audit.common.noPermission")}>
+          {t("audit.explorer.noPermission")}
         </StatusMessage>
         <SecurityHomeHint />
       </>
@@ -88,50 +92,50 @@ export function AuditExplorerPage() {
   return (
     <>
       <PageHeader
-        title="Audit explorer"
-        lead="Activity and changes recorded in this organization's audit log."
+        title={t("audit.explorer.title")}
+        lead={t("audit.explorer.lead")}
         actions={
           // aria-disabled, not disabled, so a keyboard Refresh keeps its focus while the page reloads; activation is ignored meanwhile.
           <Button variant="secondary" size="sm" icon={ActionIcons.refresh} aria-disabled={events.isFetching || !valid} onClick={() => {
               if (!events.isFetching && valid) void events.refetch();
             }}
           >
-            Refresh
+            {t("audit.common.refresh")}
           </Button>
         }
       />
       <div className="flex flex-col gap-4">
         <AuditViewTabs current="events" />
-        <StatusMessage tone="info" title="What this log can and cannot tell you">
-          These events are held in the application database and are not independently verified: a database administrator could add, change or delete them, and they have no archive receipt yet. Each page you open is authorized and recorded by the Authorization Authority. Events are newest first by the time they were recorded, which is not necessarily the order in which changes were committed.
+        <StatusMessage tone="info" title={t("audit.explorer.limitsTitle")}>
+          {t("audit.explorer.limitsBody")}
         </StatusMessage>
-        <Card title="Filters">
-          <div role="search" aria-label="Filter audit events" className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-            <TextInput label="From" type="date" value={filters.fromDate} max={filters.toDate || undefined} onChange={(event) => change({ fromDate: event.target.value })} />
-            <TextInput label="To" type="date" value={filters.toDate} min={filters.fromDate || undefined} error={errors.toDate} onChange={(event) => change({ toDate: event.target.value })} />
-            <Select label="Category" value={filters.category} options={[{ value: "all", label: "All categories" }, ...AUDIT_CATEGORIES.map((c) => ({ value: c, label: c }))]} onValueChange={(value) => change({ category: value })} />
-            <Select label="Outcome" value={filters.outcome} options={[{ value: "all", label: "All outcomes" }, ...AUDIT_OUTCOMES.map((o) => ({ value: o.value, label: o.label }))]} onValueChange={(value) => change({ outcome: value })} />
-            <TextInput label="Action code" placeholder="RECORD_VIEWED" value={filters.action} autoComplete="off" spellCheck={false} error={errors.action} onChange={(event) => change({ action: event.target.value })} />
-            <TextInput label="Actor (user ID)" value={filters.actorUserId} autoComplete="off" spellCheck={false} error={errors.actorUserId} onChange={(event) => change({ actorUserId: event.target.value })} />
-            <TextInput label="Record ID" value={filters.formRecordId} autoComplete="off" spellCheck={false} error={errors.formRecordId} onChange={(event) => change({ formRecordId: event.target.value })} />
-            <TextInput label="Entity type" placeholder="form_record" value={filters.entityType} autoComplete="off" spellCheck={false} error={errors.entityType} onChange={(event) => change({ entityType: event.target.value })} />
-            <TextInput label="Entity ID" value={filters.entityId} autoComplete="off" spellCheck={false} error={errors.entityId} onChange={(event) => change({ entityId: event.target.value })} />
-            <TextInput label="Correlation ID" value={filters.correlationId} autoComplete="off" spellCheck={false} error={errors.correlationId} onChange={(event) => change({ correlationId: event.target.value })} />
+        <Card title={t("audit.common.filters")}>
+          <div role="search" aria-label={t("audit.explorer.filterRegion")} className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+            <TextInput label={t("audit.common.from")} type="date" value={filters.fromDate} max={filters.toDate || undefined} onChange={(event) => change({ fromDate: event.target.value })} />
+            <TextInput label={t("audit.common.to")} type="date" value={filters.toDate} min={filters.fromDate || undefined} error={errors.toDate} onChange={(event) => change({ toDate: event.target.value })} />
+            <Select label={t("audit.explorer.category")} value={filters.category} options={[{ value: "all", label: t("audit.category.all") }, ...AUDIT_CATEGORIES.map((c) => ({ value: c, label: categoryLabel(c) }))]} onValueChange={(value) => change({ category: value })} />
+            <Select label={t("audit.explorer.outcome")} value={filters.outcome} options={[{ value: "all", label: t("audit.outcome.all") }, ...AUDIT_OUTCOMES.map((o) => ({ value: o, label: outcomeLabel(o) }))]} onValueChange={(value) => change({ outcome: value })} />
+            <TextInput label={t("audit.explorer.actionCode")} placeholder="RECORD_VIEWED" value={filters.action} autoComplete="off" spellCheck={false} error={errors.action} onChange={(event) => change({ action: event.target.value })} />
+            <TextInput label={t("audit.explorer.actor")} value={filters.actorUserId} autoComplete="off" spellCheck={false} error={errors.actorUserId} onChange={(event) => change({ actorUserId: event.target.value })} />
+            <TextInput label={t("audit.explorer.recordId")} value={filters.formRecordId} autoComplete="off" spellCheck={false} error={errors.formRecordId} onChange={(event) => change({ formRecordId: event.target.value })} />
+            <TextInput label={t("audit.explorer.entityType")} placeholder="form_record" value={filters.entityType} autoComplete="off" spellCheck={false} error={errors.entityType} onChange={(event) => change({ entityType: event.target.value })} />
+            <TextInput label={t("audit.explorer.entityId")} value={filters.entityId} autoComplete="off" spellCheck={false} error={errors.entityId} onChange={(event) => change({ entityId: event.target.value })} />
+            <TextInput label={t("audit.explorer.correlationId")} value={filters.correlationId} autoComplete="off" spellCheck={false} error={errors.correlationId} onChange={(event) => change({ correlationId: event.target.value })} />
             <div className="sm:col-span-2 lg:col-span-3">
-              <Checkbox label="Hide audit explorer access (this page's own records)" checked={filters.excludeAuditAccess} onCheckedChange={(checked) => change({ excludeAuditAccess: checked })} />
+              <Checkbox label={t("audit.explorer.hideOwnAccess")} checked={filters.excludeAuditAccess} onCheckedChange={(checked) => change({ excludeAuditAccess: checked })} />
             </div>
           </div>
           {hasAuditFilters(filters) ? (
             <div className="mt-3">
               <Button variant="ghost" size="sm" icon={ActionIcons.reset} onClick={() => change(EMPTY_AUDIT_FILTERS)}>
-                Clear filters
+                {t("audit.common.clearFilters")}
               </Button>
             </div>
           ) : null}
         </Card>
-        <Card title="Events">
+        <Card title={t("audit.explorer.eventsCard")}>
           <div className="flex flex-col gap-3">
-            {events.isPending && valid ? <LoadingBlock label="Loading audit events" /> : null}
+            {events.isPending && valid ? <LoadingBlock label={t("audit.explorer.loading")} /> : null}
             {/* A failed page move replaces the rows and the paging controls, so focus moves here (usePagingErrorFocus). */}
             {events.isError ? (
               <div ref={paging.errorTarget} tabIndex={-1}>
@@ -146,38 +150,38 @@ export function AuditExplorerPage() {
             ) : null}
             {events.isError && isGateClosed(events.error) ? <SecurityHomeHint /> : null}
             {data && data.items.length === 0 ? (
-              <EmptyState title={pageNumber > 1 ? "No more events" : "No events match"}>{hasAuditFilters(filters) ? "Try a wider period or fewer filters." : "No audit events are recorded for this organization yet."}</EmptyState>
+              <EmptyState title={pageNumber > 1 ? t("audit.explorer.noMore") : t("audit.explorer.noMatch")}>{hasAuditFilters(filters) ? t("audit.common.widerPeriod") : t("audit.explorer.noneYet")}</EmptyState>
             ) : null}
             {data && data.items.length > 0 ? (
               <>
-                <DataTable<AuditExplorerEventResponse> caption="Audit events" rows={[...data.items]} rowKey={(row) => row.auditEventId} stickyActions columns={eventColumns()} />
-                <nav ref={paging.pagingTarget} tabIndex={-1} aria-label="Audit event pages" className="flex flex-wrap items-center justify-between gap-3">
+                <DataTable<AuditExplorerEventResponse> caption={t("audit.explorer.tableCaption")} rows={[...data.items]} rowKey={(row) => row.auditEventId} stickyActions columns={eventColumns(t)} />
+                <nav ref={paging.pagingTarget} tabIndex={-1} aria-label={t("audit.explorer.pagesLabel")} className="flex flex-wrap items-center justify-between gap-3">
                   {/* While another page loads, the rows shown are still the previous page's, so the page number is announced only once
                       the requested page has arrived. */}
                   <p className="text-help text-muted" aria-live="polite">
-                    {events.isPlaceholderData ? (
-                      <>Loading page {pageNumber}…</>
-                    ) : (
-                      <>
-                        Page {pageNumber} · up to {String(data.pageSize)} events per page · access recorded by the Authority (audit-stream revision {String(data.accessEvidence.authorityJournalRevision)})
-                      </>
-                    )}
+                    {events.isPlaceholderData
+                      ? t("audit.common.loadingPage", { page: formatter.number(pageNumber) })
+                      : t("audit.explorer.pageStatus", { page: formatter.number(pageNumber), count: Number(data.pageSize), revision: String(data.accessEvidence.authorityJournalRevision) })}
                   </p>
                   {/* aria-disabled, not disabled: natively disabling the focused button (while the page loads, or on reaching the first or
                       last page) drops keyboard focus to the document body. Activation is ignored while unavailable, so a stale cursor
                       from the previous page shown during a load is never used. */}
                   <div className="flex gap-2">
                     <Button variant="secondary" size="sm" aria-disabled={pageNumber === 1 || events.isFetching} onClick={goPrevious}>
-                      Previous
+                      {t("audit.common.previous")}
                     </Button>
                     <Button variant="secondary" size="sm" aria-disabled={!data.nextCursor || events.isFetching} onClick={goNext}>
-                      Next
+                      {t("audit.common.next")}
                     </Button>
                   </div>
                 </nav>
               </>
             ) : null}
-            <p className="text-help text-muted">{data?.orderingStatement}</p>
+            {data?.orderingStatement ? (
+              <p className="text-help text-muted">
+                <AuditStatement code={data.orderingStatementCode} text={data.orderingStatement} />
+              </p>
+            ) : null}
           </div>
         </Card>
       </div>
@@ -185,11 +189,11 @@ export function AuditExplorerPage() {
   );
 }
 
-function eventColumns() {
+function eventColumns(t: AuditText) {
   return [
     {
       key: "when",
-      header: "Recorded (event time)",
+      header: t("audit.explorer.columnRecorded"),
       isRowHeader: true,
       render: (row: AuditExplorerEventResponse) => (
         <Link to="/app/security/audit/$auditEventId" params={{ auditEventId: row.auditEventId }} className="whitespace-nowrap underline-offset-4 hover:underline">
@@ -199,27 +203,34 @@ function eventColumns() {
     },
     {
       key: "action",
-      header: "Action",
+      header: t("audit.explorer.columnAction"),
       render: (row: AuditExplorerEventResponse) => (
         <span className="flex flex-col">
-          <span>{row.actionLabel}</span>
+          <span>
+            <AuditActionName action={row.action} serverLabel={row.actionLabel} />
+          </span>
           <span className="font-mono text-help text-muted">{row.action}</span>
-          {!row.recognized ? <Badge tone="warning">Not in catalog</Badge> : null}
+          {!row.recognized ? <Badge tone="warning">{t("audit.explorer.notInCatalog")}</Badge> : null}
         </span>
       ),
     },
-    { key: "outcome", header: "Outcome", render: (row: AuditExplorerEventResponse) => <Badge tone={row.outcome === "Success" ? "success" : row.outcome === "Denied" ? "warning" : "neutral"}>{row.outcome}</Badge> },
-    { key: "actor", header: "Actor", render: (row: AuditExplorerEventResponse) => row.actor.displayName ?? <span className="text-muted">{row.actor.actorType}</span> },
-    { key: "form", header: "Form", render: (row: AuditExplorerEventResponse) => row.formDisplayName ?? <span className="text-muted">—</span> },
-    { key: "record", header: "Record ID", render: (row: AuditExplorerEventResponse) => <span className="font-mono" title={row.formRecordId ?? undefined}>{shortId(row.formRecordId)}</span> },
-    { key: "category", header: "Category", render: (row: AuditExplorerEventResponse) => row.category },
+    { key: "outcome", header: t("audit.explorer.columnOutcome"), render: (row: AuditExplorerEventResponse) => <Badge tone={row.outcome === "Success" ? "success" : row.outcome === "Denied" ? "warning" : "neutral"}>{outcomeLabel(row.outcome)}</Badge> },
+    { key: "actor", header: t("audit.explorer.columnActor"), render: (row: AuditExplorerEventResponse) => (row.actor.displayName || row.actor.displayNameKind === "FormerMember" ? <AuditActorName actor={row.actor} /> : <span className="text-muted">{actorTypeLabel(row.actor.actorType)}</span>) },
+    { key: "form", header: t("audit.explorer.columnForm"), render: (row: AuditExplorerEventResponse) => (row.formDisplayName ? <FormName name={row.formDisplayName} sourceLanguage={row.formNameSourceLanguage} translations={row.formNameTranslations} /> : <span className="text-muted">—</span>) },
+    { key: "record", header: t("audit.explorer.columnRecord"), render: (row: AuditExplorerEventResponse) => <span className="font-mono" title={row.formRecordId ?? undefined}>{shortId(row.formRecordId)}</span> },
+    { key: "category", header: t("audit.explorer.columnCategory"), render: (row: AuditExplorerEventResponse) => categoryLabel(row.category) },
     {
       key: "actions",
-      header: "Actions",
+      header: t("audit.explorer.columnActions"),
       isActions: true,
       render: (row: AuditExplorerEventResponse) => (
-        <Link to="/app/security/audit/$auditEventId" params={{ auditEventId: row.auditEventId }} className="underline underline-offset-4" aria-label={`Open event ${row.actionLabel} recorded ${formatInstant(row.occurredOn)}`}>
-          Open
+        <Link
+          to="/app/security/audit/$auditEventId"
+          params={{ auditEventId: row.auditEventId }}
+          className="underline underline-offset-4"
+          aria-label={t("audit.explorer.openEvent", { action: auditActionText(row.action, row.actionLabel), time: formatInstant(row.occurredOn) })}
+        >
+          {t("audit.common.open")}
         </Link>
       ),
     },

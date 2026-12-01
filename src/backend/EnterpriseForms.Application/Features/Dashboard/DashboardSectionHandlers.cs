@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Paging;
@@ -149,7 +150,7 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
             categories = await scope.GetActorAuditCategoriesAsync(context.OrganizationId, context.LocalUserId, cancellationToken).ConfigureAwait(false);
         }
 
-        var items = page.Items.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, context.DisplayName, e.EventDescription, e.CorrelationIdentifier, e.FileAttachmentId, e.TargetEntityId)).ToList();
+        var items = page.Items.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, context.DisplayName, e.EventDescription, e.CorrelationIdentifier, e.FileAttachmentId, e.TargetEntityId, SharedEditClassifier.Of(e))).ToList();
         var (next, previous) = OffsetPageCursor.Links(cursors, context, digest, offset, items.Count, size, page.TotalCount);
         return new DashboardActivityPageResponse(items, page.TotalCount, page.TotalCount == 0 ? 0 : offset + 1, size, next, previous, categories);
     }
