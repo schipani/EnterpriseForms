@@ -175,7 +175,11 @@ public sealed record PlatformOperatorBootstrapResponse(
     IReadOnlyList<PlatformOperatorSummary> RegisteredOperators,
     PlatformJournalStatus Journal,
     string JournalArchiveState,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
+    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
+}
 
 public sealed record PlatformOperatorPlaneStatus(
     string Mode,
@@ -186,13 +190,21 @@ public sealed record PlatformOperatorPlaneStatus(
     IReadOnlyList<PlatformOperatorSummary> Operators,
     PlatformJournalStatus Journal,
     string? JournalGateRefusal,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
+    public string? EvidenceAssuranceMode => AssuranceModes.Of(EvidenceAssurance);
+}
 
 public sealed record PlatformJournalReplayResponse(long RevisionBefore, long RevisionAfter, int EventsReplayed, bool GateOpen, string? GateRefusal, Guid CorrelationId);
 
 // ---- platform plane: operator registry ----
 
-public sealed record PlatformOperatorProfile(PlatformOperatorSummary Operator, string Mode, string EvidenceAssurance, IReadOnlyList<string> Permissions, int ActiveOperatorCount, PlatformJournalStatus Journal, Guid CorrelationId);
+public sealed record PlatformOperatorProfile(PlatformOperatorSummary Operator, string Mode, string EvidenceAssurance, IReadOnlyList<string> Permissions, int ActiveOperatorCount, PlatformJournalStatus Journal, Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
+    public string? EvidenceAssuranceMode => AssuranceModes.Of(EvidenceAssurance);
+}
 
 public sealed record PlatformOperatorProposalView(
     Guid ProposalId,
@@ -247,7 +259,11 @@ public sealed record PlatformOperatorDecisionResponse(
     long JournalRevision,
     string JournalArchiveState,
     string EvidenceAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
+    public string? EvidenceAssuranceMode => AssuranceModes.Of(EvidenceAssurance);
+}
 
 // ---- platform plane: membership requests ----
 
@@ -279,7 +295,11 @@ public sealed record PlatformMembershipRequestPage(
     string Status,
     PlatformJournalStatus Journal,
     string EvidenceAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
+    public string? EvidenceAssuranceMode => AssuranceModes.Of(EvidenceAssurance);
+}
 
 public sealed record PlatformApprovalView(
     Guid ApprovalId,
@@ -305,7 +325,11 @@ public sealed record PlatformMembershipRequestDetail(
     IReadOnlyList<PlatformApprovalView> Approvals,
     PlatformEligibility MyEligibility,
     string EvidenceAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId, IReadOnlyList<CodedText>? ConsequenceItems = null)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
+    public string? EvidenceAssuranceMode => AssuranceModes.Of(EvidenceAssurance);
+}
 
 /// <summary>Approve, reject or withdraw. Dry run returns the statement and eligibility without evidence and changes nothing.</summary>
 public sealed record PlatformMembershipDecisionRequest(string ExpectedStatementSha256, string Justification, bool DryRun, string? EvidenceKind = null, string? Evidence = null);
@@ -330,4 +354,8 @@ public sealed record PlatformMembershipDecisionResponse(
     long JournalRevision,
     string JournalArchiveState,
     string EvidenceAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
+    public string? EvidenceAssuranceMode => AssuranceModes.Of(EvidenceAssurance);
+}

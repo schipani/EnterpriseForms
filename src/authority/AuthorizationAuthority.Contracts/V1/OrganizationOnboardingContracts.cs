@@ -78,7 +78,7 @@ public sealed record OrganizationDirectorySearchRequest(string? Query, string? F
 
 // ---- responses ----
 
-public sealed record OrganizationOnboardingCreateResponse(bool DryRun, bool Eligible, string? RefusalCode, string? RefusalDetail, IReadOnlyList<string> Warnings, OrganizationOnboardingDetail? Request, bool Replayed, Guid CorrelationId);
+public sealed record OrganizationOnboardingCreateResponse(bool DryRun, bool Eligible, string? RefusalCode, string? RefusalDetail, IReadOnlyList<string> Warnings, OrganizationOnboardingDetail? Request, bool Replayed, Guid CorrelationId, IReadOnlyList<CodedText>? WarningItems = null);
 
 public sealed record OrganizationOnboardingDecisionResponse(
     bool DryRun,
@@ -99,7 +99,11 @@ public sealed record OrganizationOnboardingDecisionResponse(
     string? ArchiveState,
     bool Replayed,
     string ApprovalAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
+    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
+}
 
 public sealed record OrganizationOnboardingOwnerView(Guid AuthorityUserId, string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string VerificationMethod, string VerificationReference, bool MemberOfOtherOrganizations);
 
@@ -108,7 +112,7 @@ public sealed record OrganizationOnboardingApprovalView(Guid ApprovalId, Guid Pl
 public sealed record OrganizationOnboardingEligibility(bool CanApprove, bool CanWithdraw, bool CanReject, bool CanCancel, bool CanInitialize, string? ApproveRefusalCode, string? ApproveRefusalDetail, string? InitializeRefusalCode, string? InitializeRefusalDetail);
 
 /// <summary><c>Status</c>: NotRequired (not awaiting custody), Missing, Ready, Invalid (exists but unusable), Unavailable (provider unreachable).</summary>
-public sealed record OrganizationOnboardingKeyCustody(string KeyName, string Status, string? Detail);
+public sealed record OrganizationOnboardingKeyCustody(string KeyName, string Status, string? Detail, string? DetailCode = null);
 
 /// <summary>After initialization: <c>Status</c> Activating (first command not yet Effective), Active, or Quarantined.</summary>
 public sealed record OrganizationActivation(string Status, long AuthorizationRevision, long ProjectionAppliedRevision);
@@ -144,7 +148,11 @@ public sealed record OrganizationOnboardingDetail(
     OrganizationOnboardingEligibility MyEligibility,
     long RowRevision,
     string ApprovalAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
+    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
+}
 
 public sealed record OrganizationOnboardingListItem(
     Guid RequestId,
@@ -161,7 +169,11 @@ public sealed record OrganizationOnboardingListItem(
     string CreatedByOperatorDisplayName);
 
 /// <summary><c>ApprovedIdentityIssuers</c>: the owner issuers this environment accepts (the console's create form offers exactly these); empty when onboarding is unavailable.</summary>
-public sealed record OrganizationOnboardingPage(IReadOnlyList<OrganizationOnboardingListItem> Items, int TotalCount, string? NextCursor, int Limit, string Status, IReadOnlyList<string> ApprovedIdentityIssuers, string ApprovalAssurance, Guid CorrelationId);
+public sealed record OrganizationOnboardingPage(IReadOnlyList<OrganizationOnboardingListItem> Items, int TotalCount, string? NextCursor, int Limit, string Status, IReadOnlyList<string> ApprovedIdentityIssuers, string ApprovalAssurance, Guid CorrelationId)
+{
+    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
+    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
+}
 
 public sealed record OrganizationDirectoryItem(
     Guid OrganizationId,

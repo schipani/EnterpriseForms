@@ -166,11 +166,14 @@ public sealed record FieldProtectionReconciliationResponse(Guid FieldProtectionR
     int? BusinessOnlyRecordCount, int? BusinessMissingRecordCount, int DecryptCheckedValueCount, int DecryptFailedValueCount, int LogicalTypeMismatchCount, int? RetainedOldFormRowCount,
     FieldProtectionAttestationResponse? Attestation, string Basis, string BasisCode = "PROTECTION_RECONCILIATION_BASIS");
 
-/// <summary>Phase C7 M4: the Authority's attestation (copy). Complete only when nothing is quarantined, unverified, uncensused or still in the old form and no search approval is active.</summary>
+/// <summary>Phase C7 M4: the Authority's attestation (copy). Complete only when nothing is quarantined, unverified, uncensused or still in the old form and no search approval is active.
+/// C14: <c>IncompleteReason</c> is already a stable code (RECORDS_QUARANTINED, RECORDS_UNVERIFIED, RECORDS_NOT_CENSUSED, OLD_FORM_REMAINING, ENVELOPE_ISSUES,
+/// SEARCH_APPROVAL_ACTIVE); <c>CoverageStatementCode</c> is the code of <c>CoverageStatement</c> (a deprecated English fallback; its counts are this response's fields).</summary>
 public sealed record FieldProtectionAttestationResponse(Guid AttestationId, string DigestHex, long AuditJournalRevision, DateTimeOffset AttestedOn, bool Complete, string? IncompleteReason,
     int ExpectedRecordCount, int AcceptedRecordCount, int PendingCreationRecordCount, int QuarantinedRecordCount, int CompliantRecordCount, int NotApplicableRecordCount,
     int OldFormRemainingRecordCount, int OldFormRemainingOccurrenceCount, int TargetFormOccurrenceCount, int UnverifiedRecordCount, int NotYetCensusedRecordCount, int EnvelopeIssueRecordCount,
-    int ArchivedRecordCount, int RetiredRecordCount, long RetainedHistoryRevisionCount, int ActiveSearchApprovalCount, string CoverageStatement);
+    int ArchivedRecordCount, int RetiredRecordCount, long RetainedHistoryRevisionCount, int ActiveSearchApprovalCount, string CoverageStatement,
+    string CoverageStatementCode = "PROTECTION_ATTESTATION_COVERAGE");
 
 /// <summary>Phase C7 M4: an authorized request to verify a field's protection against the Authority's complete record population (never converts anything).</summary>
 public sealed record RequestFieldProtectionReconciliationRequest(string RequestReason);
