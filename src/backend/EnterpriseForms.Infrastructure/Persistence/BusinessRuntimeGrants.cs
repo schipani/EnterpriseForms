@@ -34,6 +34,9 @@ public static class BusinessRuntimeGrants
         // grant at all). Schema-owned triggers keep the state machine forward-only, the bound digests frozen once approved, committed parts
         // unchanged except by purge and committed row outcomes final.
         "import_jobs", "import_job_parts", "import_job_rows", "import_duplicate_keys", "import_duplicate_mac_keys",
+        // Phase C14 (WP-0 §3.5): form-name translations. Insert plus the column-level UPDATE below only (no DELETE: removal is soft);
+        // identity, tenant, form, language and creation columns are never updatable, and a schema-owned trigger keeps a removed row final.
+        "form_definition_translations",
     ];
 
     private static readonly string[] ProjectionTables =
@@ -90,6 +93,7 @@ public static class BusinessRuntimeGrants
         ],
         ["import_job_parts"] = ["wrapped_data_key_bytes", "encryption_key_reference", "ciphertext_byte_length", "plaintext_byte_length", "ciphertext_sha256_hex", "part_committed_on", "part_purged_on"],
         ["import_job_rows"] = ["row_outcome_code", "row_issue_codes_json", "created_form_record_id", "item_candidate_digest_hex", "duplicate_mac_key_version", "source_key_mac_hex", "document_entry_count", "committed_document_version_count", "row_modified_on"],
+        ["form_definition_translations"] = ["translated_form_definition_name", "translated_form_definition_description", "translation_source_digest", "modified_on", "modified_by_user_id", "translation_removed_on", "translation_removed_by_user_id"],
         ["field_definitions"] = ["field_display_name", "field_description", "field_definition_revision", "modified_on", "modified_by_user_id", "field_classification", "field_protection_mode", "protection_policy_revision", "protection_changed_on", "protection_changed_by_user_id", "protection_authority_command_id"],
     };
 

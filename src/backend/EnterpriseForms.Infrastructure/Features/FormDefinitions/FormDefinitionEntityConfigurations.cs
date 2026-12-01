@@ -17,14 +17,55 @@ public sealed class FormDefinitionConfiguration : IEntityTypeConfiguration<FormD
         builder.Property(f => f.VersionBehavior).HasMaxLength(20);
         builder.Property(f => f.LifecycleStatus).HasMaxLength(20);
         builder.Property(f => f.FormDefinitionRevision).HasDefaultValue(1L);
+        builder.Property(f => f.NameSourceLanguageCode).HasMaxLength(16).HasDefaultValue(FormLanguages.English);
+        builder.Property(f => f.NameTranslationsRevision).HasDefaultValue(1L);
         builder.HasOne<Tenant>().WithMany().HasForeignKey(f => f.TenantId).HasConstraintName("fk_form_definitions_tenant");
         builder.HasIndex(f => new { f.TenantId, f.FormDefinitionName }).HasDatabaseName("ix_form_definitions_tenant_name");
+        // Phase C14: the target of the tenant-safe composite foreign key of form_definition_translations.
+        builder.HasAlternateKey(f => new { f.TenantId, f.FormDefinitionId }).HasName("uq_form_definitions_tenant_definition");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_form_definitions_version_behavior", "version_behavior IN ('Historical','Latest','Hybrid')");
             t.HasCheckConstraint("ck_form_definitions_lifecycle", "lifecycle_status IN ('Active','Archived','Deleted')");
+            t.HasCheckConstraint("ck_form_definitions_name_source_language", FormLanguageSql.Constraint("name_source_language_code"));
+            t.HasCheckConstraint("ck_form_definitions_name_translations_revision_positive", "name_translations_revision >= 1");
         });
     }
+}
+
+/// <summary>Phase C14 (WP-0 §3.5, §5): per-language translations of a form's catalog name and description (owned by FormDefinitions).</summary>
+public sealed class FormDefinitionTranslationConfiguration : IEntityTypeConfiguration<FormDefinitionTranslation>
+{
+    public void Configure(EntityTypeBuilder<FormDefinitionTranslation> builder)
+    {
+        builder.MapSnakeCase("form_definition_translations");
+        builder.HasKey(t => t.FormDefinitionTranslationId);
+        builder.Property(t => t.LanguageCode).HasMaxLength(16);
+        builder.Property(t => t.TranslatedFormDefinitionName).HasMaxLength(FormDefinitionNameRules.MaximumLength);
+        builder.Property(t => t.TranslatedFormDefinitionDescription).HasMaxLength(2000);
+        builder.Property(t => t.TranslationSourceDigest).HasColumnType("character(64)");
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).HasConstraintName("fk_form_definition_translations_tenant");
+        // Tenant-safe: the translation's tenant must be the form's tenant.
+        builder.HasOne<FormDefinition>().WithMany().HasForeignKey(t => new { t.TenantId, t.FormDefinitionId }).HasPrincipalKey(f => new { f.TenantId, f.FormDefinitionId })
+            .HasConstraintName("fk_form_definition_translations_definition").OnDelete(DeleteBehavior.Restrict);
+        // At most one active translation per form and language; soft-removed rows are kept beside it.
+        builder.HasIndex(t => new { t.FormDefinitionId, t.LanguageCode }).IsUnique().HasFilter("translation_removed_on IS NULL").HasDatabaseName("uq_form_definition_translations_active_language");
+        builder.HasIndex(t => new { t.TenantId, t.FormDefinitionId }).HasDatabaseName("ix_form_definition_translations_tenant_definition");
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("ck_form_definition_translations_language", FormLanguageSql.Constraint("language_code"));
+            t.HasCheckConstraint("ck_form_definition_translations_name_present", "char_length(btrim(translated_form_definition_name)) > 0");
+            t.HasCheckConstraint("ck_form_definition_translations_description_present", "translated_form_definition_description IS NULL OR char_length(btrim(translated_form_definition_description)) > 0");
+            t.HasCheckConstraint("ck_form_definition_translations_source_digest", "translation_source_digest ~ '^[0-9a-f]{64}$'");
+            t.HasCheckConstraint("ck_form_definition_translations_removal", "(translation_removed_on IS NULL) = (translation_removed_by_user_id IS NULL)");
+        });
+    }
+}
+
+/// <summary>The SQL check over the ten form-language codes (kept equal to <see cref="FormLanguages.All"/>).</summary>
+internal static class FormLanguageSql
+{
+    public static string Constraint(string column) => column + " IN (" + string.Join(",", FormLanguages.All.Select(c => "'" + c + "'")) + ")";
 }
 
 public sealed class FormVersionConfiguration : IEntityTypeConfiguration<FormVersion>

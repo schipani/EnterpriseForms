@@ -123,6 +123,14 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public Task<List<FormDefinition>> GetFormDefinitionsAsync(Guid tenantId, CancellationToken cancellationToken) =>
             context.FormDefinitions.AsNoTracking().Where(f => f.TenantId == tenantId && f.LifecycleStatus != "Deleted").OrderBy(f => f.FormDefinitionName).ToListAsync(cancellationToken);
 
+        public Task<List<FormDefinitionTranslation>> GetFormDefinitionTranslationsAsync(Guid tenantId, IReadOnlyCollection<Guid> formDefinitionIds, CancellationToken cancellationToken) =>
+            formDefinitionIds.Count == 0
+                ? Task.FromResult(new List<FormDefinitionTranslation>())
+                : context.Set<FormDefinitionTranslation>().Where(t => t.TenantId == tenantId && formDefinitionIds.Contains(t.FormDefinitionId) && t.TranslationRemovedOn == null)
+                    .OrderBy(t => t.FormDefinitionId).ThenBy(t => t.LanguageCode).ToListAsync(cancellationToken);
+
+        public void AddFormDefinitionTranslation(FormDefinitionTranslation translation) => context.Set<FormDefinitionTranslation>().Add(translation);
+
         public Task<FieldDefinition?> FindFieldDefinitionAsync(Guid formDefinitionId, Guid fieldDefinitionId, CancellationToken cancellationToken) =>
             context.FieldDefinitions.FirstOrDefaultAsync(f => f.FormDefinitionId == formDefinitionId && f.FieldDefinitionId == fieldDefinitionId, cancellationToken);
 

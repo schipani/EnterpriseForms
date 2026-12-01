@@ -10,9 +10,18 @@ namespace EnterpriseForms.Application.Features.FormDefinitions.Layout;
 /// <c>documentCollection</c> (File field, upload limits). Deterministic serialization; validated at the application
 /// boundary — JSONB storage is not the contract. No executable content of any kind is accepted.
 /// </summary>
-public sealed record FormLayout(int LayoutSchemaVersion, string Title, IReadOnlyList<LayoutSection> Sections)
+/// <remarks>
+/// Schema v3 (Phase C14, WP-0 §3.4; OD-C14-4 A): <see cref="SourceLanguage"/> (one of the ten form languages; always written by v3, absent
+/// before) and translations nested on the element they translate — root <see cref="TitleTranslations"/>, section and element
+/// <c>Translations</c>, option snapshot <c>Translations</c> and, in drafts only, a dropdown's <see cref="LayoutElement.OptionTranslations"/>.
+/// Removing an element removes its translations; every projection that removes an element removes them with it.
+/// </remarks>
+public sealed record FormLayout(int LayoutSchemaVersion, string Title, IReadOnlyList<LayoutSection> Sections, string? SourceLanguage = null, IReadOnlyDictionary<string, LayoutText>? TitleTranslations = null)
 {
     public const int CurrentSchemaVersion = 2;
+
+    /// <summary>The language of the source texts (<c>en</c> for v1/v2 layouts, which carry none).</summary>
+    public string EffectiveSourceLanguage => SourceLanguage ?? Domain.Features.FormDefinitions.FormLanguages.English;
 
     public IEnumerable<LayoutElement> Elements => Sections.SelectMany(s => s.Elements);
 
@@ -24,7 +33,20 @@ public sealed record FormLayout(int LayoutSchemaVersion, string Title, IReadOnly
 /// is optional presentation text, omitted from the serialized layout when absent so layouts written before it existed
 /// serialize byte-for-byte as before.
 /// </summary>
-public sealed record LayoutSection(string SectionKey, string Title, int GridColumns, IReadOnlyList<LayoutElement> Elements, string? Description = null, LayoutRepeat? Repeat = null);
+public sealed record LayoutSection(string SectionKey, string Title, int GridColumns, IReadOnlyList<LayoutElement> Elements, string? Description = null, LayoutRepeat? Repeat = null, IReadOnlyDictionary<string, SectionTranslation>? Translations = null);
+
+/// <summary>
+/// Schema v3: one translated text. <see cref="SourceDigest"/> (optional, lowercase hex) is the SHA-256 over the NFC UTF-8 bytes of the
+/// source text when the translation was written (designer metadata, returned only to design authority; stripped from every other
+/// projection by <see cref="FormLayoutCodec.SerializePresentation"/>).
+/// </summary>
+public sealed record LayoutText(string Text, string? SourceDigest = null);
+
+/// <summary>Schema v3: a section's texts in one language (at least one present).</summary>
+public sealed record SectionTranslation(LayoutText? Title, LayoutText? Description);
+
+/// <summary>Schema v3: an element's texts in one language (at least one present; related lists translate the label only, document collections the label and help text).</summary>
+public sealed record ElementTranslation(LayoutText? Label, LayoutText? HelpText, LayoutText? Placeholder);
 
 /// <summary>
 /// "Allow multiple entries" (Phase C3): the section is the placement of a repeating group. Every field placed in it belongs to
@@ -65,11 +87,14 @@ public sealed record LayoutProtection(string Classification, string ProtectionMo
 public sealed record LayoutUploadPolicy(bool AllowMultiple, int MaxFiles, long MaxFileSizeBytes, IReadOnlyList<string> AllowedContentTypes);
 
 /// <summary>Option as it was when the version was published (snapshot): stable id and key, the label and order shown then, and whether it was selectable.</summary>
-public sealed record LayoutOption(Guid FieldOptionId, string OptionKey, string Label, int SortOrder, bool IsActive);
+/// <remarks>Schema v3: <see cref="Translations"/> of the label, copied at publish from the draft's <see cref="LayoutElement.OptionTranslations"/>.</remarks>
+public sealed record LayoutOption(Guid FieldOptionId, string OptionKey, string Label, int SortOrder, bool IsActive, IReadOnlyDictionary<string, LayoutText>? Translations = null);
 
 /// <summary>
 /// One placed element. The trailing properties are Phase C2 additions and are omitted from the serialized layout when they
 /// hold their default, so layouts written before they existed serialize byte-for-byte as before.
+/// Schema v3 adds <see cref="Translations"/> (per language) and, on a dropdown in a draft, <see cref="OptionTranslations"/> (option
+/// id → language → text; publishing copies them onto the option snapshot entries and drops this map).
 /// <see cref="ShowInForm"/> is presentation only (never an authorization decision); <see cref="ReadOnly"/> is enforced by
 /// the server on every user write; <see cref="VisibleWhen"/>/<see cref="RequiredWhen"/> are evaluated by the server
 /// (authoritative) and the renderer; <see cref="ClearWhenHidden"/> is the explicit opt-in to clear a value that a
@@ -95,7 +120,9 @@ public sealed record LayoutElement(
     bool ClearWhenHidden = false,
     RuleCondition? VisibleWhen = null,
     RuleCondition? RequiredWhen = null,
-    LayoutOptionFilter? OptionFilter = null);
+    LayoutOptionFilter? OptionFilter = null,
+    IReadOnlyDictionary<string, ElementTranslation>? Translations = null,
+    IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, LayoutText>>? OptionTranslations = null);
 
 public static class FormLayoutCodec
 {
