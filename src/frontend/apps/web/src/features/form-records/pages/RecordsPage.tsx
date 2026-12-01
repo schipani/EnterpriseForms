@@ -1,16 +1,15 @@
 import { presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import type { FieldSearchRequest, FieldSearchResponse, RecordListItemResponse, RecordListQuery, RecordListResponse } from "@enterpriseforms/api-client";
-import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, EmptyState, helpTextClass, LoadingBlock, OverflowMenu, PageHeader, RowActions, Select, StatusMessage, TextInput, type DataTableColumn, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, EmptyState, helpTextClass, LoadingBlock, OverflowMenu, PageHeader, RowActions, Select, StatusMessage, TextInput, type DataTableColumn, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { MAXIMUM_EXPORT_RECORD_IDS, exportScopeState } from "../../exports";
-import { AdvancedFieldSearch, presentSearchFailure, resultBasisCopy, toFieldSearchRequest, type ConditionDraft, type SearchFailure } from "../../search";
+import { AdvancedFieldSearch, FieldSearchScopeStatement, presentSearchFailure, resultBasisCopy, toFieldSearchRequest, type ConditionDraft, type SearchFailure } from "../../search";
 import { FORM_NAME_SLOT, FormName, FormNameMessage, formNameText, usePreferenceLanguage } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
 import { formatDateTime, parseLookupInput, recordStatusLabel, referenceFor, RECORD_STATUSES, SORT_CHOICES, sortChoiceFor, sortChoiceLabel, type RecordsSearch } from "../components/recordList";
-import { presentationText } from "@enterpriseforms/i18n";
-import { lookup, t as text, useText } from "../i18n";
+import { t as text, useText } from "../i18n";
 
 /** Errors that mean "this page position is no longer meaningful": the list restarts from the first page. */
 const RESTART_CODES = new Set(["LIST_CHANGED", "CURSOR_INVALID", "CURSOR_SCOPE_MISMATCH"]);
@@ -414,7 +413,7 @@ function FieldSearchResults({
       <div className="mb-2 flex flex-wrap items-start justify-between gap-3">
         {/* Phase C14: the scope statement by its code with its counts; a cursor issued before C14 has no code (server English, marked). */}
         <p className="text-sm text-muted" data-result-basis={result.resultBasis ?? "VerifiedScan"}>
-          <ScopeStatement result={result} />
+          <FieldSearchScopeStatement result={result} />
         </p>
         <div className="flex flex-wrap gap-2">
           {onExport && total > 0 ? (
@@ -508,18 +507,6 @@ function recordColumns(): DataTableColumn<RecordListItemResponse>[] {
       ),
     },
   ];
-}
-
-/** A field-search scope statement from `scopeStatementCode` and its count parameters. */
-function ScopeStatement({ result }: { result: FieldSearchResponse }) {
-  useText();
-  useFormatter();
-  const parameters = (result.scopeStatementParameters ?? {}) as Readonly<Record<string, unknown>>;
-  const count = (name: string) => (typeof parameters[name] === "number" ? getActiveFormatter().number(parameters[name] as number) : "—");
-  const params = { scopeRecordCount: count("scopeRecordCount"), pendingCreationCount: count("pendingCreationCount") };
-  // The shared presentation catalog is authoritative once it has the code; this feature's entry covers it until then.
-  const text = result.scopeStatementCode ? (presentationText.lookup(`presentation.searchScope.${result.scopeStatementCode}`, params) ?? lookup(`formRecords.searchScope.${result.scopeStatementCode}`, params)) : undefined;
-  return text ? <>{text}</> : <span lang="en">{result.scopeStatement}</span>;
 }
 
 function CreatedCell({ row }: { row: RecordListItemResponse }) {

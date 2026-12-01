@@ -99,8 +99,8 @@ describe("form designer inspector in French", () => {
     expect(screen.getByTestId("rule-preview-result")).toHaveTextContent("Avec ces valeurs, ce champ est masqué et facultatif.");
     // The stable data attributes never derive from the translated label.
     expect(document.querySelector("[data-rule-editor='visibility']")).not.toBeNull();
-    // The rule summary still comes from the renderer package in English and is marked as such.
-    expect(screen.getByTestId("visibility-summary")).toHaveAttribute("lang", "en");
+    // R-PG036-7: the rule summary is worded in the interface language (field names carry the source language).
+    expect(screen.getByTestId("visibility-summary")).toHaveAttribute("lang", "fr");
   });
 
   it("comparison wording uses French text, guillemets and plurals; designer values are unchanged", () => {

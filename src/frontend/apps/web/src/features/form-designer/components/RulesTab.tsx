@@ -2,8 +2,9 @@ import type { FieldDefinitionResponse } from "@enterpriseforms/api-client";
 import { appendCondition, asGroup, candidateFilterParents, candidateSources, conditionProblem, fieldScopes, findOptionFilterCycle, findRuleCycle, newComparison, removeNode, replaceNode, type ConditionPath } from "@enterpriseforms/form-designer";
 import {
   allowedOperators,
+  ConditionSummary,
   comparisonsOf,
-  describeCondition,
+  sourceLanguageOf,
   evaluateRuleStates,
   splitSelection,
   RULE_MAX_DEPTH,
@@ -100,7 +101,7 @@ export function RulesTab({ layout, element, field, fields, canDesign, onElementC
         {noSources && element.visibleWhen === undefined ? <p className="text-xs text-muted">{t("designer.rules.placeOtherField")}</p> : null}
         {element.visibleWhen ? (
           <>
-            <ConditionEditor ruleKind="visibility" label={t("designer.rules.visibility")} root={element.visibleWhen} candidates={candidates} fields={fields} canDesign={canDesign} onChange={(next) => (next ? set({ visibleWhen: next }) : set({}, ["visibleWhen", "clearWhenHidden"]))} />
+            <ConditionEditor ruleKind="visibility" label={t("designer.rules.visibility")} contentLanguage={sourceLanguageOf(layout)} root={element.visibleWhen} candidates={candidates} fields={fields} canDesign={canDesign} onChange={(next) => (next ? set({ visibleWhen: next }) : set({}, ["visibleWhen", "clearWhenHidden"]))} />
             <Checkbox
               label={t("designer.rules.clearWhenHidden")}
               checked={element.clearWhenHidden === true}
@@ -121,7 +122,7 @@ export function RulesTab({ layout, element, field, fields, canDesign, onElementC
           disabled={!canDesign || (noSources && element.requiredWhen === undefined)}
           onCheckedChange={(checked) => (checked ? set({ requiredWhen: startRule() }) : set({}, ["requiredWhen"]))}
         />
-        {element.requiredWhen ? <ConditionEditor ruleKind="required" label={t("designer.rules.required")} root={element.requiredWhen} candidates={candidates} fields={fields} canDesign={canDesign} onChange={(next) => (next ? set({ requiredWhen: next }) : set({}, ["requiredWhen"]))} /> : null}
+        {element.requiredWhen ? <ConditionEditor ruleKind="required" label={t("designer.rules.required")} contentLanguage={sourceLanguageOf(layout)} root={element.requiredWhen} candidates={candidates} fields={fields} canDesign={canDesign} onChange={(next) => (next ? set({ requiredWhen: next }) : set({}, ["requiredWhen"]))} /> : null}
       </section>
 
       {cycle ? (
@@ -228,7 +229,7 @@ export function DependentChoices({ layout, element, field, fields, canDesign, on
  * `ruleKind` is the stable identifier of the rule (`visibility` / `required`) used for test and data attributes; `label` is
  * its interface text, used only in accessible names (Phase C14: identifiers never derive from translated text).
  */
-function ConditionEditor({ ruleKind, label, root, candidates, fields, canDesign, onChange }: { ruleKind: "visibility" | "required"; label: string; root: RuleCondition; candidates: Source[]; fields: readonly FieldDefinitionResponse[]; canDesign: boolean; onChange: (next: RuleCondition | undefined) => void }) {
+function ConditionEditor({ ruleKind, label, contentLanguage, root, candidates, fields, canDesign, onChange }: { ruleKind: "visibility" | "required"; label: string; contentLanguage: string; root: RuleCondition; candidates: Source[]; fields: readonly FieldDefinitionResponse[]; canDesign: boolean; onChange: (next: RuleCondition | undefined) => void }) {
   const t = useText();
   const group = asGroup(root);
   const all = fields.map(toSource);
@@ -324,9 +325,9 @@ function ConditionEditor({ ruleKind, label, root, candidates, fields, canDesign,
   return (
     <div className="flex flex-col gap-2" data-rule-editor={ruleKind}>
       {renderNode(group, [], 0, "1")}
-      {/* `describeCondition` (packages/form-renderer) still words the rule in English; marked as English until it is localized. */}
-      <p className="text-xs text-muted" data-testid={`${ruleKind}-summary`} lang="en">
-        {describeCondition(group, new Map(all.map((source) => [source.fieldDefinitionId, source])), optionLabel)}
+      {/* R-PG036-7: the summary is worded in the interface language; field names and option labels carry the form's source language. */}
+      <p className="text-xs text-muted">
+        <ConditionSummary data-testid={`${ruleKind}-summary`} condition={group} fieldsById={new Map(all.map((source) => [source.fieldDefinitionId, source]))} optionLabel={optionLabel} contentLanguage={contentLanguage} />
       </p>
       {problem ? <p className="text-xs text-muted">{t("designer.rules.completeCondition")}</p> : null}
     </div>

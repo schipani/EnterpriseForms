@@ -1,14 +1,14 @@
 import type { FieldDefinitionResponse, StrengthenFieldProtectionRequest, VersionBehavior } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
 import { DesignerCanvas, GRID_OPERATION_LABEL, addEmptyRow, appendRow, carryEmptyRows, columnSlotFor, droppedPositions, duplicateSection, elementKey, emptyCells, emptyRowsSignature, findElement, findOptionFilterCycle, findRuleCycle, insertSection, locateField, moveSection, newSectionKey, nextEmptyCell, placeAtCell, placedIds, planGridOperation, refusalMessage, removeFromGrid, sectionGrid, selectionAfter, setSectionRepeat, updateElement, type DesignerSelection, type GridOperation, type GridOperationPlan } from "@enterpriseforms/form-designer";
-import { FormRenderer, describeCondition, emptyLayout, initialValues, serializeLayout, tryParseLayout, type Breakpoint, type FieldElement, type FormLayout, type RendererField } from "@enterpriseforms/form-renderer";
+import { ConditionSummary, FormRenderer, emptyLayout, sourceLanguageOf, initialValues, serializeLayout, tryParseLayout, type Breakpoint, type FieldElement, type FormLayout, type RendererField } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
 import { ActionIcons, Badge, Button, Card, DataTable, Dialog, FieldLayoutProvider, LoadingBlock, menuContentClass, menuItemClass, RowActions, Select, SideNavTabs, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { FormName, childFormNameSource, formNameText } from "../../form-catalog";
+import { FORM_NAME_SLOT, FormName, childFormNameSource, formNameText } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
 import { AddFieldDialog, codeLabel, fieldTypeLabel, toKey, type PlainTextKey } from "../components/AddFieldDialog";
 import { AuthorityRegistrationNotice, authorityRegistrationKey } from "../components/AuthorityRegistrationNotice";
@@ -1286,6 +1286,8 @@ function RulesView({ layout, fields, onEdit }: { layout: FormLayout; fields: rea
   const t = useText();
   const sources = new Map(fields.map((field) => [field.fieldDefinitionId, { fieldDefinitionId: field.fieldDefinitionId, fieldKey: field.fieldKey, fieldDataType: field.fieldDataType, optionSelectionMode: field.optionSelectionMode, fieldDisplayName: field.fieldDisplayName }]));
   const optionLabel = (fieldId: string, key: string) => fields.find((field) => field.fieldDefinitionId === fieldId)?.options.find((option) => option.optionKey === key)?.optionDisplayText ?? key;
+  // Catalog field names and option texts are designer texts in the form's source language (R-PG036-7).
+  const contentLanguage = sourceLanguageOf(layout);
   const rows = layout.sections
     .flatMap((section) => section.elements.map((element) => ({ section, element })))
     .filter((entry): entry is { section: FormLayout["sections"][number]; element: FieldElement } => entry.element.kind === "field" && (entry.element.visibleWhen !== undefined || entry.element.requiredWhen !== undefined || entry.element.readOnly === true || entry.element.showInForm === false || entry.element.optionFilter !== undefined));
@@ -1311,8 +1313,8 @@ function RulesView({ layout, fields, onEdit }: { layout: FormLayout; fields: rea
         emptyMessage={t("designer.views.rulesEmpty")}
         columns={[
           { key: "field", header: t("designer.fields.colField"), isRowHeader: true, render: (row) => row.element.label || (fields.find((field) => field.fieldDefinitionId === row.element.fieldDefinitionId)?.fieldDisplayName ?? t("designer.page.unknownField")) },
-          { key: "visible", header: t("designer.views.colShownWhen"), render: (row) => (row.element.visibleWhen ? describeCondition(row.element.visibleWhen, sources, optionLabel) : <span className="text-muted">{t("designer.views.always")}</span>) },
-          { key: "required", header: t("designer.views.colRequired"), render: (row) => (row.element.required ? t("designer.views.always") : row.element.requiredWhen ? t("designer.views.requiredWhen", { condition: describeCondition(row.element.requiredWhen, sources, optionLabel) }) : <span className="text-muted">{t("designer.views.no")}</span>) },
+          { key: "visible", header: t("designer.views.colShownWhen"), render: (row) => (row.element.visibleWhen ? <ConditionSummary condition={row.element.visibleWhen} fieldsById={sources} optionLabel={optionLabel} contentLanguage={contentLanguage} /> : <span className="text-muted">{t("designer.views.always")}</span>) },
+          { key: "required", header: t("designer.views.colRequired"), render: (row) => (row.element.required ? t("designer.views.always") : row.element.requiredWhen ? <RequiredWhen message={t("designer.views.requiredWhen", { condition: FORM_NAME_SLOT })} summary={<ConditionSummary condition={row.element.requiredWhen} fieldsById={sources} optionLabel={optionLabel} contentLanguage={contentLanguage} />} /> : <span className="text-muted">{t("designer.views.no")}</span>) },
           {
             key: "flags",
             header: t("designer.views.colBehavior"),
@@ -1385,4 +1387,16 @@ function SaveIcon() {
 function restoredFromLabel(t: DesignerPageText, versions: ReadonlyArray<{ formVersionId: string; versionNumber: number | string }>, formVersionId: string): string {
   const source = versions.find((version) => version.formVersionId === formVersionId);
   return source ? t("designer.versions.number", { version: String(source.versionNumber) }) : t("designer.versions.earlier");
+}
+
+/** "When {condition}" with the condition summary element (its own language marks) in place of the slot. */
+function RequiredWhen({ message, summary }: { message: string; summary: ReactNode }) {
+  const [before = "", ...rest] = message.split(FORM_NAME_SLOT);
+  return (
+    <>
+      {before}
+      {rest.length > 0 ? summary : null}
+      {rest.join("")}
+    </>
+  );
 }
