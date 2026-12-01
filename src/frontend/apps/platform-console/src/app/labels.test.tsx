@@ -76,3 +76,31 @@ describe("Coded sentences isolate free-text values (accessibility review m5)", (
     expect(container.textContent).toContain("avec le rôle de concepteur.");
   });
 });
+
+describe("Free-text coded parameters are verbatim plain text (BE-TEXT request 23)", () => {
+  const VALUE = "<b>x</b>{count}";
+  const cases = [
+    { code: "MEMBERSHIP_GRANTED", parameters: { subjectIdentifier: VALUE, issuerUri: VALUE, organizationDisplayName: VALUE, role: "None" }, area: "consequence" as const, expected: 3 },
+    { code: "SECURITY_ADMINISTRATOR_GRANTED", parameters: { subjectIdentifier: VALUE, issuerUri: VALUE, organizationDisplayName: VALUE }, area: "consequence" as const, expected: 3 },
+    { code: "RECOVERY_REMOVES_ADMINISTRATORS", parameters: { incidentReference: VALUE, removedCount: 2 }, area: "consequence" as const, expected: 1 },
+    { code: "OWNER_MEMBER_ELSEWHERE", parameters: { subjectIdentifier: VALUE, organizationCount: 4 }, area: "warning" as const, expected: 1 },
+  ];
+  for (const language of ["en", "fr"] as const) {
+    for (const item of cases) {
+      it(`${item.code} (${language})`, () => {
+        chooseConsoleLanguage(language);
+        const [value] = codedList(item.area, [{ code: item.code, parameters: item.parameters }], ["English"]);
+        expect(value!.english).toBe(false);
+        const { container } = render(
+          <p>
+            <LocalizedTextView value={value!} />
+          </p>,
+        );
+        // Appears verbatim: not interpreted as markup, and `{count}` inside a value is never filled or formatted.
+        expect(container.textContent!.split(VALUE).length - 1).toBe(item.expected);
+        expect(container.querySelector("b")).toBeNull();
+        expect([...container.querySelectorAll("bdi")].every((element) => element.textContent === VALUE)).toBe(true);
+      });
+    }
+  }
+});

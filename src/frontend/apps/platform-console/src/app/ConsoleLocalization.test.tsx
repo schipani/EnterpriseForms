@@ -126,7 +126,7 @@ const onboardingItem: Body = {
   approvedByMe: false,
   createdByOperatorDisplayName: "Quinn Operator",
 };
-const onboardingPage: Body = { items: [onboardingItem], totalCount: 1, nextCursor: null, limit: 15, status: "all", approvedIdentityIssuers: [ISSUER], approvalAssurance: "SyntheticDevelopment", correlationId: "x" };
+const onboardingPage: Body = { items: [onboardingItem], totalCount: 1, nextCursor: null, limit: 15, status: "all", approvedIdentityIssuers: [ISSUER], approvalAssurance: "SyntheticDevelopment", approvalAssuranceMode: "SyntheticDevelopment", correlationId: "x" };
 const onboardingDetail: Body = {
   requestId: REQUEST,
   organizationId: ORG,
@@ -168,6 +168,7 @@ const onboardingDetail: Body = {
   },
   rowRevision: 1,
   approvalAssurance: "SyntheticDevelopment (development-only operator keys)",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
 };
 const recoveryItem: Body = {
@@ -186,7 +187,7 @@ const recoveryItem: Body = {
   replacementCount: 1,
   openedByOperatorDisplayName: "Quinn Operator",
 };
-const recoveryPage: Body = { items: [recoveryItem], totalCount: 1, nextCursor: null, limit: 15, status: "all", waitingPeriodSeconds: 20, approvalAssurance: "SyntheticDevelopment", correlationId: "x" };
+const recoveryPage: Body = { items: [recoveryItem], totalCount: 1, nextCursor: null, limit: 15, status: "all", waitingPeriodSeconds: 20, approvalAssurance: "SyntheticDevelopment", approvalAssuranceMode: "SyntheticDevelopment", correlationId: "x" };
 const recoveryDetail: Body = {
   caseId: CASE,
   organizationId: ORG,
@@ -224,6 +225,7 @@ const recoveryDetail: Body = {
   myEligibility: { canApprove: false, canWithdraw: false, canCancel: true, canExecute: false, approveRefusalCode: "OPERATOR_ALREADY_APPROVED", approveRefusalDetail: null, executeRefusalCode: "OWNER_RECOVERY_WAITING_PERIOD", executeRefusalDetail: null },
   rowRevision: 1,
   approvalAssurance: "SyntheticDevelopment (development-only operator keys)",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
 };
 const memberPage: Body = {

@@ -305,6 +305,8 @@ describe("Coded server texts (R-CONSOLE-2)", () => {
     expect(keyCustodyDetail(null, null)).toBeNull();
     expect(modeText("assurance", "None", "None (not available)")).toEqual({ text: fr["console.assurance.None"], english: false });
     expect(modeText("assurance", "FutureMode", "FutureMode (described)")).toEqual({ text: "FutureMode (described)", english: true });
+    // The explicit mode field decides; the English text's leading word is never consulted when the field is present.
+    expect(modeText("assurance", "None", "SyntheticDevelopment (development-only operator keys)")).toEqual({ text: fr["console.assurance.None"], english: false });
     expect(modeText("assurance", null, "SyntheticDevelopment (development-only operator keys)").english).toBe(false);
     expect(modeText("authenticationMode", "SyntheticDevelopment", "x")).toEqual({ text: fr["console.authenticationMode.SyntheticDevelopment"], english: false });
     expect(environmentNoticeText("DEVELOPMENT_OPERATORS_SYNTHETIC", "x").english).toBe(false);

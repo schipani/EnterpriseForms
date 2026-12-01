@@ -42,6 +42,7 @@ const detailOf = (request: RequestItem, over: Partial<RequestDetail> = {}): Requ
   approvals: [],
   myEligibility: { canApprove: true, canReject: true, canWithdraw: false, refusalCode: null, refusalDetail: null },
   evidenceAssurance: "SyntheticDevelopment (development-only operator keys; not two-human approval evidence)",
+  evidenceAssuranceMode: "SyntheticDevelopment",
   correlationId: "01a194c3-cbb0-70ef-8e74-0000000000aa",
   ...over,
 });
