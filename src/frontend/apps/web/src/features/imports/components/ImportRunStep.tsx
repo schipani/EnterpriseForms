@@ -3,7 +3,8 @@ import { Button, Card, Checkbox, Dialog, ProgressBar, StatusMessage, useFormatte
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState, type RefObject } from "react";
 import type { ImportRunnerEntry } from "../model/importRunner";
-import { IMPORT_OUTCOMES_CORRECTION_STOPPED, IMPORT_OUTCOMES_PROVISIONAL, IMPORT_PAUSE_STATEMENT, importErrorMessage, importRunnerStopText } from "../model/importText";
+import { useText } from "../i18n";
+import { importErrorMessage, importPauseStatement, importRunnerStopText } from "../model/importText";
 import { useImportRunner } from "./ImportRunnerProvider";
 
 /** Runner phases in which this tab (or another tab of this browser) is importing, so the job is not paused here. */
@@ -15,25 +16,27 @@ export const ACTIVE_IMPORT_PHASES = new Set<ImportRunnerEntry["phase"]>(["queued
  * automatically (third AI review minor 4).
  */
 export function ExecutionCounts({ job }: { job: ImportJobResponse }) {
+  const t = useText();
+  const formatter = useFormatter();
   const items: [string, number | string][] = [
-    ["Imported", job.committedItemCount],
-    ["Registered, content not committed", job.registeredOnlyItemCount],
-    ["Not started", job.notStartedItemCount],
-    ["Document versions committed", job.committedDocumentVersionCount],
-    ["Documents rejected", job.rejectedDocumentCount],
+    [t("imports.execution.committed"), job.committedItemCount],
+    [t("imports.execution.registeredOnly"), job.registeredOnlyItemCount],
+    [t("imports.execution.notStarted"), job.notStartedItemCount],
+    [t("imports.execution.documentsCommitted"), job.committedDocumentVersionCount],
+    [t("imports.execution.documentsRejected"), job.rejectedDocumentCount],
   ];
   return (
     <>
       {job.outcomesProvisional ? (
-        <StatusMessage announce={false} tone="warning" title="Counts not confirmed yet">
-          {job.outcomesCorrectionStopped ? IMPORT_OUTCOMES_CORRECTION_STOPPED : IMPORT_OUTCOMES_PROVISIONAL}
+        <StatusMessage announce={false} tone="warning" title={t("imports.provisional.title")}>
+          {job.outcomesCorrectionStopped ? t("imports.provisional.correctionStopped") : t("imports.provisional.outage")}
         </StatusMessage>
       ) : null}
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-5">
         {items.map(([label, value]) => (
           <div key={label}>
             <dt className="text-muted">{label}</dt>
-            <dd className="font-semibold">{String(value)}</dd>
+            <dd className="font-semibold">{formatter.number(value)}</dd>
           </div>
         ))}
       </dl>
@@ -62,6 +65,7 @@ export function ImportRunStep({
   headingRef?: RefObject<HTMLElement | null>;
 }) {
   const formatter = useFormatter();
+  const t = useText();
   const runner = useImportRunner();
   const id = job.importJobId;
   const valid = Number(job.validItemCount);
@@ -92,61 +96,61 @@ export function ImportRunStep({
     focusHeading();
   };
   return (
-    <Card title="Import progress">
-      <StatusMessage announce={false} tone="info" title="Keep a tab open">
-        {IMPORT_PAUSE_STATEMENT}
+    <Card title={t("imports.run.title")}>
+      <StatusMessage announce={false} tone="info" title={t("imports.run.keepTabTitle")}>
+        {importPauseStatement()}
       </StatusMessage>
-      <ProgressBar label="Records imported" value={Number(job.committedItemCount)} max={valid} />
+      <ProgressBar label={t("imports.run.progressLabel")} value={Number(job.committedItemCount)} max={valid} />
       <ExecutionCounts job={job} />
-      {job.expiresOn ? <p className="text-sm text-muted">The approval expires {formatter.instant(job.expiresOn)}.</p> : null}
-      {entry?.phase === "waiting-for-other-tab" ? <p className="text-sm">Being imported in another tab of this browser.</p> : null}
+      {job.expiresOn ? <p className="text-sm text-muted">{t("imports.run.expires", { time: formatter.instant(job.expiresOn) })}</p> : null}
+      {entry?.phase === "waiting-for-other-tab" ? <p className="text-sm">{t("imports.run.otherTab")}</p> : null}
       {entry?.phase === "backing-off" && entry.consecutiveFailures > 0 && entry.nextAttemptAt ? (
-        <p className="text-sm">A service was unavailable, so the import paused. Trying again at {formatter.instant(entry.nextAttemptAt, "time", { seconds: true })}; it resumes from the last committed record.</p>
+        <p className="text-sm">{t("imports.run.backingOff", { time: formatter.instant(entry.nextAttemptAt, "time", { seconds: true }) })}</p>
       ) : null}
       {resumeRequired ? (
         <StatusMessage
           tone="warning"
-          title="Approved in another session"
+          title={t("imports.run.otherSessionTitle")}
           actions={
             <Button size="sm" onClick={() => setResumeOpen(true)}>
-              Resume here
+              {t("imports.run.resumeHere")}
             </Button>
           }
         >
-          This import was approved in another session (another browser, device or sign-in). Resume it here to continue; it needs a fresh confirmation and keeps exactly the approved records.
+          {t("imports.run.otherSessionText")}
         </StatusMessage>
       ) : null}
       {stoppedHere ? (
         <StatusMessage
           tone="warning"
-          title="Stopped in this tab"
+          title={t("imports.run.stoppedTitle")}
           actions={
             <Button size="sm" onClick={continueHere}>
-              Continue here
+              {t("imports.run.continueHere")}
             </Button>
           }
         >
-          {importRunnerStopText(entry?.lastErrorCode)} The approval keeps expiring while it is stopped.
+          {t("imports.run.stoppedText", { reason: importRunnerStopText(entry?.lastErrorCode) })}
         </StatusMessage>
       ) : null}
       {pausedHere ? (
         <StatusMessage
           tone="info"
-          title="Paused in this tab"
+          title={t("imports.run.pausedTitle")}
           actions={
             <Button size="sm" onClick={continueHere}>
-              Continue here
+              {t("imports.run.continueHere")}
             </Button>
           }
         >
-          Nothing is cancelled. The approval keeps expiring while the import is paused.
+          {t("imports.run.pausedText")}
         </StatusMessage>
       ) : null}
-      {!entry && !resumeRequired ? <p className="text-sm text-muted">This tab is not importing this job yet.</p> : null}
+      {!entry && !resumeRequired ? <p className="text-sm text-muted">{t("imports.run.notHere")}</p> : null}
       {active ? (
         <div>
           <Button size="sm" variant="secondary" onClick={pauseHere}>
-            Pause
+            {t("imports.run.pause")}
           </Button>
         </div>
       ) : null}
@@ -159,30 +163,30 @@ export function ImportRunStep({
             setStepUp(false);
           }
         }}
-        title="Resume this import here?"
+        title={t("imports.run.resumeTitle")}
         returnFocusTo={() => {
           if (!focusHeadingOnClose.current) return null;
           focusHeadingOnClose.current = false;
           return headingRef?.current ?? null;
         }}
-        description="The approval moves to this session; the session that approved it can no longer continue it. The records, the mapping and the dry run stay exactly as approved."
+        description={t("imports.run.resumeDescription")}
         locked={resume.isPending}
         footer={
           <>
             <Button variant="secondary" disabled={resume.isPending} onClick={() => setResumeOpen(false)}>
-              Not now
+              {t("imports.run.notNow")}
             </Button>
             <Button busy={resume.isPending} disabled={!stepUp || !runner} onClick={() => resume.mutate()}>
-              Resume here
+              {t("imports.run.resumeHere")}
             </Button>
           </>
         }
       >
         <Checkbox
-          label="Confirm with the development-only step-up"
+          label={t("imports.approve.stepUp")}
           checked={stepUp}
           onCheckedChange={setStepUp}
-          helpText="Resuming an import needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses until passkey step-up is available."
+          helpText={t("imports.run.stepUpHelp")}
         />
         {resume.isError ? (
           <StatusMessage tone="danger" title={importErrorMessage(resume.error).title}>

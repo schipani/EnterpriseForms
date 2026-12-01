@@ -83,3 +83,10 @@ Lane L-BE-TEXT cannot edit these files; the orchestrator routes each request to 
     default; `incompleteReason` is already a code (six values listed in the handoff file).
 15. **To the orchestrator:** regenerate all three OpenAPI documents (the private Authority contract, the Platform Console contract and the
     business contract) and the generated clients.
+
+## Phase 5 (L-BE-TEXT phase 5 commit)
+
+16. **To L-WEB-2:** R-L-WEB-2-1 `AuditEventResponse.sharedEdit` (record activity, dashboard activity, incident trail); R-L-WEB-2-2
+    `RecordActivityResponse.trustNoteCode` (`RECORD_ACTIVITY_LOCAL_PROJECTION`); R-L-WEB-2-3 timeline codes listed in the handoff
+    section "Security-command timeline and record activity codes"; R-L-WEB-2-4 the audit event detail already carries the translations on
+    `event`; the search approvals `formTitle` stays untranslated (justified exception, see the handoff file). Regenerate the client.

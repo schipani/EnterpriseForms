@@ -4,13 +4,10 @@ import { Button, Checkbox, DescriptionList, Dialog, legendClass, LoadingBlock, S
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { codeText, t as text, useText } from "../i18n";
 import { ShareDocumentSelection, toDocumentRequests, type DocumentSelection } from "./ShareDocumentSelection";
 
-const ROLE_OPTIONS = [
-  { value: "Reader", label: "Reader" },
-  { value: "Contributor", label: "Contributor" },
-  { value: "Manager", label: "Manager" },
-];
+const ROLES = ["Reader", "Contributor", "Manager"] as const;
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -24,15 +21,15 @@ export function toLocalInput(instant: string, timeZone: string): string {
 export function fromLocalInput(value: string, timeZone: string): { instant?: string; problem?: string } {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
   if (!match) {
-    return { problem: "Enter a date and time." };
+    return { problem: text("sharing.edit.problemFormat") };
   }
   const [year, month, day, hour, minute] = match.slice(1).map(Number) as [number, number, number, number, number];
   const result = localDateTimeToInstant({ year, month, day, hour, minute }, timeZone);
   if (result.kind === "gap") {
-    return { problem: "That time does not exist in your time zone (a daylight saving change). Choose another time." };
+    return { problem: text("sharing.edit.problemGap") };
   }
   if (result.kind === "ambiguous") {
-    return { problem: "That time occurs twice in your time zone (a daylight saving change). Choose another time." };
+    return { problem: text("sharing.edit.problemAmbiguous") };
   }
   return { instant: result.instant.toISOString() };
 }
@@ -45,6 +42,7 @@ export function fromLocalInput(value: string, timeZone: string): { instant?: str
  */
 export function EditShareDialog({ formRecordId, share, projection, onClose }: { formRecordId: string; share: RecordShareSummaryResponse; projection: RecordProjectionResponse; onClose: () => void }) {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const timeZone = getActiveFormatter().settings.timeZone;
@@ -69,7 +67,7 @@ export function EditShareDialog({ formRecordId, share, projection, onClose }: { 
   const save = useMutation({
     mutationFn: () => {
       if (!loaded) {
-        throw new Error("The share has not been read yet.");
+        throw new Error(t("sharing.edit.notRead"));
       }
       return api.shares
         .update(formRecordId, share.recordShareId, loaded.shareRevision, {
@@ -113,73 +111,73 @@ export function EditShareDialog({ formRecordId, share, projection, onClose }: { 
     <Dialog
       open
       onOpenChange={(next) => (next ? undefined : onClose())}
-      title="Edit share"
-      description="The new role, fields and expiry replace the current ones. Narrowing a share also ends shares that were delegated from it and are no longer covered."
+      title={t("sharing.edit.title")}
+      description={t("sharing.edit.description")}
       locked={save.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={save.isPending}>
-            Cancel
+            {t("sharing.common.cancel")}
           </Button>
           <Button busy={save.isPending} disabled={!canSave} onClick={() => save.mutate()}>
-            Save share
+            {t("sharing.edit.save")}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        {details.isPending ? <LoadingBlock label="Reading the share from the authorization authority" /> : null}
+        {details.isPending ? <LoadingBlock label={t("sharing.edit.reading")} /> : null}
         {details.isError ? <ErrorPanel error={details.error} onRetry={() => void details.refetch()} /> : null}
         {loaded ? (
           <>
             <DescriptionList
               items={[
-                { term: "Recipient", detail: share.recipientDisplayName ?? loaded.recipientUserId ?? loaded.recipientTeamId ?? "unknown" },
-                { term: "State", detail: loaded.shareStatus },
-                { term: "Share revision", detail: String(loaded.shareRevision) },
-                { term: "Delegation", detail: loaded.parentRecordShareId ? `Delegated (level ${loaded.delegationDepth})` : loaded.legacyLineageUnresolved ? "Granted before delegation was recorded" : "Granted by the owner" },
-                { term: "Effective expiry", detail: loaded.effectiveExpiresOn ? getActiveFormatter().instant(loaded.effectiveExpiresOn) : "None" },
+                { term: t("sharing.edit.termRecipient"), detail: share.recipientDisplayName ?? loaded.recipientUserId ?? loaded.recipientTeamId ?? t("sharing.common.unknown") },
+                { term: t("sharing.edit.termState"), detail: codeText("sharing.shareStatus", loaded.shareStatus) },
+                { term: t("sharing.edit.termShareRevision"), detail: String(loaded.shareRevision) },
+                { term: t("sharing.edit.termDelegation"), detail: loaded.parentRecordShareId ? t("sharing.edit.delegatedLevel", { level: String(loaded.delegationDepth) }) : loaded.legacyLineageUnresolved ? t("sharing.edit.legacyLineage") : t("sharing.edit.grantedByOwner") },
+                { term: t("sharing.edit.termEffectiveExpiry"), detail: loaded.effectiveExpiresOn ? getActiveFormatter().instant(loaded.effectiveExpiresOn) : t("sharing.common.none") },
               ]}
             />
-            {loaded.shareStatus !== "Active" ? <StatusMessage tone="info" title="This share is no longer active and cannot be edited." /> : null}
-            <Select label="Role" required value={role} options={ROLE_OPTIONS} onValueChange={(value) => setEdits((current) => ({ ...current, role: value }))} />
+            {loaded.shareStatus !== "Active" ? <StatusMessage tone="info" title={t("sharing.edit.inactive")} /> : null}
+            <Select label={t("sharing.common.role")} required value={role} options={ROLES.map((value) => ({ value, label: t(`sharing.role.${value}`) }))} onValueChange={(value) => setEdits((current) => ({ ...current, role: value }))} />
             <fieldset className="flex flex-col gap-2 rounded-control border border-line p-3">
-              <legend className={`px-1 ${legendClass}`}>Fields to share</legend>
+              <legend className={`px-1 ${legendClass}`}>{t("sharing.create.fieldsLegend")}</legend>
               {shareable.map((key) => (
                 <Checkbox key={key} label={displayNames.get(key) ?? key} checked={selected.has(key)} onCheckedChange={(checked) => toggle(key, checked === true)} />
               ))}
-              {unnamedItems > 0 ? <p className="text-sm text-muted">This share also covers {unnamedItems} earlier value(s) the record no longer holds; saving keeps only the fields selected here.</p> : null}
+              {unnamedItems > 0 ? <p className="text-sm text-muted">{t("sharing.edit.unnamedItems", { count: unnamedItems })}</p> : null}
             </fieldset>
             <ShareDocumentSelection documents={projection.documents ?? []} selection={documents} onChange={(next) => setEdits((current) => ({ ...current, documents: next }))}
               allowReplace={!loaded.parentRecordShareId && !loaded.legacyLineageUnresolved && role !== "Reader"} />
-            <Checkbox label="No expiry" checked={noExpiry} onCheckedChange={(checked) => setEdits((current) => ({ ...current, noExpiry: checked === true }))} />
+            <Checkbox label={t("sharing.edit.noExpiry")} checked={noExpiry} onCheckedChange={(checked) => setEdits((current) => ({ ...current, noExpiry: checked === true }))} />
             {!noExpiry ? (
               <TextInput
-                label={`Expires (${timeZone})`}
+                label={t("sharing.edit.expires", { timeZone })}
                 type="datetime-local"
                 value={expiry}
                 required
                 error={expiry && parsedExpiry?.problem ? parsedExpiry.problem : undefined}
-                helpText="Between one hour and 365 days from now. A delegated share cannot outlast the share it was delegated from."
+                helpText={t("sharing.edit.expiresHelp")}
                 onChange={(event) => setEdits((current) => ({ ...current, expiry: event.target.value }))}
               />
             ) : null}
             <Checkbox
-              label="Confirm with the development-only step-up"
+              label={t("sharing.stepUp.label")}
               checked={edits.stepUp}
               onCheckedChange={(checked) => setEdits((current) => ({ ...current, stepUp: checked === true }))}
-              helpText="Sharing changes need a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses the change until passkey step-up is available."
+              helpText={t("sharing.stepUp.helpSharing")}
             />
           </>
         ) : null}
         {stale ? (
-          <StatusMessage tone="warning" title="This share changed since you opened it" actions={<Button size="sm" variant="secondary" onClick={() => void reload()}>Reload share</Button>}>
-            Nothing was saved. Reload to see the current role, fields and expiry, then make your change again.
+          <StatusMessage tone="warning" title={t("sharing.edit.staleTitle")} actions={<Button size="sm" variant="secondary" onClick={() => void reload()}>{t("sharing.edit.reload")}</Button>}>
+            {t("sharing.edit.staleBody")}
           </StatusMessage>
         ) : null}
         {organizationMoved ? (
-          <StatusMessage tone="warning" title="Access in this organization changed while you were editing">
-            Nothing was saved and the change was not retried. Review the share and save again if it is still needed.
+          <StatusMessage tone="warning" title={t("sharing.edit.organizationMovedTitle")}>
+            {t("sharing.edit.organizationMovedBody")}
           </StatusMessage>
         ) : null}
         {save.isError && !stale && !organizationMoved ? <ErrorPanel error={save.error} /> : null}

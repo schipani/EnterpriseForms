@@ -1,4 +1,5 @@
 import type { FieldSearchCapabilitiesResponse, FieldSearchCapabilityField, FieldSearchCondition, FieldSearchRequest } from "@enterpriseforms/api-client";
+import { lookup, t } from "../i18n";
 
 /**
  * Advanced Search condition state (Phase C7). Conditions are always combined with AND (V1, decision C-56 D6); there is no
@@ -74,31 +75,18 @@ export function arity(operator: string | undefined): Arity {
   return operator === "isTrue" || operator === "isFalse" ? "none" : operator === "between" ? "range" : "single";
 }
 
-const LABELS: Record<string, string> = {
-  equals: "Equals",
-  startsWith: "Starts with",
-  contains: "Contains",
-  greaterThan: "Greater than",
-  greaterThanOrEqual: "Greater than or equal to",
-  lessThan: "Less than",
-  lessThanOrEqual: "Less than or equal to",
-  between: "Between (inclusive)",
-  before: "Before",
-  after: "After",
-  is: "Is",
-  includes: "Includes",
-  isTrue: "Is Yes",
-  isFalse: "Is No",
-};
-
+/**
+ * The display label of an operator code (C14: from the catalog, in the rendered interface language). The operator code itself
+ * is what the server receives; the label is presentation only. An unknown code is shown as the code.
+ */
 export function operatorLabel(operator: string, valueType: string | undefined): string {
   if (operator === "equals" && valueType === "Date") {
-    return "On";
+    return t("search.operator.equalsDate");
   }
   if (operator === "equals" && valueType === "String") {
-    return "Is exactly";
+    return t("search.operator.equalsString");
   }
-  return LABELS[operator] ?? operator;
+  return lookup(`search.operator.${operator}`) ?? operator;
 }
 
 const DECIMAL = /^-?\d{1,28}(\.\d{1,10})?$/;
@@ -109,52 +97,53 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export function validateCondition(condition: ConditionDraft, capabilities: FieldSearchCapabilitiesResponse | undefined): ConditionErrors {
   const field = fieldFor(capabilities, condition.fieldDefinitionId);
   if (!field) {
-    return { field: "Choose a field." };
+    return { field: t("search.validation.chooseField") };
   }
   if (!condition.operator || !field.operators.includes(condition.operator)) {
-    return { operator: "Choose a condition." };
+    return { operator: t("search.validation.chooseCondition") };
   }
   const kind = arity(condition.operator);
   if (kind === "none") {
     return {};
   }
-  const check = (text: string, label: string): string | undefined => {
+  const check = (text: string, missing: string): string | undefined => {
     const trimmed = text.trim();
     if (trimmed === "") {
-      return `Enter ${label}.`;
+      return missing;
     }
     switch (field.valueType) {
       case "String": {
         const maximum = Number(field.maximumTextLength ?? 200);
         const minimum = condition.operator === "contains" || condition.operator === "startsWith" ? Number(field.minimumTextLength ?? 3) : 1;
-        return trimmed.length < minimum ? `Enter at least ${minimum} characters.` : text.length > maximum ? `Enter at most ${maximum} characters.` : undefined;
+        return trimmed.length < minimum ? t("search.validation.textTooShort", { count: minimum }) : text.length > maximum ? t("search.validation.textTooLong", { count: maximum }) : undefined;
       }
       case "Integer":
-        return INTEGER.test(trimmed) ? undefined : "Enter a whole number without separators, for example 1250.";
+        // The example is the literal input shape (no separators), so it is not locale-formatted.
+        return INTEGER.test(trimmed) ? undefined : t("search.validation.wholeNumber", { example: "1250" });
       case "Decimal":
-        return DECIMAL.test(trimmed) ? undefined : "Enter a number using a dot for decimals and no separators, for example 1250.75.";
+        return DECIMAL.test(trimmed) ? undefined : t("search.validation.decimalNumber", { example: "1250.75" });
       case "Date":
-        return DATE.test(trimmed) ? undefined : "Enter a date.";
+        return DATE.test(trimmed) ? undefined : t("search.validation.date");
       case "DateTime":
-        return Number.isNaN(Date.parse(trimmed)) ? "Enter a date and time." : undefined;
+        return Number.isNaN(Date.parse(trimmed)) ? t("search.validation.dateTime") : undefined;
       case "Option":
-        return field.options.some((option) => option.fieldOptionId === trimmed) ? undefined : "Choose an option.";
+        return field.options.some((option) => option.fieldOptionId === trimmed) ? undefined : t("search.validation.chooseOption");
       default:
         return undefined;
     }
   };
   if (kind === "range") {
     const errors: ConditionErrors = {};
-    const lower = check(condition.lowerBound, "the lower bound");
-    const upper = check(condition.upperBound, "the upper bound");
+    const lower = check(condition.lowerBound, t("search.validation.enterLowerBound"));
+    const upper = check(condition.upperBound, t("search.validation.enterUpperBound"));
     if (lower) errors.lowerBound = lower;
     if (upper) errors.upperBound = upper;
     if (!lower && !upper && compare(field.valueType, condition.lowerBound.trim(), condition.upperBound.trim()) > 0) {
-      errors.upperBound = "The upper bound must not be before the lower bound.";
+      errors.upperBound = t("search.validation.boundsReversed");
     }
     return errors;
   }
-  const value = check(condition.value, "a value");
+  const value = check(condition.value, t("search.validation.enterValue"));
   return value ? { value } : {};
 }
 

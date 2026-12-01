@@ -1,10 +1,39 @@
 import type { FieldSearchConfigurationResponse, FieldSearchStatusResponse } from "@enterpriseforms/api-client";
 import { presentError, useApi } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Checkbox, helpTextClass, legendClass, LoadingBlock, StatusMessage, TextInput } from "@enterpriseforms/ui";
+import { Badge, Button, Checkbox, helpTextClass, legendClass, LoadingBlock, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { lookup, t, useText } from "../i18n";
 import { operatorLabel } from "./conditionModel";
+
+/** C14: the sentence shown for an encrypted field (was the `ENCRYPTED_NOT_SEARCHABLE` constant), in the interface language. */
+export function encryptedNotSearchableText(): string {
+  return t("search.field.encryptedNotSearchable");
+}
+
+type Tone = "success" | "neutral" | "warning";
+
+/** Eligibility codes the catalog describes (each has `search.eligibility.<code>.label` and `.detail`). */
+const ELIGIBILITY_TONE: Record<string, Tone> = {
+  Eligible: "success",
+  Encrypted: "neutral",
+  ClassificationNotPermitted: "neutral",
+  OrganizationSearchDisabled: "warning",
+  OrganizationPolicyMissing: "warning",
+  ProtectionPending: "warning",
+  TypeNotSearchable: "neutral",
+};
+
+const APPROVAL_TONE: Record<string, Tone> = { None: "neutral", Active: "success", Withdrawn: "neutral", Invalidated: "warning" };
+
+function isNotFound(error: unknown): boolean {
+  return presentError(error).kind === "not-found";
+}
+
+export function fieldSearchKey(formDefinitionId: string) {
+  return ["forms", formDefinitionId, "field-search"];
+}
 
 /**
  * Phase C7 M2 (AC-6): the "Search" section of Configure Field. Everything shown is the Authorization Authority's view of
@@ -18,51 +47,19 @@ import { operatorLabel } from "./conditionModel";
  * Where the environment enables it, a security administrator can approve searching its latest retained values (a separate,
  * explicit retained-field approval; earlier revisions are never searched). Removing a field still ends its normal approval.
  */
-export const ENCRYPTED_NOT_SEARCHABLE = "Encrypted for privacy — not searchable.";
-export const NO_LONGER_IN_THE_FORM = "No longer in the form";
-
-const ELIGIBILITY: Record<string, { tone: "success" | "neutral" | "warning"; label: string; detail: string }> = {
-  Eligible: { tone: "success", label: "Can be approved", detail: "A plaintext Public or Internal field. A security administrator can approve it for Advanced Search." },
-  Encrypted: { tone: "neutral", label: "Not searchable", detail: `${ENCRYPTED_NOT_SEARCHABLE} Its values are stored as authenticated ciphertext and cannot be searched (ADR-PB-004).` },
-  ClassificationNotPermitted: { tone: "neutral", label: "Not searchable", detail: "Confidential and Restricted values cannot be searched in this release, and this field's classification is below what the organization allows for searching." },
-  OrganizationSearchDisabled: { tone: "warning", label: "Not permitted by policy", detail: "The organization's data-protection policy does not permit search approvals. The organization owner can change this under Organization settings." },
-  OrganizationPolicyMissing: { tone: "warning", label: "No organization policy", detail: "The organization has not published a data-protection policy to the Authorization Authority, so no field can be approved." },
-  ProtectionPending: { tone: "warning", label: "Protection change in progress", detail: "This field's protection is changing. It cannot be approved until the change has completed and the form is published again." },
-  TypeNotSearchable: { tone: "neutral", label: "Not searchable", detail: "Fields of this type cannot be searched." },
-};
-
-const APPROVAL: Record<string, { tone: "success" | "neutral" | "warning"; label: string }> = {
-  None: { tone: "neutral", label: "Not approved" },
-  Active: { tone: "success", label: "Approved" },
-  Withdrawn: { tone: "neutral", label: "Approval withdrawn" },
-  Invalidated: { tone: "warning", label: "Approval no longer valid" },
-};
-
-const INVALIDATION: Record<string, string> = {
-  FIELD_STRENGTHENED: "The field's protection was strengthened after it was approved.",
-  FORM_VERSION_CHANGED: "A later published version changed or removed this field (type, classification, protection, label or choices).",
-  ORGANIZATION_POLICY_CHANGED: "The organization's data-protection policy changed after it was approved.",
-};
-
-function isNotFound(error: unknown): boolean {
-  return presentError(error).kind === "not-found";
-}
-
-export function fieldSearchKey(formDefinitionId: string) {
-  return ["forms", formDefinitionId, "field-search"];
-}
-
 export function FieldSearchSection({ formDefinitionId, fieldDefinitionId }: { formDefinitionId: string; fieldDefinitionId: string }) {
+  const t = useText();
+  const formatter = useFormatter();
   const api = useApi();
   const configuration = useQuery({ queryKey: fieldSearchKey(formDefinitionId), queryFn: ({ signal }) => api.forms.fieldSearch(formDefinitionId, signal).then((r) => r.result), retry: (count, error) => !isNotFound(error) && count < 2 });
 
   if (configuration.isPending) {
-    return <LoadingBlock label="Reading search settings from the Authorization Authority" />;
+    return <LoadingBlock label={t("search.field.loading")} />;
   }
   if (configuration.isError) {
     return isNotFound(configuration.error) ? (
-      <StatusMessage tone="info" title="Search settings are not available to you">
-        Search settings are shown to designers of this form and to security administrators.
+      <StatusMessage tone="info" title={t("search.field.notAvailableTitle")}>
+        {t("search.field.notAvailableBody")}
       </StatusMessage>
     ) : (
       <ErrorPanel error={configuration.error} onRetry={() => void configuration.refetch()} />
@@ -73,14 +70,14 @@ export function FieldSearchSection({ formDefinitionId, fieldDefinitionId }: { fo
   const status = data.fields.find((candidate) => candidate.fieldDefinitionId === fieldDefinitionId);
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted">Which fields can be used in Advanced Search is decided by the Authorization Authority, field by field, for the latest published version of this form. Searching itself is not turned on yet.</p>
+      <p className="text-sm text-muted">{t("search.field.intro")}</p>
       {data.registeredFormVersionNumber === null ? (
-        <StatusMessage tone="info" title="Publish this form first">
-          Only fields of a published version registered with the Authorization Authority can be approved for search.
+        <StatusMessage tone="info" title={t("search.field.publishFirstTitle")}>
+          {t("search.field.publishFirstBody")}
         </StatusMessage>
       ) : status === undefined ? (
-        <StatusMessage tone="info" title="Not in the published version">
-          {`This field is not part of published version ${data.registeredFormVersionNumber}. Publish the form to include it.`}
+        <StatusMessage tone="info" title={t("search.field.notInVersionTitle")}>
+          {t("search.field.notInVersionBody", { version: formatter.number(Number(data.registeredFormVersionNumber)) })}
         </StatusMessage>
       ) : (
         <>
@@ -95,50 +92,60 @@ export function FieldSearchSection({ formDefinitionId, fieldDefinitionId }: { fo
 
 /** C-188 (D-H9): a field of an earlier published version that the latest version no longer places. */
 function RetainedFieldNotice({ status }: { status: FieldSearchStatusResponse }) {
+  const t = useText();
+  const formatter = useFormatter();
   const lastPlaced = status.lastPlacedVersionNumber === null || status.lastPlacedVersionNumber === undefined ? null : Number(status.lastPlacedVersionNumber);
   return (
-    <StatusMessage tone="info" title={NO_LONGER_IN_THE_FORM}>
-      {lastPlaced === null ? "The latest published version does not include this field." : `Last included in published version ${lastPlaced}; the latest published version does not include it.`}{" "}
-      Its stored values are kept. Searching it needs a separate approval for retained values, and searches cover only each record's latest retained value — never earlier revisions.
+    <StatusMessage tone="info" title={t("search.field.noLongerInForm")}>
+      {lastPlaced === null ? t("search.field.retainedNotInLatest") : t("search.field.retainedLastPlaced", { version: formatter.number(lastPlaced) })} {t("search.field.retainedKept")}
     </StatusMessage>
   );
 }
 
 function FieldSearchFacts({ status, versionNumber }: { status: FieldSearchStatusResponse; versionNumber: number }) {
+  const t = useText();
+  const formatter = useFormatter();
   const encrypted = status.protectionMode === "ApplicationEncrypted";
-  const eligibility = ELIGIBILITY[status.eligibility] ?? { tone: "neutral" as const, label: status.eligibility, detail: "This field cannot be approved for search." };
-  const approval = APPROVAL[status.approvalState] ?? { tone: "neutral" as const, label: status.approvalState };
+  // Codes select the text; an unknown (newer) code is shown as the code itself, never guessed.
+  const eligibility = {
+    tone: ELIGIBILITY_TONE[status.eligibility] ?? ("neutral" as const),
+    label: lookup(`search.eligibility.${status.eligibility}.label`) ?? status.eligibility,
+    detail: lookup(`search.eligibility.${status.eligibility}.detail`) ?? t("search.eligibility.other.detail"),
+  };
+  const approval = { tone: APPROVAL_TONE[status.approvalState] ?? ("neutral" as const), label: lookup(`search.approvalState.${status.approvalState}`) ?? status.approvalState };
+  const operatorList = (operators: readonly string[]) => operators.map((operator) => operatorLabel(operator, status.fieldDataType)).join(", ");
   return (
     <dl className="grid grid-cols-1 gap-x-4 gap-y-3 text-sm sm:grid-cols-[max-content_1fr]">
-      <dt className="font-medium">Classification</dt>
-      <dd className="m-0">{status.fieldClassification}</dd>
-      <dt className="font-medium">Protection</dt>
+      <dt className="font-medium">{t("search.field.classification")}</dt>
+      <dd className="m-0">{lookup(`search.classification.${status.fieldClassification}`) ?? status.fieldClassification}</dd>
+      <dt className="font-medium">{t("search.field.protection")}</dt>
       <dd className="m-0">
-        <Badge tone={encrypted ? "success" : "warning"}>{encrypted ? "Encrypted" : "Plaintext"}</Badge>
-        {encrypted ? <p className="m-0 mt-1 font-medium">{ENCRYPTED_NOT_SEARCHABLE}</p> : null}
+        <Badge tone={encrypted ? "success" : "warning"}>{encrypted ? t("search.field.encrypted") : t("search.field.plaintext")}</Badge>
+        {encrypted ? <p className="m-0 mt-1 font-medium">{t("search.field.encryptedNotSearchable")}</p> : null}
       </dd>
-      <dt className="font-medium">Search eligibility</dt>
+      <dt className="font-medium">{t("search.field.eligibilityTerm")}</dt>
       <dd className="m-0">
         <Badge tone={eligibility.tone}>{eligibility.label}</Badge>
         <p className="m-0 mt-1 text-muted">{eligibility.detail}</p>
       </dd>
-      <dt className="font-medium">Conditions</dt>
-      <dd className="m-0">{status.permittedOperators.length > 0 ? status.permittedOperators.map((operator) => operatorLabel(operator, status.fieldDataType)).join(", ") : "None"}</dd>
-      <dt className="font-medium">Approval</dt>
+      <dt className="font-medium">{t("search.field.conditionsTerm")}</dt>
+      <dd className="m-0">{status.permittedOperators.length > 0 ? operatorList(status.permittedOperators) : t("search.field.noConditions")}</dd>
+      <dt className="font-medium">{t("search.field.approvalTerm")}</dt>
       <dd className="m-0">
         <Badge tone={approval.tone}>{approval.label}</Badge>
         {status.approvalState === "Active" && status.approvalScope === "RetainedField" ? (
-          <p className="m-0 mt-1 text-muted">{`Approved for its latest retained values: ${status.approvedOperators.map((operator) => operatorLabel(operator, status.fieldDataType)).join(", ")}.`}</p>
+          <p className="m-0 mt-1 text-muted">{t("search.field.approvedRetained", { operators: operatorList(status.approvedOperators) })}</p>
         ) : status.approvalState === "Active" ? (
-          <p className="m-0 mt-1 text-muted">{`Approved for version ${versionNumber}: ${status.approvedOperators.map((operator) => operatorLabel(operator, status.fieldDataType)).join(", ")}.`}</p>
+          <p className="m-0 mt-1 text-muted">{t("search.field.approvedVersion", { version: formatter.number(versionNumber), operators: operatorList(status.approvedOperators) })}</p>
         ) : null}
-        {status.approvalState === "Invalidated" ? <p className="m-0 mt-1 text-muted">{INVALIDATION[status.invalidationReason ?? ""] ?? "The approval no longer matches the field."} A security administrator can review and approve it again.</p> : null}
+        {status.approvalState === "Invalidated" ? <p className="m-0 mt-1 text-muted">{t("search.field.invalidatedReview", { reason: lookup(`search.field.invalidation.${status.invalidationReason ?? ""}`) ?? t("search.field.invalidation.other") })}</p> : null}
       </dd>
     </dl>
   );
 }
 
 function ApprovalControls({ formDefinitionId, data, status }: { formDefinitionId: string; data: FieldSearchConfigurationResponse; status: FieldSearchStatusResponse }) {
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const [operators, setOperators] = useState<string[]>(() => [...status.permittedOperators]);
@@ -171,7 +178,7 @@ function ApprovalControls({ formDefinitionId, data, status }: { formDefinitionId
   });
 
   if (!data.canApprove) {
-    return <p className="text-sm text-muted">Approving a field for search is done by a security administrator. You can see the field's search status here but cannot change it.</p>;
+    return <p className="text-sm text-muted">{t("search.approval.cannotApprove")}</p>;
   }
 
   const active = status.approvalState === "Active";
@@ -180,35 +187,35 @@ function ApprovalControls({ formDefinitionId, data, status }: { formDefinitionId
     <div className="flex flex-col gap-4 border-t border-line pt-4">
       {active ? (
         <fieldset className="flex flex-col gap-3 rounded-control border border-line p-3">
-          <legend className={`px-1 ${legendClass}`}>Withdraw approval</legend>
-          <p className={`m-0 ${helpTextClass}`}>Withdrawing takes effect immediately for every searcher. It does not change the field or its values.</p>
-          <TextInput label="Reason" value={withdrawReason} required maxLength={500} onChange={(event) => setWithdrawReason(event.target.value)} helpText="Recorded with the change (1 to 500 characters)." />
+          <legend className={`px-1 ${legendClass}`}>{t("search.approval.withdrawLegend")}</legend>
+          <p className={`m-0 ${helpTextClass}`}>{t("search.approval.withdrawHelp")}</p>
+          <TextInput label={t("search.approval.reason")} value={withdrawReason} required maxLength={500} onChange={(event) => setWithdrawReason(event.target.value)} helpText={t("search.approval.reasonHelp")} />
           {withdraw.error ? <ErrorPanel error={withdraw.error} /> : null}
           <div>
             <Button variant="secondary" size="sm" disabled={withdrawReason.trim() === ""} busy={withdraw.isPending} onClick={() => withdraw.mutate()}>
-              Withdraw search approval
+              {t("search.approval.withdraw")}
             </Button>
           </div>
         </fieldset>
       ) : null}
       {!active && eligible && retained && !data.retainedFieldApprovalsEnabled ? (
-        <StatusMessage tone="info" title="Searching removed fields is not enabled here">
-          Approving the retained values of a field that is no longer in the form is turned off in this environment.
+        <StatusMessage tone="info" title={t("search.approval.retainedDisabledTitle")}>
+          {t("search.approval.retainedDisabledBody")}
         </StatusMessage>
       ) : null}
       {!active && eligible && (!retained || data.retainedFieldApprovalsEnabled) ? (
         <fieldset className="flex flex-col gap-3 rounded-control border border-line p-3" aria-describedby={data.approvalOperational ? undefined : "field-search-approval-unavailable"}>
-          <legend className={`px-1 ${legendClass}`}>{retained ? "Approve searching retained values" : "Approve for search"}</legend>
-          {retained ? <p className={`m-0 ${helpTextClass}`}>Searches will find each record's latest retained value of this field. Earlier revisions are never searched.</p> : null}
+          <legend className={`px-1 ${legendClass}`}>{retained ? t("search.approval.approveRetainedLegend") : t("search.approval.approveLegend")}</legend>
+          {retained ? <p className={`m-0 ${helpTextClass}`}>{t("search.approval.retainedHelp")}</p> : null}
           {!data.approvalOperational ? (
             <div id="field-search-approval-unavailable">
-              <StatusMessage tone="info" title="Approval is not available in this environment">
-                Approving a field for search needs a fresh passkey confirmation (step-up), which is not available yet (PB-08). Until then the Authorization Authority refuses every approval here.
+              <StatusMessage tone="info" title={t("search.approval.unavailableTitle")}>
+                {t("search.approval.unavailableBody")}
               </StatusMessage>
             </div>
           ) : null}
           <fieldset className="flex flex-col gap-2" disabled={!data.approvalOperational}>
-            <legend className={legendClass}>Allowed conditions</legend>
+            <legend className={legendClass}>{t("search.approval.allowedConditions")}</legend>
             {status.permittedOperators.map((operator) => (
               <Checkbox
                 key={operator}
@@ -219,19 +226,19 @@ function ApprovalControls({ formDefinitionId, data, status }: { formDefinitionId
               />
             ))}
           </fieldset>
-          <TextInput label="Approval reference" value={reference} required maxLength={200} disabled={!data.approvalOperational} onChange={(event) => setReference(event.target.value)} helpText="Identifies the governance decision that approved searching this field (1 to 200 characters)." />
+          <TextInput label={t("search.approval.reference")} value={reference} required maxLength={200} disabled={!data.approvalOperational} onChange={(event) => setReference(event.target.value)} helpText={t("search.approval.referenceHelp")} />
           {data.approvalOperational ? (
             <Checkbox
-              label="Confirm with the development-only step-up"
+              label={t("search.approval.developmentStepUp")}
               checked={stepUp}
               onCheckedChange={(checked) => setStepUp(checked === true)}
-              helpText="This is a synthetic stand-in for a passkey confirmation that exists only in local development and test. It proves nothing about the person and can never be enabled in staging or production."
+              helpText={t("search.approval.developmentStepUpHelp")}
             />
           ) : null}
           {approve.error ? <ErrorPanel error={approve.error} /> : null}
           <div>
             <Button size="sm" disabled={!data.approvalOperational || operators.length === 0 || reference.trim() === "" || !stepUp} busy={approve.isPending} onClick={() => approve.mutate()}>
-              {retained ? "Approve retained values" : "Approve for search"}
+              {retained ? t("search.approval.approveRetained") : t("search.approval.approve")}
             </Button>
           </div>
         </fieldset>

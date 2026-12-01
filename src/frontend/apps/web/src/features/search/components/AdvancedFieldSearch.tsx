@@ -1,6 +1,8 @@
 import type { FieldSearchCapabilitiesResponse, FieldSearchCapabilityField } from "@enterpriseforms/api-client";
 import { ActionIcons, Badge, Button, helpTextClass, LoadingBlock, Select, StatusMessage, TextInput } from "@enterpriseforms/ui";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useText } from "../i18n";
+import { withElement } from "../i18n/formName";
 import { addCondition, arity, fieldFor, maximumConditions, newCondition, operatorLabel, removeCondition, setField, setOperator, setValue, validateConditions, type ConditionDraft, type ConditionErrors } from "./conditionModel";
 
 export interface AdvancedFieldSearchProps {
@@ -32,6 +34,7 @@ export interface AdvancedFieldSearchProps {
  * trusted execution not enabled) every control is disabled and the reason is stated — nothing is searched.
  */
 export function AdvancedFieldSearch({ formSelected, capabilities, loading, loadFailed, onRetryLoad, onSearch, searching, defaultExpanded = false, collapsible = true, notice }: AdvancedFieldSearchProps) {
+  const t = useText();
   const headingId = useId();
   const panelId = useId();
   const unavailableId = useId();
@@ -76,15 +79,18 @@ export function AdvancedFieldSearch({ formSelected, capabilities, loading, loadF
   };
   const unavailableReason = !formSelected ? null : loading ? null : loadFailed ? "failed" : capabilities && !capabilities.fieldValueSearchAvailable ? (capabilities.unavailableReasonCode ?? "UNAVAILABLE") : null;
   const notSearchable = capabilities?.notSearchableFields ?? [];
+  // Field labels are form content (the projected layout's labels), shown as given and bidi-isolated; the reason is a code.
+  const encryptedLabels = notSearchable.filter((field) => field.reasonCode === "ENCRYPTED").map((field) => field.displayLabel);
+  const notApprovedLabels = notSearchable.filter((field) => field.reasonCode !== "ENCRYPTED").map((field) => field.displayLabel);
 
   return (
     <section aria-labelledby={headingId} className={stacked ? "flex flex-col gap-4" : "flex flex-col gap-3 border-t border-input pt-4"}>
       <h3 id={headingId} className="m-0 text-base font-semibold">
         {collapsible ? (
           <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded((open) => !open)} className="flex min-h-control w-full items-center justify-between gap-3 rounded-control px-1 text-left">
-            <span>Advanced Search</span>
+            <span>{t("search.advanced.heading")}</span>
             <span className="flex items-center gap-2">
-              {unavailableReason ? <Badge tone="neutral">Not available yet</Badge> : null}
+              {unavailableReason ? <Badge tone="neutral">{t("search.advanced.notAvailableBadge")}</Badge> : null}
               <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-4 w-4 transition-transform ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M4 6l4 4 4-4" />
               </svg>
@@ -93,51 +99,51 @@ export function AdvancedFieldSearch({ formSelected, capabilities, loading, loadF
         ) : (
           <span className="flex items-center gap-2">
             <ActionIcons.filters aria-hidden="true" focusable="false" strokeWidth={2} className="h-[1.125rem] w-[1.125rem] shrink-0" />
-            <span>Advanced Search</span>
-            {unavailableReason ? <Badge tone="neutral">Not available yet</Badge> : null}
+            <span>{t("search.advanced.heading")}</span>
+            {unavailableReason ? <Badge tone="neutral">{t("search.advanced.notAvailableBadge")}</Badge> : null}
           </span>
         )}
       </h3>
       <div id={panelId} hidden={!expanded} className="flex flex-col gap-4">
-        <p className={helpTextClass}>Find records of the selected form by the values of approved fields. Every condition must match.</p>
+        <p className={helpTextClass}>{t("search.advanced.intro")}</p>
         {notice}
         {!formSelected ? (
-          <StatusMessage tone="info" title="Choose a form first">
-            Advanced Search looks inside the records of one form. Choose it in the Form filter above.
+          <StatusMessage tone="info" title={t("search.advanced.chooseFormTitle")}>
+            {t("search.advanced.chooseFormBody")}
           </StatusMessage>
         ) : null}
-        {formSelected && loading ? <LoadingBlock label="Loading searchable fields" /> : null}
+        {formSelected && loading ? <LoadingBlock label={t("search.advanced.loadingFields")} /> : null}
         {unavailableReason === "failed" ? (
-          <StatusMessage tone="danger" title="Searchable fields could not be loaded" actions={onRetryLoad ? <Button variant="secondary" size="sm" onClick={onRetryLoad}>Try again</Button> : undefined}>
-            No fields are offered until the server says which ones may be searched.
+          <StatusMessage tone="danger" title={t("search.advanced.loadFailedTitle")} actions={onRetryLoad ? <Button variant="secondary" size="sm" onClick={onRetryLoad}>{t("search.advanced.tryAgain")}</Button> : undefined}>
+            {t("search.advanced.loadFailedBody")}
           </StatusMessage>
         ) : null}
         {unavailableReason && unavailableReason !== "failed" ? (
           <div id={unavailableId}>
-            <StatusMessage tone="info" title="Advanced field search is not available yet">
+            <StatusMessage tone="info" title={t("search.advanced.unavailableTitle")}>
               {unavailableReason === "TRUSTED_SEARCH_NOT_ENABLED"
-                ? "Searching inside records is turned off until the Authorization Authority can verify that results are complete and that only approved fields are searched. Nothing is searched here. To find one record, use Search records above with its reference or ID."
+                ? t("search.advanced.unavailable.TRUSTED_SEARCH_NOT_ENABLED")
                 : unavailableReason === "FORM_PUBLICATION_PENDING"
-                  ? "A new version of this form has been published but is not yet registered with the Authorization Authority, so none of its fields can be searched until it is. A designer of the form can retry the registration. To find one record, use Search records above with its reference or ID."
-                  : "Searching inside the records of this form is not available. To find one record, use Search records above with its reference or ID."}
+                  ? t("search.advanced.unavailable.FORM_PUBLICATION_PENDING")
+                  : t("search.advanced.unavailable.other")}
             </StatusMessage>
           </div>
         ) : null}
         {composable && !available ? (
-          <p className={helpTextClass}>You can choose approved fields and conditions to see what can be searched, but nothing is searched until trusted search is turned on.</p>
+          <p className={helpTextClass}>{t("search.advanced.composeOnly")}</p>
         ) : null}
         {available && fields.length === 0 ? (
-          <StatusMessage tone="info" title="No fields can be searched in this form">
-            None of this form's fields are approved for searching, or you cannot search them.
+          <StatusMessage tone="info" title={t("search.advanced.noFieldsTitle")}>
+            {t("search.advanced.noFieldsBody")}
           </StatusMessage>
         ) : null}
         {notSearchable.length > 0 ? (
           <p className={helpTextClass}>
-            {notSearchable.some((field) => field.reasonCode === "ENCRYPTED") ? <>Encrypted for privacy — not searchable: {notSearchable.filter((field) => field.reasonCode === "ENCRYPTED").map((field) => field.displayLabel).join(", ")}. </> : null}
-            {notSearchable.some((field) => field.reasonCode !== "ENCRYPTED") ? <>Not approved for searching: {notSearchable.filter((field) => field.reasonCode !== "ENCRYPTED").map((field) => field.displayLabel).join(", ")}.</> : null}
+            {encryptedLabels.length > 0 ? <>{withElement(t("search.advanced.encryptedFields", { fields: "{fields}" }), "fields", <FieldLabels labels={encryptedLabels} />)} </> : null}
+            {notApprovedLabels.length > 0 ? withElement(t("search.advanced.notApprovedFields", { fields: "{fields}" }), "fields", <FieldLabels labels={notApprovedLabels} />) : null}
           </p>
         ) : null}
-        <form onSubmit={submit} noValidate aria-label="Advanced Search conditions" className="flex flex-col gap-4">
+        <form onSubmit={submit} noValidate aria-label={t("search.advanced.conditionsLabel")} className="flex flex-col gap-4">
           {conditions.map((condition, index) => (
             <ConditionRow
               key={condition.key}
@@ -158,13 +164,13 @@ export function AdvancedFieldSearch({ formSelected, capabilities, loading, loadF
           <div className="flex flex-col gap-1.5">
             <div className={stacked ? "flex flex-col gap-3 [&>button]:w-full" : "flex flex-wrap items-start gap-2"}>
               <Button type="button" variant="secondary" icon={ActionIcons.add} disabled={!composable || conditions.length >= maximum} onClick={() => update(addCondition(conditions, maximum))} aria-describedby={unavailableReason ? unavailableId : undefined}>
-                Add condition
+                {t("search.advanced.addCondition")}
               </Button>
               <Button type="submit" icon={ActionIcons.search} disabled={!executable} busy={Boolean(searching)} aria-describedby={unavailableReason ? unavailableId : undefined}>
-                Search records
+                {t("search.advanced.searchRecords")}
               </Button>
             </div>
-            {composable ? <p className={helpTextClass}>{conditions.length >= maximum ? `You can use up to ${maximum} conditions.` : `Up to ${maximum} conditions; all of them must match.`}</p> : null}
+            {composable ? <p className={helpTextClass}>{conditions.length >= maximum ? t("search.advanced.maximumReached", { count: maximum }) : t("search.advanced.maximumHint", { count: maximum })}</p> : null}
           </div>
         </form>
       </div>
@@ -189,6 +195,7 @@ interface ConditionRowProps {
 }
 
 function ConditionRow({ number, condition, field, fields, enabled, errors, removable, stacked, onFieldChange, onOperatorChange, onValueChange, onRemove }: ConditionRowProps) {
+  const t = useText();
   const kind = arity(condition.operator);
   const bare = stacked && !removable;
   const columns = stacked ? "grid-cols-1" : "sm:grid-cols-2";
@@ -199,21 +206,21 @@ function ConditionRow({ number, condition, field, fields, enabled, errors, remov
   };
   return (
     <fieldset className={`flex min-w-0 flex-col gap-3 ${bare ? "border-0 p-0" : "rounded-control border border-input p-3"}`}>
-      <legend className={bare ? "sr-only" : "px-1 text-sm font-semibold text-body"}>Condition {number}</legend>
+      <legend className={bare ? "sr-only" : "px-1 text-sm font-semibold text-body"}>{t("search.advanced.conditionLegend", { number })}</legend>
       <div className={`grid items-start gap-x-4 gap-y-3 ${columns}`}>
         <Select
-          label="Field"
+          label={t("search.advanced.fieldLabel")}
           value={condition.fieldDefinitionId}
-          placeholder={enabled ? (fields.length > 0 ? "Choose a field" : "No searchable fields") : "No searchable fields"}
-          options={fields.map((candidate) => ({ value: candidate.fieldDefinitionId, label: candidate.inCurrentVersion === false ? `${candidate.displayLabel} (no longer in the form)` : candidate.displayLabel }))}
+          placeholder={enabled && fields.length > 0 ? t("search.advanced.chooseField") : t("search.advanced.noSearchableFields")}
+          options={fields.map((candidate) => ({ value: candidate.fieldDefinitionId, label: candidate.inCurrentVersion === false ? t("search.advanced.fieldNoLongerInForm", { field: candidate.displayLabel }) : candidate.displayLabel }))}
           disabled={!enabled || fields.length === 0}
           error={errors.field}
           onValueChange={chosen(onFieldChange)}
         />
         <Select
-          label="Condition"
+          label={t("search.advanced.conditionLabel")}
           value={condition.operator}
-          placeholder={field ? "Choose a condition" : "Choose a field first"}
+          placeholder={field ? t("search.advanced.chooseCondition") : t("search.advanced.chooseFieldFirst")}
           options={(field?.operators ?? []).map((operator) => ({ value: operator, label: operatorLabel(operator, field?.valueType) }))}
           disabled={!enabled || !field}
           error={errors.operator}
@@ -222,18 +229,18 @@ function ConditionRow({ number, condition, field, fields, enabled, errors, remov
       </div>
       {kind === "range" && field ? (
         <div className={`grid items-start gap-x-4 gap-y-3 ${columns}`}>
-          <ValueControl label="From" field={field} text={condition.lowerBound} error={errors.lowerBound} enabled={enabled} onChange={(text) => onValueChange("lowerBound", text)} />
-          <ValueControl label="To" field={field} text={condition.upperBound} error={errors.upperBound} enabled={enabled} onChange={(text) => onValueChange("upperBound", text)} />
+          <ValueControl label={t("search.advanced.from")} field={field} text={condition.lowerBound} error={errors.lowerBound} enabled={enabled} onChange={(text) => onValueChange("lowerBound", text)} />
+          <ValueControl label={t("search.advanced.to")} field={field} text={condition.upperBound} error={errors.upperBound} enabled={enabled} onChange={(text) => onValueChange("upperBound", text)} />
         </div>
       ) : kind === "none" && field ? (
-        <p className={helpTextClass}>No value is needed for this condition.</p>
+        <p className={helpTextClass}>{t("search.advanced.noValueNeeded")}</p>
       ) : (
-        <ValueControl label="Value" field={field} text={condition.value} error={errors.value} enabled={enabled && Boolean(field)} onChange={(text) => onValueChange("value", text)} />
+        <ValueControl label={t("search.advanced.value")} field={field} text={condition.value} error={errors.value} enabled={enabled && Boolean(field)} onChange={(text) => onValueChange("value", text)} />
       )}
       {removable ? (
         <div>
-          <Button variant="ghost" size="sm" icon={ActionIcons.delete} aria-label={`Remove condition ${number}`} onClick={onRemove}>
-            Remove
+          <Button variant="ghost" size="sm" icon={ActionIcons.delete} aria-label={t("search.advanced.removeConditionLabel", { number })} onClick={onRemove}>
+            {t("search.advanced.remove")}
           </Button>
         </div>
       ) : null}
@@ -242,12 +249,13 @@ function ConditionRow({ number, condition, field, fields, enabled, errors, remov
 }
 
 function ValueControl({ label, field, text, error, enabled, onChange }: { label: string; field: FieldSearchCapabilityField | undefined; text: string; error: string | undefined; enabled: boolean; onChange: (text: string) => void }) {
+  const t = useText();
   if (field?.valueType === "Option") {
-    return <Select label={label} value={text || undefined} placeholder="Choose an option" options={field.options.map((option) => ({ value: option.fieldOptionId, label: option.displayText }))} disabled={!enabled} error={error} onValueChange={(value) => value !== "" && onChange(value)} />;
+    return <Select label={label} value={text || undefined} placeholder={t("search.advanced.chooseOption")} options={field.options.map((option) => ({ value: option.fieldOptionId, label: option.displayText }))} disabled={!enabled} error={error} onValueChange={(value) => value !== "" && onChange(value)} />;
   }
   const type = field?.valueType === "Date" ? "date" : field?.valueType === "DateTime" ? "datetime-local" : "text";
   const inputMode = field?.valueType === "Integer" ? "numeric" : field?.valueType === "Decimal" ? "decimal" : undefined;
-  const helpText = field?.valueType === "DateTime" ? "In your browser's time zone." : field?.valueType === "Decimal" ? "Use a dot for decimals, no thousands separators." : undefined;
+  const helpText = field?.valueType === "DateTime" ? t("search.advanced.dateTimeHelp") : field?.valueType === "Decimal" ? t("search.advanced.decimalHelp") : undefined;
   return (
     <TextInput
       label={label}
@@ -262,5 +270,19 @@ function ValueControl({ label, field, text, error, enabled, onChange }: { label:
       error={error}
       onChange={(event) => onChange(event.target.value)}
     />
+  );
+}
+
+/** Form-content field labels in a sentence: each label keeps its own direction (bidi-isolated), separated as in the source list. */
+function FieldLabels({ labels }: { labels: readonly string[] }) {
+  return (
+    <>
+      {labels.map((label, index) => (
+        <span key={`${index}:${label}`}>
+          {index > 0 ? ", " : null}
+          <bdi dir="auto">{label}</bdi>
+        </span>
+      ))}
+    </>
   );
 }

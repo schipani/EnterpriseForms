@@ -416,9 +416,16 @@ public sealed record ChildRecordSummaryResponse(Guid FormRecordId, long ListSort
 
 public sealed record UnlinkChildRecordRequest(string RemovalReason);
 
-public sealed record AuditEventResponse(Guid AuditEventId, DateTimeOffset EventOccurredOn, string EventCategory, string EventAction, string EventOutcome, Guid? ActorUserId, string? ActorDisplayName, string EventDescription, Guid CorrelationIdentifier, Guid? FileAttachmentId, Guid? TargetEntityId);
+/// <summary>
+/// One local audit event. C14: <c>SharedEdit</c> is true for a record edit committed by a share editor (false for another edit, null for any
+/// other action), from the event's <c>sharedEdit</c> metadata flag or, for older events, the server's fixed description; clients classify by it,
+/// never by <c>EventDescription</c> (stored evidence text).
+/// </summary>
+public sealed record AuditEventResponse(Guid AuditEventId, DateTimeOffset EventOccurredOn, string EventCategory, string EventAction, string EventOutcome, Guid? ActorUserId, string? ActorDisplayName, string EventDescription, Guid CorrelationIdentifier, Guid? FileAttachmentId, Guid? TargetEntityId,
+    bool? SharedEdit = null);
 
-public sealed record RecordActivityResponse(Guid FormRecordId, IReadOnlyList<AuditEventResponse> Events, string TrustNote);
+/// <summary>C14: <c>TrustNoteCode</c> is rendered by the client; <c>TrustNote</c> is a deprecated English fallback.</summary>
+public sealed record RecordActivityResponse(Guid FormRecordId, IReadOnlyList<AuditEventResponse> Events, string TrustNote, string? TrustNoteCode = null);
 
 // ---- Documents (B-05) ----
 

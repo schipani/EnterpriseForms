@@ -1,0 +1,64 @@
+# C14 lane L-PW (Playwright authoring) — requests and assumptions for the orchestrator
+
+Lane L-PW wrote the English/French browser specs only; it did not run Playwright or Docker. Everything below needs the orchestrator's
+check when the lanes are integrated and the specs run on the isolated stack (`E2E_PORT=5201`; never 5173/5199).
+
+## R-PW-1 — Console spec location (deviation from the brief, following the existing Console layout)
+
+The Platform Console specs live in `src/frontend/e2e-console/` and run with `playwright.console.config.ts` (Console Vite server,
+`/console-api` proxy, operator isolation proof). A `src/frontend/e2e/console-c14-*.spec.ts` file would be picked up by the main
+`playwright.config.ts` (testMatch `.*\.spec\.ts$`) and run against the business web app, where it cannot work. The Console spec is
+therefore `src/frontend/e2e-console/c14-console-language.spec.ts`. Please accept this file into the orchestrator-owned folder.
+
+## R-PW-2 — existing English spec that must change because the English wording intentionally changes (L-WEB-3)
+
+`src/frontend/e2e/regional-preferences.spec.ts` asserts the pre-C14 help text "…planned but not available yet…" on the two Language
+pages. C14 makes the interface translation available, and the L-WEB-3 catalogs replace that sentence
+(`userPreferences.language.help`, `organizations.language.help`). Exact change (once those catalog texts are final):
+
+- line 75 (`/app/user/language`): replace
+  `await expect(page.getByText(/planned but not available yet/)).toBeVisible();`
+  with
+  `await expect(page.getByText(/English and French/).first()).toBeVisible();`
+- line 96 (`/app/organization/language`): the same replacement.
+
+(`/English and French/` occurs in both new help texts as drafted by L-WEB-3; adjust if their final wording differs.) No other existing
+spec was edited by L-PW.
+
+## Assumptions about routes, hooks and controls (verify on the integrated tree)
+
+Specs locate controls by role, stable values and `data-*` hooks, and take every interface text from the catalogs at run time
+(`e2e/c14-catalogs.ts` parses `**/i18n/{en,fr}.ts` and `packages/i18n/src/catalogs/*/{en,fr}.ts`; keys of lanes not yet merged —
+`translationEditor.*` of L-PG036 — are looked up by key and fail with the key's name if absent).
+
+1. Form region: the renderer root carries `data-form-language`, `lang` and `dir` (L-PG036 `FormRenderer.tsx`); fallback texts carry
+   their own `lang`; grid cells carry `data-field-key="<fieldKey>"`; a field's validation message is a `[role=alert]` inside its cell.
+2. Form display language selector: `[data-form-language-selector] select` (native `<select>`, option `value` = code, own `lang`/`dir`),
+   on the record view (`/app/records/{id}`) **and** the record edit page (`/app/records/{id}/edit`); the choice is the URL parameter
+   `formLang` on both. Keyboard: Tab reaches it, ArrowDown changes the value (Chromium closed-select behaviour).
+3. Option lists opened from a form dropdown (Radix portal, outside the region) mark each option with the form language (`lang`).
+4. PG-036 route: `/app/forms/{id}/translations`, else `/app/designer/{id}/translations` (both tried; CLAUDE-DESIGN.MD lists the latter).
+   Controls: target language and preview language labelled `translationEditor.language.target` / `translationEditor.preview.language`;
+   rows are `listitem`s of the list named `translationEditor.table.caption`, each containing its source text and one textbox;
+   form-name editor: "add a language" control, `names.addButton`, inputs labelled `names.name`, `names.save`.
+5. Language preference page `/app/user/language`: mode radios with values `OrganizationDefault`/`BrowserDefault`/`Explicit`; the explicit
+   language either as radios with value = language code (L-WEB-3 draft) or a combobox of native names; save is the form's
+   `button[type=submit]`.
+6. Preferences/organization API: `GET/PUT /api/v1/me/preferences` and `GET/PUT /api/v1/organization/settings` with `If-Match: "<revision>"`.
+7. `<html lang>` is set from the browser language on `/login` (pre-sign-in) and from the resolved preference after sign-in; cross-tab
+   propagation reaches another tab of the same context without reload; another device re-resolves on `visibilitychange`/`focus`.
+8. Designer: rename dialog opened by the button whose English template is "Edit name of {…}" (dialog "Rename form", "Save name",
+   validation "Enter a form name."); "Save draft" sends `PUT /api/v1/form-definitions/{id}/draft` and a stale save is refused with a
+   Problem Details `title` code shown in `main [role=alert|status]`.
+9. Record tabs by URL: `?tab=history|activity|sharing`.
+10. Console: `data-testid="console-language"` group of two buttons named "English"/"Français" (`aria-pressed`), `localStorage`
+    `ef-console-language`, channel `ef-console-language`; a duplicate onboarding organization name is refused and rendered with
+    `console.error.organizationNameConflict.*` (assumes the Authority checks pending requests' names at creation).
+
+## Data setup the specs perform (no seed changes needed)
+
+All data is synthetic and unique per run, created through the business API by the dev-seed personas (designer, clerk, owner, security,
+reader) or the Console helpers (`createOrganization`). Personas' language preferences and the organization default language are
+restored (OrganizationDefault / `en`) in `finally`. The audit explorer content page needs a Security Auditor appointment (not done:
+the spec checks its French "no permission" state as the Security Administrator); two-organization re-resolution (AC-C14-25) is left to
+Stage B (the web dev login offers one organization).

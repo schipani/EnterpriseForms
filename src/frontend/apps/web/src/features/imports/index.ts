@@ -9,5 +9,5 @@ export { DryRunSummary, ImportReportLinks } from "./components/ImportReviewStep"
 export { ImportRunnerProvider, useImportRunner, useImportRunnerEntry } from "./runner";
 export { importKeys } from "./model/importKeys";
 export { IMPORT_CHUNK_BYTES, ImportRunner, backoffSeconds, classifyAdvanceFailure, isExecutableImport, isTerminalImport, newerImport, type ImportRunnerApi, type ImportRunnerEntry, type ImportRunnerOptions, type ImportRunnerPhase, type LockManagerLike as ImportLockManagerLike, type TransferState } from "./model/importRunner";
-export { IMPORT_PAUSE_STATEMENT, IMPORT_REPORT_LABELS, importCodeText, importErrorMessage, importFormatLabel, importRunnerStopText, importStateLabel, importStateTone, importStep, importStopText, importTitle, type ImportStep } from "./model/importText";
+export { importCodeText, importErrorMessage, importFormatLabel, importPauseStatement, importReportLabel, importRunnerStopText, importStateLabel, importStateTone, importStep, importStopText, importTitle, type ImportStep } from "./model/importText";
 export { parseImportCenterSearch, type ImportCenterSearch } from "./model/importSearch";

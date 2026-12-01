@@ -5,6 +5,25 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { formatInstant } from "../components/auditExplorerModel";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
+import {
+  AuditActionDescription,
+  AuditActorName,
+  AuditLinkLabel,
+  AuditMetadataValue,
+  AuditStatement,
+  AuditWithheldLabel,
+  AuditWithheldPolicy,
+  SLOT,
+  actorTypeLabel,
+  auditActionText,
+  auditMetadataLabelText,
+  categoryLabel,
+  interleave,
+  outcomeLabel,
+  receiptStateLabel,
+} from "../i18n/auditCodes";
+import { FormName } from "../i18n/formName";
 
 /**
  * PG-055 audit event detail (C8 M4-2). The server renders the event through its redaction catalog: allowlisted identifiers,
@@ -14,6 +33,7 @@ import { ErrorPanel } from "../../support";
  */
 export function AuditEventPage() {
   useFormatter();
+  const t = useText();
   const { auditEventId } = useParams({ strict: false }) as { auditEventId: string };
   const api = useApi();
   const session = useSession();
@@ -23,26 +43,26 @@ export function AuditEventPage() {
 
   const back = (
     <Link to="/app/security/audit" className="inline-flex min-h-control items-center underline underline-offset-4">
-      All audit events
+      {t("audit.event.back")}
     </Link>
   );
   if (!allowed) {
     return (
       <>
-        <PageHeader title="Audit event" />
-        <StatusMessage tone="info" title="No permission">
-          Audit events are available to Security Auditors.
+        <PageHeader title={t("audit.event.title")} />
+        <StatusMessage tone="info" title={t("audit.common.noPermission")}>
+          {t("audit.event.noPermission")}
         </StatusMessage>
       </>
     );
   }
   if (detail.isPending) {
-    return <LoadingBlock label="Loading audit event" />;
+    return <LoadingBlock label={t("audit.event.loading")} />;
   }
   if (detail.isError) {
     return (
       <>
-        <PageHeader title="Audit event" actions={back} />
+        <PageHeader title={t("audit.event.title")} actions={back} />
         <ErrorPanel error={detail.error} onRetry={() => void detail.refetch()} />
       </>
     );
@@ -52,45 +72,51 @@ export function AuditEventPage() {
   const copy = () => {
     void navigator.clipboard?.writeText(e.auditEventId).then(() => setCopied(true));
   };
+  const actor =
+    e.actor.displayName || e.actor.displayNameKind === "FormerMember"
+      ? interleave(t("audit.event.actorWithType", { name: SLOT, type: actorTypeLabel(e.actor.actorType) }), <AuditActorName actor={e.actor} />)
+      : actorTypeLabel(e.actor.actorType);
   return (
     <>
-      <PageHeader title={e.actionLabel} lead={formatInstant(e.occurredOn)} actions={back} />
+      <PageHeader title={auditActionText(e.action, e.actionLabel)} lead={formatInstant(e.occurredOn)} actions={back} />
       <div className="flex flex-col gap-4">
-        <StatusMessage tone="warning" title="Not independently verified">
-          {data.evidenceStatement}
+        <StatusMessage tone="warning" title={t("audit.event.unverifiedTitle")}>
+          <AuditStatement code={data.evidenceStatementCode} text={data.evidenceStatement} />
         </StatusMessage>
         {!e.recognized ? (
-          <StatusMessage tone="warning" title="Action not in the redaction catalog">
-            Only the event envelope is shown. The action may have been forged or written by a newer version of the application.
+          <StatusMessage tone="warning" title={t("audit.event.unrecognizedTitle")}>
+            {t("audit.event.unrecognizedBody")}
           </StatusMessage>
         ) : null}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Card title="Event">
+          <Card title={t("audit.event.eventCard")}>
             <div className="flex flex-col gap-3">
-              <p>{data.description}</p>
+              <p>
+                <AuditActionDescription text={data.description} source={data.descriptionSource} />
+              </p>
               <DescriptionList
                 items={[
-                  { term: "Action", detail: <span className="font-mono">{e.action}</span> },
-                  { term: "Outcome", detail: <Badge tone={e.outcome === "Success" ? "success" : "neutral"}>{e.outcome}</Badge> },
-                  { term: "Category", detail: e.category },
-                  { term: "Recorded (local)", detail: formatInstant(e.occurredOn) },
-                  { term: "Recorded (UTC)", detail: <span className="font-mono">{e.occurredOn}</span> },
-                  { term: "Sequence", detail: <span className="font-mono">{String(e.sequence)}</span> },
-                  { term: "Actor", detail: e.actor.displayName ? `${e.actor.displayName} (${e.actor.actorType})` : e.actor.actorType },
-                  { term: "Actor user ID", detail: <span className="font-mono break-all">{e.actor.userId ?? "—"}</span> },
-                  { term: "Target", detail: e.target.entityType ? <span className="font-mono break-all">{`${e.target.entityType} ${e.target.entityId ?? ""}`}</span> : "—" },
-                  { term: "Form", detail: e.formDisplayName ?? (e.formDefinitionId ? <span className="font-mono break-all">{e.formDefinitionId}</span> : "—") },
-                  { term: "Record ID", detail: <span className="font-mono break-all">{e.formRecordId ?? "—"}</span> },
-                  { term: "Field ID", detail: <span className="font-mono break-all">{e.fieldDefinitionId ?? "—"}</span> },
-                  { term: "Correlation ID", detail: <span className="font-mono break-all">{e.correlationId}</span> },
-                  { term: "Event schema", detail: String(e.schemaVersion) },
+                  { term: t("audit.event.action"), detail: <span className="font-mono">{e.action}</span> },
+                  { term: t("audit.event.outcome"), detail: <Badge tone={e.outcome === "Success" ? "success" : "neutral"}>{outcomeLabel(e.outcome)}</Badge> },
+                  { term: t("audit.event.category"), detail: categoryLabel(e.category) },
+                  { term: t("audit.event.recordedLocal"), detail: formatInstant(e.occurredOn) },
+                  { term: t("audit.event.recordedUtc"), detail: <span className="font-mono">{e.occurredOn}</span> },
+                  { term: t("audit.event.sequence"), detail: <span className="font-mono">{String(e.sequence)}</span> },
+                  { term: t("audit.event.actor"), detail: actor },
+                  { term: t("audit.event.actorUserId"), detail: <span className="font-mono break-all">{e.actor.userId ?? "—"}</span> },
+                  { term: t("audit.event.target"), detail: e.target.entityType ? <span className="font-mono break-all">{`${e.target.entityType} ${e.target.entityId ?? ""}`}</span> : "—" },
+                  { term: t("audit.event.form"), detail: e.formDisplayName ? <FormName name={e.formDisplayName} /> : e.formDefinitionId ? <span className="font-mono break-all">{e.formDefinitionId}</span> : "—" },
+                  { term: t("audit.event.recordId"), detail: <span className="font-mono break-all">{e.formRecordId ?? "—"}</span> },
+                  { term: t("audit.event.fieldId"), detail: <span className="font-mono break-all">{e.fieldDefinitionId ?? "—"}</span> },
+                  { term: t("audit.event.correlationId"), detail: <span className="font-mono break-all">{e.correlationId}</span> },
+                  { term: t("audit.event.schema"), detail: String(e.schemaVersion) },
                   {
-                    term: "Event ID",
+                    term: t("audit.event.eventId"),
                     detail: (
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-mono break-all">{e.auditEventId}</span>
                         <Button variant="ghost" size="sm" onClick={copy}>
-                          {copied ? "Copied" : "Copy ID"}
+                          {copied ? t("audit.event.copied") : t("audit.event.copyId")}
                         </Button>
                       </span>
                     ),
@@ -100,41 +126,60 @@ export function AuditEventPage() {
             </div>
           </Card>
           <div className="flex flex-col gap-4">
-            <Card title="Details">
+            <Card title={t("audit.event.detailsCard")}>
               {data.metadata.length === 0 ? (
-                <p className="text-muted">No further details are shown for this event.</p>
+                <p className="text-muted">{t("audit.event.noDetails")}</p>
               ) : (
-                <DescriptionList items={data.metadata.map((m) => ({ term: m.label, detail: <span className={m.kind === "DirectoryName" ? "" : "font-mono break-all"}>{m.value}</span> }))} />
+                <DescriptionList
+                  items={data.metadata.map((m) => ({
+                    term: auditMetadataLabelText(m.key, m.label),
+                    detail: (
+                      <span className={m.kind === "DirectoryName" ? "" : "font-mono break-all"}>
+                        <AuditMetadataValue kind={m.kind} value={m.value} booleanValue={m.booleanValue} />
+                      </span>
+                    ),
+                  }))}
+                />
               )}
             </Card>
-            <Card title="Withheld by policy">
+            <Card title={t("audit.event.withheldCard")}>
               {data.withheldMetadata.length === 0 ? (
-                <p className="text-muted">Nothing in this event is withheld.</p>
+                <p className="text-muted">{t("audit.event.nothingWithheld")}</p>
               ) : (
                 <ul className="flex flex-col gap-1">
                   {data.withheldMetadata.map((w, index) => (
                     <li key={`${w.label}-${index}`}>
-                      <span className="font-medium">{w.label}</span> — <span className="text-muted">{w.policy}</span>
+                      <span className="font-medium">
+                        <AuditWithheldLabel serverLabel={w.label} />
+                      </span>{" "}
+                      — <span className="text-muted"><AuditWithheldPolicy policyCode={w.policyCode} serverPolicy={w.policy} /></span>
                     </li>
                   ))}
                 </ul>
               )}
             </Card>
-            <Card title="Evidence">
+            <Card title={t("audit.event.evidenceCard")}>
               <DescriptionList
                 items={[
-                  { term: "This view", detail: `${data.accessEvidence.statement} Audit-stream revision ${String(data.accessEvidence.authorityJournalRevision)}.` },
-                  { term: "Archive receipt", detail: `${data.receipt.state} (${data.receipt.reason})` },
-                  { term: "Ordering", detail: data.orderingStatement },
+                  {
+                    term: t("audit.event.thisView"),
+                    detail: (
+                      <>
+                        <AuditStatement code={data.accessEvidence.statementCode} text={data.accessEvidence.statement} /> {t("audit.event.auditStreamRevision", { revision: String(data.accessEvidence.authorityJournalRevision) })}
+                      </>
+                    ),
+                  },
+                  { term: t("audit.event.archiveReceipt"), detail: t("audit.event.receiptWithReason", { state: receiptStateLabel(data.receipt.state), reason: data.receipt.reason }) },
+                  { term: t("audit.event.ordering"), detail: <AuditStatement code={data.orderingStatementCode} text={data.orderingStatement} /> },
                 ]}
               />
             </Card>
-            <Card title="Related">
+            <Card title={t("audit.event.relatedCard")}>
               <ul className="flex flex-col gap-1">
                 {data.links.map((l) => (
                   <li key={l.relation}>
                     <a href={l.href} className="underline underline-offset-4">
-                      {l.label}
+                      <AuditLinkLabel relation={l.relation} serverLabel={l.label} />
                     </a>
                   </li>
                 ))}

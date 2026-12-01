@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 /**
  * IX-4 (indexed search design §6.6): how a field-search result is described, by the engine that produced it (`resultBasis`).
  * An indexed result (`AuthorityAcceptedContent`) was evaluated on the content the Authorization Authority last accepted; it is never
@@ -17,6 +19,6 @@ export interface ResultBasisCopy {
 
 export function resultBasisCopy(value: string | null | undefined): ResultBasisCopy {
   return resultBasisOf(value) === "AuthorityAcceptedContent"
-    ? { emptyMessage: "The search was complete for the records you can access, evaluated on the content the Authorization Authority last accepted for each record." }
-    : { emptyMessage: "The search was complete and verified for the records you can access." };
+    ? { emptyMessage: t("search.resultBasis.indexedEmpty") }
+    : { emptyMessage: t("search.resultBasis.verifiedEmpty") };
 }
