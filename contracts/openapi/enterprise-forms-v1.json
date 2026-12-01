@@ -11145,6 +11145,12 @@
           },
           "scopeStatement": {
             "type": "string"
+          },
+          "scopeStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -16131,6 +16137,12 @@
           },
           "statusExplanation": {
             "type": "string"
+          },
+          "statusExplanationCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -16212,6 +16224,12 @@
           },
           "securityAdministratorsCanManage": {
             "type": "boolean"
+          },
+          "memberCountSourceCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -16421,6 +16439,12 @@
             "type": "boolean"
           },
           "unavailableReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unavailableReasonCode": {
             "type": [
               "null",
               "string"
@@ -21100,6 +21124,12 @@
             "items": {
               "$ref": "#/components/schemas/TeamSummaryResponse"
             }
+          },
+          "sourceCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
