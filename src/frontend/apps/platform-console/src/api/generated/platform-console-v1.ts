@@ -515,9 +515,9 @@ export interface components {
             refusalDetail: null | string;
             statementSha256: string;
             evidenceAssurance: string;
+            evidenceAssuranceMode: null | string;
             /** Format: uuid */
             correlationId: string;
-            evidenceAssuranceMode?: null | string;
         };
         CodedText: {
             code: string;
@@ -535,6 +535,7 @@ export interface components {
             activeOperatorCount: number | string;
             authenticationMode: string;
             evidenceAssurance: string;
+            evidenceAssuranceMode: null | string;
             environmentNotice: string;
             csrfToken: string;
             /** Format: date-time */
@@ -545,7 +546,6 @@ export interface components {
             authenticationModeCode: string;
             /** @default DEVELOPMENT_OPERATORS_SYNTHETIC */
             environmentNoticeCode: string;
-            evidenceAssuranceMode?: null | string;
         };
         DevelopmentLoginRequest: {
             subjectIdentifier: string;
@@ -689,9 +689,9 @@ export interface components {
             archiveState: null | string;
             replayed: boolean;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
-            approvalAssuranceMode?: null | string;
         };
         OrganizationOnboardingDetail: {
             /** Format: uuid */
@@ -737,9 +737,9 @@ export interface components {
             /** Format: int64 */
             rowRevision: number | string;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
-            approvalAssuranceMode?: null | string;
         };
         OrganizationOnboardingEligibility: {
             canApprove: boolean;
@@ -799,9 +799,9 @@ export interface components {
             status: string;
             approvedIdentityIssuers: string[];
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
-            approvalAssuranceMode?: null | string;
         };
         OwnerRecoveryApprovalView: {
             /** Format: uuid */
@@ -865,9 +865,9 @@ export interface components {
             /** Format: int64 */
             rowRevision: number | string;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
-            approvalAssuranceMode?: null | string;
         };
         OwnerRecoveryCreateResponse: {
             dryRun: boolean;
@@ -905,9 +905,9 @@ export interface components {
             archiveState: null | string;
             replayed: boolean;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
-            approvalAssuranceMode?: null | string;
         };
         OwnerRecoveryEligibility: {
             canApprove: boolean;
@@ -994,9 +994,9 @@ export interface components {
             /** Format: int64 */
             waitingPeriodSeconds: number | string;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
-            approvalAssuranceMode?: null | string;
         };
         OwnerRecoverySubjectView: {
             role: string;

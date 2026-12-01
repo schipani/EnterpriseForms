@@ -1722,7 +1722,6 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                     b.Property<long>("NameTranslationsRevision")
                         .ValueGeneratedOnAdd()
-                        .IsConcurrencyToken()
                         .HasColumnType("bigint")
                         .HasDefaultValue(1L)
                         .HasColumnName("name_translations_revision");

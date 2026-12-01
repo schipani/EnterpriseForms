@@ -36,7 +36,7 @@ public sealed class PlatformOperatorRegistryService(IAuthorityStore store, Platf
         var me = await PlatformOperatorAccess.ResolveActiveAsync(scope, actor, cancellationToken).ConfigureAwait(false);
         var operators = await scope.GetPlatformOperatorsAsync(cancellationToken).ConfigureAwait(false);
         return new PlatformOperatorProfile(PlatformOperatorAccess.Summary(me), policy.Mode, policy.Assurance, PlatformPermissions.All, operators.Count(o => o.OperatorStatusName == PlatformOperatorStates.Active),
-            PlatformJournal.Status(head, await scope.CountPendingPlatformArchiveAsync(cancellationToken).ConfigureAwait(false)), correlationId);
+            PlatformJournal.Status(head, await scope.CountPendingPlatformArchiveAsync(cancellationToken).ConfigureAwait(false)), correlationId, EvidenceAssuranceMode: policy.AssuranceMode);
     }
 
     public async Task<PlatformOperatorRegistryView> GetRegistryAsync(VerifiedActor actor, Guid correlationId, CancellationToken cancellationToken)
@@ -109,7 +109,7 @@ public sealed class PlatformOperatorRegistryService(IAuthorityStore store, Platf
             PlatformJournal.Append(scope, head, ProposalDetailKind, Detail(me, PlatformDecisions.Propose, input.OperationId, statementSha256, justification, evidence, new { change = statement.Change, target_platform_operator_id = statement.TargetPlatformOperatorId }),
                 PlatformStateDelta.Of(proposals: [proposal], evidenceUses: [use]), now);
             return (Func<string, PlatformOperatorDecisionResponse>)(state => new PlatformOperatorDecisionResponse(false, true, null, null, PlatformOperationKinds.PlatformOperatorChange, input.OperationId, PlatformDecisions.Propose, statementJson, statementSha256, "ProposalRecorded",
-                target is null ? null : PlatformOperatorAccess.Summary(target), proposal.PlatformOperatorChangeProposalId, head.PlatformJournalRevision, state, policy.Assurance, correlationId));
+                target is null ? null : PlatformOperatorAccess.Summary(target), proposal.PlatformOperatorChangeProposalId, head.PlatformJournalRevision, state, policy.Assurance, policy.AssuranceMode, correlationId));
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -176,7 +176,7 @@ public sealed class PlatformOperatorRegistryService(IAuthorityStore store, Platf
                 PlatformStateDelta.Of([changed], [proposal], closed, [use]), now);
             alerts.Raise(new SecurityAlert("PlatformOperator" + outcome, "High", PlatformJournal.ArchiveScopeId, proposalId, null, $"Platform Operator {changed.PlatformOperatorId} {outcome.ToLowerInvariant()} (proposed by {proposal.ProposedByPlatformOperatorId}, confirmed by {me.PlatformOperatorId})", correlationId));
             return (Func<string, PlatformOperatorDecisionResponse>)(state => new PlatformOperatorDecisionResponse(false, true, null, null, PlatformOperationKinds.PlatformOperatorChange, proposalId, PlatformDecisions.Confirm, statementJson, statementSha256, outcome,
-                PlatformOperatorAccess.Summary(changed), proposalId, head.PlatformJournalRevision, state, policy.Assurance, correlationId));
+                PlatformOperatorAccess.Summary(changed), proposalId, head.PlatformJournalRevision, state, policy.Assurance, policy.AssuranceMode, correlationId));
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -226,7 +226,7 @@ public sealed class PlatformOperatorRegistryService(IAuthorityStore store, Platf
                 new { target_platform_operator_id = target.PlatformOperatorId, invalidated_approvals = closed.Select(a => a.PlatformOperatorApprovalId) }), PlatformStateDelta.Of([target], approvals: closed, evidenceUses: [use]), now);
             alerts.Raise(new SecurityAlert("PlatformOperatorSuspended", "High", PlatformJournal.ArchiveScopeId, input.OperationId, null, $"Platform Operator {target.PlatformOperatorId} suspended by {me.PlatformOperatorId}; {closed.Count} pending approvals invalidated", correlationId));
             return (Func<string, PlatformOperatorDecisionResponse>)(state => new PlatformOperatorDecisionResponse(false, true, null, null, PlatformOperationKinds.PlatformOperatorSuspension, input.OperationId, PlatformDecisions.Suspend, statementJson, statementSha256, "Suspended",
-                PlatformOperatorAccess.Summary(target), null, head.PlatformJournalRevision, state, policy.Assurance, correlationId));
+                PlatformOperatorAccess.Summary(target), null, head.PlatformJournalRevision, state, policy.Assurance, policy.AssuranceMode, correlationId));
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -239,7 +239,7 @@ public sealed class PlatformOperatorRegistryService(IAuthorityStore store, Platf
         var refusal = await journal.RefusalAsync(scope, head, requireAnchored: false, correlationId, cancellationToken).ConfigureAwait(false);
         var operators = await scope.GetPlatformOperatorsAsync(cancellationToken).ConfigureAwait(false);
         var active = operators.Count(o => o.OperatorStatusName == PlatformOperatorStates.Active);
-        return new PlatformOperatorPlaneStatus(policy.Mode, policy.Operational, policy.Assurance, active, policy.Operational && custodians.Operational && active < 2, operators.Select(PlatformOperatorAccess.Summary).ToList(),
+        return new PlatformOperatorPlaneStatus(policy.Mode, policy.Operational, policy.Assurance, policy.AssuranceMode, active, policy.Operational && custodians.Operational && active < 2, operators.Select(PlatformOperatorAccess.Summary).ToList(),
             PlatformJournal.Status(head, await scope.CountPendingPlatformArchiveAsync(cancellationToken).ConfigureAwait(false)), refusal?.ErrorCode, correlationId);
     }
 
@@ -557,11 +557,11 @@ public sealed class PlatformOperatorRegistryService(IAuthorityStore store, Platf
 
     private PlatformOperatorDecisionResponse Preview(Guid operationId, string kind, string decision, string statementJson, string statementSha256, AuthorityException? refusal, PlatformOperator? target, PlatformJournalHead head) =>
         new(true, refusal is null, refusal?.ErrorCode, refusal?.Detail, kind, operationId, decision, statementJson, statementSha256, "Preview", target is null ? null : PlatformOperatorAccess.Summary(target), null,
-            head.PlatformJournalRevision, ArchiveDeliveryStates.Anchored, policy.Assurance, Guid.Empty);
+            head.PlatformJournalRevision, ArchiveDeliveryStates.Anchored, policy.Assurance, policy.AssuranceMode, Guid.Empty);
 
     private PlatformOperatorBootstrapResponse Ceremony(bool dryRun, Guid operationId, AuthorityException? refusal, string statementJson, string statementSha256, IEnumerable<PlatformOperator> operators, PlatformJournalHead head, string archiveState, Guid correlationId) =>
         new(dryRun, refusal is null, refusal?.ErrorCode, refusal?.Detail, operationId, PlatformOperationKinds.PlatformOperatorBootstrap, Guid.Empty, new PlatformCeremonyTarget(Guid.Empty), statementJson, statementSha256, custodians.Mode, custodians.Assurance,
-            OperatorApprovalVerifier.RequiredApprovals, operators.Select(PlatformOperatorAccess.Summary).ToList(), PlatformJournal.Status(head, 0), archiveState, correlationId);
+            custodians.AssuranceMode, OperatorApprovalVerifier.RequiredApprovals, operators.Select(PlatformOperatorAccess.Summary).ToList(), PlatformJournal.Status(head, 0), archiveState, correlationId);
 
     private static PlatformOperatorProposalView ToView(PlatformOperatorChangeProposal p) =>
         new(p.PlatformOperatorChangeProposalId, p.ProposedChangeName, p.TargetPlatformOperatorId, p.TargetIssuerUri, p.TargetSubjectIdentifier, p.TargetDisplayName, p.ProposedByPlatformOperatorId, p.ProposalJustificationText,

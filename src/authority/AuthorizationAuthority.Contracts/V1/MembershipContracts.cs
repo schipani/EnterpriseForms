@@ -79,10 +79,6 @@ public sealed record MembershipRejectionRequest(Guid ConfirmOrganizationId, stri
 /// </summary>
 public sealed record MembershipApprovalResponse(bool DryRun, bool Eligible, string? RefusalCode, string? RefusalDetail, Guid OperationId, string OperationKind, Guid OrganizationId, string OrganizationDisplayName,
     OperatorOrganizationPrincipal Target, string? InitialRoleName, string RequestState, IReadOnlyList<string> Consequences, string ApprovalStatementJson, string ApprovalStatementSha256, string ApprovalMode,
-    string ApprovalAssurance, int RequiredApprovals, Guid? SecurityCommandId, string? CommandStatus, bool Replayed, long AuthorizationRevision, Guid CorrelationId, IReadOnlyList<CodedText>? ConsequenceItems = null)
-{
-    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
-    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
-}
+    string ApprovalAssurance, string ApprovalAssuranceMode, int RequiredApprovals, Guid? SecurityCommandId, string? CommandStatus, bool Replayed, long AuthorizationRevision, Guid CorrelationId, IReadOnlyList<CodedText>? ConsequenceItems = null);
 
 public sealed record OperatorMembershipRequests(Guid OrganizationId, string OrganizationDisplayName, string ApprovalMode, bool ApprovalsOperational, IReadOnlyList<OrganizationMembershipRequestEntry> Requests, Guid CorrelationId);

@@ -6,8 +6,8 @@ import {
   createMultilingualForm,
   createRecord,
   expectAxeClean,
-  expectFrenchPage,
   expectFrenchPageAt,
+  expectInterfaceLanguage,
   expectNoClippedText,
   expectNoEnglishInterfaceText,
   expectNoHorizontalScroll,
@@ -21,62 +21,28 @@ import {
 } from "./c14-support";
 
 /**
- * Phase C14 French web application (AC-C14-01, -03, -04, -06, -15): with an Explicit French preference every in-scope page renders
- * French — `<html lang="fr">`, no English catalog text left, accessible names in French — and passes axe (WCAG 2.2 AA) without
- * horizontal scrolling or clipped text. The representative pages (dashboard, My Records, the record workspace and its tabs, the
- * designer, the Language preference page) are checked at 320/768/1440 px and at the 200%/400% zoom equivalents; every other page is
- * checked at 1440 px (all checks) and 320 px (French, overflow and clipping). Keyboard operation and focus of a dialog, and a server
- * refusal rendered from its code and reason, are checked in French. The existing English specs are the English regression.
+ * Phase C14 French web application (AC-C14-01, -03, -04, -06, -15; WP-0 §3.8/§11): with an Explicit French preference EVERY
+ * migrated page renders French — `<html lang="fr">`, no English catalog text left, accessible names in French — and passes axe
+ * (WCAG 2.2 AA) with no horizontal scrolling and no clipped or overlapping text, at 1440/768/320 px and at the 200% (720 px) and
+ * 400% (320 x 256 px) zoom equivalents (`VIEWPORTS`). One test per page (a failure of one page never hides another). English: the
+ * same full matrix (axe, overflow, clipping, `<html lang="en">`) on a representative set — dashboard, My Records, the record
+ * workspace, the forms catalog, the designer, the Language page and People — beside the existing English specs (pb14, c10–c13),
+ * which remain the English regression. Keyboard operation and focus of a dialog, and a server refusal rendered from its code and
+ * reason, are checked in French.
  *
- * Setup: the designer publishes one synthetic form with French translations and a French form name; the clerk creates a record.
- * Every persona's language preference is restored to OrganizationDefault in `finally`.
+ * Setup (once per worker, on first use): the designer publishes one synthetic form with French translations and a French form
+ * name; the clerk creates a record. Every persona's language preference is restored to OrganizationDefault in `finally`.
+ * Pages not covered here: team details and an incident's or audit event's details (need extra data), the audit explorer with
+ * content (needs a Security Auditor appointment; its French refusal state is covered).
  */
 
 const formName = `C14 Pages ${run}`;
 const ids = { form: "", record: "" };
+let setup: Promise<void> | null = null;
 
-test.describe.configure({ mode: "serial" });
-
-async function inFrench(browser: Browser, persona: Persona, body: (session: PersonaSession) => Promise<void>): Promise<void> {
-  const session = await personaSession(browser, persona, { locale: "en-CA" });
-  try {
-    await setLanguagePreference(session.api, "Explicit", "fr");
-    await body(session);
-  } finally {
-    await setLanguagePreference(session.api, "OrganizationDefault").catch(() => undefined);
-    await session.context.close();
-  }
-}
-
-/** All five sizes, every check (representative pages). */
-async function fullMatrix(page: Page, path: string, label: string, prepare?: (page: Page) => Promise<void>): Promise<void> {
-  for (const viewport of VIEWPORTS) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await openPage(page, path);
-    if (prepare) {
-      await prepare(page);
-    }
-    await expectFrenchPageAt(page, `${label} @ ${viewport.name}`);
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
-}
-
-/** Smoke: 1440 px with every check, 320 px with French, overflow and clipping. */
-async function smoke(page: Page, path: string, label: string): Promise<void> {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openPage(page, path);
-  await expectFrenchPageAt(page, `${label} @ 1440`);
-  await page.setViewportSize({ width: 320, height: 720 });
-  await openPage(page, path);
-  await expectFrenchPage(page, `${label} @ 320`);
-  await expectNoHorizontalScroll(page, `${label} @ 320`);
-  await expectNoClippedText(page, `${label} @ 320`);
-  await page.setViewportSize({ width: 1440, height: 900 });
-}
-
-test.describe("C14 French web application pages", () => {
-  test("setup: a published form with French translations and a French name; a clerk's record", async ({ browser }) => {
-    test.setTimeout(240_000);
+/** The synthetic form and record, created on first use (Playwright restarts a worker after a failure; this then runs again). */
+function ensureSetup(browser: Browser): Promise<void> {
+  setup ??= (async () => {
     const designer = await personaSession(browser, "designer");
     try {
       const clerkId = await userIdOf(designer.api, /Casey Clerk/);
@@ -109,96 +75,136 @@ test.describe("C14 French web application pages", () => {
     } finally {
       await clerk.context.close();
     }
-  });
+  })();
+  return setup;
+}
 
-  test("dashboard, My Records and the record workspace in French at every size, with axe (AC-C14-01, -15)", async ({ browser }) => {
-    test.setTimeout(600_000);
-    await inFrench(browser, "clerk", async ({ page }) => {
-      await fullMatrix(page, "/app/dashboard", "dashboard");
-      await fullMatrix(page, "/app/records", "My Records");
-      await fullMatrix(page, `/app/records/${ids.record}`, "record details", async (p) => {
-        await expect(p.locator("[data-form-language]").first()).toBeVisible({ timeout: 60_000 });
-      });
-      await fullMatrix(page, `/app/records/${ids.record}?tab=sharing`, "record sharing and access");
-    });
-  });
+async function inLanguage(browser: Browser, persona: Persona, language: "en" | "fr", body: (session: PersonaSession) => Promise<void>): Promise<void> {
+  const session = await personaSession(browser, persona, { locale: "en-CA" });
+  try {
+    await setLanguagePreference(session.api, language === "fr" ? "Explicit" : "OrganizationDefault", language === "fr" ? "fr" : null);
+    await body(session);
+  } finally {
+    await setLanguagePreference(session.api, "OrganizationDefault").catch(() => undefined);
+    await session.context.close();
+  }
+}
 
-  test("the designer and the Language preference page in French at every size, with axe (AC-C14-01, -15)", async ({ browser }) => {
-    test.setTimeout(600_000);
-    await inFrench(browser, "designer", async ({ page }) => {
-      await fullMatrix(page, `/app/forms/${ids.form}/design`, "designer");
-      await fullMatrix(page, "/app/user/language", "Language preference");
-    });
-  });
+const inFrench = (browser: Browser, persona: Persona, body: (session: PersonaSession) => Promise<void>) => inLanguage(browser, persona, "fr", body);
 
-  test("record history and activity render their change kinds and audit actions in French from codes (AC-C14-06)", async ({ browser }) => {
-    test.setTimeout(240_000);
-    await inFrench(browser, "clerk", async ({ page }) => {
-      await smoke(page, `/app/records/${ids.record}?tab=history`, "record history");
+/** All five sizes with every check, in the given interface language. */
+async function fullMatrix(page: Page, path: string, label: string, language: "en" | "fr", prepare?: (page: Page) => Promise<void>): Promise<void> {
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await openPage(page, path);
+    if (prepare) {
+      await prepare(page);
+    }
+    const at = `${label} (${language}) @ ${viewport.name}`;
+    if (language === "fr") {
+      await expectFrenchPageAt(page, at);
+    } else {
+      await expectInterfaceLanguage(page, "en");
+      await expectAxeClean(page, at);
+      await expectNoHorizontalScroll(page, at);
+      await expectNoClippedText(page, at);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+const waitForFormRegion = async (page: Page) => {
+  await expect(page.locator("[data-form-language]").first()).toBeVisible({ timeout: 60_000 });
+};
+
+type PageCase = { persona: Persona; label: string; path: () => string; prepare?: (page: Page) => Promise<void>; english?: boolean };
+
+/** Every migrated web page (Phase C14 §10 lanes L-WEB-1…3, L-PG036 and the shell), by the persona that can open it. */
+const PAGES: PageCase[] = [
+  // Clerk: dashboard, records, record workspace and its tabs, sharing, search, data movement, personal pages.
+  { persona: "clerk", label: "dashboard", path: () => "/app/dashboard", english: true },
+  { persona: "clerk", label: "My Records", path: () => "/app/records", english: true },
+  { persona: "clerk", label: "record details", path: () => `/app/records/${ids.record}`, prepare: waitForFormRegion, english: true },
+  { persona: "clerk", label: "record edit", path: () => `/app/records/${ids.record}/edit`, prepare: waitForFormRegion },
+  { persona: "clerk", label: "new record", path: () => `/app/forms/${ids.form}/records/new`, prepare: waitForFormRegion },
+  { persona: "clerk", label: "record sharing and access tab", path: () => `/app/records/${ids.record}?tab=sharing` },
+  {
+    persona: "clerk",
+    label: "record history tab",
+    path: () => `/app/records/${ids.record}?tab=history`,
+    // AC-C14-06: change kinds are rendered from codes.
+    prepare: async (page) => {
       await expect(page.getByText(text("fr", "history.changeKind.Created")).first()).toBeVisible();
-      await smoke(page, `/app/records/${ids.record}?tab=activity`, "record activity");
-      await smoke(page, "/app/activity", "My activity");
-    });
-  });
+    },
+  },
+  { persona: "clerk", label: "record activity tab", path: () => `/app/records/${ids.record}?tab=activity` },
+  { persona: "clerk", label: "record sharing page", path: () => `/app/records/${ids.record}/sharing` },
+  { persona: "clerk", label: "records search", path: () => `/app/records?form=${ids.form}` },
+  { persona: "clerk", label: "forms catalog", path: () => "/app/forms", english: true },
+  { persona: "clerk", label: "export builder", path: () => "/app/exports/new" },
+  { persona: "clerk", label: "import center", path: () => "/app/imports/new" },
+  { persona: "clerk", label: "My jobs", path: () => "/app/jobs" },
+  { persona: "clerk", label: "upload center", path: () => "/app/uploads" },
+  { persona: "clerk", label: "notifications", path: () => "/app/notifications" },
+  { persona: "clerk", label: "my access", path: () => "/app/me/access" },
+  { persona: "clerk", label: "access requests", path: () => "/app/access-requests" },
+  { persona: "clerk", label: "My activity", path: () => "/app/activity" },
+  { persona: "clerk", label: "welcome", path: () => "/app/welcome" },
+  { persona: "clerk", label: "My profile", path: () => "/app/user" },
+  { persona: "clerk", label: "regional preferences", path: () => "/app/user/regional" },
+  { persona: "clerk", label: "Language preference", path: () => "/app/user/language", english: true },
+  { persona: "clerk", label: "text size", path: () => "/app/user/text-size" },
+  { persona: "clerk", label: "no permission", path: () => "/app/no-permission" },
+  // Designer: the designer, a new form and PG-036 (also covered in c14-pg036-translations.spec.ts).
+  { persona: "designer", label: "designer", path: () => `/app/forms/${ids.form}/design`, english: true },
+  { persona: "designer", label: "new form", path: () => "/app/forms/new" },
+  { persona: "designer", label: "form translations (PG-036)", path: () => `/app/forms/${ids.form}/translations` },
+  // Owner: organization administration.
+  { persona: "owner", label: "organization overview", path: () => "/app/organization" },
+  { persona: "owner", label: "People", path: () => "/app/organization/users", english: true },
+  { persona: "owner", label: "teams", path: () => "/app/organization/teams" },
+  { persona: "owner", label: "organization regional settings", path: () => "/app/organization/regional" },
+  { persona: "owner", label: "organization language", path: () => "/app/organization/language" },
+  { persona: "owner", label: "organization text size", path: () => "/app/organization/text-size" },
+  { persona: "owner", label: "branding", path: () => "/app/organization/branding" },
+  { persona: "owner", label: "data protection", path: () => "/app/organization/data-protection" },
+  { persona: "owner", label: "security administrators", path: () => "/app/organization/security-administrators" },
+  { persona: "owner", label: "search approvals", path: () => "/app/organization/search-approvals" },
+  // Security Administrator: security home, incidents, audit (its refusal without the Security Auditor role) and commands.
+  { persona: "security", label: "security home", path: () => "/app/security" },
+  { persona: "security", label: "security incidents", path: () => "/app/security/incidents" },
+  { persona: "security", label: "audit explorer (no Security Auditor role)", path: () => "/app/security/audit" },
+  { persona: "security", label: "security command timeline", path: () => "/app/security/audit/commands" },
+];
 
-  test("every other clerk page renders French (smoke at 1440 and 320 px)", async ({ browser }) => {
-    test.setTimeout(900_000);
-    await inFrench(browser, "clerk", async ({ page }) => {
-      for (const [path, label] of [
-        ["/app/forms", "forms catalog"],
-        [`/app/records/${ids.record}/sharing`, "record sharing page"],
-        [`/app/records?form=${ids.form}`, "records search"],
-        ["/app/exports/new", "export builder"],
-        ["/app/imports/new", "import center"],
-        ["/app/jobs", "My jobs"],
-        ["/app/uploads", "upload center"],
-        ["/app/notifications", "notifications"],
-        ["/app/me/access", "my access"],
-        ["/app/user", "My profile"],
-        ["/app/user/regional", "regional preferences"],
-        ["/app/user/text-size", "text size"],
-      ] as const) {
-        await smoke(page, path, label);
-      }
+/**
+ * Expected run time (one worker, as configured): about 45 s per page and language (sign-in, five sizes of load + axe + scans),
+ * so ≈ 43 French pages × 45 s ≈ 32 min plus 7 English pages ≈ 5 min, plus the three focused tests ≈ 2 min: ≈ 40 min.
+ */
+test.describe("C14 French web application pages: every page at every size", () => {
+  for (const item of PAGES) {
+    test(`${item.label} in French at 1440/768/320 px and 200%/400% zoom (axe, overflow, clipping, no English)`, async ({ browser }) => {
+      test.setTimeout(300_000);
+      await ensureSetup(browser);
+      await inFrench(browser, item.persona, async ({ page }) => fullMatrix(page, item.path(), item.label, "fr", item.prepare));
     });
-  });
+  }
+});
 
-  test("organization and people administration render French for the owner (smoke at 1440 and 320 px)", async ({ browser }) => {
-    test.setTimeout(900_000);
-    await inFrench(browser, "owner", async ({ page }) => {
-      for (const [path, label] of [
-        ["/app/organization", "organization overview"],
-        ["/app/organization/users", "people"],
-        ["/app/organization/teams", "teams"],
-        ["/app/organization/regional", "organization regional settings"],
-        ["/app/organization/language", "organization language"],
-        ["/app/organization/branding", "branding"],
-        ["/app/organization/data-protection", "data protection"],
-        ["/app/organization/search-approvals", "search approvals"],
-      ] as const) {
-        await smoke(page, path, label);
-      }
+test.describe("C14 English web application pages: representative set at every size", () => {
+  for (const item of PAGES.filter((candidate) => candidate.english)) {
+    test(`${item.label} in English at 1440/768/320 px and 200%/400% zoom (axe, overflow, clipping)`, async ({ browser }) => {
+      test.setTimeout(300_000);
+      await ensureSetup(browser);
+      const prepare = item.label === "record history tab" ? undefined : item.prepare;
+      await inLanguage(browser, item.persona, "en", async ({ page }) => fullMatrix(page, item.path(), item.label, "en", prepare));
     });
-  });
+  }
+});
 
-  test("security pages render French for the Security Administrator, the audit explorer's refusal included (smoke)", async ({ browser }) => {
-    test.setTimeout(600_000);
-    await inFrench(browser, "security", async ({ page }) => {
-      for (const [path, label] of [
-        ["/app/security", "security home"],
-        ["/app/security/incidents", "security incidents"],
-        ["/app/security/audit", "audit explorer (no Security Auditor role)"],
-        ["/app/security/audit/commands", "security command timeline"],
-      ] as const) {
-        await smoke(page, path, label);
-      }
-    });
-    await inFrench(browser, "designer", async ({ page }) => {
-      await smoke(page, "/app/forms/new", "new form");
-    });
-  });
-
+test.describe("C14 French web application: names, dialogs and refusals", () => {
   test("accessible names of the shell are French: skip link, primary navigation, account menu and its items (AC-C14-01)", async ({ browser }) => {
+    await ensureSetup(browser);
     await inFrench(browser, "clerk", async ({ page }) => {
       await openPage(page, "/app/dashboard");
       await expect(async () => {
@@ -221,6 +227,7 @@ test.describe("C14 French web application pages", () => {
 
   test("a dialog in French: opened by keyboard, focus trapped, French validation, Escape returns focus to its opener (AC-C14-15)", async ({ browser }) => {
     test.setTimeout(180_000);
+    await ensureSetup(browser);
     await inFrench(browser, "designer", async ({ page }) => {
       await openPage(page, `/app/forms/${ids.form}/design`);
       const opener = page.getByRole("button", { name: frenchForTemplate(/^Edit name of \{\w+\}$/) }).first();
@@ -245,6 +252,7 @@ test.describe("C14 French web application pages", () => {
 
   test("a server refusal is shown in French from its code and reason, never by its English detail (AC-C14-04)", async ({ browser }) => {
     test.setTimeout(180_000);
+    await ensureSetup(browser);
     await inFrench(browser, "designer", async ({ page, api }) => {
       await openPage(page, `/app/forms/${ids.form}/design`);
       // An unsaved change in this tab (keyboard reorder of the first tile)…

@@ -584,7 +584,7 @@ public sealed partial class OrganizationOnboardingService(
         }
 
         var next = page.Rows.Count > limit ? WriteCursor(rows[^1].RequestCreatedOn.UtcTicks.ToString(CultureInfo.InvariantCulture), rows[^1].OrganizationOnboardingRequestId, binding) : null;
-        return new OrganizationOnboardingPage(items, page.TotalCount, next, limit, status, policy.ApprovedIdentityIssuers, platformPolicy.Assurance, correlationId);
+        return new OrganizationOnboardingPage(items, page.TotalCount, next, limit, status, policy.ApprovedIdentityIssuers, platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
     }
 
     public async Task<OrganizationOnboardingDetail> GetDetailAsync(VerifiedActor actor, Guid requestId, Guid correlationId, CancellationToken cancellationToken)
@@ -827,7 +827,7 @@ public sealed partial class OrganizationOnboardingService(
             approvals.Select(a => new OrganizationOnboardingApprovalView(a.OrganizationOnboardingApprovalId, a.PlatformOperatorId, operators.TryGetValue(a.PlatformOperatorId, out var o) ? o.OperatorDisplayName : "Unknown operator",
                 a.PlatformOperatorId == me.PlatformOperatorId, a.ApprovalJustificationText, a.ApprovalRecordedOn, a.ApprovalStateName, a.ApprovalClosureReasonName)).ToList(),
             Recorded(approvals), OrganizationOnboardingPolicy.RequiredApprovals, request.OnboardingStatementJson, Convert.ToHexStringLower(request.OnboardingStatementSha256), custody, activation, eligibility,
-            request.OnboardingRowRevision, platformPolicy.Assurance, correlationId);
+            request.OnboardingRowRevision, platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
     }
 
     private static async Task<OrganizationActivation?> ActivationAsync(IAuthorityScope scope, OrganizationOnboardingRequest request, CancellationToken cancellationToken)
@@ -864,7 +864,7 @@ public sealed partial class OrganizationOnboardingService(
     private OrganizationOnboardingDecisionResponse Response(bool dryRun, AuthorityException? refusal, OrganizationOnboardingRequest request, string decision, string statementJson, string statementSha256, string outcome,
         List<OrganizationOnboardingApproval> approvals, Guid? commandId, string? archiveState, bool replayed, DateTimeOffset now, Guid correlationId) =>
         new(dryRun, refusal is null, refusal?.ErrorCode, refusal?.Detail, request.OrganizationOnboardingRequestId, request.ReservedOrganizationId, decision, statementJson, statementSha256, outcome, Recorded(approvals),
-            OrganizationOnboardingPolicy.RequiredApprovals, request.OnboardingStateName, DisplayState(request, now, null), commandId, archiveState, replayed, platformPolicy.Assurance, correlationId);
+            OrganizationOnboardingPolicy.RequiredApprovals, request.OnboardingStateName, DisplayState(request, now, null), commandId, archiveState, replayed, platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
 
     private static object DecisionDetail(DecisionContext c, string decision, VerifiedOperatorEvidence evidence, object extra) => new
     {

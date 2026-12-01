@@ -34,18 +34,11 @@ public sealed class C14TextAuthorityCodesTests
         Assert.All(AuthorityTextCodes.All, c => Assert.True(C14TextCodeScanner.IsCode(c), c));
     }
 
-    [Theory]
-    [InlineData("SyntheticDevelopment (development-only operator keys; not two-human approval evidence)", "SyntheticDevelopment")]
-    [InlineData("None (platform operator decisions are not available in this environment)", "None")]
-    [InlineData("", null)]
-    [InlineData(null, null)]
-    [InlineData("(no mode)", null)]
-    public void TheAssuranceModeIsTheLeadingModeIdentifier(string? assurance, string? mode) => Assert.Equal(mode, AssuranceModes.Of(assurance));
-
     [Fact]
     public void AssuranceModesAndCodedItemsAreSerializedBesideTheEnglish()
     {
-        var profile = new PlatformOperatorProfile(null!, "SyntheticDevelopment", "SyntheticDevelopment (development-only operator keys; not two-human approval evidence)", [], 2, null!, Guid.Empty);
+        var profile = new PlatformOperatorProfile(null!, "SyntheticDevelopment", "SyntheticDevelopment (development-only operator keys; not two-human approval evidence)", [], 2, null!, Guid.Empty,
+            EvidenceAssuranceMode: AssuranceModes.SyntheticDevelopment);
         Assert.Contains("\"evidenceAssuranceMode\":\"SyntheticDevelopment\"", JsonSerializer.Serialize(profile, WebJson), StringComparison.Ordinal);
 
         var item = CodedText.Of(AuthorityTextCodes.FewerThanRecommendedOwners, ("count", 2), ("recommended", 3));
@@ -54,9 +47,11 @@ public sealed class C14TextAuthorityCodesTests
         var custody = new OrganizationOnboardingKeyCustody("org-key", "Unavailable", "the signing provider cannot be reached", AuthorityTextCodes.SigningProviderUnreachable);
         Assert.Contains("\"detailCode\":\"SIGNING_PROVIDER_UNREACHABLE\"", JsonSerializer.Serialize(custody, WebJson), StringComparison.Ordinal);
 
-        // A computed code is ignored when the BFF reads the Authority's JSON back (read-only), and recomputed from the English source.
+        // The BFF reads the mode the Authority stated from its JSON (a constructor value, never recomputed from the English).
         var roundTrip = JsonSerializer.Deserialize<PlatformOperatorProfile>(JsonSerializer.Serialize(profile, WebJson), WebJson)!;
         Assert.Equal("SyntheticDevelopment", roundTrip.EvidenceAssuranceMode);
+        var unstated = JsonSerializer.Deserialize<PlatformOperatorProfile>(JsonSerializer.Serialize(profile with { EvidenceAssuranceMode = null }, WebJson), WebJson)!;
+        Assert.Null(unstated.EvidenceAssuranceMode);
     }
 
     [Fact]
@@ -71,7 +66,21 @@ public sealed class C14TextAuthorityCodesTests
         Assert.Equal(3, CountOf(onboarding, "correlationId, warningItems);"));
         Assert.Contains("inspection.Detail, inspection.DetailCode)", onboarding, StringComparison.Ordinal);
         Assert.Equal(3, CountOf(Source("src", "authority", "AuthorizationAuthority.Application", "Features", "OrganizationOnboarding", "OwnerRecoveryService.cs"), "correlationId, warningItems);"));
+        // Assurance modes are stated by their producer (design §3.3 invariant 2), including on the records whose mode parameter is optional.
+        var platformFeatures = new[] { "src", "authority", "AuthorizationAuthority.Application", "Features", "PlatformOperators" };
+        Assert.Contains("correlationId, EvidenceAssuranceMode: policy.AssuranceMode);", Source([.. platformFeatures, "PlatformOperatorRegistryService.cs"]), StringComparison.Ordinal);
+        var approvals = Source([.. platformFeatures, "PlatformMembershipApprovalService.cs"]);
+        Assert.Equal(2, CountOf(approvals, "policy.Assurance, correlationId, EvidenceAssuranceMode: policy.AssuranceMode);")); // request page and decision
+        Assert.Contains("EvidenceAssuranceMode: policy.AssuranceMode,", approvals, StringComparison.Ordinal);
+        Assert.Contains("(\"assuranceMode\", policy.AssuranceMode)", approvals, StringComparison.Ordinal);
+        Assert.Contains("(\"assuranceMode\", assuranceMode)", membership, StringComparison.Ordinal);
+        var authoritySources = Directory.EnumerateFiles(Path.Combine(RepositoryPaths.Root, "src", "authority"), "*.cs", SearchOption.AllDirectories)
+            .Concat(Directory.EnumerateFiles(Path.Combine(RepositoryPaths.Root, "src", "platform-console"), "*.cs", SearchOption.AllDirectories))
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
+        Assert.DoesNotContain(authoritySources, f => File.ReadAllText(f).Contains("AssuranceModes.Of(", StringComparison.Ordinal));
+
         var session = Source("src", "platform-console", "EnterpriseForms.PlatformConsole", "Features", "Session", "SessionEndpoints.cs");
+        Assert.Contains("profile.EvidenceAssurance, profile.EvidenceAssuranceMode,", session, StringComparison.Ordinal);
         Assert.Contains("EnvironmentNoticeCode = \"DEVELOPMENT_OPERATORS_SYNTHETIC\"", session, StringComparison.Ordinal);
         Assert.Contains("AuthenticationModeCode = \"SyntheticDevelopment\"", session, StringComparison.Ordinal);
     }

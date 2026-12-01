@@ -1,9 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AuthorizationAuthority.Application.Features.SecurityCommands;
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
+using EnterpriseForms.Domain.Features.FormDefinitions;
 using Xunit;
 using static EnterpriseForms.Api.ContractTests.C14FormsWorld;
 
@@ -186,6 +189,116 @@ public sealed class C14FormsDesignerTranslationTests
         var comparison = await handlers.CompareVersionsAsync(Context, world.Definition.FormDefinitionId, world.Versions[0].FormVersionId.ToString("D"), world.Versions[1].FormVersionId.ToString("D"), CancellationToken.None);
         Assert.All(comparison.Comparison.Changes, c => Assert.Equal("Presentation", c.Significance));
         Assert.Contains(comparison.Comparison.Changes.SelectMany(c => c.Details), d => d.Aspect == LayoutChangeAspects.LabelTranslation && d.LanguageCode == "hi");
+    }
+
+    /// <summary>
+    /// Review (audit): a publish that removes every translation is audited with <c>translationLanguages</c> absent (null), never as an
+    /// empty string, which the audit catalog would withhold as a value in an unexpected form; the event renders with nothing withheld.
+    /// </summary>
+    [Fact]
+    public async Task APublishRemovingEveryTranslationIsAuditedWithoutAnEmptyLanguageList()
+    {
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        await world.SaveAsync(handlers, FullDraft());
+        await world.PublishAsync(handlers, "v1 with translations");
+        await world.SaveAsync(handlers, DraftLayout());
+        await world.PublishAsync(handlers, "v2 every translation removed");
+
+        var removal = world.AuditEvents.Where(e => e.EventAction == AuditActions.FormTranslationsPublished).Last();
+        using var metadata = JsonDocument.Parse(removal.EventMetadataJson);
+        Assert.Equal(2, metadata.RootElement.GetProperty("versionNumber").GetInt32());
+        Assert.False(metadata.RootElement.TryGetProperty("translationLanguages", out var languages) && languages.ValueKind != JsonValueKind.Null);
+        Assert.Equal(0, metadata.RootElement.GetProperty("translationLanguageCount").GetInt32());
+
+        var rendered = AuditEventCatalog.Render(removal);
+        Assert.True(rendered.Recognized);
+        Assert.Empty(rendered.Withheld);
+        Assert.DoesNotContain(rendered.Metadata, m => m.Key == "translationLanguages");
+        Assert.Contains(rendered.Metadata, m => m.Key == "translationLanguageCount" && m.Value == "0");
+    }
+
+    /// <summary>
+    /// Review m-1 (AC-C14-12): a v2 version whose label and option label are decomposed (NFD) is restored and republished with only a
+    /// translation added. The v3 publish sends the labels to the Authority in NFC (ordinally different from the v2-era approval
+    /// snapshots), and the Authority's approval comparison treats them as the same text, so the field-search approval survives; a
+    /// genuinely different label still differs.
+    /// </summary>
+    [Fact]
+    public async Task ATranslationOnlyRepublishOfADecomposedV2LabelMatchesTheApprovalSnapshotUnderNfc()
+    {
+        const string decomposedLabel = "Statut caf" + "e\u0301";
+        const string decomposedOption = "Activ" + "e\u0301";
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        world.Options[0].OptionDisplayText = decomposedOption; // the catalog text as stored before C14
+        var v2 = new FormVersion
+        {
+            FormVersionId = Guid.CreateVersion7(), FormDefinitionId = world.Definition.FormDefinitionId, VersionNumber = 1, LayoutSchemaVersion = 2, ChangeReason = "v2-era version",
+            LayoutJson = $$"""
+                {"layoutSchemaVersion":2,"title":"Intake","sections":[{"sectionKey":"main","title":"Main","gridColumns":4,"elements":[
+                  {"kind":"field","fieldDefinitionId":"{{NameField}}","control":"text","label":"Full name"},
+                  {"kind":"field","fieldDefinitionId":"{{StatusField}}","control":"select","label":"{{decomposedLabel}}","options":[{"fieldOptionId":"{{ActiveOption}}","optionKey":"active","label":"{{decomposedOption}}","sortOrder":1,"isActive":true}]}]}]}
+                """,
+        };
+        world.Versions.Add(v2);
+        world.Definition.CurrentFormVersionId = v2.FormVersionId;
+
+        await handlers.RestoreToDraftAsync(Context, world.Definition.FormDefinitionId, new RestoreVersionRequest(v2.FormVersionId), CancellationToken.None);
+        var draft = JsonNode.Parse(world.Draft!.LayoutJson)!;
+        var status = draft["sections"]![0]!["elements"]!.AsArray().First(e => (string?)e!["fieldDefinitionId"] == StatusField.ToString("D"))!;
+        status["translations"] = JsonNode.Parse($"{{\"fr\":{{\"label\":{Text("Statut du caf\u00E9")}}}}}");
+        await world.SaveAsync(handlers, draft.ToJsonString());
+        await world.PublishAsync(handlers, "translation only");
+
+        var registered = world.Registrations.Last().GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("field_definition_id").GetGuid() == StatusField);
+        var publishedLabel = registered.GetProperty("field_label").GetString()!;
+        var publishedOptions = registered.GetProperty("options").EnumerateArray()
+            .Select(o => new AuthorizationAuthority.Contracts.V1.PublishedOptionEntry(o.GetProperty("field_option_id").GetGuid(), o.GetProperty("option_label").GetString()!)).ToList();
+        Assert.Equal("Statut caf\u00E9", publishedLabel); // v3 publishes NFC
+        Assert.NotEqual(decomposedLabel, publishedLabel);
+        Assert.Contains(publishedOptions, o => o.FieldOptionId == ActiveOption && o.OptionLabel == "Activ\u00E9");
+
+        // The approval frozen from the v2-era registration holds the decomposed texts; the Authority compares under NFC.
+        var approval = new AuthorizationAuthority.Domain.Features.FieldSearch.FieldSearchApproval
+        {
+            ApprovedFieldLabelSnapshot = decomposedLabel,
+            ApprovedOptionSnapshotJson = FieldSearchRules.WriteOptions(publishedOptions.Select(o => o.FieldOptionId == ActiveOption ? o with { OptionLabel = decomposedOption } : o)),
+        };
+        Assert.True(FieldSearchRules.SameLabel(approval.ApprovedFieldLabelSnapshot, publishedLabel));
+        Assert.True(FieldSearchRules.SameOptions(approval, publishedOptions));
+        Assert.False(FieldSearchRules.SameLabel(approval.ApprovedFieldLabelSnapshot, "Statut caf\u00E8"));
+        Assert.False(FieldSearchRules.SameOptions(approval, publishedOptions.Select(o => o.FieldOptionId == ActiveOption ? o with { OptionLabel = "Activ\u00E8" } : o)));
+    }
+
+    /// <summary>
+    /// Review m-2: the v3 reader bounds the root title to 200 characters, while v1/v2 read it without a limit. The designer never
+    /// produces a longer title (a new form's draft title is its name, at most <see cref="FormDefinitionNameRules.MaximumLength"/> = 200,
+    /// and no designer surface edits the root title), but before C14 a client could write any title through the draft API. Restoring
+    /// such a version is refused with the existing reason TEXT_INVALID (property <c>title</c>, maxLength 200) before anything is
+    /// written, and the stored version is left unchanged.
+    /// </summary>
+    [Fact]
+    public async Task ARestoredV2VersionWithATitleOverTheV3BoundIsRefusedClearlyBeforeAnyWrite()
+    {
+        Assert.Equal(200, FormDefinitionNameRules.MaximumLength); // the designer's only source of a root title
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        var title = new string('T', 201);
+        var json = $$"""{"layoutSchemaVersion":2,"title":"{{title}}","sections":[{"sectionKey":"main","title":"Main","gridColumns":4,"elements":[{"kind":"field","fieldDefinitionId":"{{NameField}}","control":"text","label":"Full name"}]}]}""";
+        var v2 = new FormVersion { FormVersionId = Guid.CreateVersion7(), FormDefinitionId = world.Definition.FormDefinitionId, VersionNumber = 1, LayoutSchemaVersion = 2, LayoutJson = json, ChangeReason = "API-written v2" };
+        world.Versions.Add(v2);
+        Assert.Equal(title, FormLayoutCodec.Parse(json).Title); // v1/v2 reads the long title unchanged (no limit)
+
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => handlers.RestoreToDraftAsync(Context, world.Definition.FormDefinitionId, new RestoreVersionRequest(v2.FormVersionId), CancellationToken.None));
+        Assert.Equal((422, "LAYOUT_INVALID", "TEXT_INVALID"), (refused.HttpStatusCode, refused.ErrorCode, refused.Reason?.ReasonCode));
+        Assert.Equal(0, world.Commits);
+        Assert.Equal(json, v2.LayoutJson);
+
+        // A title of exactly 200 characters restores.
+        v2.LayoutJson = json.Replace(title, new string('T', 200), StringComparison.Ordinal);
+        await handlers.RestoreToDraftAsync(Context, world.Definition.FormDefinitionId, new RestoreVersionRequest(v2.FormVersionId), CancellationToken.None);
+        Assert.Equal(200, FormLayoutCodec.Parse(world.Draft!.LayoutJson).Title.Length);
     }
 
     [Fact]

@@ -107,6 +107,14 @@ public interface IBusinessScope : IAsyncDisposable
 
     Task<FormDefinition?> FindFormDefinitionAsync(Guid tenantId, Guid formDefinitionId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Phase C14 (review M-1): the form definition (tracked) under <c>SELECT … FOR UPDATE</c>, held until the scope commits or rolls back.
+    /// The name-translation map's aggregate token (<c>name_translations_revision</c>) is checked under this row lock instead of being an
+    /// EF concurrency token, so concurrent map writes serialize (the later one sees the advanced revision: 412) while publish, rename and
+    /// version-behaviour updates of the same row are never refused because the map changed.
+    /// </summary>
+    Task<FormDefinition?> LockFormDefinitionAsync(Guid tenantId, Guid formDefinitionId, CancellationToken cancellationToken);
+
     Task<List<FormDefinition>> GetFormDefinitionsAsync(Guid tenantId, CancellationToken cancellationToken);
 
     /// <summary>

@@ -25,16 +25,13 @@ public sealed record ConsoleSessionView(
     int ActiveOperatorCount,
     string AuthenticationMode,
     string EvidenceAssurance,
+    string? EvidenceAssuranceMode,
     string EnvironmentNotice,
     string CsrfToken,
     DateTimeOffset IdleExpiresOn,
     DateTimeOffset AbsoluteExpiresOn,
     string AuthenticationModeCode = SessionEndpoints.AuthenticationModeCode,
-    string EnvironmentNoticeCode = SessionEndpoints.EnvironmentNoticeCode)
-{
-    /// <summary>C14: the stable evidence assurance mode (SyntheticDevelopment or None); <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
-    public string? EvidenceAssuranceMode => AuthorizationAuthority.Contracts.V1.AssuranceModes.Of(EvidenceAssurance);
-}
+    string EnvironmentNoticeCode = SessionEndpoints.EnvironmentNoticeCode);
 
 /// <summary>
 /// Development authentication (Development/Testing only; the host refuses other environments). The browser names ONE configured
@@ -134,7 +131,7 @@ public static class SessionEndpoints
 
     private static ConsoleSessionView View(OperatorSession session, PlatformOperatorProfile profile, TimeSpan idle) =>
         new(session.PlatformOperatorId, session.DisplayName, session.IssuerUri, session.SubjectIdentifier, profile.Operator.Status, profile.Permissions, profile.ActiveOperatorCount,
-            AuthenticationMode, profile.EvidenceAssurance, EnvironmentNotice, session.CsrfToken, session.IdleExpiresOn(idle), session.AbsoluteExpiresOn);
+            AuthenticationMode, profile.EvidenceAssurance, profile.EvidenceAssuranceMode, EnvironmentNotice, session.CsrfToken, session.IdleExpiresOn(idle), session.AbsoluteExpiresOn);
 }
 
 /// <summary>Fresh registry view of the session's operator; ends the session when the operator is no longer the one signed in.</summary>

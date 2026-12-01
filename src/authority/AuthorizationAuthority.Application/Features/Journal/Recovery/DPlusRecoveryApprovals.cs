@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AuthorizationAuthority.Contracts.V1;
 
 namespace AuthorizationAuthority.Application.Features.Journal.Recovery;
 
@@ -73,6 +74,9 @@ public sealed class DPlusRecoveryApprovalVerifier
     public const string UnavailableMode = "Unavailable";
     public const string SyntheticMode = "SyntheticDevelopment";
     public const string SyntheticAssurance = "SyntheticDevelopment (development-only recovery approver keys; not two-human approval evidence)";
+
+    /// <summary>C14: the stable mode of <see cref="SyntheticAssurance"/> (rendered by the client; never derived from the English).</summary>
+    public const string SyntheticAssuranceMode = AssuranceModes.SyntheticDevelopment;
     public const int RequiredApprovals = 2;
     public static TimeSpan ClockSkew { get; } = TimeSpan.FromSeconds(30);
 

@@ -491,6 +491,9 @@ public sealed class PlatformOperatorTests : IDisposable
 
         var detail = await service.GetDetailAsync(blake.Actor, Org, ids[0], Guid.CreateVersion7(), Ct);
         Assert.True(detail.MyEligibility.CanApprove);
+        // C14: the assurance mode (response and the requirement's parameter) is the policy's stated mode, not parsed from the English.
+        Assert.Equal(PlatformOperatorPolicy.SyntheticAssuranceMode, detail.EvidenceAssuranceMode);
+        Assert.Contains(detail.ConsequenceItems!, i => i.Code == AuthorityTextCodes.ApprovalsRequiredPlatformOperators && Equals(i.Parameters["assuranceMode"], PlatformOperatorPolicy.SyntheticAssuranceMode));
         Assert.Single(detail.Approvals, a => a.PlatformOperatorId == alice.Id && a.Justification == Justification);
         Assert.Equal(2, JsonDocument.Parse(detail.StatementJson).RootElement.GetProperty("statement_version").GetInt32());
         Assert.DoesNotContain("justification", detail.StatementJson, StringComparison.Ordinal);

@@ -72,9 +72,9 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(query);
         var text = Normalize(query.Search);
-        var role = Allowed(query.Role, RoleFilters, "role filter");
-        var signIn = Allowed(query.SignInStatus, SignInStatuses, "sign-in status filter");
-        var membership = Allowed(query.MembershipState, MembershipStates, "membership filter");
+        var role = Allowed(query.Role, RoleFilters, "role", "role filter");
+        var signIn = Allowed(query.SignInStatus, SignInStatuses, "signInStatus", "sign-in status filter");
+        var membership = Allowed(query.MembershipState, MembershipStates, "membershipState", "membership filter");
         var size = OffsetPageCursor.ClampPageSize(query.PageSize);
         var digest = OffsetPageCursor.Digest("organization-members", text, role, signIn, membership, size);
         await AdministrationAccess.RequireAdministratorAsync(authority, context, cancellationToken).ConfigureAwait(false);
@@ -236,6 +236,6 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
         return trimmed.Length <= 120 ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long") { Reason = ErrorReason.Of("SEARCH_TEXT_TOO_LONG").Number("maxLength", 120) };
     }
 
-    private static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
-        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", name) };
+    private static string? Allowed(string? value, IReadOnlyList<string> allowed, string filter, string name) =>
+        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", filter) };
 }

@@ -144,14 +144,11 @@ public sealed record OperatorSecurityAdministratorStatus(
     string ApprovalMode,
     bool ApprovalsOperational,
     string ApprovalAssurance,
+    string ApprovalAssuranceMode,
     int RequiredApprovals,
     int MaxApprovalLifetimeSeconds,
     IReadOnlyList<OperatorOrganizationPrincipal> Members,
-    Guid CorrelationId)
-{
-    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
-    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
-}
+    Guid CorrelationId);
 
 /// <summary>Preview (dry run) or outcome. <c>Replayed</c>: the operation id was already executed with this statement; nothing new happened.</summary>
 public sealed record SecurityAdministratorProvisioningResponse(
@@ -172,14 +169,11 @@ public sealed record SecurityAdministratorProvisioningResponse(
     string ApprovalStatementSha256,
     string ApprovalMode,
     string ApprovalAssurance,
+    string ApprovalAssuranceMode,
     int RequiredApprovals,
     int MaxApprovalLifetimeSeconds,
     Guid? SecurityCommandId,
     string? CommandStatus,
     bool Replayed,
     long AuthorizationRevision,
-    Guid CorrelationId, IReadOnlyList<CodedText>? ConsequenceItems = null)
-{
-    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
-    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
-}
+    Guid CorrelationId, IReadOnlyList<CodedText>? ConsequenceItems = null);

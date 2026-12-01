@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type APIResponse, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { englishOnlyTexts, normalizeSpace } from "./c14-catalogs";
+import { englishOnlyTexts, interfaceCatalogs, messagePattern, normalizeSpace } from "./c14-catalogs";
 import { assertVerifiedOrigin } from "./isolation";
 import type { Persona } from "./support";
 
@@ -235,38 +235,182 @@ export async function expectNoHorizontalScroll(page: Page, label: string): Promi
 }
 
 /**
- * Translation expansion (AC-C14-15, §2 invariant 8): no visible text control or heading is clipped — nothing extends past the
- * viewport, and no element cuts its own text (overflow hidden/clip with content wider than its box) unless it carries the full
- * text in `title`. Long French words must wrap.
+ * Translation expansion (AC-C14-15, §2 invariant 8; WP-0 §3.8): no text is clipped or overlaps.
+ * - Any element that clips its overflow (overflow-x/-y hidden or clip, or text-overflow ellipsis) and whose content is larger than
+ *   its box is reported when a text of it actually extends outside the box — unless the element (or an ancestor) carries the full
+ *   text as its accessible name (`title` or `aria-label` equal to the text).
+ * - Text in a grid cell must stay within its cell: text whose box crosses the cell's edge runs into the neighbouring cell.
+ * - Headings, controls, labels and navigation links must not end past the viewport (outside a horizontally scrollable container).
+ * Visually hidden text (`.sr-only`, boxes of 1 px or less), `aria-hidden` content and `[data-c14-ignore]` are skipped.
  */
 export async function expectNoClippedText(page: Page, label: string): Promise<void> {
   const clipped = await page.evaluate(() => {
     const viewport = document.documentElement.clientWidth;
-    const problems: string[] = [];
-    const selector = "main h1, main h2, main h3, main button, main a, main label, main legend, main th, main [role=tab], header button, header a, nav a";
-    for (const element of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+    const problems = new Set<string>();
+    const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+    const hidden = (element: Element): boolean => {
+      if (element.closest("[aria-hidden=true],[data-c14-ignore],.sr-only,script,style,noscript,template")) {
+        return true;
+      }
       const box = element.getBoundingClientRect();
-      // Visually hidden (sr-only) text is 1 x 1 px with clipping by design: it is read in full by assistive technology, not clipped.
-      if (box.width <= 1 || box.height <= 1 || element.closest("[aria-hidden=true],[data-c14-ignore],.sr-only")) {
+      return box.width <= 1 || box.height <= 1 || !element.checkVisibility({ visibilityProperty: true });
+    };
+    const textRects = (root: Element): Array<{ text: string; rect: DOMRect; parent: Element }> => {
+      const result: Array<{ text: string; rect: DOMRect; parent: Element }> = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = normalize(node.textContent ?? "");
+        if (!text || !node.parentElement || hidden(node.parentElement)) {
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of Array.from(range.getClientRects())) {
+          if (rect.width > 0.5 && rect.height > 0.5) {
+            result.push({ text, rect, parent: node.parentElement });
+          }
+        }
+      }
+      return result;
+    };
+    const describe = (element: Element) => `${element.tagName.toLowerCase()}${element.id ? "#" + element.id : ""}`;
+    const fullTextNamed = (element: HTMLElement, text: string): boolean => {
+      for (let current: HTMLElement | null = element; current && current !== document.body; current = current.parentElement) {
+        if (normalize(current.getAttribute("title") ?? "") === text || normalize(current.getAttribute("aria-label") ?? "") === text) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (const element of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
+      if (hidden(element)) {
         continue;
       }
       const style = getComputedStyle(element);
-      const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
-      if (!text) {
-        continue;
+      const box = element.getBoundingClientRect();
+
+      // 1. Clipping containers that cut text.
+      const clipsX = ["hidden", "clip"].includes(style.overflowX) || style.textOverflow === "ellipsis";
+      const clipsY = ["hidden", "clip"].includes(style.overflowY);
+      const overflowsX = clipsX && element.scrollWidth > element.clientWidth + 1;
+      const overflowsY = clipsY && element.scrollHeight > element.clientHeight + 1;
+      if (overflowsX || overflowsY) {
+        const text = normalize(element.textContent ?? "");
+        if (text && !fullTextNamed(element, text)) {
+          const left = box.left + element.clientLeft;
+          const top = box.top + element.clientTop;
+          const right = left + element.clientWidth;
+          const bottom = top + element.clientHeight;
+          for (const piece of textRects(element)) {
+            const outX = overflowsX && (piece.rect.right > right + 1 || piece.rect.left < left - 1);
+            const outY = overflowsY && (piece.rect.bottom > bottom + 1 || piece.rect.top < top - 1);
+            if (outX || outY) {
+              problems.add(`"${piece.text.slice(0, 50)}" is clipped by ${describe(element)} (${element.scrollWidth}x${element.scrollHeight} > ${element.clientWidth}x${element.clientHeight})`);
+              break;
+            }
+          }
+        }
       }
-      const scrollable = element.closest("[data-scroll-container], .overflow-x-auto, [role=table], table, [role=tablist]");
-      if (!scrollable && box.right > viewport + 1) {
-        problems.push(`"${text.slice(0, 50)}" ends at ${Math.round(box.right)} px (viewport ${viewport})`);
-      }
-      const cuts = ["hidden", "clip"].includes(style.overflowX) || style.textOverflow === "ellipsis";
-      if (cuts && element.scrollWidth > element.clientWidth + 1 && element.getAttribute("title") !== text) {
-        problems.push(`"${text.slice(0, 50)}" is clipped (${element.scrollWidth} > ${element.clientWidth})`);
+
+      // 2. Text that runs out of its grid cell into the neighbouring cell.
+      const parent = element.parentElement;
+      if (parent && getComputedStyle(parent).display.includes("grid") && style.overflowX === "visible") {
+        // Text inside a scrolling or clipping descendant of the cell is checked by that descendant (rule 1), not here.
+        const throughClip = (from: Element): boolean => {
+          for (let current: Element | null = from; current && current !== element; current = current.parentElement) {
+            if (getComputedStyle(current).overflowX !== "visible") {
+              return true;
+            }
+          }
+          return false;
+        };
+        for (const piece of textRects(element)) {
+          if ((piece.rect.right > box.right + 1 || piece.rect.left < box.left - 1) && !throughClip(piece.parent)) {
+            problems.add(`"${piece.text.slice(0, 50)}" crosses the edge of its grid cell ${describe(element)}`);
+            break;
+          }
+        }
       }
     }
-    return problems;
+
+    // 3. Headings, controls and navigation past the viewport.
+    const selector = "main h1, main h2, main h3, main button, main a, main label, main legend, main th, main [role=tab], header button, header a, nav a";
+    for (const element of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+      if (hidden(element)) {
+        continue;
+      }
+      const text = normalize(element.textContent ?? "");
+      const box = element.getBoundingClientRect();
+      const scrollable = element.closest("[data-scroll-container], .overflow-x-auto, [role=table], table, [role=tablist]");
+      if (text && !scrollable && box.right > viewport + 1) {
+        problems.add(`"${text.slice(0, 50)}" ends at ${Math.round(box.right)} px (viewport ${viewport})`);
+      }
+    }
+    return [...problems];
   });
   expect(clipped, `${label}: clipped text`).toEqual([]);
+}
+
+/**
+ * Interface text inside a form region (M1, AC-C14-05): texts of the interface catalogs that the renderer places inside the form
+ * content region — the required marker, the dropdown placeholder, repeating-entry controls and their accessible names — carry the
+ * interface language, not the form language. Returns how many such texts were found (callers assert there is at least one).
+ */
+export async function expectInterfaceTextMarkedInRegion(region: Locator, interfaceLanguage: "en" | "fr", label: string): Promise<number> {
+  const messages = interfaceCatalogs()[interfaceLanguage];
+  const literals: string[] = [];
+  const patterns: string[] = [];
+  for (const [key, message] of messages) {
+    if (!key.startsWith("ui.") && !key.startsWith("formRenderer.")) {
+      continue;
+    }
+    for (const value of typeof message === "string" ? [message] : Object.values(message)) {
+      if (!/\p{L}.*\p{L}.*\p{L}/u.test(value.replace(/\{\w+\}/g, ""))) {
+        continue; // e.g. "{title} {number}": no interface words of its own
+      }
+      if (value.includes("{")) {
+        patterns.push(messagePattern(interfaceLanguage, key).source);
+      } else {
+        literals.push(normalizeSpace(value));
+      }
+    }
+  }
+  const result = await region.evaluate(
+    (root, input: { literals: string[]; patterns: string[]; language: string }) => {
+      const set = new Set(input.literals);
+      const regexes = input.patterns.map((source) => new RegExp(source));
+      const matches = (value: string) => set.has(value) || regexes.some((regex) => regex.test(value));
+      const normalize = (value: string) => value.replace(/[\s  ]+/g, " ").trim();
+      const wrong: string[] = [];
+      let found = 0;
+      const check = (element: Element, value: string, where: string) => {
+        if (!value || !matches(value)) {
+          return;
+        }
+        found++;
+        const lang = element.closest("[lang]")?.getAttribute("lang") ?? "";
+        if (lang !== input.language) {
+          wrong.push(`${where} "${value}" has lang="${lang}"`);
+        }
+      };
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.parentElement && !node.parentElement.closest("input,textarea,[dir=auto],bdi")) {
+          check(node.parentElement, normalize(node.textContent ?? ""), "text");
+        }
+      }
+      for (const element of Array.from(root.querySelectorAll("[aria-label],[placeholder],[title]"))) {
+        for (const attribute of ["aria-label", "placeholder", "title"]) {
+          check(element, normalize(element.getAttribute(attribute) ?? ""), attribute);
+        }
+      }
+      return { found, wrong };
+    },
+    { literals, patterns, language: interfaceLanguage },
+  );
+  expect(result.wrong, `${label}: interface text inside the form region without the interface language`).toEqual([]);
+  return result.found;
 }
 
 /** Every check of a page at one size: language, no English left, axe, no horizontal scroll, no clipped text. */

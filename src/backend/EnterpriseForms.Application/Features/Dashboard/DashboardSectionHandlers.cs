@@ -162,8 +162,8 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
     {
         ArgumentNullException.ThrowIfNull(context);
         var text = NormalizeText(search, 120);
-        var accessFilter = Allowed(access, FormAccessFilters, "form access filter");
-        var statusFilter = Allowed(status, FormStatusFilters, "form status filter");
+        var accessFilter = Allowed(access, FormAccessFilters, "formAccess", "form access filter");
+        var statusFilter = Allowed(status, FormStatusFilters, "formStatus", "form status filter");
         var size = OffsetPageCursor.ClampPageSize(pageSize);
         var digest = OffsetPageCursor.Digest("dashboard-forms", text, accessFilter, statusFilter, size);
         var offset = OffsetPageCursor.DecodeOffset(cursors, continuationToken, context, digest);
@@ -193,8 +193,8 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
         return trimmed.Length <= maximumLength ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long") { Reason = ErrorReason.Of("SEARCH_TEXT_TOO_LONG").Number("maxLength", maximumLength) };
     }
 
-    private static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
-        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", name) };
+    private static string? Allowed(string? value, IReadOnlyList<string> allowed, string filter, string name) =>
+        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", filter) };
 
     private static void RequireRange(DateTimeOffset? from, DateTimeOffset? before)
     {

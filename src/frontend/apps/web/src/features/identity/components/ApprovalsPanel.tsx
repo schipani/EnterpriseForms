@@ -309,7 +309,7 @@ export function ApprovalsPanel({
               emptyMessage={proposals.filtered ? text("identity.approvals.noProposalsMatch") : text("identity.approvals.noProposals")}
               columns={[
                 { key: "person", header: text("identity.common.person"), width: "minmax(0,1.8fr)", render: (row) => <TwoLine primary={row.targetDisplayName} secondary={row.reason} /> },
-                { key: "change", header: text("identity.approvals.colChange"), width: "minmax(0,1.2fr)", render: (row) => <span className="whitespace-nowrap">{proposalLabel(row.proposedChange)}</span> },
+                { key: "change", header: text("identity.approvals.colChange"), width: "minmax(0,1.2fr)", render: (row) => <span className="break-words">{proposalLabel(row.proposedChange)}</span> },
                 {
                   key: "by",
                   header: text("identity.approvals.colProposedBy"),
@@ -329,7 +329,7 @@ export function ApprovalsPanel({
                       <span className="whitespace-nowrap">
                         <Badge tone={stateTone(row.proposalState)}>{stateLabel(row.proposalState)}</Badge>
                       </span>
-                      <div className="truncate text-help text-muted">{text("identity.approvals.expires", { date: date(row.expiresOn) })}</div>
+                      <div className="break-words text-help text-muted">{text("identity.approvals.expires", { date: date(row.expiresOn) })}</div>
                     </>
                   ),
                 },

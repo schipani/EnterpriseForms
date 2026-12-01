@@ -424,8 +424,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "9ad9184b09d5f0e962e109398d49c63aab41020116614b20bccb64ee324c8bf4",
-      "bytes": 162422
+      "sha256": "c6bc3cc11487f5dd8e41d0c87127cbb2bdf512346e5bd25e79818362bc2e854d",
+      "bytes": 162801
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -434,8 +434,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-text.md",
-      "sha256": "3e43446388b5479da4a9419e584b1b7f9541163d11b65421bf4462f2ad7f6b8f",
-      "bytes": 9811
+      "sha256": "637b2b4a7e8cd626c5793c8b2e529c7004155410882636940cf8b21a276645b5",
+      "bytes": 11850
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-console.md",
@@ -449,8 +449,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-i18n.md",
-      "sha256": "2255185f586042a72a4e29980dbb542088faef2a5cf8c3b223eac8f45b14733e",
-      "bytes": 9331
+      "sha256": "b8280ceb3678bfb97717fe37e91f856923a8ab941b7dbc9b2499f1fa29305f25",
+      "bytes": 9977
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-pg036.md",
@@ -459,8 +459,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-pw.md",
-      "sha256": "ca117e4d599b3c46b60dbb33cbe8a441702bb48954a74a6ef45f2500c8c8f128",
-      "bytes": 8849
+      "sha256": "bee29ab5f3d0fecdd1fd6c32cd413d497e133624fbd082da8120b3db44e23327",
+      "bytes": 14090
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-sb.md",
