@@ -4890,6 +4890,12 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+            /** @description Stable reason sub-code (upper snake case) of the error code in title; rendered by the client catalogs. */
+            reason?: null | string;
+            /** @description Typed safe parameters of the reason, by camelCase name; never free text or protected values. */
+            reason_parameters?: null | {
+                [key: string]: boolean | number | string;
+            };
         };
         PublishFormRequest: {
             /** Format: int64 */
@@ -5255,6 +5261,9 @@ export interface components {
             verifiableNow: boolean;
             actionLabel: null | string;
             actionSource: string;
+            changeKind?: null | string;
+            /** Format: int64 */
+            restoredFromVersion?: null | number | string;
         };
         RecordVersionListResponse: {
             /** Format: uuid */

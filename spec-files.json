@@ -418,6 +418,26 @@
       "bytes": 12521
     },
     {
+      "path": "docs/architecture/c14-handoff/be-text-codes.md",
+      "sha256": "663c58fee99e68c6ede60058d384b8d95e8f8800e4710d7da7e45870af669d48",
+      "bytes": 54913
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-be-text.md",
+      "sha256": "042432eb05fce2c43e804191e30bfe648103c9ed4d952d031effeaa3247409c0",
+      "bytes": 3708
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-g21.md",
+      "sha256": "ff6016045446df074a0d1b7d4e0ec18872ddfad99105ee64165bb443e3450800",
+      "bytes": 1573
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-i18n.md",
+      "sha256": "182ae800b2b110ff0f747f73ea45da47fcdc87efeddd8fbe029a007278d2c9e8",
+      "bytes": 1708
+    },
+    {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
       "sha256": "601d3bd714ada33016c5ad2a39b8d2b2711e112813340a247d45aca2b19790c2",
       "bytes": 6295
@@ -816,6 +836,11 @@
       "path": "docs/security/G14_R2_IMPLEMENTATION_RECORD.md",
       "sha256": "8c3e6ee11d00c6defa480246341f2f45b830a568029461fa4ee00ed06be6cf95",
       "bytes": 18164
+    },
+    {
+      "path": "docs/security/G21_SIGNED_FORM_METADATA_DESIGN.md",
+      "sha256": "9ee62e9ff575a4b8dabdbdc3d75b437670fd87fb74c586d9f163e7859f8e052f",
+      "bytes": 59860
     },
     {
       "path": "docs/security/G22_SESSION_CSRF_HOTFIX.md",

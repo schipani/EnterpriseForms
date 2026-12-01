@@ -16328,6 +16328,27 @@
               "null",
               "string"
             ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Stable reason sub-code (upper snake case) of the error code in title; rendered by the client catalogs."
+          },
+          "reason_parameters": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ]
+            },
+            "description": "Typed safe parameters of the reason, by camelCase name; never free text or protected values."
           }
         }
       },
@@ -17762,6 +17783,21 @@
           },
           "actionSource": {
             "type": "string"
+          },
+          "changeKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "restoredFromVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
