@@ -1,7 +1,8 @@
 # Phase C14 WP-0 — English and French interface localization, multilingual forms and the G21 design
 
-**Status (2026-11-30, C-227): DESIGN AMENDED WITH THE OWNER'S DECISIONS; owner decisions OD-C14-1…15 approved (§9); one conflict for the
-owner open (CF-C14-1, §9.1); design integration subject to the owner's conditions; not implemented.**
+**Status (2026-11-30, C-227): DESIGN AMENDED WITH THE OWNER'S DECISIONS; owner decisions OD-C14-1…15 approved (§9); CF-C14-1 resolved
+by the binding reading of §4F (§9.1); AI delta review findings B1, M1–M9 and minors incorporated (§16); design integration subject to the
+owner's conditions; not implemented.**
 - Proposed under C-225; the owner's decisions of 2026-11-30 ("C13 residual closure and C14 parallel implementation", §3–§11) are
   incorporated here (C-227). C13 residual decisions are recorded separately as C-226.
 - Corrected after one focused fresh-context AI design review (§14: no blocking, nine material findings, all incorporated); the amendments
@@ -103,8 +104,9 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
    changes become visible only by publishing (audited `FORM_TRANSLATIONS_PUBLISHED`).
 4. **No external translation service** and no machine or automatic translation at runtime (ADR-PB-010); no protected data leaves the
    platform for translation.
-5. **Fallback is visible and correctly marked:** a missing translation shows the source text — never an empty label, a key or another
-   element's text — and carries the **source language** in `lang` and its direction in `dir` (WCAG 3.1.2).
+5. **Fallback is visible and correctly marked:** a missing translation follows the §4F chain (§3.6) and ends at the source text — never an
+   empty label, a key or another element's text; every form-content text carries its **actual language** in `lang` and its direction in
+   `dir`, and is bidi-isolated wherever it appears outside the form region (WCAG 3.1.2; §3.5).
 6. **Projections first:** translations travel on the element they translate, so the existing authorized projections (§4H) remove them with
    that element; no key, count or text of an unauthorized field, option or section survives in a record layout, a preview, a translation
    map, an export layout entry or a search builder payload.
@@ -136,13 +138,22 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
   `document.documentElement.lang` is the rendered interface language and `dir` is `ltr`. Language, zone, date and number stay one resolver
   and one store.
 - **Cross-tab and cross-device propagation (OD-C14-14 A; §4E):** after a successful preference save the tab posts on a `BroadcastChannel`
-  (`ef-preferences`, organization-scoped message carrying only the revision); other tabs invalidate and refetch the preferences query;
+  (`ef-preferences`, a message carrying only the organization id and the revision); other tabs invalidate and refetch the preferences query;
   preferences also refetch on window focus. Other devices pick the change up on their next focus or within the stale time.
 - **Platform Console (owner decision §4):** the same package and catalog format. Console operators have no preference record, so the
-  Console's rendered language is an explicit Console language choice (English or French, a non-sensitive code kept in `localStorage`, shown
-  in the Console header) or else the browser's first matching language, else English; the same channel propagates it across Console tabs.
-  Console error codes from the Authority platform-operator API are rendered from the Console catalog; the Authority returns codes only.
-- **Pre-sign-in and error pages:** rendered in the browser-matched language (no preference is known yet).
+  Console's rendered language is an explicit Console language choice (English or French, shown in the Console header) or else the
+  browser's first matching language, else English. The choice is a non-sensitive code kept in `localStorage`; it is read inside
+  `try`/`catch` and accepted only when it is exactly `en` or `fr` (anything else, or a storage failure, is ignored). It is **per browser,
+  not per operator**, and does not persist across devices (interpretation I-C14-8). A Console-only channel (`ef-console-language`,
+  carrying only the code) propagates it across Console tabs of the same browser. Console error codes from the Authority platform-operator
+  API are rendered from the Console catalog; the Authority returns codes only.
+- **Pre-sign-in and error pages:** rendered in the browser-matched language (no preference is known yet). A browser whose languages
+  contain no supported language (or an empty `navigator.languages`) renders English (AC-C14-24).
+- **Active organization (§11 #52 tenant-switch behaviour):** OrganizationDefault always resolves the **active session's** organization.
+  On any change of the active organization in the browser (today: signing out and signing in to another organization; MO-2 will reuse the
+  same hook), the preferences query, the formatting store and the rendered language are cleared and re-resolved for the new organization
+  before any page renders; the cross-tab message carries the organization id and revision, and tabs of another organization ignore it. An
+  explicit user choice is never overwritten (AC-C14-25).
 - **Migration of existing text:** the text modules, `errors.ts` (web and Console) become catalog entries keyed by the same codes; inline
   maps move to their feature catalogs; JSX literals move to catalogs. A custom ESLint rule (scoped to `apps/web/src`,
   `apps/platform-console/src` and `packages/*/src`, tests excluded) refuses user-visible string literals in JSX text and in `aria-*`,
@@ -165,6 +176,13 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
   traces, SQL, secrets or protected values). For a code or reason absent from the client's catalog (version skew only; the coverage test
   forbids it in the repository), the client shows a localized generic message naming the code. Parameters are allowlisted per reason; no
   free-text parameter carries protected values.
+- **Framework, transport and upload errors (OD-C14-12 B):** the API's Problem Details customization maps every framework-produced
+  response — model binding and JSON errors (400), antiforgery failure (400), 401, 403, 404, 405, 413, 415, 429 and unhandled 500 — to a
+  stable code (existing codes reused where present, e.g. `INVALID_REQUEST`) with a generic, non-exception `detail`; the unhandled-exception
+  handler never places exception messages, types or stack traces in `detail`. The client's transport errors (network failure, timeout,
+  offline, aborted, unexpected non-JSON response) and the upload manager's errors (chunk rejected, size or type refused, session expired,
+  scan pending or failed) have stable kinds rendered from the catalogs. A coverage test enumerates these codes and kinds and fails when one
+  lacks `en` or `fr` (AC-C14-03/04).
 - **Codes are the classification:** no client or server path classifies an error, an audit event or a history entry by its display text
   in any language (invariant 2); `RecordAccessPanel` compares action codes.
 - **Coverage test:** a source scan lists every error code and reason emitted by the business API, every Authority code passed through to
@@ -175,8 +193,12 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
   (`sharedEdit`, `UpdateFormRecordHandler.cs:161`) instead of being told apart by English text.
 - **Record history:** `RecordHistoryHandler` returns `changeKind` codes (`Edited`, `SharedEdited`, `Restored` with `restoredFromVersion`)
   instead of English labels and description parsing.
-- **Regional catalog names:** countries and languages through `Intl.DisplayNames` in the rendered language (browser data, no service),
-  time zones through the formatter's generic zone names plus the IANA id, presets from catalog messages; the server keeps codes.
+- **Regional catalog names:** countries through `Intl.DisplayNames` in the rendered language (browser data, no service), time zones
+  through the formatter's generic zone names plus the IANA id, presets from catalog messages; the server keeps codes.
+- **Language pickers (§11 #51):** every language picker (user preference, organization default, form source language, PG-036, form
+  display language) lists the ten languages in the catalog's database sort order with each language's **native name** from the catalog
+  (`NativeLanguageName`, not translated), optionally followed by the interface-language name from `Intl.DisplayNames`; each native name
+  carries its own `lang`/`dir`.
 - **Search builder labels:** from the projected layout of the selected version in the form display language, with the Authority snapshot
   label as the fallback; approvals still bind to ids and the registered snapshot (§3.9).
 - **No server-side localization** (`IStringLocalizer`, `Accept-Language`) in the business API or the Authority.
@@ -194,26 +216,44 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
   restore and version history; removing an element removes its translations; restoring a version restores them. The per-entry revision and
   author are recorded by the draft-save audit and the publish diff.
 - **Schema v3** (server `FormLayout.cs`, client zod, both strict):
-  - root: `sourceLanguage` (one of the ten; default `en`; OD-C14-13 A) and `titleTranslations: { "<lang>": "…" }`;
-  - section: `translations: { "<lang>": { "title": "…", "description": "…" } }` (repeating sections included);
-  - field element: `translations: { "<lang>": { "label": "…", "helpText": "…", "placeholder": "…" } }`;
-  - related-form list element: `translations: { "<lang>": { "label": "…" } }`;
-  - option snapshot entry: `translations: { "<lang>": "…" }`;
-  - each translation entry may carry `sourceDigest` (SHA-256 of the source text when translated) so the designer can flag "source changed"
-    without clearing the translation.
-- **Validation messages** are built-in interface messages, not layout text (CF-C14-1 decides their languages, §9.1); the layout has no
-  message strings.
+  - every translated text is an object `<text>` = `{ "text": "…", "sourceDigest": "<hex>" }`; `sourceDigest` (optional) is the SHA-256 over
+    the NFC UTF-8 bytes of the source text at translation time (identical on server and client), so the designer can flag "source changed"
+    without clearing the translation;
+  - root: `sourceLanguage` (one of the ten; default `en`; OD-C14-13 A) and `titleTranslations: { "<lang>": <text> }`;
+  - section: `translations: { "<lang>": { "title": <text>, "description": <text> } }` (repeating sections included);
+  - field element: `translations: { "<lang>": { "label": <text>, "helpText": <text>, "placeholder": <text> } }`;
+  - related-form list element: `translations: { "<lang>": { "label": <text> } }`;
+  - **draft field element (dropdowns): `optionTranslations: { "<fieldOptionId>": { "<lang>": <text> } }`.** The draft carries no option
+    snapshot (`layout.ts:96`; publishing builds it from the relational `OptionDisplayText` in `SnapshotLabels`,
+    `FormDesignerHandlers.cs:1585`), so option-label translations live here in the draft. `sourceDigest` is computed from the catalog
+    `OptionDisplayText`; a `fieldOptionId` that is not an option of that field is refused at draft save;
+  - **published option snapshot entry: `translations: { "<lang>": <text> }`.** At publish `SnapshotLabels` copies each option's draft
+    translations onto its snapshot entry (inactive options included, as their labels are) and drops entries for options no longer present
+    in the field's catalog; the published element carries no `optionTranslations`;
+  - **restore** reconstructs the draft's `optionTranslations` from the restored version's snapshot entries, so draft → publish → restore →
+    draft round-trips the option translations exactly (contract test, AC-C14-07/08).
+- **Built-in validation messages (CF-C14-1 resolved, §9.1):** a platform renderer validation-message catalog in **all ten form
+  languages**, owned by `packages/form-renderer`; messages render in the form display language, falling back by the same chain, each with
+  correct `lang`/`dir`. The eight languages beyond English and French are Claude-drafted Development/Test text; every language needs a
+  human review before production (C19). The layout has no message strings (designer overrides are not required and may be added later).
 - **Validation:** a translation language must be one of the ten and differ from `sourceLanguage`; each text obeys the source limits (200
   characters for titles, labels and option labels; 1 000 for descriptions and help; the root title gains the 200 limit); refuses `<`,
   control characters, bidirectional control and embedding characters (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) and every other
   Unicode format character (category Cf) **except U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER**, which Arabic and Devanagari
   text legitimately needs; empty strings are refused (omit instead). Direction comes from the language, never from embedded controls.
+- **Unicode normalization:** client and server normalize every layout text (source and translations) to NFC **before** validation,
+  `sourceDigest`, storage and serialization; the strict server reader refuses a stored v3 layout containing non-NFC text (it can only come
+  from a BusinessDb rewrite).
 - **Serialization and digest:** translation maps serialize with ordinal-sorted keys (as `OptionFilter` does with `SortedDictionary`), so
-  the registered digest is deterministic. From C14 on, every draft save and publish writes `layoutSchemaVersion: 3` (the existing stamping in
+  the registered digest is deterministic. The registered digest is computed **only on the server**, over `FormLayout.Serialize` with its
+  encoder pinned explicitly to the current `JavaScriptEncoder.Default` behaviour (every non-ASCII character escaped as `\uXXXX`); test
+  vectors with Arabic and Devanagari texts (including ZWJ/ZWNJ) fix the exact bytes and digest; the client never computes the registered
+  digest. From C14 on, every draft save and publish writes `layoutSchemaVersion: 3` (the existing stamping in
   `FormDesignerHandlers.cs:1245, 1365`, `VersionComparison.cs:33` and the client's `layout.ts:189` move to 3); readers keep v1 and v2;
   older published snapshots are never rewritten.
-- **Rendering:** the renderer receives the authorized projection and the selected form display language (§3.6); per text it shows the
-  translation in that language or the source text. Fallback fragments carry `lang` and `dir` of `sourceLanguage`. Option order, defaults,
+- **Rendering:** the renderer receives the authorized projection and the selected form display language (§3.6); per text it applies the
+  §4F chain — the display language, then its base or regional match, then `en`, then the source text — and marks the text with the `lang`
+  and `dir` of the language actually shown. Option order, defaults,
   rules and dependent lists work on ids. Historical versions render with their frozen texts.
 - **Right-to-left form content (binding where the form language is Arabic; PB-14 designer contract "RTL support where required", WCAG 1.3.2
   and 3.1.2):**
@@ -223,8 +263,11 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
     the deterministic packer is unchanged; source order, DOM order and tab order are unchanged (§4I, no CSS `order`).
   - The renderer and field controls use logical CSS properties (`margin-inline-*`, `padding-inline-*`, `inset-inline-*`,
     `border-inline-*`, `text-align: start`); directional icons (chevrons, move arrows) mirror in RTL.
-  - Interface messages inside the form region (built-in validation, "Add entry", upload states) carry their own `lang` and `dir` when they
-    differ from the form language; fallback fragments carry the source language's `lang`/`dir`.
+  - Interface messages inside the form region ("Add entry", upload states) carry their own `lang` and `dir` when they differ from the form
+    language; built-in validation messages are in the form display language; fallback fragments carry their actual language's `lang`/`dir`.
+  - **Designer keyboard moves in a right-to-left preview or canvas:** arrow keys move visually (ArrowLeft moves toward the visual left,
+    which is the inline end in RTL); the designer converts the move to logical `columnStart`/order changes and announces the result in
+    logical terms ("column 2 of 4 from the start"); drag and keyboard moves produce identical layouts.
   - User-entered values are never altered: inputs and textareas use `dir="auto"`; read-only value displays isolate values with `<bdi>` or
     `dir="auto"`; formatted dates and numbers (user formatting preferences) are isolated.
   - The application interface (EN/FR) stays left-to-right; selecting Arabic as the interface preference keeps an English interface
@@ -235,7 +278,9 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
   column marked with its `lang`/`dir`), language picker over the ten languages, per-language completeness, filters for missing and
   source-changed entries, keyboard editing, save with the draft revision (409 on conflict), preview of the renderer in the chosen language at
   the three widths (including RTL). A translation-only change makes the draft publishable. The translation map shown to the designer is the
-  designer's projection of the draft (design authority); no record data appears in previews.
+  designer's projection of the draft (design authority); no record data appears in previews. The designer's layout round-trip
+  (`packages/form-designer`) preserves `sourceLanguage`, `translations` and `optionTranslations`, prunes translations whose source text is
+  removed, and keeps translations but flags them source-changed when a source text is edited.
 - **Publish:** the impact report adds per-language completeness; publishing with missing translations is allowed (OD-C14-6 A); the semantic
   diff and the comparison page show translation changes (**D9-9a**); `FORM_TRANSLATIONS_PUBLISHED` (new catalogued action) records languages
   and counts only.
@@ -249,19 +294,38 @@ One authoritative source for each text; no two competing sources for the same te
 |---|---|---|---|
 | Form name and form description (the form's catalog identity, current and mutable, as today) | `form_definitions.form_definition_name` / `form_definition_description` (source language = the current draft's or latest version's `sourceLanguage`) | **new relational** `form_definition_translations` | every surface that shows a form name or description: form catalog, designer lists, record lists and workspaces, dashboard cards, notifications and tasks, sharing, import and export centers, audit explorer targets, administration and search |
 | Rendered form title, section titles and descriptions, field labels, help, placeholders, option labels, related-list labels (frozen per version) | the version's layout (draft or published) | layout v3 nested translations (§3.4) | every surface with a version context: renderer (view, edit, preview), record history, sharing scope dialogs, restore, version comparison, search builder, export layout entries |
-| Catalog field, option and relationship names (`FieldDisplayName`, `OptionDisplayText`, relationship display names) | relational catalog, designer-facing | not translated in C14 (interpretation I-C14-6) | designer catalog screens only, and as the fallback for a field absent from the relevant version — shown in the form's source language with `lang`/`dir` marking |
+| Catalog field, option and relationship names (`FieldDisplayName`, `OptionDisplayText`, relationship display names) | relational catalog, designer-facing | not translated as catalog names in C14 (interpretation I-C14-6); option labels are translated through the draft `optionTranslations` and published snapshot (§3.4) | designer catalog screens only, and as the fallback for a field absent from the relevant version — shown in the form's source language with `lang`/`dir` marking |
 
+**Language marking outside the form region:** every form-content text shown outside the form region — form names and descriptions in
+lists, cards, breadcrumbs, page headings, dialogs, notifications and tasks, labels in history, sharing and comparison screens — carries
+the `lang` and `dir` of the language actually shown and is bidi-isolated (`<bdi>` or `dir="auto"` on its own element), whether or not it
+is a fallback (AC-C14-05, AC-C14-19). The document `<title>` (which cannot carry `lang`) uses the text as shown.
+
+- **Name source language:** `form_definitions` gains `name_source_language_code` (one of the ten; set at creation from the first draft's
+  `sourceLanguage`, default `en` for existing forms; changed only explicitly in the name editor). It is the language of
+  `form_definition_name` / `form_definition_description` and is independent of later versions' `sourceLanguage` (a version may change its
+  source language without re-labelling the catalog name). When the name source language changes, existing translation rows are kept; a
+  row in the new source language is flagged "same as source" in the editor and not shown (the source text is shown); nothing is deleted
+  automatically.
 - **`form_definition_translations`** (owned by `FormDefinitions`, single migration owner): `form_definition_translation_id` (UUID v7 PK),
-  `tenant_id`, `form_definition_id` (tenant-safe FK), `language_code` (one of the ten, ≠ source language), `translated_form_definition_name`
-  (same limits and character rules as the name), `translated_form_definition_description` (nullable, same limits as the description),
-  `translation_revision` (bigint), `created_on`, `created_by_user_id`, `modified_on`, `modified_by_user_id`; unique `(form_definition_id,
-  language_code)`; RLS `ENABLE`/`FORCE` with the same tenant policies as `form_definitions`; runtime grants column-scoped as for
-  `form_definitions`; included in the integrity coverage inventory exactly as `form_definitions` names are today and in the G21 design.
-- Edited under the form's design authority with optimistic concurrency (`translation_revision`, 409/412); audited
-  (`FORM_DEFINITION_TRANSLATIONS_UPDATED`, languages only, no text); deleting a language row is a soft operation recorded in the audit.
-- Read responses that already return the form name add a `formNameTranslations` map **only** where the caller is authorized to see the
-  form name; the client selects with the interface-independent form display rules (§3.6: catalog and list surfaces use the user's language
-  preference chain, falling back to the source name marked with `lang`/`dir`).
+  `tenant_id`, `form_definition_id` (tenant-safe FK), `language_code` (one of the ten), `translated_form_definition_name` (same limits and
+  character rules as the name), `translated_form_definition_description` (nullable, same limits as the description),
+  `translation_source_digest` (SHA-256 of the NFC source name and description at translation time, for source-changed flags), `created_on`,
+  `created_by_user_id`, `modified_on`, `modified_by_user_id`, `translation_removed_on` and `translation_removed_by_user_id` (nullable;
+  removal is soft); a partial unique index on `(form_definition_id, language_code) WHERE translation_removed_on IS NULL`; RLS
+  `ENABLE`/`FORCE` with the same tenant policies as `form_definitions`; runtime grants column-scoped as for `form_definitions`; covered by
+  `DatabaseNamingTests` (multiword columns, table-derived PK).
+- **Concurrency:** the map endpoint `GET/PUT /api/v1/form-definitions/{formDefinitionId}/name-translations` uses one form-level aggregate
+  token (`form_definitions.name_translations_revision`, bigint, returned as the ETag; `If-Match` required, 412 when stale, 428 when
+  missing); a PUT replaces the whole active map in one transaction (inserts, updates, soft removals) and increments the token. Edited under
+  the form's design authority.
+- **Audit:** `FORM_DEFINITION_TRANSLATIONS_UPDATED` (languages added, changed and removed; no text).
+- **Integrity (stated precisely):** like `form_definitions` today, these rows are **unsigned**; a BusinessDb rewrite of a form name or its
+  translations is not detected. The G21 design and the §11 #82 coverage-inventory obligation explicitly include `form_definitions` names
+  and `form_definition_translations`; C14 makes no integrity claim for them.
+- Read responses that already return the form name add `formNameSourceLanguage` and a `formNameTranslations` map (texts only, no digests)
+  **only** where the caller is authorized to see the form name; the client selects by the §4F chain starting from the user's language
+  preference (§3.6), marking the text shown with its `lang`/`dir`.
 - The layout `title` is the version's document title (frozen); it is not the form's catalog name and is shown only as the heading of a
   rendered version and in exported layouts.
 
@@ -273,20 +337,22 @@ Five distinct notions:
 |---|---|---|
 | Application interface language | `user_preferences` mode and code (§4E/§4F) — Console: Console choice or browser | Explicit > Organization > Browser > `en`; rendered as `fr` for `fr`/`fr-*`, else `en` |
 | Form source language | layout v3 `sourceLanguage`, frozen per version | one of the ten |
-| Form display language | per view (OD-C14-15 B) | default: the user's resolved language preference (any of the ten) if the form provides it, else its base language, else `en`, else the source language (§4F chain); selector offers exactly the source language plus the languages with at least one translation in the version shown |
+| Form display language | per view (OD-C14-15 B) | default (interpretation I-C14-7): the user's resolved language preference (any of the ten) if the form provides it, else its base or regional match, else `en`, else the source language; the selector offers the source language plus the languages with at least one translated text **in the caller's authorized projection** of the version shown; each text then follows the §4F chain (display language → base/regional match → `en` → source) |
 | Organization catalog translations | regional names via `Intl.DisplayNames`; option snapshot labels in layout v3; organization-managed lists in C14b | interface language for regional names; form display language for option labels |
 | User-authored record values | stored rows | never translated or altered |
 
 - **Form display language selector (OD-C14-15 B):** a labelled control on the record view, record edit, PG-036 preview and designer
-  preview; not persisted server-side; kept in the page URL as `formLang` (a language code, validated against the offered set; an invalid
+  preview. Its offered languages are computed only from the authorized projection the caller received, so a language present only on an
+  unauthorized element is never revealed (AC-C14-09). Not persisted server-side; kept in the page URL as `formLang` (a language code, validated against the offered set; an invalid
   or unavailable value falls back to the default). Switching it re-renders presentation only: ids, stored values, rule outcomes,
   authorization, search predicates, approvals, exports and audit are unchanged. Catalog and list surfaces show form names by the default
   rule (no selector).
 - **Combinations verified:** EN interface + EN form; FR interface + FR form; EN interface + FR form; FR interface + EN form; a form with only
-  its source language; incomplete translations (per text fallback to source, marked).
+  its source language; incomplete translations (per text by the §4F chain, marked); a Spanish-source form viewed in French with only an
+  English translation present shows English, marked `lang="en"` (AC-C14-10).
 - **Mixed language on one page:** the form region carries the form language; interface messages inside it carry the interface language.
-- MO-2 (organization switching, not built) must re-resolve the interface language with the new organization's default (recorded as an
-  MO-2 criterion, like C-219).
+- Organization changes re-resolve the interface language (§3.1, AC-C14-25); MO-2 (in-session organization switching, not built) must
+  reuse that hook (recorded as an MO-2 criterion, like C-219).
 
 ### 3.7 Exports, imports, search, comparisons
 
@@ -333,6 +399,9 @@ read time** until G21 is implemented and verified, and C14 makes no claim otherw
   `GetFormRecordHandler.cs:103`, export layouts `ExportGenerationService.cs:578-582`) removes them with their element; tests prove no
   unauthorized key survives, in responses, previews, translation maps or metadata.
 - Form-name translations are returned only where the form name itself is authorized; they carry no record data.
+- `sourceDigest` values are designer metadata: they appear only in designer draft and PG-036 responses under design authority and are
+  stripped from every record, user preview, export, search-builder, history, sharing and comparison projection.
+- The form display language selector's options derive from the authorized projection only.
 - Error reasons carry allowlisted safe parameters only; no internal exception detail is exposed to be translated.
 - Integrity: translations are inside the registered layout digest, but reads do not yet verify it (§1); G21 (§3.9) is the remedy; no
   translation is used for authorization, approvals or matching.
@@ -340,11 +409,13 @@ read time** until G21 is implemented and verified, and C14 makes no claim otherw
 
 ## 5. Schema and API
 
-- **One business migration:** `form_definition_translations` (OD-C14-11 B), owned by `FormDefinitions`.
+- **One business migration** (owned by `FormDefinitions`): `form_definition_translations`, and on `form_definitions` the columns
+  `name_source_language_code` and `name_translations_revision` (OD-C14-11 B).
 - **Layout schema v3** in both codecs; `docs/dynamic-forms/` layout documentation updated.
 - **API:** Problem Details `reason` extension with typed parameters on every error (additive); audit explorer and record history responses
-  add codes (history adds `changeKind`) and drop server-rendered English labels; form-name translation read and write endpoints under
-  `/api/v1/form-definitions/{formDefinitionId}/translations` (ETag / `If-Match`); `formNameTranslations` on authorized form-name responses
+  add codes (history adds `changeKind`) and drop server-rendered English labels; the form-name translation map endpoint
+  `/api/v1/form-definitions/{formDefinitionId}/name-translations` (aggregate ETag / `If-Match`); `formNameSourceLanguage` and
+  `formNameTranslations` on authorized form-name responses
   (the generated client changes; the web app is the only consumer). The Authority's platform-operator API is unchanged except that its codes
   are catalogued.
 - **Audit catalog:** `FORM_TRANSLATIONS_PUBLISHED`, `FORM_DEFINITION_TRANSLATIONS_UPDATED`.
@@ -355,14 +426,14 @@ read time** until G21 is implemented and verified, and C14 makes no claim otherw
 |---|---|---|
 | AC-C14-01 | Explicit `fr`, BrowserDefault with a `fr-CA` browser and OrganizationDefault with organization `fr` each render the shell and every in-scope page in French without reload; any other interface language renders English; pre-sign-in and error pages follow the browser | Playwright (three modes), vitest |
 | AC-C14-02 | A preference change in one tab applies in the user's other open tabs within seconds, and on another device at its next focus; the Console language choice propagates across Console tabs | Playwright (two pages), vitest |
-| AC-C14-03 | `fr` has exactly the `en` keys and parameter sets (web and Console); no in-scope literal remains (lint); every business API error code and reason, every Authority pass-through code and every Console platform-operator code has `en` and `fr` messages; every audit action and metadata key has `en` and `fr` labels | typecheck, ESLint, source-scan tests |
-| AC-C14-04 | Every user-facing error shows a French title and reason with parameters; no English `detail` is displayed for a catalogued code; no error classification uses display text | contract, vitest |
-| AC-C14-05 | `<html lang>` is the rendered interface language; the form region carries the form display language and its `dir`; every fallback fragment carries the source language and direction | vitest, Playwright DOM checks |
+| AC-C14-03 | `fr` has exactly the `en` keys and parameter sets (web and Console); no in-scope literal remains (lint); every business API error code and reason, every framework Problem Details code, every client transport and upload error kind, every Authority pass-through code and every Console platform-operator code has `en` and `fr` messages; every audit action and metadata key has `en` and `fr` labels; the renderer validation catalog has the same keys in all ten languages | typecheck, ESLint, source-scan tests |
+| AC-C14-04 | Every user-facing error (business, framework 400/401/403/404/405/413/415/429/500, antiforgery, transport, upload) shows a French title and reason with parameters; no English `detail` is displayed for a catalogued code; an injected unhandled exception yields a response whose `detail` contains no exception message, type or stack trace; no error classification uses display text | contract, vitest |
+| AC-C14-05 | `<html lang>` is the rendered interface language; the form region carries the form display language and its `dir`; every form-content text, inside or outside the form region, carries the `lang`/`dir` of the language actually shown and is bidi-isolated outside the form region | vitest, Playwright DOM checks |
 | AC-C14-06 | Audit, history, regional catalog and search-builder texts render in French from codes; original audit evidence text is shown unaltered, marked; no component or server path classifies by display text | vitest, contract, Playwright |
-| AC-C14-07 | A designer adds translations in any of the ten languages for title, sections (incl. repeating), labels, help, placeholders, related-form lists and option labels; invalid language, same-as-source, bidi-control or other Cf-containing entries are refused while ZWJ/ZWNJ are accepted; saving is revision-checked; a translation-only change is publishable | contract, Stage B |
-| AC-C14-08 | Publishing freezes translations; later drafts do not alter the published version; restoring reproduces them; v3 serialization is deterministic and the registered digest is stable across re-serialization | contract, Stage B |
-| AC-C14-09 | Partial readers, shared editors, previews, translation maps and export layout entries contain no translation key, text or count of an unauthorized field, option or section | contract, Stage B |
-| AC-C14-10 | The renderer shows translations or source text for current and historical versions, repeating sections and related-form lists; stored rows, option ids and rule outcomes are identical across languages | vitest, Playwright, Stage B |
+| AC-C14-07 | A designer adds translations in any of the ten languages for title, sections (incl. repeating), labels, help, placeholders, related-form lists and option labels (draft `optionTranslations`); invalid language, same-as-source, unknown `fieldOptionId`, bidi-control or other Cf-containing entries are refused while ZWJ/ZWNJ are accepted; texts are NFC-normalized; saving is revision-checked; a translation-only change is publishable | contract, Stage B |
+| AC-C14-08 | Publishing freezes translations (option translations copied onto snapshot entries, entries for absent options dropped); later drafts do not alter the published version; draft → publish → restore → draft round-trips every translation including option translations; v3 serialization is deterministic and the registered digest matches the Arabic and Devanagari test vectors and is stable across re-serialization | contract, Stage B |
+| AC-C14-09 | Partial readers, shared editors, previews, translation maps, the form display language selector, record history labels, sharing scope dialogs, restore, the search builder, the comparison page and export layout entries contain no translation key, text, language or count of an unauthorized field, option or section; `sourceDigest` appears only in designer responses | contract, vitest, Stage B |
+| AC-C14-10 | The renderer applies the §4F chain per text (display language → base/regional match → `en` → source) for current and historical versions, repeating sections and related-form lists — a Spanish-source form viewed in French with only an English translation shows English marked `lang="en"`; stored rows, option ids and rule outcomes are identical across languages | vitest, Playwright, Stage B |
 | AC-C14-11 | Publish impact shows per-language completeness; the semantic diff and comparison page show translation changes (D9-9a); `FORM_TRANSLATIONS_PUBLISHED` is audited without text | contract, vitest, Stage B |
 | AC-C14-12 | Search approvals are preserved by a translation-only publish (OD-C14-10 A) and keep binding to ids and the source snapshot | contract, Stage B |
 | AC-C14-13 | No user-entered value, document, search term or audit evidence text is translated or altered; export output is unchanged by the requester's interface or form display language and records `labelLanguage` | contract, Stage B |
@@ -371,10 +442,14 @@ read time** until G21 is implemented and verified, and C14 makes no claim otherw
 | AC-C14-16 | The G21 design document is complete, states the read-time gap accurately and is accepted for independent review (RM-3) | owner review |
 | AC-C14-17 | Human Canadian French language review; NVDA/VoiceOver on French pages and an Arabic RTL form | **C19 (manual)** |
 | AC-C14-18 | An Arabic form renders right-to-left: `dir="rtl"` region, mirrored grid columns, logical spacing, tab order equal to source order, user values isolated (`dir="auto"`/`<bdi>`) and unaltered; the interface stays left-to-right | vitest, Playwright, axe |
-| AC-C14-19 | Form names and descriptions are translatable and appear in the user's language (fallback to source, marked) on catalog, list, administration, dashboard, notification, sharing, import/export and audit surfaces; edits are revision-checked and audited without text; translations appear only where the form name is authorized | contract, vitest, Playwright, Stage B |
+| AC-C14-19 | Form names and descriptions are translatable and appear by the §4F chain on catalog, list, administration, dashboard, notification, sharing, import/export and audit surfaces, each marked with its actual `lang`/`dir` and bidi-isolated; the map endpoint requires `If-Match` with the aggregate token (412 stale, 428 missing); removal is soft; a change of name source language keeps rows; edits are audited without text; translations appear only where the form name is authorized | contract, vitest, Playwright, Stage B |
 | AC-C14-20 | The form display language is selectable independently of the interface language, defaults by the §3.6 rule, offers only the languages the version provides, and the four EN/FR combinations, source-only and incomplete cases render correctly | vitest, Playwright |
 | AC-C14-21 | Every Platform Console page and shared Console component renders in English and French; Console errors render from codes | vitest, Playwright, axe |
-| AC-C14-22 | Fresh schema and upgrade from `main`: the new migration applies, RLS and grants are as specified, existing forms read as v1/v2 | Stage B, migration tests |
+| AC-C14-22 | Fresh schema and upgrade from `main`: the new migration applies, RLS and grants are as specified, `DatabaseNamingTests` pass, existing forms read as v1/v2 and get `name_source_language_code` `en` | Stage B, migration tests |
+| AC-C14-23 | Built-in validation messages render in each of the ten form display languages with correct `lang`/`dir`, falling back by the §4F chain | vitest, Playwright |
+| AC-C14-24 | A browser with no supported language (e.g. only `ja`, or empty `navigator.languages`) in BrowserDefault renders the English interface; pre-sign-in pages likewise | vitest, Playwright |
+| AC-C14-25 | A user in two organizations with different default languages, in OrganizationDefault mode, gets each organization's language after signing in to it, with no stale formatting or cached preferences; cross-tab messages of one organization do not affect another; an Explicit choice is never overwritten | vitest, Playwright, Stage B |
+| AC-C14-26 | Language pickers list the ten languages in catalog sort order with native names, each marked with its own `lang`/`dir` | vitest, Playwright |
 
 ## 7. Interpretations recorded (not owner decisions; the owner may overrule)
 
@@ -388,6 +463,10 @@ read time** until G21 is implemented and verified, and C14 makes no claim otherw
 - **I-C14-5:** designer-authored translations are presentation metadata, not machine translation; no suggestion feature.
 - **I-C14-6:** catalog field, option and relationship names (designer-facing) stay in the source language in C14; every user-facing
   surface with a version context shows the version's translated labels (§3.5).
+- **I-C14-7:** the form display language defaults to the user's resolved language preference where the form provides it, then base or
+  regional match, then `en`, then the source language (§3.6); the selector choice is per view and kept only in the URL.
+- **I-C14-8:** the Platform Console language choice is per browser (not per operator) and is not persisted across devices; §4E's
+  cross-device persistence applies to tenant users, who have a preference record.
 
 ## 8. Technical defaults
 
@@ -402,7 +481,7 @@ source limits; the lint rule is an error for every in-scope directory by the end
 | OD-C14-2 | Interface mechanism | **A** in-house typed catalogs. **B** FormatJS. **C** i18next | **Approved A**, minimal (§3.1) |
 | OD-C14-3 | Server display text | **A** codes and parameters, client catalogs render. **B** server localization | **Approved A** |
 | OD-C14-4 | Translation storage | **A** nested in draft and published layout JSON (v3). **B** relational `FormTranslationEntries` | **Approved A** |
-| OD-C14-5 | Form translation languages | **A** English and French. **B** any of the ten languages | **Approved B**, with right-to-left presentation for Arabic form content (§3.4); interface stays English/French (separate concerns); CF-C14-1 open |
+| OD-C14-5 | Form translation languages | **A** English and French. **B** any of the ten languages | **Approved B**, with right-to-left presentation for Arabic form content and ten-language built-in validation messages (§3.4, §9.1); interface stays English/French (separate concerns) |
 | OD-C14-6 | Publishing with missing translations | **A** allowed, completeness shown. **B** organization setting may require completeness | **Approved A** |
 | OD-C14-7 | Who edits translations | **A** form design authority. **B** separate permission | **Approved A** |
 | OD-C14-8 | Export labels | **A** invariant source labels, `labelLanguage` recorded. **B** translated headers option | **Approved A** |
@@ -414,20 +493,14 @@ source limits; the lint rule is an error for every in-scope directory by the end
 | OD-C14-14 | Cross-tab propagation | **A** `BroadcastChannel` plus refetch on focus. **B** focus only | **Approved A** |
 | OD-C14-15 | Form display language | **A** tied to the interface language. **B** per-view selector, defaulting to the user's language where the form provides it, offering the form's languages | **Approved B** (§3.6) |
 
-### 9.1 Conflict for the owner (not decided by this design)
+### 9.1 CF-C14-1 — resolved by the binding reading (not an open conflict)
 
-**CF-C14-1 — languages of built-in form validation messages.** §4F lists "built-in validation messages" among the form strings to be
-translated, and OD-C14-5 B makes form content ten-language; the owner's decisions also make the application interface English/French only,
-and built-in validation messages are product text (not designer-authored layout text, review M7). The two approvals do not say which language
-a built-in validation message uses inside a Spanish, Arabic or other non-EN/FR form.
-- **A** a renderer validation-message catalog in all ten languages (≈15 messages × 8 additional languages; Claude-drafted Development/Test
-  text; a human language review per language before production, C19): ≈ +1 / +1.5 / +2 h.
-- **B** designer-authored validation-message translations per form (a `messages` map returns to layout v3): ≈ +3 / +4 / +6 h, plus
-  designer burden.
-- **C** built-in validation messages in the interface language (English/French), marked with their own `lang`/`dir` inside the form region
-  (§4F fallback reaches English): no extra effort.
-- **Recommendation: A** (one mechanism, consistent forms, small set). **Until the owner decides, the implementation builds C** (the
-  English/French catalogs with correct marking), structured so A adds catalogs only; no portion beyond C is implemented.
+§4F lists "built-in validation messages" among the form configuration strings that are translated, and OD-C14-5 B makes the ten form
+languages binding. The AI delta review showed this is not a genuine conflict with the English/French interface: built-in validation messages
+are part of form presentation. **Resolution (binding reading = former option A):** a platform renderer validation-message catalog in all ten
+languages (`packages/form-renderer`; Claude-drafted Development/Test text for the eight languages beyond English and French; a human review
+of every language before production, C19), rendered in the form display language with correct `lang`/`dir` and the §4F fallback chain
+(AC-C14-23). Designer-authored overrides are not required (the owner may add them later). Effort ≈ 1 / 1.5 / 2 h (in WP4).
 
 ## 10. Implementation work packages, lanes and estimates
 
@@ -436,53 +509,61 @@ expected / worst), based on the opening estimates of 2026-11-30; no human-equiva
 
 | WP | Content | Lane | Estimate |
 |---|---|---|---|
-| WP1 | `packages/i18n` runtime: store reuse, rendered language, `lang`/`dir` helpers, plurals, `longDate` fix, cross-tab channel, lint rule, glossary | L-I18N | 2.5 / 3.5 / 5.5 |
-| WP2 | Text migration and French: shell, shared components (`packages/ui`, `app-runtime`, `form-designer`, `form-renderer` texts), `errors.ts`, every web feature (≈140 files, ≈2 000–2 400 messages), form-name display on ≈46 surfaces | L-I18N (shell/shared) + L-WEB-1…3 | 7 / 11 / 17 |
-| WP2b | Platform Console: ten pages, shared Console modules, Console language choice, Console error catalog | L-CONSOLE | 2.5 / 4 / 6 |
-| WP3 | Server codes: reason sub-codes on every error (OD-C14-12 B), audit codes and metadata keys, history `changeKind`, `Intl.DisplayNames`, search labels; coverage source scans | L-BE-TEXT (+ L-BE-FORMS for its own features) | 6 / 10 / 15 |
-| WP4 | Layout v3 both codecs, ten languages, validation incl. bidi/Cf rules, deterministic serialization, stamping, publish impact, diff, audit action; renderer selection, `lang`/`dir`, RTL logical layout | L-BE-FORMS (server) + L-PG036 (renderer) | 4.5 / 7 / 10 |
-| WP4b | `form_definition_translations` migration, endpoints, audit, RLS/grants, coverage inventory; `formNameTranslations` on responses | L-BE-FORMS | 4 / 6 / 9 |
-| WP5 | PG-036, completeness, source-changed flags, preview (incl. RTL), form display language selector (OD-C14-15 B), form-name translation editor, D9-9a | L-PG036 | 4 / 6.5 / 10 |
-| WP6 | G21 design document (§3.9) | L-G21 | 1.5 / 2.5 / 4 |
-| WP7a | Lane integration (orchestrator merges, generated client and spec manifest regeneration, conflict resolution) | orchestrator | 1.5 / 2 / 3 |
+| WP1 | `packages/i18n` runtime: store reuse, rendered language, `lang`/`dir` helpers, plurals, `longDate` fix, organization-scoped cross-tab channel, active-organization re-resolution, browser-without-supported-locale fallback, lint rule, glossary | L-I18N | 3 / 4.5 / 7 |
+| WP2 | Text migration and French: shell, shared components, `errors.ts`, framework/transport/upload error catalogs, audit action labels, every web feature (≈140 files, ≈2 000–2 400 messages), form-name display with `lang`/`dir`/bidi isolation on ≈46 surfaces, language pickers with native names | L-I18N (shell/shared/catalogs) + L-WEB-1…3 | 7.5 / 11.5 / 18 |
+| WP2b | Platform Console: ten pages, shared Console modules, validated per-browser Console language choice, Console error catalog | L-CONSOLE | 2.5 / 4 / 6 |
+| WP3 | Server codes: reason sub-code infrastructure (first), reason sub-codes on every error (OD-C14-12 B), framework Problem Details codes and the non-exception `detail` guarantee, audit codes and metadata keys, history `changeKind`, search labels; coverage source scans and code handoff lists | L-BE-TEXT (+ L-BE-FORMS for its own features) | 7 / 11.5 / 17.5 |
+| WP4 | Layout v3 both codecs, ten languages, `{text, sourceDigest}` shape, draft `optionTranslations` with publish/restore handling, validation incl. bidi/Cf and NFC, pinned encoder and test vectors, stamping, publish impact, diff, audit action; renderer §4F chain, `lang`/`dir`, RTL logical layout, ten-language validation catalog | L-BE-FORMS (server) + L-PG036 (renderer) | 6.5 / 10 / 14.5 |
+| WP4b | Migration (`form_definition_translations`, `name_source_language_code`, `name_translations_revision`), `/name-translations` endpoint with aggregate ETag, soft removal, audit, RLS/grants, naming tests, coverage-inventory note; `formNameTranslations` on responses | L-BE-FORMS | 4.5 / 6.5 / 10 |
+| WP5 | PG-036, completeness, source-changed flags, preview (incl. RTL and keyboard moves), form display language selector from the authorized projection, form-name translation editor, designer round-trip in `packages/form-designer`, D9-9a | L-PG036 | 4 / 6.5 / 10 |
+| WP6 | G21 design document (§3.9), including form names and `form_definition_translations` | L-G21 | 1.5 / 2.5 / 4 |
+| WP7a | Contract-stub phase and lane integration (orchestrator merges, generated client and spec manifest regeneration, conflict resolution) | orchestrator | 2 / 3 / 4.5 |
 | WP7b | Focused Stage B on a fresh isolated stack (§11) | orchestrator | 1 / 2 / 4 |
 | WP7c | English and French Playwright, web and Console, five sizes, axe | orchestrator | 2 / 4 / 7 |
 | WP7d | Final AI reviews and corrections | orchestrator | 2 / 4 / 8 |
 | WP7e | CI-equivalent gate | orchestrator | 0.5 / 1 / 2 |
 | WP7f | Hosted CI and administration | orchestrator | 0.5 / 1 / 2 |
-| | **Total agent effort** | | **≈ 40 / 64 / 102 h** |
-| | **Expected elapsed wall clock with parallel lanes** | | **≈ 17 / 29 / 46 h** |
+| | **Total agent effort** | | **≈ 44.5 / 72 / 114.5 h** |
+| | **Expected elapsed wall clock with parallel lanes** | | **≈ 18 / 31 / 49 h** |
 
-CF-C14-1 A would add ≈ 1 / 1.5 / 2 h to WP4 (renderer catalogs). The scope added by the owner's decisions (ten form languages and RTL,
-Console, OD-C14-11 B, OD-C14-12 B, OD-C14-15 B) accounts for ≈ +17 / +27 / +40 h of agent effort over the C-225 estimate (23.5 / 37 /
-59 h).
+The AI delta review's corrections (B1, M1–M9, minors) add ≈ 4.5 / 8 / 12.5 h of agent effort and ≈ 1 / 2 / 3 h elapsed over the first
+C-227 estimate (40 / 64 / 102 h; 17 / 29 / 46 h). The scope added by the owner's decisions accounts for ≈ +17 / +27 / +40 h over the C-225
+estimate (23.5 / 37 / 59 h).
 
 **Lane plan and file ownership** (each lane: own worktree `C:/t/c14-<lane>`, own branch from the integration branch `c14/integration`,
-independent signed commits, work-in-progress commits instead of `git stash`; only the orchestrator integrates):
+independent signed commits, work-in-progress commits instead of `git stash`; only the orchestrator integrates; a lane never edits a file it
+does not own — it requests the change from the owner):
 
-| Lane | Owns (exclusive write) | Starts after |
+| Lane | Owns (exclusive write), including the tests listed | Starts after |
 |---|---|---|
-| L-I18N | `src/frontend/packages/i18n/**` (incl. shared catalogs, glossary), `packages/app-runtime/**` (incl. `errors.ts`), `packages/ui/src/**`, `packages/upload-manager/**`, `packages/work-queue/**`, `packages/form-designer/**`, `src/frontend/eslint.config.js`, `apps/web/src/app/**` (router, `App.tsx`, `AppShellLayout`, `FormattingSync`) | — |
-| L-BE-FORMS | `src/backend/**/Features/FormDefinitions/**`, `**/Features/FormDesigner/**`, the C14 migration, `docs/dynamic-forms/**` | — |
-| L-BE-TEXT | every other `src/backend/**/Features/**` folder (Audit, FormRecords, Sharing, Documents, Imports, Exports, Organizations, Identity, Teams, Notifications, RelatedForms, SecurityOperations), shared backend error infrastructure, backend source-scan tests | — (FormDefinitions/FormDesigner reasons are L-BE-FORMS) |
-| L-WEB-1 | `apps/web/src/features/{form-designer (except PG-036 and D9-9a files), form-records, related-forms, documents, form-catalog}/**` | L-I18N runtime merged |
-| L-WEB-2 | `apps/web/src/features/{sharing, imports, exports, jobs, search, audit}/**` | L-I18N runtime merged |
-| L-WEB-3 | `apps/web/src/features/{dashboard, identity, organizations, teams, support, security-operations, user-preferences}/**` | L-I18N runtime merged |
-| L-CONSOLE | `src/frontend/apps/platform-console/src/**` | L-I18N runtime merged |
-| L-PG036 | `packages/form-renderer/**`, new PG-036 page and translation-editor files under `apps/web/src/features/form-designer/translations/**`, the D9-9a comparison files (exact list fixed in the lane brief) | L-I18N runtime and L-BE-FORMS v3 contract merged |
+| L-I18N | `src/frontend/packages/i18n/**` (runtime, shared catalogs incl. error, framework/transport/upload and audit-action catalogs, glossary), `packages/app-runtime/**` (incl. `errors.ts`), `packages/ui/src/**`, `packages/upload-manager/**`, `packages/work-queue/**`, the interface-text keys of `packages/form-designer/**` (migrated before L-PG036 starts there), `src/frontend/eslint.config.js`, `apps/web/src/app/**` (router incl. the PG-036 route registration on L-PG036's request, `App.tsx`, `AppShellLayout`, `FormattingSync`); colocated tests of these folders | — |
+| L-BE-TEXT | reason sub-code infrastructure (Problem Details `reason` extension, framework Problem Details mapping, unhandled-exception handler) — **its first commit, merged before L-BE-FORMS uses reasons**; every `src/backend/**/Features/**` folder except FormDefinitions and FormDesigner; `AuditEventCatalog` (adds the actions L-BE-FORMS requests via the handoff); tests `tests/features/EnterpriseForms.Api.ContractTests/C14Text*.cs` and the backend coverage source scans; handoff list `docs/architecture/c14-handoff/be-text-codes.md` | — |
+| L-BE-FORMS | `src/backend/**/Features/FormDefinitions/**`, `**/Features/FormDesigner/**` (incl. their reason sub-codes), the C14 migration, `docs/dynamic-forms/**`; tests `tests/features/EnterpriseForms.Api.ContractTests/C14Forms*.cs`, `tests/architecture/EnterpriseForms.ArchitectureTests/DatabaseNamingTests.cs`; handoff list `docs/architecture/c14-handoff/be-forms-codes.md` | first commit: contract DTOs only; reason usage after L-BE-TEXT's infrastructure commit is merged |
+| L-WEB-1 | `apps/web/src/features/{form-designer (except PG-036, translation-editor and D9-9a files), form-records, related-forms, documents, form-catalog}/**` with colocated tests | L-I18N runtime merged **and** backend contract stubs merged with the client regenerated |
+| L-WEB-2 | `apps/web/src/features/{sharing, imports, exports, jobs, search, audit}/**` with colocated tests | as L-WEB-1 |
+| L-WEB-3 | `apps/web/src/features/{dashboard, identity, organizations, teams, support, security-operations, user-preferences}/**` with colocated tests | as L-WEB-1 |
+| L-CONSOLE | `src/frontend/apps/platform-console/src/**`, `tests/platform-console/**` | L-I18N runtime merged |
+| L-PG036 | `packages/form-renderer/**` **wholly, including its i18n catalogs** (ten-language validation messages); the layout round-trip code of `packages/form-designer/**` (`sourceLanguage`, translations, pruning, source-changed); new PG-036 page and translation-editor files under `apps/web/src/features/form-designer/translations/**`; the D9-9a comparison files (exact list fixed in the lane brief); colocated tests | L-I18N runtime merged, L-BE-FORMS v3 contract merged, client regenerated |
 | L-G21 | `docs/security/G21_SIGNED_FORM_METADATA_DESIGN.md` (new) | — |
-| orchestrator | `src/frontend/packages/api-client/**` (generated), `contracts/openapi/**`, `specification_manifest` / `scripts/generate-spec-manifest.py` output, records under `docs/decisions`, `docs/governance`, Playwright and Stage B test projects | — |
+| orchestrator | contract-stub phase; `src/frontend/packages/api-client/**` (generated), `contracts/openapi/**`, `SHA256SUMS.txt` / `spec-files.json` (manifest), records under `docs/decisions` and `docs/governance`, Playwright specs (`src/frontend/apps/*/e2e/**`), `tests/integration/EnterpriseForms.StageBTests/Tests/C14*.cs` | — |
 
-Critical path: L-I18N runtime and L-BE-FORMS v3 contract (parallel) → L-WEB-1…3, L-CONSOLE, L-PG036, L-BE-TEXT (parallel) → integration →
-Stage B → Playwright → review → gate → hosted CI. Stage B and Playwright never run concurrently on the same stack; ports 5173 and 5199 are
+**Message handoff:** each backend lane keeps its handoff list (code, reason, parameter names and types, English meaning); L-I18N writes the
+`en` and `fr` catalog entries from it; the coverage scan fails the integration build until every listed code has both. L-BE-FORMS requests
+new audit actions (`FORM_TRANSLATIONS_PUBLISHED`, `FORM_DEFINITION_TRANSLATIONS_UPDATED`) through the same handoff; L-BE-TEXT adds them to
+`AuditEventCatalog`.
+
+Critical path: contract-stub phase (L-BE-TEXT reason infrastructure, L-BE-FORMS contract DTOs and v3 schema, client regeneration) and
+L-I18N runtime (parallel) → L-WEB-1…3, L-CONSOLE, L-PG036, L-BE-TEXT, L-BE-FORMS (parallel) → integration → Stage B → Playwright → review →
+gate → hosted CI. Stage B and Playwright never run concurrently on the same stack; ports 5173 and 5199 are
 never used.
 
 ## 11. Required targeted verification (in the implementation assignment)
 
 - Typecheck (catalog parity and parameter types, web and Console), ESLint (literal rule), vitest (resolver, runtime, plurals,
   rendered-language dates, cross-tab, renderer selection and `lang`/`dir`, RTL, form display language selector, PG-036, Console),
-  contract tests (v1/v2/v3 codecs both sides, ten languages, refusals incl. bidi/Cf with ZWJ/ZWNJ accepted, deterministic serialization and
-  digest, publish freeze, impact, diff, audit, projection non-disclosure, form-name translations with authorization and concurrency, reason
+  contract tests (v1/v2/v3 codecs both sides, ten languages, refusals incl. bidi/Cf with ZWJ/ZWNJ accepted, NFC normalization,
+  deterministic serialization and digest with Arabic and Devanagari vectors, draft `optionTranslations` publish/restore round trip,
+  framework Problem Details codes and the non-exception `detail` guarantee, publish freeze, impact, diff, audit, projection non-disclosure, form-name translations with authorization and concurrency, reason
   sub-codes, history codes, source-scan coverage of every error code, reason, audit action and metadata key), architecture tests
   (`packages/i18n` boundaries; Console has no business packages).
 - Playwright: English and French suites over the in-scope web pages, every Platform Console page and PG-036 at 320/768/1440 px and 200%/400%
@@ -490,9 +571,9 @@ never used.
   error states, dialogs, form display language switching, the three preference modes, preference persistence and two-tab propagation; an
   Arabic RTL form; the existing English specs as regression.
 - Focused Stage B (release-testing authorization granted, C-131; fresh isolated stack): fresh schema and upgrade; translation persistence;
-  versioned translations; publish and restore; version comparison; authorization-filtered translation projections; hidden-field metadata
+  versioned translations including option translations; publish and restore; version comparison; authorization-filtered translation projections; hidden-field metadata
   protection; stable field and option ids; layout integrity (digest registration of a v3 version); translation-only change semantics
-  (approvals preserved); error-code and reason behaviour; language preference persistence; cross-tab synchronization (Playwright part);
+  (approvals preserved); error-code and reason behaviour; language preference persistence; active-organization re-resolution (two organizations); cross-tab synchronization (Playwright part);
   independent application and form languages; source-language fallback; ten-language form coverage; RTL where binding; deterministic
   exports; existing search and sharing security regressions; Platform Console localization (Console part via Playwright); targeted
   regressions of affected shared capabilities only.
@@ -503,7 +584,8 @@ never used.
   policies (§4G) enforced on every applicable save path (records, imports, preferences, background edits, APIs); PG-044; PG-045 dependent
   mappings; administrative subdivisions; geographic time-zone mappings; contextual ordering; D9-9b; organization language availability for
   form languages; the catalog part of G21; §11 #47–#50 and #53–#55. Its own WP-0.
-- **C19:** human Canadian French language review (and, if CF-C14-1 A is chosen, a review per additional language) before production;
+- **C19:** human Canadian French language review, and a human review of the renderer validation messages in each of the other eight form
+  languages, before production;
   NVDA/VoiceOver on French pages and an Arabic RTL form (AC-C14-17); C19 depends on C14 and C14b.
 - **PRD-7:** independent review of the G21 design. **Staging (Azure):** the C14 behaviour is exercised in staging before production with
   the release evidence (PB-12); no production or Azure change in C14.
@@ -539,12 +621,11 @@ Result: **no blocking finding; nine material findings, all incorporated in this 
 - Minors incorporated: resolver description corrected; root title limit; Cf/bidi refusal; v3 stamping rule and sorted serialization;
   source-changed digest; French `many` plural; rendered-language long dates; removal prunes translations by nesting; shared-edit metadata
   flag; source-scan instead of assembly enumeration for error codes.
-- The review loop stopped there (one design review). The C-227 amendments (owner decisions, ten form languages and RTL, Console, relational
-  form-name translations, every error reason, form display language, lanes and estimates) receive a separate AI delta review (§15).
+- The review loop stopped there (one design review). The C-227 amendments received a separate AI delta review (§16).
 
 ## 15. Amendments of C-227 (owner decisions of 2026-11-30)
 
-- All fifteen decisions recorded as approved (§9); OD-C14-15 added; CF-C14-1 raised (§9.1).
+- All fifteen decisions recorded as approved (§9); OD-C14-15 added; CF-C14-1 raised and then resolved by the binding reading (§9.1).
 - Ten form languages and binding right-to-left form presentation (§3.4); I-C14-4 replaced; ZWJ/ZWNJ admitted, bidi controls refused.
 - Platform Console localized (§1 inventory, §3.1, I-C14-3 amended, WP2b, AC-C14-21).
 - Relational form-name and description translations with one source per text (§3.5, §5, WP4b, AC-C14-19).
@@ -552,3 +633,27 @@ Result: **no blocking finding; nine material findings, all incorporated in this 
 - Independent form display language (§3.6, AC-C14-20).
 - C14/C14b split approved (§12; roadmap and work-package register updated).
 - Work packages, lanes, file ownership and estimates revised (§10); verification and acceptance criteria revised (§6, §11).
+
+## 16. AI delta review of the C-227 amendments (one fresh-context Claude Code review; not an independent human review)
+
+Reviewed commit `31d1cf90`. **One blocking and nine material findings, all incorporated:**
+- **B1** option-label translations had no draft home → draft `optionTranslations` keyed by `fieldOptionId`, copied onto snapshot entries
+  at publish, pruned for absent options, rebuilt on restore; round-trip test (§3.4, AC-C14-07/08).
+- **M1** per-text fallback skipped `en` → §4F chain everywhere (§3.4, §3.6, AC-C14-10 Spanish-source/French-viewer case).
+- **M2** CF-C14-1 was not a genuine conflict → resolved as a ten-language renderer validation catalog (§9.1, AC-C14-23, WP4 estimate).
+- **M3** selector and other projections could reveal unauthorized languages or digests → selector from the authorized projection;
+  AC-C14-09 extended; `sourceDigest` designer-only (§3.6, §4).
+- **M4** form-content text outside the form region lacked language marking → `lang`/`dir` and bidi isolation everywhere (§3.5,
+  AC-C14-05/19).
+- **M5** `form_definition_translations` gaps → name source language column and change behaviour, soft removal with a partial unique index,
+  aggregate concurrency token, precise unsigned-integrity statement and G21/§11 #82 obligation, naming tests, `/name-translations`
+  endpoint (§3.5, §5, AC-C14-19/22).
+- **M6** serialization → NFC normalization and the pinned server encoder with Arabic/Devanagari test vectors (§3.4, AC-C14-08).
+- **M7** lane plan gaps → single owners for form-renderer and the designer round-trip, AuditEventCatalog with L-BE-TEXT, reason
+  infrastructure first, message handoff, test ownership, route registration, contract-stub start condition (§10).
+- **M8** framework, transport and upload errors uncovered → codes, coverage test, non-exception `detail` (§3.3, AC-C14-03/04).
+- **M9** §11 coverage → active-organization re-resolution (#52, AC-C14-25), browser without a supported locale (AC-C14-24), native language
+  names in database sort order (#51, AC-C14-26).
+- **Minors:** C-227's reference to C-226 kept; OD-C14-15 default recorded as I-C14-7; Console language validation, per-browser state and a
+  Console-only channel (I-C14-8); RTL designer keyboard-move semantics (§3.4).
+- Estimates revised (§10). The corrections themselves were not re-reviewed by a further loop.
