@@ -150,7 +150,8 @@ test.describe("C14 PG-036 form translations", () => {
       // Save with the draft revision; the notice names it.
       const saved = page.waitForResponse((response) => response.url().endsWith(`/api/v1/form-definitions/${ids.form}/draft`) && response.request().method() === "PUT");
       await page.getByRole("button", { name: en("translationEditor.save.button") }).click();
-      expect((await saved).ok(), "translation save").toBe(true);
+      const response = await saved;
+      expect(response.ok(), `translation save → ${response.status()}: ${await response.text()}`).toBe(true);
       await expect(page.getByText(messagePattern("en", "translationEditor.save.saved")).first()).toBeVisible();
 
       // Form name (relational, saved at once, If-Match): add French.
@@ -159,7 +160,8 @@ test.describe("C14 PG-036 form translations", () => {
       await page.getByLabel(en("translationEditor.names.name")).first().fill(formNameFr);
       const names = page.waitForResponse((response) => response.url().endsWith(`/api/v1/form-definitions/${ids.form}/name-translations`) && response.request().method() === "PUT");
       await page.getByRole("button", { name: en("translationEditor.names.save") }).click();
-      expect((await names).ok(), "name translations save").toBe(true);
+      const namesResponse = await names;
+      expect(namesResponse.ok(), `name translations save → ${namesResponse.status()}: ${await namesResponse.text()}`).toBe(true);
       await expect(page.getByText(en("translationEditor.names.saved"))).toBeVisible();
 
       // Publish from the designer (a translation-only change is publishable); the version freezes the translations.

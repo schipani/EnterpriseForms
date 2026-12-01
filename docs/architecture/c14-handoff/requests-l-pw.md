@@ -141,3 +141,26 @@ expected to fail until the options (or the portalled content) carry the form lan
   the synthetic forms (not cheap to set up through the API), so they are covered only when present.
 - Expected run time (one worker): web C14 specs ≈ 60 min (French/English page matrix ≈ 40 min, form languages ≈ 6, preferences ≈ 7,
   PG-036 ≈ 6); Console C14 spec ≈ 13 min.
+
+## Phase 5 — verdicts on the final web run (integration e19ec499; 63 passed, 7 failed)
+
+1. Arabic RTL "Tab reached every control" (4 of 5) — **spec bug**: the helper counted the visually hidden native `<select
+   aria-hidden tabindex="-1">` that the Radix dropdown keeps for forms. It now counts only elements with `tabIndex >= 0`, larger than
+   1 px and outside `aria-hidden`.
+2.–3., 5.–6. regional preferences, Language preference, organization regional settings, data protection — French at 320 px:
+   page scroll of 28–69 px — **product defect (L-I18N, `packages/ui/src/Button.tsx:16`)**: the Button base class has
+   `whitespace-nowrap`, so long French labels cannot wrap at 320 px: "Rétablir les valeurs par défaut de l'organisation" (ends at
+   370 px; `features/user-preferences`, regional and Language pages), "Enregistrer les valeurs régionales par défaut" (348 px;
+   `features/organizations` regional settings), "Enregistrer la politique de protection des données" (389 px; data protection). Fix in
+   the shared Button (allow wrapping, e.g. `whitespace-normal text-center` with `leading-tight` for text buttons) or per page. The same
+   cause gives a latent defect in the app shell (L-I18N, `apps/web/src/app/AppShellLayout.tsx:239`): the compact header's
+   "Se déconnecter" button ends at 400 px on a 320 px screen (fixed bar, so it adds no page scroll and was hidden at the time of the
+   check, but once the page is scrolled at 320 px the Sign out action is off-screen). The overflow reporter now ignores hidden elements.
+4. People at 1440 px: "dev-designer · Fournisseur d'identité de test" clipped — **product defect (L-WEB-3,
+   `features/identity/components/MemberTable.tsx:176`)**: the identity line is `truncate`d and its `title` is
+   `${identitySubject} · ${identityIssuer}` (the raw issuer URI), not the text shown (`identity.provider.test` in French is longer than
+   the English), so the clipped visible text has no equal accessible full text. Fix: `title={identity}` (or wrap with `break-words`).
+7. PG-036 "translation save" not ok — **undetermined from the log** (test-results were overwritten; the log has no status). The
+   page saved through `PUT /draft` and the server refused. The spec now puts the status and the Problem Details body in the failure
+   message (also for the name-translation save); one re-run of `c14-pg036-translations.spec.ts` will say whether it is the spec's flow
+   or a product defect.

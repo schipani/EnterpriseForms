@@ -217,7 +217,7 @@ export async function expectNoHorizontalScroll(page: Page, label: string): Promi
     const culprits: string[] = [];
     for (const element of Array.from(document.body.querySelectorAll<HTMLElement>("*"))) {
       const box = element.getBoundingClientRect();
-      if (box.right <= viewport + 1 || box.width === 0) {
+      if (box.right <= viewport + 1 || box.width === 0 || !element.checkVisibility({ visibilityProperty: true })) {
         continue;
       }
       if (Array.from(element.children).some((child) => (child as HTMLElement).getBoundingClientRect().right > viewport + 1)) {
@@ -456,8 +456,10 @@ export async function tabTo(page: Page, target: Locator, maximum = 80): Promise<
 export async function expectTabOrderEqualsDomOrder(page: Page, region: Locator, label: string): Promise<void> {
   const count = await region.evaluate((element) => {
     const focusable = Array.from(element.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])")).filter((node) => {
+      // Not in the Tab sequence: tabindex -1 (e.g. the visually hidden native <select> a custom dropdown keeps for forms), hidden,
+      // aria-hidden or visually hidden (1 px) elements.
       const box = node.getBoundingClientRect();
-      return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== "hidden" && !node.closest("[inert]");
+      return node.tabIndex >= 0 && box.width > 1 && box.height > 1 && getComputedStyle(node).visibility !== "hidden" && !node.closest("[inert],[aria-hidden=true]");
     });
     // Radio groups take one Tab stop: keep the first radio of each name.
     const seen = new Set<string>();
