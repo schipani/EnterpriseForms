@@ -34,7 +34,9 @@ const { SecurityCommandTimelinePage } = await import("../pages/SecurityCommandTi
 const { ActivityTimeline } = await import("../components/ActivityTimeline");
 
 const ID = "0199a2b3-c4d5-7e6f-8123-456789abcdef";
-const SERVER_LABEL = "Record viewed";
+const SERVER_LABEL = "Future action";
+const OTHER_ID = "0199a2b3-c4d5-7e6f-8123-456789abcde1";
+const THIRD_ID = "0199a2b3-c4d5-7e6f-8123-456789abcde2";
 const SERVER_STATEMENT = "Server ordering sentence.";
 
 function frenchSource(language = "fr-CA") {
@@ -53,7 +55,7 @@ const explorerEvent = {
   category: "Record",
   action: "RECORD_VIEWED",
   actionLabel: SERVER_LABEL,
-  recognized: false,
+  recognized: true,
   outcome: "Denied",
   actor: { userId: ID, displayName: "Casey Clerk", actorType: "User" },
   target: { entityType: "form_record", entityId: ID },
@@ -98,7 +100,7 @@ function expectNoEnglishLeak(container: HTMLElement) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  audit.events.mockResolvedValue({ result: { items: [explorerEvent], nextCursor: "next", pageSize: 25, orderingStatement: SERVER_STATEMENT, evidenceStatement: "Server evidence sentence.", accessEvidence } });
+  audit.events.mockResolvedValue({ result: { items: [explorerEvent, { ...explorerEvent, auditEventId: OTHER_ID, action: "FUTURE_ACTION", actionLabel: SERVER_LABEL }, { ...explorerEvent, auditEventId: THIRD_ID, action: "FORGED_ACTION", actionLabel: "Unrecognized action", recognized: false }], nextCursor: "next", pageSize: 25, orderingStatement: SERVER_STATEMENT, evidenceStatement: "Server evidence sentence.", accessEvidence } });
   audit.event.mockResolvedValue({
     result: {
       event: explorerEvent,
@@ -159,26 +161,79 @@ describe("audit feature interface text", () => {
     expect(await screen.findAllByText("Absent du catalogue")).not.toHaveLength(0);
     expect(screen.getAllByText("Refusé").length).toBeGreaterThan(0);
     expect(screen.getByText(/jusqu'à 25 événements par page/)).toBeInTheDocument();
+    expect(screen.getAllByText("Fiche consultée")[0]!.closest("[lang]")).toBeNull();
     const label = screen.getAllByText(SERVER_LABEL)[0]!;
     expect(label.closest("[lang]")?.getAttribute("lang")).toBe("en");
+    expect(screen.getAllByText("Action non reconnue").length).toBeGreaterThan(0);
     expect(screen.getByText(SERVER_STATEMENT).closest("[lang]")?.getAttribute("lang")).toBe("en");
     const form = screen.getAllByText("Accused")[0]!;
     expect(form.tagName).toBe("BDI");
     expect(form.getAttribute("dir")).toBe("auto");
     expect(screen.getAllByText("Casey Clerk")[0]!.tagName).toBe("BDI");
-    expect(screen.getAllByRole("link", { name: /^Ouvrir l'événement Record viewed consigné le / }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: /^Ouvrir l'événement Fiche consultée consigné le / }).length).toBeGreaterThan(0);
     expectNoEnglishLeak(container);
   });
 
   it("renders an audit event in French; known link relations are translated, unknown ones keep the marked server label", async () => {
     frenchSource();
+    audit.event.mockResolvedValueOnce({
+      result: {
+        event: { ...explorerEvent, action: "FORGED_ACTION", actionLabel: "Unrecognized action", recognized: false },
+        description: "Server description sentence.",
+        metadata: [{ key: "formDefinitionName", label: "Form", kind: "DirectoryName", value: "Accused" }],
+        withheldMetadata: [{ label: "Reason", policy: "Server-only policy sentence." }],
+        links: [
+          { relation: "record", label: "Open the record (authorized separately)", href: `/app/records/${ID}` },
+          { relation: "future", label: "Server-only link", href: "/app/x" },
+        ],
+        receipt: { state: "None", reason: "AUD-C7-01/G24" },
+        orderingStatement: SERVER_STATEMENT,
+        evidenceStatement: "Server evidence sentence.",
+        accessEvidence,
+      },
+    });
     const { container } = withClient(<AuditEventPage />);
     expect(await screen.findByText("Action absente du catalogue de caviardage")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ouvrir la fiche (autorisée séparément)" })).toBeInTheDocument();
     expect(screen.getByText("Server-only link").closest("[lang]")?.getAttribute("lang")).toBe("en");
     expect(screen.getByText("Aucun (AUD-C7-01/G24)")).toBeInTheDocument();
-    expect(screen.getByText("Server description sentence.").closest("[lang]")?.getAttribute("lang")).toBe("en");
+    expect(screen.getByText(/^Cette action ne figure pas dans le catalogue de caviardage/)).toBeInTheDocument();
+    expect(screen.queryByText("Server description sentence.")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Action non reconnue" })).toBeInTheDocument();
     expectNoEnglishLeak(container);
+  });
+
+  it("renders a catalogued audit event from the shared audit catalog: name, description, metadata and withheld labels", async () => {
+    frenchSource();
+    audit.event.mockResolvedValueOnce({
+      result: {
+        event: { ...explorerEvent, action: "RECORD_ACCESS_GRANTED", actionLabel: "Record shared" },
+        description: "A scoped share was committed by the Authority.",
+        descriptionSource: "Catalog",
+        metadata: [
+          { key: "role", label: "Access role", kind: "Code", value: "Reader" },
+          { key: "futureKey", label: "Future key", kind: "Count", value: "3" },
+        ],
+        withheldMetadata: [
+          { label: "Field keys", policy: "Field or group key, label or option text — withheld by policy (D8-67a)", key: "fieldKeys", policyCode: "DESIGN_LABEL" },
+          { label: "Future withheld", policy: "Server-only policy sentence.", key: "futureWithheld", policyCode: null },
+        ],
+        links: [],
+        receipt: { state: "None", reason: "AUD-C7-01/G24" },
+        orderingStatement: SERVER_STATEMENT,
+        evidenceStatement: "Server evidence sentence.",
+        accessEvidence,
+      },
+    });
+    withClient(<AuditEventPage />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Fiche partagée" })).toBeInTheDocument();
+    expect(screen.getByText("Un partage limité à des champs a été validé par l'Autorité.")).toBeInTheDocument();
+    expect(screen.queryByText("A scoped share was committed by the Authority.")).not.toBeInTheDocument();
+    expect(screen.getByText("Rôle d'accès")).toBeInTheDocument();
+    expect(screen.getByText("Future key")).toBeInTheDocument();
+    expect(screen.getByText("Champs partagés")).toBeInTheDocument();
+    expect(screen.getByText(/^Clé, libellé ou texte d'option d'un champ ou d'un groupe/)).toBeInTheDocument();
+    expect(screen.getByText("Future withheld").closest("[lang]")?.getAttribute("lang")).toBe("en");
   });
 
   it("renders the security-command timeline in French from codes", async () => {
@@ -201,7 +256,7 @@ describe("audit feature interface text", () => {
       />,
     );
     expect(screen.getByText("Réussite")).toBeInTheDocument();
-    expect(screen.getByText(/par/)).toBeInTheDocument();
+    expect(screen.getByText("Fiche partagée").closest("[lang]")).toBeNull();
     expect(screen.getByText("shared with a team").closest("[lang]")?.getAttribute("lang")).toBe("en");
     expect(screen.getByText("Casey Clerk").tagName).toBe("BDI");
     expectNoEnglishLeak(container);
@@ -240,8 +295,8 @@ describe("audit feature interface text", () => {
     expect(screen.getByText(/^Accès autorisé et consigné par l'autorité d'autorisation/)).toBeInTheDocument();
     expect(screen.queryByText(SERVER_STATEMENT)).not.toBeInTheDocument();
     expect(screen.queryByText("Server evidence sentence.")).not.toBeInTheDocument();
-    expect(screen.getByText(/^Texte libre — retenu en vertu de la politique/)).toBeInTheDocument();
-    expect(screen.getByText(/^Valeur dont la forme n'est pas celle attendue/)).toBeInTheDocument();
+    expect(screen.getByText(/^Texte libre — non affiché en vertu de la politique/)).toBeInTheDocument();
+    expect(screen.getByText(/^Valeur qui n'a pas la forme attendue/)).toBeInTheDocument();
     expect(screen.getByText("Server future policy sentence.").closest("[lang]")?.getAttribute("lang")).toBe("en");
     expect(screen.getByText(/^Description d'origine enregistrée/)).toBeInTheDocument();
     const stored = screen.getByText("stored description as written");
@@ -259,7 +314,7 @@ describe("audit feature interface text", () => {
     frenchSource();
     audit.event.mockResolvedValue({
       result: {
-        event: { ...explorerEvent, actor: { userId: ID, displayName: "Casey Clerk", actorType: "User", displayNameKind: "Directory" } },
+        event: { ...explorerEvent, action: "FUTURE_ACTION", actionLabel: SERVER_LABEL, actor: { userId: ID, displayName: "Casey Clerk", actorType: "User", displayNameKind: "Directory" } },
         description: "Catalog sentence from the server.",
         descriptionSource: "Catalog",
         metadata: [{ key: "status", label: "Status", kind: "Status", value: "Active" }],
