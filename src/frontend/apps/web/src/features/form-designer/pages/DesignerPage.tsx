@@ -991,6 +991,12 @@ export function DesignerPage() {
             {t("designer.settings.editName")}
           </Button>
         ) : null}
+        {canDesign ? (
+          // Phase C14 (R-PG036-5): PG-036 form translations, under the same design authority as the designer.
+          <Link to="/app/forms/$formDefinitionId/translations" params={{ formDefinitionId }} className="inline-flex min-h-9 items-center rounded-control px-2 text-sm font-medium underline underline-offset-4" data-designer-translations-link>
+            {t("designer.page.translations")}
+          </Link>
+        ) : null}
       </div>
       <div className="flex flex-wrap gap-1.5">
         <Badge tone={form.draft ? "success" : "neutral"}>{form.draft ? t("designer.page.draftRevision", { revision: String(form.draft.draftRevision) }) : t("designer.page.noDraft")}</Badge>

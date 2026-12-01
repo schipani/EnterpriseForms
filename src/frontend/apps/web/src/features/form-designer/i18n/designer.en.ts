@@ -6,6 +6,7 @@ export const designerEn = {
   "designer.page.loading": "Loading form",
   "designer.page.allForms": "All forms",
   "designer.page.title": "Form Designer",
+  "designer.page.translations": "Translations",
   "designer.page.editNameAria": "Edit name of {name}",
   "designer.page.draftRevision": "Draft revision {revision}",
   "designer.page.noDraft": "No draft",

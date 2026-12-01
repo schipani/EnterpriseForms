@@ -8,6 +8,7 @@ import type { designerEn } from "./designer.en";
 export const designerFr = {
   "designer.page.loading": "Chargement du formulaire",
   "designer.page.allForms": "Tous les formulaires",
+  "designer.page.translations": "Traductions",
   "designer.page.title": "Concepteur de formulaires",
   "designer.page.editNameAria": "Modifier le nom de {name}",
   "designer.page.draftRevision": "Révision {revision} du brouillon",
