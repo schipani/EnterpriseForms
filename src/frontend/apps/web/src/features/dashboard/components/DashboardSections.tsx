@@ -1,11 +1,12 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
+import { auditText } from "@enterpriseforms/i18n";
 import type { AuditEventResponse, DashboardUploadItemResponse, DashboardUploadQuery, FormDefinitionSummaryResponse, RecordListItemResponse } from "@enterpriseforms/api-client";
 import { Badge, DataTable, EmptyState, Select, TextInput, localDateRange, useDebouncedValue, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { RECORD_STATUSES, parseLookupInput, recordStatusLabel } from "../../form-records";
-import { formNameText, FormName } from "../i18n/formName";
+import { FormName, formNameOf, useFormNameText } from "../i18n/formName";
 import { has, t as text, useText } from "../i18n";
 import { DashboardSection, useCursorRestart, usePageCursor } from "./DashboardSection";
 
@@ -22,6 +23,7 @@ const recordStatusTone = (status: string) => (status === "Submitted" ? "success"
 export function RecordsSection() {
   useFormatter();
   const t = useText();
+  const formNameText = useFormNameText();
   const api = useApi();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("all");
@@ -72,7 +74,7 @@ export function RecordsSection() {
             <Select
               label={t("dashboard.common.form")}
               value={form}
-              options={[{ value: "all", label: t("dashboard.records.allForms") }, ...(form !== "all" && !formOptions.some((f) => f.formDefinitionId === form) ? [{ value: form, label: t("dashboard.records.selectedForm") }] : []), ...formOptions.map((f) => ({ value: f.formDefinitionId, label: f.formDefinitionName ? formNameText(f.formDefinitionName) : t("dashboard.common.unnamedForm") }))]}
+              options={[{ value: "all", label: t("dashboard.records.allForms") }, ...(form !== "all" && !formOptions.some((f) => f.formDefinitionId === form) ? [{ value: form, label: t("dashboard.records.selectedForm") }] : []), ...formOptions.map((f) => ({ value: f.formDefinitionId, label: f.formDefinitionName ? formNameText(formNameOf({ ...f, formDefinitionName: f.formDefinitionName })) : t("dashboard.common.unnamedForm") }))]}
               onValueChange={(value) => paging.change(() => setForm(value))}
             />
           </div>
@@ -106,7 +108,7 @@ export function RecordsSection() {
                 </Link>
               ),
             },
-            { key: "form", header: t("dashboard.common.form"), render: (row) => (row.formDefinitionName ? <FormName name={row.formDefinitionName} /> : t("dashboard.common.unnamedForm")) },
+            { key: "form", header: t("dashboard.common.form"), render: (row) => (row.formDefinitionName ? <FormName source={formNameOf({ ...row, formDefinitionName: row.formDefinitionName })} /> : t("dashboard.common.unnamedForm")) },
             { key: "status", header: t("dashboard.common.status"), render: (row) => <Badge tone={recordStatusTone(row.recordStatus)}>{recordStatusLabel(row.recordStatus)}</Badge> },
             { key: "changed", header: t("dashboard.records.columnLastChanged"), render: (row) => <span className="whitespace-nowrap">{formatInstant(row.modifiedOn)}</span> },
           ]}
@@ -304,8 +306,9 @@ export function ActivitySection() {
           rowKey={(row) => row.auditEventId}
           columns={[
             { key: "when", header: t("dashboard.activity.columnWhen"), isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.eventOccurredOn)}</span> },
-            // The stored description is immutable audit evidence in its source language (English): shown unaltered and marked as such.
-            { key: "what", header: t("dashboard.activity.columnActivity"), render: (row) => <span lang="en">{row.eventDescription}</span> },
+            // The action is named from the shared audit catalog by its code (C14 §3.3); only an action the catalog does not know falls back
+            // to the stored description, which is immutable audit evidence in its source language: shown unaltered and marked as such.
+            { key: "what", header: t("dashboard.activity.columnActivity"), render: (row) => auditText.lookup(`audit.action.${row.eventAction}.label`) ?? <span lang="en">{row.eventDescription}</span> },
             { key: "type", header: t("dashboard.activity.columnType"), render: (row) => categoryLabel(row.eventCategory) },
             {
               key: "outcome",
@@ -326,6 +329,7 @@ export function ActivitySection() {
 export function FormsSection() {
   useFormatter();
   const t = useText();
+  const formNameText = useFormNameText();
   const api = useApi();
   const session = useSession();
   const designer = session.hasCapability("forms.design");
@@ -396,7 +400,7 @@ export function FormsSection() {
           rowKey={(row) => row.formDefinitionId}
           stickyActions
           columns={[
-            { key: "name", header: t("dashboard.common.form"), isRowHeader: true, render: (row) => (row.formDefinitionName ? <FormName name={row.formDefinitionName} /> : t("dashboard.common.unnamedForm")) },
+            { key: "name", header: t("dashboard.common.form"), isRowHeader: true, render: (row) => (row.formDefinitionName ? <FormName source={formNameOf({ ...row, formDefinitionName: row.formDefinitionName })} /> : t("dashboard.common.unnamedForm")) },
             { key: "version", header: t("dashboard.forms.columnVersion"), render: (row) => (row.currentVersionNumber === null || row.currentVersionNumber === undefined ? <Badge tone="neutral">{t("dashboard.forms.notPublished")}</Badge> : t("dashboard.forms.versionNumber", { version: String(row.currentVersionNumber) })) },
             { key: "access", header: t("dashboard.forms.access"), render: (row) => [row.canCreateRecord ? t("dashboard.forms.accessCreate") : null, row.canDesign ? t("dashboard.forms.accessDesign") : null].filter(Boolean).join(t("dashboard.forms.accessSeparator")) },
             {
@@ -406,12 +410,12 @@ export function FormsSection() {
               render: (row) => (
                 <span className="flex justify-end gap-3">
                   {row.canCreateRecord && row.currentVersionNumber !== null && row.currentVersionNumber !== undefined ? (
-                    <Link to="/app/forms/$formDefinitionId/records/new" params={{ formDefinitionId: row.formDefinitionId }} className="underline underline-offset-4" aria-label={t("dashboard.forms.newRecordFor", { form: formNameText(row.formDefinitionName) })}>
+                    <Link to="/app/forms/$formDefinitionId/records/new" params={{ formDefinitionId: row.formDefinitionId }} className="underline underline-offset-4" aria-label={t("dashboard.forms.newRecordFor", { form: formNameText(formNameOf(row)) })}>
                       {t("dashboard.forms.newRecord")}
                     </Link>
                   ) : null}
                   {row.canDesign ? (
-                    <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }} className="underline underline-offset-4" aria-label={t("dashboard.forms.designForm", { form: formNameText(row.formDefinitionName) })}>
+                    <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }} className="underline underline-offset-4" aria-label={t("dashboard.forms.designForm", { form: formNameText(formNameOf(row)) })}>
                       {t("dashboard.forms.design")}
                     </Link>
                   ) : null}

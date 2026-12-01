@@ -75,12 +75,14 @@ describe("DashboardPage in French", () => {
     expect(await screen.findByText("Vous êtes nouveau ? Commencez par le guide de bienvenue")).toBeInTheDocument();
   });
 
-  it("renders codes by code, marks the stored activity description as English evidence and isolates form names", async () => {
+  it("renders codes by code, names activity by its audit action code and isolates form names", async () => {
     renderDashboard();
     const activity = await screen.findByRole("table", { name: "Liste de l'activité personnelle récente" });
     expect(within(activity).getByText("Fiche")).toBeInTheDocument();
     expect(within(activity).getByText("Réussi")).toBeInTheDocument();
-    expect(within(activity).getByText("Record created")).toHaveAttribute("lang", "en");
+    // The action is named from the shared audit catalog by its code; the stored English description is not shown for it.
+    expect(within(activity).getByText("Fiche créée")).toBeInTheDocument();
+    expect(within(activity).queryByText("Record created")).not.toBeInTheDocument();
 
     const uploads = await screen.findByRole("table", { name: "Liste de l'activité de téléversement" });
     expect(within(uploads).getByText("Terminé")).toBeInTheDocument();
