@@ -40,7 +40,11 @@ public sealed record AuditWithheldRule(string Key, string Label, string Policy);
 
 public sealed record AuditCatalogEntry(string Action, string Label, string Description, AuditDescriptionPolicy DescriptionPolicy, IReadOnlyList<AuditMetadataRule> Shown, IReadOnlyList<AuditWithheldRule> Withheld, Regex? StoredDescriptionPattern = null);
 
-public sealed record RenderedAuditMetadataItem(string Key, string Label, AuditMetadataKind Kind, string Value);
+/// <summary>
+/// An allowlisted metadata value. C14: <c>BooleanValue</c> is the authoritative value of a boolean item (the client renders it); its
+/// <c>Value</c> "Yes"/"No" is a deprecated English fallback. Other values are codes, counts, ids or directory names.
+/// </summary>
+public sealed record RenderedAuditMetadataItem(string Key, string Label, AuditMetadataKind Kind, string Value, bool? BooleanValue = null);
 
 /// <summary>A withheld item: C14 adds its catalog <c>Key</c> and the stable <c>PolicyCode</c> (Label and Policy are deprecated English fallbacks).</summary>
 public sealed record RenderedAuditWithheldItem(string Label, string Policy, string Key = "", string PolicyCode = "");
@@ -121,7 +125,7 @@ public static partial class AuditEventCatalog
 
             if (Format(rule.Kind, value) is { } text)
             {
-                shown.Add(new RenderedAuditMetadataItem(rule.Key, rule.Label, rule.Kind, text));
+                shown.Add(new RenderedAuditMetadataItem(rule.Key, rule.Label, rule.Kind, text, value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null));
             }
             else
             {

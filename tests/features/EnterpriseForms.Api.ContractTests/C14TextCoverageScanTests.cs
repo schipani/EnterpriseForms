@@ -38,7 +38,7 @@ public sealed partial class C14TextCoverageScanTests
         "src/backend/EnterpriseForms.Infrastructure/Authority/SearchIndexBuilderHttpClient.cs :: code",
     ];
 
-    private static readonly HashSet<string> ParameterTypes = new(StringComparer.Ordinal) { "number", "boolean", "key", "code", "id" };
+    private static readonly HashSet<string> ParameterTypes = new(StringComparer.Ordinal) { "number", "boolean", "key", "code", "id", "decimal" };
 
     private static readonly Lazy<C14TextCodeScanner.ScanResult> Business = new(() => C14TextCodeScanner.Scan(C14TextCodeScanner.ReadSources(RepositoryPaths.Root, "src/backend")));
 

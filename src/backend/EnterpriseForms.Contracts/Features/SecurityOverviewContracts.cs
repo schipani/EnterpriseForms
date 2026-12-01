@@ -20,6 +20,7 @@ public sealed record SecurityOverviewSectionResponse(
 public sealed record SecurityOverviewGateResponse(long AuthorizationRevision, long ProjectionAppliedRevision, long ContentIntegrityRevision, string GateState, bool IntegrityQuarantined);
 
 /// <param name="StateCounts">Pending, CommittedAwaitingProjection and FailedReconciliation (OD-4), zero included.</param>
+/// <param name="ListStatementCode">C14: the list statement's stable code, with <c>ListStatementParameters</c> (listLimit); <c>ListStatement</c> is a deprecated English fallback.</param>
 /// <param name="Commands">At most ListLimit unresolved commands, oldest first: kind, state, revision and times only.</param>
 public sealed record SecurityOverviewCommandsResponse(
     IReadOnlyList<SecurityOverviewStateCountResponse> StateCounts,
@@ -27,20 +28,24 @@ public sealed record SecurityOverviewCommandsResponse(
     long? OldestUnresolvedAgeSeconds,
     IReadOnlyList<SecurityOverviewCommandResponse> Commands,
     int ListLimit,
-    string ListStatement);
+    string ListStatement,
+    string? ListStatementCode = null,
+    IReadOnlyDictionary<string, object>? ListStatementParameters = null);
 
 public sealed record SecurityOverviewStateCountResponse(string CommandState, int CommandCount);
 
 public sealed record SecurityOverviewCommandResponse(string CommandKind, string CommandState, long? CommittedAuthorizationRevision, DateTimeOffset CreatedOn, long AgeSeconds);
 
 /// <param name="ArchiveStatement">What "Anchored" means locally (RR-6); never an immutability or production claim.</param>
-public sealed record SecurityOverviewArchiveResponse(IReadOnlyList<SecurityOverviewArchiveStreamResponse> Streams, string ArchiveStatement);
+/// <param name="ArchiveStatementCode">C14: the statement's stable code (the client renders it); <c>ArchiveStatement</c> is a deprecated English fallback.</param>
+public sealed record SecurityOverviewArchiveResponse(IReadOnlyList<SecurityOverviewArchiveStreamResponse> Streams, string ArchiveStatement, string? ArchiveStatementCode = null);
 
 public sealed record SecurityOverviewArchiveStreamResponse(string StreamName, int PendingCount, int AnchoredCount, int VerificationFailedCount,
     DateTimeOffset? OldestPendingCreatedOn, long? OldestPendingAgeSeconds, DateTimeOffset? LastAnchoredOn);
 
 /// <param name="StalenessStatement">Staleness is an organization-wide comparison (OD-1), never a per-form verification result.</param>
 /// <param name="FormNameStatement">Form names come from the business directory (OD-3); fields are identified by id only.</param>
+/// <param name="CoverageStatementCode">C14: stable codes of the three statements (the client renders them); the statements are deprecated English fallbacks.</param>
 public sealed record SecurityCoverageResponse(
     int RegisteredFormCount,
     int DecisionCount,
@@ -51,7 +56,10 @@ public sealed record SecurityCoverageResponse(
     IReadOnlyList<SecurityCoverageDecisionResponse> Decisions,
     string CoverageStatement,
     string StalenessStatement,
-    string FormNameStatement);
+    string FormNameStatement,
+    string? CoverageStatementCode = null,
+    string? StalenessStatementCode = null,
+    string? FormNameStatementCode = null);
 
 /// <param name="FormDisplayName">Business directory name of the form, or null when the directory has none.</param>
 /// <param name="AttestationState">Missing, StaleOrganizationWide or NoLaterOrganizationContentChange.</param>

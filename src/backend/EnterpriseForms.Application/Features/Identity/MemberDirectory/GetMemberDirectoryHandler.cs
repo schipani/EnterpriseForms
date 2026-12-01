@@ -48,6 +48,13 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
 
     public static readonly IReadOnlyList<string> MembershipStates = ["Enabled", "Disabled"];
 
+    // C14: stable codes of the source, coverage and roles-unavailable sentences (the English sentences stay as deprecated fallbacks).
+    public const string SourceCode = "MEMBER_DIRECTORY_AUTHORITY_ROSTER";
+    public const string FallbackSourceCode = "MEMBER_DIRECTORY_BUSINESS_DIRECTORY_ONLY";
+    public const string CompleteCoverageCode = "MEMBER_DIRECTORY_COMPLETE";
+    public const string FallbackCoverageCode = "MEMBER_DIRECTORY_ROSTER_UNAVAILABLE";
+    public const string RolesUnavailableCode = "MEMBER_DIRECTORY_ROLES_UNAVAILABLE";
+
     public const string CompleteCoverage = "Lists every identity the Authorization Authority has bound to this organization, enabled or disabled, with its organization roles.";
 
     public const string FallbackCoverage = "The Authorization Authority roster is unavailable: only people known to this application are listed, without roles or membership state, and no change can be made.";
@@ -138,7 +145,8 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
             available, available ? CompleteCoverage : FallbackCoverage,
             canAdministerSecurity && authorityRoster!.CommandsOperational, canAdministerSecurity && !authorityRoster!.CommandsOperational ? authorityRoster.CommandsUnavailableReason : null,
             authorityRoster?.CanManageMembers == true, authorityRoster?.CommandsOperational == true, authorityRoster is { CommandsOperational: false } ? authorityRoster.CommandsUnavailableReason : null,
-            authorityRoster?.OperatorApprovalOperational == true, authorityRoster?.OrganizationIdentityIssuer, proposals, requests);
+            authorityRoster?.OperatorApprovalOperational == true, authorityRoster?.OrganizationIdentityIssuer, proposals, requests,
+            available ? SourceCode : FallbackSourceCode, available ? CompleteCoverageCode : FallbackCoverageCode, rolesUnavailableReason is null ? null : RolesUnavailableCode);
     }
 
     /// <summary>

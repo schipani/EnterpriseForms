@@ -158,7 +158,7 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
                 response = new AuditEventDetailResponse(
                     Envelope(row, directory),
                     rendered.Description,
-                    rendered.Metadata.Select(m => new AuditMetadataItemResponse(m.Key, m.Label, m.Kind.ToString(), m.Value)).ToList(),
+                    rendered.Metadata.Select(m => new AuditMetadataItemResponse(m.Key, m.Label, m.Kind.ToString(), m.Value, m.BooleanValue)).ToList(),
                     rendered.Withheld.Select(w => new AuditWithheldMetadataResponse(w.Label, w.Policy, w.Key, w.PolicyCode)).ToList(),
                     Links(row),
                     new AuditReceiptResponse("None", "AUD-C7-01/G24"),

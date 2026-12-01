@@ -37,6 +37,7 @@ internal static partial class C14TextCodeScanner
         ["Key"] = "key",
         ["Code"] = "code",
         ["Identifier"] = "id",
+        ["DecimalNumber"] = "decimal",
     };
 
     public static bool IsCode(string value) => CodePattern().IsMatch(value);
@@ -347,7 +348,7 @@ internal static partial class C14TextCodeScanner
     [GeneratedRegex(@"ErrorReason\s*\.\s*Of\s*\(\s*""([^""]*)""\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex ReasonStart();
 
-    [GeneratedRegex(@"\G\s*\.\s*(Number|Boolean|Key|Code|Identifier)\s*\(", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\G\s*\.\s*(Number|Boolean|Key|Code|Identifier|DecimalNumber)\s*\(", RegexOptions.CultureInvariant)]
     private static partial Regex ReasonAdder();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]

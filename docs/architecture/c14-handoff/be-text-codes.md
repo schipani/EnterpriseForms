@@ -20,7 +20,8 @@ from the sections below (phase 2).
   code's title. The same sub-code can refine several codes (rows are per code and reason).
 - `reason_parameters` — optional object of typed safe parameters by camelCase name; values are JSON strings, integers or booleans.
   Parameter types: `number` (integer), `boolean`, `key` (designer key or `groupKey[n].fieldKey` path), `code` (structured code,
-  language tag, preset key), `id` (uuid). Never free text, user values, exception text or protected values; a string that is not
+  language tag, preset key), `id` (uuid), `decimal` (phase 3: an invariant-culture JSON string `-?digits[.digits]`, no exponent,
+  no trailing fraction zeros; the client parses it and formats it in the rendered language; an unset bound is absent). Never free text, user values, exception text or protected values; a string that is not
   of its type's shape is dropped by the server, so the client tolerates a missing parameter.
 - `detail` — English diagnostic only (logs, support); never displayed when the catalog has the code; never exception text.
 - Existing extensions are unchanged: `correlation_id`, `field_keys`, `retryable`, `unavailable_reason`, `limit_kind`,
@@ -42,7 +43,8 @@ throw new BusinessException("VALIDATION_FAILED", 422, "the label exceeds 200 cha
 };
 ```
 
-Adders: `Number(name, long)`, `Boolean(name, bool)`, `Key(name, string)`, `Code(name, string)`, `Identifier(name, Guid)`. Add a row
+Adders: `Number(name, long)`, `Boolean(name, bool)`, `Key(name, string)`, `Code(name, string)`, `Identifier(name, Guid)`,
+`DecimalNumber(name, decimal?)`. Add a row
 for every new reason (code, reason, parameters as `name:type`, English meaning, owner lane). Write `ErrorReason.Of("…")` and its
 adders as one fluent expression with literal names so the scan can read them.
 
@@ -553,7 +555,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `VALIDATION_FAILED` | `DECIMAL_FORMAT_INVALID` | fieldKey:key, maxFractionDigits:number | The field {fieldKey} must be a number with at most {maxFractionDigits} decimal places | L-BE-TEXT (FormRecords) |
 | `VALIDATION_FAILED` | `INTEGER_REQUIRED` | fieldKey:key | The field {fieldKey} must be a whole number | L-BE-TEXT (FormRecords) |
 | `VALIDATION_FAILED` | `LENGTH_OUT_OF_RANGE` | fieldKey:key, minLength:number, maxLength:number | The field {fieldKey} must have {minLength} to {maxLength} characters | L-BE-TEXT (FormRecords) |
-| `VALIDATION_FAILED` | `NUMBER_OUT_OF_RANGE` | fieldKey:key | The number in {fieldKey} is outside the allowed range | L-BE-TEXT (FormRecords) |
+| `VALIDATION_FAILED` | `NUMBER_OUT_OF_RANGE` | fieldKey:key, minimum:decimal, maximum:decimal | The number in {fieldKey} must be between {minimum} and {maximum} (a bound that is not configured is absent) | L-BE-TEXT (FormRecords) |
 | `VALIDATION_FAILED` | `OPTION_UNKNOWN` | fieldKey:key | The choice in {fieldKey} is not one of its options | L-BE-TEXT (FormRecords) |
 | `VALIDATION_FAILED` | `PATTERN_MISMATCH` | fieldKey:key | The field {fieldKey} is not in the required format | L-BE-TEXT (FormRecords) |
 | `VALIDATION_FAILED` | `REQUIRED_VALUE_MISSING` | — | Some required fields are empty (the fields are named in field_keys) | L-BE-TEXT (FormRecords) |
@@ -722,7 +724,8 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 ## Audit metadata keys
 
 Metadata items carry their catalog `key`; the client labels them from these rows (`label` in responses is a deprecated fallback).
-Withheld items now also carry `key` and `policyCode`. Kinds: Identifier, Count, Status, Code (a comma-separated list of codes is shown
+Withheld items now also carry `key` and `policyCode`. Phase 3: a boolean item carries `booleanValue` (true/false), its authoritative
+value for the client; its `value` "Yes"/"No" is a deprecated English fallback. Kinds: Identifier, Count, Status, Code (a comma-separated list of codes is shown
 as a list), DirectoryName, or Withheld with its policy code. A key whose English label differs by action is also listed per action
 (column Action); the client prefers the per-action row.
 
@@ -996,7 +999,10 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 Codes the audit explorer, the security-command timeline and record history return for the client to render instead of English
 sentences: withheld policy codes (`policyCode`), description sources (`descriptionSource`: `Catalog` or `StoredEvidence`, the original
 stored text shown unaltered as a labelled fallback marked `lang="en"`), statement codes (`orderingStatementCode`,
-`evidenceStatementCode`, `accessEvidence.statementCode`) and history actor name kinds (`actorNameKind`). The English statements,
+`evidenceStatementCode`, `accessEvidence.statementCode`) and history actor name kinds (`actorNameKind`). Phase 3 adds the Security Home statements (`listStatementCode` with
+`listStatementParameters.listLimit`, `archiveStatementCode`, `coverageStatementCode`, `stalenessStatementCode`, `formNameStatementCode`),
+the security incident statements (`coverageStatementCode`, `evidenceStatementCode`) and the member directory codes (`sourceCode`,
+`coverageStatementCode`, `rolesUnavailableReasonCode`). The English statements,
 labels and actor names in responses remain as deprecated fallbacks until the web app has moved.
 
 | Code | Kind | English meaning | Owner lane |
@@ -1017,3 +1023,35 @@ labels and actor names in responses remain as deprecated fallbacks until the web
 | `Directory` | historyActorName | The user's directory display name (user content, shown as given) | L-BE-TEXT |
 | `UnknownUser` | historyActorName | Unknown user | L-BE-TEXT |
 | `ProtectionMigrationSystem` | historyActorName | System (field protection update) | L-BE-TEXT |
+| `SECURITY_COMMANDS_UNRESOLVED_LIST` | statement | Unresolved commands only, oldest first, at most {listLimit}; kind, state, revision and times only (rejected and effective commands are in the security-command timeline) | L-BE-TEXT |
+| `SECURITY_ARCHIVE_LOCAL_RECEIPTS_ONLY` | statement | Delivery state of the Authority journal streams to the configured archive; outside production the archive is not immutable and Anchored means only that a local archive receipt was recorded | L-BE-TEXT |
+| `SECURITY_COVERAGE_CURRENT_DECISIONS` | statement | Every current field protection decision with its latest Authority attestation (point in time; current versions only) | L-BE-TEXT |
+| `SECURITY_COVERAGE_STALENESS_ORGANIZATION_WIDE` | statement | Staleness is an organization-wide comparison, not a sign that this form changed or a new verification | L-BE-TEXT |
+| `SECURITY_COVERAGE_FORM_NAMES_FROM_DIRECTORY` | statement | Form names are the business directory's current names; fields are identified by id only. | L-BE-TEXT |
+| `SECURITY_INCIDENTS_NOT_A_SCAN` | statement | Incidents are recorded when the application observes a verification problem while serving a request. They are not a scan: no incidents does not mean every record was verified or that the system is secure. The independent evidence of a confirmed mismatch is the Authorization Authority's journal and record quarantine; this list is a triage copy held in the application database. | L-BE-TEXT |
+| `SECURITY_INCIDENT_TECHNICAL_EVIDENCE_ONLY` | statement | Technical evidence only: codes, identifiers, revisions and times. Record content that failed verification is never shown. Resolving an incident does not lift the Authority's quarantine or restore access to the record. | L-BE-TEXT |
+| `MEMBER_DIRECTORY_AUTHORITY_ROSTER` | memberDirectory | Authorization Authority roster of identity bindings and organization roles, with names, sign-in times and teams from the business directory | L-BE-TEXT |
+| `MEMBER_DIRECTORY_BUSINESS_DIRECTORY_ONLY` | memberDirectory | business directory only (the Authorization Authority roster is unavailable) | L-BE-TEXT |
+| `MEMBER_DIRECTORY_COMPLETE` | memberDirectory | Lists every identity the Authorization Authority has bound to this organization, enabled or disabled, with its organization roles. | L-BE-TEXT |
+| `MEMBER_DIRECTORY_ROSTER_UNAVAILABLE` | memberDirectory | The Authorization Authority roster is unavailable: only people known to this application are listed, without roles or membership state, and no change can be made. | L-BE-TEXT |
+| `MEMBER_DIRECTORY_ROLES_UNAVAILABLE` | memberDirectory | The Authorization Authority roster is unavailable; no role or membership state is shown and no change can be made | L-BE-TEXT |
+
+## Server-side English kept as justified exceptions (phase 3 sweep)
+
+A sweep of the non-forms features (string literals that read as English sentences in response construction) found the items below.
+Each is either already accompanied by a code the client renders (the English is a deprecated fallback) or is not interface text.
+Exception `detail` diagnostics, stored audit evidence text (`EventDescription`, shown only as marked evidence) and user-entered text are
+out of scope by design (§3.3).
+
+| Where | English text | Why it stays | Client renders |
+|---|---|---|---|
+| Dashboard widget titles (`DashboardHandler`) | "My Records", "Upload Activity", … | Deprecated fallback | the widget key (`my-records`, …) |
+| Security Auditor appointment/removal reason labels (`SecurityAuditorsHandlers`) | "Assigned to audit coverage", … | Deprecated fallback | the reason code (`AuditCoverageAssignment`, …) |
+| Time zone display names (`RegionalCatalog`) | "Eastern Time (Toronto)", … | Deprecated fallback (design §3.3: regional names come from the client) | the IANA id, through `Intl` |
+| Field search administration form title fallback (`FieldSearchPolicyHandlers`) | "Untitled form (publish again to register its title)" | Deprecated fallback | the `formTitleRegistered` flag |
+| Security policy development default (`SecurityPolicyHandlers.DevelopmentDefaultStatement`) | "Development default, not yet reviewed: …" | Stored organization policy text (data an owner replaces), Development/Testing seed only | shown as stored content |
+| Audit explorer link labels | "Open the record (authorized separately)", … | Deprecated fallback | the link `relation` |
+| Record history labels, restore preview `blockedReason`, `RestoreValidationResponse.message` | "Edited", "This version has the same values …" | Deprecated fallbacks | `changeKind`, `actorNameKind`, `blockedReasonCode` + `blockedSubReason`, `reason` |
+| Audit catalog labels and descriptions, metadata labels, statements | (catalog sentences) | Deprecated fallbacks | action codes, metadata keys, statement codes |
+| Testing-only stack identity endpoint (`TestStackIdentityEndpoints`) | "Stack not identified", "Authority not identified" | Mapped only in the isolated Testing stack; never reaches users | — |
+| Team membership outcome validator reasons (`TeamMembershipOutcomeValidator`) | "correlation id differs from the request", … | Internal reconciliation diagnostics (logs), not returned to the client | — |

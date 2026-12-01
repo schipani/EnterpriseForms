@@ -23,6 +23,13 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
 
     public const string FormNameStatement = "Form names are the business directory's current names; fields are identified by id only.";
 
+    // C14: stable codes of the section statements (the Authority's and this handler's English statements stay as deprecated fallbacks).
+    public const string ListStatementCode = "SECURITY_COMMANDS_UNRESOLVED_LIST";
+    public const string ArchiveStatementCode = "SECURITY_ARCHIVE_LOCAL_RECEIPTS_ONLY";
+    public const string CoverageStatementCode = "SECURITY_COVERAGE_CURRENT_DECISIONS";
+    public const string StalenessStatementCode = "SECURITY_COVERAGE_STALENESS_ORGANIZATION_WIDE";
+    public const string FormNameStatementCode = "SECURITY_COVERAGE_FORM_NAMES_FROM_DIRECTORY";
+
     /// <summary>The section path value, or 404 for anything else (no section name is reflected).</summary>
     public static string Normalize(string? section) =>
         section is not null && Sections.Contains(section, StringComparer.Ordinal) ? section : throw new BusinessException("NOT_FOUND", 404, "not found");
@@ -88,11 +95,14 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
         c.OldestUnresolvedAgeSeconds,
         [.. c.Commands.Select(x => new SecurityOverviewCommandResponse(x.CommandKind, x.CommandState, x.CommittedAuthorizationRevision, x.CreatedOn, x.AgeSeconds))],
         c.ListLimit,
-        c.ListStatement);
+        c.ListStatement,
+        ListStatementCode,
+        new Dictionary<string, object>(StringComparer.Ordinal) { ["listLimit"] = c.ListLimit });
 
     private static SecurityOverviewArchiveResponse ArchiveOf(AuthorityOverviewArchive a) => new(
         [.. a.Streams.Select(s => new SecurityOverviewArchiveStreamResponse(s.StreamName, s.PendingCount, s.AnchoredCount, s.VerificationFailedCount, s.OldestPendingCreatedOn, s.OldestPendingAgeSeconds, s.LastAnchoredOn))],
-        a.ArchiveStatement);
+        a.ArchiveStatement,
+        ArchiveStatementCode);
 
     private async Task<SecurityCoverageResponse> CoverageAsync(RequestContext context, AuthoritySecurityCoverage coverage, CancellationToken cancellationToken)
     {
@@ -114,6 +124,7 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
                 a.CompliantRecordCount, a.PendingCreationRecordCount, a.QuarantinedRecordCount, a.UnverifiedRecordCount, a.NotYetCensusedRecordCount, a.RetiredRecordCount, a.RetainedHistoryRevisionCount,
                 a.AuditJournalRevision, a.AttestedContentIntegrityRevision, a.AttestedOn))).ToList();
         return new SecurityCoverageResponse(coverage.RegisteredFormCount, coverage.DecisionCount, coverage.AttestedCompleteDecisionCount, coverage.MissingDecisionCount, coverage.StaleDecisionCount,
-            coverage.OrganizationContentIntegrityRevision, decisions, coverage.CoverageStatement, coverage.StalenessStatement, FormNameStatement);
+            coverage.OrganizationContentIntegrityRevision, decisions, coverage.CoverageStatement, coverage.StalenessStatement, FormNameStatement,
+            CoverageStatementCode, StalenessStatementCode, FormNameStatementCode);
     }
 }

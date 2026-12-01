@@ -34,9 +34,10 @@ public sealed record AuditExplorerPageResponse(IReadOnlyList<AuditExplorerEventR
 
 /// <summary>
 /// An allowlisted metadata value. <c>Kind</c>: Identifier, Count, Status, Code or DirectoryName (no free text in M4). C14: the client
-/// labels it from <c>Key</c> (the catalog key); <c>Label</c> is a deprecated English fallback.
+/// labels it from <c>Key</c> (the catalog key); <c>Label</c> is a deprecated English fallback. <c>BooleanValue</c> is set for a boolean
+/// item and is its authoritative value (the client renders it); <c>Value</c> "Yes"/"No" is then a deprecated English fallback.
 /// </summary>
-public sealed record AuditMetadataItemResponse(string Key, string Label, string Kind, string Value);
+public sealed record AuditMetadataItemResponse(string Key, string Label, string Kind, string Value, bool? BooleanValue = null);
 
 /// <summary>
 /// A metadata item present but withheld by policy: its label and the policy only, never the value or its length. C14: <c>Key</c>
