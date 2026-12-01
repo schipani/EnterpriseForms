@@ -35,14 +35,14 @@ function OrganizationCard({ o }: { o: DirectoryItem }) {
           <p className="min-w-0 break-words font-semibold">{o.organizationDisplayName}</p>
           <Badge tone={lifecycleTone(o.lifecycle)}>{stateLabel(o.lifecycle)}</Badge>
         </div>
-        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">{t("console.organizations.enabledOwners")}</dt>
+        <dl className="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+          <dt className="break-words text-muted">{t("console.organizations.enabledOwners")}</dt>
           <dd>
             <OwnerCoverage item={o} />
           </dd>
-          <dt className="text-muted">{t("console.organizations.securityAdministrators")}</dt>
+          <dt className="break-words text-muted">{t("console.organizations.securityAdministrators")}</dt>
           <dd>{formatNumber(o.securityAdministratorCount)}</dd>
-          <dt className="text-muted">{t("console.organizations.members")}</dt>
+          <dt className="break-words text-muted">{t("console.organizations.members")}</dt>
           <dd>{formatNumber(o.memberCount)}</dd>
         </dl>
         <Button variant="secondary" size="sm" className="self-start" aria-label={t("console.common.detailsFor", { name: o.organizationDisplayName })} onClick={() => navigate(organizationPath(o.organizationId))}>
