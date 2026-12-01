@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type DecisionKind, type DecisionResponse, type RequestDetail } from "../api/client";
 import { refusalMessage } from "../app/errors";
 import { LocalizedTextView } from "../app/ErrorText";
-import { approvalChip, codedList, formatDateTime, formatNumber, identitySummary, roleLabel, stateLabel } from "../app/format";
+import { approvalChip, codedList, formatDateTime, formatNumber, identitySummary, stateLabel } from "../app/format";
+import { RoleLabel, stateNode } from "../app/labels";
 import { navigate } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { t as currentText, useText } from "../i18n";
@@ -144,7 +145,7 @@ export function ReviewPage({ organizationId, requestId }: { organizationId: stri
             items={[
               { term: t("console.common.organization"), detail: data.request.organizationDisplayName },
               { term: t("console.review.requestedMember"), detail: t("console.review.memberWithIdentity", { name: data.request.displayNameHint, subject: identitySummary(data.request.target).subject }) },
-              { term: t("console.approvals.requestedRole"), detail: roleLabel(data.request.initialRoleName) },
+              { term: t("console.approvals.requestedRole"), detail: <RoleLabel role={data.request.initialRoleName} /> },
               { term: t("console.decision.requestFingerprint"), detail: <code className="break-all text-help">{data.statementSha256.slice(0, 16)}…</code> },
               { term: t("console.common.yourJustification"), detail: <span className="whitespace-pre-wrap">{trimmed}</span> },
             ]}
@@ -218,7 +219,7 @@ function ReviewBody({
                   </>
                 ),
               },
-              { term: t("console.approvals.requestedRole"), detail: roleLabel(request.initialRoleName) },
+              { term: t("console.approvals.requestedRole"), detail: <RoleLabel role={request.initialRoleName} /> },
               {
                 term: t("console.review.requestedBy"),
                 detail: (
@@ -256,7 +257,7 @@ function ReviewBody({
                 {data.approvals.map((a) => (
                   <li key={a.approvalId} className="rounded-control border border-line p-3">
                     <p className="font-medium">
-                      {a.operatorDisplayName} {a.isMine ? <Badge tone="info">{t("console.common.you")}</Badge> : null} <Badge tone={a.state === "Pending" ? "warning" : "neutral"}>{stateLabel(a.state)}</Badge>
+                      {a.operatorDisplayName} {a.isMine ? <Badge tone="info">{t("console.common.you")}</Badge> : null} <Badge tone={a.state === "Pending" ? "warning" : "neutral"}>{stateNode(a.state)}</Badge>
                     </p>
                     <p className="text-help text-muted">
                       {identitySummary(a.operatorIdentity).subject} · {formatDateTime(a.recordedOn)}

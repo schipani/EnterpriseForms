@@ -99,6 +99,7 @@ const listPage = (items: RecoveryItem[], over: Record<string, unknown> = {}) => 
   status: "all",
   waitingPeriodSeconds: 20,
   approvalAssurance: "SyntheticDevelopment",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
   ...over,
 });
@@ -164,6 +165,7 @@ const detailOf = (over: Partial<RecoveryDetail> = {}): RecoveryDetail => ({
   myEligibility: { canApprove: true, canWithdraw: false, canCancel: true, canExecute: false, approveRefusalCode: null, approveRefusalDetail: null, executeRefusalCode: "OWNER_RECOVERY_APPROVALS_INCOMPLETE", executeRefusalDetail: null },
   rowRevision: 1,
   approvalAssurance: "SyntheticDevelopment (development-only operator keys)",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
   ...over,
 });
@@ -187,6 +189,7 @@ const decision = (over: Partial<RecoveryDecisionResponse>): RecoveryDecisionResp
   archiveState: null,
   replayed: false,
   approvalAssurance: "x",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
   ...over,
 });

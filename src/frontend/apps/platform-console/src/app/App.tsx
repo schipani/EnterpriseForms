@@ -112,7 +112,7 @@ function Shell() {
               {signedIn ? (
                 <>
                   <div className="min-w-0 text-right text-help" data-testid="operator-session">
-                    <p className="truncate text-control font-medium">{signedIn.session.displayName}</p>
+                    <p className="break-words text-control font-medium">{signedIn.session.displayName}</p>
                     <p>
                       {t("console.shell.sessionExpiry", { idle: formatTime(new Date(signedIn.idleDeadline).toISOString()), absolute: formatTime(signedIn.session.absoluteExpiresOn) })}
                     </p>
