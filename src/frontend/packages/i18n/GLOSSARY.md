@@ -37,6 +37,7 @@ this file.
 
 | English | Canadian French | Notes |
 |---|---|---|
+| 24-hour / 12-hour clock | horloge de 24 heures / de 12 heures |  |
 | access | accès (n.m.) | *Accès refusé* |
 | access (permission) | autorisation (n.f.) | a permission granted to someone |
 | account | compte | |
@@ -47,14 +48,18 @@ this file.
 | approval | approbation | *demande d'approbation* |
 | approve / reject | approuver / refuser | |
 | archive (v.) | archiver | *archivé* |
+| archive receipt | accusé d'archivage |  |
 | attachment | pièce jointe | |
+| attestation | attestation |  |
 | audit (n.) | audit (n.m.) | *journal d'audit* (audit log), *piste d'audit* (audit trail), *événement d'audit* |
 | audit stream | flux d'audit |  |
 | auditor (security) | auditeur de sécurité | role *SecurityAuditor* |
 | authority (Authorization Authority) | Autorité d'autorisation; l'Autorité | a proper name of the separate security service: capitalized |
 | authorization gate | barrière d'autorisation |  |
 | back | retour / revenir | button: *Retour* |
+| branding | image de marque |  |
 | browser | navigateur | *Paramètres du navigateur* |
+| business projection / business database | projection métier / base de données métier |  |
 | byte units | o, Kio, Mio, Gio | binary multiples; *Mo* only where the source says MB |
 | cancel | annuler | |
 | change (n.) | modification | *modifications non enregistrées* |
@@ -145,7 +150,7 @@ this file.
 | organization | organisation | the tenant |
 | organization owner | propriétaire de l'organisation | role *OrganizationOwner* |
 | owner | propriétaire | record owner |
-| owner recovery / recovery case | récupération des propriétaires / dossier de récupération |  |
+| owner recovery / recovery case | récupération des propriétaires / dossier de récupération | not *rétablissement* |
 | ownership transfer | transfert de propriété | |
 | page | page | *Page précédente / suivante* |
 | passkey | clé d'accès | FIDO2 passkey |
@@ -153,9 +158,11 @@ this file.
 | placeholder | texte indicatif |  |
 | plaintext | texte clair |  |
 | Platform Console / Platform Operator | Console de plateforme / opérateur de plateforme | the Console is a product name: capitalized |
+| Platform Operators (collective) | opérateurs de la plateforme |  |
 | preferences | préférences | |
 | preview | aperçu | |
 | principal (security) | entité de sécurité |  |
+| projection | projection |  |
 | provision a key | créer une clé |  |
 | publish | publier | *Publier la version* |
 | published | publié | |
