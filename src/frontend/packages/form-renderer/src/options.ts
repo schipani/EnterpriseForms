@@ -1,10 +1,20 @@
+import { t } from "./i18n";
 import { splitSelection } from "./rules";
 import type { FieldElement, FormLayout, LayoutOptionFilter } from "./layout";
+import type { FormTextResolver, ShownText } from "./translations";
 import type { RendererField } from "./validation";
+
+/** What option lookups need of a layout element: its published snapshot and, in a draft, its option translations. */
+export type OptionSource = Pick<FieldElement, "options"> & Partial<Pick<FieldElement, "optionTranslations">>;
 
 export interface ChoiceOption {
   optionKey: string;
+  /** Stable option id when known (the snapshot entry's, or the catalog option's). */
+  fieldOptionId?: string | undefined;
+  /** The label shown: the snapshot (or catalog) text, or — with a text resolver — its translation by the §4F chain. */
   label: string;
+  /** With a text resolver: the label with the language it is actually in (Phase C14). */
+  shown?: ShownText | undefined;
   /** Selectable now (the live catalog decides: deactivation takes effect immediately). */
   isActive: boolean;
   /** Dependent dropdown: false when the parent's current selection does not allow this (stored) choice. */
@@ -31,8 +41,8 @@ export function dependentViolation(filter: LayoutOptionFilter, field: Pick<Rende
  * Choices of a dependent dropdown for the parent's current selection: choices the parent does not allow are removed, except a
  * stored selection, which stays visible marked as not available so the person can see what to change (it cannot be saved).
  */
-export function dependentChoicesFor(element: Pick<FieldElement, "options" | "optionFilter">, field: RendererField, selected: readonly string[], parentWire: string | undefined): ChoiceOption[] {
-  const choices = choicesFor(element, field, selected);
+export function dependentChoicesFor(element: OptionSource & Pick<FieldElement, "optionFilter">, field: RendererField, selected: readonly string[], parentWire: string | undefined, text?: FormTextResolver): ChoiceOption[] {
+  const choices = choicesFor(element, field, selected, text);
   const filter = element.optionFilter;
   if (!filter || parentWire === undefined) {
     return choices;
@@ -87,29 +97,45 @@ export function cascadeDependentClears(elements: readonly FieldElement[], fields
  * at once. A version without a snapshot (published before snapshots existed) falls back to the catalog. A stored
  * selection that is no longer selectable stays visible, marked, but cannot be chosen again.
  */
-export function choicesFor(element: Pick<FieldElement, "options"> | undefined, field: RendererField, selected: readonly string[] = []): ChoiceOption[] {
+export function choicesFor(element: OptionSource | undefined, field: RendererField, selected: readonly string[] = [], text?: FormTextResolver): ChoiceOption[] {
   const catalog = new Map(field.options.map((option) => [option.optionKey, option]));
   const snapshot = element?.options;
+  // Phase C14: with a text resolver an option label follows the §4F chain over the snapshot entry's (or the draft's)
+  // translations; the option key and id stay the identity. A catalog label (no snapshot) is in the form's source language.
+  const choice = (optionKey: string, fieldOptionId: string | undefined, label: string, isActive: boolean): ChoiceOption => {
+    const shown = text ? text.option(element, fieldOptionId, label) : undefined;
+    return { optionKey, fieldOptionId, label: shown ? shown.text : label, shown, isActive };
+  };
   const base: ChoiceOption[] = snapshot
     ? [...snapshot]
         .sort((a, b) => a.sortOrder - b.sortOrder || a.optionKey.localeCompare(b.optionKey))
-        .map((option) => ({ optionKey: option.optionKey, label: option.label, isActive: catalog.has(option.optionKey) ? catalog.get(option.optionKey)!.isActive : option.isActive }))
-    : [...field.options].sort((a, b) => a.optionSortOrder - b.optionSortOrder || a.optionKey.localeCompare(b.optionKey)).map((option) => ({ optionKey: option.optionKey, label: option.optionDisplayText, isActive: option.isActive }));
+        .map((option) => choice(option.optionKey, option.fieldOptionId, option.label, catalog.has(option.optionKey) ? catalog.get(option.optionKey)!.isActive : option.isActive))
+    : [...field.options].sort((a, b) => a.optionSortOrder - b.optionSortOrder || a.optionKey.localeCompare(b.optionKey)).map((option) => choice(option.optionKey, option.fieldOptionId, option.optionDisplayText, option.isActive));
   const known = new Set(base.map((option) => option.optionKey));
   // A stored selection the version never offered (e.g. an option added after publishing) is still shown with its catalog label.
   for (const key of selected) {
     const option = catalog.get(key);
     if (!known.has(key) && option) {
-      base.push({ optionKey: key, label: option.optionDisplayText, isActive: option.isActive });
+      base.push({ optionKey: key, fieldOptionId: option.fieldOptionId, label: option.optionDisplayText, shown: text ? text.source(option.optionDisplayText) : undefined, isActive: option.isActive });
     }
   }
   return base.filter((option) => option.isActive || selected.includes(option.optionKey));
 }
 
-/** Human-readable text of a stored dropdown value (a single key or a comma-joined multi-selection). */
-export function describeSelection(element: Pick<FieldElement, "options"> | undefined, field: RendererField, value: string): string {
+/** One selected choice of a stored dropdown value, in display order (for language-marked rendering). */
+export interface SelectionPart {
+  optionKey: string;
+  /** The label shown (the raw key when the option is unknown to the catalog). */
+  label: string;
+  shown?: ShownText | undefined;
+  /** False when the option is no longer available (rendered with an interface-language notice). */
+  isActive: boolean;
+}
+
+/** The selected choices of a stored dropdown value (a single key or a comma-joined multi-selection), in display order. */
+export function selectionParts(element: OptionSource | undefined, field: RendererField, value: string, text?: FormTextResolver): SelectionPart[] {
   const keys = splitSelection(value);
-  const choices = choicesFor(element, field, keys);
+  const choices = choicesFor(element, field, keys, text);
   const position = (key: string) => {
     const index = choices.findIndex((candidate) => candidate.optionKey === key);
     return index < 0 ? Number.MAX_SAFE_INTEGER : index;
@@ -118,8 +144,14 @@ export function describeSelection(element: Pick<FieldElement, "options"> | undef
     .sort((a, b) => position(a) - position(b))
     .map((key) => {
       const choice = choices.find((candidate) => candidate.optionKey === key);
-      return choice ? (choice.isActive ? choice.label : `${choice.label} (no longer available)`) : key;
-    })
+      return choice ? { optionKey: key, label: choice.label, shown: choice.shown, isActive: choice.isActive } : { optionKey: key, label: key, isActive: true };
+    });
+}
+
+/** Human-readable text of a stored dropdown value (a single key or a comma-joined multi-selection). */
+export function describeSelection(element: OptionSource | undefined, field: RendererField, value: string, text?: FormTextResolver): string {
+  return selectionParts(element, field, value, text)
+    .map((part) => (part.isActive ? part.label : `${part.label} ${t("formRenderer.choices.noLongerAvailable")}`))
     .join(", ");
 }
 

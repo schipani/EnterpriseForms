@@ -1,4 +1,4 @@
-export { DesignerCanvas, columnSlotFor, type DesignerCanvasProps, type DesignerRelationship, type DesignerSelection } from "./DesignerCanvas";
+export { DesignerCanvas, canvasContentLanguage, columnDeltaForArrow, columnSlotFor, type DesignerCanvasProps, type DesignerRelationship, type DesignerSelection } from "./DesignerCanvas";
 export { applyEditValues, locateField, toEditValues, validateEditValues, type FieldEditErrors, type FieldEditValues, type FieldLocation } from "./fieldEdit";
 export {
   addSection,
@@ -59,3 +59,4 @@ export {
   type GridRefusal,
 } from "./gridEdits";
 export { GRID_OPERATION_LABEL, planGridOperation, removalDependencies, selectionAfter, type GridOperation, type GridOperationKind, type GridOperationPlan, type RemovalDependency } from "./rowColumnEdits";
+export { changeSourceLanguage, confirmTranslation, languageCompleteness, pruneOptionTranslations, setTranslation, translationState, type LanguageCompleteness, type TranslationState, type TranslationTarget } from "./translationEdits";
