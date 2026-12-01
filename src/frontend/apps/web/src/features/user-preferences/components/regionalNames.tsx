@@ -1,13 +1,13 @@
 import { langAttributes, useRenderedLanguage, type InterfaceLanguage } from "@enterpriseforms/i18n";
-import { zoneOffsetLabel } from "@enterpriseforms/ui";
+import { timeZoneGenericName, zoneOffsetLabel } from "@enterpriseforms/ui";
 import type { ReactNode } from "react";
 import { t, has, lookup } from "../i18n";
 
 /**
  * Regional catalog names in the rendered interface language (Phase C14 §3.3). The server keeps codes; the client names them:
  * - countries through `Intl.DisplayNames` (browser data, no service);
- * - time zones by their IANA id (never translated) with a name: the server's English name in English, the current UTC offset
- *   in French until the shared formatter offers localized generic zone names;
+ * - time zones by their IANA id (never translated) with a name: the server's English name in English, the shared formatter's
+ *   localized generic zone name otherwise;
  * - date and number presets from catalog messages keyed by the preset key;
  * - languages by their NATIVE name (data, never translated), each marked with its own `lang`/`dir`, optionally followed by the
  *   interface-language name from `Intl.DisplayNames`.
@@ -54,13 +54,17 @@ export function countryLabel(code: string, serverName: string | undefined, regio
 }
 
 /**
- * A time zone named in the interface language (without the IANA id). English keeps the server's English name. For French the
- * shared formatter has no localized generic zone name yet (request R-WEB3 to L-I18N), and `Intl.DateTimeFormat` may only be used
- * through it, so the zone is named by its IANA id and its current UTC offset — language-neutral, never English.
+ * A time zone named in the interface language, with its IANA id. English keeps the server's English name (English behaviour is
+ * unchanged). Other interface languages use the shared formatter's localized generic zone name (`timeZoneGenericName`, C14 §3.3)
+ * followed by the IANA id; when `Intl` cannot name the zone, the IANA id and its current UTC offset (language-neutral).
  */
 export function timeZoneName(id: string, serverName: string | undefined, language: InterfaceLanguage): string {
   if (language === "en" && serverName) {
     return serverName;
+  }
+  const generic = timeZoneGenericName(id, language);
+  if (generic && generic !== id) {
+    return t("userPreferences.regionalNames.zoneWithId", { zone: `${generic.charAt(0).toLocaleUpperCase(language)}${generic.slice(1)}`, id });
   }
   let offset: string | undefined;
   try {

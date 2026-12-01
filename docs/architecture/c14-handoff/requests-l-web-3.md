@@ -58,3 +58,15 @@ user-preferences}/**`. The items below need changes in files it does not own; th
    the user's resolved **language preference** (design §3.5/§3.6; for English and French identical to the interface language), then
    base/regional match, `en`, source; `lang`/`dir` of the text shown; `<bdi>`; absent fields tolerated (`dir="auto"`, no `lang`). If
    the integration wants the interface language as the start instead, it is one line in `FormName`/`useFormNameText`.
+
+## Status after integration 7976ec37 (L-BE-TEXT phase 6, L-I18N phase 3)
+
+- Item 2 (localized zone names): done — `timeZoneGenericName` is used for non-English interfaces (name · IANA id).
+- Item 5 (statement codes): done — dashboard `scopeStatementCode`, team directory `sourceCode`, overview `memberCountSourceCode`,
+  `status.unavailableReasonCode` and `statusExplanationCode` render from the feature catalogs; Security Home, incident, monitoring
+  and member-directory statements render from the shared `statementText`. Still without a code: `TeamDetailResponse.source`
+  (the team detail page shows the catalog phrase); please add `sourceCode` there too.
+- Item 6 (contrast pairs): still open — `ContrastFailure` exposes only the English `pair`, `foreground`/`background` colour values,
+  `kind` and ratios; no stable pair key, so the branding page keeps its fixed English-name lookup.
+- `Pager`: the shared summary with the feature's translated plural noun is kept; `summary(range)` was not adopted (English output
+  unchanged).

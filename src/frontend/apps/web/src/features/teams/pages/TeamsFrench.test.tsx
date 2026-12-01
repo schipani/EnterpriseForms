@@ -47,6 +47,7 @@ beforeEach(() => {
   teams.directory.mockResolvedValue({
     result: {
       canManage: true,
+      sourceCode: "TEAM_DIRECTORY_BUSINESS_PROJECTION",
       source: "business projection of Authority team commands (RegisterTeam, AddTeamMember, RemoveTeamMember); confers nothing",
       teams: [
         { teamId: "0199a2b3-c4d5-7e6f-8123-456789abc001", teamName: "Équipe Nord", memberCount: 3, isActive: true, createdOn: "2026-10-03T10:00:00Z" },

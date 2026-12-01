@@ -11,7 +11,7 @@ const overview: OrganizationOverviewResponse = {
   canManageConfiguration: true,
   canAdministerSecurity: false,
   organization: { status: available, organizationDisplayName: "Northwind Legal", hasLogo: false, brandingRevision: 3 },
-  members: { status: available, projectedMemberCount: 5, memberCountSource: "business projection: identities that have signed in to this organization", securityAdministratorCount: 1, securityAdministratorsCanManage: false },
+  members: { status: available, projectedMemberCount: 5, memberCountSourceCode: "MEMBER_COUNT_SIGNED_IN_PROJECTION", memberCountSource: "business projection: identities that have signed in to this organization", securityAdministratorCount: 1, securityAdministratorsCanManage: false },
   teams: { status: available, teamCount: 2 },
   dataProtection: { status: available, minimumFieldClassification: "Internal", plaintextInternalFieldsPermitted: true, isUnreviewedDefault: true, securityPolicyRevision: 1 },
   authentication: { authenticationRequirementName: "PasswordlessFederated", authenticationRolloutStatus: "NotEnforced", statusExplanation: "Sign-in is delegated; FIDO2 enforcement awaits PB-08." },
