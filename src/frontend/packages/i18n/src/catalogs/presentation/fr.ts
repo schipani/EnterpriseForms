@@ -137,7 +137,7 @@ export const fr = {
   "presentation.authority.consequence.ALLOWED_ONLY_WITHOUT_SECURITY_ADMINISTRATOR": "Permis seulement tant que l'organisation n'a aucun administrateur de la sécurité dont l'identité est activée",
   "presentation.authority.warning.FEWER_THAN_RECOMMENDED_OWNERS": "Seulement {count} propriétaires initiaux : {recommended} sont recommandés, car avec deux propriétaires, aucun ne peut ensuite être retiré ou désactivé",
   "presentation.authority.warning.OWNER_MEMBER_ELSEWHERE": "{subjectIdentifier} est déjà membre de {organizationCount} autres organisations ; les adhésions restent indépendantes",
-  "presentation.authority.warning.RECOVERY_LEAVES_FEW_OWNERS": "Le dossier laisse {count} propriétaires admissibles : {recommended} sont recommandés",
+  "presentation.authority.warning.RECOVERY_LEAVES_FEW_OWNERS": { one: "Le dossier laisse {count} propriétaire admissible : {recommended} sont recommandés", other: "Le dossier laisse {count} propriétaires admissibles : {recommended} sont recommandés" },
   "presentation.authority.keyCustody.KEY_NOT_FOUND": "Aucune clé n'existe sous ce nom",
   "presentation.authority.keyCustody.KEY_NOT_HMAC": "La clé n'est pas une clé HMAC",
   "presentation.authority.keyCustody.KEY_EXPORTABLE": "La clé est exportable ou permet une sauvegarde en texte clair",

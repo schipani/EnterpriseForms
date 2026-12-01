@@ -2,7 +2,7 @@ import type { BootstrapResponse, SessionResponse } from "@enterpriseforms/api-cl
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyBranding, resetBranding } from "./branding";
-import { presentError, type PresentedError } from "./errors";
+import { presentError } from "./errors";
 import { useRuntime } from "./runtime";
 
 export type SessionStatus = "loading" | "anonymous" | "authenticated" | "expired" | "unavailable";
@@ -13,7 +13,11 @@ export type SessionStatus = "loading" | "anonymous" | "authenticated" | "expired
  */
 export interface SessionProblem {
   kind: "sign-out-unconfirmed" | "failed";
-  presented: PresentedError;
+  /**
+   * The failure itself (an OperationError with its code, reason and parameters), never rendered text: the shell renders it with
+   * `presentError` at display time, so a language change re-renders it (C14).
+   */
+  error: unknown;
 }
 
 export interface SessionState {
@@ -71,7 +75,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // cleared the security context) is not a failure; the settled state stands.
         return;
       }
-      setState((current) => ({ ...current, status: presented.kind === "session-expired" ? "expired" : "unavailable", error: { kind: "failed", presented } }));
+      setState((current) => ({ ...current, status: presented.kind === "session-expired" ? "expired" : "unavailable", error: { kind: "failed", error } }));
     }
   }, [api, coordinator, queryClient, uploads]);
 
@@ -105,7 +109,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (presented.code === "SESSION_STATE_UNAVAILABLE") {
         // G23: the server could not confirm that the session was revoked, so it may still be valid. Stay signed in and
         // say so, rather than showing a sign-out that did not happen; the user can retry.
-        setState((current) => ({ ...current, error: { kind: "sign-out-unconfirmed", presented } }));
+        setState((current) => ({ ...current, error: { kind: "sign-out-unconfirmed", error } }));
         throw error;
       }
     }

@@ -141,7 +141,7 @@ export const en = {
   "presentation.authority.consequence.ALLOWED_ONLY_WITHOUT_SECURITY_ADMINISTRATOR": "Allowed only while the organization has no Security Administrator with an enabled identity",
   "presentation.authority.warning.FEWER_THAN_RECOMMENDED_OWNERS": "Only {count} initial owners: {recommended} are recommended, because with two owners neither can later be removed or disabled",
   "presentation.authority.warning.OWNER_MEMBER_ELSEWHERE": "{subjectIdentifier} is already a member of {organizationCount} other organizations; memberships stay independent",
-  "presentation.authority.warning.RECOVERY_LEAVES_FEW_OWNERS": "The case leaves {count} eligible owners: {recommended} are recommended",
+  "presentation.authority.warning.RECOVERY_LEAVES_FEW_OWNERS": { one: "The case leaves {count} eligible owner: {recommended} are recommended", other: "The case leaves {count} eligible owners: {recommended} are recommended" },
   "presentation.authority.keyCustody.KEY_NOT_FOUND": "No key exists under this name",
   "presentation.authority.keyCustody.KEY_NOT_HMAC": "The key is not an HMAC key",
   "presentation.authority.keyCustody.KEY_EXPORTABLE": "The key is exportable or allows plaintext backup",

@@ -337,14 +337,17 @@ export type NotificationPageResponse = S["NotificationPageResponse"];
 export type NotificationUnreadCountResponse = S["NotificationUnreadCountResponse"];
 export type WelcomeStateResponse = S["WelcomeStateResponse"];
 
-/** C11 (C-204, WP-0 Section 3.1.1): the closed allowlist of access-request reasons and their fixed descriptions. The API carries only the code. */
+/**
+ * C11 (C-204, WP-0 Section 3.1.1): the closed allowlist of access-request reason codes. The API carries only the code; the sharing
+ * feature renders each reason from its catalog (C14: no English display text here).
+ */
 export const ACCESS_REQUEST_REASONS = [
-  { code: "AdditionalFieldsOrDocuments", description: "I need additional fields or documents of this record" },
-  { code: "EditingRequired", description: "I need to edit this record" },
-  { code: "SharingRequired", description: "I need to share this record with others" },
-  { code: "AccessExpiring", description: "My access is expiring and I still need it" },
-  { code: "DirectAccessRequired", description: "I need direct access rather than access through a team" },
-  { code: "OtherBusinessNeed", description: "Other business need" },
+  { code: "AdditionalFieldsOrDocuments" },
+  { code: "EditingRequired" },
+  { code: "SharingRequired" },
+  { code: "AccessExpiring" },
+  { code: "DirectAccessRequired" },
+  { code: "OtherBusinessNeed" },
 ] as const;
 
 function idempotencyKey(): string {

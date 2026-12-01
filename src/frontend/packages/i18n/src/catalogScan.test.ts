@@ -205,6 +205,29 @@ describe("handoff coverage", () => {
     expect(missing).toEqual([]);
   });
 
+  it("every listed value of a named code parameter (filter codes, contrast pair keys) has an en and fr display name", async () => {
+    const { en, fr } = await shared("errors");
+    const missing: string[] = [];
+    for (const list of lists) {
+      for (const match of sectionOf(texts[list]!, "Codes and reasons").matchAll(/^\| `[A-Z][A-Z0-9_]*` \| `[A-Z][A-Z0-9_]*` \| [^|]* \| ([^|]*) \|/gm)) {
+        const meaning = match[1]!;
+        const lists: Array<[string, string]> = [];
+        const filters = /\(filter codes?: (.*)\)\s*$/.exec(meaning.trim());
+        if (filters) lists.push(["filter", filters[1]!]);
+        const pairs = /pairKey: ([A-Za-z, ]+)$/.exec(meaning.trim());
+        if (pairs) lists.push(["pairKey", pairs[1]!]);
+        for (const [name, raw] of lists) {
+          const codes = raw.replace(/\([^()]*\)/g, "").split(/[,;]/).map((code) => code.trim()).filter((code) => /^[a-z][A-Za-z]*$/.test(code));
+          for (const code of codes) {
+            const key = `errors.parameter.${name}.${code}`;
+            if (!(key in en) || !(key in fr)) missing.push(key);
+          }
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it("every record history change kind has en and fr entries", async () => {
     const { en, fr } = await shared("history");
     const missing: string[] = [];

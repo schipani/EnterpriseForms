@@ -31,7 +31,7 @@ export function FormattingSync() {
   const session = useSession();
   const enabled = session.status === "authenticated";
   const organizationId = enabled ? (session.session?.organizationId ?? null) : null;
-  const preferences = useQuery({ queryKey: REGIONAL_PREFERENCES_KEY, queryFn: () => api.regional.preferences().then((r) => r.result), enabled, staleTime: 60_000, refetchOnWindowFocus: true });
+  const preferences = useQuery({ queryKey: REGIONAL_PREFERENCES_KEY, queryFn: () => api.regional.preferences().then((r) => r.result), enabled, staleTime: 60_000, refetchOnWindowFocus: "always" });
   const dateFormats = useQuery({ queryKey: DATE_FORMATS_KEY, queryFn: () => api.regional.dateFormats().then((r) => r.result), enabled, staleTime: Infinity });
   const numberFormats = useQuery({ queryKey: NUMBER_FORMATS_KEY, queryFn: () => api.regional.numberFormats().then((r) => r.result), enabled, staleTime: Infinity });
 

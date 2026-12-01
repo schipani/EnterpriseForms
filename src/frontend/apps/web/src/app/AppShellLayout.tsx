@@ -1,4 +1,4 @@
-import { LOGO_PATH, PresenceHeartbeat, detailLangProps, useApi, useRuntime, useSession, type SessionProblem } from "@enterpriseforms/app-runtime";
+import { LOGO_PATH, PresenceHeartbeat, detailLangProps, presentError, useApi, useRuntime, useSession, type SessionProblem } from "@enterpriseforms/app-runtime";
 import { shellText } from "@enterpriseforms/i18n";
 import { Button, LoadingBlock, menuContentClass, menuItemClass, NavigationIcons, StatusMessage } from "@enterpriseforms/ui";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -410,7 +410,8 @@ function SessionProblemText({ problem }: { problem: SessionProblem | null }) {
   if (!problem) {
     return null;
   }
-  const { presented } = problem;
+  // Rendered now, in the current interface language, from the stored failure's codes (never pre-rendered text).
+  const presented = presentError(problem.error);
   return (
     <>
       {problem.kind === "sign-out-unconfirmed" ? <>{t("shell.session.signOutUnconfirmed")} </> : null}

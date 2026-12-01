@@ -12,10 +12,17 @@ import tseslint from "typescript-eslint";
  *   id-reference ARIA attributes (`aria-live="polite"`, `aria-labelledby`, `aria-hidden`, …) carry no prose and are not checked.
  * Documented exceptions: tests and stories (excluded by file), the development-only internal gallery (excluded by file), and
  * technical identifiers — text without any letter, all-capital codes or format names (`CSV`, `FORM_TRANSLATIONS_PUBLISHED`),
- * and single dotted/dashed/slashed tokens (`feature.area.name`, `America/Toronto`, `en-CA`). Severity is `warn` while the
- * migration lanes run; it becomes `error` for every in-scope directory by the end of the C14 implementation (§8).
+ * and single dotted/dashed/slashed tokens (`feature.area.name`, `America/Toronto`, `en-CA`). Severity: `error` (§8).
+ *
+ * Second review (C14): the rule also covers `.ts` modules that return display strings (feature `model/` helpers and the like):
+ * - custom JSX props that carry prose by convention (`header`, `lead`, `caption`, `description`, `retryLabel`, `emptyLabel`,
+ *   `ariaLabel`), in addition to the attributes above;
+ * - string literals assigned to object-literal properties with those display keys (`header`, `label`, `title`, `description`,
+ *   `lead`, `caption`, `retryLabel`, `emptyLabel`, `placeholder`, `ariaLabel`), e.g. a column definition `{ header: "Name" }`.
+ * Catalog files (`i18n/{en,fr}.ts`, `packages/i18n/src/catalogs/**`, the renderer's validation catalogs) are excluded by file.
  */
-const TEXT_ATTRIBUTES = new Set(["title", "placeholder", "alt", "label", "aria-label", "aria-description", "aria-roledescription", "aria-valuetext", "aria-placeholder", "aria-braillelabel", "aria-brailleroledescription"]);
+const TEXT_ATTRIBUTES = new Set(["title", "placeholder", "alt", "label", "aria-label", "aria-description", "aria-roledescription", "aria-valuetext", "aria-placeholder", "aria-braillelabel", "aria-brailleroledescription", "header", "lead", "caption", "description", "retryLabel", "emptyLabel", "ariaLabel"]);
+const TEXT_PROPERTIES = new Set(["header", "label", "title", "description", "lead", "caption", "retryLabel", "emptyLabel", "placeholder", "ariaLabel"]);
 
 function isInterfaceProse(raw) {
   const text = raw.trim();
@@ -36,7 +43,8 @@ function literalTexts(node) {
     case "Literal":
       return typeof node.value === "string" ? [node.value] : [];
     case "TemplateLiteral":
-      return node.quasis.map((quasi) => quasi.value.cooked ?? "");
+      // The static text with each expression as a token, so a key built as `area.${code}` reads as an identifier, not prose.
+      return [node.quasis.map((quasi) => quasi.value.cooked ?? "").join("0")];
     case "ConditionalExpression":
       return [...literalTexts(node.consequent), ...literalTexts(node.alternate)];
     case "LogicalExpression":
@@ -56,6 +64,7 @@ const noLiteralInterfaceText = {
     messages: {
       jsxText: "Interface text \"{{text}}\" is a literal. Move it to the feature's i18n/{en,fr}.ts catalog and render it with useText() (C14).",
       attribute: "The {{name}} text \"{{text}}\" is a literal. Move it to the feature's i18n/{en,fr}.ts catalog (C14).",
+      property: "The display property {{name}}: \"{{text}}\" is a literal. Move it to the feature's i18n/{en,fr}.ts catalog (C14).",
     },
   },
   create(context) {
@@ -73,6 +82,18 @@ const noLiteralInterfaceText = {
         for (const text of literalTexts(node.expression)) {
           if (isInterfaceProse(text)) {
             context.report({ node, messageId: "jsxText", data: { text: excerpt(text) } });
+            return;
+          }
+        }
+      },
+      Property(node) {
+        const key = node.key?.type === "Identifier" ? node.key.name : node.key?.type === "Literal" ? String(node.key.value) : null;
+        if (node.computed || !key || !TEXT_PROPERTIES.has(key) || node.parent?.type !== "ObjectExpression") {
+          return;
+        }
+        for (const text of literalTexts(node.value)) {
+          if (isInterfaceProse(text)) {
+            context.report({ node, messageId: "property", data: { name: key, text: excerpt(text) } });
             return;
           }
         }
@@ -139,8 +160,21 @@ export default tseslint.config(
   },
   {
     // Phase C14 §3.1: one interface-text mechanism; literal user-visible text in JSX is reported (see the rule's comment above).
-    files: ["apps/web/src/**/*.tsx", "apps/platform-console/src/**/*.tsx", "packages/*/src/**/*.tsx"],
-    ignores: ["**/*.test.{ts,tsx}", "**/*.stories.{ts,tsx}", "apps/web/src/features/support/pages/GalleryPage.tsx", "apps/web/src/features/support/developmentGallery.ts"],
+    files: ["apps/web/src/**/*.{ts,tsx}", "apps/platform-console/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+    ignores: [
+      "**/*.test.{ts,tsx}",
+      "**/*.stories.{ts,tsx}",
+      "apps/web/src/features/support/pages/GalleryPage.tsx",
+      "apps/web/src/features/support/developmentGallery.ts",
+      // Catalogs are where interface text belongs.
+      "**/i18n/en.ts",
+      "**/i18n/fr.ts",
+      "packages/i18n/src/catalogs/**",
+      "packages/form-renderer/src/validationCatalog/**",
+      // Generated API types (OpenAPI descriptions, not interface text).
+      "packages/api-client/src/generated/**",
+      "apps/platform-console/src/api/generated/**",
+    ],
     plugins: { enterpriseforms: enterpriseFormsPlugin },
     rules: { "enterpriseforms/no-literal-interface-text": "error" },
   },

@@ -25,7 +25,8 @@ function textParams(params: Params | undefined): Record<string, string | number>
       continue;
     }
     if (typeof value === "number") {
-      out[name] = formatCount(value);
+      // `count` selects a plural form and is formatted by the plural rendering itself; other numbers are formatted here.
+      out[name] = name === "count" ? value : formatCount(value);
     } else if (typeof value === "boolean") {
       out[name] = auditText.t(value ? "audit.value.yes" : "audit.value.no");
     } else {

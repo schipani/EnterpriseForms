@@ -55,6 +55,13 @@ describe("presentError (Phase C14 §3.3)", () => {
     expect(unknownPair.reasonText).toContain("futurePair");
   });
 
+  it("names a list filter by its display name (FILTER_VALUE_INVALID)", () => {
+    setLanguageSource(fixed("fr"));
+    const filter = presentError(failure(400, "INVALID_REQUEST", { title: "INVALID_REQUEST", reason: "FILTER_VALUE_INVALID", reason_parameters: { filter: "recordStatus" } }));
+    expect(filter.reasonText).toContain(errorText.textIn("fr")("errors.parameter.filter.recordStatus"));
+    expect(filter.reasonText).not.toContain("recordStatus");
+  });
+
   it("an unknown reason leaves the code's title alone; malformed reasons and parameters are dropped", () => {
     setLanguageSource(fixed("en"));
     const unknown = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", detail: "diagnostic", reason: "NOT_A_KNOWN_REASON", reason_parameters: { maxLength: 200 } }));

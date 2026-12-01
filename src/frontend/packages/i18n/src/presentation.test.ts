@@ -139,3 +139,13 @@ describe("search scope statements (R-L-WEB-2-12)", () => {
     expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED", { scopeRecordCount: 4, pendingCreationCount: 0 })).toMatch(/^Recherche complète/);
   });
 });
+
+describe("plural Authority warnings", () => {
+  it("RECOVERY_LEAVES_FEW_OWNERS agrees with its count", () => {
+    setLanguageSource(source("en"));
+    expect(authorityText("warning", { code: "RECOVERY_LEAVES_FEW_OWNERS", parameters: { count: 1, recommended: 3 } })).toBe("The case leaves 1 eligible owner: 3 are recommended");
+    expect(authorityText("warning", { code: "RECOVERY_LEAVES_FEW_OWNERS", parameters: { count: 2, recommended: 3 } })).toBe("The case leaves 2 eligible owners: 3 are recommended");
+    setLanguageSource(source("fr"));
+    expect(authorityText("warning", { code: "RECOVERY_LEAVES_FEW_OWNERS", parameters: { count: 1, recommended: 3 } })).toMatch(/1 propriétaire admissible/);
+  });
+});
