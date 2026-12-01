@@ -225,8 +225,8 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
   - related-form list element: `translations: { "<lang>": { "label": <text> } }`;
   - **draft field element (dropdowns): `optionTranslations: { "<fieldOptionId>": { "<lang>": <text> } }`.** The draft carries no option
     snapshot (`layout.ts:96`; publishing builds it from the relational `OptionDisplayText` in `SnapshotLabels`,
-    `FormDesignerHandlers.cs:1585`), so option-label translations live here in the draft. `sourceDigest` is computed from the catalog
-    `OptionDisplayText`; a `fieldOptionId` that is not an option of that field is refused at draft save;
+    `FormDesignerHandlers.cs:1585`), so option-label translations live here in the draft. `sourceDigest` is computed from the exact snapshot
+    text — the catalog `OptionDisplayText` after `SnapshotLabels`' `<`/`>` stripping, NFC-normalized; a `fieldOptionId` that is not an option of that field is refused at draft save;
   - **published option snapshot entry: `translations: { "<lang>": <text> }`.** At publish `SnapshotLabels` copies each option's draft
     translations onto its snapshot entry (inactive options included, as their labels are) and drops entries for options no longer present
     in the field's catalog; the published element carries no `optionTranslations`;
@@ -319,7 +319,10 @@ is a fallback (AC-C14-05, AC-C14-19). The document `<title>` (which cannot carry
   token (`form_definitions.name_translations_revision`, bigint, returned as the ETag; `If-Match` required, 412 when stale, 428 when
   missing); a PUT replaces the whole active map in one transaction (inserts, updates, soft removals) and increments the token. Edited under
   the form's design authority.
-- **Audit:** `FORM_DEFINITION_TRANSLATIONS_UPDATED` (languages added, changed and removed; no text).
+- **Changing the name source language** goes through the same map PUT under the aggregate token (the request carries
+  `nameSourceLanguage`).
+- **Audit:** `FORM_DEFINITION_TRANSLATIONS_UPDATED` (languages added, changed and removed, and the old and new name source language codes
+  when it changes; no text).
 - **Integrity (stated precisely):** like `form_definitions` today, these rows are **unsigned**; a BusinessDb rewrite of a form name or its
   translations is not detected. The G21 design and the §11 #82 coverage-inventory obligation explicitly include `form_definitions` names
   and `form_definition_translations`; C14 makes no integrity claim for them.
@@ -536,16 +539,27 @@ does not own — it requests the change from the owner):
 
 | Lane | Owns (exclusive write), including the tests listed | Starts after |
 |---|---|---|
-| L-I18N | `src/frontend/packages/i18n/**` (runtime, shared catalogs incl. error, framework/transport/upload and audit-action catalogs, glossary), `packages/app-runtime/**` (incl. `errors.ts`), `packages/ui/src/**`, `packages/upload-manager/**`, `packages/work-queue/**`, the interface-text keys of `packages/form-designer/**` (migrated before L-PG036 starts there), `src/frontend/eslint.config.js`, `apps/web/src/app/**` (router incl. the PG-036 route registration on L-PG036's request, `App.tsx`, `AppShellLayout`, `FormattingSync`); colocated tests of these folders | — |
+| L-I18N | `src/frontend/packages/i18n/**` (runtime, shared catalogs incl. error, framework/transport/upload and audit-action catalogs, glossary), `packages/app-runtime/**` (incl. `errors.ts`), `packages/ui/src/**`, `packages/upload-manager/**`, `packages/work-queue/**`, the **interface-text migration of `packages/form-designer/**`** (all its user-visible text moved into a new catalog `packages/form-designer/src/i18n/{en,fr}.ts`, merged as one commit before L-PG036 starts; L-I18N then hands the whole package to L-PG036), `src/frontend/eslint.config.js`, `apps/web/src/app/**` (router incl. the PG-036 route registration on L-PG036's request, `App.tsx`, `AppShellLayout`, `FormattingSync`); colocated tests of these folders | — |
 | L-BE-TEXT | reason sub-code infrastructure (Problem Details `reason` extension, framework Problem Details mapping, unhandled-exception handler) — **its first commit, merged before L-BE-FORMS uses reasons**; every `src/backend/**/Features/**` folder except FormDefinitions and FormDesigner; `AuditEventCatalog` (adds the actions L-BE-FORMS requests via the handoff); tests `tests/features/EnterpriseForms.Api.ContractTests/C14Text*.cs` and the backend coverage source scans; handoff list `docs/architecture/c14-handoff/be-text-codes.md` | — |
 | L-BE-FORMS | `src/backend/**/Features/FormDefinitions/**`, `**/Features/FormDesigner/**` (incl. their reason sub-codes), the C14 migration, `docs/dynamic-forms/**`; tests `tests/features/EnterpriseForms.Api.ContractTests/C14Forms*.cs`, `tests/architecture/EnterpriseForms.ArchitectureTests/DatabaseNamingTests.cs`; handoff list `docs/architecture/c14-handoff/be-forms-codes.md` | first commit: contract DTOs only; reason usage after L-BE-TEXT's infrastructure commit is merged |
 | L-WEB-1 | `apps/web/src/features/{form-designer (except PG-036, translation-editor and D9-9a files), form-records, related-forms, documents, form-catalog}/**` with colocated tests | L-I18N runtime merged **and** backend contract stubs merged with the client regenerated |
 | L-WEB-2 | `apps/web/src/features/{sharing, imports, exports, jobs, search, audit}/**` with colocated tests | as L-WEB-1 |
 | L-WEB-3 | `apps/web/src/features/{dashboard, identity, organizations, teams, support, security-operations, user-preferences}/**` with colocated tests | as L-WEB-1 |
 | L-CONSOLE | `src/frontend/apps/platform-console/src/**`, `tests/platform-console/**` | L-I18N runtime merged |
-| L-PG036 | `packages/form-renderer/**` **wholly, including its i18n catalogs** (ten-language validation messages); the layout round-trip code of `packages/form-designer/**` (`sourceLanguage`, translations, pruning, source-changed); new PG-036 page and translation-editor files under `apps/web/src/features/form-designer/translations/**`; the D9-9a comparison files (exact list fixed in the lane brief); colocated tests | L-I18N runtime merged, L-BE-FORMS v3 contract merged, client regenerated |
+| L-PG036 | `packages/form-renderer/**` **wholly, including its i18n catalogs** (ten-language validation messages); **`packages/form-designer/**` wholly once L-I18N's text migration of it is merged** (layout round-trip: `sourceLanguage`, translations, pruning, source-changed; RTL keyboard moves; any later text, added by L-PG036 itself in `en` and `fr` to the package's own catalog `packages/form-designer/src/i18n/{en,fr}.ts`, following the glossary); new PG-036 page and translation-editor files under `apps/web/src/features/form-designer/translations/**`; the D9-9a comparison files (exact list fixed in the lane brief); colocated tests | L-I18N runtime merged, **L-I18N form-designer text migration merged**, L-BE-FORMS v3 contract merged, client regenerated |
 | L-G21 | `docs/security/G21_SIGNED_FORM_METADATA_DESIGN.md` (new) | — |
-| orchestrator | contract-stub phase; `src/frontend/packages/api-client/**` (generated), `contracts/openapi/**`, `SHA256SUMS.txt` / `spec-files.json` (manifest), records under `docs/decisions` and `docs/governance`, Playwright specs (`src/frontend/apps/*/e2e/**`), `tests/integration/EnterpriseForms.StageBTests/Tests/C14*.cs` | — |
+| orchestrator | contract-stub phase; `src/frontend/packages/api-client/**` (generated), `contracts/openapi/**`, `SHA256SUMS.txt` / `spec-files.json` (manifest), records under `docs/decisions` and `docs/governance`, every Playwright spec and its configuration (`src/frontend/e2e/**` and `src/frontend/playwright.config.ts`; the Console has no specs yet, and its new English/French specs are added there as `src/frontend/e2e/console-*.spec.ts`), `tests/integration/EnterpriseForms.StageBTests/**` (existing and new `C14*.cs`) | — |
+
+**Existing tests (ownership by project and folder):** a lane edits only tests it owns; to change an existing test it does not own (for
+example one asserting an English `detail`, a history label or an audit name) it sends a request to the owner, who makes the change.
+- `tests/features/EnterpriseForms.Api.ContractTests/**`: files covering FormDefinitions or FormDesigner (form definition, designer, layout,
+  publish, restore, version comparison) → L-BE-FORMS; every other file → L-BE-TEXT.
+- `tests/architecture/**`: `DatabaseNamingTests.cs` → L-BE-FORMS; the `packages/i18n` boundary test and any frontend-boundary test → L-I18N;
+  every other architecture test → L-BE-TEXT.
+- `tests/authority/**` (Authority code catalogue assertions, if any change) → L-BE-TEXT.
+- `tests/integration/EnterpriseForms.StageBTests/**` → orchestrator.
+- `tests/platform-console/**` → L-CONSOLE.
+- Frontend colocated tests (`*.test.ts(x)` beside their sources) follow the owner of their folder; `src/frontend/e2e/**` → orchestrator.
 
 **Message handoff:** each backend lane keeps its handoff list (code, reason, parameter names and types, English meaning); L-I18N writes the
 `en` and `fr` catalog entries from it; the coverage scan fails the integration build until every listed code has both. L-BE-FORMS requests
