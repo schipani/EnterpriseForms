@@ -372,10 +372,106 @@ public sealed class ImportAuthorizationServiceTests
     public async Task TheWorkloadSweeperRevokesWithoutAUser()
     {
         var approved = await ApprovedAsync();
+        world.Clock.Advance(TimeSpan.FromHours(25)); // past the Authority-held expiry
         var revoked = await world.Service.RevokeAsync(null, new RevokeImportRequest(world.Org, null, approved.ImportJobId, "EXPIRED"), Guid.CreateVersion7(), Ct);
         Assert.Equal("EXPIRED", revoked.ReasonCode);
         Assert.Equal(ImportRevokers.BusinessWorkload, world.Store.ImportAuthorizations.Single().AuthorizationRevokedByName);
         await RefusedAsync(() => world.Service.RevokeAsync(null, new RevokeImportRequest(world.OtherOrg, null, approved.ImportJobId, "EXPIRED"), Guid.CreateVersion7(), Ct), ImportErrorCodes.AuthorizationNotAvailable);
+    }
+
+    // C-226 (C13 R10): the revocation reason recorded by the Authority is a fixed code-path reason, permitted for the revoker and supported by
+    // the Authority's own facts; a hostile BusinessDb cannot choose it.
+
+    [Theory]
+    [InlineData(true, "EXPIRED")] // the requester (user assertion) never sends the workload's expiry
+    [InlineData(true, "FORM_VERSION_CHANGED")] // a business error code, formerly forwarded from the job's state
+    [InlineData(true, "WITHDRAWN")]
+    [InlineData(false, "CANCELLED")] // the workload cannot claim the importer cancelled
+    [InlineData(false, "COMPLETED")] // nor the completion
+    [InlineData(false, "APPROVAL_NOT_BOUND")]
+    [InlineData(false, "ACTOR_NOT_BOUND")]
+    public async Task R10AReasonNotPermittedForTheRevokerIsRefusedAndNothingIsRevoked(bool asRequester, string reason)
+    {
+        var approved = await ApprovedAsync();
+        await RefusedAsync(() => world.Service.RevokeAsync(asRequester ? ImportWorld.Actor(world.Importer) : null, new RevokeImportRequest(world.Org, null, approved.ImportJobId, reason), Guid.CreateVersion7(), Ct),
+            AuthorityErrorCodes.InvalidCommand);
+        Assert.Null(world.Store.ImportAuthorizations.Single().AuthorizationRevokedOn);
+        Assert.DoesNotContain(world.Store.Journal, e => e.JournalEventKind == ImportJournalKinds.Revoked);
+    }
+
+    [Fact]
+    public async Task R10AnUnpermittedReasonIsRefusedBeforeTheOrganizationIsRead()
+    {
+        // The allowlist is checked first: an unregistered organization with an unpermitted reason is an invalid command, not "not registered".
+        await RefusedAsync(() => world.Service.RevokeAsync(null, new RevokeImportRequest(Guid.CreateVersion7(), null, Guid.CreateVersion7(), "CANCELLED"), Guid.CreateVersion7(), Ct),
+            AuthorityErrorCodes.InvalidCommand);
+    }
+
+    [Fact]
+    public async Task R10AnExpiryBeforeTheAuthorityHeldExpiryIsRecordedAsStopped()
+    {
+        // A hostile BusinessDb moved the job's expiry forward, so the sweeper's expiry path revokes early: the Authority's own expiry has not
+        // passed, so the neutral STOPPED is recorded, never an unsupported EXPIRED.
+        var approved = await ApprovedAsync();
+        world.Clock.Advance(TimeSpan.FromHours(23));
+        var revoked = await world.Service.RevokeAsync(null, new RevokeImportRequest(world.Org, null, approved.ImportJobId, "EXPIRED"), Guid.CreateVersion7(), Ct);
+        Assert.Equal(("STOPPED", false), (revoked.ReasonCode, revoked.AlreadyRevoked));
+        Assert.Equal("STOPPED", world.Store.ImportAuthorizations.Single().AuthorizationRevocationReasonCode);
+        var body = world.Store.Journal.Single(e => e.JournalEventKind == ImportJournalKinds.Revoked).JournalEventBodyJson;
+        Assert.Contains("\"revocation_reason\":\"STOPPED\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"revoked_by\":\"BusinessWorkload\"", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task R10ApprovalNotBoundIsRecordedOnlyWhileNothingIsRegistered()
+    {
+        var approved = await ApprovedAsync();
+        var item = world.Store.ImportItems.OrderBy(i => i.ItemOrdinal).First();
+        item.RegisteredBySecurityCommandId = Guid.CreateVersion7();
+        item.RecordRegisteredOn = world.Clock.GetUtcNow();
+        var revoked = await world.Service.RevokeAsync(ImportWorld.Actor(world.Importer), new RevokeImportRequest(world.Org, null, approved.ImportJobId, "APPROVAL_NOT_BOUND"), Guid.CreateVersion7(), Ct);
+        Assert.Equal("STOPPED", revoked.ReasonCode);
+        Assert.Equal(ImportRevokers.Requester, world.Store.ImportAuthorizations.Single().AuthorizationRevokedByName);
+    }
+
+    [Fact]
+    public async Task R10ApprovalNotBoundIsRecordedForAnUnregisteredApproval()
+    {
+        var approved = await ApprovedAsync();
+        var revoked = await world.Service.RevokeAsync(ImportWorld.Actor(world.Importer), new RevokeImportRequest(world.Org, null, approved.ImportJobId, "APPROVAL_NOT_BOUND"), Guid.CreateVersion7(), Ct);
+        Assert.Equal("APPROVAL_NOT_BOUND", revoked.ReasonCode);
+    }
+
+    [Theory]
+    [InlineData("CANCELLED")]
+    [InlineData("COMPLETED")]
+    [InlineData("STOPPED")]
+    public async Task R10TheRequestersPermittedReasonsAreRecordedWithTheAuthorityHeldCounts(string reason)
+    {
+        var approved = await ApprovedAsync();
+        var items = world.Store.ImportItems.OrderBy(i => i.ItemOrdinal).ToList();
+        items[0].RegisteredBySecurityCommandId = Guid.CreateVersion7();
+        items[0].RecordRegisteredOn = world.Clock.GetUtcNow();
+        items[0].FirstContentOperationId = Guid.CreateVersion7();
+        items[0].FirstContentCommittedOn = world.Clock.GetUtcNow();
+        var revoked = await world.Service.RevokeAsync(ImportWorld.Actor(world.Importer), new RevokeImportRequest(world.Org, null, approved.ImportJobId, reason), Guid.CreateVersion7(), Ct);
+        Assert.Equal(reason, revoked.ReasonCode);
+        var body = world.Store.Journal.Single(e => e.JournalEventKind == ImportJournalKinds.Revoked).JournalEventBodyJson;
+        Assert.Contains($"\"revocation_reason\":\"{reason}\"", body, StringComparison.Ordinal);
+        Assert.Contains($"\"approved_item_count\":{items.Count}", body, StringComparison.Ordinal);
+        Assert.Contains("\"registered_item_count\":1", body, StringComparison.Ordinal);
+        Assert.Contains("\"first_content_committed_item_count\":1", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task R10TheFirstRecordedReasonIsKeptAgainstALaterPermittedReason()
+    {
+        var approved = await ApprovedAsync();
+        await world.Service.RevokeAsync(ImportWorld.Actor(world.Importer), new RevokeImportRequest(world.Org, null, approved.ImportJobId, "COMPLETED"), Guid.CreateVersion7(), Ct);
+        world.Clock.Advance(TimeSpan.FromHours(25));
+        var again = await world.Service.RevokeAsync(null, new RevokeImportRequest(world.Org, null, approved.ImportJobId, "EXPIRED"), Guid.CreateVersion7(), Ct);
+        Assert.Equal(("COMPLETED", true), (again.ReasonCode, again.AlreadyRevoked));
+        Assert.Single(world.Store.Journal, e => e.JournalEventKind == ImportJournalKinds.Revoked);
     }
 
     // ---------------------------------------------------------------- evidence

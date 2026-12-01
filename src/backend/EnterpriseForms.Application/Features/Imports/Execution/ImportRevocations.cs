@@ -14,11 +14,19 @@ namespace EnterpriseForms.Application.Features.Imports.Execution;
 /// </summary>
 public static class ImportRevocations
 {
-    /// <summary>The revocation request of <paramref name="job"/> in <paramref name="organizationId"/>, by job, with a sanitized reason.</summary>
-    public static AuthorityRevokeImportRequest ForJob(Guid organizationId, ImportJob job, string? reasonCode)
+    /// <summary>
+    /// The revocation request of <paramref name="job"/> in <paramref name="organizationId"/>, by job, with <paramref name="reasonCode"/>: one of
+    /// this class's fixed code-path reasons (C-226, C13 R10), never a value read from BusinessDb. Any other value is a programming error.
+    /// </summary>
+    public static AuthorityRevokeImportRequest ForJob(Guid organizationId, ImportJob job, string reasonCode)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return new AuthorityRevokeImportRequest(organizationId, null, job.ImportJobId, Reason(reasonCode));
+        if (reasonCode is not (Cancelled or Completed or ApprovalNotBound or Stopped or Expired))
+        {
+            throw new ArgumentOutOfRangeException(nameof(reasonCode), reasonCode, "not a fixed import revocation reason");
+        }
+
+        return new AuthorityRevokeImportRequest(organizationId, null, job.ImportJobId, reasonCode);
     }
 
     /// <summary>
@@ -71,19 +79,26 @@ public static class ImportRevocations
         return revocation.AlreadyRevoked && revocation.ReasonCode == Completed;
     }
 
-    /// <summary>
-    /// The Authority accepts upper-case reason codes (^[A-Z][A-Z0-9_]{0,63}$); anything else is reported as STOPPED. Sixth AI review m3:
-    /// <c>COMPLETED</c> is the completion's own reason (it lets a step that meets the revocation finish the job as completed), so no other
-    /// path may send it.
-    /// </summary>
-    public static string Reason(string? code) =>
-        code is { Length: > 0 and <= 64 } && code[0] is >= 'A' and <= 'Z' && code.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_') && code != Completed ? code : Stopped;
+    // C-226 (C13 R10): the fixed revocation reasons, one per trusted code path. The Authority accepts only the reasons permitted for the revoker
+    // (the user's own calls: Cancelled, Completed, ApprovalNotBound, Stopped; the sweeper's workload calls: Expired, Stopped) and records
+    // Expired and ApprovalNotBound only when its own facts support them. No reason is ever derived from a BusinessDb value (the job's state
+    // reason stays non-authoritative presentation metadata). Sixth AI review m3: Completed is the completion's own reason (it lets a step that
+    // meets the revocation finish the job as completed), so no other path sends it.
+
+    /// <summary>The importer's cancel request.</summary>
+    public const string Cancelled = "CANCELLED";
 
     /// <summary>The completion's revocation reason (sent only by the completion path).</summary>
     public const string Completed = "COMPLETED";
 
-    /// <summary>The reason sent when a job's own reason is not a valid Authority reason code.</summary>
+    /// <summary>An approval the business refused to bind (integrity failure at approval or a stale dry run).</summary>
+    public const string ApprovalNotBound = "APPROVAL_NOT_BOUND";
+
+    /// <summary>Every stop before completion (a step's failure, quarantine or stale stop; the sweeper's reconciliation of an ended job).</summary>
     public const string Stopped = "STOPPED";
+
+    /// <summary>The sweeper's expiry path.</summary>
+    public const string Expired = "EXPIRED";
 }
 
 /// <summary>

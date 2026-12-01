@@ -87,7 +87,7 @@ public sealed class C13ImportSeventhReviewTests
         await world.Sweeper.SweepAsync(Ct);
         job = Job(world, jobId);
         Assert.NotNull(AuthorizationOf(world, jobId).RevokedOn);
-        Assert.Equal("ACTOR_NOT_BOUND", AuthorizationOf(world, jobId).RevocationReason);
+        Assert.Equal(ImportRevocations.Stopped, AuthorizationOf(world, jobId).RevocationReason); // C-226: the fixed reason, never the stop code
         Assert.NotNull(job.LedgerReconciledOn);
         Assert.NotNull(job.OutcomeEvidenceReadOn);
         Assert.Equal(1, job.CommittedItemCount);

@@ -2087,7 +2087,7 @@
         "tags": [
           "Imports"
         ],
-        "summary": "Revoke-only and final (cancel, failure, expiry, abandonment), by authorization or job id: the importer (user assertion) or the business workload alone (sweeper). Idempotent; afterwards content Prepare/Commit of its records without a first head is refused. Journal ImportAuthorizationRevoked.",
+        "summary": "Revoke-only and final (cancel, failure, expiry, abandonment), by authorization or job id: the importer (user assertion) or the business workload alone (sweeper). Idempotent; afterwards content Prepare/Commit of its records without a first head is refused. reason_code is one of the reasons permitted for the revoker (importer: CANCELLED, COMPLETED, APPROVAL_NOT_BOUND, STOPPED; workload: EXPIRED, STOPPED), otherwise 422 and nothing is revoked; the Authority records EXPIRED only after its own expiry and APPROVAL_NOT_BOUND only while nothing is registered, otherwise STOPPED (C-226). Journal ImportAuthorizationRevoked.",
         "operationId": "RevokeImport",
         "requestBody": {
           "content": {

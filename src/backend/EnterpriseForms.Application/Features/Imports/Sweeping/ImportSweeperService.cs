@@ -377,9 +377,9 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
         // Fifth AI review F1-4: the evidence is final only once the job's authorization can admit no further first commit. A stop or an expiry
         // whose revocation failed left it possibly live. Sixth AI review m4: the evidence is read first (by job, as the workload; its ids must be
         // the bound ones) and, when the Authority states the authorization revoked, it is final as read (no revocation, no Authority
-        // organization lock). Otherwise the sweeper revokes it by job (M1; the answer must be of the bound authorization; m3: with the job's own
-        // reason) and reads the evidence again, which must then state the revocation; without it nothing is reconciled (a counted attempt) and
-        // the job stays a holder of its keys.
+        // organization lock). Otherwise the sweeper revokes it by job (M1; the answer must be of the bound authorization; C-226: with the fixed
+        // reason STOPPED, never the job's own BusinessDb reason) and reads the evidence again, which must then state the revocation; without it
+        // nothing is reconciled (a counted attempt) and the job stays a holder of its keys.
         var evidence = await WorkloadEvidenceAsync(job, cancellationToken).ConfigureAwait(false);
         progress.EvidenceRead = true;
         if (evidence.AuthorizationRevokedOn is null)
@@ -387,7 +387,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             bool confirmed;
             try
             {
-                confirmed = (await ConfirmRevokedAsync(job, SweeperRevocationReason(job), cancellationToken).ConfigureAwait(false)).Confirmed;
+                confirmed = (await ConfirmRevokedAsync(job, ImportRevocations.Stopped, cancellationToken).ConfigureAwait(false)).Confirmed;
             }
             catch (ImportIntegrityException)
             {
@@ -626,7 +626,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             bool confirmed;
             try
             {
-                confirmed = (await ConfirmRevokedAsync(job, SweeperRevocationReason(job), cancellationToken).ConfigureAwait(false)).Confirmed;
+                confirmed = (await ConfirmRevokedAsync(job, ImportRevocations.Stopped, cancellationToken).ConfigureAwait(false)).Confirmed;
             }
             catch (ImportIntegrityException)
             {
@@ -781,7 +781,7 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             var revokedByCompletion = false;
             try
             {
-                (revoked, revokedByCompletion) = await ConfirmRevokedAsync(job, "EXPIRED", cancellationToken).ConfigureAwait(false);
+                (revoked, revokedByCompletion) = await ConfirmRevokedAsync(job, ImportRevocations.Expired, cancellationToken).ConfigureAwait(false);
             }
             catch (ImportIntegrityException ex)
             {
@@ -911,12 +911,6 @@ public sealed class ImportSweeperService(IBusinessStore store, IImportAuthorizat
             return false;
         }
     }
-
-    /// <summary>
-    /// Sixth AI review m3: the reason the sweeper revokes a terminal job with: its own state reason, sanitized as every revocation reason is
-    /// (<see cref="ImportRevocations.Reason"/>; the Authority keeps the first reason it receives, permanently), never <c>COMPLETED</c>.
-    /// </summary>
-    private static string SweeperRevocationReason(ImportJob job) => ImportRevocations.Reason(job.StateReasonCode);
 
     /// <summary>
     /// The job's evidence as the workload (by job; the ids must be the bound ones, <see cref="ImportEvidenceReconciler.EvidenceAsync"/>). Sixth AI
