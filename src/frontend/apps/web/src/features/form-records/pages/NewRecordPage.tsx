@@ -4,7 +4,7 @@ import { Button, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseform
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { FORM_NAME_SLOT, formNameText, usePreferenceLanguage } from "../../form-catalog";
+import { FORM_NAME_SLOT, FormNameMessage } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
 import { RegionMessage } from "../components/RegionMessage";
 import { layoutValues, toGroupInfos, toRendererFields } from "../components/recordModel";
@@ -13,7 +13,6 @@ import { useText } from "../i18n";
 /** PG-014 create record from the current published version; the creator becomes the owner in the authority. */
 export function NewRecordPage() {
   const t = useText();
-  const preference = usePreferenceLanguage();
   const { formDefinitionId } = useParams({ from: "/app/forms/$formDefinitionId/records/new" });
   const api = useApi();
   const navigate = useNavigate();
@@ -73,7 +72,7 @@ export function NewRecordPage() {
   const errorCount = Object.keys(errors).length;
   return (
     <>
-      <PageHeader title={t("formRecords.new.title", { name: formNameText(form.data.summary, preference) })} lead={t("formRecords.new.lead", { version: String(form.data.currentVersion.versionNumber) })} />
+      <PageHeader title={<FormNameMessage message={t("formRecords.new.title", { name: FORM_NAME_SLOT })} form={form.data.summary} />} lead={t("formRecords.new.lead", { version: String(form.data.currentVersion.versionNumber) })} />
       <FormLanguageSelector className="mb-4" offered={display.offered} value={display.language} onChange={display.choose} />
       <form
         noValidate

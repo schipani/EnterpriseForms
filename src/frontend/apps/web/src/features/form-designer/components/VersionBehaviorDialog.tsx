@@ -3,6 +3,7 @@ import type { VersionBehavior, VersionBehaviorImpactResponse } from "@enterprise
 import { Button, Dialog, LoadingBlock, RadioGroup, StatusMessage, TextInput } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { publishStatementText } from "@enterpriseforms/i18n";
 import { ErrorPanel } from "../../support";
 import { t as currentText, useText, type DesignerPageText } from "../i18n";
 import type { PlainTextKey } from "./AddFieldDialog";
@@ -200,10 +201,8 @@ function ImpactSummary({ impact, pending, error }: { impact: VersionBehaviorImpa
         ))}
         {unavailable > 0 ? <li>{t("designer.behavior.unavailable", { count: unavailable })}</li> : null}
       </ul>
-      {/* The scope statement is English prose from the server with no code (Phase C14: shown as is, marked English). */}
-      <p className="mt-2 text-sm">
-        <span lang="en">{impact.scopeStatement}</span>
-      </p>
+      {/* Phase C14: rendered from `scopeStatementCode`; the server's English only for an unknown code, marked as English. */}
+      <p className="mt-2 text-sm">{(impact.scopeStatementCode ? publishStatementText(impact.scopeStatementCode) : undefined) ?? <span lang="en">{impact.scopeStatement}</span>}</p>
     </StatusMessage>
   );
 }

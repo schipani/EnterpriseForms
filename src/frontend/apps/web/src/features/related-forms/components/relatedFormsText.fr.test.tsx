@@ -48,7 +48,7 @@ describe("child record list in French", () => {
     );
     expect(await screen.findByText("12 rue Principale")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ajouter : Adresse" })).toBeInTheDocument();
-    expect(screen.getByText("Adresse", { selector: "bdi" })).toHaveAttribute("lang", "fr");
+    for (const name of screen.getAllByText("Adresse", { selector: "bdi" })) expect(name).toHaveAttribute("lang", "fr");
     expect(screen.getByText("Brouillon")).toBeInTheDocument();
     expect(screen.getByText("Vérifiée")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Actualiser" })).toBeInTheDocument();

@@ -189,7 +189,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, lab
         </ul>
       ) : null}
       <DataTable
-        caption={label}
+        caption={labelNode}
         rowKey={(row) => row.fileAttachmentId}
         rows={activeDocuments}
         emptyMessage={t("documents.table.empty")}

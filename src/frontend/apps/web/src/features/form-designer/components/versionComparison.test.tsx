@@ -112,7 +112,7 @@ describe("PublishReview", () => {
     const counts = within(screen.getByRole("list", { name: "Approximate record impact" }));
     expect(counts.getByText("3 records of this form that you can see.")).toBeInTheDocument();
     expect(counts.getByText("3 records would be edited with the new version.")).toBeInTheDocument();
-    expect(screen.getByText("Counts cover only records you can discover.")).toBeInTheDocument();
+    expect(screen.getByText(/^Counts cover only records you can discover, and are approximate/)).toBeInTheDocument();
     expect(screen.getByText("Changes from v1 to v2")).toBeInTheDocument();
   });
 

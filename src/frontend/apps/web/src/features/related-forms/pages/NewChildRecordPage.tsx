@@ -4,7 +4,7 @@ import { Button, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseform
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { FORM_NAME_SLOT, FormNameMessage, childFormNameSource, formNameText, usePreferenceLanguage } from "../../form-catalog";
+import { FORM_NAME_SLOT, FormNameMessage, childFormNameSource } from "../../form-catalog";
 import { layoutValues, toGroupInfos, toRendererFields } from "../../form-records";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
@@ -12,7 +12,6 @@ import { useText } from "../i18n";
 /** Creates a child record (e.g. AccusedAddress) under a parent through the relationship; ownership follows the parent in the authority. */
 export function NewChildRecordPage() {
   const t = useText();
-  const preference = usePreferenceLanguage();
   const { formRecordId, formRelationshipDefinitionId } = useParams({ from: "/app/records/$formRecordId/related/$formRelationshipDefinitionId/new" });
   const api = useApi();
   const navigate = useNavigate();
@@ -78,10 +77,9 @@ export function NewChildRecordPage() {
       create.mutate({ values: layoutValues(parsed.layout, fields, current, starting), groups: groupPayload(parsed.layout, fields, current, currentGroups, infos) });
     }
   };
-  const childName = formNameText(childFormNameSource(relationship), preference);
   return (
     <>
-      <PageHeader title={t("relatedForms.newChild.title", { name: childName })} lead={t("relatedForms.newChild.lead", { relationship: relationship.relationshipDisplayName, parent: formNameText(parent.data, preference) })} />
+      <PageHeader title={<FormNameMessage message={t("relatedForms.newChild.title", { name: FORM_NAME_SLOT })} form={childFormNameSource(relationship)} />} lead={<FormNameMessage message={t("relatedForms.newChild.lead", { relationship: relationship.relationshipDisplayName, parent: FORM_NAME_SLOT })} form={parent.data} />} />
       <FormLanguageSelector className="mb-4" offered={display.offered} value={display.language} onChange={display.choose} />
       <form
         noValidate

@@ -402,6 +402,7 @@ export const designerFr = {
   "designer.access.creatorsTitle": "Qui peut créer des fiches ({count})",
   "designer.access.refresh": "Actualiser",
   "designer.access.grant": "Accorder l'autorisation",
+  "designer.access.source.FORM_ACCESS_AUTHORITY_STATE": "Autorité d'autorisation (état souhaité indépendant, projection appliquée)",
   "designer.access.sourceLabel": "Source :",
   "designer.access.authorizationRevision": "Révision d'autorisation {revision}",
   "designer.access.creatorsCaption": "Personnes et équipes qui peuvent créer des fiches",

@@ -413,6 +413,7 @@ export const designerEn = {
   "designer.access.creatorsTitle": "Who can create records ({count})",
   "designer.access.refresh": "Refresh",
   "designer.access.grant": "Grant permission",
+  "designer.access.source.FORM_ACCESS_AUTHORITY_STATE": "Authorization Authority (independent desired state, projection applied)",
   "designer.access.sourceLabel": "Source:",
   "designer.access.authorizationRevision": "Authorization revision {revision}",
   "designer.access.creatorsCaption": "People and teams who can create records",

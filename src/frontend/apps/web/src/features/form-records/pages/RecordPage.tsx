@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { RecordActivity } from "../../audit";
 import { exportScopeState } from "../../exports";
 import { DocumentCollection } from "../../documents";
-import { FORM_NAME_SLOT, formNameText, usePreferenceLanguage } from "../../form-catalog";
+import { FORM_NAME_SLOT, FormName } from "../../form-catalog";
 import { ChildRecordList } from "../../related-forms";
 import { RecordAccessPanel, RequestAccessDialog } from "../../sharing";
 import { ErrorPanel } from "../../support";
@@ -34,7 +34,6 @@ const labelAttributes = (shown: ShownText | null) => (shown ? { lang: shown.lang
  */
 export function RecordPage() {
   const t = useText();
-  const preference = usePreferenceLanguage();
   const { formRecordId } = useParams({ from: "/app/records/$formRecordId" });
   const search = useSearch({ from: "/app/records/$formRecordId" });
   const navigate = useNavigate();
@@ -86,7 +85,7 @@ export function RecordPage() {
   return (
     <>
       <PageHeader
-        title={formNameText(data, preference)}
+        title={<FormName form={data} />}
         lead={data.parentFormRecordId ? t("formRecords.view.leadChild") : t("formRecords.view.lead")}
         actions={
           <>

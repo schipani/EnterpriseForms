@@ -1,4 +1,5 @@
 import type { LayoutChangeDetailResponse, LayoutChangeResponse, PublishImpactNoticeResponse } from "@enterpriseforms/api-client";
+import { comparisonValueText } from "@enterpriseforms/i18n";
 import { has, t, type DesignerPageText } from "../i18n";
 import { codeLabel, type PlainTextKey } from "./AddFieldDialog";
 
@@ -64,11 +65,15 @@ const RULE_SENTENCES: Readonly<Record<"VisibleWhen" | "RequiredWhen" | "OptionFi
 /** One sentence per changed aspect. */
 export function describeDetail(detail: LayoutChangeDetailResponse, text: DesignerPageText = t): string {
   const q = (value: string | null | undefined) => quote(text, value);
+  // Phase C14 (R-WEB1-2): a value with a `valueKind` (placement, repeat, upload policy, yes/no, …) is worded from its structured
+  // values in the interface language; otherwise the designer's own before/after value is inserted unchanged.
+  const before = sideText(detail, "before");
+  const after = sideText(detail, "after");
   switch (detail.aspect) {
     case "Position":
       return text("designer.compare.detail.position");
     case "Section":
-      return text("designer.compare.detail.section", { before: q(detail.before), after: q(detail.after) });
+      return text("designer.compare.detail.section", { before: q(before), after: q(after) });
     case "Required":
       return text(detail.after === "yes" ? "designer.compare.detail.nowRequired" : "designer.compare.detail.noLongerRequired");
     case "ReadOnly":
@@ -92,27 +97,34 @@ export function describeDetail(detail: LayoutChangeDetailResponse, text: Designe
     case "OptionOrder":
       return text("designer.compare.detail.optionOrder");
     case "Repeat":
-      return detail.after ? text("designer.compare.detail.repeatOn", { limits: detail.after }) : text("designer.compare.detail.repeatOff");
+      return detail.after ? text("designer.compare.detail.repeatOn", { limits: after ?? "" }) : text("designer.compare.detail.repeatOff");
     case "RepeatGroup":
       return text("designer.compare.detail.repeatGroup");
     case "Kind":
-      return text("designer.compare.detail.kind", { before: q(detail.before), after: q(detail.after) });
+      return text("designer.compare.detail.kind", { before: q(before), after: q(after) });
     case "Protection":
       return detail.before === null || detail.before === undefined
-        ? text("designer.compare.detail.protectionRecorded", { after: q(detail.after) })
+        ? text("designer.compare.detail.protectionRecorded", { after: q(after) })
         : detail.after === null || detail.after === undefined
           ? text("designer.compare.detail.protectionNotRecorded")
-          : text("designer.compare.detail.protectionChanged", { before: q(detail.before), after: q(detail.after) });
+          : text("designer.compare.detail.protectionChanged", { before: q(before), after: q(after) });
     case "UploadPolicy":
       if (detail.before === null || detail.before === undefined || detail.after === null || detail.after === undefined) {
-        return detail.after ? text("designer.compare.detail.uploadSet", { after: q(detail.after) }) : text("designer.compare.detail.uploadUnset");
+        return detail.after ? text("designer.compare.detail.uploadSet", { after: q(after) }) : text("designer.compare.detail.uploadUnset");
       }
-      return text(detail.tightened ? "designer.compare.detail.uploadChangedStricter" : "designer.compare.detail.uploadChanged", { before: q(detail.before), after: q(detail.after) });
+      return text(detail.tightened ? "designer.compare.detail.uploadChangedStricter" : "designer.compare.detail.uploadChanged", { before: q(before), after: q(after) });
     default: {
       const aspect = codeLabel(text, ASPECT_KEYS, detail.aspect);
-      return text(detail.tightened ? "designer.compare.detail.changedStricter" : "designer.compare.detail.changed", { aspect, before: q(detail.before), after: q(detail.after) });
+      return text(detail.tightened ? "designer.compare.detail.changedStricter" : "designer.compare.detail.changed", { aspect, before: q(before), after: q(after) });
     }
   }
+}
+
+/** One side of a changed aspect: the structured values worded by the shared catalog when the server sent a value kind, else the raw value. */
+function sideText(detail: LayoutChangeDetailResponse, side: "before" | "after"): string | null | undefined {
+  const values = side === "before" ? detail.beforeValues : detail.afterValues;
+  const worded = detail.valueKind ? comparisonValueText(detail.valueKind, values as Readonly<Record<string, string | number | boolean | null>> | null | undefined) : undefined;
+  return worded ?? (side === "before" ? detail.before : detail.after);
 }
 
 function ruleSentence(text: DesignerPageText, keys: RuleSentenceKeys, detail: LayoutChangeDetailResponse): string {

@@ -2,6 +2,7 @@ import { useApi } from "@enterpriseforms/app-runtime";
 import type { PublishImpactResponse } from "@enterpriseforms/api-client";
 import { Button, Card, LoadingBlock, StatusMessage } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
+import { publishStatementText } from "@enterpriseforms/i18n";
 import { ErrorPanel } from "../../support";
 import { has, t as textNow, useText, type DesignerPageText } from "../i18n";
 import type { PlainTextKey } from "./AddFieldDialog";
@@ -89,8 +90,8 @@ export function PublishReview({ impact, onRetry }: { impact: ReturnType<typeof u
         </StatusMessage>
       ) : null}
       <StatusMessage tone="info" title={t("designer.publish.storedValuesTitle")}>
-        {/* The server's statement has no code (Phase C14): shown as the server wrote it, marked as English. */}
-        <span lang="en">{data.dataStatement}</span>
+        {/* Phase C14: rendered from `dataStatementCode`; the server's English only for an unknown code, marked as English. */}
+        {publishStatementText(data.dataStatementCode) ?? <span lang="en">{data.dataStatement}</span>}
       </StatusMessage>
       {attention.length > 0 ? (
         <StatusMessage tone="warning" title={t("designer.publish.attentionTitle")}>
@@ -120,10 +121,7 @@ export function PublishReview({ impact, onRetry }: { impact: ReturnType<typeof u
           {visible > 0 ? <li>{t("designer.publish.edited", { count: Number(records.editedWithNewVersionCount) })}</li> : null}
           {Number(records.unavailableRecordCount) > 0 ? <li>{t("designer.publish.unavailable", { count: Number(records.unavailableRecordCount) })}</li> : null}
         </ul>
-        {/* The server's scope statement has no code (Phase C14): shown as the server wrote it, marked as English. */}
-        <p className="mb-0 mt-2 text-sm text-muted" lang="en">
-          {records.scopeStatement}
-        </p>
+        <p className="mb-0 mt-2 text-sm text-muted">{publishStatementText(records.scopeStatementCode) ?? <span lang="en">{records.scopeStatement}</span>}</p>
       </Card>
       <Card title={data.currentVersionNumber === null || data.currentVersionNumber === undefined ? t("designer.publish.firstVersion") : t("designer.publish.changesFrom", { from: String(data.currentVersionNumber), to: String(data.nextVersionNumber) })}>
         <LayoutComparisonView comparison={data.comparison} headingLevel={4} />

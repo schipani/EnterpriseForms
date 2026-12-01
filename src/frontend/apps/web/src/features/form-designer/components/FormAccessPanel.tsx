@@ -6,7 +6,8 @@ import { useState } from "react";
 import { RecordImportersCard } from "../../imports";
 import { FieldSearchersCard, RecordExportersCard } from "../../search";
 import { ErrorPanel } from "../../support";
-import { useText, type DesignerPageText } from "../i18n";
+import { presentationText } from "@enterpriseforms/i18n";
+import { lookup, useText, type DesignerPageText } from "../i18n";
 import { codeLabel, type PlainTextKey } from "./AddFieldDialog";
 
 /** Catalog keys of the Authority subject kinds; an unknown kind is shown as its code. */
@@ -89,9 +90,9 @@ export function FormAccessPanel({ formDefinitionId, canManage }: { formDefinitio
         }
       >
         <div className="flex flex-wrap gap-2">
-          {/* `source` is English prose from the server with no code (Phase C14): shown as is, marked English. */}
+          {/* Phase C14: the source by its code (`sourceCode`); the server's English only for an unknown code, marked as English. */}
           <Badge tone="info">
-            {t("designer.access.sourceLabel")} <span lang="en">{data.source}</span>
+            {t("designer.access.sourceLabel")} {presentationText.lookup(`presentation.formAccess.${data.sourceCode}`) ?? lookup(`designer.access.source.${data.sourceCode}`) ?? <span lang="en">{data.source}</span>}
           </Badge>
           <Badge tone="neutral">{t("designer.access.authorizationRevision", { revision: String(data.authorizationRevision) })}</Badge>
         </div>

@@ -5,7 +5,7 @@ import { ActionIcons, Badge, Button, Card, DescriptionList, LoadingBlock, PageHe
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "@tanstack/react-router";
-import { FORM_NAME_SLOT, formNameText, usePreferenceLanguage } from "../../form-catalog";
+import { FORM_NAME_SLOT, FormName } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
 import { actorText, changeText, otherRecordedValues } from "../components/historyModel";
 import { RestoreVersionAction } from "../components/RecordRestore";
@@ -23,7 +23,6 @@ import { useText } from "../i18n";
 export function RecordVersionPage() {
   useFormatter();
   const t = useText();
-  const preference = usePreferenceLanguage();
   const { formRecordId, contentRevision } = useParams({ from: "/app/records/$formRecordId/versions/$contentRevision" });
   const revision = Number(contentRevision);
   const api = useApi();
@@ -78,7 +77,7 @@ export function RecordVersionPage() {
   return (
     <>
       <PageHeader
-        title={formNameText(projection, preference)}
+        title={<FormName form={projection} />}
         lead={t("formRecords.version.lead", { version: String(revision), current: String(currentRevision) })}
         actions={
           <>

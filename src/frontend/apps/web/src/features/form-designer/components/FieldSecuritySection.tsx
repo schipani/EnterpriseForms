@@ -3,6 +3,7 @@ import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Checkbox, legendClass, Select, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { authorityText, publishStatementText } from "@enterpriseforms/i18n";
 import { ErrorPanel } from "../../support";
 import { t as textNow, useText, type DesignerPageText } from "../i18n";
 import { codeLabel, type PlainTextKey } from "./AddFieldDialog";
@@ -166,8 +167,8 @@ function VerificationSummary({ verification, unresolvedRecords }: { verification
             : unverified > 0
               ? t("designer.security.lastCheckRemainingUnverified", { checkedOn: getActiveFormatter().instant(verification.checkedOn), count: remaining, unverified: getActiveFormatter().number(unverified) })
               : t("designer.security.lastCheckRemaining", { checkedOn: getActiveFormatter().instant(verification.checkedOn), count: remaining })}{" "}
-          {/* The server's basis statement has no code (Phase C14): shown as the server wrote it, marked as English. */}
-          <span lang="en">{verification.basis}</span>
+          {/* Phase C14: the basis statement by its code; the server's English only for an unknown code, marked as English. */}
+          <CodedStatement text={publishStatementText(verification.basisCode)} fallback={verification.basis} />
         </p>
       ) : null}
       {unresolvedRecords > 0 ? <p>{t("designer.security.unresolvedRecords", { count: unresolvedRecords })}</p> : null}
@@ -274,9 +275,8 @@ function ReconciliationSummary({ reconciliation, decrypting, canRequest, onReque
             <Count label={t("designer.security.countEnvelopeIssues")} value={attestation.envelopeIssueRecordCount} />
             <Count label={t("designer.security.countSearchApprovals")} value={attestation.activeSearchApprovalCount} />
           </dl>
-          {/* The Authority's coverage statement has no code (Phase C14): shown as written, marked as English. */}
-          <p className="mt-2" lang="en">
-            {attestation.coverageStatement}
+          <p className="mt-2">
+            <CodedStatement text={attestation.coverageStatementCode ? authorityText("statement", { code: attestation.coverageStatementCode }) : undefined} fallback={attestation.coverageStatement} />
           </p>
           <p className="mt-1 break-all">{t("designer.security.attestationLine", { attestationId: attestation.attestationId, digest: attestation.digestHex, revision: String(attestation.auditJournalRevision) })}</p>
         </details>
@@ -293,10 +293,9 @@ function ReconciliationSummary({ reconciliation, decrypting, canRequest, onReque
           </dl>
         </details>
       ) : null}
-      {/* The server's basis statement has no code (Phase C14): shown as the server wrote it, marked as English. */}
       {reconciliation ? (
-        <p className="text-xs text-muted" lang="en">
-          {reconciliation.basis}
+        <p className="text-xs text-muted">
+          <CodedStatement text={publishStatementText(reconciliation.basisCode)} fallback={reconciliation.basis} />
         </p>
       ) : null}
       {canRequest && !active && !open ? (
@@ -565,4 +564,9 @@ export function CurrentProtectionSection({ formDefinitionId, field, canEdit, onS
       ) : null}
     </fieldset>
   );
+}
+
+/** A statement rendered from its code; the server's English sentence only when the code is unknown to this client (marked `lang="en"`). */
+function CodedStatement({ text, fallback }: { text: string | undefined; fallback: string | null | undefined }) {
+  return text ? <>{text}</> : fallback ? <span lang="en">{fallback}</span> : null;
 }

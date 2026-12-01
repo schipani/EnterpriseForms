@@ -5,7 +5,7 @@ import { ActionIcons, Button, Dialog, LoadingBlock, PageHeader, StatusMessage } 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FORM_NAME_SLOT, formNameText, usePreferenceLanguage } from "../../form-catalog";
+import { FORM_NAME_SLOT, FormNameMessage } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
 import { isDirty, mergeEdits, withholdUnaccepted, type EditSnapshot, type FieldConflict } from "../components/editMerge";
 import { editableTargets, layoutValues, parseProjectionLayout, toGroupInfos, toGroups, toRendererFields, toValueMap } from "../components/recordModel";
@@ -44,7 +44,6 @@ const viewOnlyReason = (code: string | null | undefined): string => (code ? look
  */
 export function EditRecordPage() {
   const t = useText();
-  const preference = usePreferenceLanguage();
   const { formRecordId } = useParams({ from: "/app/records/$formRecordId/edit" });
   // Phase C14 (OD-C14-15 B): the form display language of this view, kept in the address as `formLang`.
   const search = useSearch({ strict: false }) as { formLang?: string };
@@ -295,7 +294,7 @@ export function EditRecordPage() {
   const errorEntries = Object.entries(shownErrors).filter(([, message]) => Boolean(message));
   return (
     <>
-      <PageHeader title={shared ? t("formRecords.edit.titleShared", { name: formNameText(data, preference) }) : t("formRecords.edit.title", { name: formNameText(data, preference) })} lead={t("formRecords.edit.lead", { revision: String(data.record.contentRevision), version: String(data.layoutVersion.versionNumber) })} />
+      <PageHeader title={<FormNameMessage message={shared ? t("formRecords.edit.titleShared", { name: FORM_NAME_SLOT }) : t("formRecords.edit.title", { name: FORM_NAME_SLOT })} form={data} />} lead={t("formRecords.edit.lead", { revision: String(data.record.contentRevision), version: String(data.layoutVersion.versionNumber) })} />
       <FormLanguageSelector className="mb-4" offered={display.offered} value={display.language} onChange={chooseLanguage} />
       <EditLayoutNotice projection={data} />
       {shared ? (

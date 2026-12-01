@@ -4,7 +4,7 @@ import { ActionIcons, Badge, Button, Card, DataTable, Dialog, LoadingBlock, RowA
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { FORM_NAME_SLOT, FormNameMessage, childFormNameSource, useFormNameText } from "../../form-catalog";
+import { FORM_NAME_SLOT, FormName, FormNameMessage, childFormNameSource, useFormNameText } from "../../form-catalog";
 import { recordStatusLabel } from "../../form-records";
 import { ErrorPanel } from "../../support";
 import { lookup, useText } from "../i18n";
@@ -69,7 +69,11 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, label
       {list.isError ? <ErrorPanel error={list.error} onRetry={() => void list.refetch()} /> : null}
       {list.data ? (
         <DataTable
-          caption={title}
+          caption={
+            <bdi {...(titleAttributes?.lang ? { lang: titleAttributes.lang } : {})} dir={titleAttributes?.dir ?? "auto"}>
+              {title}
+            </bdi>
+          }
           rowKey={(row) => row.formRecordId}
           rows={list.data.items}
           emptyMessage={t("relatedForms.list.empty", { name: childName })}
@@ -77,7 +81,7 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, label
             { key: "order", header: t("relatedForms.column.position"), render: (row) => String(row.listSortOrder) },
             {
               key: "summary",
-              header: childName,
+              header: <FormName form={childForm} />,
               isRowHeader: true,
               render: (row) => {
                 const shown = row.summaryValues.filter((value) => !keys || keys.includes(value.fieldKey));
@@ -138,7 +142,7 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, label
       <Dialog
         open={unlinkTarget !== null}
         onOpenChange={(open) => (open ? undefined : setUnlinkTarget(null))}
-        title={t("relatedForms.unlink.title", { name: childName })}
+        title={<FormNameMessage message={t("relatedForms.unlink.title", { name: FORM_NAME_SLOT })} form={childForm} />}
         description={t("relatedForms.unlink.description")}
         locked={unlink.isPending}
         footer={
