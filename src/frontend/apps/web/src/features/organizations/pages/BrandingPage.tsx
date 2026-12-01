@@ -1,29 +1,39 @@
-import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { validateThemePairs, defaultTheme, type OpaqueHex } from "@enterpriseforms/design-tokens";
+import { presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
+import { validateThemePairs, defaultTheme, type ContrastPairKey, type OpaqueHex } from "@enterpriseforms/design-tokens";
 import { Button, Card, LoadingBlock, Select, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { OrganizationLayout } from "../components/OrganizationLayout";
-import { useText, type OrganizationsTextKey } from "../i18n";
+import { has, lookup, useText, type OrganizationsText } from "../i18n";
+
+/** The client-side pair keys of `validateThemePairs` (`CONTRAST_PAIR_KEYS`) are the catalog keys `organizations.branding.pair.<pairKey>`. */
+const pairText = (t: OrganizationsText, pairKey: ContrastPairKey): string => t(`organizations.branding.pair.${pairKey}`);
 
 /**
- * The contrast pairs `validateThemePairs` reports (design tokens), mapped to their catalog entries. A pair the catalog does not
- * know is shown with the design tokens' own name; nothing is decided by this text (display lookup only).
+ * The server's refusal of a theme (`THEME_CONTRAST_FAILED`, reason `CONTRAST_PAIR_BELOW_MINIMUM` with `pairKey`, `ratio`,
+ * `required`, `failedPairCount`) rendered from this feature's catalog by the server pair key; any other failure goes through the
+ * shared error panel. Nothing is decided by display text.
  */
-const PAIR_KEYS: Readonly<Record<string, Extract<OrganizationsTextKey, `organizations.branding.pair.${string}`>>> = {
-  "primary button label": "organizations.branding.pair.primaryButtonLabel",
-  "secondary button label": "organizations.branding.pair.secondaryButtonLabel",
-  "secondary button border vs surface": "organizations.branding.pair.secondaryButtonBorder",
-  "body text on page": "organizations.branding.pair.bodyTextOnPage",
-  "body text on surface": "organizations.branding.pair.bodyTextOnSurface",
-  "muted text on surface": "organizations.branding.pair.mutedTextOnSurface",
-  "muted text on page": "organizations.branding.pair.mutedTextOnPage",
-  "input border vs surface": "organizations.branding.pair.inputBorderSurface",
-  "input border vs page": "organizations.branding.pair.inputBorderPage",
-  "focus ring vs surface": "organizations.branding.pair.focusRingSurface",
-  "focus ring vs page": "organizations.branding.pair.focusRingPage",
-};
+export function SaveFailure({ error }: { error: unknown }) {
+  const t = useText();
+  const formatter = useFormatter();
+  const presented = presentError(error);
+  if (presented.code !== "THEME_CONTRAST_FAILED" || presented.reason !== "CONTRAST_PAIR_BELOW_MINIMUM") {
+    return <ErrorPanel error={error} />;
+  }
+  const p = presented.reasonParameters;
+  const serverPair = typeof p["pairKey"] === "string" ? p["pairKey"] : "";
+  const pairKey = `organizations.branding.serverPair.${serverPair}`;
+  const pair = has(pairKey) ? (lookup(pairKey) ?? serverPair) : serverPair;
+  const number = (value: unknown, digits?: number) => (typeof value === "number" || typeof value === "string" ? formatter.number(value, digits === undefined ? undefined : { minimumFractionDigits: digits, maximumFractionDigits: digits }) : "—");
+  const count = typeof p["failedPairCount"] === "number" ? p["failedPairCount"] : Number(p["failedPairCount"] ?? 1);
+  return (
+    <StatusMessage tone="warning" title={presented.title}>
+      <p>{t("organizations.branding.serverContrastFailure", { pair, ratio: number(p["ratio"], 2), required: number(p["required"]), count: Number.isFinite(count) ? count : 1 })}</p>
+    </StatusMessage>
+  );
+}
 
 type Draft = { organizationDisplayName: string; logoAlternativeText: string; primary: string; primaryText: string; secondary: string; secondaryText: string; secondaryBorder: string; textScale: string; colorMode: string };
 
@@ -107,10 +117,8 @@ export function BrandingPage() {
             <StatusMessage tone="warning" title={t("organizations.branding.contrastFailed")}>
               <ul className="list-disc pl-5">
                 {failures.map((failure) => {
-                  const pairKey = PAIR_KEYS[failure.pair];
                   const values = { ratio: formatter.number(failure.ratio, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), required: formatter.number(failure.required) };
-                  // A pair the catalog does not know is shown with the design tokens' own (English) name.
-                  return <li key={failure.pair}>{t("organizations.branding.contrastFailure", { pair: pairKey ? t(pairKey) : failure.pair, ...values })}</li>;
+                  return <li key={failure.pairKey}>{t("organizations.branding.contrastFailure", { pair: pairText(t, failure.pairKey), ...values })}</li>;
                 })}
               </ul>
             </StatusMessage>
@@ -127,7 +135,7 @@ export function BrandingPage() {
           </div>
         </Card>
       </div>
-      {save.isError ? <div className="mt-4"><ErrorPanel error={save.error} /></div> : null}
+      {save.isError ? <div className="mt-4"><SaveFailure error={save.error} /></div> : null}
       {save.isSuccess ? <div className="mt-4"><StatusMessage tone="success" title={t("organizations.branding.saved")} /></div> : null}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button busy={save.isPending} disabled={failures.length > 0} onClick={() => save.mutate(draft)}>

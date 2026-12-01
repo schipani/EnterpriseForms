@@ -271,4 +271,11 @@ export const en = {
   "organizations.overview.code.AUTHORITY_ROSTER_UNAVAILABLE": "The Authorization Authority roster is unavailable",
   "organizations.overview.code.BUSINESS_PROJECTION_AND_AUTHORITY_ROSTER_UNAVAILABLE": "The business projection could not be read; the Authorization Authority roster is unavailable",
   "organizations.overview.code.PASSWORDLESS_FEDERATED_FIDO2_NOT_ENFORCED": "Sign-in is delegated to the organization's identity provider; no application password exists. FIDO2-only enforcement is not configured and cannot be enabled until PB-08 (verified provider policy and step-up) is delivered.",
+  "organizations.branding.serverContrastFailure": {"one":"The {pair} contrast is {ratio}:1; at least {required}:1 is required ({count} pair fails).","other":"The {pair} contrast is {ratio}:1; at least {required}:1 is required ({count} pairs fail)."},
+  "organizations.branding.serverPair.primaryButtonText": "primary button label",
+  "organizations.branding.serverPair.primaryButtonBoundarySurface": "primary button edge vs surface",
+  "organizations.branding.serverPair.primaryButtonBoundaryPage": "primary button edge vs page",
+  "organizations.branding.serverPair.secondaryButtonText": "secondary button label",
+  "organizations.branding.serverPair.secondaryButtonBorderSurface": "secondary button border vs surface",
+  "organizations.branding.serverPair.secondaryButtonBorderBackground": "secondary button border vs its background",
 } as const satisfies Catalog;

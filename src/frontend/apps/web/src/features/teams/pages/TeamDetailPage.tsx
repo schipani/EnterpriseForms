@@ -272,7 +272,7 @@ export function TeamDetailPage() {
               items={[
                 { term: t("teams.common.members"), detail: getActiveFormatter().number(team.data.members.length) },
                 { term: t("teams.common.created"), detail: getActiveFormatter().date(team.data.createdOn) },
-                { term: t("teams.common.source"), detail: t("teams.common.sourceStatement") },
+                { term: t("teams.common.source"), detail: team.data.sourceCode === "TEAM_DIRECTORY_BUSINESS_PROJECTION" ? t("teams.common.sourceStatement") : <span lang="en">{team.data.source}</span> },
               ]}
             />
             <p className="m-0 text-sm text-muted">{t("teams.detail.ownerNote")}</p>
