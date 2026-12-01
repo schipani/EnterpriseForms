@@ -69,7 +69,7 @@ public sealed class ImportDryRunService(
         if (choices.Count != groups.Count || choices.Select(c => c.CollisionGroup).Distinct().Count() != groups.Count
             || choices.Any(c => groups.All(g => g.CollisionGroup != c.CollisionGroup) || c.Choice is not (ImportDuplicateChoices.Exclude or ImportDuplicateChoices.ImportAsNew)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "every collision group needs one explicit choice: Exclude or ImportAsNew");
+            throw new BusinessException("INVALID_REQUEST", 422, "every collision group needs one explicit choice: Exclude or ImportAsNew") { Reason = ErrorReason.Of("COLLISION_CHOICE_REQUIRED") };
         }
 
         var resolved = groups.Select(g => g with { Choice = choices.Single(c => c.CollisionGroup == g.CollisionGroup).Choice }).ToList();

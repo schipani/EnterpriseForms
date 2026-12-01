@@ -64,7 +64,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
             var (relationship, sortOrder) = await RequireChildPlacementAsync(context, parentId, creation.FormRelationshipDefinitionId ?? Guid.Empty, cancellationToken).ConfigureAwait(false);
             if (relationship.ChildFormDefinitionId != creation.FormDefinitionId)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "relationship does not apply to this child form");
+                throw new BusinessException("INVALID_REQUEST", 422, "relationship does not apply to this child form") { Reason = ErrorReason.Of("RELATIONSHIP_NOT_FOR_CHILD_FORM") };
             }
 
             child = (parentId, relationship, sortOrder);
@@ -89,7 +89,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
 
         if (relationship.LifecycleStatus != "Active" || relationship.ParentFormDefinitionId != parent.FormDefinitionId)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "relationship does not apply to this parent record");
+            throw new BusinessException("INVALID_REQUEST", 422, "relationship does not apply to this parent record") { Reason = ErrorReason.Of("RELATIONSHIP_NOT_FOR_PARENT_RECORD") };
         }
 
         if (existingCount >= relationship.MaximumChildCount)

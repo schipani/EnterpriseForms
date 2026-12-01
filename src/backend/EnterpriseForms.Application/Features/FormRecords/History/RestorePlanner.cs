@@ -52,6 +52,9 @@ public static class RestorePlanner
         string? Unsupported)
     {
         public bool HasChanges => Values.Count > 0 || GroupWrites.Count > 0;
+
+        /// <summary>C14: the repeating section that makes the restore unsupported (its key, for the client's message).</summary>
+        public string? UnsupportedGroupKey { get; init; }
     }
 
     /// <summary>
@@ -221,7 +224,7 @@ public static class RestorePlanner
             {
                 // The ordinary write path carries entries of a section that is no longer in the form unchanged and cannot rewrite
                 // them; an exact restore is impossible, and V1 never restores part of a version (OD-11).
-                plan = plan with { Unsupported = $"the repeating section '{groupKey}' is no longer part of the current form and differs from this version; it cannot be restored exactly" };
+                plan = plan with { Unsupported = $"the repeating section '{groupKey}' is no longer part of the current form and differs from this version; it cannot be restored exactly", UnsupportedGroupKey = groupKey };
                 plan.Sections.Add(new RestoreSectionChangeResponse(groupKey, label, currentEntries.Count, sourceEntries.Count, added, removed, false));
                 continue;
             }

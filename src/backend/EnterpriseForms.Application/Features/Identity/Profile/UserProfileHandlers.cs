@@ -52,7 +52,7 @@ public sealed partial class UserProfileHandlers(IBusinessStore store, IAuthoriza
         var displayName = Clean(request.DisplayName, DisplayNameMaximumLength, "display name");
         if (displayName is not null && EmailLike().IsMatch(displayName))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a display name is not an email address; email and identity are not editable here");
+            throw new BusinessException("INVALID_REQUEST", 422, "a display name is not an email address; email and identity are not editable here") { Reason = ErrorReason.Of("DISPLAY_NAME_IS_EMAIL") };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -140,7 +140,7 @@ public sealed partial class UserProfileHandlers(IBusinessStore store, IAuthoriza
         {
             if (char.IsControl(c))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, $"the {name} contains characters that are not allowed");
+                throw new BusinessException("INVALID_REQUEST", 422, $"the {name} contains characters that are not allowed") { Reason = ErrorReason.Of("TEXT_HAS_CONTROL_CHARACTERS").Code("field", name.Replace(' ', '_')) };
             }
 
             var space = char.IsWhiteSpace(c);
@@ -153,7 +153,7 @@ public sealed partial class UserProfileHandlers(IBusinessStore store, IAuthoriza
         }
 
         var text = builder.ToString();
-        return text.Length > maximumLength ? throw new BusinessException("INVALID_REQUEST", 422, $"the {name} can have at most {maximumLength} characters") : text;
+        return text.Length > maximumLength ? throw new BusinessException("INVALID_REQUEST", 422, $"the {name} can have at most {maximumLength} characters") { Reason = ErrorReason.Of("TEXT_TOO_LONG").Code("field", name.Replace(' ', '_')).Number("maxLength", maximumLength) } : text;
     }
 
     [GeneratedRegex(@"^\S+@\S+\.\S+$", RegexOptions.CultureInvariant)]

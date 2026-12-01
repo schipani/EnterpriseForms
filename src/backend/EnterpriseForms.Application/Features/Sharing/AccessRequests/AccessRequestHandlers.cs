@@ -51,7 +51,7 @@ public sealed class AccessRequestHandlers(
         // Record-independent validation only (WP-0 Section 5 item 2).
         if (request.RequestedAccessRole is not (RecipientRoleNames.Reader or RecipientRoleNames.Contributor or RecipientRoleNames.Manager))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "requested_access_role must be Reader, Contributor or Manager");
+            throw new BusinessException("INVALID_REQUEST", 422, "requested_access_role must be Reader, Contributor or Manager") { Reason = ErrorReason.Of("REQUESTED_ROLE_INVALID") };
         }
 
         if (request.RequestReasonCode is { } reason && !AccessRequestReasonCodes.All.Contains(reason, StringComparer.Ordinal))
@@ -62,7 +62,7 @@ public sealed class AccessRequestHandlers(
         var now = clock.GetUtcNow();
         if (request.RequestedShareExpiresOn is { } expiry && (expiry <= now.AddHours(1) || expiry > now.AddYears(5)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "requested_share_expires_on must be between one hour and five years from now");
+            throw new BusinessException("INVALID_REQUEST", 422, "requested_share_expires_on must be between one hour and five years from now") { Reason = ErrorReason.Of("EXPIRY_OUT_OF_RANGE") };
         }
 
         var requestId = CreateFormDefinitionHandler.DeterministicId(context.OrganizationId.ToString("D") + ":" + context.LocalUserId.ToString("D") + ":" + idempotencyKey, "access-request");

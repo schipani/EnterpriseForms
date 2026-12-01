@@ -35,7 +35,7 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         var fileName = SanitizeFileName(request.OriginalFileName);
         if (request.SizeBytes is < 1 or > UploadLimits.MaxSizeBytes || string.IsNullOrWhiteSpace(request.ContentType) || request.ContentType.Length > 127)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "size must be 1..500 MiB and a content type is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "size must be 1..500 MiB and a content type is required") { Reason = ErrorReason.Of("UPLOAD_SIZE_OR_TYPE_INVALID").Number("maxMebibytes", 500) };
         }
 
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
@@ -71,7 +71,7 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         }
 
         var element = verified.Layout.Elements.FirstOrDefault(e => e.Kind == LayoutElementKinds.DocumentCollection && e.FieldDefinitionId == request.FieldDefinitionId)
-                      ?? throw new BusinessException("INVALID_REQUEST", 422, "field is not a document collection of this form version");
+                      ?? throw new BusinessException("INVALID_REQUEST", 422, "field is not a document collection of this form version") { Reason = ErrorReason.Of("FIELD_NOT_DOCUMENT_COLLECTION") };
         var policy = element.Upload!;
         if (request.SizeBytes > policy.MaxFileSizeBytes)
         {
@@ -149,20 +149,20 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         await RequireUploadAuthorityAsync(context, session, cancellationToken).ConfigureAwait(false);
         if (chunkIndex < 0 || chunkIndex >= session.ExpectedChunkCount)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "chunk index out of range");
+            throw new BusinessException("INVALID_REQUEST", 422, "chunk index out of range") { Reason = ErrorReason.Of("CHUNK_INDEX_OUT_OF_RANGE") };
         }
 
         var expectedLength = chunkIndex == session.ExpectedChunkCount - 1 ? session.DeclaredSizeBytes - (long)chunkIndex * session.ChunkSizeBytes : session.ChunkSizeBytes;
         if (declaredLength is { } declared && declared != expectedLength)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"chunk {chunkIndex} must be exactly {expectedLength} bytes");
+            throw new BusinessException("INVALID_REQUEST", 422, $"chunk {chunkIndex} must be exactly {expectedLength} bytes") { Reason = ErrorReason.Of("CHUNK_LENGTH_MISMATCH").Number("chunkIndex", chunkIndex).Number("expectedLength", expectedLength) };
         }
 
         using var buffered = new MemoryStream(capacity: (int)Math.Min(expectedLength, int.MaxValue));
         await CopyBoundedAsync(content, buffered, expectedLength, cancellationToken).ConfigureAwait(false);
         if (buffered.Length != expectedLength)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"chunk {chunkIndex} must be exactly {expectedLength} bytes");
+            throw new BusinessException("INVALID_REQUEST", 422, $"chunk {chunkIndex} must be exactly {expectedLength} bytes") { Reason = ErrorReason.Of("CHUNK_LENGTH_MISMATCH").Number("chunkIndex", chunkIndex).Number("expectedLength", expectedLength) };
         }
 
         buffered.Position = 0;
@@ -496,7 +496,7 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
         var cleaned = new string(trimmed.Where(c => !char.IsControl(c)).ToArray());
         if (cleaned.Length is 0 or > 255 || cleaned is "." or "..")
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a plain file name (1..255 chars) is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "a plain file name (1..255 chars) is required") { Reason = ErrorReason.Of("FILE_NAME_INVALID").Number("maxLength", 255) };
         }
 
         return cleaned;
@@ -512,7 +512,7 @@ public sealed class UploadSessionHandlers(IBusinessStore store, IAuthorizationAu
             total += read;
             if (total > maxBytes)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "chunk exceeds the declared length");
+                throw new BusinessException("INVALID_REQUEST", 422, "chunk exceeds the declared length") { Reason = ErrorReason.Of("CHUNK_TOO_LONG") };
             }
 
             await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);

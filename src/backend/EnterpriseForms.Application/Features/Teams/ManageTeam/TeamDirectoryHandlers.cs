@@ -57,7 +57,7 @@ public sealed class TeamDirectoryHandlers(IBusinessStore store, IAuthorizationAu
         var name = request.TeamName?.Trim() ?? string.Empty;
         if (name.Length is 0 or > 200)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "team_name is required (max 200)");
+            throw new BusinessException("INVALID_REQUEST", 422, "team_name is required (max 200)") { Reason = ErrorReason.Of("TEAM_NAME_INVALID").Number("maxLength", 200) };
         }
 
         await AdministrationAccess.RequireAdministratorAsync(authority, context, cancellationToken).ConfigureAwait(false);

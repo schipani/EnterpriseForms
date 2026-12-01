@@ -307,9 +307,11 @@ public sealed record RecordLifecycleStateResponse(string Status, DateTimeOffset?
 /// C14 (design §3.3): <c>ChangeKind</c> is the stable code of the same action (Created, ProtectionUpdated, Edited, SharedEdited,
 /// Submitted, Reopened, Archived, Unarchived, DocumentAdded, DocumentRemoved, Restored; null when no action is shown), with
 /// <c>RestoredFromVersion</c> for Restored; the client renders it from its catalogs. <c>ActionLabel</c> is the English label,
-/// kept until the client has moved to the codes.
+/// kept until the client has moved to the codes (deprecated). <c>ActorNameKind</c> says where <c>ActorDisplayName</c> comes from:
+/// <c>Directory</c> (the user's directory name, user content), <c>UnknownUser</c> or <c>ProtectionMigrationSystem</c> (the client
+/// renders these from its catalogs; the English display name is a deprecated fallback), or null when no actor is shown.
 /// </summary>
-public sealed record RecordVersionItemResponse(long ContentRevision, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorUserId, string? ActorDisplayName, bool IsCurrent, bool VerifiableNow, string? ActionLabel, string ActionSource, string? ChangeKind = null, long? RestoredFromVersion = null);
+public sealed record RecordVersionItemResponse(long ContentRevision, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorUserId, string? ActorDisplayName, bool IsCurrent, bool VerifiableNow, string? ActionLabel, string ActionSource, string? ChangeKind = null, long? RestoredFromVersion = null, string? ActorNameKind = null);
 
 /// <summary>Phase C6 M2: accepted versions of a record in chronological order; <c>NextAfterRevision</c> continues the list.</summary>
 public sealed record RecordVersionListResponse(Guid FormRecordId, long CurrentContentRevision, IReadOnlyList<RecordVersionItemResponse> Versions, long? NextAfterRevision, long AuthorizationRevision);
@@ -344,13 +346,24 @@ public sealed record RestoreFieldChangeResponse(string FieldKey, string Label, s
 /// <summary>Phase C6 M3: entries of one repeating section before and after a restore (new entries get new identities).</summary>
 public sealed record RestoreSectionChangeResponse(string GroupKey, string Label, int CurrentEntryCount, int RestoredEntryCount, int NewEntryCount, int RemovedEntryCount, bool InCurrentForm);
 
-/// <summary>Phase C6 M3: why the restored record would not pass the current form's rules (nothing is restored partially).</summary>
-public sealed record RestoreValidationResponse(string Code, string Message, IReadOnlyList<string> FieldKeys);
+/// <summary>
+/// C14 (OD-C14-12 B): the stable sub-code of an error code with its typed safe parameters (name → string, integer or boolean),
+/// rendered by the client catalogs; the same shape as the Problem Details <c>reason</c> / <c>reason_parameters</c> extensions.
+/// </summary>
+public sealed record ErrorReasonResponse(string Reason, IReadOnlyDictionary<string, object> Parameters);
+
+/// <summary>
+/// Phase C6 M3: why the restored record would not pass the current form's rules (nothing is restored partially). C14:
+/// <c>Reason</c> is the rule's stable sub-code; <c>Message</c> is a deprecated English diagnostic kept as a fallback.
+/// </summary>
+public sealed record RestoreValidationResponse(string Code, string Message, IReadOnlyList<string> FieldKeys, ErrorReasonResponse? Reason = null);
 
 /// <summary>
 /// Phase C6 M3: restore preview of one verified earlier version against the verified current head. Nothing is written.
 /// <c>CanRestore</c> is false with a reason when the record is not a Draft, the version cannot be restored exactly, or the result
 /// would fail validation. Documents and related records are never restored; the counts say what stays as it is.
+/// C14: <c>BlockedReasonCode</c> is the code and <c>BlockedSubReason</c> its sub-code with parameters, rendered by the client;
+/// <c>BlockedReason</c> is a deprecated English fallback.
 /// </summary>
 public sealed record RestorePreviewResponse(
     Guid FormRecordId,
@@ -370,7 +383,8 @@ public sealed record RestorePreviewResponse(
     RestoreValidationResponse? Validation,
     IReadOnlyList<string> PlaintextAcknowledgementFieldKeys,
     Guid? LayoutVersionId = null,
-    int? LayoutVersionNumber = null);
+    int? LayoutVersionNumber = null,
+    ErrorReasonResponse? BlockedSubReason = null);
 
 /// <summary>Request of a lifecycle transition. <c>ExpectedStatus</c> guards against acting on a stale view; <c>Reason</c> is mandatory for Reopen (1..500 characters) and optional for Archive. <c>ExpectedLayoutVersionId</c> (Phase C9, D9-5, Submit only, optional): the edit layout the client validated against; a different current edit layout is 409 EDIT_LAYOUT_CHANGED. Omitted: validated against the current edit layout without stale-layout detection (compatibility exception). Other transitions validate no content and ignore it.</summary>
 public sealed record RecordLifecycleRequest(long ExpectedContentRevision, string? ExpectedStatus = null, string? Reason = null, Guid? ExpectedLayoutVersionId = null);

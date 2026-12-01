@@ -40,3 +40,24 @@ Lane L-BE-TEXT cannot edit these files; the orchestrator routes each request to 
    `## Codes and reasons`, columns Code | Reason | Parameters | English meaning | Owner lane); the scan
    (`C14TextCoverageScanTests.FormsFeatureCodesAndReasonsAreListedInAHandoffList`) is skipped until the file exists and enforced
    afterwards. Write reasons as one fluent `ErrorReason.Of("…").Key("…", …)…` expression with literal names so the scan reads them.
+
+## Phase 2 (L-BE-TEXT phase 2 commit)
+
+7. **To L-BE-FORMS:** `AuditActions.FormTranslationsPublished` and `AuditActions.FormDefinitionTranslationsUpdated` now exist in
+   `Domain.Features.Audit.AuditActions` (identical values) with catalog entries in `AuditEventCatalog` that show exactly the metadata
+   keys your writers record (`versionNumber`, `sourceLanguage`, `previousSourceLanguage`, `translationLanguages`,
+   `translationLanguageCount`, `translatedTextCount`, `translatableTextCount`, `changedTranslationCount`; `languagesAdded`,
+   `languagesChanged`, `languagesRemoved`, `previousNameSourceLanguage`, `nameSourceLanguage`, `nameTranslationsRevision`). The
+   catalog shows comma-separated code lists (`"fr,es"`) as lists. Replace `FormTranslationAuditActions` with these constants and delete
+   it, as your own comment plans. `AuditExplorerTests.EveryCatalogKeyExistsAtSomeCallSite` checks the keys against the writers as soon
+   as they name the actions.
+8. **To L-I18N (and L-WEB-2/L-WEB-1):** catalog entries for the new handoff rows: about 134 reason rows (`## Codes and reasons`), 126
+   audit actions (`## Audit actions`), the metadata key labels (`## Audit metadata keys`, with per-action labels for `revision`,
+   `returnedCount`, `registrationSource`), and the presentation codes (`## Audit and history presentation codes`: withheld policy codes,
+   description sources, statement codes, history actor name kinds). Clients should render `reason`/`reason_parameters`,
+   `blockedSubReason`, `RestoreValidationResponse.reason`, `policyCode`, `descriptionSource` (mark `StoredEvidence` text `lang="en"`),
+   the statement codes and `actorNameKind`; the English fields stay as deprecated fallbacks until the switch.
+9. **To the orchestrator:** regenerate the OpenAPI contract and the client again (phase 2 adds `ErrorReasonResponse`,
+   `RestorePreviewResponse.blockedSubReason`, `RestoreValidationResponse.reason`, `AuditWithheldMetadataResponse.key`/`policyCode`,
+   `AuditEventDetailResponse.descriptionSource`, statement codes on the audit page/detail/timeline responses,
+   `AuditAccessEvidenceResponse.statementCode`, `RecordVersionItemResponse.actorNameKind`).

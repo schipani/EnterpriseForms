@@ -46,6 +46,11 @@ public sealed partial class SecurityCommandTimelineHandler(IBusinessStore store,
 
     public const string AccessStatement = "Read and served by the Authorization Authority after it recorded this access; receipt by your browser is not attested.";
 
+    // C14: stable codes of the statements above (the English constants stay as deprecated fallbacks).
+    public const string OrderingStatementCode = "COMMAND_TIMELINE_EVENT_TIME_ORDER";
+    public const string EvidenceStatementCode = "COMMAND_TIMELINE_AUTHORITY_ROWS_UNVERIFIED";
+    public const string AccessStatementCode = "COMMAND_TIMELINE_ACCESS_AUTHORITY_RECORDED";
+
     public static readonly IReadOnlyList<string> States = ["Pending", "CommittedAwaitingProjection", "Effective", "Rejected", "FailedReconciliation"];
 
     [GeneratedRegex("^[A-Z][A-Za-z]{1,63}$", RegexOptions.CultureInvariant)]
@@ -56,23 +61,23 @@ public sealed partial class SecurityCommandTimelineHandler(IBusinessStore store,
         var trimmedKind = string.IsNullOrWhiteSpace(kind) ? null : kind.Trim();
         if (trimmedKind is not null && !KindPattern().IsMatch(trimmedKind))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "invalid kind");
+            throw new BusinessException("INVALID_REQUEST", 422, "invalid kind") { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", "kind") };
         }
 
         var trimmedState = string.IsNullOrWhiteSpace(state) ? null : state.Trim();
         if (trimmedState is not null && !States.Contains(trimmedState, StringComparer.Ordinal))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "invalid state");
+            throw new BusinessException("INVALID_REQUEST", 422, "invalid state") { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", "state") };
         }
 
         if (from is { } f && to is { } t && t <= f)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "the end of the period must be after its start");
+            throw new BusinessException("INVALID_REQUEST", 422, "the end of the period must be after its start") { Reason = ErrorReason.Of("PERIOD_END_BEFORE_START") };
         }
 
         if (pageSize is < 1 or > SecurityCommandTimelineQuery.MaximumPageSize)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "pageSize must be 1..50");
+            throw new BusinessException("INVALID_REQUEST", 422, "pageSize must be 1..50") { Reason = ErrorReason.Of("PAGE_SIZE_OUT_OF_RANGE").Number("minimum", 1).Number("maximum", 50) };
         }
 
         return new SecurityCommandTimelineQuery(trimmedKind, trimmedState, from?.ToUniversalTime(), to?.ToUniversalTime(), pageSize ?? SecurityCommandTimelineQuery.DefaultPageSize);
@@ -96,7 +101,7 @@ public sealed partial class SecurityCommandTimelineHandler(IBusinessStore store,
             throw ex.HttpStatusCode switch
             {
                 403 => new BusinessException("AUDIT_VIEW_FORBIDDEN", 403, "the audit explorer is available to Security Auditors"),
-                422 => new BusinessException("INVALID_REQUEST", 422, "these filters are not valid for the security-command timeline"),
+                422 => new BusinessException("INVALID_REQUEST", 422, "these filters are not valid for the security-command timeline") { Reason = ErrorReason.Of("FILTERS_NOT_SUPPORTED") },
                 429 => new BusinessException("RATE_LIMITED", 429, "too many audit requests; wait a moment and try again"),
                 _ when ex.ErrorCode is "AUDIT_EVIDENCE_BUSY" => new BusinessException("AUDIT_EVIDENCE_BUSY", 503, "audit access could not be recorded right now; nothing was served — try again"),
                 _ when ex.ErrorCode is "AUDIT_EVIDENCE_UNAVAILABLE" => new BusinessException("AUDIT_EVIDENCE_UNAVAILABLE", 503, "audit access could not be recorded; nothing was served"),
@@ -118,7 +123,8 @@ public sealed partial class SecurityCommandTimelineHandler(IBusinessStore store,
 
         var items = page.Items.Select(i => Item(i, names)).ToList();
         var next = page.After is { Length: > 0 and <= 200 } position ? TimelineCursor.Encode(cursors, context, digest, position) : null;
-        return new SecurityCommandTimelinePageResponse(items, next, query.PageSize, OrderingStatement, EvidenceStatement, new AuditAccessEvidenceResponse(page.AuditJournalRevision, AccessStatement));
+        return new SecurityCommandTimelinePageResponse(items, next, query.PageSize, OrderingStatement, EvidenceStatement, new AuditAccessEvidenceResponse(page.AuditJournalRevision, AccessStatement, AccessStatementCode),
+            OrderingStatementCode, EvidenceStatementCode);
     }
 
     private static SecurityCommandTimelineItemResponse Item(AuthorityTimelineEntry entry, Dictionary<Guid, string> names) => new(

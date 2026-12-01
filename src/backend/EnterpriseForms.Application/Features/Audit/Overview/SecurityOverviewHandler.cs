@@ -63,7 +63,7 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
                 404 or 403 => section == Archive
                     ? new BusinessException("SECURITY_ADMINISTRATION_FORBIDDEN", 403, "archive health is available to Security Administrators and Security Auditors")
                     : new BusinessException("SECURITY_ADMINISTRATION_FORBIDDEN", 403, "this section is available to Security Administrators"),
-                422 => new BusinessException("INVALID_REQUEST", 422, "this section request is not valid"),
+                422 => new BusinessException("INVALID_REQUEST", 422, "this section request is not valid") { Reason = ErrorReason.Of("SECTION_REQUEST_INVALID") },
                 429 => new BusinessException("RATE_LIMITED", 429, "too many requests; wait a moment and try again"),
                 _ => new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the authorization authority is unavailable; this section cannot be shown"),
             };

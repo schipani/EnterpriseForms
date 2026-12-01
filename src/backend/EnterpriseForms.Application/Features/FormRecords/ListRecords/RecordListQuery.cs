@@ -28,18 +28,18 @@ public sealed record RecordListQuery(Guid? FormDefinitionId, string? RecordStatu
         var sort = string.IsNullOrEmpty(sortBy) ? "modifiedOn" : sortBy;
         if (!SortFields.Contains(sort, StringComparer.Ordinal))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "sortBy must be one of: " + string.Join(", ", SortFields));
+            throw new BusinessException("INVALID_REQUEST", 422, "sortBy must be one of: " + string.Join(", ", SortFields)) { Reason = ErrorReason.Of("SORT_FIELD_INVALID") };
         }
 
         var direction = string.IsNullOrEmpty(sortDirection) ? (sort is "formName" or "recordStatus" ? "asc" : "desc") : sortDirection;
         if (direction is not ("asc" or "desc"))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "sortDirection must be asc or desc");
+            throw new BusinessException("INVALID_REQUEST", 422, "sortDirection must be asc or desc") { Reason = ErrorReason.Of("SORT_DIRECTION_INVALID") };
         }
 
         if (recordStatus is not null && !Statuses.Contains(recordStatus, StringComparer.Ordinal))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "recordStatus must be one of: " + string.Join(", ", Statuses));
+            throw new BusinessException("INVALID_REQUEST", 422, "recordStatus must be one of: " + string.Join(", ", Statuses)) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", "recordStatus") };
         }
 
         // Phase C6 unified search: an exact record id or short reference (anything else is refused, never searched as text).

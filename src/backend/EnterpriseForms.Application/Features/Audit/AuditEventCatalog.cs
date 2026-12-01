@@ -42,9 +42,15 @@ public sealed record AuditCatalogEntry(string Action, string Label, string Descr
 
 public sealed record RenderedAuditMetadataItem(string Key, string Label, AuditMetadataKind Kind, string Value);
 
-public sealed record RenderedAuditWithheldItem(string Label, string Policy);
+/// <summary>A withheld item: C14 adds its catalog <c>Key</c> and the stable <c>PolicyCode</c> (Label and Policy are deprecated English fallbacks).</summary>
+public sealed record RenderedAuditWithheldItem(string Label, string Policy, string Key = "", string PolicyCode = "");
 
-public sealed record RenderedAuditEvent(bool Recognized, string ActionLabel, string Description, IReadOnlyList<RenderedAuditMetadataItem> Metadata, IReadOnlyList<RenderedAuditWithheldItem> Withheld);
+/// <summary>
+/// A rendered event. C14: <c>DescriptionSource</c> is <see cref="AuditEventCatalog.CatalogDescriptionSource"/> (the description is the
+/// catalog sentence; the client renders it from the action code) or <see cref="AuditEventCatalog.StoredEvidenceDescriptionSource"/>
+/// (the description is the event's original stored text, immutable evidence shown unaltered as a labelled fallback).
+/// </summary>
+public sealed record RenderedAuditEvent(bool Recognized, string ActionLabel, string Description, IReadOnlyList<RenderedAuditMetadataItem> Metadata, IReadOnlyList<RenderedAuditWithheldItem> Withheld, string DescriptionSource = "Catalog");
 
 /// <summary>
 /// C8 M4-2 redaction catalog (AC-8 §6.3, owner decisions D8-67 and D8-67a). The audit explorer renders an event only through this
@@ -63,6 +69,22 @@ public static partial class AuditEventCatalog
     public const string DesignDiffPolicy = "Design or content change detail — withheld by policy (D8-67a)";
     public const string ScopePolicy = "Record content scope — withheld by policy (D8-67)";
     public const string ShapePolicy = "Value not in the expected form — withheld";
+
+    /// <summary>C14: stable codes of the withheld policies above, by policy sentence.</summary>
+    public static readonly IReadOnlyDictionary<string, string> PolicyCodes = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [FreeTextPolicy] = "FREE_TEXT",
+        [DesignLabelPolicy] = "DESIGN_LABEL",
+        [DesignDiffPolicy] = "DESIGN_DIFF",
+        [ScopePolicy] = "RECORD_SCOPE",
+        [ShapePolicy] = "UNEXPECTED_SHAPE",
+    };
+
+    /// <summary>C14: the description is the catalog sentence (rendered by the client from the action code).</summary>
+    public const string CatalogDescriptionSource = "Catalog";
+
+    /// <summary>C14: the description is the event's original stored text (immutable evidence, shown as a marked fallback).</summary>
+    public const string StoredEvidenceDescriptionSource = "StoredEvidence";
 
     public const string UnrecognizedLabel = "Unrecognized action";
     public const string UnrecognizedDescription = "This action is not in the redaction catalog, so only the event envelope is shown. It may be forged or written by a newer version.";
@@ -103,7 +125,7 @@ public static partial class AuditEventCatalog
             }
             else
             {
-                withheld.Add(new RenderedAuditWithheldItem(rule.Label, ShapePolicy));
+                withheld.Add(new RenderedAuditWithheldItem(rule.Label, ShapePolicy, rule.Key, PolicyCodes[ShapePolicy]));
             }
         }
 
@@ -111,14 +133,12 @@ public static partial class AuditEventCatalog
         {
             if (values.TryGetValue(rule.Key, out var value) && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
             {
-                withheld.Add(new RenderedAuditWithheldItem(rule.Label, rule.Policy));
+                withheld.Add(new RenderedAuditWithheldItem(rule.Label, rule.Policy, rule.Key, PolicyCodes[rule.Policy]));
             }
         }
 
-        var description = entry.DescriptionPolicy == AuditDescriptionPolicy.StoredSafe && entry.StoredDescriptionPattern is { } pattern && pattern.IsMatch(auditEvent.EventDescription ?? string.Empty)
-            ? auditEvent.EventDescription!
-            : entry.Description;
-        return new RenderedAuditEvent(true, entry.Label, description, shown, withheld);
+        var stored = entry.DescriptionPolicy == AuditDescriptionPolicy.StoredSafe && entry.StoredDescriptionPattern is { } pattern && pattern.IsMatch(auditEvent.EventDescription ?? string.Empty);
+        return new RenderedAuditEvent(true, entry.Label, stored ? auditEvent.EventDescription! : entry.Description, shown, withheld, stored ? StoredEvidenceDescriptionSource : CatalogDescriptionSource);
     }
 
     /// <summary>Top-level properties and, for nested objects, one level of "parent.child" paths; case-insensitive. Invalid JSON yields nothing.</summary>
@@ -200,6 +220,13 @@ public static partial class AuditEventCatalog
             case AuditMetadataKind.Code:
                 if (value.ValueKind == JsonValueKind.String)
                 {
+                    if (value.GetString() is { } list && list.Contains(',', StringComparison.Ordinal))
+                    {
+                        // C14: a comma-separated list of codes (for example language codes), at most 10, each of the code shape.
+                        var parts = list.Split(',', StringSplitOptions.TrimEntries);
+                        return parts.Length <= 10 && parts.All(p => CodePattern().IsMatch(p)) ? string.Join(", ", parts) : null;
+                    }
+
                     return value.GetString() is { } code && CodePattern().IsMatch(code) ? code : null;
                 }
 
@@ -267,6 +294,13 @@ public static partial class AuditEventCatalog
         Add(AuditActions.FormVersionPublished, "Form version published", "An immutable form version was published.", [Count("versionNumber", "Version"), Count("elements", "Layout elements"), Count("addedElements", "Elements added"), Count("removedElements", "Elements removed"), Count("behaviourChanges", "Behaviour changes"), Count("presentationChanges", "Presentation changes")], [ChangeReason]);
         Add(AuditActions.FormRenamed, "Form renamed", "The form's display name changed; identity, versions, records and permissions are unchanged.",
             [Name("previousFormDefinitionName", "Previous name"), Name("formDefinitionName", "New name"), Count("formDefinitionRevision", "Form revision"), Id("currentFormVersionId", "Current version")]);
+        // C14 (requested by L-BE-FORMS): translations are designer presentation metadata; only language codes and counts are shown.
+        Add(AuditActions.FormTranslationsPublished, "Form translations published", "A published form version's translations or source language changed; no translated text is recorded.",
+            [Count("versionNumber", "Version"), Code("sourceLanguage", "Source language"), Code("previousSourceLanguage", "Previous source language"), Code("translationLanguages", "Translation languages"),
+                Count("translationLanguageCount", "Translation languages (count)"), Count("translatedTextCount", "Translated texts"), Count("translatableTextCount", "Translatable texts"), Count("changedTranslationCount", "Changed translations")]);
+        Add(AuditActions.FormDefinitionTranslationsUpdated, "Form name translations changed", "The translations of the form's name and description changed; no translated text is recorded.",
+            [Code("languagesAdded", "Languages added"), Code("languagesChanged", "Languages changed"), Code("languagesRemoved", "Languages removed"), Code("previousNameSourceLanguage", "Previous name source language"),
+                Code("nameSourceLanguage", "Name source language"), Count("nameTranslationsRevision", "Name translations revision")]);
         Add(AuditActions.FormVersionBehaviorChanged, "Form version behaviour changed", "Which published layout the form's records are viewed and edited with changed; no record, value or version changed.",
             [Code("previousVersionBehavior", "Previous behaviour"), Code("versionBehavior", "New behaviour"), Count("formDefinitionRevision", "Form revision"), Id("currentFormVersionId", "Current version")], [ChangeReason]);
         Add(AuditActions.FieldConfigurationChanged, "Field settings changed", "A field's catalog settings changed; its identity, key and type are unchanged.",
@@ -390,7 +424,7 @@ public static partial class AuditEventCatalog
         Add(AuditActions.RecordCreated, "Record created", "A record was registered with the Authorization Authority.", [CommandId, Count("authorizationRevision", "Authorization revision"), Id("importJobId", "Import job")], [DesignDiff("groupChanges", "Repeating group changes")]);
         Add(AuditActions.RecordViewed, "Record viewed", "A verified record was read.", [Status("complete", "Complete projection"), ContentRevision]);
         Add(AuditActions.RecordUpdated, "Record edited", "A new accepted content revision of the record was committed.",
-            [ContentRevision, Status("complete", "Complete projection"), Status("editBasis", "Edit basis")],
+            [ContentRevision, Status("complete", "Complete projection"), Status("editBasis", "Edit basis"), Status("sharedEdit", "Shared edit")],
             [DesignLabel("changedFieldKeys", "Changed fields"), DesignDiff("detail", "Change detail")]);
         var lifecycle = LifecycleDescription();
         foreach (var (action, label) in new[] { (AuditActions.RecordSubmitted, "Record submitted"), (AuditActions.RecordReopened, "Record reopened"), (AuditActions.RecordArchived, "Record archived"), (AuditActions.RecordUnarchived, "Record unarchived") })

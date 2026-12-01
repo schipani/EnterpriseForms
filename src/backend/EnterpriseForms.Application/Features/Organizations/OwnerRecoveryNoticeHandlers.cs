@@ -47,7 +47,7 @@ public sealed class OwnerRecoveryNoticeHandlers(IBusinessStore store, IOwnerReco
         var reason = request.Reason?.Trim() ?? string.Empty;
         if (reason.Length is < 10 or > 500)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "an explanation of 10 to 500 characters is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "an explanation of 10 to 500 characters is required") { Reason = ErrorReason.Of("EXPLANATION_LENGTH_INVALID").Number("minLength", 10).Number("maxLength", 500) };
         }
 
         try

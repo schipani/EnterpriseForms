@@ -76,7 +76,7 @@ public sealed class ChildRecordHandlers(IBusinessStore store, IAuthorizationAuth
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.RemovalReason) || request.RemovalReason.Length > 1000)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a removal reason is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "a removal reason is required") { Reason = ErrorReason.Of("REMOVAL_REASON_REQUIRED") };
         }
 
         var user = context.ToDelegatedUser();
