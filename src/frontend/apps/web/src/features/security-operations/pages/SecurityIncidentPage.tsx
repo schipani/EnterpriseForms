@@ -1,11 +1,12 @@
 import { presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import type { SecurityIncidentDetailResponse, UpdateSecurityIncidentRequest } from "@enterpriseforms/api-client";
-import { Badge, Button, Card, DataTable, DescriptionList, LoadingBlock, PageHeader, Select, StatusMessage, TextArea, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, Card, DataTable, DescriptionList, LoadingBlock, PageHeader, Select, StatusMessage, TextArea, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
-import { DETECTION_SOURCES, INCIDENT_STATUSES, formatInstant, incidentTypeLabel, isClosedStatus, severityOf, statusOf } from "../components/incidentModel";
+import { INCIDENT_STATUSES, detectionSourceLabel, formatInstant, incidentTypeLabel, isClosedStatus, severityOf, statusOf } from "../components/incidentModel";
+import { useText } from "../i18n";
 
 const UNASSIGNED = "unassigned";
 
@@ -15,6 +16,7 @@ const UNASSIGNED = "unassigned";
  */
 export function SecurityIncidentPage() {
   useFormatter();
+  const t = useText();
   const { securityIncidentId } = useParams({ strict: false }) as { securityIncidentId: string };
   const api = useApi();
   const session = useSession();
@@ -29,20 +31,20 @@ export function SecurityIncidentPage() {
   if (!session.hasCapability("security.administer")) {
     return (
       <>
-        <PageHeader title="Security incident" />
-        <StatusMessage tone="info" title="No permission">
-          Security incidents are available to Security Administrators.
+        <PageHeader title={t("securityOperations.incident.pageTitle")} />
+        <StatusMessage tone="info" title={t("securityOperations.common.noPermission")}>
+          {t("securityOperations.incident.noPermissionBody")}
         </StatusMessage>
       </>
     );
   }
   if (detail.isPending) {
-    return <LoadingBlock label="Loading incident" />;
+    return <LoadingBlock label={t("securityOperations.incident.loading")} />;
   }
   if (detail.isError) {
     return (
       <>
-        <PageHeader title="Security incident" />
+        <PageHeader title={t("securityOperations.incident.pageTitle")} />
         <ErrorPanel error={detail.error} onRetry={() => void detail.refetch()} />
       </>
     );
@@ -54,81 +56,81 @@ export function SecurityIncidentPage() {
   return (
     <>
       <PageHeader
-        title={`Incident ${incident.incidentReference}`}
+        title={t("securityOperations.incident.title", { reference: incident.incidentReference })}
         lead={incidentTypeLabel(incident.incidentTypeName)}
         actions={
           <Link to="/app/security/incidents" className="inline-flex min-h-control items-center underline underline-offset-4">
-            All incidents
+            {t("securityOperations.common.allIncidents")}
           </Link>
         }
       />
       <div className="flex flex-col gap-4">
-        <StatusMessage tone="info" title="Evidence only">
-          {data.evidenceStatement}
+        <StatusMessage tone="info" title={t("securityOperations.incident.evidenceOnly")}>
+          {t("securityOperations.incident.evidenceStatement")}
         </StatusMessage>
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Card title="Incident details">
+          <Card title={t("securityOperations.incident.details")}>
             <DescriptionList
               items={[
-                { term: "Status", detail: <Badge tone={status.tone}>{status.label}</Badge> },
-                { term: "Severity", detail: <Badge tone={severity.tone}>{severity.label}</Badge> },
-                { term: "Type", detail: incidentTypeLabel(incident.incidentTypeName) },
+                { term: t("securityOperations.incident.status"), detail: <Badge tone={status.tone}>{status.label}</Badge> },
+                { term: t("securityOperations.incident.severity"), detail: <Badge tone={severity.tone}>{severity.label}</Badge> },
+                { term: t("securityOperations.incident.type"), detail: incidentTypeLabel(incident.incidentTypeName) },
                 {
-                  term: "Record",
+                  term: t("securityOperations.incident.record"),
                   detail: !incident.recordScoped ? (
-                    "Not record-specific"
+                    t("securityOperations.incident.notRecordSpecific")
                   ) : incident.recordWithheld || !incident.formRecordId ? (
-                    <span className="text-muted">Withheld — you cannot discover this record</span>
+                    <span className="text-muted">{t("securityOperations.incident.withheld")}</span>
                   ) : (
                     <span className="flex flex-col">
                       <span className="font-mono">{incident.recordReference}</span>
-                      <span className="text-help text-muted">The record stays quarantined; opening it fails closed until it is recovered.</span>
+                      <span className="text-help text-muted">{t("securityOperations.incident.staysQuarantined")}</span>
                     </span>
                   ),
                 },
-                { term: "First detected", detail: formatInstant(incident.firstDetectedOn) },
-                { term: "Last detected", detail: formatInstant(incident.lastDetectedOn) },
-                { term: "Detections", detail: String(incident.occurrenceCount) },
-                { term: "Detected by", detail: DETECTION_SOURCES[data.detectionSourceName] ?? data.detectionSourceName },
-                { term: "Verification code", detail: <code className="break-all">{data.verificationErrorCode || "—"}</code> },
-                { term: "Correlation ID", detail: <code className="break-all">{data.firstCorrelationIdentifier}</code> },
-                { term: "Investigator", detail: incident.assignedToDisplayName ?? <span className="text-muted">Unassigned</span> },
-                ...(data.resolvedOn ? [{ term: "Closed", detail: `${formatInstant(data.resolvedOn)} by ${data.resolvedByDisplayName ?? "unknown"}` }, { term: "Resolution", detail: <p className="whitespace-pre-wrap">{data.resolutionExplanationText}</p> }] : []),
+                { term: t("securityOperations.incident.firstDetected"), detail: formatInstant(incident.firstDetectedOn) },
+                { term: t("securityOperations.incident.lastDetected"), detail: formatInstant(incident.lastDetectedOn) },
+                { term: t("securityOperations.incident.detections"), detail: getActiveFormatter().number(incident.occurrenceCount) },
+                { term: t("securityOperations.incident.detectedBy"), detail: detectionSourceLabel(data.detectionSourceName) },
+                { term: t("securityOperations.incident.verificationCode"), detail: <code className="break-all">{data.verificationErrorCode || "—"}</code> },
+                { term: t("securityOperations.incident.correlationId"), detail: <code className="break-all">{data.firstCorrelationIdentifier}</code> },
+                { term: t("securityOperations.incident.investigator"), detail: incident.assignedToDisplayName ?? <span className="text-muted">{t("securityOperations.common.unassigned")}</span> },
+                ...(data.resolvedOn ? [{ term: t("securityOperations.incident.closed"), detail: t("securityOperations.incident.closedBy", { time: formatInstant(data.resolvedOn), name: data.resolvedByDisplayName ?? t("securityOperations.common.unknownPerson") }) }, { term: t("securityOperations.incident.resolution"), detail: <p className="whitespace-pre-wrap">{data.resolutionExplanationText}</p> }] : []),
               ]}
             />
           </Card>
           <InvestigationCard key={String(data.incidentRevision)} data={data} onSaved={store} update={(request) => api.security.updateIncident(securityIncidentId, request).then((r) => r.result)} />
         </div>
         <NotesCard data={data} onSaved={store} add={(note) => api.security.addIncidentNote(securityIncidentId, { investigationNote: note }).then((r) => r.result)} />
-        <Card title="Detection history">
-          <p className="text-help text-muted">Each row is one detection (repeats within a minute are counted together). Times are when the application observed the problem.</p>
+        <Card title={t("securityOperations.incident.historyTitle")}>
+          <p className="text-help text-muted">{t("securityOperations.incident.historyHelp")}</p>
           <DataTable
-            caption="Detection history"
+            caption={t("securityOperations.incident.historyTitle")}
             rows={[...data.occurrences]}
             rowKey={(row) => row.securityIncidentOccurrenceId}
-            emptyMessage="No detection history."
+            emptyMessage={t("securityOperations.incident.historyEmpty")}
             columns={[
-              { key: "when", header: "Detected", isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.occurrenceDetectedOn)}</span> },
-              { key: "type", header: "Observation", render: (row) => incidentTypeLabel(row.observedIncidentTypeName) },
-              { key: "source", header: "Source", render: (row) => DETECTION_SOURCES[row.detectionSourceName] ?? row.detectionSourceName },
-              { key: "code", header: "Code", render: (row) => <code>{row.verificationErrorCode || "—"}</code> },
-              { key: "revision", header: "Revision", render: (row) => (row.committedContentRevision === null || row.committedContentRevision === undefined ? "—" : String(row.committedContentRevision)) },
-              { key: "by", header: "Observed during", render: (row) => (row.observedByDisplayName ? `${row.observedByDisplayName}'s request` : "—") },
-              { key: "correlation", header: "Correlation ID", render: (row) => <code className="break-all text-help">{row.requestCorrelationIdentifier}</code> },
+              { key: "when", header: t("securityOperations.incident.detected"), isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.occurrenceDetectedOn)}</span> },
+              { key: "type", header: t("securityOperations.incident.observation"), render: (row) => incidentTypeLabel(row.observedIncidentTypeName) },
+              { key: "source", header: t("securityOperations.incident.source"), render: (row) => detectionSourceLabel(row.detectionSourceName) },
+              { key: "code", header: t("securityOperations.incident.code"), render: (row) => <code>{row.verificationErrorCode || "—"}</code> },
+              { key: "revision", header: t("securityOperations.incident.revision"), render: (row) => (row.committedContentRevision === null || row.committedContentRevision === undefined ? "—" : String(row.committedContentRevision)) },
+              { key: "by", header: t("securityOperations.incident.observedDuring"), render: (row) => (row.observedByDisplayName ? t("securityOperations.incident.observedDuringRequest", { name: row.observedByDisplayName }) : "—") },
+              { key: "correlation", header: t("securityOperations.incident.correlationId"), render: (row) => <code className="break-all text-help">{row.requestCorrelationIdentifier}</code> },
             ]}
           />
         </Card>
-        <Card title="Audit trail">
+        <Card title={t("securityOperations.incident.auditTitle")}>
           <DataTable
-            caption="Incident audit trail"
+            caption={t("securityOperations.incident.auditCaption")}
             rows={[...data.auditTrail]}
             rowKey={(row) => row.auditEventId}
-            emptyMessage="No audit events."
+            emptyMessage={t("securityOperations.incident.auditEmpty")}
             columns={[
-              { key: "when", header: "When", isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.eventOccurredOn)}</span> },
-              { key: "action", header: "Action", render: (row) => <code className="text-help">{row.eventAction}</code> },
-              { key: "description", header: "Description", render: (row) => row.eventDescription },
-              { key: "actor", header: "By", render: (row) => row.actorDisplayName ?? "System" },
+              { key: "when", header: t("securityOperations.incident.when"), isRowHeader: true, render: (row) => <span className="whitespace-nowrap">{formatInstant(row.eventOccurredOn)}</span> },
+              { key: "action", header: t("securityOperations.incident.action"), render: (row) => <code className="text-help">{row.eventAction}</code> },
+              { key: "description", header: t("securityOperations.incident.description"), render: (row) => <span lang="en">{row.eventDescription}</span> },
+              { key: "actor", header: t("securityOperations.incident.by"), render: (row) => row.actorDisplayName ?? t("securityOperations.common.system") },
             ]}
           />
         </Card>
@@ -138,6 +140,7 @@ export function SecurityIncidentPage() {
 }
 
 function InvestigationCard({ data, update, onSaved }: { data: SecurityIncidentDetailResponse; update: (request: UpdateSecurityIncidentRequest) => Promise<SecurityIncidentDetailResponse>; onSaved: (result: SecurityIncidentDetailResponse) => void }) {
+  const t = useText();
   const incident = data.incident;
   const [status, setStatus] = useState(incident.incidentStatusName);
   const [assignee, setAssignee] = useState(incident.assignedToUserId ?? UNASSIGNED);
@@ -173,7 +176,7 @@ function InvestigationCard({ data, update, onSaved }: { data: SecurityIncidentDe
   const changed = status !== incident.incidentStatusName || assignee !== (incident.assignedToUserId ?? UNASSIGNED);
   const submit = () => {
     if (closing && explanation.trim().length === 0) {
-      setValidation("Explain the resolution before closing the incident.");
+      setValidation(t("securityOperations.investigation.resolutionRequired"));
       return;
     }
     setValidation(null);
@@ -181,39 +184,39 @@ function InvestigationCard({ data, update, onSaved }: { data: SecurityIncidentDe
   };
   const conflict = save.isError && presentError(save.error).code === "INCIDENT_MODIFIED_CONCURRENTLY";
   return (
-    <Card title="Investigation">
+    <Card title={t("securityOperations.investigation.title")}>
       <div className="flex flex-col gap-3">
-        <Select label="Status" value={status} options={INCIDENT_STATUSES.map((s) => ({ value: s.value, label: s.label }))} onValueChange={setStatus} />
+        <Select label={t("securityOperations.investigation.status")} value={status} options={INCIDENT_STATUSES.map((s) => ({ value: s.value, label: statusOf(s.value).label }))} onValueChange={setStatus} />
         {closing ? (
           <TextArea
-            label="Resolution explanation"
+            label={t("securityOperations.investigation.resolution")}
             required
             maxLength={2000}
-            helpText="Required to close. Describe what was found and done. Do not include record content or personal information."
+            helpText={t("securityOperations.investigation.resolutionHelp")}
             value={explanation}
             error={validation ?? undefined}
             onChange={(event) => setExplanation(event.target.value)}
           />
         ) : null}
         <Select
-          label="Investigator"
+          label={t("securityOperations.investigation.investigator")}
           value={assignee}
-          helpText="Only Security Administrators can be assigned."
-          options={[{ value: UNASSIGNED, label: "Unassigned" }, ...data.assignableInvestigators.map((i) => ({ value: i.userId, label: i.displayName }))]}
+          helpText={t("securityOperations.investigation.investigatorHelp")}
+          options={[{ value: UNASSIGNED, label: t("securityOperations.common.unassigned") }, ...data.assignableInvestigators.map((i) => ({ value: i.userId, label: i.displayName }))]}
           onValueChange={setAssignee}
         />
-        <p className="text-help text-muted">Changing the status never restores access to a quarantined record or changes verification.</p>
+        <p className="text-help text-muted">{t("securityOperations.investigation.statusNote")}</p>
         {conflict ? (
-          <StatusMessage tone="warning" title="Someone else changed this incident">
-            Reload the page to see their change, then try again.
+          <StatusMessage tone="warning" title={t("securityOperations.investigation.conflictTitle")}>
+            {t("securityOperations.investigation.conflictBody")}
           </StatusMessage>
         ) : save.isError ? (
           <ErrorPanel error={save.error} />
         ) : null}
-        {saved && !changed ? <StatusMessage tone="success" title="Incident updated" /> : null}
+        {saved && !changed ? <StatusMessage tone="success" title={t("securityOperations.investigation.updated")} /> : null}
         <div>
           <Button onClick={submit} busy={save.isPending} disabled={!changed}>
-            Save changes
+            {t("securityOperations.investigation.save")}
           </Button>
         </div>
       </div>
@@ -223,6 +226,7 @@ function InvestigationCard({ data, update, onSaved }: { data: SecurityIncidentDe
 
 function NotesCard({ data, add, onSaved }: { data: SecurityIncidentDetailResponse; add: (note: string) => Promise<SecurityIncidentDetailResponse>; onSaved: (result: SecurityIncidentDetailResponse) => void }) {
   useFormatter();
+  const t = useText();
   const [note, setNote] = useState("");
   const [validation, setValidation] = useState<string | null>(null);
   const save = useMutation({
@@ -233,8 +237,8 @@ function NotesCard({ data, add, onSaved }: { data: SecurityIncidentDetailRespons
     },
   });
   return (
-    <Card title="Investigation notes">
-      {data.notes.length === 0 ? <p className="text-help text-muted">No notes yet.</p> : null}
+    <Card title={t("securityOperations.notes.title")}>
+      {data.notes.length === 0 ? <p className="text-help text-muted">{t("securityOperations.notes.empty")}</p> : null}
       <ol className="flex flex-col gap-3">
         {data.notes.map((n) => (
           <li key={n.securityIncidentNoteId} className="rounded-control border border-line bg-page p-3">
@@ -250,18 +254,18 @@ function NotesCard({ data, add, onSaved }: { data: SecurityIncidentDetailRespons
         onSubmit={(event) => {
           event.preventDefault();
           if (note.trim().length === 0) {
-            setValidation("Write a note first.");
+            setValidation(t("securityOperations.notes.required"));
             return;
           }
           setValidation(null);
           save.mutate();
         }}
       >
-        <TextArea label="Add a note" maxLength={2000} helpText="Notes are kept with the incident and cannot be edited. Do not include record content or personal information." value={note} error={validation ?? undefined} onChange={(event) => setNote(event.target.value)} />
+        <TextArea label={t("securityOperations.notes.add")} maxLength={2000} helpText={t("securityOperations.notes.help")} value={note} error={validation ?? undefined} onChange={(event) => setNote(event.target.value)} />
         {save.isError ? <ErrorPanel error={save.error} /> : null}
         <div>
           <Button type="submit" variant="secondary" busy={save.isPending}>
-            Add note
+            {t("securityOperations.notes.submit")}
           </Button>
         </div>
       </form>
