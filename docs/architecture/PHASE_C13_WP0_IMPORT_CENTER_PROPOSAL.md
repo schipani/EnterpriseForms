@@ -2392,3 +2392,26 @@ key rotation; C17 identity mapping and the other PB-13 production-gate deferrals
   restriction (`CHANGE_AFFECTS_OTHER_FIELDS`) are preserved.
 
 C13 formal acceptance remains pending.
+
+### 18.13 R10 correction verification (C-226; Development/Test; AI-reviewed only)
+
+- **Unit and contract:** Authority `AuthorizationAuthority.Tests` (allowlist per revoker, refusal before any read, fact-based
+  normalization, first reason kept, journaled counts, timeline counts) and contract `C13R10RevocationReasonTests` (each code path's reason
+  and revoker; hostile state reason and hostile expiry; `ForJob` refuses non-fixed reasons) plus the updated C13 contract classes.
+- **CI-equivalent .NET gate** (`scripts/ci/run_dotnet_tests.py`, Release, at `a3f14cca`): 4 404 passed, 0 failed, 223 authorized skips
+  (Authority 2 341, contract 1 714, architecture 253, integrity 73, Platform Console 23).
+- **Focused Stage B** (C-131 release-testing authorization of 2026-11-30; fresh isolated `enterpriseforms-sectest` stack):
+  - at `0743852f`: `C13ImportRevocationReasonTests` 3/3 (`20261130-220937-2e6381b5`), `C13ImportLateOutcomeReconciliationTests` 2/2
+    (`20261130-221156-a52b2efb`), `C13ImportClosureSecurityTests` 6/6 (`20261130-222128-23117365`), `C13ImportExecutionRecoveryTests` 5/5
+    (`20261130-222531-fb7b693f`), `C13ImportCrashRecoveryTests` 5/5 (`20261130-222708-4e3ba451`), `C13ImportLedgerEvidenceTests` 6/6
+    (`20261130-223323-2b61ec14`), `C13ImportAuthorityContractTests` 4/4 (`20261130-223905-d2a1851c`),
+    `C13ImportDuplicateLedgerReviewTests` 4/4 (`20261130-224137-095cfd43`) — 35/35, first run, no retries;
+  - after the review minors, at `a3f14cca` on a fresh rebuilt stack: `C13ImportRevocationReasonTests` 3/3 (`20261130-225752-67083f07`),
+    `C13ImportAuthorityContractTests` 4/4 (`20261130-225900-ebeb785d`), `C13ImportClosureSecurityTests` 6/6 (`20261130-230105-c4fdb0c6`).
+  - Two existing expectations changed by design: the crash-recovery and ledger-evidence cases whose business expiry a DBA moves now record
+    `STOPPED` (the Authority-held expiry had not passed).
+- **AI review** (one fresh-context Claude Code subagent; not an independent human review): no blocking or material findings; minors fixed
+  (`a3f14cca`: the already-revoked answer never echoes the caller's reason; completion through `ForJob`; permitted reasons in the RevokeImport
+  summary and internal OpenAPI; timeline count test; records on partial completion, deployment order and superseded text). Open minor test
+  gaps (accepted for now): no contract test drives the approval-refusal paths to `APPROVAL_NOT_BOUND` end to end (covered by the Authority
+  unit tests and `ForJob`), and no real-stack test of a requester sending `STOPPED`.
