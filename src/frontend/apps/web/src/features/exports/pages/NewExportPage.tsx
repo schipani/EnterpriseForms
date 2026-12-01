@@ -3,11 +3,13 @@ import { OperationError, useApi, useSession } from "@enterpriseforms/app-runtime
 import { Badge, Button, Card, Checkbox, LoadingBlock, PageHeader, RadioGroup, SearchableSelect, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support";
+import { useText, type ExportsText } from "../i18n";
+import { FormName, formNameText } from "../i18n/formName";
 import { useExportRunner } from "../components/ExportRunnerProvider";
 import { MAXIMUM_EXPORT_RECORD_IDS, acceptExportScope } from "../model/exportScope";
-import { CLASSIFICATION_LABELS, classificationTone, exportErrorMessage, formatBytes } from "../model/exportText";
+import { classificationLabel, classificationTone, dataTypeLabel, exportErrorMessage, formatBytes } from "../model/exportText";
 
 type Scope = { scopeKind: "Form"; formDefinitionId: string } | { scopeKind: "RecordList"; formRecordIds: string[]; source: "search" | "record" };
 
@@ -28,7 +30,26 @@ export const exportKeys = {
  * decrypts nothing and creates no job. Submission needs step-up and an Idempotency-Key that stays the same for every retry of the same
  * submission. Nothing about the scope is decided here: every refusal is the server's, shown as one fixed sentence.
  */
+/** Hours between an export becoming ready and its expiry (WP-0 §3.6). */
+const EXPORT_READY_HOURS = 24;
+
+/** Sentinel inserted for an element parameter: the translated sentence is split around it so the element keeps its own markup. */
+const ELEMENT_SLOT = "\u0000";
+
+/** Renders a whole translated sentence with one element (a form name) in place of its parameter. */
+function withElement(sentence: string, element: ReactNode): ReactNode {
+  const [before, after] = sentence.split(ELEMENT_SLOT);
+  return (
+    <>
+      {before}
+      {element}
+      {after}
+    </>
+  );
+}
+
 export function NewExportPage() {
+  const t = useText();
   const formatter = useFormatter();
   const api = useApi();
   const session = useSession();
@@ -146,7 +167,7 @@ export function NewExportPage() {
   };
 
   const zoneOptions = (() => {
-    const entries = (zones.data?.timeZones ?? []).map((zone) => ({ value: zone.ianaTimeZoneId, label: `${zone.timeZoneDisplayName} (${zone.ianaTimeZoneId})` }));
+    const entries = (zones.data?.timeZones ?? []).map((zone) => ({ value: zone.ianaTimeZoneId, label: t("exports.options.timeZoneOption", { zoneName: zone.timeZoneDisplayName, zoneId: zone.ianaTimeZoneId }) }));
     return entries.some((option) => option.value === timeZone) ? entries : [{ value: timeZone, label: timeZone }, ...entries];
   })();
   const recordCount = scope?.scopeKind === "RecordList" ? scope.formRecordIds.length : null;
@@ -154,55 +175,59 @@ export function NewExportPage() {
   return (
     <>
       <PageHeader
-        title="New export"
-        lead="Export what you can currently read, as an encrypted file you download once it is ready."
+        title={t("exports.page.title")}
+        lead={t("exports.page.lead")}
         actions={
           <Link to="/app/jobs">
-            <Button variant="secondary">My jobs</Button>
+            <Button variant="secondary">{t("exports.page.myJobs")}</Button>
           </Link>
         }
       />
       <div className="flex flex-col gap-4">
-        <Card title="What to export">
+        <Card title={t("exports.scope.title")}>
           {scope === null ? (
             <div className="flex flex-col gap-3">
-              <p className="text-sm">Choose a form to export every record of it that you can find, or start from My Records: search results and a single record can be exported from there.</p>
-              {forms.isPending ? <LoadingBlock label="Loading forms" /> : null}
+              <p className="text-sm">{t("exports.scope.chooseIntro")}</p>
+              {forms.isPending ? <LoadingBlock label={t("exports.scope.loadingForms")} /> : null}
               {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
               {forms.data ? (
-                <Select label="Form" value={pickedForm} placeholder="Choose a form" options={forms.data.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName || "Unnamed form" }))} onValueChange={setPickedForm} />
+                <Select label={t("exports.scope.formLabel")} value={pickedForm} placeholder={t("exports.scope.formPlaceholder")} options={forms.data.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName ? formNameText(form.formDefinitionName) : t("exports.scope.unnamedForm") }))} onValueChange={setPickedForm} />
               ) : null}
             </div>
           ) : scope.scopeKind === "Form" ? (
-            <p className="text-sm">Every record of the form {formNames.get(scope.formDefinitionId) ? <strong>{formNames.get(scope.formDefinitionId)}</strong> : "you chose"} that you can find.</p>
+            <p className="text-sm">
+              {formNames.get(scope.formDefinitionId)
+                ? withElement(t("exports.scope.everyRecordOfForm", { form: ELEMENT_SLOT }), <strong><FormName name={formNames.get(scope.formDefinitionId)!} /></strong>)
+                : t("exports.scope.everyRecordOfChosenForm")}
+            </p>
           ) : (
             <p className="text-sm">
-              {scope.source === "record" && recordCount === 1 ? "This record." : `The ${recordCount} ${recordCount === 1 ? "record" : "records"} of your search results.`}
-              {recordCount !== null && recordCount > MAXIMUM_EXPORT_RECORD_IDS ? ` An export holds at most ${MAXIMUM_EXPORT_RECORD_IDS} records.` : null}
+              {scope.source === "record" && recordCount === 1 ? t("exports.scope.thisRecord") : t("exports.scope.searchResults", { count: recordCount ?? 0 })}
+              {recordCount !== null && recordCount > MAXIMUM_EXPORT_RECORD_IDS ? ` ${t("exports.scope.maximumRecords", { maximum: formatter.number(MAXIMUM_EXPORT_RECORD_IDS) })}` : null}
             </p>
           )}
         </Card>
 
-        <Card title="Format and options">
+        <Card title={t("exports.options.title")}>
           <div className="flex flex-col gap-4">
             <RadioGroup
-              legend="Format"
+              legend={t("exports.options.formatLegend")}
               value={format}
               onValueChange={(value) => setFormat(value === "Csv" ? "Csv" : "JsonArchive")}
               options={[
-                { value: "JsonArchive", label: "JSON archive: every value, layout and document exactly as recorded (a ZIP file)" },
-                { value: "Csv", label: "CSV (lossy): one form, one row per record and one column per field" },
+                { value: "JsonArchive", label: t("exports.options.formatJsonArchive") },
+                { value: "Csv", label: t("exports.options.formatCsv") },
               ]}
             />
-            <Checkbox label="Include documents" checked={!csv && documentsIncluded} disabled={csv} onCheckedChange={setDocumentsIncluded} helpText={csv ? "CSV files cannot hold documents; choose JSON archive to include them." : "The documents you can download, with their versions."} />
-            <Checkbox label="Include related records" checked={!csv && relatedIncluded} disabled={csv} onCheckedChange={setRelatedIncluded} helpText={csv ? "CSV files cannot hold related records; choose JSON archive to include them." : "Child records linked to the exported records that you can find. Their forms need export permission too."} />
+            <Checkbox label={t("exports.options.includeDocuments")} checked={!csv && documentsIncluded} disabled={csv} onCheckedChange={setDocumentsIncluded} helpText={csv ? t("exports.options.includeDocumentsCsvHelp") : t("exports.options.includeDocumentsHelp")} />
+            <Checkbox label={t("exports.options.includeRelated")} checked={!csv && relatedIncluded} disabled={csv} onCheckedChange={setRelatedIncluded} helpText={csv ? t("exports.options.includeRelatedCsvHelp") : t("exports.options.includeRelatedHelp")} />
             <SearchableSelect
-              label="Time zone for date-time values"
-              filterLabel="Filter time zones"
+              label={t("exports.options.timeZone")}
+              filterLabel={t("exports.options.timeZoneFilter")}
               value={timeZone}
               options={zoneOptions}
               onValueChange={setZoneChoice}
-              helpText="Values are written in invariant form (ISO 8601 dates, decimal point, option ids). Date-times carry this time zone's offset; the zone is recorded in the file."
+              helpText={t("exports.options.timeZoneHelp")}
             />
           </div>
         </Card>
@@ -226,34 +251,35 @@ export function NewExportPage() {
           csvSeveralForms={csv && severalForms}
         />
 
-        <Card title="Before you export">
+        <Card title={t("exports.before.title")}>
           <ul className="list-disc space-y-1 pl-5 text-sm">
-            {csv ? <li>CSV is lossy: it has no documents, related records or repeating-group values, and its file name says so.</li> : null}
-            <li>The export is stored encrypted and expires 24 hours after it is ready.</li>
-            <li>A downloaded file is not encrypted on your device. Protect it as you would the records themselves.</li>
-            <li>If any included record changes before you download the export, the export is withdrawn and you start a new one.</li>
-            <li>The export is prepared while EnterpriseForms is open in a tab of this browser, and pauses when every tab is closed.</li>
+            {csv ? <li>{t("exports.before.csvLossy")}</li> : null}
+            <li>{t("exports.before.encrypted", { hours: formatter.number(EXPORT_READY_HOURS) })}</li>
+            <li>{t("exports.before.notEncryptedOnDevice")}</li>
+            <li>{t("exports.before.withdrawnOnChange")}</li>
+            <li>{t("exports.before.tabOpen")}</li>
             {data ? (
               <li>
-                This export includes {String(data.recordCount)} {Number(data.recordCount) === 1 ? "record" : "records"}
-                {!csv && documentsIncluded ? ` and ${String(data.documentCount)} ${Number(data.documentCount) === 1 ? "document" : "documents"} (${formatBytes(Number(data.documentTotalBytes))})` : ""}.
+                {!csv && documentsIncluded
+                  ? t("exports.before.includesWithDocuments", { count: Number(data.recordCount), documents: t("exports.count.documents", { count: Number(data.documentCount) }), size: formatBytes(Number(data.documentTotalBytes)) })
+                  : t("exports.before.includes", { count: Number(data.recordCount) })}
               </li>
             ) : null}
           </ul>
         </Card>
 
-        <Card title="Create the export">
+        <Card title={t("exports.create.title")}>
           <div className="flex flex-col gap-3">
             <Checkbox
-              label="Confirm with the development-only step-up"
+              label={t("exports.create.stepUp")}
               checked={stepUp}
               onCheckedChange={setStepUp}
-              helpText="Exports need a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses the export until passkey step-up is available."
+              helpText={t("exports.create.stepUpHelp")}
             />
-            {fieldMode === "chosen" && chosenIds.length === 0 ? <p className="text-sm text-muted">Choose at least one field, or export all readable fields.</p> : null}
+            {fieldMode === "chosen" && chosenIds.length === 0 ? <p className="text-sm text-muted">{t("exports.create.chooseField")}</p> : null}
             <div>
               <Button busy={create.isPending} disabled={!canSubmit || create.isPending} onClick={submit}>
-                Create export
+                {t("exports.create.submit")}
               </Button>
             </div>
             {/* The wrapper is a focus target only; the StatusMessage inside is the single alert (no nested live regions). */}
@@ -296,26 +322,28 @@ function PreviewCard({
   formNames: ReadonlyMap<string, string>;
   csvSeveralForms: boolean;
 }) {
+  const t = useText();
+  const formatter = useFormatter();
   const refresh = (
     <Button size="sm" variant="secondary" busy={loading} disabled={!scopeChosen} onClick={onRetry}>
-      Refresh preview
+      {t("exports.preview.refresh")}
     </Button>
   );
   if (!scopeChosen) {
     return (
-      <Card title="Preview">
-        <p className="text-sm text-muted">Choose what to export to see what the export would contain.</p>
+      <Card title={t("exports.preview.title")}>
+        <p className="text-sm text-muted">{t("exports.preview.chooseFirst")}</p>
       </Card>
     );
   }
   return (
-    <Card title="Preview" actions={refresh}>
+    <Card title={t("exports.preview.title")} actions={refresh}>
       {/* One short polite status (review finding 9a) instead of announcing the whole preview on every change. */}
       <p className="sr-only" role="status">
-        {loading ? "" : data ? previewSummary(data) : ""}
+        {loading ? "" : data ? previewSummary(t, data) : ""}
       </p>
       <div className="flex flex-col gap-3">
-        {loading ? <LoadingBlock label="Checking what you can export" /> : null}
+        {loading ? <LoadingBlock label={t("exports.preview.checking")} /> : null}
         {error ? (
           <StatusMessage tone="danger" title={exportErrorMessage(error).title}>
             {exportErrorMessage(error).detail}
@@ -325,35 +353,35 @@ function PreviewCard({
           <>
             <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
               <div>
-                <dt className="text-muted">Records</dt>
-                <dd className="font-semibold">{String(data.recordCount)}</dd>
+                <dt className="text-muted">{t("exports.preview.records")}</dt>
+                <dd className="font-semibold">{formatter.number(data.recordCount)}</dd>
               </div>
               <div>
-                <dt className="text-muted">Documents</dt>
-                <dd className="font-semibold">{String(data.documentCount)}</dd>
+                <dt className="text-muted">{t("exports.preview.documents")}</dt>
+                <dd className="font-semibold">{formatter.number(data.documentCount)}</dd>
               </div>
               <div>
-                <dt className="text-muted">Document size</dt>
+                <dt className="text-muted">{t("exports.preview.documentSize")}</dt>
                 <dd className="font-semibold">{formatBytes(Number(data.documentTotalBytes))}</dd>
               </div>
             </dl>
             {data.boundsHold ? null : (
-              <StatusMessage tone="warning" title="This export is too large">
-                An export holds at most {String(data.maximumRecords)} records, {String(data.maximumDocuments)} documents and {formatBytes(Number(data.maximumArtifactBytes))}. Select fewer records or leave documents out.
+              <StatusMessage tone="warning" title={t("exports.preview.tooLargeTitle")}>
+                {t("exports.preview.tooLarge", { maxRecords: formatter.number(data.maximumRecords), maxDocuments: formatter.number(data.maximumDocuments), maxSize: formatBytes(Number(data.maximumArtifactBytes)) })}
               </StatusMessage>
             )}
-            {Number(data.recordCount) === 0 ? <StatusMessage tone="info" title="There is nothing to export">You cannot find any record in this selection.</StatusMessage> : null}
+            {Number(data.recordCount) === 0 ? <StatusMessage tone="info" title={t("exports.preview.nothingTitle")}>{t("exports.preview.nothing")}</StatusMessage> : null}
             {csvSeveralForms ? (
-              <StatusMessage tone="warning" title="CSV exports one form only">
-                This selection covers several forms. Choose JSON archive, or select records of a single form.
+              <StatusMessage tone="warning" title={t("exports.preview.csvOneFormTitle")}>
+                {t("exports.preview.csvOneForm")}
               </StatusMessage>
             ) : null}
             {data.documentClassifications.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span>Document classifications:</span>
+                <span>{t("exports.preview.documentClassifications")}</span>
                 {data.documentClassifications.map((classification) => (
                   <Badge key={classification} tone={classificationTone(classification)}>
-                    {CLASSIFICATION_LABELS[classification] ?? classification}
+                    {classificationLabel(classification)}
                   </Badge>
                 ))}
               </div>
@@ -366,31 +394,34 @@ function PreviewCard({
   );
 }
 
-function previewSummary(data: ExportPreviewResponse): string {
-  const records = Number(data.recordCount);
-  const documents = Number(data.documentCount);
-  const fields = data.fields.length;
-  return `Preview updated: ${records} ${records === 1 ? "record" : "records"}, ${documents} ${documents === 1 ? "document" : "documents"}, ${fields} readable ${fields === 1 ? "field" : "fields"}${data.boundsHold ? "" : "; too large to export"}.`;
+function previewSummary(t: ExportsText, data: ExportPreviewResponse): string {
+  const parameters = {
+    records: t("exports.count.records", { count: Number(data.recordCount) }),
+    documents: t("exports.count.documents", { count: Number(data.documentCount) }),
+    fields: t("exports.count.readableFields", { count: data.fields.length }),
+  };
+  return data.boundsHold ? t("exports.preview.summary", parameters) : t("exports.preview.summaryTooLarge", parameters);
 }
 
 function FieldPicker({ fields, mode, onModeChange, selected, onToggle, formNames, severalForms }: { fields: ExportPreviewField[]; mode: "all" | "chosen"; onModeChange: (mode: "all" | "chosen") => void; selected: ReadonlySet<string>; onToggle: (fieldDefinitionId: string, on: boolean) => void; formNames: ReadonlyMap<string, string>; severalForms: boolean }) {
+  const t = useText();
   const idBase = useId();
   if (fields.length === 0) {
-    return <p className="text-sm text-muted">You can read no field of these records; each record contributes only its identifiers.</p>;
+    return <p className="text-sm text-muted">{t("exports.fields.noneReadable")}</p>;
   }
   return (
     <div className="flex flex-col gap-3">
       <RadioGroup
-        legend="Fields"
+        legend={t("exports.fields.legend")}
         value={mode}
         onValueChange={(value) => onModeChange(value === "chosen" ? "chosen" : "all")}
         options={[
-          { value: "all", label: "All readable fields" },
-          { value: "chosen", label: "Choose fields" },
+          { value: "all", label: t("exports.fields.all") },
+          { value: "chosen", label: t("exports.fields.choose") },
         ]}
-        helpText="Only fields you can read in at least one of these records are listed. Each record contains only the fields you can read in it."
+        helpText={t("exports.fields.help")}
       />
-      <ul className="flex flex-col gap-2" aria-label="Readable fields">
+      <ul className="flex flex-col gap-2" aria-label={t("exports.fields.listLabel")}>
         {fields.map((field, index) => {
           // The type, classification and record count describe the checkbox (review finding 9c), so a screen reader hears them with it.
           const metaId = `${idBase}-field-${index}`;
@@ -398,12 +429,12 @@ function FieldPicker({ fields, mode, onModeChange, selected, onToggle, formNames
             <li key={`${field.formDefinitionId}:${field.fieldDefinitionId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-line px-3 py-2">
               <div className="min-w-0 flex-1">
                 {mode === "chosen" ? <Checkbox label={field.fieldLabel} checked={selected.has(field.fieldDefinitionId)} onCheckedChange={(on) => onToggle(field.fieldDefinitionId, on)} describedBy={metaId} /> : <span className="font-medium break-words">{field.fieldLabel}</span>}
-                {severalForms ? <span className="block text-xs text-muted">{formNames.get(field.formDefinitionId) ?? "Related form"}</span> : null}
+                {severalForms ? <span className="block text-xs text-muted">{formNames.get(field.formDefinitionId) ? <FormName name={formNames.get(field.formDefinitionId)!} /> : t("exports.fields.relatedForm")}</span> : null}
               </div>
               <span id={metaId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Badge tone="neutral">{field.fieldDataType}</Badge>
-                <Badge tone={classificationTone(field.fieldClassification)}>{CLASSIFICATION_LABELS[field.fieldClassification] ?? field.fieldClassification}</Badge>
-                <span className="text-xs text-muted">readable in {String(field.recordCount)} {Number(field.recordCount) === 1 ? "record" : "records"}</span>
+                <Badge tone="neutral">{dataTypeLabel(field.fieldDataType)}</Badge>
+                <Badge tone={classificationTone(field.fieldClassification)}>{classificationLabel(field.fieldClassification)}</Badge>
+                <span className="text-xs text-muted">{t("exports.fields.readableIn", { count: Number(field.recordCount) })}</span>
               </span>
             </li>
           );
