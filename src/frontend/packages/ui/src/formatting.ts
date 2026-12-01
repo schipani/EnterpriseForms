@@ -401,4 +401,5 @@ export const formattingLanguageSource: LanguageSource = {
   getLanguage: () => active.settings.language,
   subscribe: subscribeFormatting,
   formatNumber: (value) => active.number(value),
+  formatInstant: (value) => active.instant(value),
 };

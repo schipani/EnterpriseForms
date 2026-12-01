@@ -17,7 +17,7 @@ export {
   type SupportedLanguage,
   type TextDirection,
 } from "./language";
-export { browserLanguageSource, formatCount, getLanguageSource, getRenderedLanguage, resetLanguageSource, setLanguageSource, subscribeRenderedLanguage, useRenderedLanguage, type LanguageSource } from "./source";
+export { browserLanguageSource, formatCount, formatInstant, getLanguageSource, getRenderedLanguage, resetLanguageSource, setLanguageSource, subscribeRenderedLanguage, useRenderedLanguage, type LanguageSource } from "./source";
 export { catalogParityProblems, createText, interpolate, pluralCategory, type ParityProblem, type TextApi, type TextFunction } from "./text";
 export { applyDocumentLanguage, useDocumentLanguage } from "./document";
 export {
@@ -31,4 +31,29 @@ export {
   type PreferenceChangeMessage,
   type PreferenceChannel,
 } from "./broadcast";
-export { auditText, errorText, historyText, shellText, uiText, type ShellText, type UiText } from "./catalogs";
+export { REASON_PARAMETER_TYPES, auditText, errorText, historyText, presentationText, shellText, uiText, type ReasonParameterType, type ShellText, type UiText } from "./catalogs";
+export {
+  auditActionDescription,
+  auditActionLabel,
+  auditActorNameText,
+  auditBooleanText,
+  auditDescriptionSourceText,
+  auditMetadataLabel,
+  auditPolicyText,
+  auditStatementText,
+  auditWithheldLabel,
+  authorityText,
+  classificationText,
+  comparisonLabelMissing,
+  comparisonText,
+  comparisonValueText,
+  historyActorNameText,
+  historyChangeKindText,
+  noticeSeverityText,
+  protectionModeText,
+  publishNoticeText,
+  publishStatementText,
+  statementText,
+  type AuthorityTextKind,
+  type ComparisonCodeKind,
+} from "./presentation";

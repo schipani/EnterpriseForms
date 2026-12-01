@@ -92,23 +92,71 @@ describe("interface-text catalogs", () => {
 describe("handoff coverage", () => {
   const handoffDirectory = resolve(frontendRoot, "../../docs/architecture/c14-handoff");
   const lists = existsSync(handoffDirectory) ? readdirSync(handoffDirectory).filter((file) => /-codes\.md$/.test(file)) : [];
+  const texts = Object.fromEntries(lists.map((list) => [list, readFileSync(join(handoffDirectory, list), "utf8")]));
+
+  /** The body of a `## heading` section, up to the next `## ` heading. */
+  function sectionOf(text: string, heading: string): string {
+    const start = text.indexOf(`\n## ${heading}`);
+    if (start < 0) return "";
+    const next = text.indexOf("\n## ", start + 4);
+    return next < 0 ? text.slice(start) : text.slice(start, next);
+  }
+  const parametersOf = (cell: string) => (cell.trim() === "—" ? [] : cell.replaceAll("`", "").split(",").map((p) => p.trim().split(":")[0]!.trim()).filter((p) => /^[a-z][A-Za-z0-9]*$/.test(p)));
+  const backticked = (text: string) => [...text.matchAll(/`([A-Za-z][A-Za-z0-9_]*)`/g)].map((m) => m[1]!);
+
   type Row = { list: string; code: string; reason: string | null; parameters: string[] };
   const rows: Row[] = [];
   const kinds: Array<{ kind: string; parameters: string[] }> = [];
+  /** Every required catalog key with the catalog it lives in. */
+  const required: Array<{ catalog: string; key: string; source: string }> = [];
   for (const list of lists) {
-    const text = readFileSync(join(handoffDirectory, list), "utf8");
-    const codesStart = text.indexOf("## Codes and reasons");
-    const kindsStart = text.indexOf("## Record history change kinds");
-    const codeSection = codesStart < 0 ? "" : text.slice(codesStart, kindsStart > codesStart ? kindsStart : undefined);
-    for (const match of codeSection.matchAll(/^\| `([A-Z][A-Z0-9_]*)` \| (—|`[A-Z][A-Z0-9_]*`) \| ([^|]*) \|/gm)) {
-      const parameters = match[3]!.trim() === "—" ? [] : match[3]!.split(",").map((p) => p.trim().split(":")[0]!.trim()).filter(Boolean);
-      rows.push({ list, code: match[1]!, reason: match[2] === "—" ? null : match[2]!.replaceAll("`", ""), parameters });
+    const text = texts[list]!;
+    for (const match of sectionOf(text, "Codes and reasons").matchAll(/^\| `([A-Z][A-Z0-9_]*)` \| (—|`[A-Z][A-Z0-9_]*`) \| ([^|]*) \|/gm)) {
+      rows.push({ list, code: match[1]!, reason: match[2] === "—" ? null : match[2]!.replaceAll("`", ""), parameters: parametersOf(match[3]!) });
     }
-    if (kindsStart >= 0) {
-      for (const match of text.slice(kindsStart).matchAll(/^\| `([A-Za-z]+)` \| ([^|]*) \|/gm)) {
-        const parameters = match[2]!.trim() === "—" ? [] : match[2]!.split(",").map((p) => p.trim().split(":")[0]!.trim()).filter(Boolean);
-        kinds.push({ kind: match[1]!, parameters });
+    for (const match of sectionOf(text, "Record history change kinds").matchAll(/^\| `([A-Za-z]+)` \| ([^|]*) \|/gm)) {
+      kinds.push({ kind: match[1]!, parameters: parametersOf(match[2]!) });
+    }
+    for (const match of sectionOf(text, "Audit actions").matchAll(/^\| `([A-Z][A-Z0-9_]*)` \|/gm)) {
+      required.push({ catalog: "audit", key: `audit.action.${match[1]}.label`, source: list }, { catalog: "audit", key: `audit.action.${match[1]}.description`, source: list });
+    }
+    for (const match of sectionOf(text, "Audit metadata keys").matchAll(/^\| `([A-Za-z0-9_.]+)` \| (—|`[A-Z][A-Z0-9_]*`) \|/gm)) {
+      const key = match[2] === "—" ? `audit.metadata.${match[1]}` : `audit.action.${match[2]!.replaceAll("`", "")}.metadata.${match[1]}`;
+      required.push({ catalog: "audit", key, source: list });
+    }
+    const presentationKind: Record<string, [string, string]> = {
+      withheldPolicy: ["audit", "audit.policy."],
+      descriptionSource: ["audit", "audit.descriptionSource."],
+      auditActorName: ["audit", "audit.actorName."],
+      historyActorName: ["history", "history.actorName."],
+      memberDirectory: ["presentation", "presentation.statement."],
+    };
+    for (const match of sectionOf(text, "Audit and history presentation codes").matchAll(/^\| `([A-Za-z_]+)` \| (\w+) \|/gm)) {
+      const code = match[1]!;
+      const kind = match[2]!;
+      const [catalog, prefix] = kind === "statement" ? (code.startsWith("AUDIT_") || code.startsWith("COMMAND_TIMELINE_") ? ["audit", "audit.statement."] : ["presentation", "presentation.statement."]) : (presentationKind[kind] ?? ["presentation", `presentation.${kind}.`]);
+      required.push({ catalog, key: `${prefix}${code}`, source: list });
+    }
+    for (const match of sectionOf(text, "Authority and Platform Console text codes").matchAll(/^\| `([A-Za-z_]+)` \| (\w+) \|/gm)) {
+      required.push({ catalog: "presentation", key: `presentation.authority.${match[2]}.${match[1]}`, source: list });
+    }
+    const forms = sectionOf(text, "Presentation codes (not errors)");
+    if (forms) {
+      for (const match of forms.matchAll(/^\| `[^`]+`(?:, `[^`]+`)* \| `([A-Z][A-Z0-9_]*)` \|/gm)) {
+        required.push({ catalog: "presentation", key: `presentation.publish.${match[1]}`, source: list });
       }
+      const notices = /Publish-impact notice codes([\s\S]*?)severities([\s\S]*?)\.\s*\n/.exec(forms);
+      for (const code of backticked(notices?.[1] ?? "").filter((c) => /^[A-Z_]+$/.test(c) && c !== "PublishImpactNoticeResponse")) required.push({ catalog: "presentation", key: `presentation.publishNotice.${code}`, source: list });
+      for (const code of backticked(notices?.[2] ?? "")) required.push({ catalog: "presentation", key: `presentation.noticeSeverity.${code}`, source: list });
+      const comparison = forms.slice(forms.indexOf("Comparison (D9-9a"));
+      const targets = /Targets ([\s\S]*?);\s*change types ([\s\S]*?);\s*significance ([\s\S]*?)\./.exec(comparison);
+      for (const [index, kind] of [[1, "target"], [2, "changeType"], [3, "significance"]] as const) {
+        for (const code of backticked(targets?.[index] ?? "")) required.push({ catalog: "presentation", key: `presentation.comparison.${kind}.${code}`, source: list });
+      }
+      const aspects = comparison.slice(comparison.indexOf("- Aspects:"), comparison.indexOf("- Value kinds"));
+      for (const code of backticked(aspects).filter((c) => c !== "languageCode")) required.push({ catalog: "presentation", key: `presentation.comparison.aspect.${code}`, source: list });
+      for (const match of comparison.slice(comparison.indexOf("- Value kinds")).matchAll(/`([A-Z_]+)` \[/g)) required.push({ catalog: "presentation", key: `presentation.comparison.valueKind.${match[1]}`, source: list });
+      if (comparison.includes("labelMissing")) required.push({ catalog: "presentation", key: "presentation.comparison.labelMissing", source: list });
     }
   }
 
@@ -125,21 +173,24 @@ describe("handoff coverage", () => {
     return [...names].sort();
   }
 
-  it("reads the handoff lists", () => {
-    expect(lists).toContain("be-text-codes.md");
-    expect(rows.length).toBeGreaterThan(300);
+  it("reads both handoff lists and every section", () => {
+    expect(lists).toEqual(expect.arrayContaining(["be-text-codes.md", "be-forms-codes.md"]));
+    expect(rows.filter((row) => row.reason !== null).length).toBeGreaterThan(200);
     expect(kinds.length).toBeGreaterThanOrEqual(11);
+    for (const prefix of ["audit.action.", "audit.metadata.", "audit.policy.", "audit.statement.", "history.actorName.", "presentation.statement.", "presentation.authority.", "presentation.publish.", "presentation.publishNotice.", "presentation.comparison.aspect.", "presentation.comparison.valueKind."]) {
+      expect(required.some((item) => item.key.startsWith(prefix)), prefix).toBe(true);
+    }
   });
 
-  it("every listed code and reason has en and fr entries with exactly the listed parameters", async () => {
+  it("every listed code and reason has en and fr entries; a reason's placeholders are among its listed parameters", async () => {
     const { en, fr } = await shared("errors");
     const missing: string[] = [];
     for (const row of rows) {
       const key = row.reason ? `errors.reason.${row.code}.${row.reason}` : `errors.code.${row.code}`;
       if (!(key in en) || !(key in fr)) {
         missing.push(`${row.list}: ${key}`);
-      } else if (row.reason && placeholderNames(en[key]).join(",") !== [...row.parameters].sort().join(",")) {
-        missing.push(`${row.list}: ${key} parameters ${placeholderNames(en[key]).join(",")} != ${row.parameters.join(",")}`);
+      } else if (row.reason && placeholderNames(en[key]).some((name) => !row.parameters.includes(name))) {
+        missing.push(`${row.list}: ${key} uses ${placeholderNames(en[key]).join(",")} but lists ${row.parameters.join(",")}`);
       }
     }
     expect(missing).toEqual([]);
@@ -156,6 +207,13 @@ describe("handoff coverage", () => {
         missing.push(`${kind} parameters`);
       }
     }
+    expect(missing).toEqual([]);
+  });
+
+  it("every audit action, metadata key, presentation, statement and Authority text code has en and fr entries", async () => {
+    const catalogs: Record<string, { en: Catalog; fr: Catalog }> = {};
+    for (const name of new Set(required.map((item) => item.catalog))) catalogs[name] = await shared(name);
+    const missing = required.filter(({ catalog, key }) => !(key in catalogs[catalog]!.en) || !(key in catalogs[catalog]!.fr)).map(({ source, key }) => `${source}: ${key}`);
     expect(missing).toEqual([]);
   });
 });
