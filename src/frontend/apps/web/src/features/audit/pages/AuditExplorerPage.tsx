@@ -207,7 +207,7 @@ function eventColumns(t: AuditText) {
       render: (row: AuditExplorerEventResponse) => (
         <span className="flex flex-col">
           <span>
-            <AuditActionName action={row.action} serverLabel={row.actionLabel} />
+            <AuditActionName action={row.action} serverLabel={row.actionLabel} recognized={row.recognized} />
           </span>
           <span className="font-mono text-help text-muted">{row.action}</span>
           {!row.recognized ? <Badge tone="warning">{t("audit.explorer.notInCatalog")}</Badge> : null}
@@ -228,7 +228,7 @@ function eventColumns(t: AuditText) {
           to="/app/security/audit/$auditEventId"
           params={{ auditEventId: row.auditEventId }}
           className="underline underline-offset-4"
-          aria-label={t("audit.explorer.openEvent", { action: auditActionText(row.action, row.actionLabel), time: formatInstant(row.occurredOn) })}
+          aria-label={t("audit.explorer.openEvent", { action: auditActionText(row.action, row.actionLabel, row.recognized), time: formatInstant(row.occurredOn) })}
         >
           {t("audit.common.open")}
         </Link>

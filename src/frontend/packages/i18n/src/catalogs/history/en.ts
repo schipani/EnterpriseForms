@@ -17,4 +17,7 @@ export const en = {
   "history.changeKind.DocumentRemoved": "Document removed",
   "history.changeKind.Restored": "Restored an earlier version",
   "history.changeKind.Restored.withParameters": "Restored version {restoredFromVersion}",
+  "history.actorName.Directory": "The user's directory display name (user content, shown as given)",
+  "history.actorName.UnknownUser": "Unknown user",
+  "history.actorName.ProtectionMigrationSystem": "System (field protection update)",
 } as const satisfies Catalog;

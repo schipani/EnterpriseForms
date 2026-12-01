@@ -50,7 +50,7 @@ never field values (those are in `records/*.json` and the CSV).
 
 | Property | Content |
 |---|---|
-| `schemaVersion` | `1` |
+| `schemaVersion` | `2` (written since C14); `1` (C12 manifests, still read and verified) — see “Schema versions” below |
 | `exportJobId`, `organizationId`, `exportAuthorizationId`, `requestedByUserId` | must equal the Authority's authorization row |
 | `intent`, `format` | `AuthorizedProjection`; `JsonArchive` or `Csv` |
 | `createdOn` | UTC creation time |
@@ -58,7 +58,7 @@ never field values (those are in `records/*.json` and the CSV).
 | `authorizationRevision` | the authorization revision at publication (between the resolution revision and the current one) |
 | `valueConventions` | `{ "valueFormat": "Invariant", "dateTimeTimeZone": "<IANA id chosen at submission>" }` |
 | `identityMapping` | `{ "identifierScope": "OrganizationLocalAuthority", "reimportRequiresIdentityMapping": true }` (PB-13; re-import is Phase C13) |
-| `fields[]` | `fieldDefinitionId`, `formDefinitionId`, `fieldLabel` (layout label), `fieldDataType`, `fieldClassification` |
+| `fields[]` | `fieldDefinitionId`, `formDefinitionId`, `fieldLabel` (layout label, in the source language), `fieldDataType`, `fieldClassification`; schema 2: `labelLanguage` (the language of `fieldLabel`) |
 | `records[]` | `formRecordId`, `formDefinitionId`, `formVersionId`, `contentRevision`, `committedOperationId`, `merkleRoot` and `leafCount` (complete projections only, otherwise absent), `items[]`, `documents[]`, `childFormRecordIds[]` |
 | `records[].items[]` | `itemKind` (`FieldValue` or `FieldSelection`), `itemId` (the leaf id), `fieldDefinitionId`, `formRecordGroupId` (null at top level) |
 | `records[].documents[]` | `fileAttachmentId`, `versionNumber` |
@@ -66,6 +66,23 @@ never field values (those are in `records/*.json` and the CSV).
 | `entries[]` | `entryName` (built from ids; no leading `/`, `\`, control characters, empty, `.` or `..` segments), `sha256`, `byteLength` |
 | `lossy` | `true` exactly for `Csv` |
 | `csvContentSha256` | the CSV content digest for `Csv` (equal to the bind request's), `null` otherwise |
+| `formVersions[]` | schema 2 only: `formDefinitionId`, `formVersionId`, `labelLanguage` — every form version of `records[]` exactly once |
+
+**Schema versions (C14, OD-C14-8 A, AC-C14-13).** Labels (field labels in `fields[]`, CSV headers, `layouts/*.json`) are always the
+invariant **source** labels of the exported version, whatever the requester's interface or form display language. Schema 2 records their
+language: `formVersions[].labelLanguage` is the version's layout `sourceLanguage` (`en` for layouts before schema 3), and
+`fields[].labelLanguage` is the language of the version the field's label was taken from. Both are business claims like the labels
+themselves (the Authority does not hold translations, OD-C14-10 A) and are integrity-protected like the rest of the manifest: the
+Authority signs `manifestSha256` over the exact bytes.
+
+- Schema 1 manifests carry neither property; the new members are omitted when null, so a schema 1 manifest serializes to exactly its C12
+  bytes and every C12 seal (`manifestSha256`) still verifies (pinned vector: `ExportManifestSchemaVersionTests` in
+  `tests/integrity/EnterpriseForms.Integrity.Tests`).
+- The strict reader (`ExportManifestJsonV1.Parse`) accepts schema 1 and 2 and refuses any mixture: a schema 1 manifest with a label
+  language, a schema 2 manifest without `formVersions` or a field `labelLanguage`, a `formVersions` list that differs from the versions of
+  `records[]` or repeats one, a value that is not a language tag, and any other `schemaVersion`.
+- The Authority's Bind publication and the archive import reader accept both versions; the statement format (`ExportManifestSealV1`) is
+  unchanged.
 
 **What the Authority checks before signing** (§3.8.1 checks 1–7): its authorization row (user, organization, job, not revoked or expired,
 current session binding); the record set, Authority-bound forms and committed operations; Merkle roots and leaf counts against the

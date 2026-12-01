@@ -82,7 +82,12 @@ const requestDetail: Body = {
   replacesRequestId: null,
   statementJson: '{"statement_version":2}',
   statementSha256: SHA,
-  consequences: ["person-1 becomes a member with the designer role."],
+  consequences: ["person-1 (https://test-idp.enterpriseforms.invalid) becomes a member (English).", "A future consequence the Console does not know yet."],
+  consequenceItems: [
+    { code: "MEMBERSHIP_GRANTED", parameters: { subjectIdentifier: "person-1", issuerUri: ISSUER, organizationDisplayName: "Northwind Crown Office (synthetic)", role: "Designer" } },
+    { code: "SOME_FUTURE_CONSEQUENCE", parameters: {} },
+  ],
+  evidenceAssuranceMode: "SyntheticDevelopment",
   approvals: [],
   myEligibility: { canApprove: false, canReject: true, canWithdraw: false, refusalCode: "OPERATOR_ALREADY_APPROVED", refusalDetail: "english detail" },
   evidenceAssurance: "SyntheticDevelopment (development-only operator keys; not two-human approval evidence)",
@@ -148,7 +153,7 @@ const onboardingDetail: Body = {
   approvalsRequired: 2,
   statementJson: '{"statement_version":1}',
   statementSha256: SHA,
-  keyCustody: { keyName: "org-key-harbour", status: "Invalid", detail: "the key is not an HMAC key" },
+  keyCustody: { keyName: "org-key-harbour", status: "Invalid", detail: "the key is not an HMAC key", detailCode: "KEY_NOT_HMAC" },
   activation: null,
   myEligibility: {
     canApprove: false,
@@ -246,7 +251,7 @@ function installFetch({ signedIn = true, extra }: { signedIn?: boolean; extra?: 
             ? { status: 200, body: sessionBody() }
             : { status: 401, body: { errorCode: "SESSION_REQUIRED", detail: "x" } }
           : path === "/session/development-operators"
-            ? { status: 200, body: { operators: [{ subjectIdentifier: "dev-platform-operator-morgan", displayName: "Morgan Operator (synthetic)", issuerUri: "https://x" }], authenticationMode: "SyntheticDevelopment", environmentNotice: "x" } }
+            ? { status: 200, body: { operators: [{ subjectIdentifier: "dev-platform-operator-morgan", displayName: "Morgan Operator (synthetic)", issuerUri: "https://x" }], authenticationMode: "English mode", environmentNotice: "English notice", authenticationModeCode: "SyntheticDevelopment", environmentNoticeCode: "DEVELOPMENT_OPERATORS_SYNTHETIC" } }
             : path === "/membership-requests"
               ? { status: 200, body: { items: [requestItem], totalCount: 1, nextCursor: null, limit: 15, status: "needs_decision", journal: {}, evidenceAssurance: "x", correlationId: "x" } }
               : path === `/organizations/${ORG}/membership-requests/${REQUEST}`
@@ -316,6 +321,7 @@ describe("French rendering of every Console page (AC-C14-21)", () => {
     expect(document.documentElement.lang).toBe("fr");
     expect(await screen.findByRole("button", { name: "Se connecter en tant que Morgan Operator (synthetic)" })).toBeInTheDocument();
     expect(screen.getByText(text(fr["console.authenticationMode.SyntheticDevelopment"]))).toBeInTheDocument();
+    expect(screen.getByText(text(fr["console.environmentNotice.DEVELOPMENT_OPERATORS_SYNTHETIC"]))).toBeInTheDocument();
     expect(document.title).toBe(`${fr["console.shell.pageTitle.signIn"]} — Console de plateforme`);
   });
 
@@ -339,8 +345,11 @@ describe("French rendering of every Console page (AC-C14-21)", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: fr["console.review.heading"] })).toBeInTheDocument();
     expect(await screen.findByText("joins the intake team")).toBeInTheDocument();
-    const consequence = screen.getByText("person-1 becomes a member with the designer role.");
-    expect(consequence.closest("[lang]")?.getAttribute("lang")).toBe("en");
+    // A known consequence code renders in French; an unknown one falls back to its English twin, marked lang="en".
+    expect(screen.getByText(text("person-1 (https://test-idp.enterpriseforms.invalid) devient membre de «\u00a0Northwind Crown Office (synthetic)\u00a0» avec le rôle de concepteur."))).toBeInTheDocument();
+    expect(screen.queryByText(/becomes a member \(English\)/)).not.toBeInTheDocument();
+    const fallback = screen.getByText("A future consequence the Console does not know yet.");
+    expect(fallback.closest("[lang]")?.getAttribute("lang")).toBe("en");
     expect(screen.getByText(text(fr["console.assurance.SyntheticDevelopment"]))).toBeInTheDocument();
     expect(screen.getByText(text(`Approuver est indisponible : ${fr["console.error.alreadyApproved.message"]}`))).toBeInTheDocument();
     expect(screen.queryByText(/english detail/)).not.toBeInTheDocument();
@@ -386,6 +395,18 @@ describe("French rendering of every Console page (AC-C14-21)", () => {
     expect(await screen.findByText(fr["console.common.fixFields.title"])).toBeInTheDocument();
     second.unmount();
 
+    // A coded dry-run warning renders from the catalog (CheckOutcome is shared by onboarding and recovery).
+    const { CheckOutcome } = await import("../pages/OnboardingNewPage");
+    const outcome = render(
+      <CheckOutcome
+        check={{ eligible: true, refusalCode: null, refusalDetail: null, warnings: ["Only 2 initial owners (English)."], warningItems: [{ code: "FEWER_THAN_RECOMMENDED_OWNERS", parameters: { count: 2, recommended: 3 } }] }}
+        passedNoWarnings="-"
+      />,
+    );
+    expect(within(outcome.container).getByText(text("Seulement 2 propriétaires initiaux\u00a0: 3 sont recommandés, car avec deux propriétaires, aucun ne pourra ensuite être retiré ni désactivé."))).toBeInTheDocument();
+    expect(within(outcome.container).queryByText(/English/)).not.toBeInTheDocument();
+    outcome.unmount();
+
     window.history.replaceState(null, "", `/platform/onboarding/${REQUEST}`);
     render(<App />);
     expect(await screen.findByRole("heading", { name: fr["console.onboardingDetail.heading"] })).toBeInTheDocument();
@@ -394,7 +415,8 @@ describe("French rendering of every Console page (AC-C14-21)", () => {
     expect(screen.getByText(/Initialiser est indisponible/)).toBeInTheDocument();
     expect(screen.getByText(text(`Motif : ${fr["console.closureReason.WithdrawnByOperator"]}`))).toBeInTheDocument();
     expect(screen.getByText(text("Vérifié par : Rappel par le soutien · référence TICKET-1"))).toBeInTheDocument();
-    expect(screen.getByText("the key is not an HMAC key").closest("[lang]")?.getAttribute("lang")).toBe("en");
+    expect(screen.getByText(text(fr["console.keyCustodyDetail.KEY_NOT_HMAC"]), { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText("the key is not an HMAC key")).not.toBeInTheDocument();
   });
 
   it("owner recovery queue, new recovery case (with the member picker) and recovery case", async () => {

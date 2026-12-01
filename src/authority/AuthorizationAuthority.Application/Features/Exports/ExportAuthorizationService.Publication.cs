@@ -185,7 +185,8 @@ public sealed partial class ExportAuthorizationService
 
         // (1)/(7) The manifest's own ids and conventions.
         var csv = authorization.ExportFormatName == ExportFormats.Csv;
-        if (manifest.SchemaVersion != ExportManifestJsonV1.SchemaVersion || manifest.ExportJobId != authorization.ExportJobId || manifest.OrganizationId != state.OrganizationId
+        // C14: schema 1 (C12) and schema 2 (adds the source-label languages, a business claim like the labels themselves) are accepted.
+        if (!ExportManifestJsonV1.IsSupportedSchemaVersion(manifest.SchemaVersion) || manifest.ExportJobId != authorization.ExportJobId || manifest.OrganizationId != state.OrganizationId
             || manifest.ExportAuthorizationId != authorization.ExportAuthorizationId || manifest.RequestedByUserId != authorization.RequestedByAuthorityUserId
             || manifest.Intent != authorization.ExportIntentName || manifest.Format != authorization.ExportFormatName)
         {

@@ -553,7 +553,7 @@ public static class ArchiveImportReader
             throw Invalid("the manifest lists a record twice", index);
         }
 
-        if (manifest.SchemaVersion != ExportManifestJsonV1.SchemaVersion || manifest.OrganizationId != statement.OrganizationId || manifest.ExportJobId != statement.ExportJobId
+        if (!ExportManifestJsonV1.IsSupportedSchemaVersion(manifest.SchemaVersion) || manifest.OrganizationId != statement.OrganizationId || manifest.ExportJobId != statement.ExportJobId
             || manifest.ExportAuthorizationId != statement.ExportAuthorizationId || manifest.RequestedByUserId != statement.RequestedByUserId
             || manifest.Format != ExportFormats.JsonArchive || manifest.Lossy || manifest.CsvContentSha256 is not null
             || manifest.RecordSetDigest != statement.RecordSetDigest || recordSetDigest != statement.RecordSetDigest)

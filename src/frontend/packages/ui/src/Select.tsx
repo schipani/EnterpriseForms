@@ -5,7 +5,9 @@ import { FieldShell } from "./Field";
 
 export interface SelectOption {
   value: string;
-  label: string;
+  label: ReactNode;
+  /** Plain text of a node `label`, for typeahead and filtering (C14: labels may carry marked language fragments). */
+  textValue?: string | undefined;
   /** Language and direction of the label when it is not in the interface language (e.g. a language's native name, AC-C14-26). */
   lang?: string | undefined;
   dir?: "ltr" | "rtl" | undefined;
@@ -15,14 +17,14 @@ export interface SelectOption {
 }
 
 export interface SelectProps {
-  label: string;
+  label: ReactNode;
   value: string | undefined;
   onValueChange: (value: string) => void;
   options: SelectOption[];
   placeholder?: string | undefined;
-  helpText?: string | undefined;
-  note?: string | undefined;
-  error?: string | undefined;
+  helpText?: ReactNode | undefined;
+  note?: ReactNode | undefined;
+  error?: ReactNode | undefined;
   required?: boolean | undefined;
   disabled?: boolean | undefined;
   name?: string | undefined;
@@ -41,7 +43,7 @@ export function Select({ label, value, onValueChange, options, placeholder, help
             id={inputId}
             aria-describedby={describedBy}
             aria-invalid={invalid || undefined}
-            className="flex min-h-control w-full items-center justify-between gap-2 rounded-control border border-input bg-surface px-3 py-2 text-left text-control text-body data-[placeholder]:text-muted disabled:cursor-not-allowed disabled:bg-page disabled:text-muted aria-[invalid=true]:border-danger"
+            className="flex min-h-control w-full items-center justify-between gap-2 rounded-control border border-input bg-surface px-3 py-2 text-start text-control text-body data-[placeholder]:text-muted disabled:cursor-not-allowed disabled:bg-page disabled:text-muted aria-[invalid=true]:border-danger"
           >
             <RadixSelect.Value placeholder={placeholder ?? t("ui.select.placeholder")} />
             <RadixSelect.Icon aria-hidden="true">
@@ -54,12 +56,12 @@ export function Select({ label, value, onValueChange, options, placeholder, help
             <RadixSelect.Content position="popper" sideOffset={4} className="z-50 max-h-96 min-w-[var(--radix-select-trigger-width)] overflow-auto rounded-control border border-input bg-surface p-1 shadow-lg">
               <RadixSelect.Viewport>
                 {options.map((option) => (
-                  <RadixSelect.Item key={option.value} value={option.value} {...(option.disabled !== undefined ? { disabled: option.disabled } : {})} className="flex min-h-10 cursor-default select-none items-center rounded-control px-3 py-2 text-control text-body outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground">
+                  <RadixSelect.Item key={option.value} value={option.value} {...(option.disabled !== undefined ? { disabled: option.disabled } : {})} {...(option.textValue !== undefined ? { textValue: option.textValue } : {})} className="flex min-h-10 cursor-default select-none items-center rounded-control px-3 py-2 text-control text-body outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground">
                     <RadixSelect.ItemText {...(option.lang ? { lang: option.lang } : {})} {...(option.dir ? { dir: option.dir } : {})}>
                       {option.label}
                     </RadixSelect.ItemText>
-                    {option.trailing ? <span className="ml-3">{option.trailing}</span> : null}
-                    <RadixSelect.ItemIndicator className="ml-auto pl-2" aria-hidden="true">
+                    {option.trailing ? <span className="ms-3">{option.trailing}</span> : null}
+                    <RadixSelect.ItemIndicator className="ms-auto ps-2" aria-hidden="true">
                       <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="3">
                         <path d="M3 8.5l3.2 3L13 4.5" />
                       </svg>

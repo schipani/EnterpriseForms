@@ -20,7 +20,8 @@ public sealed record DashboardRecordStatisticsResponse(
     string TimeZoneId,
     IReadOnlyList<RecordActivityBucketResponse> Activity,
     long AuthorizationRevision,
-    string ScopeStatement);
+    string ScopeStatement,
+    string? ScopeStatementCode = null);
 
 /// <summary>One time bucket of the upload-activity chart (the caller's own upload sessions, by outcome group).</summary>
 public sealed record UploadActivityBucketResponse(string BucketStartDate, int BucketDayCount, int InProgressUploadCount, int CompletedUploadCount, int FailedUploadCount, int CancelledUploadCount);

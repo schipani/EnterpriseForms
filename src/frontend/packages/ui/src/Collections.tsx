@@ -41,10 +41,25 @@ export interface PagerProps {
   label: string;
   /** Plural noun for the count, e.g. "uploads" (pass it in the interface language); defaults to the catalog's "results". */
   noun?: string;
+  /**
+   * The position text in the caller's own catalog (C14, R-CONSOLE-1): a language cannot always build this sentence by inserting a
+   * noun into a template, so a caller with its own plural message renders the whole summary. Without it the shared catalog's
+   * summary with `noun` is used.
+   */
+  summary?: ((range: PagerRange) => ReactNode) | undefined;
+}
+
+/** The numbers a pager summary needs: first and last row shown (0 when empty), total rows, current page and page count. */
+export interface PagerRange {
+  first: number;
+  last: number;
+  total: number;
+  page: number;
+  pages: number;
 }
 
 /** Independent server-side pagination for one list: position, totals, Previous/Next disabled at the ends. */
-export function Pager({ pageStart, itemCount, totalCount, pageSize, hasPrevious, hasNext, onPrevious, onNext, busy = false, label, noun: nounProp }: PagerProps) {
+export function Pager({ pageStart, itemCount, totalCount, pageSize, hasPrevious, hasNext, onPrevious, onNext, busy = false, label, noun: nounProp, summary }: PagerProps) {
   const t = uiText.useText();
   const noun = nounProp ?? t("ui.pager.results");
   const pages = Math.max(1, Math.ceil(totalCount / Math.max(1, pageSize)));
@@ -53,9 +68,15 @@ export function Pager({ pageStart, itemCount, totalCount, pageSize, hasPrevious,
   return (
     <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-help text-muted" aria-live="polite">
-        {totalCount === 0 ? t("ui.pager.none", { noun }) : t("ui.pager.showing", { first: pageStart, last, total: totalCount, noun })}
-        <span aria-hidden="true"> · </span>
-        <span>{t("ui.pager.page", { page, pages })}</span>
+        {summary ? (
+          summary({ first: totalCount === 0 ? 0 : pageStart, last, total: totalCount, page, pages })
+        ) : (
+          <>
+            {totalCount === 0 ? t("ui.pager.none", { noun }) : t("ui.pager.showing", { first: pageStart, last, total: totalCount, noun })}
+            <span aria-hidden="true"> · </span>
+            <span>{t("ui.pager.page", { page, pages })}</span>
+          </>
+        )}
       </p>
       <div className="flex gap-2">
         <Button variant="secondary" size="sm" disabled={!hasPrevious || busy} onClick={onPrevious}>

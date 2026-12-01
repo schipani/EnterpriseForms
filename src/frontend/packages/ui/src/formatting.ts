@@ -305,6 +305,23 @@ export function zoneOffsetMinutes(timeZone: string, instant: Date): number {
   return Math.round((asUtc - Math.floor(instant.getTime() / 1000) * 1000) / 60000);
 }
 
+/**
+ * The localized generic name of a time zone (e.g. "Eastern Time" / « heure de l'Est ») in `language` (default: the rendered
+ * interface language), from the browser's own CLDR data (no service); undefined when the runtime has none. Display only: the stored
+ * value is always the IANA id, which callers show beside the name (C14 §3.3).
+ */
+export function timeZoneGenericName(ianaTimeZoneId: string, language: string = renderedInterfaceLanguage(active.settings.language), instant: Date = new Date()): string | undefined {
+  if (!isValidTimeZone(ianaTimeZoneId)) {
+    return undefined;
+  }
+  try {
+    const part = new Intl.DateTimeFormat(language, { timeZone: ianaTimeZoneId, timeZoneName: "longGeneric" }).formatToParts(instant).find((p) => p.type === "timeZoneName");
+    return part?.value || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Display-only label such as "UTC−05:00" for the offset in force at the reference instant (it changes with DST, so it is never stored). */
 export function zoneOffsetLabel(timeZone: string, instant: Date): string {
   const minutes = zoneOffsetMinutes(timeZone, instant);
@@ -401,4 +418,5 @@ export const formattingLanguageSource: LanguageSource = {
   getLanguage: () => active.settings.language,
   subscribe: subscribeFormatting,
   formatNumber: (value) => active.number(value),
+  formatInstant: (value) => active.instant(value),
 };

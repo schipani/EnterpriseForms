@@ -89,3 +89,12 @@ below; the orchestrator routes each request to its owner.
 - Each L-WEB-2 feature keeps its own form-name helper, `features/<feature>/i18n/formName.tsx` (`FormName`, `formNameText`,
   `selectFormName`), because features may not import each other's internals. A shared helper can replace them later.
 - French text is Claude-drafted Development/Test text; the human Canadian French review is C19.
+
+## Status after merging c14/integration 203bed5b (commit 91a21ea1)
+
+- R-L-WEB-2-1 (`sharedEdit`) and R-L-WEB-2-2 (`trustNoteCode`): delivered by L-BE-TEXT and used — resolved.
+- R-L-WEB-2-6 (shared audit catalog): `auditText` is used for action names and descriptions, per-action metadata and withheld
+  labels, policies and booleans — resolved. Statements stay in the audit feature catalog (the shared catalog has none).
+- R-L-WEB-2-3: the timeline detail keys, withheld fields, sources, evidence bases and reporters now have codes in the handoff
+  list but no shared catalog entries yet; the audit feature still shows them as English fallbacks marked `lang="en"`.
+- Form names now follow the viewer's resolved language preference (I-C14-7), not the interface language.

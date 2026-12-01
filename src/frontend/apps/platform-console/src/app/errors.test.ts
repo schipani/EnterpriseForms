@@ -5,6 +5,7 @@ import { en } from "../i18n/en";
 import { fr } from "../i18n/fr";
 import { bindConsoleLanguage, chooseConsoleLanguage, reloadConsoleLanguageChoice } from "../i18n/language";
 import { CONSOLE_ERROR_CODES, describeError, ERROR_GROUPS, errorKeys, FALLBACK_GROUPS, refusalMessage } from "./errors";
+import { codedList, codedText, environmentNoticeText, keyCustodyDetail, modeText } from "./format";
 
 /**
  * Console error catalog coverage (Phase C14 §3.3, AC-C14-03/04/21): every code the Console can receive has an English and a
@@ -191,5 +192,119 @@ describe("describeError", () => {
     expect(refusalMessage(null)).toBeNull();
     chooseConsoleLanguage("fr");
     expect(refusalMessage("OPERATOR_ALREADY_APPROVED")).toBe(fr["console.error.alreadyApproved.message"]);
+  });
+});
+
+/**
+ * Coded server texts (phase 4, R-CONSOLE-2): every consequence, warning and key-custody detail code of the Authority's
+ * `AuthorityTextCodes`, every `AssuranceModes` code and the BFF's authentication-mode and environment-notice codes have English and
+ * French Console catalog entries; parameters fill every placeholder; an unknown code falls back to the marked English text.
+ */
+function authorityTextCodes(): Record<"consequence" | "warning" | "keyCustodyDetail" | "assurance", string[]> {
+  const source = fs.readFileSync(toPath(new URL("src/authority/AuthorizationAuthority.Contracts/V1/TextCodeContracts.cs", repositoryRoot)), "utf8");
+  const result = { consequence: [] as string[], warning: [] as string[], keyCustodyDetail: [] as string[], assurance: [] as string[] };
+  let section: keyof typeof result | null = null;
+  for (const line of source.split("\n")) {
+    if (/class AssuranceModes/.test(line)) section = "assurance";
+    else if (/class AuthorityTextCodes/.test(line)) section = null;
+    else if (/\/\/ Consequences/.test(line)) section = "consequence";
+    else if (/\/\/ Dry-run warnings/.test(line)) section = "warning";
+    else if (/\/\/ Key custody/.test(line)) section = "keyCustodyDetail";
+    else if (/\/\/ Protection attestation/.test(line)) section = null; // a web-app statement, not shown by the Console
+    const constant = /public const string \w+ = "([A-Za-z_]+)";/.exec(line);
+    if (constant && section) result[section].push(constant[1]!);
+  }
+  return result;
+}
+
+const SAMPLE_PARAMETERS = {
+  subjectIdentifier: "person-1",
+  issuerUri: "https://idp.example.invalid",
+  organizationDisplayName: "Harbour Legal",
+  role: "Designer",
+  ownerUserId: "01a194d8-0000-7000-8000-000000000001",
+  expiresOn: "2099-11-06T12:00:00Z",
+  count: 2,
+  recommended: 3,
+  assuranceMode: "SyntheticDevelopment",
+  incidentReference: "INC-1",
+  removedCount: 1,
+  organizationCount: 4,
+};
+
+describe("Coded server texts (R-CONSOLE-2)", () => {
+  it("has English and French entries for every Authority text code, assurance mode and BFF code", () => {
+    const codes = authorityTextCodes();
+    expect(codes.consequence.length).toBeGreaterThanOrEqual(11);
+    expect(codes.warning.length).toBeGreaterThanOrEqual(3);
+    expect(codes.keyCustodyDetail.length).toBeGreaterThanOrEqual(7);
+    expect(codes.assurance).toEqual(expect.arrayContaining(["SyntheticDevelopment", "None"]));
+    const bff = fs.readFileSync(toPath(new URL("src/platform-console/EnterpriseForms.PlatformConsole/Features/Session/SessionEndpoints.cs", repositoryRoot)), "utf8");
+    const authenticationMode = /AuthenticationModeCode = "(\w+)"/.exec(bff)?.[1];
+    const environmentNotice = /EnvironmentNoticeCode = "(\w+)"/.exec(bff)?.[1];
+    const keys = [
+      ...codes.consequence.map((c) => `console.consequence.${c}`),
+      ...codes.warning.map((c) => `console.warning.${c}`),
+      ...codes.keyCustodyDetail.map((c) => `console.keyCustodyDetail.${c}`),
+      ...codes.assurance.flatMap((c) => [`console.assurance.${c}`, `console.assuranceName.${c}`]),
+      `console.authenticationMode.${authenticationMode}`,
+      `console.environmentNotice.${environmentNotice}`,
+      "console.consequenceRole.None",
+      "console.consequenceRole.Designer",
+    ];
+    for (const key of keys) {
+      for (const language of ["en", "fr"] as const) {
+        const message = catalog[language][key];
+        expect(typeof message === "string" && message.trim().length > 0, `${language} ${key}`).toBe(true);
+      }
+    }
+  });
+
+  it("fills every placeholder of every consequence and warning in both languages", () => {
+    const codes = authorityTextCodes();
+    for (const language of ["en", "fr"] as const) {
+      chooseConsoleLanguage(language);
+      for (const [area, list] of [["consequence", codes.consequence], ["warning", codes.warning]] as const) {
+        for (const code of list) {
+          const text = codedText(area, { code, parameters: SAMPLE_PARAMETERS });
+          expect(text, `${language} ${area} ${code}`).not.toBeNull();
+          expect(text, `${language} ${area} ${code}`).not.toMatch(/\{\w+\}/);
+        }
+      }
+    }
+  });
+
+  it("renders codes in the rendered language, formats parameters and falls back to the marked English text for an unknown code", () => {
+    chooseConsoleLanguage("fr");
+    const list = codedList(
+      "consequence",
+      [
+        { code: "MEMBERSHIP_GRANTED", parameters: { subjectIdentifier: "person-1", issuerUri: "https://idp", organizationDisplayName: "Harbour Legal", role: "Designer" } },
+        { code: "APPROVALS_REQUIRED_PLATFORM_OPERATORS", parameters: { count: 2, assuranceMode: "SyntheticDevelopment" } },
+        { code: "SOME_FUTURE_CONSEQUENCE", parameters: {} },
+        { code: "REQUESTED_BY_OWNER", parameters: { ownerUserId: "u-1" } },
+      ],
+      ["English 1", "English 2", "English 3", "English 4"],
+    );
+    expect(list[0]).toEqual({ text: "person-1 (https://idp) devient membre de «\u00a0Harbour Legal\u00a0» avec le rôle de concepteur.", english: false });
+    expect(list[1]!.text).toContain("preuve de développement synthétique");
+    expect(list[1]!.english).toBe(false);
+    expect(list[2]).toEqual({ text: "English 3", english: true });
+    expect(list[3]).toEqual({ text: "English 4", english: true }); // a missing parameter never leaves a placeholder on screen
+    expect(codedList("warning", null, ["Legacy warning"])).toEqual([{ text: "Legacy warning", english: true }]);
+    expect(codedText("warning", { code: "FEWER_THAN_RECOMMENDED_OWNERS", parameters: { count: 2, recommended: 3, extra: { nested: true } } })).toBeNull();
+  });
+
+  it("renders key custody details, modes and the environment notice from codes, else the marked English", () => {
+    chooseConsoleLanguage("fr");
+    expect(keyCustodyDetail("KEY_NOT_HMAC", "the key is not an HMAC key")).toEqual({ text: fr["console.keyCustodyDetail.KEY_NOT_HMAC"], english: false });
+    expect(keyCustodyDetail("FUTURE_DETAIL", "some English detail")).toEqual({ text: "some English detail", english: true });
+    expect(keyCustodyDetail(null, null)).toBeNull();
+    expect(modeText("assurance", "None", "None (not available)")).toEqual({ text: fr["console.assurance.None"], english: false });
+    expect(modeText("assurance", "FutureMode", "FutureMode (described)")).toEqual({ text: "FutureMode (described)", english: true });
+    expect(modeText("assurance", null, "SyntheticDevelopment (development-only operator keys)").english).toBe(false);
+    expect(modeText("authenticationMode", "SyntheticDevelopment", "x")).toEqual({ text: fr["console.authenticationMode.SyntheticDevelopment"], english: false });
+    expect(environmentNoticeText("DEVELOPMENT_OPERATORS_SYNTHETIC", "x").english).toBe(false);
+    expect(environmentNoticeText("FUTURE_NOTICE", "English notice")).toEqual({ text: "English notice", english: true });
   });
 });

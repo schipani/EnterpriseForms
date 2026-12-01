@@ -6,6 +6,7 @@ import {
   createFormatter,
   formattingLanguageSource,
   setActiveFormatting,
+  timeZoneGenericName,
   instantToLocalDateTime,
   isValidTimeZone,
   localDateTimeToInstant,
@@ -223,5 +224,13 @@ describe("interface language (Phase C14 §3.1)", () => {
     expect(formattingLanguageSource.formatNumber?.(1234)).toBe(createFormatter({ ...FALLBACK_SETTINGS, numberLocale: "fr-CA" }).number(1234));
     unsubscribe();
     setActiveFormatting(FALLBACK_SETTINGS);
+  });
+});
+
+describe("timeZoneGenericName (C14 §3.3)", () => {
+  it("names a zone in the requested language from the runtime's data; an invalid id has no name", () => {
+    expect(timeZoneGenericName("America/Toronto", "en")).toMatch(/Eastern/);
+    expect(timeZoneGenericName("America/Toronto", "fr")).toMatch(/Est/);
+    expect(timeZoneGenericName("Not/AZone", "en")).toBeUndefined();
   });
 });
