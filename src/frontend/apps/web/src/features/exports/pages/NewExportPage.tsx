@@ -1,3 +1,4 @@
+import { usePreferenceLanguage } from "@enterpriseforms/form-renderer";
 import type { CreateExportRequest, ExportFormat, FormDefinitionSummaryResponse, ExportPreviewField, ExportPreviewResponse, ExportScopeRequest } from "@enterpriseforms/api-client";
 import { OperationError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Card, Checkbox, LoadingBlock, PageHeader, RadioGroup, SearchableSelect, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
@@ -54,6 +55,8 @@ function withElement(sentence: string, element: ReactNode): ReactNode {
 }
 
 export function NewExportPage() {
+  // Phase C14: subscribes to the language preference so form-name options follow a change.
+  const preference = usePreferenceLanguage();
   const t = useText();
   const formatter = useFormatter();
   const api = useApi();
@@ -196,7 +199,7 @@ export function NewExportPage() {
               {forms.isPending ? <LoadingBlock label={t("exports.scope.loadingForms")} /> : null}
               {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
               {forms.data ? (
-                <Select label={t("exports.scope.formLabel")} value={pickedForm} placeholder={t("exports.scope.formPlaceholder")} options={forms.data.map((form) => (form.formDefinitionName ? { value: form.formDefinitionId, ...formNameOption(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) } : { value: form.formDefinitionId, label: t("exports.scope.unnamedForm") }))} onValueChange={setPickedForm} />
+                <Select label={t("exports.scope.formLabel")} value={pickedForm} placeholder={t("exports.scope.formPlaceholder")} options={forms.data.map((form) => (form.formDefinitionName ? { value: form.formDefinitionId, ...formNameOption(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations, preference) } : { value: form.formDefinitionId, label: t("exports.scope.unnamedForm") }))} onValueChange={setPickedForm} />
               ) : null}
             </div>
           ) : scope.scopeKind === "Form" ? (

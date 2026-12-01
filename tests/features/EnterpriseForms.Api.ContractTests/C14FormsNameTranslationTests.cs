@@ -4,6 +4,8 @@ using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Application.Features.FormDesigner;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.FormDefinitions;
+using EnterpriseForms.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using static EnterpriseForms.Api.ContractTests.C14FormsWorld;
 
@@ -224,6 +226,77 @@ public sealed class C14FormsNameTranslationTests
         world.CreateAllowed = false;
         Assert.Empty(await handlers.ListAsync(Context, CancellationToken.None));
         Assert.Equal(404, (await Assert.ThrowsAsync<BusinessException>(() => handlers.GetAsync(Context, world.Definition.FormDefinitionId, CancellationToken.None))).HttpStatusCode);
+    }
+
+    /// <summary>
+    /// Review M-1: the map's aggregate token is not an EF concurrency token, so EF adds no <c>name_translations_revision</c> predicate to
+    /// any UPDATE of <c>form_definitions</c> (publish, rename, version behaviour): those updates can no longer fail because a map write
+    /// committed in between. The map PUT compares the token under the definition's row lock instead (see the tests below).
+    /// </summary>
+    [Fact]
+    public void TheMapTokenIsNotAnEfConcurrencyTokenOfTheFormDefinition()
+    {
+        var options = new DbContextOptionsBuilder<BusinessDbContext>()
+            .UseNpgsql("Host=model-only.invalid;Database=unused;Username=unused;Password=unused")
+            .Options;
+        using var context = new BusinessDbContext(options);
+        var definition = context.Model.FindEntityType(typeof(FormDefinition))!;
+        Assert.False(definition.FindProperty(nameof(FormDefinition.NameTranslationsRevision))!.IsConcurrencyToken);
+        Assert.Empty(definition.GetProperties().Where(p => p.IsConcurrencyToken).Select(p => p.Name)); // no predicate other than the key on its UPDATEs
+    }
+
+    /// <summary>Review M-1 (a): a map write that commits between another definition update's read and commit does not refuse that update.</summary>
+    [Fact]
+    public async Task RenameVersionBehaviourAndPublishSucceedWhenAMapWriteCommitsInBetween()
+    {
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        var id = world.Definition.FormDefinitionId;
+        void MapWriteCommittedMeanwhile() => world.Definition.NameTranslationsRevision++;
+
+        world.BeforeCommit = MapWriteCommittedMeanwhile;
+        await handlers.RenameAsync(Context, id, new RenameFormDefinitionRequest("Intake of cases", world.Definition.FormDefinitionRevision), CancellationToken.None);
+        Assert.Equal("Intake of cases", world.Definition.FormDefinitionName);
+
+        world.BeforeCommit = MapWriteCommittedMeanwhile;
+        await handlers.ChangeVersionBehaviorAsync(Context, id, new ChangeVersionBehaviorRequest("Historical", world.Definition.FormDefinitionRevision, "Records keep the layout they were created with"), CancellationToken.None);
+        Assert.Equal("Historical", world.Definition.VersionBehavior);
+
+        await world.SaveAsync(handlers, DraftLayout());
+        world.BeforeCommit = MapWriteCommittedMeanwhile;
+        var version = await world.PublishAsync(handlers, "published while the names changed");
+        Assert.Equal(version.FormVersionId, world.Definition.CurrentFormVersionId);
+        Assert.Equal(4, world.Definition.NameTranslationsRevision); // 1 + the three concurrent map writes; no update touched it
+
+        // The map itself keeps its own token: the next PUT with the current token succeeds and advances it.
+        Assert.Equal(5, (await PutAsync(world, handlers, Map("en", ("fr", "Accueil", null)))).NameTranslationsRevision);
+    }
+
+    /// <summary>
+    /// Review M-1 (b): two map PUTs carrying the same token serialize on the definition's row lock; the later one reads the earlier one's
+    /// revision under the lock and is a precondition failure (412, NAME_TRANSLATIONS_STALE) with nothing written or audited.
+    /// </summary>
+    [Fact]
+    public async Task TwoMapWritesWithTheSameTokenSerializeAndTheLaterOneIsAPreconditionFailure()
+    {
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        var token = FormDesignerHandlers.NameTranslationsETag(world.Definition.NameTranslationsRevision); // both callers read revision 1
+
+        var first = await PutAsync(world, handlers, Map("en", ("fr", "Accueil", null)), token);
+        Assert.Equal(2, first.NameTranslationsRevision);
+        var (commits, audits, rows) = (world.Commits, world.AuditEvents.Count, world.NameTranslations.Count);
+
+        var second = await Assert.ThrowsAsync<BusinessException>(() => PutAsync(world, handlers, Map("en", ("es", "Admisión", null)), token));
+        Assert.Equal((412, "PRECONDITION_FAILED", "NAME_TRANSLATIONS_STALE"), (second.HttpStatusCode, second.ErrorCode, second.Reason?.ReasonCode));
+
+        // The winner commits while the loser waits for the row lock: the loser reads the winner's revision under the lock.
+        world.WhileWaitingForLock = () => world.Definition.NameTranslationsRevision++;
+        var waited = await Assert.ThrowsAsync<BusinessException>(() => PutAsync(world, handlers, Map("en", ("de", "Aufnahme", null))));
+        Assert.Equal((412, "NAME_TRANSLATIONS_STALE"), (waited.HttpStatusCode, waited.Reason?.ReasonCode));
+
+        Assert.Equal((commits, audits, rows), (world.Commits, world.AuditEvents.Count, world.NameTranslations.Count));
+        Assert.Equal(3, world.DefinitionLocks); // every PUT compares the token under the lock
     }
 
     /// <summary>Stands in for EF Core's DbUpdateException (Application recognises store failures by type name).</summary>

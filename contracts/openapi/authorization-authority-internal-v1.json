@@ -7658,6 +7658,7 @@
           "approval_statement_sha256",
           "approval_mode",
           "approval_assurance",
+          "approval_assurance_mode",
           "required_approvals",
           "security_command_id",
           "command_status",
@@ -7729,6 +7730,9 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "required_approvals": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -7773,12 +7777,6 @@
             "items": {
               "$ref": "#/components/schemas/CodedText"
             }
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -8115,6 +8113,7 @@
           "approval_mode",
           "approvals_operational",
           "approval_assurance",
+          "approval_assurance_mode",
           "required_approvals",
           "max_approval_lifetime_seconds",
           "members",
@@ -8154,6 +8153,9 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "required_approvals": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -8179,12 +8181,6 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -8854,6 +8850,7 @@
           "archive_state",
           "replayed",
           "approval_assurance",
+          "approval_assurance_mode",
           "correlation_id"
         ],
         "type": "object",
@@ -8937,15 +8934,12 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -8981,6 +8975,7 @@
           "my_eligibility",
           "row_revision",
           "approval_assurance",
+          "approval_assurance_mode",
           "correlation_id"
         ],
         "type": "object",
@@ -9137,15 +9132,12 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -9393,6 +9385,7 @@
           "status",
           "approved_identity_issuers",
           "approval_assurance",
+          "approval_assurance_mode",
           "correlation_id"
         ],
         "type": "object",
@@ -9437,15 +9430,12 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -9758,6 +9748,7 @@
           "my_eligibility",
           "row_revision",
           "approval_assurance",
+          "approval_assurance_mode",
           "correlation_id"
         ],
         "type": "object",
@@ -9941,15 +9932,12 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -10134,6 +10122,7 @@
           "archive_state",
           "replayed",
           "approval_assurance",
+          "approval_assurance_mode",
           "correlation_id"
         ],
         "type": "object",
@@ -10217,15 +10206,12 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -10780,6 +10766,7 @@
           "status",
           "waiting_period_seconds",
           "approval_assurance",
+          "approval_assurance_mode",
           "correlation_id"
         ],
         "type": "object",
@@ -10826,15 +10813,12 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -11851,6 +11835,7 @@
           "approval_statement_sha256",
           "approval_mode",
           "approval_assurance",
+          "approval_assurance_mode",
           "required_approvals",
           "registered_operators",
           "journal",
@@ -11903,6 +11888,9 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "required_approvals": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -11926,12 +11914,6 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -12020,6 +12002,7 @@
           "journal_revision",
           "journal_archive_state",
           "evidence_assurance",
+          "evidence_assurance_mode",
           "correlation_id"
         ],
         "type": "object",
@@ -12092,15 +12075,12 @@
           "evidence_assurance": {
             "type": "string"
           },
+          "evidence_assurance_mode": {
+            "type": "string"
+          },
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "evidence_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -12109,6 +12089,7 @@
           "mode",
           "operational",
           "evidence_assurance",
+          "evidence_assurance_mode",
           "active_operator_count",
           "recovery_ceremony_allowed",
           "operators",
@@ -12125,6 +12106,9 @@
             "type": "boolean"
           },
           "evidence_assurance": {
+            "type": "string"
+          },
+          "evidence_assurance_mode": {
             "type": "string"
           },
           "active_operator_count": {
@@ -12156,12 +12140,6 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "evidence_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -14409,6 +14387,7 @@
           "approval_statement_sha256",
           "approval_mode",
           "approval_assurance",
+          "approval_assurance_mode",
           "required_approvals",
           "max_approval_lifetime_seconds",
           "security_command_id",
@@ -14488,6 +14467,9 @@
           "approval_assurance": {
             "type": "string"
           },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
           "required_approvals": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -14540,12 +14522,6 @@
             "items": {
               "$ref": "#/components/schemas/CodedText"
             }
-          },
-          "approval_assurance_mode": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },

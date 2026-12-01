@@ -1,5 +1,6 @@
 import { getLanguageSource, languageDirection, subscribeRenderedLanguage, type TextDirection } from "@enterpriseforms/i18n";
 import { useSyncExternalStore, type JSX } from "react";
+import { selectFormName } from "../support";
 
 /**
  * Phase C14 §3.5 / §3.6 (AC-C14-05, AC-C14-19): a form's catalog name and description outside the form region.
@@ -81,21 +82,15 @@ function shown(text: string, language: string | null, preference: string): Shown
 }
 
 function resolve(form: FormNameSource, preference: string, pick: (translation: FormNameTranslation) => string | null | undefined, sourceText: string): ShownFormText | null {
-  const sourceLanguage = form.formNameSourceLanguage ?? null;
-  const translations = form.formNameTranslations ?? {};
-  // A row in the source language is "same as source" and never shown (§3.5): the source text is.
-  const available = Object.keys(translations).filter((code) => !(sourceLanguage && sameLanguage(code, sourceLanguage)));
-  for (const language of fallbackChain(preference, available)) {
-    if (sourceLanguage && sameLanguage(language, sourceLanguage)) {
-      return sourceText.trim() === "" ? null : shown(sourceText, sourceLanguage, preference);
-    }
-    const match = available.find((code) => sameLanguage(code, language));
-    const text = match ? pick(translations[match]!) : null;
-    if (match && typeof text === "string" && text.trim() !== "") {
-      return shown(text, match, preference);
-    }
+  // The selection itself is the web application's one §4F implementation (support's `selectFormName`, AC-C14-19); this helper only
+  // adapts a name or a description to it (each text is chosen on its own).
+  const translations: Record<string, { formDefinitionName: string | null }> = {};
+  for (const [code, translation] of Object.entries(form.formNameTranslations ?? {})) {
+    const text = pick(translation);
+    translations[code] = { formDefinitionName: typeof text === "string" ? text : null };
   }
-  return sourceText.trim() === "" ? null : shown(sourceText, sourceLanguage, preference);
+  const selected = selectFormName({ name: sourceText, sourceLanguage: form.formNameSourceLanguage ?? null, translations }, preference);
+  return selected.text.trim() === "" ? null : shown(selected.text, selected.language ?? null, preference);
 }
 
 /** The form name to show for `preferenceLanguage` (never empty: the source name is the last resort). */

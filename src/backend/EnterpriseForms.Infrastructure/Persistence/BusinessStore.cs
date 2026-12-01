@@ -120,6 +120,10 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
         public Task<FormDefinition?> FindFormDefinitionAsync(Guid tenantId, Guid formDefinitionId, CancellationToken cancellationToken) =>
             context.FormDefinitions.FirstOrDefaultAsync(f => f.TenantId == tenantId && f.FormDefinitionId == formDefinitionId, cancellationToken);
 
+        public Task<FormDefinition?> LockFormDefinitionAsync(Guid tenantId, Guid formDefinitionId, CancellationToken cancellationToken) =>
+            context.FormDefinitions.FromSqlInterpolated($"SELECT * FROM form_definitions WHERE tenant_id = {tenantId} AND form_definition_id = {formDefinitionId} FOR UPDATE")
+                .AsTracking().FirstOrDefaultAsync(cancellationToken);
+
         public Task<List<FormDefinition>> GetFormDefinitionsAsync(Guid tenantId, CancellationToken cancellationToken) =>
             context.FormDefinitions.AsNoTracking().Where(f => f.TenantId == tenantId && f.LifecycleStatus != "Deleted").OrderBy(f => f.FormDefinitionName).ToListAsync(cancellationToken);
 

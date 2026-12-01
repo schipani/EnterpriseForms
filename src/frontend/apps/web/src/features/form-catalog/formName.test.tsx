@@ -1,6 +1,8 @@
 import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { selectFormName } from "../support";
+import { selectFormName as auditSelect } from "../audit/i18n/formName";
 import { FORM_NAME_SLOT, FormName, FormNameMessage, childFormNameSource, fallbackChain, formNameText, resolveFormDescription, resolveFormName, type FormNameSource } from "./formName";
 
 /** Phase C14 §3.5/§3.6 (AC-C14-05, AC-C14-19): the one form-name display helper. */
@@ -107,5 +109,24 @@ describe("FormName component", () => {
     preference("fr");
     const { container } = render(<FormName form={{ formDefinitionName: "X" }} description />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("one form-name selection (AC-C14-19)", () => {
+  it("gives the same text and language as the support selection and the per-feature adapters for every case", () => {
+    const sources: FormNameSource[] = [
+      intake,
+      { formDefinitionName: "Admisión", formNameSourceLanguage: "es", formNameTranslations: { en: { formDefinitionName: "Admission" } } },
+      { formDefinitionName: "Accueil", formNameSourceLanguage: "fr", formNameTranslations: { fr: { formDefinitionName: "Ancien nom" }, en: { formDefinitionName: "Intake" } } },
+      { formDefinitionName: "Legacy" },
+    ];
+    for (const source of sources) {
+      for (const preference of ["en", "fr", "es", "ar", "de", "zh-Hans"]) {
+        const shared = selectFormName({ name: source.formDefinitionName, sourceLanguage: source.formNameSourceLanguage, translations: source.formNameTranslations }, preference);
+        const shown = resolveFormName(source, preference);
+        expect({ text: shown.text, language: shown.language }).toEqual({ text: shared.text, language: shared.language ?? null });
+        expect(auditSelect({ name: source.formDefinitionName, sourceLanguage: source.formNameSourceLanguage, translations: source.formNameTranslations as never }, preference)).toEqual({ text: shared.text, language: shared.language ?? null });
+      }
+    }
   });
 });

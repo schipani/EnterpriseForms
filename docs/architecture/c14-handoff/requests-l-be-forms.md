@@ -87,3 +87,24 @@ time (unchanged gap, `VerifiedRecordReader.cs:221`).
 - A draft's option snapshot entries must not carry `translations` (422); keep option translations in `optionTranslations`.
 - A translation whose source text is empty is accepted but not counted in completeness; the designer should prune it (design §3.4).
 - The client must send NFC text (the server normalizes anyway); the server never trusts a client digest for registration.
+
+## R-BF-9 → orchestrator: review follow-up (M-1, m-1, audit) touched files outside the lane's table
+
+At the orchestrator's direction (AI review follow-up) this lane changed, beyond its own folders: `Application/Common/Persistence/IBusinessStore.cs`
+and `Infrastructure/Persistence/BusinessStore.cs` (one additive method, `LockFormDefinitionAsync`, `SELECT … FOR UPDATE` on the form
+definition row), the business model snapshot (the `name_translations_revision` concurrency-token annotation removed; no schema change, no
+migration), the Authority's `FieldSearchRules.cs` / `CommandPlanner.FieldSearch.cs` (labels and option labels compared under NFC), a new
+Authority unit-test file `tests/authority/AuthorizationAuthority.Tests/C14FieldSearchLabelNormalizationTests.cs`, and one new Stage B case
+`C14NameTranslationTests.PublishRenameAndVersionBehaviourAreNeverRefusedByAConcurrentNameTranslationWrite` (authored, not run: the
+orchestrator runs Stage B).
+
+## R-BF-10 → orchestrator / owner: a form name containing `<` gives a draft that can never be saved (open, not fixed)
+
+Form names may contain `<`/`>` (`FormDefinitionNameRules`), and a new form's first draft takes its root title (and first section title)
+from the name. Layout v3 refuses `<` in the root title (`TEXT_INVALID`, property `title`), and no designer surface edits the root title, so
+such a form's draft cannot be saved or published (verified with a contract-level probe: `LAYOUT_INVALID / TEXT_INVALID / title`). Before
+C14 the v1/v2 reader accepted `<` in the root title. The same refusal applies on restore/publish of a pre-C14 v1/v2 draft or version whose
+title contains `<` or is longer than 200 characters (the latter only reachable through direct API draft writes). Options: (a) derive the
+v3 root/section title from the name with `<`/`>` removed (the existing convention of `SnapshotOptionLabel` and of every designer text
+input), and apply the same when lifting a v1/v2 title in `ToCurrentVersion`; (b) refuse `<`/`>` in new form names (existing
+`FORM_NAME_INVALID`, whose text would need to mention markup); (c) keep refusing. Needs a decision; not changed in this lane.

@@ -93,6 +93,15 @@ public sealed class C14FormsWorld
     /// <summary>Applied to the form definition when <see cref="CommitFailure"/> fires (the concurrent writer's effect).</summary>
     public Action? ConcurrentWrite { get; set; }
 
+    /// <summary>Run once just before the next commit succeeds: another transaction's write that landed between this one's read and commit.</summary>
+    public Action? BeforeCommit { get; set; }
+
+    /// <summary>Run once when the next definition row lock is granted: a write that committed while this transaction waited for the lock.</summary>
+    public Action? WhileWaitingForLock { get; set; }
+
+    /// <summary>How many times the definition row was locked (<see cref="IBusinessScope.LockFormDefinitionAsync"/>).</summary>
+    public int DefinitionLocks { get; private set; }
+
     private AuthorityPendingFormVersionPublication? pending;
 
     private int? registered;
@@ -157,6 +166,7 @@ public sealed class C14FormsWorld
     private IBusinessScope Scope() => Stubs.Create<IBusinessScope>((method, args) => method.Name switch
     {
         nameof(IBusinessScope.FindFormDefinitionAsync) => (object?)Task.FromResult(Forms().FirstOrDefault(f => f.FormDefinitionId == (Guid)args[1]! && f.TenantId == (Guid)args[0]!)),
+        nameof(IBusinessScope.LockFormDefinitionAsync) => Lock((Guid)args[0]!, (Guid)args[1]!),
         nameof(IBusinessScope.GetFormDefinitionsAsync) => Task.FromResult(Forms().Where(f => f.TenantId == (Guid)args[0]!).ToList()),
         nameof(IBusinessScope.GetFormDefinitionTranslationsAsync) => Task.FromResult(NameTranslations.Where(t => t.TenantId == (Guid)args[0]! && ((IReadOnlyCollection<Guid>)args[1]!).Contains(t.FormDefinitionId) && t.TranslationRemovedOn is null).ToList()),
         nameof(IBusinessScope.AddFormDefinitionTranslation) => Add(NameTranslations, (FormDefinitionTranslation)args[0]!),
@@ -197,8 +207,20 @@ public sealed class C14FormsWorld
         return null;
     }
 
+    private Task<FormDefinition?> Lock(Guid tenantId, Guid formDefinitionId)
+    {
+        DefinitionLocks++;
+        var waited = WhileWaitingForLock;
+        WhileWaitingForLock = null;
+        waited?.Invoke();
+        return Task.FromResult(Forms().FirstOrDefault(f => f.FormDefinitionId == formDefinitionId && f.TenantId == tenantId));
+    }
+
     private Task Commit()
     {
+        var concurrent = BeforeCommit;
+        BeforeCommit = null;
+        concurrent?.Invoke();
         if (CommitFailure is { } failure)
         {
             CommitFailure = null;

@@ -59,8 +59,20 @@ describe("AuthorityRegistrationNotice", () => {
     api.forms.recoverAuthorityRegistration.mockResolvedValueOnce(status("Pending", { outcome: "Refused", failureReason: "ABANDONMENT_ATTESTATION_UNAVAILABLE" }));
     renderNotice();
     fireEvent.click(await screen.findByRole("button", { name: "Retry registration" }));
-    expect(await screen.findByText(/refused the registration \(ABANDONMENT_ATTESTATION_UNAVAILABLE\)/)).toBeInTheDocument();
+    // The reason is rendered from its code (Phase C14), never inserted raw into the sentence.
+    expect(await screen.findByText(/the attestation needed to withdraw a version that was never published is not available/)).toBeInTheDocument();
+    expect(screen.queryByText(/ABANDONMENT_ATTESTATION_UNAVAILABLE/)).not.toBeInTheDocument();
     expect(screen.getByText("This version is not yet registered with the Authority")).toBeInTheDocument();
+  });
+
+  it("shows an unknown refusal code as a technical identifier marked English", async () => {
+    api.forms.authorityRegistration.mockResolvedValueOnce(status("Pending"));
+    api.forms.recoverAuthorityRegistration.mockResolvedValueOnce(status("Pending", { outcome: "Refused", failureReason: "SOME_FUTURE_REASON" }));
+    renderNotice();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry registration" }));
+    const code = await screen.findByText("SOME_FUTURE_REASON");
+    expect(code.tagName).toBe("CODE");
+    expect(code).toHaveAttribute("lang", "en");
   });
 
   it("reports a blocked recovery without offering a retry (C-191)", async () => {

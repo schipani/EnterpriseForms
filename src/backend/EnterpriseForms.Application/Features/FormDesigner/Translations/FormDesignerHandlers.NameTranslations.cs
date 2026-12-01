@@ -44,7 +44,10 @@ public sealed partial class FormDesignerHandlers
         var requested = ValidateNameTranslationRequest(request);
         await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var definition = await FindActiveDefinitionAsync(scope, context, formDefinitionId, cancellationToken).ConfigureAwait(false);
+        // Review M-1: the map's token is compared under the definition's row lock (first read of the transaction, so it is the latest
+        // committed row): a concurrent map write either committed before (its revision is seen here: 412) or waits for this one (and then
+        // sees this revision: 412). The token is not an EF concurrency token, so other updates of the definition row are never refused.
+        var definition = await LockActiveDefinitionAsync(scope, context, formDefinitionId, cancellationToken).ConfigureAwait(false);
         if (definition.NameTranslationsRevision != expectedRevision)
         {
             throw new BusinessException("PRECONDITION_FAILED", 412, "the form's name translations changed; reload them and try again") { Reason = ErrorReason.Of("NAME_TRANSLATIONS_STALE") };
@@ -138,8 +141,8 @@ public sealed partial class FormDesignerHandlers
         }
         catch (Exception ex) when (IsStoreUpdateFailure(ex))
         {
-            // A concurrent write of the same map won (the revision token or the one-active-row-per-language index refused this one): 412.
-            // Any other refusal is rethrown unchanged.
+            // Defence in depth (the row lock serializes map writes): if the one-active-row-per-language index still refused this commit
+            // because another write of the map won, that is a lost race: 412. Any other refusal is rethrown unchanged.
             if (await RevisionMovedAsync(context, formDefinitionId, expectedRevision, cancellationToken).ConfigureAwait(false))
             {
                 throw new BusinessException("PRECONDITION_FAILED", 412, "the form's name translations changed; reload them and try again") { Reason = ErrorReason.Of("NAME_TRANSLATIONS_STALE") };
@@ -162,6 +165,12 @@ public sealed partial class FormDesignerHandlers
     private static async Task<FormDefinition> FindActiveDefinitionAsync(Common.Persistence.IBusinessScope scope, RequestContext context, Guid formDefinitionId, CancellationToken cancellationToken)
     {
         var definition = await scope.FindFormDefinitionAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
+        return definition is null || definition.LifecycleStatus == "Deleted" ? throw new BusinessException("NOT_FOUND", 404, "form definition not found") : definition;
+    }
+
+    private static async Task<FormDefinition> LockActiveDefinitionAsync(Common.Persistence.IBusinessScope scope, RequestContext context, Guid formDefinitionId, CancellationToken cancellationToken)
+    {
+        var definition = await scope.LockFormDefinitionAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
         return definition is null || definition.LifecycleStatus == "Deleted" ? throw new BusinessException("NOT_FOUND", 404, "form definition not found") : definition;
     }
 

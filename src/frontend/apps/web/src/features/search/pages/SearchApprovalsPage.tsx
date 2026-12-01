@@ -1,3 +1,4 @@
+import { usePreferenceLanguage } from "@enterpriseforms/form-renderer";
 import type { FieldSearchAdministrationFormResponse } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Card, DataTable, LoadingBlock, StatusMessage, useFormatter } from "@enterpriseforms/ui";
@@ -23,6 +24,8 @@ export const searchApprovalsKey = ["organization", "search-approvals"];
  * C14: form titles and field labels are user content, shown as given and bidi-isolated (form names through `FormName`).
  */
 export function SearchApprovalsPage() {
+  // Phase C14: subscribes to the language preference so form names in accessible names follow a change.
+  const preference = usePreferenceLanguage();
   const t = useText();
   const formatter = useFormatter();
   const api = useApi();
@@ -78,7 +81,7 @@ export function SearchApprovalsPage() {
                   header: t("search.approvals.columnActions"),
                   isActions: true,
                   render: (row) => (
-                    <Button size="sm" variant="secondary" aria-label={t("search.approvals.reviewLabel", { form: formNameText(row.formTitle) })} onClick={() => setSelected(row)}>
+                    <Button size="sm" variant="secondary" aria-label={t("search.approvals.reviewLabel", { form: formNameText(row.formTitle, undefined, undefined, preference) })} onClick={() => setSelected(row)}>
                       {t("search.approvals.review")}
                     </Button>
                   ),
