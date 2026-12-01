@@ -80,13 +80,7 @@ export const fr = {
     "Les modifications d'appartenance et de rôle exigent une nouvelle confirmation par clé d'accès (authentification renforcée), qui n'est pas encore disponible (PB-08). L'autorité d'autorisation refuse ici toute modification.",
   "identity.people.loading": "Chargement des personnes",
   "identity.people.cardTitle": "Personnes ({count})",
-  "identity.people.coverageComplete":
-    "Liste chaque identité que l'autorité d'autorisation a liée à cette organisation, active ou désactivée, avec ses rôles dans l'organisation.",
-  "identity.people.coverageFallback":
-    "La liste de l'autorité d'autorisation n'est pas disponible : seules les personnes connues de cette application sont listées, sans rôles ni état d'appartenance, et aucune modification n'est possible.",
   "identity.people.rolesUnavailableTitle": "Rôles non disponibles",
-  "identity.people.rolesUnavailableBody":
-    "La liste de l'autorité d'autorisation n'est pas disponible ; aucun rôle ni état d'appartenance n'est affiché et aucune modification n'est possible.",
   "identity.people.searchLabel": "Rechercher des personnes",
   "identity.people.searchPlaceholder": "Nom, identité ou équipe",
   "identity.people.roleFilter": "Rôle",
@@ -102,10 +96,6 @@ export const fr = {
   "identity.people.signInNever": "Jamais connectée",
   "identity.people.pagesLabel": "Pages de Personnes",
   "identity.people.pagerNoun": "personnes",
-  "identity.people.sourceComplete":
-    "Source : liste de l'autorité d'autorisation (liaisons d'identité et rôles dans l'organisation), avec les noms, les heures de connexion et les équipes de l'annuaire d'affaires. La présence est informative (elle n'a jamais d'effet sur l'accès) et s'actualise environ une fois par minute. Être membre ne signifie pas pouvoir se connecter : la véritable connexion Microsoft Entra arrivera avec PB-08.",
-  "identity.people.sourceFallback":
-    "Source : annuaire d'affaires seulement (la liste de l'autorité d'autorisation n'est pas disponible). La présence est informative (elle n'a jamais d'effet sur l'accès) et s'actualise environ une fois par minute. Être membre ne signifie pas pouvoir se connecter : la véritable connexion Microsoft Entra arrivera avec PB-08.",
 
   // Member table
   "identity.members.tableLabel": "Personnes",
@@ -376,4 +366,5 @@ export const fr = {
   "identity.request.replacedBy": "Remplacée par",
   "identity.request.replacedByValue": "Une demande plus récente ({id})",
   "identity.request.requestId": "ID de la demande",
+  "identity.people.sourceFrame": "Source : {source}. La présence est informative (elle n'a jamais d'effet sur l'accès) et s'actualise environ une fois par minute. Être membre ne signifie pas pouvoir se connecter : la véritable connexion Microsoft Entra arrivera avec PB-08.",
 } as const satisfies Translation<typeof en>;

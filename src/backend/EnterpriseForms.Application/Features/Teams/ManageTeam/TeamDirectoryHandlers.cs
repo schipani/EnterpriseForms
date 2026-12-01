@@ -49,7 +49,7 @@ public sealed class TeamDirectoryHandlers(IBusinessStore store, IAuthorizationAu
         var available = CanManageTeams(decision)
             ? users.Where(u => !memberIds.Contains(u.Key) && u.Key != context.LocalUserId).Select(u => new DirectoryUserResponse(u.Key, u.Value)).OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase).ToList()
             : [];
-        return new TeamDetailResponse(team.TeamId, team.TeamName, team.IsActive, team.CreatedOn, team.ModifiedOn, Source, CanManageTeams(decision), members, available, operations);
+        return new TeamDetailResponse(team.TeamId, team.TeamName, team.IsActive, team.CreatedOn, team.ModifiedOn, Source, CanManageTeams(decision), members, available, operations, SourceCode);
     }
 
     /// <summary>D8-8: rename is a display-only change of the projection label (no Authority state names a team); same principals as the Authority's team commands (owner or Security Administrator), audited, concurrency on the detail's modifiedOn.</summary>

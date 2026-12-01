@@ -56,3 +56,33 @@ describe("Pager summary (R-CONSOLE-1)", () => {
     expect(screen.getByRole("button", { name: "Précédent" })).toBeEnabled();
   });
 });
+
+describe("text props that carry a form name (R-WEB1-1)", () => {
+  it("PageHeader, StatusMessage, DataTable and Dialog accept nodes and keep their accessible names", async () => {
+    const { PageHeader } = await import("./Surfaces");
+    const { DataTable } = await import("./DataTable");
+    const { Dialog } = await import("./Dialog");
+    const name = (
+      <span lang="es" dir="ltr">
+        Acusado
+      </span>
+    );
+    render(
+      <>
+        <PageHeader title={name} />
+        <StatusMessage title={name} />
+        <DataTable caption={<>Records of {name}</>} columns={[{ key: "a", header: name, render: () => "x" }]} rows={[{}]} rowKey={() => "r"} />
+      </>,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Acusado" }).querySelector("[lang=es]")).not.toBeNull();
+    expect(screen.getByRole("region", { name: "Records of Acusado" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Acusado" })).toBeInTheDocument();
+    // A modal dialog hides the rest of the page from assistive technology, so it is checked last.
+    render(
+      <Dialog open onOpenChange={() => undefined} title={name}>
+        <p>body</p>
+      </Dialog>,
+    );
+    expect(screen.getByRole("dialog", { name: "Acusado" })).toBeInTheDocument();
+  });
+});

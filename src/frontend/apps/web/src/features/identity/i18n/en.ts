@@ -75,10 +75,7 @@ export const en = {
     "Membership and role changes need a fresh passkey confirmation (step-up), which is not available yet (PB-08). The Authorization Authority refuses every change here.",
   "identity.people.loading": "Loading people",
   "identity.people.cardTitle": "People ({count})",
-  "identity.people.coverageComplete": "Lists every identity the Authorization Authority has bound to this organization, enabled or disabled, with its organization roles.",
-  "identity.people.coverageFallback": "The Authorization Authority roster is unavailable: only people known to this application are listed, without roles or membership state, and no change can be made.",
   "identity.people.rolesUnavailableTitle": "Roles unavailable",
-  "identity.people.rolesUnavailableBody": "The Authorization Authority roster is unavailable; no role or membership state is shown and no change can be made.",
   "identity.people.searchLabel": "Search people",
   "identity.people.searchPlaceholder": "Name, identity or team",
   "identity.people.roleFilter": "Role",
@@ -94,10 +91,6 @@ export const en = {
   "identity.people.signInNever": "Never signed in",
   "identity.people.pagesLabel": "People pages",
   "identity.people.pagerNoun": "people",
-  "identity.people.sourceComplete":
-    "Source: Authorization Authority roster of identity bindings and organization roles, with names, sign-in times and teams from the business directory. Presence is informational (it never affects access) and refreshes about once a minute. Being a member does not mean someone can sign in: real Microsoft Entra sign-in arrives with PB-08.",
-  "identity.people.sourceFallback":
-    "Source: business directory only (the Authorization Authority roster is unavailable). Presence is informational (it never affects access) and refreshes about once a minute. Being a member does not mean someone can sign in: real Microsoft Entra sign-in arrives with PB-08.",
 
   // Member table
   "identity.members.tableLabel": "People",
@@ -348,4 +341,5 @@ export const en = {
   "identity.request.replacedBy": "Replaced by",
   "identity.request.replacedByValue": "A newer request ({id})",
   "identity.request.requestId": "Request ID",
+  "identity.people.sourceFrame": "Source: {source}. Presence is informational (it never affects access) and refreshes about once a minute. Being a member does not mean someone can sign in: real Microsoft Entra sign-in arrives with PB-08.",
 } as const satisfies Catalog;

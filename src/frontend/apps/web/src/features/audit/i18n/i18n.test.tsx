@@ -196,7 +196,7 @@ describe("audit feature interface text", () => {
     expect(await screen.findByText("Action absente du catalogue de caviardage")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ouvrir la fiche (autorisée séparément)" })).toBeInTheDocument();
     expect(screen.getByText("Server-only link").closest("[lang]")?.getAttribute("lang")).toBe("en");
-    expect(screen.getByText("Aucun (AUD-C7-01/G24)")).toBeInTheDocument();
+    expect(screen.getByText(/^Aucun reçu d'archive .*\(AUD-C7-01\/G24\)$/)).toBeInTheDocument();
     expect(screen.getByText(/^Cette action ne figure pas dans le catalogue de caviardage/)).toBeInTheDocument();
     expect(screen.queryByText("Server description sentence.")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Action non reconnue" })).toBeInTheDocument();
@@ -241,10 +241,11 @@ describe("audit feature interface text", () => {
     const { container } = withClient(<SecurityCommandTimelinePage />);
     expect(await screen.findByText("Créer un partage")).toBeInTheDocument();
     expect(screen.getByText("Échec du rapprochement")).toBeInTheDocument();
-    expect(screen.getByText("Ligne de commande seulement")).toBeInTheDocument();
+    expect(screen.getByText(/^Ligne de la commande seulement/)).toBeInTheDocument();
     expect(screen.getByText("Oui")).toBeInTheDocument();
     expect(screen.getByText(/jusqu'à 1 élément par page/)).toBeInTheDocument();
-    expect(screen.getByText("Plaintext search permitted").closest("[lang]")?.getAttribute("lang")).toBe("en");
+    expect(screen.getByText("Recherche en texte clair permise").closest("[lang]")).toBeNull();
+    expect(screen.getByText("Note sur le motif")).toBeInTheDocument();
     expectNoEnglishLeak(container);
   });
 
@@ -292,13 +293,13 @@ describe("audit feature interface text", () => {
     const { container } = withClient(<AuditEventPage />);
     expect(await screen.findByText(/^Projection de l'application — non vérifiée/)).toBeInTheDocument();
     expect(screen.getByText(/^Du plus récent au plus ancien selon l'heure de l'événement, le numéro de séquence/)).toBeInTheDocument();
-    expect(screen.getByText(/^Accès autorisé et consigné par l'autorité d'autorisation/)).toBeInTheDocument();
+    expect(screen.getByText(/^Accès autorisé et consigné par l'Autorité d'autorisation/)).toBeInTheDocument();
     expect(screen.queryByText(SERVER_STATEMENT)).not.toBeInTheDocument();
     expect(screen.queryByText("Server evidence sentence.")).not.toBeInTheDocument();
     expect(screen.getByText(/^Texte libre — non affiché en vertu de la politique/)).toBeInTheDocument();
     expect(screen.getByText(/^Valeur qui n'a pas la forme attendue/)).toBeInTheDocument();
     expect(screen.getByText("Server future policy sentence.").closest("[lang]")?.getAttribute("lang")).toBe("en");
-    expect(screen.getByText(/^Description d'origine enregistrée/)).toBeInTheDocument();
+    expect(screen.getByText(/^Description originale enregistrée/)).toBeInTheDocument();
     const stored = screen.getByText("stored description as written");
     expect(stored.tagName).toBe("BDI");
     expect(stored.getAttribute("lang")).toBe("en");
@@ -330,7 +331,7 @@ describe("audit feature interface text", () => {
     });
     withClient(<AuditEventPage />);
     expect((await screen.findByText("Catalog sentence from the server.")).closest("[lang]")?.getAttribute("lang")).toBe("en");
-    expect(screen.queryByText(/^Description d'origine enregistrée/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Description originale enregistrée/)).not.toBeInTheDocument();
     expect(screen.getByText(SERVER_STATEMENT).closest("[lang]")?.getAttribute("lang")).toBe("en");
     expect(screen.getByText("Server evidence sentence.").closest("[lang]")?.getAttribute("lang")).toBe("en");
     expect(screen.getByText("Server access sentence.").closest("[lang]")?.getAttribute("lang")).toBe("en");

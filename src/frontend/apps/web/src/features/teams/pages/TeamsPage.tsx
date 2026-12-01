@@ -66,7 +66,7 @@ export function TeamsPage() {
       ) : null}
       {directory.data ? (
         <Card title={t("teams.directory.cardTitle", { count: directory.data.teams.length })}>
-          <p className="m-0 text-sm text-muted">{t("teams.directory.source", { source: t("teams.common.sourceStatement") })}</p>
+          <p className="m-0 text-sm text-muted">{directory.data.sourceCode === "TEAM_DIRECTORY_BUSINESS_PROJECTION" ? t("teams.directory.source", { source: t("teams.common.sourceStatement") }) : <span lang="en">{directory.data.source}</span>}</p>
           <DataTable
             caption={t("teams.directory.caption")}
             rowKey={(row) => row.teamId}

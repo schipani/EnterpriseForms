@@ -83,13 +83,13 @@ describe("RegionalSettingsCard", () => {
     expect(screen.getByText("Only an organization owner can change the default language.")).toBeInTheDocument();
   });
 
-  it("renders in French: countries through Intl.DisplayNames, presets from the catalog, zones by IANA id, language names native", async () => {
+  it("renders in French: countries through Intl.DisplayNames, presets from the catalog, zones by localized name and IANA id, language names native", async () => {
     setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
     renderCard();
     expect(await screen.findByRole("region", { name: "Valeurs régionales par défaut" })).toBeInTheDocument();
     expect(screen.getByText("Pas encore enregistré — valeurs canadiennes par défaut affichées")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /Pays par défaut/ })).toHaveTextContent("Canada");
-    expect(screen.getByRole("combobox", { name: /Fuseau horaire par défaut/ })).toHaveTextContent(/^America\/Toronto \(UTC/);
+    expect(screen.getByRole("combobox", { name: /Fuseau horaire par défaut/ })).toHaveTextContent("Heure de l’Est nord-américain · America/Toronto");
     expect(screen.getByRole("combobox", { name: /Format de date par défaut/ })).toHaveTextContent("2026-11-03, horloge de 24 heures");
     expect(screen.getByRole("combobox", { name: /Format des nombres par défaut/ })).toHaveTextContent("1,234.56 (Canada, anglais)");
     expect(screen.getByRole("button", { name: "Enregistrer les valeurs régionales par défaut" })).toBeInTheDocument();

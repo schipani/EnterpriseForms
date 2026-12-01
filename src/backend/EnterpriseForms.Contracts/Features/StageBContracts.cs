@@ -121,8 +121,12 @@ public sealed record UpdateFormAccessRequest(IReadOnlyList<Guid> GrantUserIds, I
 /// <summary>A principal in a form's access state; the display name comes from the local directory projection and confers nothing.</summary>
 public sealed record FormAccessSubjectResponse(string SubjectKind, Guid SubjectId, string DisplayName);
 
-/// <summary>Authoritative form access read from the independent Authorization Authority (not from business tables).</summary>
-public sealed record FormAccessResponse(Guid FormDefinitionId, long AuthorizationRevision, string Source, IReadOnlyList<FormAccessSubjectResponse> Designers, IReadOnlyList<FormAccessSubjectResponse> FormUsers, IReadOnlyList<DirectoryTeamResponse> AvailableTeams);
+/// <summary>
+/// Authoritative form access read from the independent Authorization Authority (not from business tables). C14: <c>SourceCode</c> is rendered
+/// by the client; <c>Source</c> is a deprecated English fallback.
+/// </summary>
+public sealed record FormAccessResponse(Guid FormDefinitionId, long AuthorizationRevision, string Source, IReadOnlyList<FormAccessSubjectResponse> Designers, IReadOnlyList<FormAccessSubjectResponse> FormUsers, IReadOnlyList<DirectoryTeamResponse> AvailableTeams,
+    string SourceCode = "FORM_ACCESS_AUTHORITY_STATE");
 
 public sealed record DirectoryTeamResponse(Guid TeamId, string TeamName);
 

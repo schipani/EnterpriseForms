@@ -15,7 +15,7 @@ export function Card({ title, actions, children, className = "", as: Tag = "sect
   );
 }
 
-export function PageHeader({ title, lead, actions }: { title: string; lead?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, lead, actions }: { title: ReactNode; lead?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
@@ -40,7 +40,7 @@ const toneLabelKey = { info: "ui.status.info", success: "ui.status.success", war
  * Status messages are announced and never rely on color alone: a text prefix identifies the tone. `announce={false}` renders the same
  * message as static text (no live region), for a state that is already on the page when it loads and is announced elsewhere when it changes.
  */
-export function StatusMessage({ tone = "info", title, children, actions, announce = true }: { tone?: StatusTone; title?: string; children?: ReactNode; actions?: ReactNode; announce?: boolean }) {
+export function StatusMessage({ tone = "info", title, children, actions, announce = true }: { tone?: StatusTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; announce?: boolean }) {
   const t = uiText.useText();
   const toneLabel = t(toneLabelKey[tone]);
   return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contrastRatio, defaultTheme, meetsContrast, validateThemePairs } from "./contrast";
+import { CONTRAST_PAIR_KEYS, contrastRatio, defaultTheme, meetsContrast, validateThemePairs } from "./contrast";
 
 describe("WCAG contrast utilities", () => {
   it("computes the canonical black-on-white ratio", () => {
@@ -41,5 +41,12 @@ describe("WCAG contrast utilities", () => {
     for (const failure of failures) {
       expect(failure.ratio).toBeLessThan(failure.required);
     }
+  });
+
+  it("reports a stable pair key for every failing pair (C14), never only the English name", () => {
+    const worst = { ...defaultTheme, primaryForeground: defaultTheme.primaryBackground, secondaryForeground: "#f0f0f0", secondaryBorder: "#f0f0f0", bodyText: "#f0f0f0", mutedText: "#f0f0f0", inputBorder: "#f0f0f0", focus: "#f0f0f0" } as const;
+    const failures = validateThemePairs(worst);
+    expect(failures.map((f) => f.pairKey)).toEqual([...CONTRAST_PAIR_KEYS]);
+    expect(new Set(CONTRAST_PAIR_KEYS).size).toBe(CONTRAST_PAIR_KEYS.length);
   });
 });

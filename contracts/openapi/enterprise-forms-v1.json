@@ -13649,6 +13649,18 @@
               "null",
               "string"
             ]
+          },
+          "scopeStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scopeStatementParameters": {
+            "type": [
+              "null",
+              "object"
+            ]
           }
         }
       },
@@ -13815,6 +13827,10 @@
             "items": {
               "$ref": "#/components/schemas/DirectoryTeamResponse"
             }
+          },
+          "sourceCode": {
+            "type": "string",
+            "default": "FORM_ACCESS_AUTHORITY_STATE"
           }
         }
       },
@@ -21102,6 +21118,12 @@
             "items": {
               "$ref": "#/components/schemas/TeamMembershipOperationResponse"
             }
+          },
+          "sourceCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

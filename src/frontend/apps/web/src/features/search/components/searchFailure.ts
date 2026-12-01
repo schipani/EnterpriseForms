@@ -39,8 +39,8 @@ const BY_CODE: Record<string, FailureText> = {
   SEARCH_SNAPSHOT_CHANGED: { title: "search.failure.snapshotChangedTitle", message: "search.failure.snapshotChangedBody", canRetry: true },
   SEARCH_FIELD_NOT_ALLOWED: { title: "search.failure.fieldNotAllowedTitle", message: "search.failure.fieldNotAllowedBody", canRetry: false },
   SEARCH_OPERATOR_NOT_SUPPORTED: { title: "search.failure.operatorNotSupportedTitle", message: "search.failure.operatorNotSupportedBody", canRetry: false },
-  // The server's validation detail is English diagnostic text and is never shown (C14 §3.3); the catalog sentence asks to check
-  // the conditions. The shared error rendering will carry the localized reason (e.g. CONDITION_EMPTY with the condition number).
+  // The server's validation detail is English diagnostic text and is never shown (C14 §3.3). The shared localized reason sentence
+  // (e.g. with the condition number) replaces this catalog sentence when the server sent a catalogued reason.
   SEARCH_REQUEST_INVALID: { title: "search.failure.requestInvalidTitle", message: "search.failure.requestInvalidBody", canRetry: false },
 };
 
@@ -61,7 +61,11 @@ export function presentSearchFailure(error: unknown): SearchFailure {
         : selected(presented.code, { title: "search.failure.tooLargeTitle", message: "search.failure.tooLargeBody", canRetry: false });
     default: {
       const known = BY_CODE[presented.code];
-      return known ? selected(presented.code, known) : { code: presented.code, title: presented.title, message: t("search.failure.otherBody"), canRetry: presented.kind === "unavailable" };
+      if (known) {
+        const failure = selected(presented.code, known);
+        return presented.reasonText ? { ...failure, message: presented.reasonText } : failure;
+      }
+      return { code: presented.code, title: presented.title, message: presented.reasonText ?? t("search.failure.otherBody"), canRetry: presented.kind === "unavailable" };
     }
   }
 }

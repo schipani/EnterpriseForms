@@ -69,8 +69,6 @@ export const fr = {
   "securityOperations.commands.revision": "Révision",
   "securityOperations.commands.created": "Créée",
   "securityOperations.commands.age": "Âge",
-  "securityOperations.commands.listStatement":
-    "Commandes non résolues seulement (Pending, CommittedAwaitingProjection, FailedReconciliation), de la plus ancienne à la plus récente, au plus {limit}. Type, état, révision et heures seulement ; les commandes refusées et effectives figurent dans la chronologie des commandes de sécurité.",
   "securityOperations.commandState.Pending": "En attente",
   "securityOperations.commandState.CommittedAwaitingProjection": "Validée, en attente de projection",
   "securityOperations.commandState.FailedReconciliation": "Rapprochement échoué",
@@ -119,8 +117,6 @@ export const fr = {
   "securityOperations.archive.nonePending": "Aucun en attente",
   "securityOperations.archive.anchoredSummary": { one: "{count} ancré · dernier ancrage {lastAnchored}", other: "{count} ancrés · dernier ancrage {lastAnchored}" },
   "securityOperations.archive.oldestPending": " · plus ancien en attente depuis {age}",
-  "securityOperations.archive.statement":
-    "État de livraison des flux du journal de l'autorité aux archives configurées. En développement et en test, les archives sont en mémoire ou dans Azurite : ni l'un ni l'autre n'est immuable, à écriture unique ou un registre confidentiel, et « Ancré » signifie seulement qu'un accusé d'archivage local a été consigné (RR-6). Aucune immuabilité de production n'est revendiquée.",
   "securityOperations.stream.authorization": "Journal des autorisations",
   "securityOperations.stream.content": "Journal du contenu",
   "securityOperations.stream.audit": "Journal d'audit",
@@ -140,11 +136,6 @@ export const fr = {
   },
   "securityOperations.coverage.asRecorded": "Telles que consignées ; non revérifiées",
   "securityOperations.coverage.howToReadStaleness": "Comment interpréter la péremption",
-  "securityOperations.coverage.stalenessStatement":
-    "La péremption est une comparaison à l'échelle de l'organisation : une attestation est marquée périmée lorsque du contenu a changé n'importe où dans l'organisation après qu'elle a été prise (la révision d'intégrité du contenu de l'organisation a avancé). Cela ne signifie pas que ce formulaire a changé, et « aucune modification ultérieure du contenu de l'organisation » n'est pas une nouvelle vérification. Les nombres sont ceux consignés par la plus récente attestation de l'autorité.",
-  "securityOperations.coverage.coverageStatement":
-    "Chaque décision de protection de champ en vigueur que l'autorité d'autorisation détient pour l'organisation, avec sa plus récente attestation de l'autorité (à un moment précis). Une attestation couvre uniquement les révisions acceptées en vigueur du formulaire de la décision ; les révisions antérieures conservées et les fiches retirées sont comptées, non migrées. Versions en vigueur seulement (DR-C7-4). Les attestations complètes sont comptées telles que consignées au moment où elles ont été prises : une attestation possiblement périmée est encore comptée comme complète et n'est pas une vérification actuelle. Il s'agit d'information opérationnelle sur la couverture, non d'une certification de conformité.",
-  "securityOperations.coverage.formNameStatement": "Les noms de formulaires sont les noms actuels du répertoire d'affaires ; les champs sont identifiés uniquement par leur identifiant.",
   "securityOperations.coverage.empty": "Aucune décision de protection en vigueur",
   "securityOperations.coverage.unnamedForm": "Formulaire sans nom",
   "securityOperations.coverage.field": "champ",
@@ -258,8 +249,6 @@ export const fr = {
   "securityOperations.incident.noPermissionBody": "Les incidents de sécurité sont réservés aux administrateurs de la sécurité.",
   "securityOperations.incident.loading": "Chargement de l'incident",
   "securityOperations.incident.evidenceOnly": "Preuves seulement",
-  "securityOperations.incident.evidenceStatement":
-    "Preuves techniques seulement : codes, identifiants, révisions et heures. Le contenu d'une fiche dont la vérification a échoué n'est jamais affiché. Résoudre un incident ne lève pas la quarantaine de l'autorité et ne rétablit pas l'accès à la fiche.",
   "securityOperations.incident.details": "Détails de l'incident",
   "securityOperations.incident.status": "État",
   "securityOperations.incident.severity": "Gravité",
@@ -340,7 +329,5 @@ export const fr = {
   "securityOperations.monitoring.weekOf": "Semaine du {date}",
   "securityOperations.monitoring.integrity": "Intégrité",
   "securityOperations.monitoring.operational": "Opérationnel",
-  "securityOperations.monitoring.coverageStatement":
-    "Les incidents sont consignés lorsque l'application observe un problème de vérification en traitant une demande. Il ne s'agit pas d'une analyse : l'absence d'incidents ne signifie pas que chaque fiche a été vérifiée ni que le système est sécurisé. La preuve indépendante d'un écart confirmé est le journal de l'autorité d'autorisation et la quarantaine de la fiche ; cette liste est une copie de triage conservée dans la base de données de l'application.",
   "securityOperations.monitoring.incidentsCard": "Incidents de sécurité",
 } as const satisfies Translation<typeof en>;

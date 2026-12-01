@@ -41,7 +41,8 @@ async function openTranslations(page: Page, formDefinitionId: string, language: 
   const title = text(language, "translationEditor.page.title");
   for (const path of [`/app/forms/${formDefinitionId}/translations`, `/app/designer/${formDefinitionId}/translations`]) {
     await page.goto(path);
-    const heading = page.getByRole("heading", { level: 1, name: title });
+    // The heading is "<title> — <form name>".
+    const heading = page.getByRole("heading", { level: 1, name: new RegExp(`^${escapeRegExp(title)}`) });
     if (await heading.isVisible({ timeout: 20_000 }).catch(() => false)) {
       await expect(page.getByRole("list", { name: text(language, "translationEditor.table.caption") })).toBeVisible({ timeout: 30_000 });
       return;
@@ -50,12 +51,16 @@ async function openTranslations(page: Page, formDefinitionId: string, language: 
   throw new Error(`PG-036 was not found at /app/forms/${formDefinitionId}/translations or /app/designer/${formDefinitionId}/translations`);
 }
 
-/** The editable translation of the row whose source text is `source`. */
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The row (`li[data-translation-row]`) whose own source text (`p[id$="-source"]`) is exactly `source`. Field and option rows also
+ * show their section title and field label as context, so matching any text of the row would be ambiguous.
+ */
 function row(page: Page, source: string) {
   return page
-    .getByRole("list", { name: en("translationEditor.table.caption") })
-    .getByRole("listitem")
-    .filter({ has: page.getByText(source, { exact: true }) })
+    .locator("li[data-translation-row]")
+    .filter({ has: page.locator('p[id$="-source"]', { hasText: new RegExp(`^${escapeRegExp(source)}$`) }) })
     .first();
 }
 
@@ -114,8 +119,9 @@ test.describe("C14 PG-036 form translations", () => {
       const family = row(page, "Family name").getByRole("textbox").first();
       await family.fill("Nom <b>");
       await expect(row(page, "Family name").getByText(en("translationEditor.problem.markup"))).toBeVisible();
-      await page.getByRole("button", { name: en("translationEditor.save.button") }).click();
-      await expect(page.getByText(en("translationEditor.save.invalid")).first()).toBeVisible();
+      // Saving is blocked while a language has an invalid text, and the page says which.
+      await expect(page.getByRole("button", { name: en("translationEditor.save.button") })).toBeDisabled();
+      await expect(page.getByRole("alert").filter({ hasText: en("translationEditor.save.invalid") })).toBeVisible();
       await family.fill("Nom‮de famille");
       await expect(row(page, "Family name").getByText(en("translationEditor.problem.invisible"))).toBeVisible();
       await family.fill("Nom‌de famille");

@@ -197,7 +197,7 @@ test.describe("C14 Platform Console language", () => {
           await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.onboardingNew.ownerReference", { n }))) }).fill(`TICKET-${RUN}-${label}-${n}`);
         }
         await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.common.yourJustification"))) }).fill("Nouveau contrat client signé ; propriétaires vérifiés par rappel.");
-        return page.waitForResponse((response) => response.request().method() === "POST" && /\/console-api\/.*onboarding/.test(response.url()));
+        return page.waitForResponse((response) => response.request().method() === "POST" && /\/console-api\/.*\/organization-onboarding$/.test(new URL(response.url()).pathname));
       };
 
       const first = await createRequest("a");
