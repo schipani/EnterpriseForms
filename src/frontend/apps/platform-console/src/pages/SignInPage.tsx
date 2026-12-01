@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { consoleApi } from "../api/client";
 import { describeError } from "../app/errors";
-import { EnglishText, ErrorText } from "../app/ErrorText";
-import { modeText } from "../app/format";
+import { ErrorText, LocalizedTextView } from "../app/ErrorText";
+import { environmentNoticeText, modeText } from "../app/format";
 import { navigate } from "../app/router";
 import { useConsoleSession, type SessionNotice } from "../app/session";
 import { useText } from "../i18n";
@@ -36,7 +36,8 @@ export function SignInPage({ notice }: { notice?: SessionNotice | undefined }) {
 
   const error = failure ? describeError(failure) : null;
   const loadError = operators.isError ? describeError(operators.error) : null;
-  const authenticationMode = modeText("authenticationMode", operators.data?.authenticationMode);
+  const authenticationMode = operators.data ? modeText("authenticationMode", operators.data.authenticationModeCode, operators.data.authenticationMode) : null;
+  const environmentNotice = environmentNoticeText(operators.data?.environmentNoticeCode, operators.data?.environmentNotice);
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
       <h1 className="text-2xl font-semibold">{t("console.signIn.heading")}</h1>
@@ -52,7 +53,9 @@ export function SignInPage({ notice }: { notice?: SessionNotice | undefined }) {
         </StatusMessage>
       ) : null}
       <Card title={t("console.signIn.operatorsTitle")}>
-        <p className="mb-3 text-sm text-muted">{t("console.signIn.environmentNotice")}</p>
+        <p className="mb-3 text-sm text-muted">
+          <LocalizedTextView value={environmentNotice} />
+        </p>
         {operators.isLoading ? <LoadingBlock label={t("console.signIn.loadingOperators")} /> : null}
         {loadError ? (
           <StatusMessage
@@ -91,7 +94,7 @@ export function SignInPage({ notice }: { notice?: SessionNotice | undefined }) {
         ) : null}
       </Card>
       <p className="text-help text-muted">
-        {operators.data && authenticationMode.english ? <EnglishText>{authenticationMode.text}</EnglishText> : operators.data ? authenticationMode.text : t("console.authenticationMode.SyntheticDevelopment")}
+        {authenticationMode ? <LocalizedTextView value={authenticationMode} /> : t("console.authenticationMode.SyntheticDevelopment")}
       </p>
     </div>
   );

@@ -419,7 +419,7 @@ function DetailBody({
       ) : null}
       <StatementCard statementSha256={data.statementSha256} statementJson={data.statementJson} />
       <Card title={t("console.decision.yourDecision")}>
-        <AssuranceText value={data.approvalAssurance} />
+        <AssuranceText mode={data.approvalAssuranceMode} value={data.approvalAssurance} />
         <TextArea
           label={t("console.common.yourJustification")}
           required

@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type DecisionKind, type DecisionResponse, type RequestDetail } from "../api/client";
 import { refusalMessage } from "../app/errors";
-import { EnglishText } from "../app/ErrorText";
-import { approvalChip, formatDateTime, formatNumber, identitySummary, roleLabel, stateLabel } from "../app/format";
+import { LocalizedTextView } from "../app/ErrorText";
+import { approvalChip, codedList, formatDateTime, formatNumber, identitySummary, roleLabel, stateLabel } from "../app/format";
 import { navigate } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { t as currentText, useText } from "../i18n";
@@ -181,6 +181,7 @@ function ReviewBody({
   const t = useText();
   const language = useRenderedLanguage();
   const { request } = data;
+  const consequences = codedList("consequence", data.consequenceItems, data.consequences);
   const target = identitySummary(request.target);
   const requester = identitySummary(request.requestedBy);
   const chip = approvalChip(request);
@@ -238,11 +239,11 @@ function ReviewBody({
         </Card>
         <div className="flex flex-col gap-4">
           <Card title={t("console.review.consequencesTitle")}>
-            {language === "en" ? null : <p className="text-help text-muted">{t("console.review.consequencesSource")}</p>}
+            {language !== "en" && consequences.some((c) => c.english) ? <p className="text-help text-muted">{t("console.review.consequencesSource")}</p> : null}
             <ul className="list-disc space-y-1 pl-5 text-sm">
-              {data.consequences.map((c) => (
-                <li key={c}>
-                  <EnglishText>{c}</EnglishText>
+              {consequences.map((c, index) => (
+                <li key={`${index}-${c.text}`}>
+                  <LocalizedTextView value={c} />
                 </li>
               ))}
             </ul>
@@ -279,7 +280,7 @@ function ReviewBody({
         }
       />
       <Card title={t("console.decision.yourDecision")}>
-        <AssuranceText value={data.evidenceAssurance} />
+        <AssuranceText mode={data.evidenceAssuranceMode} value={data.evidenceAssurance} />
         <TextArea
           label={t("console.common.yourJustification")}
           required

@@ -1,6 +1,7 @@
 import type { UpdateUserProfileRequest, UserProfileResponse } from "@enterpriseforms/api-client";
 import { Button, Checkbox, DescriptionList, TextInput } from "@enterpriseforms/ui";
 import { useState, type ReactNode } from "react";
+import { useText } from "../i18n";
 import { providerName } from "./MemberTable";
 
 export const DISPLAY_NAME_MAXIMUM = 200;
@@ -38,6 +39,7 @@ export function ProfileForm({
   onSubmit: (request: UpdateUserProfileRequest) => void;
   onCancel?: (() => void) | undefined;
 }) {
+  const text = useText();
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [preferredName, setPreferredName] = useState(profile.preferredName ?? "");
   const [jobTitle, setJobTitle] = useState(profile.jobTitle ?? "");
@@ -56,47 +58,47 @@ export function ProfileForm({
       }}
     >
       <TextInput
-        label="Display name"
+        label={text("identity.profile.displayName")}
         required
         value={useIdentityName ? identityName : displayName}
         disabled={useIdentityName}
         maxLength={DISPLAY_NAME_MAXIMUM}
         autoComplete="off"
-        helpText="Shown to everyone in this organization wherever your name appears."
+        helpText={text("identity.profile.displayNameHelp")}
         onChange={(event) => setDisplayName(event.target.value)}
       />
       {profile.displayNameOverridden || identityName !== profile.displayName ? (
         <Checkbox
-          label="Use the name from the identity provider"
+          label={text("identity.profile.useIdentityName")}
           checked={useIdentityName}
           onCheckedChange={(checked) => setUseIdentityName(checked === true)}
-          helpText={`Your identity provider currently says “${identityName}”. An edited display name is kept at every sign-in until you choose this.`}
+          helpText={text("identity.profile.useIdentityNameHelp", { name: identityName })}
         />
       ) : null}
       <TextInput
-        label="Preferred name"
+        label={text("identity.profile.preferredName")}
         value={preferredName}
         maxLength={PREFERRED_NAME_MAXIMUM}
         autoComplete="off"
-        helpText="Optional. How you like to be addressed."
+        helpText={text("identity.profile.preferredNameHelp")}
         onChange={(event) => setPreferredName(event.target.value)}
       />
-      <TextInput label="Job title" value={jobTitle} maxLength={JOB_TITLE_MAXIMUM} autoComplete="off" helpText="Optional." onChange={(event) => setJobTitle(event.target.value)} />
+      <TextInput label={text("identity.profile.jobTitle")} value={jobTitle} maxLength={JOB_TITLE_MAXIMUM} autoComplete="off" helpText={text("identity.profile.optional")} onChange={(event) => setJobTitle(event.target.value)} />
       <DescriptionList
         items={[
-          { term: "Verified identity", detail: <span title={`${profile.identitySubject} · ${profile.identityIssuer}`}>{`${profile.identitySubject} · ${providerName(profile.identityIssuer)}`}</span> },
+          { term: text("identity.profile.verifiedIdentity"), detail: <span title={text("identity.common.idWithProvider", { subject: profile.identitySubject, provider: profile.identityIssuer })}>{text("identity.common.idWithProvider", { subject: profile.identitySubject, provider: providerName(profile.identityIssuer) })}</span> },
         ]}
       />
-      <p className="m-0 text-help text-muted">Your verified identity, organization roles and membership are managed by the Authorization Authority and cannot be changed in a profile.</p>
+      <p className="m-0 text-help text-muted">{text("identity.profile.managedElsewhere")}</p>
       {error}
       <div className="flex flex-wrap justify-end gap-2">
         {onCancel ? (
           <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
-            Cancel
+            {text("identity.common.cancel")}
           </Button>
         ) : null}
         <Button type="submit" busy={busy} disabled={!request || nameMissing}>
-          Save profile
+          {text("identity.profile.save")}
         </Button>
       </div>
     </form>

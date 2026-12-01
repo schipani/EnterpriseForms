@@ -1,5 +1,6 @@
 import type { PresenceState, TeamMemberResponse } from "@enterpriseforms/api-client";
 import { ActionIcons, Badge, Button, DataTable, PresenceIndicator, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { useText } from "../i18n";
 
 /**
  * Team roster (PG-049, Phase C8 M1) from the membership projection. Each row names the Authority command that made the
@@ -20,27 +21,28 @@ export function TeamRoster({
   removingUserId?: string | null | undefined;
 }) {
   useFormatter();
+  const t = useText();
   return (
     <DataTable
-      caption="Team members"
+      caption={t("teams.roster.caption")}
       rowKey={(row) => row.userId}
       rows={members}
-      emptyMessage="This team has no members yet."
+      emptyMessage={t("teams.roster.empty")}
       stickyActions
       columns={[
-        { key: "name", header: "Name", isRowHeader: true, render: (row) => row.displayName },
-        { key: "presence", header: "Presence", render: (row) => <PresenceIndicator state={presence?.[row.userId] ?? "Unknown"} /> },
-        { key: "since", header: "Member since", render: (row) => getActiveFormatter().date(row.memberSince) },
-        { key: "command", header: "Authority command", render: (row) => (row.authorityCommandId ? <Badge tone="success">Effective</Badge> : <Badge tone="warning">Unverified projection row</Badge>) },
+        { key: "name", header: t("teams.roster.name"), isRowHeader: true, render: (row) => row.displayName },
+        { key: "presence", header: t("teams.roster.presence"), render: (row) => <PresenceIndicator state={presence?.[row.userId] ?? "Unknown"} /> },
+        { key: "since", header: t("teams.roster.memberSince"), render: (row) => getActiveFormatter().date(row.memberSince) },
+        { key: "command", header: t("teams.roster.command"), render: (row) => (row.authorityCommandId ? <Badge tone="success">{t("teams.roster.effective")}</Badge> : <Badge tone="warning">{t("teams.roster.unverified")}</Badge>) },
         ...(canManage && onRemove
           ? [
               {
                 key: "actions",
-                header: "Actions",
+                header: t("teams.roster.actions"),
                 isActions: true,
                 render: (row: TeamMemberResponse) => (
-                  <Button size="sm" variant="ghost" icon={ActionIcons.delete} aria-label={`Remove ${row.displayName} from the team`} busy={removingUserId === row.userId} onClick={() => onRemove(row)}>
-                    Remove
+                  <Button size="sm" variant="ghost" icon={ActionIcons.delete} aria-label={t("teams.roster.removeMember", { name: row.displayName })} busy={removingUserId === row.userId} onClick={() => onRemove(row)}>
+                    {t("teams.roster.remove")}
                   </Button>
                 ),
               },

@@ -4,33 +4,32 @@ import { Badge, Button, Card, LoadingBlock, OverflowMenu, Pager, Select, StatusM
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support";
-import { CancelRequestDialog, EditRequestDialog, REQUEST_STATUS_LABELS, RequestDetailsDialog, requestStatusTone } from "./MembershipRequestDialogs";
+import { lookup, useText, type IdentityText } from "../i18n";
+import { CancelRequestDialog, EditRequestDialog, RequestDetailsDialog, requestStatusLabel, requestStatusTone } from "./MembershipRequestDialogs";
 
 /** Approval lists are paged five rows at a time on the server, newest first. */
 export const APPROVAL_PAGE_SIZE = 5;
 
-const PROPOSAL_LABELS: Record<string, string> = {
-  GrantOwner: "Make Owner",
-  RevokeOwner: "Remove Owner",
-  DisableOwner: "Disable owner",
-  EnableOwner: "Re-enable owner",
-};
+/** Short label of an owner-change code ("Make Owner"); an unknown code is shown as the code itself. */
+function proposalLabel(change: string): string {
+  const key = `identity.proposal.${change}`;
+  return lookup(key) ?? change;
+}
 
 const RESTART_CODES = new Set(["CURSOR_INVALID", "CURSOR_SCOPE_MISMATCH"]);
 
 const stateTone = (state: string) => (state === "Pending" ? "warning" : state === "Approved" || state === "Consumed" ? "success" : state === "Rejected" ? "danger" : "neutral");
 
-const stateLabel = (state: string) => (state === "Consumed" ? "Approved" : state);
+/** Label of a proposal state code (Consumed reads as Approved); an unknown code is shown as the code itself. */
+function stateLabel(state: string): string {
+  const key = `identity.state.${state === "Consumed" ? "Approved" : state}`;
+  return lookup(key) ?? state;
+}
 
-const PROPOSAL_STATUS_OPTIONS = [
-  { value: "all", label: "Any status" },
-  { value: "Pending", label: "Pending" },
-  { value: "Approved", label: "Approved" },
-  { value: "Rejected", label: "Rejected" },
-  { value: "Expired", label: "Expired" },
-];
+const PROPOSAL_STATES = ["all", "Pending", "Approved", "Rejected", "Expired"] as const;
+const REQUEST_STATES = [...PROPOSAL_STATES, "Cancelled", "Replaced"] as const;
 
-const REQUEST_STATUS_OPTIONS = [...PROPOSAL_STATUS_OPTIONS, { value: "Cancelled", label: "Cancelled" }, { value: "Replaced", label: "Replaced" }];
+const statusOptions = (text: IdentityText, states: readonly (typeof REQUEST_STATES)[number][]) => states.map((value) => ({ value, label: text(`identity.state.${value}`) }));
 
 const date = (value: string) => getActiveFormatter().date(value);
 
@@ -101,19 +100,20 @@ function ResponsiveRows<T>({ caption, rows, rowKey, columns, emptyMessage }: { c
 }
 
 /** Second line of a request status: when it expires, or when and how it ended. */
-function requestDetail(row: MembershipRequestResponse): string {
+function requestDetail(text: IdentityText, row: MembershipRequestResponse): string {
   switch (row.requestState) {
     case "Pending":
-      return `Expires ${date(row.expiresOn)}`;
+      return text("identity.approvals.expires", { date: date(row.expiresOn) });
     case "Replaced":
-      return "Replaced by a newer request";
+      return text("identity.approvals.detailReplaced");
     case "Cancelled":
-      return `Cancelled ${date(row.cancelledOn ?? row.expiresOn)}`;
+      return text("identity.approvals.detailCancelled", { date: date(row.cancelledOn ?? row.expiresOn) });
     case "Approved":
+      return text("identity.approvals.detailApproved", { date: date(row.decidedOn ?? row.expiresOn) });
     case "Rejected":
-      return `${row.requestState} ${date(row.decidedOn ?? row.expiresOn)}`;
+      return text("identity.approvals.detailRejected", { date: date(row.decidedOn ?? row.expiresOn) });
     default:
-      return `Expired ${date(row.expiresOn)}`;
+      return text("identity.approvals.detailExpired", { date: date(row.expiresOn) });
   }
 }
 
@@ -158,23 +158,24 @@ function useApprovalList() {
   };
 }
 
-function Filters({ list, idPrefix, noun, options }: { list: ReturnType<typeof useApprovalList>; idPrefix: string; noun: string; options: { value: string; label: string }[] }) {
+function Filters({ list, idPrefix, searchLabel, options }: { list: ReturnType<typeof useApprovalList>; idPrefix: string; searchLabel: string; options: { value: string; label: string }[] }) {
   useFormatter();
+  const text = useText();
   return (
     <div className="grid items-start gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
       <TextInput
-        label={`Search ${noun}`}
-        placeholder="Name, identity or reason"
+        label={searchLabel}
+        placeholder={text("identity.approvals.searchPlaceholder")}
         value={list.text}
         autoComplete="off"
         name={`${idPrefix}-search`}
         onChange={(event) => list.changeText(event.target.value)}
       />
-      <Select label="Status" value={list.status} options={options} onValueChange={list.changeStatus} />
+      <Select label={text("identity.common.status")} value={list.status} options={options} onValueChange={list.changeStatus} />
       {list.filtered ? (
         <div className="sm:pt-6">
           <Button size="sm" variant="ghost" onClick={list.clear}>
-            Clear filters
+            {text("identity.common.clearFilters")}
           </Button>
         </div>
       ) : null}
@@ -203,31 +204,32 @@ function RequestActions({
   onCopied: () => void;
 }) {
   useFormatter();
+  const text = useText();
   const name = row.displayNameHint || row.subjectIdentifier;
   const item = (key: string, label: string, run: () => void) => ({
     key,
     content: (
-      <button type="button" aria-label={`${label}: ${name}`} onClick={run}>
+      <button type="button" aria-label={text("identity.common.actionOn", { action: label, name })} onClick={run}>
         {label}
       </button>
     ),
   });
-  const copy = item("copy", "Copy ID", () => {
+  const copy = item("copy", text("identity.approvals.copyId"), () => {
     void navigator.clipboard?.writeText(row.subjectIdentifier).then(onCopied);
   });
   const items =
     row.requestState === "Pending" && row.canChange
-      ? [item("edit", "Edit request", onEdit), item("cancel", "Cancel request", onCancel), copy]
+      ? [item("edit", text("identity.approvals.editRequest"), onEdit), item("cancel", text("identity.approvals.cancelRequest"), onCancel), copy]
       : row.requestState === "Rejected" || row.requestState === "Expired" || row.requestState === "Cancelled"
-        ? [item("details", "View details", onDetails), item("new", "Create new request", onCreateNew), copy]
-        : [item("details", "View details", onDetails), copy];
+        ? [item("details", text("identity.approvals.viewDetails"), onDetails), item("new", text("identity.approvals.createNew"), onCreateNew), copy]
+        : [item("details", text("identity.approvals.viewDetails"), onDetails), copy];
   return (
     <OverflowMenu
-      label={`Actions for ${name}`}
+      label={text("identity.common.actionsFor", { name })}
       items={items}
       trigger={
-        <Button size="sm" variant="secondary" aria-label={`Actions for ${name}`}>
-          Actions <span aria-hidden="true">&#9662;</span>
+        <Button size="sm" variant="secondary" aria-label={text("identity.common.actionsFor", { name })}>
+          {text("identity.common.actions")} <span aria-hidden="true">&#9662;</span>
         </Button>
       }
     />
@@ -254,6 +256,7 @@ export function ApprovalsPanel({
   onDone: (message: string) => void;
 }) {
   useFormatter();
+  const text = useText();
   const api = useApi();
   const [editing, setEditing] = useState<MembershipRequestResponse | null>(null);
   const [cancelling, setCancelling] = useState<MembershipRequestResponse | null>(null);
@@ -287,32 +290,29 @@ export function ApprovalsPanel({
   const proposalData = proposalQuery.data;
   const requestData = requestQuery.data;
   return (
-    <Card title="Owner proposals and membership requests">
-      <p className="m-0 text-sm text-muted">
-        Changes to an Organization Owner need a second owner within 24 hours. Membership requests need two operator approvals within 7 days; until then the person is not a member and cannot sign in
-        (sign-in needs the Entra integration, PB-08).
-      </p>
+    <Card title={text("identity.approvals.title")}>
+      <p className="m-0 text-sm text-muted">{text("identity.approvals.lead")}</p>
 
       <section aria-labelledby="owner-proposals-heading" className="flex flex-col gap-3">
         <h3 id="owner-proposals-heading" className="m-0 text-base font-semibold">
-          Owner proposals{proposalData ? ` (${Number(proposalData.totalCount)})` : ""}
+          {proposalData ? text("identity.approvals.headingCount", { heading: text("identity.approvals.proposalsHeading"), count: getActiveFormatter().number(Number(proposalData.totalCount)) }) : text("identity.approvals.proposalsHeading")}
         </h3>
-        <Filters list={proposals} idPrefix="proposals" noun="proposals" options={PROPOSAL_STATUS_OPTIONS} />
-        {proposalQuery.isPending ? <LoadingBlock label="Loading owner proposals" /> : null}
+        <Filters list={proposals} idPrefix="proposals" searchLabel={text("identity.approvals.searchProposals")} options={statusOptions(text, PROPOSAL_STATES)} />
+        {proposalQuery.isPending ? <LoadingBlock label={text("identity.approvals.loadingProposals")} /> : null}
         {proposalQuery.isError ? <ErrorPanel error={proposalQuery.error} onRetry={() => void proposalQuery.refetch()} /> : null}
         {proposalData ? (
           <>
             <ResponsiveRows<OwnerProposalResponse>
-              caption="Owner proposals list"
+              caption={text("identity.approvals.proposalsTable")}
               rows={[...proposalData.items]}
               rowKey={(row) => row.proposalId}
-              emptyMessage={proposals.filtered ? "No proposals match." : "No owner proposals in the last 30 days."}
+              emptyMessage={proposals.filtered ? text("identity.approvals.noProposalsMatch") : text("identity.approvals.noProposals")}
               columns={[
-                { key: "person", header: "Person", width: "minmax(0,1.8fr)", render: (row) => <TwoLine primary={row.targetDisplayName} secondary={row.reason} /> },
-                { key: "change", header: "Change", width: "minmax(0,1.2fr)", render: (row) => <span className="whitespace-nowrap">{PROPOSAL_LABELS[row.proposedChange] ?? row.proposedChange}</span> },
+                { key: "person", header: text("identity.common.person"), width: "minmax(0,1.8fr)", render: (row) => <TwoLine primary={row.targetDisplayName} secondary={row.reason} /> },
+                { key: "change", header: text("identity.approvals.colChange"), width: "minmax(0,1.2fr)", render: (row) => <span className="whitespace-nowrap">{proposalLabel(row.proposedChange)}</span> },
                 {
                   key: "by",
-                  header: "Proposed by",
+                  header: text("identity.approvals.colProposedBy"),
                   width: "minmax(0,1.3fr)",
                   render: (row) => (
                     <div className="truncate" title={row.proposedByDisplayName}>
@@ -322,20 +322,20 @@ export function ApprovalsPanel({
                 },
                 {
                   key: "state",
-                  header: "Status",
+                  header: text("identity.common.status"),
                   width: "minmax(0,1.3fr)",
                   render: (row) => (
                     <>
                       <span className="whitespace-nowrap">
                         <Badge tone={stateTone(row.proposalState)}>{stateLabel(row.proposalState)}</Badge>
                       </span>
-                      <div className="truncate text-help text-muted">Expires {date(row.expiresOn)}</div>
+                      <div className="truncate text-help text-muted">{text("identity.approvals.expires", { date: date(row.expiresOn) })}</div>
                     </>
                   ),
                 },
                 {
                   key: "actions",
-                  header: "Actions",
+                  header: text("identity.common.actions"),
                   width: "9rem",
                   right: true,
                   render: (row) =>
@@ -343,21 +343,21 @@ export function ApprovalsPanel({
                       <Button
                         size="sm"
                         variant="secondary"
-                        aria-label={`Approve: ${PROPOSAL_LABELS[row.proposedChange] ?? row.proposedChange} for ${row.targetDisplayName}`}
+                        aria-label={text("identity.approvals.approveLabel", { change: proposalLabel(row.proposedChange), name: row.targetDisplayName })}
                         onClick={() => onApprove(row)}
                       >
-                        Approve
+                        {text("identity.approvals.approve")}
                       </Button>
                     ) : row.proposalState === "Pending" ? (
-                      <span className="text-help text-muted">Another owner approves</span>
+                      <span className="text-help text-muted">{text("identity.approvals.anotherOwner")}</span>
                     ) : null,
                 },
               ]}
             />
             {Number(proposalData.totalCount) > 0 ? (
               <Pager
-                label="Owner proposals pages"
-                noun="proposals"
+                label={text("identity.approvals.proposalsPages")}
+                noun={text("identity.approvals.proposalsNoun")}
                 pageStart={Number(proposalData.pageStart)}
                 itemCount={proposalData.items.length}
                 totalCount={Number(proposalData.totalCount)}
@@ -375,38 +375,43 @@ export function ApprovalsPanel({
 
       <section aria-labelledby="membership-requests-heading" className="flex flex-col gap-3">
         <h3 id="membership-requests-heading" className="m-0 text-base font-semibold">
-          Membership requests{requestData ? ` (${Number(requestData.totalCount)})` : ""}
+          {requestData ? text("identity.approvals.headingCount", { heading: text("identity.approvals.requestsHeading"), count: getActiveFormatter().number(Number(requestData.totalCount)) }) : text("identity.approvals.requestsHeading")}
         </h3>
-        <Filters list={requests} idPrefix="requests" noun="requests" options={REQUEST_STATUS_OPTIONS} />
-        {requestQuery.isPending ? <LoadingBlock label="Loading membership requests" /> : null}
+        <Filters list={requests} idPrefix="requests" searchLabel={text("identity.approvals.searchRequests")} options={statusOptions(text, REQUEST_STATES)} />
+        {requestQuery.isPending ? <LoadingBlock label={text("identity.approvals.loadingRequests")} /> : null}
         {requestQuery.isError ? <ErrorPanel error={requestQuery.error} onRetry={() => void requestQuery.refetch()} /> : null}
         {requestData ? (
           <>
             <ResponsiveRows<MembershipRequestResponse>
-              caption="Membership requests list"
+              caption={text("identity.approvals.requestsTable")}
               rows={[...requestData.items]}
               rowKey={(row) => row.requestId}
-              emptyMessage={requests.filtered ? "No requests match." : "No membership requests in the last 30 days."}
+              emptyMessage={requests.filtered ? text("identity.approvals.noRequestsMatch") : text("identity.approvals.noRequests")}
               columns={[
                 {
                   key: "person",
-                  header: "Person",
+                  header: text("identity.common.person"),
                   width: "minmax(0,1.8fr)",
                   render: (row) => (
                     <>
                       <TwoLine primary={row.displayNameHint} secondary={row.subjectIdentifier} />
                       {row.replacesRequestId ? (
                         <div className="truncate text-help text-muted" title={row.replacesRequestId}>
-                          Edited request (replaces an earlier one)
+                          {text("identity.approvals.editedRequest")}
                         </div>
                       ) : null}
                     </>
                   ),
                 },
-                { key: "role", header: "Initial role", width: "6.5rem", render: (row) => row.initialRoleName ?? <span className="text-muted">None</span> },
+                {
+                  key: "role",
+                  header: text("identity.common.initialRole"),
+                  width: "6.5rem",
+                  render: (row) => (row.initialRoleName === "Designer" ? text("identity.role.full.Designer") : (row.initialRoleName ?? <span className="text-muted">{text("identity.common.none")}</span>)),
+                },
                 {
                   key: "by",
-                  header: "Requested by",
+                  header: text("identity.approvals.colRequestedBy"),
                   width: "minmax(0,1.3fr)",
                   render: (row) => (
                     <div className="truncate" title={row.requestedByDisplayName}>
@@ -416,22 +421,22 @@ export function ApprovalsPanel({
                 },
                 {
                   key: "state",
-                  header: "Status",
+                  header: text("identity.common.status"),
                   width: "minmax(0,1.5fr)",
                   render: (row) => (
                     <>
                       <span className="whitespace-nowrap">
-                        <Badge tone={requestStatusTone(row.requestState)}>{REQUEST_STATUS_LABELS[row.requestState] ?? row.requestState}</Badge>
+                        <Badge tone={requestStatusTone(row.requestState)}>{requestStatusLabel(text, row.requestState)}</Badge>
                       </span>
                       <div className="truncate text-help text-muted" title={row.replacedByRequestId ?? undefined}>
-                        {requestDetail(row)}
+                        {requestDetail(text, row)}
                       </div>
                     </>
                   ),
                 },
                 {
                   key: "actions",
-                  header: "Actions",
+                  header: text("identity.common.actions"),
                   width: "7.5rem",
                   right: true,
                   render: (row) => (
@@ -452,8 +457,8 @@ export function ApprovalsPanel({
             />
             {Number(requestData.totalCount) > 0 ? (
               <Pager
-                label="Membership requests pages"
-                noun="requests"
+                label={text("identity.approvals.requestsPages")}
+                noun={text("identity.approvals.requestsNoun")}
                 pageStart={Number(requestData.pageStart)}
                 itemCount={requestData.items.length}
                 totalCount={Number(requestData.totalCount)}
@@ -468,7 +473,7 @@ export function ApprovalsPanel({
           </>
         ) : null}
       </section>
-      {copied ? <StatusMessage tone="success" title="Object ID copied" /> : null}
+      {copied ? <StatusMessage tone="success" title={text("identity.approvals.copied")} /> : null}
       <EditRequestDialog request={editing} operational={operational} onClose={() => setEditing(null)} onDone={onDone} />
       <CancelRequestDialog request={cancelling} operational={operational} onClose={() => setCancelling(null)} onDone={onDone} />
       <RequestDetailsDialog request={details} onClose={() => setDetails(null)} />

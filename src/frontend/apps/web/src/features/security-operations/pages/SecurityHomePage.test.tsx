@@ -1,8 +1,9 @@
 import { OperationError } from "@enterpriseforms/app-runtime";
+import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const security = { overview: vi.fn(), incidentSummary: vi.fn() };
 const organization = { searchApprovals: vi.fn() };
@@ -110,5 +111,59 @@ describe("SecurityHomePage (PG-052, C8 M4-4)", () => {
     await userEvent.click(within(card("Authorization gate")).getByRole("button", { name: "Refresh authorization gate" }));
     expect(security.overview.mock.calls.filter((c) => c[0] === "gate").length).toBe(before + 1);
     expect(security.overview.mock.calls.filter((c) => c[0] === "archive").length).toBe(1);
+  });
+});
+
+describe("SecurityHomePage in Canadian French (C14)", () => {
+  afterEach(() => resetLanguageSource());
+
+  it("renders every section from codes in French, with French plurals and accessible names; ids and form names stay as they are", async () => {
+    capabilities = ["security.administer"];
+    setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
+    security.overview.mockImplementation((section: string) =>
+      Promise.resolve({
+        result:
+          section === "archive"
+            ? { ...(answers.archive as object), archive: { streams: [{ streamName: "authorization", pendingCount: 0, anchoredCount: 5, verificationFailedCount: 2, oldestPendingCreatedOn: null, oldestPendingAgeSeconds: null, lastAnchoredOn: null }], archiveStatement: "RR-6: not immutable" } }
+            : section === "commands"
+              ? { ...(answers.commands as object), commands: { ...(answers.commands as { commands: object }).commands, commands: [{ commandKind: "GrantSystemRole", commandState: "Pending", committedAuthorizationRevision: null, createdOn: computedOn, ageSeconds: 3600 }, { commandKind: "SomeFutureKind", commandState: "Pending", committedAuthorizationRevision: null, createdOn: computedOn, ageSeconds: 90000 }] } }
+              : answers[section],
+      }),
+    );
+    renderPage();
+    expect(screen.getByRole("heading", { level: 1, name: "Accueil sécurité" })).toBeInTheDocument();
+    expect(await within(card("Barrière d'autorisation")).findByText("Fermée — application des modifications")).toBeInTheDocument();
+    expect(within(card("Barrière d'autorisation")).getByRole("button", { name: "Actualiser\u00a0: barrière d'autorisation" })).toBeInTheDocument();
+    const commands = card("Commandes de sécurité non résolues");
+    expect(await within(commands).findByText("Attribuer un rôle système")).toBeInTheDocument();
+    expect(within(commands).getByText("SomeFutureKind")).toBeInTheDocument(); // an uncatalogued kind is shown as its code, not as invented French
+    expect(within(commands).getByText("1 j 1 h")).toBeInTheDocument();
+    expect(within(commands).getByText("Plus ancienne non résolue : depuis 1 h")).toBeInTheDocument(); // getByText normalizes U+00A0 and U+202F to spaces
+    const archive = card("Livraison aux archives");
+    expect(await within(archive).findByText("Journal des autorisations")).toBeInTheDocument();
+    expect(within(archive).getByText("2 vérifications échouées")).toBeInTheDocument();
+    expect(within(archive).getByText("Aucun en attente")).toBeInTheDocument();
+    const coverage = card("Couverture du chiffrement");
+    expect(await within(coverage).findByText("Possiblement périmée (à l'échelle de l'organisation)")).toBeInTheDocument();
+    expect(within(coverage).getByText("1 d'entre elles possiblement périmée ; non revérifiée")).toBeInTheDocument();
+    const formName = within(coverage).getByText("Intake Form");
+    expect(formName.tagName).toBe("BDI");
+    expect(formName).toHaveAttribute("dir", "auto");
+    expect(within(coverage).getByText("0199a2b3-field")).toBeInTheDocument();
+    const approvals = card("Approbations de recherche");
+    expect(await within(approvals).findByText("1 formulaire")).toBeInTheDocument();
+    expect(within(card("Incidents de sécurité")).getByText("Tous les incidents")).toBeInTheDocument();
+    expect(screen.queryByText(/Authorization gate|Not available to your role/)).not.toBeInTheDocument();
+  });
+
+  it("explains a closed approval gate from its code in French", async () => {
+    capabilities = ["security.administer"];
+    setLanguageSource({ getLanguage: () => "fr-CA", subscribe: () => () => undefined });
+    organization.searchApprovals.mockResolvedValue({ result: { plaintextSearchPermitted: true, approvalOperational: false, approvalUnavailableReason: "PB08_STEP_UP_NOT_AVAILABLE", forms: [{ activeApprovalCount: 2, invalidatedApprovalCount: 0 }, { activeApprovalCount: 1, invalidatedApprovalCount: 0 }] } });
+    renderPage();
+    const approvals = card("Approbations de recherche");
+    expect(await within(approvals).findByText("Les approbations ne sont pas opérationnelles")).toBeInTheDocument();
+    expect(within(approvals).getByText(/exigent une confirmation par clé d'accès/)).toBeInTheDocument();
+    expect(within(approvals).getByText("2 formulaires")).toBeInTheDocument();
   });
 });

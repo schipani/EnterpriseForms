@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type OnboardingCreateResponse, type OnboardingOwnerInput } from "../api/client";
 import { consoleFailure, describeError } from "../app/errors";
-import { EnglishText, ErrorText } from "../app/ErrorText";
-import { formatNumber, verificationMethodOptions } from "../app/format";
+import { EnglishText, ErrorText, LocalizedTextView } from "../app/ErrorText";
+import { codedList, formatNumber, verificationMethodOptions, type CodedTextItem } from "../app/format";
 import { navigate, onboardingPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { useText } from "../i18n";
@@ -34,21 +34,29 @@ export const outOfRange = (value: string, min: number, max: number): boolean => 
 };
 
 /**
- * The outcome of a dry-run check: the eligible result with the Authority's warnings (English text, shown as sent and marked), or
- * the refusal by its code (catalog message; the Authority's English detail only as a labelled technical fallback).
+ * The outcome of a dry-run check: the eligible result with the Authority's warnings (coded `warningItems` from the catalog; an
+ * unknown code falls back to the Authority's English warning, marked), or the refusal by its code (catalog message; the Authority's
+ * English detail only as a labelled technical fallback).
  */
-export function CheckOutcome({ check, passedNoWarnings }: { check: { eligible: boolean; refusalCode: string | null; refusalDetail: string | null; warnings: string[]; correlationId?: string | null }; passedNoWarnings: string }) {
+export function CheckOutcome({
+  check,
+  passedNoWarnings,
+}: {
+  check: { eligible: boolean; refusalCode: string | null; refusalDetail: string | null; warnings: string[]; warningItems?: CodedTextItem[] | null; correlationId?: string | null };
+  passedNoWarnings: string;
+}) {
   const t = useText();
   if (check.eligible) {
+    const warnings = codedList("warning", check.warningItems, check.warnings);
     return (
-      <StatusMessage tone={check.warnings.length > 0 ? "warning" : "success"} title={t("console.common.checkPassed")}>
-        {check.warnings.length > 0 ? (
+      <StatusMessage tone={warnings.length > 0 ? "warning" : "success"} title={t("console.common.checkPassed")}>
+        {warnings.length > 0 ? (
           <>
-            <span className="block">{t("console.common.checkWarnings")}</span>
+            <span className="block">{warnings.some((w) => w.english) ? t("console.common.checkWarnings") : t("console.common.checkWarningsCoded")}</span>
             <ul className="list-disc pl-5">
-              {check.warnings.map((w) => (
-                <li key={w}>
-                  <EnglishText>{w}</EnglishText>
+              {warnings.map((w, index) => (
+                <li key={`${index}-${w.text}`}>
+                  <LocalizedTextView value={w} />
                 </li>
               ))}
             </ul>

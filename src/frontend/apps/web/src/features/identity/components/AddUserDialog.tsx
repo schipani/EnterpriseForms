@@ -3,24 +3,25 @@ import { Button, Checkbox, Dialog, Select, StatusMessage, TextInput, errorTextCl
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { t, useText, type IdentityText } from "../i18n";
 
 const ENTRA_ISSUER = /^https:\/\/(login\.microsoftonline\.com|sts\.windows\.net)\//i;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUBJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 /** Same rule as the Authority: the identity provider's immutable subject (a GUID object id for Microsoft Entra), never an email. */
-export function subjectProblem(issuer: string, subject: string): string | null {
+export function subjectProblem(issuer: string, subject: string, text: IdentityText = t): string | null {
   const value = subject.trim();
   if (value.length === 0) {
-    return "Enter the person's identity.";
+    return text("identity.addUser.subjectMissing");
   }
   if (value.includes("@")) {
-    return "Use the person's object ID, not an email address.";
+    return text("identity.addUser.subjectEmail");
   }
   if (ENTRA_ISSUER.test(issuer)) {
-    return GUID.test(value) ? null : "Enter the Microsoft Entra object ID (a GUID such as 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0).";
+    return GUID.test(value) ? null : text("identity.addUser.subjectEntra");
   }
-  return SUBJECT.test(value) ? null : "Use letters, digits and . _ : - only.";
+  return SUBJECT.test(value) ? null : text("identity.addUser.subjectCharacters");
 }
 
 /**
@@ -48,6 +49,7 @@ export function AddUserDialog({
   onDone: (message: string) => void;
 }) {
   useFormatter();
+  const text = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const [subject, setSubject] = useState(initial?.subject ?? "");
@@ -68,7 +70,7 @@ export function AddUserDialog({
         })
         .then((r) => r.result),
     onSuccess: async (outcome) => {
-      onDone(`Request recorded for ${name.trim()}. It needs two operator approvals before ${getActiveFormatter().date(outcome.expiresOn ?? Date.now())}; until then the person is not a member.`);
+      onDone(text("identity.addUser.done", { name: name.trim(), date: getActiveFormatter().date(outcome.expiresOn ?? Date.now()) }));
       close();
       await queryClient.invalidateQueries({ queryKey: ["organization"] });
     },
@@ -83,20 +85,20 @@ export function AddUserDialog({
     mutation.reset();
     onClose();
   };
-  const problem = subjectProblem(issuer ?? "", subject);
-  const nameProblem = name.trim().length === 0 ? "Enter the person's name." : null;
+  const problem = subjectProblem(issuer ?? "", subject, text);
+  const nameProblem = name.trim().length === 0 ? text("identity.common.nameMissing") : null;
   const ready = !problem && !nameProblem && reason.trim().length >= 3 && operational && stepUp && !!issuer;
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => (next ? undefined : close())}
-      title="Add user"
-      description="Request membership for a person of your organization's identity provider. Nothing is granted until two operators approve the request."
+      title={text("identity.addUser.title")}
+      description={text("identity.addUser.description")}
       locked={mutation.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={close} disabled={mutation.isPending}>
-            Cancel
+            {text("identity.common.cancel")}
           </Button>
           <Button
             busy={mutation.isPending}
@@ -108,66 +110,65 @@ export function AddUserDialog({
               }
             }}
           >
-            Request membership
+            {text("identity.addUser.submit")}
           </Button>
         </>
       }
     >
-      <TextInput label="Identity provider" value={issuer ?? "Not configured"} readOnly helpText="The organization's configured Microsoft Entra tenant. People from other tenants cannot be added." />
+      <TextInput label={text("identity.common.identityProvider")} value={issuer ?? text("identity.addUser.notConfigured")} readOnly helpText={text("identity.addUser.providerHelp")} />
       <TextInput
-        label="Object ID"
+        label={text("identity.common.objectId")}
         value={subject}
         required
         autoComplete="off"
         spellCheck={false}
-        helpText="The person's immutable Microsoft Entra object ID. Email addresses are not identifiers."
+        helpText={text("identity.addUser.objectIdHelp")}
         error={touched && problem ? problem : undefined}
         onChange={(event) => setSubject(event.target.value)}
       />
       <TextInput
-        label="Name"
+        label={text("identity.common.name")}
         value={name}
         required
         maxLength={200}
-        helpText="Shown in People until the person signs in. Display only."
+        helpText={text("identity.common.nameHelp")}
         error={touched && nameProblem ? nameProblem : undefined}
         onChange={(event) => setName(event.target.value)}
       />
       <Select
-        label="Initial role"
+        label={text("identity.common.initialRole")}
         value={role}
         options={[
-          { value: "none", label: "No role" },
-          { value: "Designer", label: "Designer" },
+          { value: "none", label: text("identity.common.noRole") },
+          { value: "Designer", label: text("identity.role.full.Designer") },
         ]}
         onValueChange={setRole}
       />
       <TextInput
-        label="Reason"
+        label={text("identity.common.reason")}
         value={reason}
         required
         maxLength={500}
-        helpText="Recorded with the request (3 to 500 characters)."
-        error={touched && reason.trim().length < 3 ? "Give a reason." : undefined}
+        helpText={text("identity.common.requestReasonHelp")}
+        error={touched && reason.trim().length < 3 ? text("identity.common.reasonMissing") : undefined}
         onChange={(event) => setReason(event.target.value)}
       />
-      <StatusMessage tone="info" title="Membership is not sign-in">
-        Approval makes the person a member of this organization. They can sign in only through Microsoft Entra once that integration (PB-08) is available; no password is ever created.
-        {operatorApprovalOperational ? " Operator approval is available in this environment." : " Operator approval is not available in this environment, so the request will wait."}
+      <StatusMessage tone="info" title={text("identity.addUser.notSignInTitle")}>
+        {text("identity.addUser.notSignInBody")} {operatorApprovalOperational ? text("identity.addUser.operatorAvailable") : text("identity.addUser.operatorUnavailable")}
       </StatusMessage>
       {operational ? (
         <Checkbox
-          label="Confirm with the development-only step-up"
+          label={text("identity.common.stepUpLabel")}
           checked={stepUp}
           onCheckedChange={(checked) => setStepUp(checked === true)}
-          helpText="A synthetic stand-in for a passkey confirmation that exists only in local development and test."
+          helpText={text("identity.common.stepUpHelp")}
         />
       ) : (
-        <StatusMessage tone="info" title="Not available in this environment">
-          Adding people needs a fresh passkey confirmation (step-up), which is not available yet (PB-08).
+        <StatusMessage tone="info" title={text("identity.common.notAvailableTitle")}>
+          {text("identity.addUser.stepUpUnavailable")}
         </StatusMessage>
       )}
-      {touched && operational && !stepUp ? <p className={errorTextClass}>Confirm with the step-up to continue.</p> : null}
+      {touched && operational && !stepUp ? <p className={errorTextClass}>{text("identity.common.stepUpMissing")}</p> : null}
       {mutation.isError ? <ErrorPanel error={mutation.error} /> : null}
     </Dialog>
   );

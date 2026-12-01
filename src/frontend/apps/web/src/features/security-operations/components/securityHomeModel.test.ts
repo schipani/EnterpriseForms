@@ -1,5 +1,6 @@
 import { OperationError } from "@enterpriseforms/app-runtime";
-import { describe, expect, it } from "vitest";
+import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
+import { afterEach, describe, expect, it } from "vitest";
 import { approvalTotals, attestationBadge, commandKindLabel, completeWhenAttestedDetail, commandStateLabel, coverageStateOf, formatAge, gateStateOf, securityHomeVisible, streamLabel, widgetFailure } from "./securityHomeModel";
 
 const failure = (status: number, errorCode: string) => new OperationError({ type: "failed", operationId: "op", status, errorCode, retryable: false });
@@ -80,5 +81,28 @@ describe("Security Home model (C8 M4-4)", () => {
         { attestationState: "Missing", attestation: null },
       ]),
     ).toBe("1 of these possibly stale; not re-verified");
+  });
+});
+
+describe("Security Home model in Canadian French (C14)", () => {
+  afterEach(() => resetLanguageSource());
+
+  it("words states, kinds, streams and ages from their codes in French and never invents wording for an unknown code", () => {
+    setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
+    expect(gateStateOf("Ready")).toMatchObject({ label: "Ouverte", tone: "success" });
+    expect(gateStateOf("Quarantined").explanation).toMatch(/refusé/);
+    expect(gateStateOf("Something")).toMatchObject({ label: "Something", tone: "warning" });
+    expect(commandStateLabel("FailedReconciliation")).toBe("Rapprochement échoué");
+    expect(commandKindLabel("CreateShare")).toBe("Créer un partage");
+    expect(commandKindLabel("SomeFutureKind")).toBe("SomeFutureKind");
+    expect(streamLabel("content")).toBe("Journal du contenu");
+    expect(coverageStateOf("Missing").label).toBe("Aucune attestation");
+    expect(attestationBadge(false).label).toBe("Incomplète à l'attestation");
+    expect(formatAge(2 * 86400 + 4 * 3600)).toBe("2 j 4 h");
+    expect(completeWhenAttestedDetail([])).toBe("Telles que consignées\u202f; non revérifiées");
+  });
+
+  it("keeps spacing uncatalogued kinds in English (unchanged English behaviour)", () => {
+    expect(commandKindLabel("SomeFutureKind")).toBe("Some future kind");
   });
 });
