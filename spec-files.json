@@ -438,14 +438,19 @@
       "bytes": 7046
     },
     {
+      "path": "docs/architecture/c14-handoff/requests-l-console.md",
+      "sha256": "9024f16d1bede95d6753307d409124fce3c54de2ceb5aac03aeb8be190801093",
+      "bytes": 6176
+    },
+    {
       "path": "docs/architecture/c14-handoff/requests-l-g21.md",
       "sha256": "ff6016045446df074a0d1b7d4e0ec18872ddfad99105ee64165bb443e3450800",
       "bytes": 1573
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-i18n.md",
-      "sha256": "182ae800b2b110ff0f747f73ea45da47fcdc87efeddd8fbe029a007278d2c9e8",
-      "bytes": 1708
+      "sha256": "bcfc3fdb7d2c81bb7870a4995380633a3b32fd16be687f83dfdceb0c7e1443dd",
+      "bytes": 4728
     },
     {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
