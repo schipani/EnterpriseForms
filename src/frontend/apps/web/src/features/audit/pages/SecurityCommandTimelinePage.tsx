@@ -174,7 +174,7 @@ export function SecurityCommandTimelinePage() {
             ) : null}
             {data?.orderingStatement ? (
               <p className="text-help text-muted">
-                <AuditStatement text={data.orderingStatement} />
+                <AuditStatement code={data.orderingStatementCode} text={data.orderingStatement} />
               </p>
             ) : null}
           </div>

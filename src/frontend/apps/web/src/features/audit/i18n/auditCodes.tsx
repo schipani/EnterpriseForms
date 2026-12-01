@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { humanizeKey } from "../components/securityCommandTimelineModel";
-import { lookup } from "./index";
+import { lookup, t } from "./index";
 
 /**
  * Code-based audit presentation (Phase C14 §3.3, AC-C14-06): the single switch point for every audit text that comes from the
@@ -77,8 +77,19 @@ export function AuditActionName({ action, serverLabel }: { action: string; serve
   return <ServerFallback text={auditActionText(action, serverLabel)} />;
 }
 
-/** The event description. Shared catalog by `action` when the description source is the catalog; stored evidence stays as stored. */
-export function AuditActionDescription({ text }: { text: string }) {
+/**
+ * The event description by its `descriptionSource` code. `StoredEvidence`: the original stored text, unaltered and marked English,
+ * under a catalog label saying so. `Catalog` (or an absent/unknown source): the action's catalog sentence, which comes from the
+ * shared catalog by `action` once it exists; today the server sentence as the deprecated English fallback.
+ */
+export function AuditActionDescription({ text, source }: { text: string; source?: string | null | undefined }) {
+  if (source === "StoredEvidence") {
+    return (
+      <>
+        <span className="text-muted">{t("audit.event.storedEvidenceLabel")}</span> <AuditEvidenceText text={text} />
+      </>
+    );
+  }
   return <ServerFallback text={text} />;
 }
 
@@ -91,11 +102,13 @@ export function auditMetadataLabelText(_metadataKey: string, serverLabel: string
 }
 
 /**
- * A metadata item's value. Identifiers, counts, codes and directory names are data and shown as they are; a `Status` value is
- * server-formatted text today (for example a boolean rendered as an English word), so it is marked English until the server
- * returns a boolean or a code.
+ * A metadata item's value. A boolean (`booleanValue`) is rendered from the catalog; identifiers, counts, codes and directory names
+ * are data and shown as they are; any other `Status` value is server-formatted text, so it is marked English.
  */
-export function AuditMetadataValue({ kind, value }: { kind: string; value: string }) {
+export function AuditMetadataValue({ kind, value, booleanValue }: { kind: string; value: string; booleanValue?: boolean | null | undefined }) {
+  if (booleanValue === true || booleanValue === false) {
+    return <>{booleanValue ? t("audit.metadata.booleanTrue") : t("audit.metadata.booleanFalse")}</>;
+  }
   if (kind === "Status") {
     return <ServerFallback text={value} />;
   }
@@ -107,17 +120,34 @@ export function AuditWithheldLabel({ serverLabel }: { serverLabel: string }) {
   return <ServerFallback text={serverLabel} />;
 }
 
-/** A withheld item's policy. Shared catalog by `policyCode` once available; today the server sentence. */
-export function AuditWithheldPolicy({ serverPolicy }: { serverPolicy: string }) {
-  return <ServerFallback text={serverPolicy} />;
+/** A withheld item's policy by its `policyCode` (`audit.withheldPolicy.<CODE>`); an absent or unknown code keeps the server sentence, marked English. */
+export function AuditWithheldPolicy({ policyCode, serverPolicy }: { policyCode?: string | null | undefined; serverPolicy: string }) {
+  const known = policyCode ? lookup(`audit.withheldPolicy.${policyCode}`) : undefined;
+  return known !== undefined ? <>{known}</> : <ServerFallback text={serverPolicy} />;
 }
 
 /**
- * A server statement (ordering, evidence, access evidence, record-activity trust note). Shared catalog by statement code
- * (`orderingStatementCode`, `evidenceStatementCode`, `accessEvidence.statementCode`) once available; today the server sentence.
+ * A server statement by its code (`orderingStatementCode`, `evidenceStatementCode`, `accessEvidence.statementCode`), rendered from
+ * `audit.statement.<CODE>`. An absent or unknown code (the record-activity trust note has none yet) keeps the server sentence,
+ * marked English.
  */
-export function AuditStatement({ text }: { text: string }) {
-  return <ServerFallback text={text} />;
+export function AuditStatement({ code, text }: { code?: string | null | undefined; text: string }) {
+  const known = code ? lookup(`audit.statement.${code}`) : undefined;
+  return known !== undefined ? <>{known}</> : <ServerFallback text={text} />;
+}
+
+/**
+ * An audit explorer actor's name by `displayNameKind`: `FormerMember` from the catalog; `Directory` (or an absent kind with a name)
+ * is the directory display name, shown as given and isolated; no name falls back to the actor type.
+ */
+export function AuditActorName({ actor }: { actor: { displayName: string | null; displayNameKind?: string | null | undefined; actorType: string } }) {
+  if (actor.displayNameKind === "FormerMember") {
+    return <>{t("audit.actorName.FormerMember")}</>;
+  }
+  if (actor.displayName) {
+    return <DirectoryName name={actor.displayName} />;
+  }
+  return <>{codeText("actorType", actor.actorType)}</>;
 }
 
 /** A security-command timeline detail key (Authority snake_case code); no catalog exists yet, so its spaced form, marked English. */

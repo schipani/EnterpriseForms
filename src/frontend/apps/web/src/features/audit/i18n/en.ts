@@ -138,6 +138,24 @@ export const en = {
   "audit.event.ordering": "Ordering",
   "audit.event.relatedCard": "Related",
 
+  "audit.statement.AUDIT_EVENT_TIME_ORDER": "Newest first by event time, with the sequence number as tie-break. This is event-time order, not commit order. Times are the application server's clock when the event was recorded, in UTC.",
+  "audit.statement.AUDIT_BUSINESS_PROJECTION_UNVERIFIED": "Business projection — not independently verified (AUD-C7-01/G24 open). These rows are held in the application database, where a database administrator could add, change or delete them; they have no archive receipt.",
+  "audit.statement.AUDIT_ACCESS_AUTHORITY_RECORDED": "Access authorized and recorded by the Authorization Authority; delivery is business-reported.",
+  "audit.statement.COMMAND_TIMELINE_EVENT_TIME_ORDER": "Newest first by event time; at an equal time, command rows come before audit-stream entries. Times are the Authorization Authority's, in UTC.",
+  "audit.statement.COMMAND_TIMELINE_AUTHORITY_ROWS_UNVERIFIED": "Read from the Authorization Authority's own database. A command item's kind, state, revision and details are read from the Authority's command row, which is not cryptographically verified. \"Journal-backed\" means a journal entry naming the command was found (its stream, revision, digest and archive state are shown; local meaning): the command row's fields are not checked against that entry, and this page does not re-verify the journal's hash chain. \"Command row only\" items, such as most rejected commands, have no such entry: this is expected and is not a sign of tampering.",
+  "audit.statement.COMMAND_TIMELINE_ACCESS_AUTHORITY_RECORDED": "Read and served by the Authorization Authority after it recorded this access; receipt by your browser is not attested.",
+
+  "audit.withheldPolicy.FREE_TEXT": "Free text — withheld by policy (D8-67)",
+  "audit.withheldPolicy.DESIGN_LABEL": "Field or group key, label or option text — withheld by policy (D8-67a)",
+  "audit.withheldPolicy.DESIGN_DIFF": "Design or content change detail — withheld by policy (D8-67a)",
+  "audit.withheldPolicy.RECORD_SCOPE": "Record content scope — withheld by policy (D8-67)",
+  "audit.withheldPolicy.UNEXPECTED_SHAPE": "Value not in the expected form — withheld",
+
+  "audit.event.storedEvidenceLabel": "Original stored description (evidence, shown unaltered in its original language):",
+  "audit.metadata.booleanTrue": "Yes",
+  "audit.metadata.booleanFalse": "No",
+  "audit.actorName.FormerMember": "Former member",
+
   "audit.receipt.None": "None",
 
   "audit.link.record": "Open the record (authorized separately)",

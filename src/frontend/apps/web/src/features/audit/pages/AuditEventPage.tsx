@@ -8,12 +8,12 @@ import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
 import {
   AuditActionDescription,
+  AuditActorName,
   AuditLinkLabel,
   AuditMetadataValue,
   AuditStatement,
   AuditWithheldLabel,
   AuditWithheldPolicy,
-  DirectoryName,
   SLOT,
   actorTypeLabel,
   auditActionText,
@@ -72,15 +72,16 @@ export function AuditEventPage() {
   const copy = () => {
     void navigator.clipboard?.writeText(e.auditEventId).then(() => setCopied(true));
   };
-  const actor = e.actor.displayName
-    ? interleave(t("audit.event.actorWithType", { name: SLOT, type: actorTypeLabel(e.actor.actorType) }), <DirectoryName name={e.actor.displayName} />)
-    : actorTypeLabel(e.actor.actorType);
+  const actor =
+    e.actor.displayName || e.actor.displayNameKind === "FormerMember"
+      ? interleave(t("audit.event.actorWithType", { name: SLOT, type: actorTypeLabel(e.actor.actorType) }), <AuditActorName actor={e.actor} />)
+      : actorTypeLabel(e.actor.actorType);
   return (
     <>
       <PageHeader title={auditActionText(e.action, e.actionLabel)} lead={formatInstant(e.occurredOn)} actions={back} />
       <div className="flex flex-col gap-4">
         <StatusMessage tone="warning" title={t("audit.event.unverifiedTitle")}>
-          <AuditStatement text={data.evidenceStatement} />
+          <AuditStatement code={data.evidenceStatementCode} text={data.evidenceStatement} />
         </StatusMessage>
         {!e.recognized ? (
           <StatusMessage tone="warning" title={t("audit.event.unrecognizedTitle")}>
@@ -91,7 +92,7 @@ export function AuditEventPage() {
           <Card title={t("audit.event.eventCard")}>
             <div className="flex flex-col gap-3">
               <p>
-                <AuditActionDescription text={data.description} />
+                <AuditActionDescription text={data.description} source={data.descriptionSource} />
               </p>
               <DescriptionList
                 items={[
@@ -134,7 +135,7 @@ export function AuditEventPage() {
                     term: auditMetadataLabelText(m.key, m.label),
                     detail: (
                       <span className={m.kind === "DirectoryName" ? "" : "font-mono break-all"}>
-                        <AuditMetadataValue kind={m.kind} value={m.value} />
+                        <AuditMetadataValue kind={m.kind} value={m.value} booleanValue={m.booleanValue} />
                       </span>
                     ),
                   }))}
@@ -151,7 +152,7 @@ export function AuditEventPage() {
                       <span className="font-medium">
                         <AuditWithheldLabel serverLabel={w.label} />
                       </span>{" "}
-                      — <span className="text-muted"><AuditWithheldPolicy serverPolicy={w.policy} /></span>
+                      — <span className="text-muted"><AuditWithheldPolicy policyCode={w.policyCode} serverPolicy={w.policy} /></span>
                     </li>
                   ))}
                 </ul>
@@ -164,12 +165,12 @@ export function AuditEventPage() {
                     term: t("audit.event.thisView"),
                     detail: (
                       <>
-                        <AuditStatement text={data.accessEvidence.statement} /> {t("audit.event.auditStreamRevision", { revision: String(data.accessEvidence.authorityJournalRevision) })}
+                        <AuditStatement code={data.accessEvidence.statementCode} text={data.accessEvidence.statement} /> {t("audit.event.auditStreamRevision", { revision: String(data.accessEvidence.authorityJournalRevision) })}
                       </>
                     ),
                   },
                   { term: t("audit.event.archiveReceipt"), detail: t("audit.event.receiptWithReason", { state: receiptStateLabel(data.receipt.state), reason: data.receipt.reason }) },
-                  { term: t("audit.event.ordering"), detail: <AuditStatement text={data.orderingStatement} /> },
+                  { term: t("audit.event.ordering"), detail: <AuditStatement code={data.orderingStatementCode} text={data.orderingStatement} /> },
                 ]}
               />
             </Card>
