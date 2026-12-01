@@ -62,3 +62,33 @@ reader) or the Console helpers (`createOrganization`). Personas' language prefer
 restored (OrganizationDefault / `en`) in `finally`. The audit explorer content page needs a Security Auditor appointment (not done:
 the spec checks its French "no permission" state as the Security Administrator); two-organization re-resolution (AC-C14-25) is left to
 Stage B (the web dev login offers one organization).
+
+## Phase 2 (after the integration of all lanes) — reader fix, assumptions verified, corrections
+
+- `e2e/c14-catalogs.ts` now follows object spreads (`...renameEn`, `...designerEn`) to objects of the same file and to relative named
+  imports (`./designer.en`), recursively (`parseCatalogFile`); unit test extended (form-designer en/fr equal to the imported modules,
+  a synthetic local/resolved spread, an unresolvable spread refused): 15/15.
+- Verified against the integrated tree (components read): `[data-form-language]` with `lang`/`dir` (FormRenderer root);
+  `[data-form-language-selector] select` (native, option `value`, `lang`, `dir`) on the record view (Details tab), the edit page,
+  new-record and version pages; `formLang` read on view and `/edit` (`recordTabs.ts`, `EditRecordPage.tsx`; the default language
+  removes the parameter); `data-field-key` on cells; field validation `[role=alert]` inside the cell's field shell; PG-036 route
+  `/app/forms/{id}/translations` (router); `translationEditor.*` keys present; Language page radios (`OrganizationDefault`,
+  `BrowserDefault`, `Explicit`, and the ten languages as radios with value = code, each label a `span[lang][dir]`); submit button in
+  the form; Console `data-testid="console-language"`, storage key and channel `ef-console-language`; `<html lang dir>` from
+  `useDocumentLanguage` in `FormattingSync` (browser fallback before sign-in); persona button label `… ({personaKey})` in both
+  languages; designer texts "Edit name of {name}", "Rename form", "Save name", "Enter a form name.", "Save draft".
+- Corrections made in the specs: PG-036 heading is "Translations — <form name>" (prefix match); translation rows are matched by
+  their own source paragraph (`li[data-translation-row]` › `p[id$="-source"]`, since rows also show section/field context); the save
+  button is disabled while a text is invalid (assert disabled + the `role=alert` message instead of clicking); Console create-request
+  response matched on the exact `/organization-onboarding` path; another device's next-focus refresh polls focus for up to 90 s
+  (preferences `staleTime` is 60 s, so a focus within a minute does not refetch); the refusal test now requires the code to be
+  catalogued (AC-C14-03) before asserting its French title.
+
+## R-PW-3 — probable defect found while verifying (owner: L-PG036 / `packages/form-renderer`, with `packages/ui` Select)
+
+Dropdown options of a form field render in the Radix Select portal (`packages/ui/src/Select.tsx`, `RadixSelect.Portal`), i.e.
+outside the form region, and `FormRenderer` marks an option with `lang` only when its language differs from the **region** language
+(`needsMarking`). An option shown in the form language therefore inherits `<html lang>` (the interface language) — e.g. "Ouvert"
+under an English interface is announced as English. AC-C14-05 requires form-content text outside the form region to carry its own
+language. `c14-form-languages.spec.ts` ("built-in validation messages and option labels…") asserts `lang="fr"` on those options and is
+expected to fail until the options (or the portalled content) carry the form language's `lang`/`dir`.
