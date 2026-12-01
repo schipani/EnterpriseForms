@@ -184,9 +184,10 @@ export function TimelineDetailKey({ detailKey }: { detailKey: string }) {
   return known !== undefined ? <>{known}</> : <ServerFallback text={humanizeKey(detailKey)} />;
 }
 
-/** A withheld timeline field's name (plain text, joined into a list). */
-export function timelineWithheldFieldText(field: string): string {
-  return timelineCodeText("withheldField", field) ?? humanizeKey(field);
+/** A withheld timeline field's name; an unknown field keeps its spaced key form, marked English (version skew). */
+export function TimelineWithheldField({ field }: { field: string }) {
+  const known = timelineCodeText("withheldField", field);
+  return known !== undefined ? <>{known}</> : <ServerFallback text={humanizeKey(field)} />;
 }
 
 // ---- this feature's own codes ----

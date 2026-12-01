@@ -1,3 +1,4 @@
+import { usePreferenceLanguage } from "@enterpriseforms/form-renderer";
 import type { CreateImportRequest, ImportJobResponse } from "@enterpriseforms/api-client";
 import { OperationError, presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Button, Card, Dialog, LoadingBlock, PageHeader, ProgressBar, Select, StatusMessage } from "@enterpriseforms/ui";
@@ -79,6 +80,8 @@ function StepList({ current }: { current: ImportStep | "dry-run" }) {
 }
 
 function StartImport({ preselectedForm }: { preselectedForm: string | undefined }) {
+  // Phase C14: subscribes to the language preference so form-name options follow a change.
+  const preference = usePreferenceLanguage();
   const api = useApi();
   const session = useSession();
   const organizationId = session.session?.organizationId ?? null;
@@ -132,7 +135,7 @@ function StartImport({ preselectedForm }: { preselectedForm: string | undefined 
                   label={t("imports.start.targetForm")}
                   value={formId}
                   placeholder={t("imports.start.targetFormPlaceholder")}
-                  options={importable.map((form) => (form.formDefinitionName ? { value: form.formDefinitionId, ...formNameOption(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) } : { value: form.formDefinitionId, label: t("imports.start.unnamedForm") }))}
+                  options={importable.map((form) => (form.formDefinitionName ? { value: form.formDefinitionId, ...formNameOption(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations, preference) } : { value: form.formDefinitionId, label: t("imports.start.unnamedForm") }))}
                   onValueChange={setFormId}
                   helpText={t("imports.start.targetFormHelp")}
                 />

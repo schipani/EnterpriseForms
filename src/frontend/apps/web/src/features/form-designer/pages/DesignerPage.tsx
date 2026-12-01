@@ -135,7 +135,8 @@ export function DesignerPage() {
   const [announcement, setAnnouncement] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   // FD-01: set when a save did not keep explicit column positions (cleared by the next complete save).
-  const [positionsWarning, setPositionsWarning] = useState<string | null>(null);
+  // The number of fields whose column positions the server dropped; the sentence is rendered at display time (follows the language).
+  const [positionsWarning, setPositionsWarning] = useState<number | null>(null);
   const [renameTarget, setRenameTarget] = useState<RenameFormTarget | null>(null);
   const [renamedNotice, setRenamedNotice] = useState<string | null>(null);
   // Phase C9: the form's version behaviour (which published layout records are shown and edited with).
@@ -250,7 +251,7 @@ export function DesignerPage() {
     if (dropped.length > 0) {
       setLayout(sent);
       setBaseJson(serializeLayout(parsed.layout));
-      setPositionsWarning(t("designer.notice.positionsDropped", { count: dropped.length }));
+      setPositionsWarning(dropped.length);
       announce(t("designer.notice.savedWithoutPositions"));
       return false;
     }
@@ -1083,9 +1084,9 @@ export function DesignerPage() {
                   {notice}
                 </StatusMessage>
               ) : null}
-              {positionsWarning ? (
+              {positionsWarning !== null ? (
                 <StatusMessage tone="warning" title={t("designer.page.positionsTitle")}>
-                  {positionsWarning}
+                  {t("designer.notice.positionsDropped", { count: positionsWarning })}
                 </StatusMessage>
               ) : null}
               {saveDraft.isError ? <ErrorPanel error={saveDraft.error} /> : null}

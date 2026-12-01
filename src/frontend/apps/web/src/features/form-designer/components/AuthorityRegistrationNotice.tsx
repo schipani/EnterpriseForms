@@ -3,7 +3,7 @@ import { useApi } from "@enterpriseforms/app-runtime";
 import { Button, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorPanel } from "../../support";
-import { useText } from "../i18n";
+import { lookup, useText } from "../i18n";
 import type { PlainTextKey } from "./AddFieldDialog";
 
 export const authorityRegistrationKey = (formDefinitionId: string) => ["forms", formDefinitionId, "authority-registration"] as const;
@@ -47,7 +47,7 @@ export function AuthorityRegistrationNotice({ formDefinitionId }: { formDefiniti
     );
   }
 
-  if (state === "RecoveryBlocked") {
+  if (state === "RecoveryBlocked" || result?.outcome === "RecoveryBlocked") {
     return (
       <StatusMessage tone="danger" title={t("designer.registration.blockedTitle")}>
         {t("designer.registration.blockedBody")}
@@ -73,10 +73,37 @@ export function AuthorityRegistrationNotice({ formDefinitionId }: { formDefiniti
       }
     >
       {pending ? t("designer.registration.pendingBody") : t("designer.registration.neverBody")}
-      {/* failureReason is a stable code (e.g. ABANDONMENT_ATTESTATION_UNAVAILABLE), shown as is. */}
-      {result?.outcome === "Refused" ? ` ${t("designer.registration.refused", { reason: result.failureReason ?? t("designer.registration.noReason") })}` : null}
+      {result?.outcome === "Refused" ? (
+        <>
+          {" "}
+          <RefusalReason code={result.failureReason ?? null} />
+        </>
+      ) : null}
       {result?.outcome === "NotRecoverable" ? ` ${t("designer.registration.outcome.NotRecoverable")}` : null}
       {recover.isError ? <ErrorPanel error={recover.error} /> : null}
     </StatusMessage>
+  );
+}
+
+/**
+ * Why the Authority refused the registration recovery, by the server's reason code (Phase C14 §3.3). A code this client does not
+ * know is shown as the code itself, marked as a technical identifier.
+ */
+function RefusalReason({ code }: { code: string | null }) {
+  const t = useText();
+  if (!code) {
+    return <>{t("designer.registration.refused", { reason: t("designer.registration.noReason") })}</>;
+  }
+  const known = lookup(`designer.registration.reason.${code}`);
+  if (known) {
+    return <>{known}</>;
+  }
+  const [before = "", after = ""] = t("designer.registration.refused", { reason: "\u0000" }).split("\u0000");
+  return (
+    <>
+      {before}
+      <code lang="en">{code}</code>
+      {after}
+    </>
   );
 }
