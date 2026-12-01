@@ -35,14 +35,14 @@ function OnboardingCard({ r }: { r: OnboardingItem }) {
           <p className="min-w-0 break-words font-semibold">{r.organizationDisplayName}</p>
           <Badge tone={chip.tone}>{chip.text}</Badge>
         </div>
-        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">{t("console.common.owners")}</dt>
+        <dl className="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+          <dt className="break-words text-muted">{t("console.common.owners")}</dt>
           <dd>{formatNumber(r.ownerCount)}</dd>
-          <dt className="text-muted">{t("console.common.createdBy")}</dt>
+          <dt className="break-words text-muted">{t("console.common.createdBy")}</dt>
           <dd className="break-words">{r.createdByOperatorDisplayName}</dd>
-          <dt className="text-muted">{t("console.common.created")}</dt>
+          <dt className="break-words text-muted">{t("console.common.created")}</dt>
           <dd>{formatDateTime(r.createdOn)}</dd>
-          <dt className="text-muted">{t("console.common.expires")}</dt>
+          <dt className="break-words text-muted">{t("console.common.expires")}</dt>
           <dd>{formatDateTime(r.expiresOn)}</dd>
         </dl>
         <Button variant="secondary" size="sm" className="self-start" aria-label={t("console.common.reviewItem", { name: r.organizationDisplayName })} onClick={() => navigate(onboardingPath(r.requestId))}>
