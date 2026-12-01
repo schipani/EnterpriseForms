@@ -2,7 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { en } from "../apps/platform-console/src/i18n/en";
 import { fr } from "../apps/platform-console/src/i18n/fr";
 import { fill } from "../e2e/c14-catalogs";
-import { expectAxeClean, expectFrenchPage, expectInterfaceLanguage, expectNoClippedText, expectNoEnglishInterfaceText, expectNoHorizontalScroll } from "../e2e/c14-support";
+import { VIEWPORTS, expectAxeClean, expectFrenchPage, expectInterfaceLanguage, expectNoClippedText, expectNoEnglishInterfaceText, expectNoHorizontalScroll } from "../e2e/c14-support";
 import { N, OPERATORS, RUN, createOrganization, type OperatorKey } from "./support";
 
 /**
@@ -51,6 +51,105 @@ const languageButton = (page: Page, nativeName: "English" | "Français") => swit
 
 async function stored(page: Page): Promise<string | null> {
   return page.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEY);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Data for the Console page matrix: one fresh single-owner organization with a pending membership request (review page), one
+// onboarding request (onboarding detail) and one recovery case for the organization (recovery detail). Created once per worker by
+// the operator "frankie" through the English Console (the same steps as organization-onboarding.spec.ts and owner-recovery.spec.ts),
+// so the French checks start from existing records.
+
+type ConsoleData = { organizationId: string; requestId: string; onboardingRequestId: string; recoveryCaseId: string };
+let consoleData: Promise<ConsoleData> | null = null;
+
+function ensureConsoleData(browser: Browser): Promise<ConsoleData> {
+  consoleData ??= (async () => {
+    const org = await createOrganization(`c14-matrix-${RUN}`);
+    const { requestId } = await org.request(N("Française Fabienne"));
+    const { context, page } = await consoleBrowser(browser, { locale: "en-CA", stored: "en" });
+    try {
+      await signIn(page, "frankie", "en");
+      // Onboarding request (PG-073 → PG-074).
+      await page.goto("/platform/onboarding/new");
+      await expect(page.getByRole("heading", { level: 1, name: t("en", "console.shell.pageTitle.onboardingNew") })).toBeVisible();
+      await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.common.organizationName"))) }).fill(N("C14 Matrix Onboarding"));
+      for (const n of [1, 2, 3]) {
+        await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.onboardingNew.ownerSubject", { n }))) }).fill(`c14-matrix-${RUN}-owner-${n}`);
+        await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.onboardingNew.ownerDisplayName", { n }))) }).fill(`Owner ${n} ${RUN}`);
+        await page.getByRole("combobox", { name: new RegExp(escape(t("en", "console.onboardingNew.ownerMethod", { n }))) }).click();
+        await page.getByRole("option", { name: t("en", "console.verificationMethod.SupportCallback") }).click();
+        await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.onboardingNew.ownerReference", { n }))) }).fill(`TICKET-${RUN}-matrix-${n}`);
+      }
+      await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.common.yourJustification"))) }).fill("New customer contract signed and owners verified by call-back.");
+      await page.getByRole("button", { name: t("en", "console.onboardingNew.createRequest") }).click();
+      await page.waitForURL(/\/platform\/onboarding\/[0-9a-f-]{36}$/i);
+      const onboardingRequestId = /\/platform\/onboarding\/([0-9a-f-]{36})$/i.exec(new URL(page.url()).pathname)![1]!;
+
+      // Recovery case for the single-owner organization (PG-075).
+      await page.goto(`/platform/recovery/new?organizationId=${org.organizationId}`);
+      await expect(page.getByRole("heading", { level: 1, name: t("en", "console.recoveryNew.heading") })).toBeVisible();
+      await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.recoveryNew.incidentReference"))) }).fill(`INC-${RUN}-c14`);
+      await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.common.yourJustification"))) }).fill("The only owner left the company; the customer asked for recovery.");
+      await page.getByRole("button", { name: t("en", "console.recoveryNew.proposeIdentity") }).click();
+      await page.getByRole("textbox", { name: t("en", "console.common.subjectIdentifier"), exact: true }).fill(`rec-${RUN}-c14-new-owner`);
+      await page.getByRole("textbox", { name: t("en", "console.common.displayName"), exact: true }).fill(`Replacement ${RUN}`);
+      await page.getByRole("button", { name: t("en", "console.recoveryNew.addIdentity") }).click();
+      await expect(page.getByRole("list", { name: t("en", "console.recoveryNew.selectedList") }).getByRole("listitem")).toHaveCount(1);
+      await page.getByRole("combobox", { name: new RegExp(escape(t("en", "console.recoveryNew.replacementMethod", { n: 1 }))) }).click();
+      await page.getByRole("option", { name: t("en", "console.verificationMethod.SupportCallback") }).click();
+      await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.recoveryNew.replacementReference", { n: 1 }))) }).fill(`TICKET-${RUN}-c14-rec`);
+      await page.getByRole("button", { name: t("en", "console.recoveryNew.validate") }).click();
+      await expect(page.getByText(t("en", "console.common.checkPassed"))).toBeVisible();
+      await page.getByRole("button", { name: t("en", "console.recoveryNew.createCase") }).click();
+      await page.waitForURL(/\/platform\/recovery\/[0-9a-f-]{36}$/i);
+      const recoveryCaseId = /\/platform\/recovery\/([0-9a-f-]{36})$/i.exec(new URL(page.url()).pathname)![1]!;
+      return { organizationId: org.organizationId, requestId, onboardingRequestId, recoveryCaseId };
+    } finally {
+      await context.close();
+    }
+  })();
+  return consoleData;
+}
+
+type ConsolePage = { label: string; path: (data: ConsoleData) => string; heading?: ConsoleKey; ready?: string; signedIn: boolean; dialogs?: boolean };
+
+/** Every Platform Console page (router: sign-in, approvals, review, organizations, organization, onboarding ×3, recovery ×3, not found). */
+const CONSOLE_PAGES: ConsolePage[] = [
+  { label: "sign-in", path: () => "/platform/sign-in", heading: "console.signIn.heading", signedIn: false },
+  { label: "operator approvals", path: () => "/platform/approvals", heading: "console.approvals.heading", signedIn: true },
+  { label: "membership review", path: (d) => `/platform/approvals/${d.organizationId}/${d.requestId}`, heading: "console.review.heading", ready: "fingerprint", signedIn: true, dialogs: true },
+  { label: "organizations", path: () => "/platform/organizations", heading: "console.organizations.heading", signedIn: true },
+  { label: "organization details", path: (d) => `/platform/organizations/${d.organizationId}`, signedIn: true },
+  { label: "onboarding queue", path: () => "/platform/onboarding", heading: "console.onboarding.heading", signedIn: true },
+  { label: "new organization", path: () => "/platform/onboarding/new", heading: "console.shell.pageTitle.onboardingNew", signedIn: true },
+  { label: "onboarding request", path: (d) => `/platform/onboarding/${d.onboardingRequestId}`, heading: "console.shell.pageTitle.onboardingDetail", signedIn: true, dialogs: true },
+  { label: "owner recovery queue", path: () => "/platform/recovery", heading: "console.recovery.heading", signedIn: true },
+  { label: "new recovery case", path: (d) => `/platform/recovery/new?organizationId=${d.organizationId}`, heading: "console.recoveryNew.heading", signedIn: true },
+  { label: "recovery case", path: (d) => `/platform/recovery/${d.recoveryCaseId}`, heading: "console.shell.pageTitle.recoveryDetail", ready: "approval-progress", signedIn: true, dialogs: true },
+  { label: "not found", path: () => "/platform/no-such-page", heading: "console.shell.notFound.heading", signedIn: true },
+];
+
+/** Every decision this operator may take on the page (approve, reject, cancel case) opens its dialog, which is checked and closed. */
+async function checkDecisionDialogs(page: Page, label: string): Promise<void> {
+  await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.common.yourJustification"))) }).fill("Vérifié auprès du propriétaire par téléphone.");
+  let opened = 0;
+  for (const key of ["console.decision.approve", "console.decision.reject", "console.recoveryDetail.cancelCase"] as const) {
+    const button = page.getByRole("button", { name: t("fr", key), exact: true });
+    if ((await button.count()) === 0 || !(await button.first().isEnabled())) {
+      continue;
+    }
+    await button.first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(t("fr", "console.decision.syntheticNotice"))).toBeVisible();
+    await expectNoEnglishInterfaceText(page, `${label}: ${key} dialog`, dialog);
+    await expectAxeClean(page, `${label}: ${key} dialog`, '[role="dialog"]');
+    await expectNoClippedText(page, `${label}: ${key} dialog`);
+    await dialog.getByRole("button", { name: new RegExp(`^(?:${escape(t("fr", "console.common.goBack"))}|${escape(t("fr", "console.common.cancel"))})$`) }).click();
+    await expect(dialog).toBeHidden();
+    opened++;
+  }
+  expect(opened, `${label}: at least one decision dialog was opened`).toBeGreaterThan(0);
 }
 
 test.describe("C14 Platform Console language", () => {
@@ -120,64 +219,42 @@ test.describe("C14 Platform Console language", () => {
     }
   });
 
-  test("every Console page renders French with axe clean at 1440 px; sign-in, approvals and review at every size and zoom (AC-C14-15, -21)", async ({ browser }) => {
-    test.setTimeout(420_000);
-    const org = await createOrganization(`c14-fr-${RUN}`);
-    const person = N("Française Fabienne");
-    const { requestId } = await org.request(person);
-    const sizes = [
-      { width: 1440, height: 900 },
-      { width: 768, height: 1024 },
-      { width: 320, height: 720 },
-      { width: 720, height: 900 },
-      { width: 360, height: 900 },
-    ];
-    const { context, page } = await consoleBrowser(browser, { locale: "en-CA", stored: "fr" });
-    try {
-      for (const size of sizes) {
-        await page.setViewportSize(size);
-        await page.goto("/platform/sign-in");
-        await expect(page.getByRole("heading", { level: 1, name: t("fr", "console.signIn.heading") })).toBeVisible();
-        await checkFrench(page, `sign-in @ ${size.width}`);
-      }
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await signIn(page, "dana", "fr");
-      for (const size of sizes) {
-        await page.setViewportSize(size);
-        await page.goto("/platform/approvals");
-        await expect(page.getByRole("heading", { level: 1, name: t("fr", "console.approvals.heading") })).toBeVisible();
-        await checkFrench(page, `approvals @ ${size.width}`);
-        await page.goto(`/platform/approvals/${org.organizationId}/${requestId}`);
-        await expect(page.getByRole("heading", { level: 1, name: t("fr", "console.review.heading") })).toBeVisible();
-        await expect(page.getByTestId("fingerprint")).toBeVisible();
-        await checkFrench(page, `review @ ${size.width}`);
-      }
-      await page.setViewportSize({ width: 1440, height: 900 });
-      for (const [path, heading] of [
-        ["/platform/organizations", "console.organizations.heading"],
-        [`/platform/organizations/${org.organizationId}`, "console.shell.pageTitle.organization"],
-        ["/platform/onboarding", "console.onboarding.heading"],
-        ["/platform/onboarding/new", "console.shell.pageTitle.onboardingNew"],
-        ["/platform/recovery", "console.recovery.heading"],
-        [`/platform/recovery/new?organizationId=${org.organizationId}`, "console.recoveryNew.heading"],
-        ["/platform/no-such-page", "console.shell.notFound.heading"],
-      ] as const) {
-        await page.goto(path);
-        await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-        if (heading !== "console.shell.pageTitle.organization") {
-          await expect(page.getByRole("heading", { level: 1, name: t("fr", heading) })).toBeVisible();
+  /**
+   * Every Console page in French at every size (VIEWPORTS: 1440/768/320 px, 200% = 720 px, 400% = 320 x 256 px): French, no English
+   * catalog text, axe, no horizontal scroll, no clipped text. The detail pages also open the approve and reject decision dialogs
+   * (with the synthetic-evidence notice) at every size and check them the same way, then close them without deciding.
+   */
+  for (const item of CONSOLE_PAGES) {
+    test(`${item.label} in French at every size and zoom (AC-C14-15, -21)`, async ({ browser }) => {
+      test.setTimeout(420_000);
+      const data = await ensureConsoleData(browser);
+      const { context, page } = await consoleBrowser(browser, { locale: "en-CA", stored: "fr" });
+      try {
+        if (item.signedIn) {
+          await signIn(page, "dana", "fr");
         }
-        await checkFrench(page, path);
-        await page.setViewportSize({ width: 320, height: 720 });
-        await expectNoHorizontalScroll(page, `${path} @ 320`);
-        await expectNoClippedText(page, `${path} @ 320`);
-        await page.setViewportSize({ width: 1440, height: 900 });
+        for (const viewport of VIEWPORTS) {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          await page.goto(item.path(data));
+          const heading = page.getByRole("heading", { level: 1 }).first();
+          await expect(heading).toBeVisible();
+          if (item.heading) {
+            await expect(page.getByRole("heading", { level: 1, name: t("fr", item.heading) })).toBeVisible();
+          }
+          if (item.ready) {
+            await expect(page.getByTestId(item.ready)).toBeVisible();
+          }
+          const at = `${item.label} @ ${viewport.name}`;
+          await checkFrench(page, at);
+          if (item.dialogs) {
+            await checkDecisionDialogs(page, at);
+          }
+        }
+      } finally {
+        await context.close();
       }
-      await org.cancel(requestId).catch(() => undefined);
-    } finally {
-      await context.close();
-    }
-  });
+    });
+  }
 
   test("a refusal from the Authority renders from its code in French, never by its English detail (AC-C14-21)", async ({ browser }) => {
     test.setTimeout(240_000);
