@@ -5,6 +5,7 @@ import {
   createRecord,
   expectAxeClean,
   expectInterfaceLanguage,
+  expectInterfaceTextMarkedInRegion,
   expectNoEnglishInterfaceText,
   expectNoHorizontalScroll,
   expectTabOrderEqualsDomOrder,
@@ -292,6 +293,9 @@ test.describe("C14 form display language", () => {
       await expectInterfaceLanguage(page, "en");
       // On the edit page a required label also holds the required marker, so match the label text as a substring.
       await expectTextLanguage(formRegion(page).getByText("الاسم الأول").first(), "ar", "rtl");
+      // M1 (AC-C14-05): interface text the renderer places inside the Arabic region — the required marker, the dropdown placeholder —
+      // carries the interface language (English here), not the form's.
+      expect(await expectInterfaceTextMarkedInRegion(region, "en", "Arabic edit form"), "interface texts found in the Arabic form region").toBeGreaterThan(0);
       // The French-less label is translated into Arabic; the Arabic section title is shown.
       await expect(inRegion(page, "ملاحظات القضية")).toBeVisible();
       await expect(inRegion(page, "الهوية")).toBeVisible();
@@ -337,6 +341,9 @@ test.describe("C14 form display language", () => {
       const page = clerk.page;
       for (const [language, label, dir] of [["fr", "Prénom", "ltr"], ["ar", "الاسم الأول", "rtl"], ["en", "Given name", "ltr"]] as const) {
         const region = await openRecord(page, ids.bilingualRecord, `?formLang=${language}`, true);
+        if (language !== "en") {
+          expect(await expectInterfaceTextMarkedInRegion(region, "en", `${language} edit form`), `interface texts found in the ${language} form region`).toBeGreaterThan(0);
+        }
         const given = region.locator('[data-field-key="given_name"]').locator("input, textarea").first();
         await given.fill("");
         await page.locator("main form button[type=submit]").first().click();

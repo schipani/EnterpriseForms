@@ -119,3 +119,25 @@ expected to fail until the options (or the portalled content) carry the form lan
    `waitForResponse` promise from an async function and the spec clicked "Créer la demande" only after `await`, but awaiting an async
    function also awaits the promise it returns, so the click never happened (the failure snapshot shows the completed form, not
    submitted). The helper now clicks and returns the response.
+
+## Phase 4 — size/zoom evidence (AI accessibility review M2) and M1 assertion
+
+- Web (`c14-french-pages.spec.ts`): one test per page, full matrix (1440/768/320 px, 200% = 720 px, 400% = 320 × 256 px; French,
+  no English catalog text, axe, no horizontal scroll, no clipped/overlapping text) over 42 French pages (every migrated route the dev
+  personas can open: clerk 25, designer 3 incl. PG-036, owner 10, security 4). English: the same matrix (lang="en", axe, overflow,
+  clipping) on 7 representative pages (dashboard, My Records, record details, forms catalog, designer, Language page, People), beside the
+  existing English specs. Setup is lazy and per worker (no serial mode, so one failing page does not skip the rest). Not covered: team,
+  incident and audit-event details (need ids/data), the audit explorer with content (needs a Security Auditor appointment).
+- Console (`e2e-console/c14-console-language.spec.ts`): one test per page, full matrix over all 12 Console routes, including
+  organization details, onboarding request and recovery case details (created once per worker through the English Console by operator
+  frankie); on the review, onboarding and recovery details every available decision (approve, reject, cancel case) opens its dialog,
+  which is checked (French, synthetic-evidence notice, axe, clipping) and closed without deciding.
+- `expectNoClippedText` now scans every element: any clipping container (overflow hidden/clip or text-overflow ellipsis, either axis)
+  whose text extends outside its box, unless the element or an ancestor names the full text (title/aria-label); text crossing the edge
+  of its grid cell; controls past the viewport. `.sr-only`, ≤ 1 px boxes and aria-hidden are skipped.
+- M1: `expectInterfaceTextMarkedInRegion` — interface-catalog texts (`ui.*`, `formRenderer.*`, also as aria-label/placeholder/title)
+  inside `[data-form-language]` must carry `lang` = the interface language; asserted on the Arabic edit form and on the French and
+  Arabic edit forms under an English interface (required marker, dropdown placeholder). Repeating-entry controls: no repeating group in
+  the synthetic forms (not cheap to set up through the API), so they are covered only when present.
+- Expected run time (one worker): web C14 specs ≈ 60 min (French/English page matrix ≈ 40 min, form languages ≈ 6, preferences ≈ 7,
+  PG-036 ≈ 6); Console C14 spec ≈ 13 min.
