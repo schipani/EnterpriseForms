@@ -3,52 +3,38 @@ import { useApi } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Card, LoadingBlock, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ErrorPanel } from "../../support";
-
-const COMMAND_LABELS: Record<string, string> = {
-  CreateShare: "Share created",
-  UpdateShareScope: "Share changed",
-  RevokeShare: "Share revoked",
-  ExpireShare: "Share expired (scheduled when it was granted)",
-  TransferOwnership: "Ownership transferred",
-  RemoveTeamMember: "Team member removed",
-  DisableIdentityBinding: "Member disabled",
-  RegisterRecord: "Record created",
-};
-
-const REASONS: Record<string, string> = {
-  UpstreamRevoked: "the share it was delegated from was revoked",
-  UpstreamNarrowed: "the share it was delegated from no longer covers it",
-  UpstreamExpired: "the share it was delegated from expired",
-  GrantorPathLost: "the person who delegated it lost the access it came from",
-};
+import { codeText, lookup, useText, type SharingText } from "../i18n";
 
 /** Only an Effective command is in force; every other state is shown as such (A11). */
 function StateBadge({ state }: { state: string }) {
+  const t = useText();
   if (state === "Effective") {
-    return <Badge tone="success">In effect</Badge>;
+    return <Badge tone="success">{t("sharing.common.inEffect")}</Badge>;
   }
   if (state === "CommittedAwaitingProjection" || state === "Pending") {
-    return <Badge tone="warning">Pending</Badge>;
+    return <Badge tone="warning">{t("sharing.common.pending")}</Badge>;
   }
   return <Badge tone="neutral">{state}</Badge>;
 }
 
-function describe(item: RecordSecurityHistoryItemResponse): string[] {
+function describe(item: RecordSecurityHistoryItemResponse, t: SharingText): string[] {
   return item.changes.map((change) => {
-    const subject = change.subjectDisplayName ?? change.subjectId ?? "unknown";
+    const name = change.subjectDisplayName ?? change.subjectId ?? t("sharing.history.unknownSubject");
+    const id = change.recordShareId ?? "";
     switch (change.changeKind) {
       case "OwnerAdded":
-        return `New owner: ${change.subjectKind === "Team" ? `team ${subject}` : subject}`;
+        return change.subjectKind === "Team" ? t("sharing.history.newOwnerTeam", { name }) : t("sharing.history.newOwner", { name });
       case "OwnerRemoved":
-        return `Previous owner: ${change.subjectKind === "Team" ? `team ${subject}` : subject}`;
+        return change.subjectKind === "Team" ? t("sharing.history.previousOwnerTeam", { name }) : t("sharing.history.previousOwner", { name });
       case "ShareCreated":
-        return `Share ${change.recordShareId ?? ""} created`;
+        return t("sharing.history.shareCreated", { id });
       case "ShareScopeChanged":
-        return `Share ${change.recordShareId ?? ""} changed${change.shareExpiresOn ? `, expires ${getActiveFormatter().instant(change.shareExpiresOn)}` : ""}`;
+        return change.shareExpiresOn ? t("sharing.history.shareChangedExpires", { id, expires: getActiveFormatter().instant(change.shareExpiresOn) }) : t("sharing.history.shareChanged", { id });
       case "ShareEnded":
-        return change.shareEndState === "Invalidated"
-          ? `Share ${change.recordShareId ?? ""} ended because ${REASONS[change.invalidationReasonCode ?? ""] ?? "its delegation was no longer valid"}`
-          : `Share ${change.recordShareId ?? ""} ${change.shareEndState === "Expired" ? "expired" : "revoked"}`;
+        if (change.shareEndState === "Invalidated") {
+          return lookup(`sharing.history.ended.${change.invalidationReasonCode ?? ""}`, { id }) ?? t("sharing.history.endedOther", { id });
+        }
+        return change.shareEndState === "Expired" ? t("sharing.history.shareExpired", { id }) : t("sharing.history.shareRevoked", { id });
       default:
         return change.changeKind;
     }
@@ -61,6 +47,7 @@ function describe(item: RecordSecurityHistoryItemResponse): string[] {
  */
 export function RecordSecurityHistoryCard({ formRecordId }: { formRecordId: string }) {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const history = useQuery({
     queryKey: ["shares", formRecordId, "authority-history"],
@@ -68,31 +55,31 @@ export function RecordSecurityHistoryCard({ formRecordId }: { formRecordId: stri
   });
   return (
     <Card
-      title="Sharing and ownership changes"
-      aria-label="Sharing and ownership changes"
+      title={t("sharing.history.title")}
+      aria-label={t("sharing.history.title")}
       actions={
         <Button size="sm" variant="secondary" busy={history.isFetching} onClick={() => void history.refetch()}>
-          Refresh
+          {t("sharing.common.refresh")}
         </Button>
       }
     >
-      {history.isPending ? <LoadingBlock label="Loading sharing and ownership changes" /> : null}
+      {history.isPending ? <LoadingBlock label={t("sharing.history.loading")} /> : null}
       {history.isError ? <ErrorPanel error={history.error} onRetry={() => void history.refetch()} /> : null}
       {history.data ? (
         history.data.items.length === 0 ? (
-          <p className="text-sm text-muted">No sharing or ownership changes yet.</p>
+          <p className="text-sm text-muted">{t("sharing.history.empty")}</p>
         ) : (
-          <ol className="flex flex-col gap-3" aria-label="Changes, newest first">
+          <ol className="flex flex-col gap-3" aria-label={t("sharing.history.listLabel")}>
             {history.data.items.map((item) => (
               <li key={item.securityCommandId} className="rounded-control border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{COMMAND_LABELS[item.commandKind] ?? item.commandKind}</span>
+                  <span className="font-medium">{codeText("sharing.history.command", item.commandKind)}</span>
                   <StateBadge state={item.commandState} />
                   <span className="text-sm text-muted">{getActiveFormatter().instant(item.occurredOn)}</span>
-                  {item.actorDisplayName ? <span className="text-sm text-muted">by {item.actorDisplayName}</span> : null}
+                  {item.actorDisplayName ? <span className="text-sm text-muted">{t("sharing.history.by", { name: item.actorDisplayName })}</span> : null}
                 </div>
                 <ul className="mt-1 list-disc pl-5 text-sm">
-                  {describe(item).map((line, index) => (
+                  {describe(item, t).map((line, index) => (
                     <li key={index}>{line}</li>
                   ))}
                 </ul>
@@ -101,8 +88,8 @@ export function RecordSecurityHistoryCard({ formRecordId }: { formRecordId: stri
           </ol>
         )
       ) : null}
-      {history.data?.truncated ? <StatusMessage tone="info" title="Only the most recent changes are shown." /> : null}
-      <p className="mt-2 text-sm text-muted">From the independent authorization authority. Pending changes are not yet in effect.</p>
+      {history.data?.truncated ? <StatusMessage tone="info" title={t("sharing.history.truncated")} /> : null}
+      <p className="mt-2 text-sm text-muted">{t("sharing.history.note")}</p>
     </Card>
   );
 }

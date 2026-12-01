@@ -125,7 +125,7 @@ describe("C10 M3 pages", () => {
     const view = renderWith(<MemberReassignPage />);
 
     expect(await screen.findByText("Records Dana owns directly: 2")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Reassign 2 record(s)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Reassign 2 records" }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.shares.reassignRecords).not.toHaveBeenCalled();
     view.unmount();
 

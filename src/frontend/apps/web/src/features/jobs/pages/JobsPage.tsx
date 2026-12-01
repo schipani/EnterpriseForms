@@ -9,6 +9,7 @@ import { importKeys, isExecutableImport, useImportRunner } from "../../imports";
 import { ErrorPanel } from "../../support";
 import { ExportJobCard } from "../components/ExportJobCard";
 import { ImportJobCard } from "../components/ImportJobCard";
+import { useText } from "../i18n";
 import { uploadFailureText, uploadSessionStateText, uploadSessionStateTone } from "../model/uploadText";
 
 /**
@@ -17,6 +18,7 @@ import { uploadFailureText, uploadSessionStateText, uploadSessionStateTone } fro
  * query is keyed by the organization and the cache is cleared on a tenant switch, so another organization's jobs are never shown.
  */
 export function JobsPage() {
+  const t = useText();
   const api = useApi();
   const session = useSession();
   const organizationId = session.session?.organizationId ?? null;
@@ -32,15 +34,15 @@ export function JobsPage() {
   return (
     <>
       <PageHeader
-        title="My jobs"
-        lead="Your exports, imports and uploads. Exports and imports are processed while EnterpriseForms is open in a tab of the session that started them, and pause when every tab is closed."
+        title={t("jobs.page.title")}
+        lead={t("jobs.page.lead")}
         actions={
           <>
             <Link to="/app/exports/new">
-              <Button>New export</Button>
+              <Button>{t("jobs.page.newExport")}</Button>
             </Link>
             <Link to="/app/imports/new">
-              <Button variant="secondary">New import</Button>
+              <Button variant="secondary">{t("jobs.page.newImport")}</Button>
             </Link>
           </>
         }
@@ -48,7 +50,7 @@ export function JobsPage() {
       <div className="flex flex-col gap-6">
         <section aria-labelledby="exports-heading" className="flex flex-col gap-3">
           <h2 id="exports-heading" className="text-xl font-semibold">
-            Exports
+            {t("jobs.exports.heading")}
           </h2>
           {pages.map((cursor, index) => (
             <ExportPage
@@ -84,6 +86,7 @@ function ExportPage({
   onMore: ((cursor: string) => void) | undefined;
   load: (signal: AbortSignal) => Promise<{ items: ExportJobResponse[]; nextCursor: string | null }>;
 }) {
+  const t = useText();
   const list = useQuery({ queryKey: [...exportKeys.all(organizationId), "mine", cursor], queryFn: ({ signal }) => load(signal) });
   useEffect(() => {
     if (list.data) {
@@ -92,7 +95,7 @@ function ExportPage({
     // Tracking is idempotent (one loop per job per tab) and only needed when the list changes.
   }, [list.data, onTrack]);
   if (list.isPending) {
-    return <LoadingBlock label="Loading your exports" />;
+    return <LoadingBlock label={t("jobs.exports.loading")} />;
   }
   if (list.isError) {
     return <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />;
@@ -101,20 +104,20 @@ function ExportPage({
   if (items.length === 0 && cursor === "") {
     return (
       <EmptyState
-        title="No exports yet"
+        title={t("jobs.exports.emptyTitle")}
         actions={
           <Link to="/app/exports/new">
-            <Button variant="secondary">New export</Button>
+            <Button variant="secondary">{t("jobs.page.newExport")}</Button>
           </Link>
         }
       >
-        Export search results from My Records, a single record from its page, or every record of a form you can find.
+        {t("jobs.exports.emptyBody")}
       </EmptyState>
     );
   }
   return (
     <>
-      <ul className="flex flex-col gap-3" aria-label={cursor ? "Older exports" : "Your exports, newest first"}>
+      <ul className="flex flex-col gap-3" aria-label={cursor ? t("jobs.exports.listOlder") : t("jobs.exports.listNewest")}>
         {items.map((job) => (
           <li key={job.exportJobId}>
             <ExportJobCard initial={job} focusOnMount={job.exportJobId === createdExportJobId} />
@@ -124,7 +127,7 @@ function ExportPage({
       {list.data.nextCursor && onMore ? (
         <div>
           <Button variant="secondary" onClick={() => onMore(list.data.nextCursor!)}>
-            Show older exports
+            {t("jobs.exports.showOlder")}
           </Button>
         </div>
       ) : null}
@@ -137,6 +140,7 @@ function ExportPage({
  * organization. A tab that lists an approved import also advances it (or waits for the tab that does).
  */
 function ImportJobs() {
+  const t = useText();
   const api = useApi();
   const session = useSession();
   const organizationId = session.session?.organizationId ?? null;
@@ -148,7 +152,7 @@ function ImportJobs() {
   return (
     <section aria-labelledby="imports-heading" className="flex flex-col gap-3">
       <h2 id="imports-heading" className="text-xl font-semibold">
-        Imports
+        {t("jobs.imports.heading")}
       </h2>
       {pages.map((cursor, index) => (
         <ImportPage key={`${organizationId ?? "none"}:${cursor || "first"}`} organizationId={organizationId} cursor={cursor} onTrack={track} onMore={index === pages.length - 1 ? addPage : undefined} load={(signal) => api.imports.mine(cursor || undefined, signal).then((r) => r.result)} />
@@ -170,12 +174,13 @@ function ImportPage({
   onMore: ((cursor: string) => void) | undefined;
   load: (signal: AbortSignal) => Promise<{ jobs: ImportJobResponse[]; nextCursor: string | null }>;
 }) {
+  const t = useText();
   const list = useQuery({ queryKey: importKeys.mine(organizationId, cursor), queryFn: ({ signal }) => load(signal) });
   useEffect(() => {
     if (list.data) onTrack(list.data.jobs);
   }, [list.data, onTrack]);
   if (list.isPending) {
-    return <LoadingBlock label="Loading your imports" />;
+    return <LoadingBlock label={t("jobs.imports.loading")} />;
   }
   if (list.isError) {
     return <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />;
@@ -184,20 +189,20 @@ function ImportPage({
   if (items.length === 0 && cursor === "") {
     return (
       <EmptyState
-        title="No imports yet"
+        title={t("jobs.imports.emptyTitle")}
         actions={
           <Link to="/app/imports/new">
-            <Button variant="secondary">New import</Button>
+            <Button variant="secondary">{t("jobs.page.newImport")}</Button>
           </Link>
         }
       >
-        Create records from a CSV file, a JSON records file or an EnterpriseForms archive of this organization.
+        {t("jobs.imports.emptyBody")}
       </EmptyState>
     );
   }
   return (
     <>
-      <ul className="flex flex-col gap-3" aria-label={cursor ? "Older imports" : "Your imports, newest first"}>
+      <ul className="flex flex-col gap-3" aria-label={cursor ? t("jobs.imports.listOlder") : t("jobs.imports.listNewest")}>
         {items.map((job) => (
           <li key={job.importJobId}>
             <ImportJobCard initial={job} />
@@ -207,7 +212,7 @@ function ImportPage({
       {list.data.nextCursor && onMore ? (
         <div>
           <Button variant="secondary" onClick={() => onMore(list.data.nextCursor!)}>
-            Show older imports
+            {t("jobs.imports.showOlder")}
           </Button>
         </div>
       ) : null}
@@ -217,6 +222,7 @@ function ImportPage({
 
 /** The person's upload sessions on the server (the `/api/v1/my-upload-jobs` cards); transfers and resumption stay in the Upload Center. */
 function UploadJobs() {
+  const t = useText();
   const formatter = useFormatter();
   const api = useApi();
   const session = useSession();
@@ -225,34 +231,34 @@ function UploadJobs() {
     <section aria-labelledby="uploads-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="uploads-heading" className="text-xl font-semibold">
-          Uploads
+          {t("jobs.uploads.heading")}
         </h2>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" aria-label="Refresh uploads" busy={sessions.isFetching} onClick={() => void sessions.refetch()}>
-            Refresh
+          <Button size="sm" variant="secondary" aria-label={t("jobs.uploads.refreshLabel")} busy={sessions.isFetching} onClick={() => void sessions.refetch()}>
+            {t("jobs.uploads.refresh")}
           </Button>
           <Link to="/app/uploads">
             <Button size="sm" variant="secondary">
-              Upload Center
+              {t("jobs.uploads.uploadCenter")}
             </Button>
           </Link>
         </div>
       </div>
-      {sessions.isPending ? <LoadingBlock label="Loading uploads" /> : null}
+      {sessions.isPending ? <LoadingBlock label={t("jobs.uploads.loading")} /> : null}
       {sessions.isError ? <ErrorPanel error={sessions.error} onRetry={() => void sessions.refetch()} /> : null}
-      {sessions.data && sessions.data.length === 0 ? <p className="text-sm text-muted">No uploads in progress.</p> : null}
+      {sessions.data && sessions.data.length === 0 ? <p className="text-sm text-muted">{t("jobs.uploads.empty")}</p> : null}
       {sessions.data && sessions.data.length > 0 ? (
-        <ul className="flex flex-col gap-3" aria-label="Your uploads">
+        <ul className="flex flex-col gap-3" aria-label={t("jobs.uploads.list")}>
           {sessions.data.map((upload) => (
             <li key={upload.uploadSessionId}>
               <Card as="article" title={upload.originalFileName}>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Badge tone={uploadSessionStateTone(upload.sessionState)}>{uploadSessionStateText(upload.sessionState)}</Badge>
-                  <span className="text-muted">Expires {formatter.instant(upload.sessionExpiresOn)}</span>
+                  <span className="text-muted">{t("jobs.uploads.expires", { time: formatter.instant(upload.sessionExpiresOn) })}</span>
                 </div>
-                <ProgressBar label={`${upload.originalFileName} received`} value={upload.receivedChunkIndexes.length} max={Number(upload.expectedChunkCount)} />
+                <ProgressBar label={t("jobs.uploads.receivedLabel", { fileName: upload.originalFileName })} value={upload.receivedChunkIndexes.length} max={Number(upload.expectedChunkCount)} />
                 {upload.failureReasonCode ? (
-                  <StatusMessage announce={false} tone="danger" title="The upload stopped">
+                  <StatusMessage announce={false} tone="danger" title={t("jobs.uploads.stopped")}>
                     {uploadFailureText(upload.failureReasonCode)}
                   </StatusMessage>
                 ) : null}

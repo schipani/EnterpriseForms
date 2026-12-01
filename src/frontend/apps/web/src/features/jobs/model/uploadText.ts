@@ -1,22 +1,13 @@
+import { lookup, t } from "../i18n";
+
 /**
  * PG-026 upload cards (review finding 6): the server's upload session state and failure reason as plain sentences. A failure reason can
  * carry internal detail after its code (for example `PROCESSING_ERROR:<message>`), so only the code is ever looked at and the detail is
- * never shown.
+ * never shown. Text comes from the jobs catalog in the rendered interface language (Phase C14).
  */
-const SESSION_STATE_TEXT: Record<string, string> = {
-  Open: "Waiting for the rest of the file",
-  Completed: "Received, waiting to be checked",
-  Processing: "Being scanned and encrypted",
-  Processed: "Checked, being added to the record",
-  Committed: "Added to the record",
-  Rejected: "Rejected",
-  Failed: "Failed",
-  Cancelled: "Cancelled",
-  Expired: "Expired",
-};
 
 export function uploadSessionStateText(state: string): string {
-  return SESSION_STATE_TEXT[state] ?? "In progress";
+  return lookup(`jobs.sessionState.${state}`) ?? t("jobs.sessionState.unknown");
 }
 
 export function uploadSessionStateTone(state: string): "info" | "success" | "warning" | "danger" | "neutral" {
@@ -34,14 +25,16 @@ export function uploadSessionStateTone(state: string): "info" | "success" | "war
   }
 }
 
-const FAILURE_TEXT: Record<string, string> = {
-  SESSION_EXPIRED: "The upload was not finished in time and expired. Upload the file again.",
-  MALWARE_DETECTED: "The malware scanner rejected the file. It was not added to the record.",
-  SCAN_ERROR: "The file could not be scanned, so it was not added to the record. Upload it again later.",
-  PROCESSING_ERROR: "The file could not be processed, so it was not added to the record. Upload it again later.",
-};
-
+/** The sentence for an upload failure code (a server failure reason, an upload manager error code or a terminal session state). */
 export function uploadFailureText(reasonCode: string): string {
   const code = reasonCode.split(":", 1)[0] ?? reasonCode;
-  return FAILURE_TEXT[code] ?? "The upload could not be completed. Upload the file again.";
+  return lookup(`jobs.uploadFailure.${code}`) ?? t("jobs.uploadFailure.unknown");
+}
+
+/** The upload manager's phase of an upload in this tab, with the server's processing stage while it is processed. */
+export function uploadPhaseText(phase: string, processingStage: string | null): string {
+  if (phase === "Processing") {
+    return t("jobs.phase.processingStage", { stage: lookup(`jobs.processingStage.${processingStage ?? "queued"}`) ?? t("jobs.processingStage.unknown") });
+  }
+  return lookup(`jobs.phase.${phase}`) ?? t("jobs.phase.unknown");
 }

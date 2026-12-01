@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
 
 /**
  * PG-053 reassignment of a member's records (C10 M3, WP-0 Section 3.7, D8-4): before a member who owns records is disabled, a
@@ -14,6 +15,7 @@ import { ErrorPanel } from "../../support";
  */
 export function MemberReassignPage() {
   const { memberUserId } = useParams({ from: "/app/members/$memberUserId/reassign" });
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const owned = useQuery({ queryKey: ["member-owned-records", memberUserId], queryFn: ({ signal }) => api.shares.memberOwnedRecords(memberUserId, signal).then((r) => r.result), refetchOnMount: "always" });
@@ -29,22 +31,22 @@ export function MemberReassignPage() {
   });
   const back = (
     <Link to="/app/organization/users" className={buttonClass("secondary")}>
-      Back to people
+      {t("sharing.reassign.backToPeople")}
     </Link>
   );
-  const member = users.data?.find((user) => user.userId === memberUserId)?.displayName ?? "this member";
+  const member = users.data?.find((user) => user.userId === memberUserId)?.displayName ?? null;
 
   if (owned.isPending) {
-    return <LoadingBlock label="Reading the member's records from the authorization authority" />;
+    return <LoadingBlock label={t("sharing.reassign.reading")} />;
   }
 
   if (owned.isError) {
     return (
       <>
-        <PageHeader title="Reassign records" actions={back} />
+        <PageHeader title={t("sharing.reassign.title")} actions={back} />
         {presentError(owned.error).status === 404 ? (
-          <StatusMessage tone="info" title="Reassignment is not available">
-            Only a Security Administrator can reassign a member's records.
+          <StatusMessage tone="info" title={t("sharing.reassign.notAvailableTitle")}>
+            {t("sharing.reassign.notAvailableBody")}
           </StatusMessage>
         ) : (
           <ErrorPanel error={owned.error} onRetry={() => void owned.refetch()} />
@@ -56,30 +58,34 @@ export function MemberReassignPage() {
   const result: ReassignRecordsResponse | undefined = reassign.data;
   return (
     <>
-      <PageHeader title="Reassign records" lead={`Records ${member} owns directly: ${owned.data.formRecordIds.length}`} actions={back} />
+      <PageHeader
+        title={t("sharing.reassign.title")}
+        lead={member ? t("sharing.reassign.ownedLead", { member, count: owned.data.formRecordIds.length }) : t("sharing.reassign.ownedLeadUnnamed", { count: owned.data.formRecordIds.length })}
+        actions={back}
+      />
       <div className="flex flex-col gap-4">
         {owned.data.formRecordIds.length === 0 && !result ? (
-          <StatusMessage tone="success" title={`${member} owns no records directly`}>
-            Nothing needs to be reassigned before the membership is disabled.
+          <StatusMessage tone="success" title={member ? t("sharing.reassign.ownsNone", { member }) : t("sharing.reassign.ownsNoneUnnamed")}>
+            {t("sharing.reassign.ownsNoneBody")}
           </StatusMessage>
         ) : (
-          <Card title="New owner">
+          <Card title={t("sharing.reassign.newOwner")}>
             <div className="flex flex-col gap-3">
               {users.data ? (
-                <Select label="Person" required value={newOwner} placeholder="Choose a person" options={users.data.filter((user) => user.userId !== memberUserId).map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setNewOwner} />
+                <Select label={t("sharing.common.person")} required value={newOwner} placeholder={t("sharing.common.choosePerson")} options={users.data.filter((user) => user.userId !== memberUserId).map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setNewOwner} />
               ) : (
-                <LoadingBlock label="Loading people" />
+                <LoadingBlock label={t("sharing.common.loadingPeople")} />
               )}
-              <TextArea label="Reason" required value={reason} maxLength={1000} helpText="Recorded with every transfer by the authorization authority." onChange={(event) => setReason(event.target.value)} />
+              <TextArea label={t("sharing.common.reason")} required value={reason} maxLength={1000} helpText={t("sharing.reassign.reasonHelp")} onChange={(event) => setReason(event.target.value)} />
               <Checkbox
-                label="Confirm with the development-only step-up"
+                label={t("sharing.stepUp.label")}
                 checked={stepUp}
                 onCheckedChange={(checked) => setStepUp(checked === true)}
-                helpText="Each transfer needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test."
+                helpText={t("sharing.stepUp.helpReassign")}
               />
               <div>
                 <Button busy={reassign.isPending} disabled={!newOwner || reason.trim().length < 3 || !stepUp} onClick={() => reassign.mutate()}>
-                  Reassign {owned.data.formRecordIds.length} record(s)
+                  {t("sharing.reassign.submit", { count: owned.data.formRecordIds.length })}
                 </Button>
               </div>
               {reassign.isError ? <ErrorPanel error={reassign.error} /> : null}
@@ -87,18 +93,18 @@ export function MemberReassignPage() {
           </Card>
         )}
         {result ? (
-          <Card title="Outcome">
+          <Card title={t("sharing.reassign.outcome")}>
             <DataTable
-              caption="One ownership transfer per record"
+              caption={t("sharing.reassign.outcomeCaption")}
               rowKey={(row) => row.formRecordId}
               rows={result.records}
               columns={[
-                { key: "record", header: "Record", isRowHeader: true, render: (row) => <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }}>{row.formRecordId}</Link> },
+                { key: "record", header: t("sharing.reassign.columnRecord"), isRowHeader: true, render: (row) => <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }}>{row.formRecordId}</Link> },
                 {
                   key: "state",
-                  header: "Result",
+                  header: t("sharing.reassign.columnResult"),
                   render: (row) =>
-                    row.effective ? <Badge tone="success">Transferred</Badge> : row.commandStatus === "Refused" ? <Badge tone="danger">Refused ({row.refusalCode})</Badge> : <Badge tone="warning">Pending</Badge>,
+                    row.effective ? <Badge tone="success">{t("sharing.reassign.transferred")}</Badge> : row.commandStatus === "Refused" ? <Badge tone="danger">{t("sharing.reassign.refused", { code: row.refusalCode ?? "" })}</Badge> : <Badge tone="warning">{t("sharing.common.pending")}</Badge>,
                 },
               ]}
             />
