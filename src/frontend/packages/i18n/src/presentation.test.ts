@@ -115,3 +115,13 @@ describe("timeline codes (phase 5)", () => {
     expect(timelineCodeText("kind", "CreateShare")).not.toBe("Create share");
   });
 });
+
+describe("unrecognized audit actions", () => {
+  it("have a fixed label and explanation in the rendered language", async () => {
+    const { auditUnrecognizedDescription, auditUnrecognizedLabel } = await import("./presentation");
+    setLanguageSource(source("en"));
+    expect(auditUnrecognizedLabel()).toBe("Unrecognized action");
+    expect(auditUnrecognizedDescription()).toMatch(/envelope/);
+    expect(auditUnrecognizedLabel("fr")).toBe(auditText.textIn("fr")("audit.unrecognized.label"));
+  });
+});
