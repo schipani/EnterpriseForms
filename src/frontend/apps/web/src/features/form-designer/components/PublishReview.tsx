@@ -3,6 +3,8 @@ import type { PublishImpactResponse } from "@enterpriseforms/api-client";
 import { Button, Card, LoadingBlock, StatusMessage } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ErrorPanel } from "../../support";
+import { has, t as textNow, useText, type DesignerPageText } from "../i18n";
+import type { PlainTextKey } from "./AddFieldDialog";
 import { LayoutComparisonView } from "./LayoutComparisonView";
 import { noticeText } from "./comparisonText";
 import { TranslationCompletenessSummary } from "../translations/translationAspects";
@@ -38,18 +40,18 @@ export interface PublishGate {
  * refreshed, did not fail, and says the draft can be published. The server still checks the draft revision, the current
  * version and the layout on publish (optimistic concurrency), so this gate never replaces those checks.
  */
-export function publishGate(impact: { data?: PublishImpactResponse | undefined; isError: boolean; isFetching: boolean }, draftRevision: number): PublishGate {
+export function publishGate(impact: { data?: PublishImpactResponse | undefined; isError: boolean; isFetching: boolean }, draftRevision: number, text: DesignerPageText = textNow): PublishGate {
   if (impact.isError) {
-    return { allowed: false, state: "failed", message: "The review of this version couldn't be loaded. Refresh the review before publishing." };
+    return { allowed: false, state: "failed", message: text("designer.publish.gateFailed") };
   }
   if (!impact.data) {
-    return { allowed: false, state: "loading", message: "Publishing becomes available once the review of this version has loaded." };
+    return { allowed: false, state: "loading", message: text("designer.publish.gateLoading") };
   }
   if (Number(impact.data.draftRevision) !== draftRevision) {
-    return { allowed: false, state: "stale", message: "The draft changed since this review was made. Publishing becomes available once the review is refreshed." };
+    return { allowed: false, state: "stale", message: text("designer.publish.gateStale") };
   }
   if (impact.isFetching) {
-    return { allowed: false, state: "refreshing", message: "The review is being refreshed." };
+    return { allowed: false, state: "refreshing", message: text("designer.publish.gateRefreshing") };
   }
   if (!impact.data.canPublish) {
     return { allowed: false, state: "blocked", message: null };
@@ -67,67 +69,84 @@ export function PublishGateNote({ gate }: { gate: PublishGate }) {
 }
 
 export function PublishReview({ impact, onRetry }: { impact: ReturnType<typeof usePublishImpact>; onRetry: () => void }) {
+  const t = useText();
   if (impact.isError) {
     return <ErrorPanel error={impact.error} onRetry={onRetry} />;
   }
   if (!impact.data) {
-    return <LoadingBlock label="Reviewing what this version changes" />;
+    return <LoadingBlock label={t("designer.publish.loading")} />;
   }
   const data = impact.data;
   const records = data.records;
   const visible = Number(records.visibleRecordCount);
-  const recordWord = (n: number) => (n === 1 ? "1 record" : `${n} records`);
   const attention = data.notices.filter((notice) => notice.severity === "Attention");
   const information = data.notices.filter((notice) => notice.severity !== "Attention" && notice.code !== "NO_CHANGES");
   return (
     <div className="flex flex-col gap-4" data-publish-review>
       {!data.canPublish ? (
-        <StatusMessage tone="warning" title={data.blockedReasonCode === "NO_DRAFT_CHANGES" ? "Nothing to publish" : "This draft can't be published yet"}>
-          {data.blockedReasonCode === "NO_DRAFT_CHANGES" ? "The draft is the same as the current version." : data.blockedReason}
+        <StatusMessage tone="warning" title={t(data.blockedReasonCode === "NO_DRAFT_CHANGES" ? "designer.publish.nothingTitle" : "designer.publish.blockedTitle")}>
+          <BlockedReason code={data.blockedReasonCode} serverText={data.blockedReason} />
         </StatusMessage>
       ) : null}
-      <StatusMessage tone="info" title="Stored values are never changed by publishing">
-        {data.dataStatement}
+      <StatusMessage tone="info" title={t("designer.publish.storedValuesTitle")}>
+        {/* The server's statement has no code (Phase C14): shown as the server wrote it, marked as English. */}
+        <span lang="en">{data.dataStatement}</span>
       </StatusMessage>
       {attention.length > 0 ? (
-        <StatusMessage tone="warning" title="May need attention when records are next edited">
-          <ul className="m-0 flex list-disc flex-col gap-2 pl-5" aria-label="Potential impact">
+        <StatusMessage tone="warning" title={t("designer.publish.attentionTitle")}>
+          <ul className="m-0 flex list-disc flex-col gap-2 pl-5" aria-label={t("designer.publish.potentialImpact")}>
             {attention.map((notice) => (
               <li key={notice.code}>
-                <span className="font-medium">{noticeText(notice).title}:</span> {notice.elementLabels.join(", ")}. {noticeText(notice).body}
+                <span className="font-medium">{t("designer.publish.noticeTitle", { title: noticeText(notice, t).title })}</span> {notice.elementLabels.join(", ")}. {noticeText(notice, t).body}
               </li>
             ))}
           </ul>
         </StatusMessage>
       ) : null}
       {information.length > 0 ? (
-        <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-sm" aria-label="Other effects">
+        <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-sm" aria-label={t("designer.publish.otherEffects")}>
           {information.map((notice) => (
             <li key={notice.code}>
-              <span className="font-medium">{noticeText(notice).title}</span>
-              {notice.elementLabels.length > 0 ? `: ${notice.elementLabels.join(", ")}` : ""}. {noticeText(notice).body}
+              <span className="font-medium">{noticeText(notice, t).title}</span>
+              {notice.elementLabels.length > 0 ? t("designer.publish.noticeLabels", { labels: notice.elementLabels.join(", ") }) : ""}. {noticeText(notice, t).body}
             </li>
           ))}
         </ul>
       ) : null}
-      <Card title="Records you can see">
-        <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-sm" aria-label="Approximate record impact">
-          <li>{visible === 0 ? "You can't see any records of this form." : `${recordWord(visible)} of this form that you can see.`}</li>
-          {visible > 0 ? <li>{`${recordWord(Number(records.shownWithNewVersionCount))} would be shown with the new version.`}</li> : null}
-          {visible > 0 ? <li>{`${recordWord(Number(records.editedWithNewVersionCount))} would be edited with the new version.`}</li> : null}
-          {Number(records.unavailableRecordCount) > 0 ? <li>{`${recordWord(Number(records.unavailableRecordCount))} you can access couldn't be described and ${Number(records.unavailableRecordCount) === 1 ? "isn't" : "aren't"} counted.`}</li> : null}
+      <Card title={t("designer.publish.recordsTitle")}>
+        <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-sm" aria-label={t("designer.publish.recordsAria")}>
+          <li>{visible === 0 ? t("designer.publish.noneVisible") : t("designer.publish.visible", { count: visible })}</li>
+          {visible > 0 ? <li>{t("designer.publish.shown", { count: Number(records.shownWithNewVersionCount) })}</li> : null}
+          {visible > 0 ? <li>{t("designer.publish.edited", { count: Number(records.editedWithNewVersionCount) })}</li> : null}
+          {Number(records.unavailableRecordCount) > 0 ? <li>{t("designer.publish.unavailable", { count: Number(records.unavailableRecordCount) })}</li> : null}
         </ul>
-        <p className="mb-0 mt-2 text-sm text-muted">{records.scopeStatement}</p>
+        {/* The server's scope statement has no code (Phase C14): shown as the server wrote it, marked as English. */}
+        <p className="mb-0 mt-2 text-sm text-muted" lang="en">
+          {records.scopeStatement}
+        </p>
       </Card>
-      <Card title={data.currentVersionNumber === null || data.currentVersionNumber === undefined ? "What the first version contains" : `Changes from v${String(data.currentVersionNumber)} to v${String(data.nextVersionNumber)}`}>
+      <Card title={data.currentVersionNumber === null || data.currentVersionNumber === undefined ? t("designer.publish.firstVersion") : t("designer.publish.changesFrom", { from: String(data.currentVersionNumber), to: String(data.nextVersionNumber) })}>
         <LayoutComparisonView comparison={data.comparison} headingLevel={4} />
       </Card>
       <TranslationCompletenessSummary impact={data} />
       <div>
         <Button size="sm" variant="ghost" onClick={onRetry}>
-          Refresh review
+          {t("designer.publish.refresh")}
         </Button>
       </div>
     </div>
   );
+}
+
+/**
+ * Why the server refuses to publish the draft (Phase C14): the catalog message of a known `blockedReasonCode`; for any other
+ * code the server's English reason (which carries the details, e.g. which element is invalid), marked as English.
+ */
+function BlockedReason({ code, serverText }: { code: string | null | undefined; serverText: string | null | undefined }) {
+  const t = useText();
+  const key = code ? `designer.publish.blocked.${code}` : "";
+  if (code && has(key)) {
+    return <>{t(key as PlainTextKey)}</>;
+  }
+  return serverText ? <span lang="en">{serverText}</span> : null;
 }

@@ -41,6 +41,8 @@ export {
   auditMetadataLabel,
   auditPolicyText,
   auditStatementText,
+  auditUnrecognizedDescription,
+  auditUnrecognizedLabel,
   auditWithheldLabel,
   authorityText,
   classificationText,

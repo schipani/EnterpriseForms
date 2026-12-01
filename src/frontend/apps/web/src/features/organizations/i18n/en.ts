@@ -57,7 +57,6 @@ export const en = {
   "organizations.overview.members.open": "Open People",
   "organizations.overview.members.peopleSeen": "People seen in this organization",
   "organizations.overview.members.securityAdministrators": "Security Administrators",
-  "organizations.overview.members.source": "Member count source: business projection (identities that have signed in to this organization). Security Administrators come from the Authorization Authority. Owner and designer roles are not shown yet (M2).",
   "organizations.overview.teams.title": "Teams",
   "organizations.overview.teams.open": "Open Teams",
   "organizations.overview.teams.active": "Active teams",
@@ -266,4 +265,10 @@ export const en = {
   "organizations.language.help": "Members who use the organization default see the application in this language: English and French are available, and any other language shows the application in English. Forms appear in this language when they provide it. Values people enter and uploaded documents are never translated.",
   "organizations.language.saved": "Default language saved",
   "organizations.language.save": "Save default language",
+  "organizations.overview.members.sourceFrame": "Member count source: {source}. Security Administrators come from the Authorization Authority. Owner and designer roles are not shown yet (M2).",
+  "organizations.overview.code.MEMBER_COUNT_SIGNED_IN_PROJECTION": "business projection (identities that have signed in to this organization)",
+  "organizations.overview.code.BUSINESS_PROJECTION_UNREADABLE": "The business projection could not be read",
+  "organizations.overview.code.AUTHORITY_ROSTER_UNAVAILABLE": "The Authorization Authority roster is unavailable",
+  "organizations.overview.code.BUSINESS_PROJECTION_AND_AUTHORITY_ROSTER_UNAVAILABLE": "The business projection could not be read; the Authorization Authority roster is unavailable",
+  "organizations.overview.code.PASSWORDLESS_FEDERATED_FIDO2_NOT_ENFORCED": "Sign-in is delegated to the organization's identity provider; no application password exists. FIDO2-only enforcement is not configured and cannot be enabled until PB-08 (verified provider policy and step-up) is delivered.",
 } as const satisfies Catalog;

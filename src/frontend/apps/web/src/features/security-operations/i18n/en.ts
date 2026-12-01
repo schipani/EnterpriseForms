@@ -68,8 +68,6 @@ export const en = {
   "securityOperations.commands.revision": "Revision",
   "securityOperations.commands.created": "Created",
   "securityOperations.commands.age": "Age",
-  "securityOperations.commands.listStatement":
-    "Unresolved commands only (Pending, CommittedAwaitingProjection, FailedReconciliation), oldest first, at most {limit}. Kind, state, revision and times only; rejected and effective commands are in the security-command timeline.",
   "securityOperations.commandState.Pending": "Pending",
   "securityOperations.commandState.CommittedAwaitingProjection": "Committed, awaiting projection",
   "securityOperations.commandState.FailedReconciliation": "Failed reconciliation",
@@ -118,8 +116,6 @@ export const en = {
   "securityOperations.archive.nonePending": "None pending",
   "securityOperations.archive.anchoredSummary": { one: "{count} anchored · last anchored {lastAnchored}", other: "{count} anchored · last anchored {lastAnchored}" },
   "securityOperations.archive.oldestPending": " · oldest pending {age} old",
-  "securityOperations.archive.statement":
-    "Delivery state of the Authority journal streams to the configured archive. In Development/Testing the archive is in-memory or Azurite: neither is immutable, write-once or a confidential ledger, and \"Anchored\" means only that a local archive receipt was recorded (RR-6). No production immutability claim.",
   "securityOperations.stream.authorization": "Authorization journal",
   "securityOperations.stream.content": "Content journal",
   "securityOperations.stream.audit": "Audit journal",
@@ -139,11 +135,6 @@ export const en = {
   },
   "securityOperations.coverage.asRecorded": "As recorded; not re-verified",
   "securityOperations.coverage.howToReadStaleness": "How to read staleness",
-  "securityOperations.coverage.stalenessStatement":
-    "Staleness is an organization-wide comparison: an attestation is marked stale when content anywhere in the organization changed after it was taken (the organization's content-integrity revision advanced). It does not mean this form changed, and \"no later organization content change\" is not a new verification. Counts are as the latest Authority attestation recorded them.",
-  "securityOperations.coverage.coverageStatement":
-    "Every current field protection decision the Authorization Authority holds for the organization, with its latest Authority attestation (point in time). An attestation covers the current accepted revisions of the decision's form only; retained earlier revisions and retired records are counted, not migrated. Current versions only (DR-C7-4). Complete attestations are counted as recorded when they were taken: a possibly stale attestation is still counted as complete and is not a current verification. This is operational coverage information, not a compliance certification.",
-  "securityOperations.coverage.formNameStatement": "Form names are the business directory's current names; fields are identified by id only.",
   "securityOperations.coverage.empty": "No current protection decisions",
   "securityOperations.coverage.unnamedForm": "Unnamed form",
   "securityOperations.coverage.field": "field",
@@ -254,8 +245,6 @@ export const en = {
   "securityOperations.incident.noPermissionBody": "Security incidents are available to Security Administrators.",
   "securityOperations.incident.loading": "Loading incident",
   "securityOperations.incident.evidenceOnly": "Evidence only",
-  "securityOperations.incident.evidenceStatement":
-    "Technical evidence only: codes, identifiers, revisions and times. Record content that failed verification is never shown. Resolving an incident does not lift the Authority's quarantine or restore access to the record.",
   "securityOperations.incident.details": "Incident details",
   "securityOperations.incident.status": "Status",
   "securityOperations.incident.severity": "Severity",
@@ -334,7 +323,5 @@ export const en = {
   "securityOperations.monitoring.weekOf": "Week of {date}",
   "securityOperations.monitoring.integrity": "Integrity",
   "securityOperations.monitoring.operational": "Operational",
-  "securityOperations.monitoring.coverageStatement":
-    "Incidents are recorded when the application observes a verification problem while serving a request. They are not a scan: no incidents does not mean every record was verified or that the system is secure. The independent evidence of a confirmed mismatch is the Authorization Authority's journal and record quarantine; this list is a triage copy held in the application database.",
   "securityOperations.monitoring.incidentsCard": "Security incidents",
 } as const satisfies Catalog;

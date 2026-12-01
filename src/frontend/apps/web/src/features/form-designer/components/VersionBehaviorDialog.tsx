@@ -4,6 +4,8 @@ import { Button, Dialog, LoadingBlock, RadioGroup, StatusMessage, TextInput } fr
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
+import { t as currentText, useText, type DesignerPageText } from "../i18n";
+import type { PlainTextKey } from "./AddFieldDialog";
 
 /** Same rule as the server (FormDesignerHandlers): trimmed, 3–500 characters, no control characters. */
 export const VERSION_BEHAVIOR_REASON_MINIMUM = 3;
@@ -11,11 +13,18 @@ export const VERSION_BEHAVIOR_REASON_MAXIMUM = 500;
 
 export const VERSION_BEHAVIORS: readonly VersionBehavior[] = ["Latest", "Historical", "Hybrid"];
 
-export const VERSION_BEHAVIOR_COPY: Record<VersionBehavior, { label: string; summary: string }> = {
-  Latest: { label: "Current published version", summary: "Records are shown and edited with the current published version of the form." },
-  Historical: { label: "Version a record was created with", summary: "Each record is shown and edited with the version it was created with. Newer versions apply to new records only." },
-  Hybrid: { label: "Show original, edit with current", summary: "Each record is shown with the version it was created with, and edited with the current published version." },
+/** Catalog keys of the plain-language label and summary of each version behaviour code (Phase C14: resolved at render). */
+const VERSION_BEHAVIOR_TEXT: Record<VersionBehavior, { label: PlainTextKey; summary: PlainTextKey }> = {
+  Latest: { label: "designer.behavior.label.Latest", summary: "designer.behavior.summary.Latest" },
+  Historical: { label: "designer.behavior.label.Historical", summary: "designer.behavior.summary.Historical" },
+  Hybrid: { label: "designer.behavior.label.Hybrid", summary: "designer.behavior.summary.Hybrid" },
 };
+
+/** The label and summary of a version behaviour in the interface language of `t`. */
+export function versionBehaviorCopy(t: DesignerPageText, behavior: VersionBehavior): { label: string; summary: string } {
+  const keys = VERSION_BEHAVIOR_TEXT[behavior];
+  return { label: t(keys.label), summary: t(keys.summary) };
+}
 
 export function isVersionBehavior(value: string | null | undefined): value is VersionBehavior {
   return value === "Latest" || value === "Historical" || value === "Hybrid";
@@ -24,13 +33,13 @@ export function isVersionBehavior(value: string | null | undefined): value is Ve
 export function versionBehaviorReasonProblem(reason: string): string | null {
   const trimmed = reason.trim();
   if (trimmed.length < VERSION_BEHAVIOR_REASON_MINIMUM) {
-    return `Enter a reason of at least ${VERSION_BEHAVIOR_REASON_MINIMUM} characters.`;
+    return currentText("designer.behavior.reasonTooShort", { minimum: VERSION_BEHAVIOR_REASON_MINIMUM });
   }
   if (trimmed.length > VERSION_BEHAVIOR_REASON_MAXIMUM) {
-    return `Use at most ${VERSION_BEHAVIOR_REASON_MAXIMUM} characters.`;
+    return currentText("designer.behavior.reasonTooLong", { maximum: VERSION_BEHAVIOR_REASON_MAXIMUM });
   }
   if (/[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) {
-    return "Remove line breaks, tabs and other control characters.";
+    return currentText("designer.behavior.reasonControl");
   }
   return null;
 }
@@ -50,6 +59,7 @@ export interface VersionBehaviorTarget {
  * Nothing about records, values, published versions or permissions changes.
  */
 export function VersionBehaviorDialog({ target, onClose, onChanged }: { target: VersionBehaviorTarget | null; onClose: () => void; onChanged: (behavior: VersionBehavior) => void }) {
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<VersionBehavior>("Latest");
@@ -101,16 +111,16 @@ export function VersionBehaviorDialog({ target, onClose, onChanged }: { target: 
     <Dialog
       open={target !== null}
       onOpenChange={(open) => (open ? undefined : close())}
-      title="Record layout"
-      description="Choose which published version of this form its records are shown and edited with. Changing this never changes, moves or deletes record values, published versions or permissions, and values of fields that are not part of a layout are kept."
+      title={t("designer.behavior.title")}
+      description={t("designer.behavior.description")}
       locked={change.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={close} disabled={change.isPending}>
-            Cancel
+            {t("designer.behavior.cancel")}
           </Button>
           <Button busy={change.isPending} disabled={!changing} onClick={submit}>
-            Change record layout
+            {t("designer.behavior.submit")}
           </Button>
         </>
       }
@@ -123,7 +133,7 @@ export function VersionBehaviorDialog({ target, onClose, onChanged }: { target: 
         }}
       >
         <RadioGroup
-          legend="Records use"
+          legend={t("designer.behavior.legend")}
           name="version-behavior"
           value={selected}
           onValueChange={(value) => {
@@ -135,9 +145,9 @@ export function VersionBehaviorDialog({ target, onClose, onChanged }: { target: 
             value: behavior,
             label: (
               <span>
-                {VERSION_BEHAVIOR_COPY[behavior].label}
-                {target?.versionBehavior === behavior ? " (current setting)" : ""}
-                <span className="block text-sm font-normal text-muted">{VERSION_BEHAVIOR_COPY[behavior].summary}</span>
+                {versionBehaviorCopy(t, behavior).label}
+                {target?.versionBehavior === behavior ? ` ${t("designer.behavior.currentSetting")}` : ""}
+                <span className="block text-sm font-normal text-muted">{versionBehaviorCopy(t, behavior).summary}</span>
               </span>
             ),
           }))}
@@ -145,11 +155,11 @@ export function VersionBehaviorDialog({ target, onClose, onChanged }: { target: 
         {changing ? <ImpactSummary impact={impact.data} pending={impact.isPending} error={impact.isError ? impact.error : null} /> : null}
         {changing ? (
           <TextInput
-            label="Reason for the change"
+            label={t("designer.behavior.reasonLabel")}
             value={reason}
             required
             maxLength={VERSION_BEHAVIOR_REASON_MAXIMUM}
-            helpText={`${VERSION_BEHAVIOR_REASON_MINIMUM}–${VERSION_BEHAVIOR_REASON_MAXIMUM} characters. Recorded in the activity history. Don't include confidential details.`}
+            helpText={t("designer.behavior.reasonHelp", { minimum: VERSION_BEHAVIOR_REASON_MINIMUM, maximum: VERSION_BEHAVIOR_REASON_MAXIMUM })}
             error={touched && problem ? problem : undefined}
             onChange={(event) => {
               setReason(event.target.value);
@@ -164,31 +174,36 @@ export function VersionBehaviorDialog({ target, onClose, onChanged }: { target: 
 }
 
 function ImpactSummary({ impact, pending, error }: { impact: VersionBehaviorImpactResponse | undefined; pending: boolean; error: unknown }) {
+  const t = useText();
   if (error) {
     return <ErrorPanel error={error} />;
   }
   if (pending || !impact) {
-    return <LoadingBlock label="Checking which records would be affected" />;
+    return <LoadingBlock label={t("designer.behavior.checkingImpact")} />;
   }
   const visible = Number(impact.visibleRecordCount);
   const viewChanges = Number(impact.viewLayoutChangeCount);
   const editChanges = Number(impact.editLayoutChangeCount);
   const unavailable = Number(impact.unavailableRecordCount);
-  const records = (n: number) => (n === 1 ? "1 record" : `${n} records`);
   return (
-    <StatusMessage tone="info" title="Impact on records you can see">
-      <ul className="m-0 flex list-disc flex-col gap-1 pl-5" aria-label="Approximate impact">
-        <li>{visible === 0 ? "You can't see any records of this form." : `${records(visible)} of this form that you can see.`}</li>
-        {visible > 0 ? <li>{viewChanges === 0 ? "None would be shown with a different layout." : `${records(viewChanges)} would be shown with a different layout.`}</li> : null}
-        {visible > 0 ? <li>{editChanges === 0 ? "None would be edited with a different layout." : `${records(editChanges)} would be edited with a different layout.`}</li> : null}
+    <StatusMessage tone="info" title={t("designer.behavior.impactTitle")}>
+      <ul className="m-0 flex list-disc flex-col gap-1 pl-5" aria-label={t("designer.behavior.impactLabel")}>
+        <li>{visible === 0 ? t("designer.behavior.noneVisible") : t("designer.behavior.visible", { count: visible })}</li>
+        {visible > 0 ? <li>{viewChanges === 0 ? t("designer.behavior.viewNone") : t("designer.behavior.viewChanges", { count: viewChanges })}</li> : null}
+        {visible > 0 ? <li>{editChanges === 0 ? t("designer.behavior.editNone") : t("designer.behavior.editChanges", { count: editChanges })}</li> : null}
         {impact.recordsByCreatedVersion.map((group) => (
           <li key={group.versionNumber ?? "unknown"}>
-            {group.versionNumber === null || group.versionNumber === undefined ? `Created with a version that no longer exists: ${records(Number(group.recordCount))}` : `Created with v${String(group.versionNumber)}: ${records(Number(group.recordCount))}`}
+            {group.versionNumber === null || group.versionNumber === undefined
+              ? t("designer.behavior.createdMissing", { count: Number(group.recordCount) })
+              : t("designer.behavior.createdWith", { version: String(group.versionNumber), count: Number(group.recordCount) })}
           </li>
         ))}
-        {unavailable > 0 ? <li>{`${records(unavailable)} you can access couldn't be described and ${unavailable === 1 ? "isn't" : "aren't"} counted.`}</li> : null}
+        {unavailable > 0 ? <li>{t("designer.behavior.unavailable", { count: unavailable })}</li> : null}
       </ul>
-      <p className="mt-2 text-sm">{impact.scopeStatement}</p>
+      {/* The scope statement is English prose from the server with no code (Phase C14: shown as is, marked English). */}
+      <p className="mt-2 text-sm">
+        <span lang="en">{impact.scopeStatement}</span>
+      </p>
     </StatusMessage>
   );
 }

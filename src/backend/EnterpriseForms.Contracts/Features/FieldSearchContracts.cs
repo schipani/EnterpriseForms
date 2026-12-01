@@ -88,7 +88,9 @@ public sealed record FieldSearchResponse(
     string ScopeStatement,
     string? ContinuationToken = null,
     string? PreviousToken = null,
-    string? ResultBasis = null);
+    string? ResultBasis = null,
+    string? ScopeStatementCode = null,
+    IReadOnlyDictionary<string, object>? ScopeStatementParameters = null);
 
 /// <summary>
 /// Testing environment only (Phase C7 M1 proof, never part of the published API): outcome and cost of verifying the caller's

@@ -6,7 +6,8 @@ import { IconButton } from "./Button";
 export interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  title: string;
+  /** Dialog title; a node keeps a form name's own lang/dir mark (C14). It names the dialog through Radix's aria-labelledby. */
+  title: ReactNode;
   description?: string | undefined;
   children: ReactNode;
   footer?: ReactNode;

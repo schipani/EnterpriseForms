@@ -52,6 +52,16 @@ export function auditActionDescription(action: string, language?: InterfaceLangu
   return CODE.test(action) ? auditText.lookup(`audit.action.${action}.description`, undefined, language) : undefined;
 }
 
+/** The label shown for an action the server marks unrecognized (`recognized: false`, envelope only) or that the catalog lacks. */
+export function auditUnrecognizedLabel(language?: InterfaceLanguage): string {
+  return auditText.textIn(language ?? currentLanguage())("audit.unrecognized.label");
+}
+
+/** The explanation shown for an unrecognized action (only the event envelope is shown; it may be forged or newer). */
+export function auditUnrecognizedDescription(language?: InterfaceLanguage): string {
+  return auditText.textIn(language ?? currentLanguage())("audit.unrecognized.description");
+}
+
 /** The label of a metadata item or a withheld item by its key, preferring the action's own row. */
 export function auditMetadataLabel(key: string, action?: string, language?: InterfaceLanguage): string | undefined {
   if (!KEY.test(key)) {

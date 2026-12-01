@@ -119,8 +119,8 @@ export function DashboardAnalytics({ period }: { period: DashboardPeriod }) {
           ) : null}
         </Card>
       </div>
-      {/* The server's scope statement is one fixed English sentence (DashboardSectionHandlers.RecordScopeStatement); the same statement is rendered from the catalog. */}
-      {r ? <p className="text-help text-muted">{t("dashboard.analytics.recordScopeStatement")}</p> : null}
+      {/* The scope statement by its code (DASHBOARD_RECORD_SCOPE); an unknown or missing code shows the server's English sentence, marked. */}
+      {r ? <p className="text-help text-muted">{r.scopeStatementCode === "DASHBOARD_RECORD_SCOPE" ? t("dashboard.analytics.recordScopeStatement") : <span lang="en">{r.scopeStatement}</span>}</p> : null}
     </section>
   );
 }

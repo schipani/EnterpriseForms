@@ -175,10 +175,10 @@ describe("regional settings in French", () => {
       </QueryClientProvider>,
     );
     const zones = await screen.findByRole("group", { name: "Fuseau horaire" });
-    expect(within(zones).getByRole("radio", { name: /^Utiliser la valeur par défaut de l'organisation \(America\/Winnipeg \(UTC[−+-]\d{2}:\d{2}\)\)$/ })).toBeInTheDocument();
+    expect(within(zones).getByRole("radio", { name: /^Utiliser la valeur par défaut de l'organisation \(Heure du centre nord-américain · America\/Winnipeg\)$/ })).toBeInTheDocument();
     expect(within(zones).getByRole("radio", { name: /^Utiliser les paramètres du navigateur/ })).toBeInTheDocument();
     expect(within(zones).getByLabelText("Filtrer les fuseaux horaires")).toBeInTheDocument();
-    expect(within(zones).getByRole("combobox", { name: "Mon fuseau horaire" })).toHaveTextContent(/^America\/Toronto \(UTC/);
+    expect(within(zones).getByRole("combobox", { name: "Mon fuseau horaire" })).toHaveTextContent("Heure de l’Est nord-américain · America/Toronto");
     const dates = screen.getByRole("group", { name: "Format de la date et de l'heure" });
     expect(within(dates).getByRole("radio", { name: "Utiliser la valeur par défaut de l'organisation (2026-11-03, horloge de 24 heures)" })).toBeInTheDocument();
     const numbers = screen.getByRole("group", { name: "Format des nombres" });

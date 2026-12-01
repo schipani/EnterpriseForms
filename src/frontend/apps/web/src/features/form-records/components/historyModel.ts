@@ -1,5 +1,7 @@
 import type { FieldDefinitionResponse, FieldValueResponse, RecordVersionItemResponse } from "@enterpriseforms/api-client";
 import type { FormLayout } from "@enterpriseforms/form-renderer";
+import { historyText } from "@enterpriseforms/i18n";
+import { t } from "../i18n";
 
 /**
  * Phase C6 M2 presentation rules for record history. Facts the Authorization Authority establishes (version number, time,
@@ -9,23 +11,43 @@ import type { FormLayout } from "@enterpriseforms/form-renderer";
 export interface ChangeText {
   text: string;
   note?: string;
+  /** True when no change was recorded (shown muted). */
+  notRecorded?: boolean;
 }
 
-export function changeText(item: Pick<RecordVersionItemResponse, "actionLabel" | "actionSource">): ChangeText {
-  if (!item.actionLabel || item.actionSource === "None") {
-    return { text: "Not recorded" };
+/**
+ * Phase C14 §3.3: the change of a version row is rendered from the server's `changeKind` code (and `restoredFromVersion`), never
+ * from the deprecated English `actionLabel`. A row without a code shows "Not recorded".
+ */
+export function changeText(item: Pick<RecordVersionItemResponse, "actionSource" | "changeKind" | "restoredFromVersion">): ChangeText {
+  const kind = item.changeKind ?? null;
+  if (!kind || item.actionSource === "None") {
+    return { text: t("formRecords.history.notRecorded"), notRecorded: true };
   }
-  return item.actionSource === "ActivityLog" ? { text: item.actionLabel, note: "from the activity log" } : { text: item.actionLabel };
+  const restored = item.restoredFromVersion === null || item.restoredFromVersion === undefined ? null : String(item.restoredFromVersion);
+  const text = (restored !== null ? historyText.lookup(`history.changeKind.${kind}.withParameters`, { restoredFromVersion: restored }) : undefined) ?? historyText.lookup(`history.changeKind.${kind}`) ?? kind;
+  return item.actionSource === "ActivityLog" ? { text, note: t("formRecords.history.fromActivityLog") } : { text };
 }
 
-export function actorText(item: Pick<RecordVersionItemResponse, "actorKind" | "actorDisplayName">): string {
+/** The person of a version row: a directory display name (user content, shown as given) or a system/unknown actor by code. */
+export function actorText(item: Pick<RecordVersionItemResponse, "actorKind" | "actorDisplayName" | "actorNameKind">): string {
+  switch (item.actorNameKind) {
+    case "Directory":
+      return item.actorDisplayName ?? t("formRecords.actor.UnknownUser");
+    case "UnknownUser":
+      return t("formRecords.actor.UnknownUser");
+    case "ProtectionMigrationSystem":
+      return t("formRecords.actor.ProtectionMigrationSystem");
+    default:
+      break;
+  }
   if (item.actorKind === "ProtectionMigration") {
-    return item.actorDisplayName ?? "System (field protection update)";
+    return t("formRecords.actor.ProtectionMigrationSystem");
   }
   if (item.actorKind === "User") {
-    return item.actorDisplayName ?? "Unknown user";
+    return item.actorDisplayName ?? t("formRecords.actor.UnknownUser");
   }
-  return "Not known";
+  return t("formRecords.actor.notKnown");
 }
 
 /** Field ids placed anywhere in the layout (ordinary and repeating sections). */
