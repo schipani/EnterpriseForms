@@ -6,6 +6,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { INCIDENT_STATUSES, detectionSourceLabel, formatInstant, incidentTypeLabel, isClosedStatus, severityOf, statusOf } from "../components/incidentModel";
+import { Statement } from "../components/Statement";
 import { useText } from "../i18n";
 
 const UNASSIGNED = "unassigned";
@@ -66,7 +67,7 @@ export function SecurityIncidentPage() {
       />
       <div className="flex flex-col gap-4">
         <StatusMessage tone="info" title={t("securityOperations.incident.evidenceOnly")}>
-          {t("securityOperations.incident.evidenceStatement")}
+          <Statement code={data.evidenceStatementCode} fallback={data.evidenceStatement} />
         </StatusMessage>
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card title={t("securityOperations.incident.details")}>

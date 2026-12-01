@@ -2,7 +2,7 @@ import type { OrganizationMemberQuery } from "@enterpriseforms/api-client";
 import { presentError, useApi, usePresence, useSession } from "@enterpriseforms/app-runtime";
 import { ActionIcons, Button, Card, LoadingBlock, Pager, Select, StatusMessage, TextInput, useDebouncedValue, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { OrganizationLayout } from "../../organizations";
 import { ErrorPanel } from "../../support";
 import type { OrganizationMemberResponse } from "@enterpriseforms/api-client";
@@ -11,7 +11,7 @@ import { ApprovalsPanel } from "../components/ApprovalsPanel";
 import { EditProfileDialog } from "../components/EditProfileDialog";
 import { MemberChangeDialog, type MemberChange } from "../components/MemberChangeDialog";
 import { MemberTable, roleLabel } from "../components/MemberTable";
-import { useText } from "../i18n";
+import { t, useText } from "../i18n";
 
 export const membersKey = ["organization", "members"];
 
@@ -29,6 +29,30 @@ const filterGrid = "grid items-start gap-x-3 gap-y-2 sm:grid-cols-3";
  * distinct owners). Security Administrators appoint and remove Security Administrators. The Authority decides every change;
  * the actions shown are its rules mirrored for this person.
  */
+/**
+ * Member directory statements by code (Phase C14 §3.3): `sourceCode`, `coverageStatementCode` and `rolesUnavailableReasonCode`
+ * select the catalog sentence. A response without codes (older server) keeps the previous behaviour (the sentence chosen by
+ * `rolesAvailable`); an unknown code shows the server's English statement marked `lang="en"`. Nothing is classified by text.
+ */
+const DIRECTORY_STATEMENT_KEYS = {
+  MEMBER_DIRECTORY_AUTHORITY_ROSTER: "identity.people.sourceComplete",
+  MEMBER_DIRECTORY_BUSINESS_DIRECTORY_ONLY: "identity.people.sourceFallback",
+  MEMBER_DIRECTORY_COMPLETE: "identity.people.coverageComplete",
+  MEMBER_DIRECTORY_ROSTER_UNAVAILABLE: "identity.people.coverageFallback",
+  MEMBER_DIRECTORY_ROLES_UNAVAILABLE: "identity.people.rolesUnavailableBody",
+} as const;
+type DirectoryStatementKey = (typeof DIRECTORY_STATEMENT_KEYS)[keyof typeof DIRECTORY_STATEMENT_KEYS];
+
+function directoryStatement(code: string | null | undefined, english: string | null | undefined, withoutCode: DirectoryStatementKey): ReactNode {
+  if (!code) {
+    return t(withoutCode);
+  }
+  if (Object.prototype.hasOwnProperty.call(DIRECTORY_STATEMENT_KEYS, code)) {
+    return t(DIRECTORY_STATEMENT_KEYS[code as keyof typeof DIRECTORY_STATEMENT_KEYS]);
+  }
+  return english ? <span lang="en">{english}</span> : t(withoutCode);
+}
+
 export function PeopleDirectoryPage() {
   useFormatter();
   const text = useText();
@@ -163,10 +187,10 @@ export function PeopleDirectoryPage() {
             onDone={setDone}
           />
           <Card title={text("identity.people.cardTitle", { count: getActiveFormatter().number(Number(data.totalCount)) })}>
-            <p className="m-0 text-sm text-muted">{data.rolesAvailable ? text("identity.people.coverageComplete") : text("identity.people.coverageFallback")}</p>
+            <p className="m-0 text-sm text-muted">{directoryStatement(data.coverageStatementCode, data.coverageStatement, data.rolesAvailable ? "identity.people.coverageComplete" : "identity.people.coverageFallback")}</p>
             {!data.rolesAvailable ? (
               <StatusMessage tone="warning" title={text("identity.people.rolesUnavailableTitle")}>
-                {text("identity.people.rolesUnavailableBody")}
+                {directoryStatement(data.rolesUnavailableReasonCode, data.rolesUnavailableReason, "identity.people.rolesUnavailableBody")}
               </StatusMessage>
             ) : null}
             <TextInput label={text("identity.people.searchLabel")} placeholder={text("identity.people.searchPlaceholder")} value={search} autoComplete="off" onChange={(event) => restart(() => setSearch(event.target.value))} />
@@ -231,7 +255,7 @@ export function PeopleDirectoryPage() {
                 onNext={() => setCursor(data.nextToken ?? undefined)}
               />
             ) : null}
-            <p className="m-0 text-xs text-muted">{data.rolesAvailable ? text("identity.people.sourceComplete") : text("identity.people.sourceFallback")}</p>
+            <p className="m-0 text-xs text-muted">{directoryStatement(data.sourceCode, data.source, data.rolesAvailable ? "identity.people.sourceComplete" : "identity.people.sourceFallback")}</p>
           </Card>
         </div>
       ) : null}

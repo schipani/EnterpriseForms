@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
 import { IncidentList } from "./IncidentList";
+import { Statement } from "./Statement";
 
 const PERIOD_VALUES = ["7", "30", "90"] as const;
 
@@ -90,7 +91,7 @@ export function SecurityMonitoringSection() {
           ) : null}
         </Card>
       </div>
-      {data ? <p className="text-help text-muted">{t("securityOperations.monitoring.coverageStatement")}</p> : null}
+      {data ? <p className="text-help text-muted"><Statement code={data.coverageStatementCode} fallback={data.coverageStatement} /></p> : null}
       <Card title={t("securityOperations.monitoring.incidentsCard")}>
         <IncidentList caption={t("securityOperations.list.pageCaption")} compact />
       </Card>

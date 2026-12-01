@@ -18,6 +18,7 @@ import {
   widgetFailure,
 } from "../components/securityHomeModel";
 import { FormName } from "../i18n/formName";
+import { CommandsListStatement, Statement } from "../components/Statement";
 import { lookup, useText } from "../i18n";
 
 /**
@@ -171,7 +172,7 @@ function CommandsWidget() {
                 </table>
               </div>
             )}
-            <p className="text-xs text-muted">{t("securityOperations.commands.listStatement", { limit: getActiveFormatter().number(commands.listLimit) })}</p>
+            <p className="text-xs text-muted"><CommandsListStatement code={commands.listStatementCode} parameters={commands.listStatementParameters} listLimit={commands.listLimit} fallback={commands.listStatement} /></p>
           </>
         );
       }}
@@ -203,7 +204,7 @@ function ArchiveWidget() {
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted">{t("securityOperations.archive.statement")}</p>
+            <p className="text-xs text-muted"><Statement code={archive.archiveStatementCode} fallback={archive.archiveStatement} /></p>
           </>
         );
       }}
@@ -228,7 +229,7 @@ function CoverageWidget() {
               <KpiTile label={t("securityOperations.coverage.possiblyStale")} value={getActiveFormatter().number(coverage.staleDecisionCount)} detail={t("securityOperations.coverage.organizationWideComparison")} />
             </div>
             <StatusMessage tone="info" title={t("securityOperations.coverage.howToReadStaleness")}>
-              {t("securityOperations.coverage.stalenessStatement")}
+              <Statement code={coverage.stalenessStatementCode} fallback={coverage.stalenessStatement} />
             </StatusMessage>
             {coverage.decisions.length === 0 ? (
               <EmptyState title={t("securityOperations.coverage.empty")} />
@@ -240,7 +241,7 @@ function CoverageWidget() {
                   return (
                     <li key={d.securityCommandId} className="flex flex-col gap-1 py-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold">{d.formDisplayName ? <FormName name={d.formDisplayName} /> : t("securityOperations.coverage.unnamedForm")}</span>
+                        <span className="font-semibold">{d.formDisplayName ? <FormName source={{ name: d.formDisplayName, sourceLanguage: d.formNameSourceLanguage, translations: d.formNameTranslations }} /> : t("securityOperations.coverage.unnamedForm")}</span>
                         <span className="text-sm text-muted">
                           {t("securityOperations.coverage.field")} <code>{d.fieldDefinitionId}</code> · {d.protectionDirection === "Encrypt" ? t("securityOperations.coverage.encryptionRequired") : t("securityOperations.coverage.encryptionReleased")}
                         </span>
@@ -270,7 +271,7 @@ function CoverageWidget() {
               </ul>
             )}
             <p className="text-xs text-muted">
-              {t("securityOperations.coverage.coverageStatement")} {t("securityOperations.coverage.formNameStatement")}
+              <Statement code={coverage.coverageStatementCode} fallback={coverage.coverageStatement} /> <Statement code={coverage.formNameStatementCode} fallback={coverage.formNameStatement} />
             </p>
           </>
         );
