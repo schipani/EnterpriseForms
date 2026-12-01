@@ -2,7 +2,8 @@ import { Button, Checkbox, RequiredMarker, Select, TextArea, TextInput, errorTex
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { changeInOccurrence, changeTopLevel, groupKeyFor, initialGroups, moveOccurrence, newOccurrence, occurrenceErrorKey, occurrenceRuleStates, occurrenceScopeValues, type GroupInfo, type GroupValueMap, type RepeatingSection } from "./groups";
 import { t as tText, useText } from "./i18n";
-import { RegionLanguageContext, asUiText, sentinel, useLanguageMarks, useRegionMarks } from "./languageMarks";
+import { languageDirection } from "@enterpriseforms/i18n";
+import { RegionLanguageContext, asUiText, contentNode, interfaceNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
 import type { DocumentElement, FieldElement, FormLayout, LayoutElement, LayoutSection, RelatedElement } from "./layout";
 import { dependentChoicesFor, selectionParts, type ChoiceOption } from "./options";
 import { breakpointForWidth, packVisibleElements, visibleColumns, type Breakpoint } from "./packer";
@@ -199,7 +200,7 @@ export function FormRenderer({ layout, fields, values, errors = {}, interfaceErr
 }
 
 /** An error message as a node: interface-language errors (server) are marked with the interface language, validation messages inherit the region's. */
-function errorFor(errors: ErrorMap, errorKey: string, interfaceKey: string, context: RenderContext): string | undefined {
+function errorFor(errors: ErrorMap, errorKey: string, interfaceKey: string, context: RenderContext): ReactNode | undefined {
   const message = errors[errorKey];
   if (message === undefined) {
     return undefined;
@@ -384,7 +385,7 @@ function renderElement(
   byId: Map<string, RendererField>,
   scopeValues: ValueMap,
   ownValues: ValueMap,
-  errorOf: (fieldKey: string) => string | undefined,
+  errorOf: (fieldKey: string) => ReactNode | undefined,
   onChange: FormRendererProps["onChange"],
   readOnly: boolean,
   states: ReturnType<typeof ruleStatesFor>,
@@ -448,7 +449,7 @@ export function FieldControl({
   element: FieldElement;
   field: RendererField;
   value: string;
-  error: string | undefined;
+  error: ReactNode | undefined;
   onChange: (value: string) => void;
   readOnly: boolean;
   required?: boolean | undefined;
@@ -536,6 +537,38 @@ function choiceNode(choice: ChoiceOption, parent: ShownText | undefined, marks: 
   return shownLabel;
 }
 
+/**
+ * A dropdown option for the shared Select (R-PW-3). The open list renders in a portal outside the form region, so nothing may be
+ * inherited: every option carries the language it is actually in (`lang`/`dir` on its item), and an interface-language notice
+ * ("no longer available") inside it carries the interface language. The label node is marked relative to the option's own
+ * language; inside the closed trigger (within the form region) a fallback option text is additionally marked by its own span.
+ */
+function portalOption(choice: ChoiceOption, parent: ShownText | undefined, region: { lang: string; dir: "ltr" | "rtl" }, interfaceLanguage: string, t: ReturnType<typeof useText>): { label: ReactNode; textValue: string; lang: string; dir: "ltr" | "rtl" } {
+  const lang = choice.shown?.lang ?? region.lang;
+  const dir = choice.shown?.dir ?? region.dir;
+  const own = choice.shown && choice.shown.lang !== region.lang ? contentNode(choice.shown, region.lang) : choice.label;
+  let notice: ReactNode = null;
+  let noticeText = "";
+  if (!choice.isActive) {
+    noticeText = t("formRenderer.choices.noLongerAvailable");
+    notice = interfaceNode(noticeText, interfaceLanguage, lang);
+  } else if (choice.allowedByParent === false) {
+    noticeText = parent ? t("formRenderer.choices.notAvailableFor", { parent: parent.text }) : t("formRenderer.choices.notAvailableForValue");
+    const message = parent ? withFragment(t("formRenderer.choices.notAvailableFor", { parent: sentinel() }), contentNode(parent, interfaceLanguage)) : noticeText;
+    notice = interfaceLanguage === lang ? message : <span lang={interfaceLanguage} dir={languageDirection(interfaceLanguage)}>{message}</span>;
+  }
+  return {
+    label: notice === null ? own : (
+      <>
+        {own} {notice}
+      </>
+    ),
+    textValue: noticeText ? `${choice.label} ${noticeText}` : choice.label,
+    lang,
+    dir,
+  };
+}
+
 /** Whether a choice label needs a node (another language, or an interface-language notice) rather than plain region text. */
 function needsMarking(choice: ChoiceOption, regionLanguage: string): boolean {
   return !choice.isActive || choice.allowedByParent === false || (choice.shown !== undefined && choice.shown.lang !== regionLanguage);
@@ -553,7 +586,7 @@ function SingleSelectControl({ element, field, value, common, shownLabel, onChan
         note={note}
         placeholder={t("formRenderer.choices.placeholder")}
         value={value || undefined}
-        options={choices.map((choice) => ({ value: choice.optionKey, label: needsMarking(choice, text.region.lang) ? asUiText(choiceNode(choice, parent, marks, t)) : choice.label, disabled: !choice.isActive || choice.allowedByParent === false }))}
+        options={choices.map((choice) => ({ value: choice.optionKey, ...portalOption(choice, parent, text.region, marks.interfaceLanguage, t), disabled: !choice.isActive || choice.allowedByParent === false }))}
         onValueChange={onChange}
       />
       {value && !common.required ? (
@@ -568,7 +601,7 @@ function SingleSelectControl({ element, field, value, common, shownLabel, onChan
 }
 
 /** Multi-select dropdown as an accessible group of checkboxes: every option is a real, labelled control with an obvious checked state. */
-function MultiSelectControl({ element, field, value, label, helpText, note, error, required, onChange, parentValue, parent, text, marks }: { element: FieldElement; field: RendererField; value: string; label: ReactNode; helpText: ReactNode | undefined; note: string | undefined; error: string | undefined; required: boolean | undefined; onChange: (value: string) => void; parentValue: string | undefined; parent: ShownText | undefined; text: FormTextResolver; marks: Marks }) {
+function MultiSelectControl({ element, field, value, label, helpText, note, error, required, onChange, parentValue, parent, text, marks }: { element: FieldElement; field: RendererField; value: string; label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean | undefined; onChange: (value: string) => void; parentValue: string | undefined; parent: ShownText | undefined; text: FormTextResolver; marks: Marks }) {
   useFormatter();
   const t = useText();
   const id = useId();
@@ -709,7 +742,7 @@ export function fromLocalDateTimeInput(local: string, timeZone: string): LocalEn
   return result.kind === "gap" ? { kind: "gap" } : { kind: "ambiguous", earlier: toWire(result.earlier), later: toWire(result.later) };
 }
 
-function DateTimeControl({ common, value, onChange, language, marks }: { common: { label: string; helpText: string | undefined; note: string | undefined; error: string | undefined; required: boolean; disabled: boolean }; value: string; onChange: (value: string) => void; language: string; marks: Marks }) {
+function DateTimeControl({ common, value, onChange, language, marks }: { common: { label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean; disabled: boolean }; value: string; onChange: (value: string) => void; language: string; marks: Marks }) {
   const { settings } = useFormatter();
   const t = useText();
   const zone = settings.timeZone;

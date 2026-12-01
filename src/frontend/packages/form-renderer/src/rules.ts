@@ -348,17 +348,47 @@ export function evaluateRuleStates(elements: readonly RuleElement[], fieldsById:
 
 /** Plain-language summary of a condition for the designer ("Status is Open and Age is greater than 17"), in the interface language. */
 export function describeCondition(condition: RuleCondition, fieldsById: ReadonlyMap<string, RuleField & { fieldDisplayName?: string }>, optionLabel?: (fieldId: string, key: string) => string): string {
+  return describeConditionParts(condition, fieldsById, optionLabel)
+    .map((part) => part.text)
+    .join("");
+}
+
+/**
+ * One piece of a rule summary (Phase C14): `interface` text (operators, "and", "or", "not", "unknown field") is in the rendered
+ * interface language; `field` (a field's name) and `value` (an option label or typed operand) are form content in the
+ * form's language and are marked with their own `lang`/`dir` by `ConditionSummary`. Operands typed by the designer are shown as
+ * entered (never translated).
+ */
+export interface ConditionPart {
+  kind: "interface" | "field" | "value";
+  text: string;
+  /** Field parts: the field's id (so a caller can show its label in another language). */
+  fieldDefinitionId?: string;
+}
+
+const PART_SENTINEL = "\u0001";
+
+export function describeConditionParts(condition: RuleCondition, fieldsById: ReadonlyMap<string, RuleField & { fieldDisplayName?: string }>, optionLabel?: (fieldId: string, key: string) => string): ConditionPart[] {
+  const ui = (text: string): ConditionPart => ({ kind: "interface", text });
   if ("conditions" in condition) {
     if (condition.op === "not") {
-      return t("formRenderer.rules.not", { condition: describeCondition(condition.conditions[0]!, fieldsById, optionLabel) });
+      const [before = "", after = ""] = t("formRenderer.rules.not", { condition: PART_SENTINEL }).split(PART_SENTINEL);
+      return [ui(before), ...describeConditionParts(condition.conditions[0]!, fieldsById, optionLabel), ui(after)].filter((part) => part.text !== "");
     }
     const joiner = ` ${t(condition.op === "and" ? "formRenderer.rules.and" : "formRenderer.rules.or")} `;
-    const parts = condition.conditions.map((child) => describeCondition(child, fieldsById, optionLabel));
-    return parts.length === 1 ? parts[0]! : `(${parts.join(joiner)})`;
+    const children = condition.conditions.map((child) => describeConditionParts(child, fieldsById, optionLabel));
+    if (children.length === 1) {
+      return children[0]!;
+    }
+    return [ui("("), ...children.flatMap((child, index) => (index === 0 ? child : [ui(joiner), ...child])), ui(")")];
   }
   const field = fieldsById.get(condition.fieldDefinitionId);
-  const name = field?.fieldDisplayName ?? field?.fieldKey ?? t("formRenderer.rules.unknownField");
+  const name: ConditionPart = field ? { kind: "field", text: field.fieldDisplayName ?? field.fieldKey, fieldDefinitionId: condition.fieldDefinitionId } : ui(t("formRenderer.rules.unknownField"));
   const label = (key: string) => (optionLabel ? optionLabel(condition.fieldDefinitionId, key) : key);
-  const operandText = condition.values ? condition.values.map(label).join(", ") : condition.value !== undefined ? label(condition.value) : "";
-  return `${name} ${OPERATOR_LABEL[condition.op]}${operandText ? ` ${operandText}` : ""}`;
+  const operands = condition.values ? condition.values.map(label) : condition.value !== undefined ? [label(condition.value)] : [];
+  const parts: ConditionPart[] = [name, ui(` ${OPERATOR_LABEL[condition.op]}`)];
+  operands.forEach((operand, index) => {
+    parts.push(ui(index === 0 ? " " : ", "), { kind: "value", text: operand });
+  });
+  return parts;
 }

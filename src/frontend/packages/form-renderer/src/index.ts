@@ -87,6 +87,7 @@ export {
   allowedOperators,
   comparisonsOf,
   describeCondition,
+  describeConditionParts,
   evaluateCondition,
   evaluateRuleStates,
   parseCondition,
@@ -94,6 +95,7 @@ export {
   ruleShapeProblem,
   splitSelection,
   type ComparisonOperator,
+  type ConditionPart,
   type FieldRuleState,
   type RuleComparisonCondition,
   type RuleCondition,
@@ -102,3 +104,4 @@ export {
   type RuleField,
 } from "./rules";
 export { FieldControl, FormRenderer, ReadOnlyValue, displayValue, useContainerBreakpoint, type FormRendererProps } from "./FormRenderer";
+export { ConditionSummary } from "./ConditionSummary";
