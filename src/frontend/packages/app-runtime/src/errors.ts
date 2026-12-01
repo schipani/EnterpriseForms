@@ -1,4 +1,4 @@
-import { errorText, type InterfaceLanguage } from "@enterpriseforms/i18n";
+import { REASON_PARAMETER_TYPES, errorText, formatCount, type InterfaceLanguage } from "@enterpriseforms/i18n";
 import { OperationError } from "@enterpriseforms/work-queue";
 
 export type ReasonParameters = Readonly<Record<string, string | number | boolean>>;
@@ -11,10 +11,13 @@ export interface PresentedError {
   title: string;
   /**
    * The explanation: the reason sub-code's sentence (with its parameters) in the interface language when the server sent a
-   * catalogued reason; otherwise the untranslated diagnostic (the server's English `detail`, or the browser's or script's error
-   * message) as a fallback — then `detailLanguage` is "en" and the text must be marked `lang="en"`; empty when there is none.
+   * catalogued reason. Only when neither a catalogued reason nor a catalogued message of the code exists, the untranslated
+   * diagnostic (the server's English `detail`, or a script's error message) is the fallback — then `detailLanguage` is "en" and
+   * the text must be marked `lang="en"`. Empty otherwise.
    */
   detail: string;
+  /** The localized reason sentence with its parameters (same as `detail` when present), or undefined without a catalogued reason. */
+  reasonText: string | undefined;
   /** "en" when `detail` is the server's untranslated English diagnostic; undefined when it is in the interface language. */
   detailLanguage: "en" | undefined;
   /** The reason sub-code (Phase C14), when the server sent one. */
@@ -41,9 +44,20 @@ export function errorReasonText(code: string, reason: string, parameters: Reason
   if (!CODE.test(code) || !CODE.test(reason)) {
     return undefined;
   }
+  const types = REASON_PARAMETER_TYPES[`${code}.${reason}`] ?? {};
   const params: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(parameters)) {
-    params[name] = typeof value === "boolean" ? (errorText.lookup(value ? "errors.generic.yes" : "errors.generic.no", undefined, language) ?? String(value)) : value;
+    const type = types[name];
+    if (typeof value === "boolean") {
+      params[name] = errorText.lookup(value ? "errors.generic.yes" : "errors.generic.no", undefined, language) ?? String(value);
+    } else if (typeof value === "number" && (type === undefined || type === "number" || type === "decimal")) {
+      params[name] = formatCount(value);
+    } else if (typeof value === "string" && type === "decimal" && /^-?\d+(\.\d+)?$/.test(value)) {
+      // An invariant-culture decimal string: formatted in the rendered language (C14 phase 3).
+      params[name] = formatCount(Number(value));
+    } else {
+      params[name] = value;
+    }
   }
   const text = errorText.lookup(`errors.reason.${code}.${reason}`, params, language);
   return text?.replace(/\{[A-Za-z_][A-Za-z0-9_]*\}/g, "—");
@@ -74,9 +88,10 @@ export function presentError(error: unknown): PresentedError {
     const kind: PresentedError["kind"] = status === 401 ? "session-expired" : status === 403 ? "access-denied" : status === 404 ? "not-found" : status === 409 || status === 412 || status === 428 ? "conflict" : status === 400 || status === 422 ? "validation" : status === 503 || status === 0 ? "unavailable" : "other";
     const reason = typeof error.problem?.reason === "string" && CODE.test(error.problem.reason) ? error.problem.reason : undefined;
     const reasonParameters = reasonParametersOf(error.problem?.reason_parameters);
-    const title = errorTitle(code) ?? (kind === "unavailable" ? errorText.t("errors.generic.unavailable") : errorText.t("errors.generic.unknownCode", { code: CODE.test(code) ? code : "?" }));
+    const catalogued = errorTitle(code);
+    const title = catalogued ?? (kind === "unavailable" ? errorText.t("errors.generic.unavailable") : errorText.t("errors.generic.unknownCode", { code: CODE.test(code) ? code : "?" }));
     const reasonText = reason ? errorReasonText(code, reason, reasonParameters) : undefined;
-    const serverDetail = typeof error.problem?.detail === "string" ? error.problem.detail : "";
+    const serverDetail = catalogued === undefined && typeof error.problem?.detail === "string" ? error.problem.detail : "";
     const detail = reasonText ?? serverDetail;
     return {
       code,
@@ -84,6 +99,7 @@ export function presentError(error: unknown): PresentedError {
       title,
       detail,
       detailLanguage: reasonText === undefined && detail !== "" ? "en" : undefined,
+      reasonText,
       reason,
       reasonParameters,
       correlationId: error.correlationId,
@@ -92,7 +108,7 @@ export function presentError(error: unknown): PresentedError {
     };
   }
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return { code: "UNKNOWN", status: 0, title: errorText.t("errors.code.UNKNOWN"), detail: message, detailLanguage: message ? "en" : undefined, reason: undefined, reasonParameters: {}, correlationId: undefined, fieldKeys: [], kind: "other" };
+  return { code: "UNKNOWN", status: 0, title: errorText.t("errors.code.UNKNOWN"), detail: message, detailLanguage: message ? "en" : undefined, reasonText: undefined, reason: undefined, reasonParameters: {}, correlationId: undefined, fieldKeys: [], kind: "other" };
 }
 
 /** `lang` attribute for an element showing `presented.detail` (WCAG 3.1.2): "en" for the server's English fallback. */

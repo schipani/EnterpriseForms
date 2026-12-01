@@ -78,7 +78,7 @@ export function AuditEventPage() {
       : actorTypeLabel(e.actor.actorType);
   return (
     <>
-      <PageHeader title={auditActionText(e.action, e.actionLabel)} lead={formatInstant(e.occurredOn)} actions={back} />
+      <PageHeader title={auditActionText(e.action, e.actionLabel, e.recognized)} lead={formatInstant(e.occurredOn)} actions={back} />
       <div className="flex flex-col gap-4">
         <StatusMessage tone="warning" title={t("audit.event.unverifiedTitle")}>
           <AuditStatement code={data.evidenceStatementCode} text={data.evidenceStatement} />
@@ -92,7 +92,7 @@ export function AuditEventPage() {
           <Card title={t("audit.event.eventCard")}>
             <div className="flex flex-col gap-3">
               <p>
-                <AuditActionDescription text={data.description} source={data.descriptionSource} />
+                <AuditActionDescription action={e.action} recognized={e.recognized} text={data.description} source={data.descriptionSource} />
               </p>
               <DescriptionList
                 items={[
@@ -132,7 +132,7 @@ export function AuditEventPage() {
               ) : (
                 <DescriptionList
                   items={data.metadata.map((m) => ({
-                    term: auditMetadataLabelText(m.key, m.label),
+                    term: auditMetadataLabelText(e.action, m.key, m.label),
                     detail: (
                       <span className={m.kind === "DirectoryName" ? "" : "font-mono break-all"}>
                         <AuditMetadataValue kind={m.kind} value={m.value} booleanValue={m.booleanValue} />
@@ -150,7 +150,7 @@ export function AuditEventPage() {
                   {data.withheldMetadata.map((w, index) => (
                     <li key={`${w.label}-${index}`}>
                       <span className="font-medium">
-                        <AuditWithheldLabel serverLabel={w.label} />
+                        <AuditWithheldLabel action={e.action} metadataKey={w.key} serverLabel={w.label} />
                       </span>{" "}
                       — <span className="text-muted"><AuditWithheldPolicy policyCode={w.policyCode} serverPolicy={w.policy} /></span>
                     </li>

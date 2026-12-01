@@ -20,13 +20,10 @@ const rolesFor = (contributorWritesEnabled: boolean, t: SharingText) => [
 ];
 
 /**
- * A record-activity event with the shared-edit flag (C14 §3.3: shared edits carry the `sharedEdit` metadata flag instead of being told
- * apart by their English description). The record-activity response does not carry the flag yet; lane L-BE-TEXT is asked to add it
- * (request R-L-WEB-2). Until it does, no RECORD_UPDATED event is classified as a shared edit — never by its display text.
+ * Collaboration events of the Sharing history card: grants, revocations and shared edits. A shared edit is told apart by the
+ * server's `sharedEdit` flag on `RECORD_UPDATED` (C14 §3.3), never by its display text.
  */
-type CollaborationEvent = AuditEventResponse & { sharedEdit?: boolean | null };
-
-const isCollaborationEvent = (event: CollaborationEvent) =>
+const isCollaborationEvent = (event: AuditEventResponse) =>
   event.eventAction === "RECORD_ACCESS_GRANTED" || event.eventAction === "RECORD_ACCESS_REVOKED" || (event.eventAction === "RECORD_UPDATED" && event.sharedEdit === true);
 
 /** The share recipient's name as the server gives it (display name, else id); `null` when the share names none. */
@@ -74,7 +71,7 @@ export function RecordAccessPanel({ formRecordId, projection, verifiedScope }: {
   const shareRevisionChanged = readOnly && sharesVerified && String(shares.data.authorizationRevision) !== String(revision);
   const shareData = !readOnly || (sharesVerified && !shareRevisionChanged) ? shares.data : undefined;
   const historyData = !readOnly || (history.isSuccess && history.isFetchedAfterMount && history.fetchStatus === "idle") ? history.data : undefined;
-  const collaboration = ((historyData?.events ?? []) as CollaborationEvent[]).filter(isCollaborationEvent);
+  const collaboration = (historyData?.events ?? []).filter(isCollaborationEvent);
   const revoke = useMutation({
     mutationFn: (share: RecordShareSummaryResponse) => api.shares.revoke(formRecordId, share.recordShareId, revokeStepUp).then((r) => r.result),
     onSuccess: async (_result, share) => {

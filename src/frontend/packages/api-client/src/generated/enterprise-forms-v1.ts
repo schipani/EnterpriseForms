@@ -3566,6 +3566,7 @@ export interface components {
             /** Format: int64 */
             authorizationRevision: number | string;
             scopeStatement: string;
+            scopeStatementCode?: null | string;
         };
         DashboardResponse: {
             widgets: components["schemas"]["DashboardWidgetDefinitionResponse"][];
@@ -4826,6 +4827,7 @@ export interface components {
             authenticationRequirementName: string;
             authenticationRolloutStatus: string;
             statusExplanation: string;
+            statusExplanationCode?: null | string;
         };
         OrganizationOverviewDataProtection: {
             status: components["schemas"]["OverviewPartStatus"];
@@ -4843,6 +4845,7 @@ export interface components {
             /** Format: int32 */
             securityAdministratorCount: null | number | string;
             securityAdministratorsCanManage: boolean;
+            memberCountSourceCode?: null | string;
         };
         OrganizationOverviewOrganization: {
             status: components["schemas"]["OverviewPartStatus"];
@@ -4897,6 +4900,7 @@ export interface components {
         OverviewPartStatus: {
             available: boolean;
             unavailableReason: null | string;
+            unavailableReasonCode?: null | string;
         };
         OwnerProposalPageResponse: {
             items: components["schemas"]["OwnerProposalResponse"][];
@@ -6028,6 +6032,7 @@ export interface components {
             source: string;
             canManage: boolean;
             teams: components["schemas"]["TeamSummaryResponse"][];
+            sourceCode?: null | string;
         };
         TeamMemberRequest: {
             /** Format: uuid */

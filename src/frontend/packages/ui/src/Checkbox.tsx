@@ -1,14 +1,14 @@
 import { uiText } from "@enterpriseforms/i18n";
 import * as RadixCheckbox from "@radix-ui/react-checkbox";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { errorTextClass, helpTextClass } from "./Field";
 
 export interface CheckboxProps {
-  label: string;
+  label: ReactNode;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
-  helpText?: string | undefined;
-  error?: string | undefined;
+  helpText?: ReactNode | undefined;
+  error?: ReactNode | undefined;
   disabled?: boolean | undefined;
   required?: boolean | undefined;
   name?: string | undefined;
@@ -49,12 +49,12 @@ export function Checkbox({ label, checked, onCheckedChange, helpText, error, dis
         </label>
       </div>
       {helpText ? (
-        <p id={helpId} className={`pl-9 ${helpTextClass}`}>
+        <p id={helpId} className={`ps-9 ${helpTextClass}`}>
           {helpText}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} role="alert" className={`pl-9 ${errorTextClass}`}>
+        <p id={errorId} role="alert" className={`ps-9 ${errorTextClass}`}>
           {error}
         </p>
       ) : null}

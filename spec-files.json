@@ -424,8 +424,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "6a40c0d898299ce1647527b9727679731f22ddfa8d987a0b4e3f50552b06907d",
-      "bytes": 157504
+      "sha256": "95a129d7d25fc8d78f6fbaa50573b1241378c2363992d1c79faaf8ded709751f",
+      "bytes": 159490
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -434,8 +434,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-text.md",
-      "sha256": "3b50c13cc21372d4a07d63aa3c6712251824762a3d39928d0b11951d203d9181",
-      "bytes": 8466
+      "sha256": "66de5fb6b3b70af7f285fb57cfd322453c5ff49de60c9998408a3153c25e2c81",
+      "bytes": 9078
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-console.md",
@@ -449,8 +449,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-i18n.md",
-      "sha256": "bcfc3fdb7d2c81bb7870a4995380633a3b32fd16be687f83dfdceb0c7e1443dd",
-      "bytes": 4728
+      "sha256": "06660304f02692c0e941eacb7325c7b7ffea686c407fa6942e781ba166d36543",
+      "bytes": 7901
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-pg036.md",
@@ -469,8 +469,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-web-2.md",
-      "sha256": "18e50ae821913dc97d79c7819360b9dd49553f0dff05dca0ab8475a8fd92927e",
-      "bytes": 5560
+      "sha256": "17a31475657c0349aad6c7df166fa0b80797f2e6145411fdbb6f2c656944c742",
+      "bytes": 6336
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-web-3.md",
@@ -614,8 +614,8 @@
     },
     {
       "path": "docs/dynamic-forms/export-manifest-seal-format.md",
-      "sha256": "16382f2c64c0b108ef6948023bc2c0c6faa1c3ba7ad8f2d8c1e774e554f546b0",
-      "bytes": 11677
+      "sha256": "9b1cf2f97bf6e61d6b8c29729bbbec2853e9af80d122e19f00afa6f31481bcc4",
+      "bytes": 13535
     },
     {
       "path": "docs/dynamic-forms/import-records-format.md",

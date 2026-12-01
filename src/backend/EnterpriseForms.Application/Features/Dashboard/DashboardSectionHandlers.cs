@@ -21,6 +21,9 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
 {
     public const string RecordScopeStatement = "Counts cover every top-level record you can discover. Status and dates are listing details from the application database; opening a record verifies it.";
 
+    /// <summary>C14: the code of <see cref="RecordScopeStatement"/> (the client renders it; the English is a deprecated fallback).</summary>
+    public const string RecordScopeStatementCode = "DASHBOARD_RECORD_SCOPE";
+
     public static readonly IReadOnlyList<string> UploadStatusGroups = ["InProgress", "Completed", "Failed", "Cancelled"];
 
     public static readonly IReadOnlyList<string> FormAccessFilters = ["create", "design"];
@@ -81,7 +84,7 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
         var archived = topLevel.Count(r => r.RecordStatus == "Archived");
         return new DashboardRecordStatisticsResponse(topLevel.Count, draft, sent, archived, topLevel.Count - draft - sent - archived, unavailable, plan.PeriodDays, plan.TimeZoneId,
             Enumerable.Range(0, plan.BucketCount).Select(i => new RecordActivityBucketResponse(plan.BucketStartDate(i), plan.BucketDayCount, created[i], submitted[i])).ToList(),
-            authorized.AuthorizationRevision, RecordScopeStatement);
+            authorized.AuthorizationRevision, RecordScopeStatement, RecordScopeStatementCode);
     }
 
     public async Task<DashboardUploadStatisticsResponse> UploadStatisticsAsync(RequestContext context, int? periodDays, string? timeZoneId, CancellationToken cancellationToken)

@@ -19,8 +19,10 @@ export function SearchableSelect({ filterLabel, noMatchText, options, value, ...
   const t = uiText.useText();
   const [filter, setFilter] = useState("");
   const needle = filter.trim().toLowerCase();
-  const visible: SelectOption[] = needle ? options.filter((o) => o.value === value || o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle)) : options;
-  const matches = needle ? options.filter((o) => o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle)).length : options.length;
+  // A label may be a node (a marked fallback fragment, C14); its plain text is `textValue` then.
+  const text = (o: SelectOption) => (typeof o.label === "string" ? o.label : (o.textValue ?? "")).toLowerCase();
+  const visible: SelectOption[] = needle ? options.filter((o) => o.value === value || text(o).includes(needle) || o.value.toLowerCase().includes(needle)) : options;
+  const matches = needle ? options.filter((o) => text(o).includes(needle) || o.value.toLowerCase().includes(needle)).length : options.length;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <TextInput label={filterLabel} value={filter} onChange={(event) => setFilter(event.target.value)} aria-describedby={`${id}-matches`} autoComplete="off" />

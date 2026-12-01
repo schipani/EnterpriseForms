@@ -55,3 +55,34 @@ I-C14-8). Put the choice's storage access in that file; `sessionStorage`, `fetch
   PROJECTION_DIVERGENCE, UPLOAD_NOT_PROCESSED, HISTORIC_VERSION_UNVERIFIABLE were polished in the client catalog; "the
   Authority" vs "the authorization authority" is mixed in the server meanings; SEARCH_INDEX_QUARANTINED shows the internal
   name SearchProjectionRebuild; TESTING_FAULT_INJECTED and KIND_NOT_RECONCILABLE are developer text.
+
+## Phase 3 — shared catalog API for feature lanes (all from `@enterpriseforms/i18n`; each returns `string | undefined` for an unknown code)
+
+- Errors (`@enterpriseforms/app-runtime`): `presentError(e)` → `title`, `detail`, `detailLanguage`, `reason`, `reasonParameters`,
+  **`reasonText`** (the localized reason sentence with formatted parameters); `errorTitle(code)`, `errorReasonText(code, reason, params)`,
+  `detailLangProps(presented)`. The English `detail` appears only when neither a catalogued reason nor a catalogued code exists.
+- Audit: `auditActionLabel(action)`, `auditActionDescription(action)`, `auditMetadataLabel(key, action?)` (per-action row first),
+  `auditWithheldLabel(key, action?)`, `auditPolicyText(policyCode)`, `auditBooleanText(booleanValue)`,
+  `auditDescriptionSourceText(code)`, `auditStatementText(code)` (AUDIT_* and COMMAND_TIMELINE_* statements),
+  `auditActorNameText(displayNameKind)`.
+- Timeline / record activity: `timelineCodeText(kind, code)` with kind `detailKey | withheldField | source | evidenceBasis |
+  reportedBy | archiveState | commandState | kind | receiptState`; the activity `trustNoteCode` via `statementText(code)`.
+- History: `historyChangeKindText(changeKind, restoredFromVersion?)`, `historyActorNameText(actorNameKind)`.
+- Statements: `statementText(code, params?)` (Security Home, incidents, member directory, record activity; `listLimit` etc.).
+- Publish impact and comparison: `publishStatementText(code)` (data/scope statements, protection `basisCode`),
+  `publishNoticeText(code)`, `noticeSeverityText(severity)`, `comparisonText(kind, code)` with kind `target | changeType |
+  significance | aspect | valueKind`, `comparisonValueText(valueKind, beforeValues|afterValues)`, `comparisonLabelMissing()`,
+  `classificationText(code)`, `protectionModeText(code)`.
+- Authority/BFF coded texts: `authorityText(kind, { code, parameters })` with kind `consequence | warning | keyCustody | statement |
+  assuranceMode | environmentNotice | attestationIncompleteReason` (e.g. `PROTECTION_ATTESTATION_COVERAGE`).
+- Uploads (`@enterpriseforms/upload-manager`): `uploadFailureText(errorCode, scanVerdict?)`; `UploadItem.errorDetail` is catalog text.
+- `packages/ui`: `timeZoneGenericName(ianaId, language?)`; `Pager` accepts `summary(range)`; `SelectOption` accepts `lang`, `dir`,
+  `textValue`; field label/help/note/error props accept `ReactNode`; `languageChoices()` (i18n) for native-name pickers.
+
+## Phase 3 — duplicates for L-WEB-2 to remove from `features/audit/i18n`
+
+The shared audit catalog is canonical for action names and descriptions, metadata and withheld labels, withheld policy codes
+(`FREE_TEXT`…), the audit/timeline statement codes (`AUDIT_*`, `COMMAND_TIMELINE_*`), the `FormerMember` actor kind, timeline detail
+keys, withheld fields, sources, evidence basis, reporters, archive/receipt states, command states and timeline kinds. The audit
+feature keeps only its own presentation codes: categories, outcomes and actor types. Glossary: dry run is « simulation » only (the
+imports catalog still uses « essai à blanc »); withheld by policy is « non affiché en vertu de la politique ».

@@ -3,11 +3,11 @@ import * as Label from "@radix-ui/react-label";
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 
 export interface FieldShellProps {
-  label: string;
-  helpText?: string | undefined;
+  label: ReactNode;
+  helpText?: ReactNode | undefined;
   /** Short status note rendered directly below the control (e.g. "Encrypted for privacy — not searchable."); also announced via aria-describedby. */
-  note?: string | undefined;
-  error?: string | undefined;
+  note?: ReactNode | undefined;
+  error?: ReactNode | undefined;
   required?: boolean | undefined;
   /**
    * Buttons that belong to this control (for example Search and Clear next to a search box). They sit in the same row as the
@@ -96,7 +96,7 @@ export function RequiredMarker() {
   const t = uiText.useText();
   return (
     <>
-      <span className="ml-1 text-danger" aria-hidden="true">
+      <span className="ms-1 text-danger" aria-hidden="true">
         *
       </span>
       <span className="sr-only"> {t("ui.field.required")}</span>
@@ -110,10 +110,10 @@ export const inputClass = `min-h-control ${controlSurfaceClass}`;
 const textAreaClass = `min-h-24 ${controlSurfaceClass}`;
 
 export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
-  label: string;
-  helpText?: string | undefined;
-  note?: string | undefined;
-  error?: string | undefined;
+  label: ReactNode;
+  helpText?: ReactNode | undefined;
+  note?: ReactNode | undefined;
+  error?: ReactNode | undefined;
   /** Buttons shown in the same row as the input (see FieldShell). */
   actions?: ReactNode;
 }
@@ -127,10 +127,10 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
 });
 
 export interface TextAreaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id"> {
-  label: string;
-  helpText?: string | undefined;
-  note?: string | undefined;
-  error?: string | undefined;
+  label: ReactNode;
+  helpText?: ReactNode | undefined;
+  note?: ReactNode | undefined;
+  error?: ReactNode | undefined;
 }
 
 export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea({ label, helpText, note, error, required, className = "", rows = 4, ...rest }, ref) {

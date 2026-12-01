@@ -90,3 +90,11 @@ Lane L-BE-TEXT cannot edit these files; the orchestrator routes each request to 
     `RecordActivityResponse.trustNoteCode` (`RECORD_ACTIVITY_LOCAL_PROJECTION`); R-L-WEB-2-3 timeline codes listed in the handoff
     section "Security-command timeline and record activity codes"; R-L-WEB-2-4 the audit event detail already carries the translations on
     `event`; the search approvals `formTitle` stays untranslated (justified exception, see the handoff file). Regenerate the client.
+
+## Phase 6 (L-BE-TEXT phase 6 commit)
+
+17. **To the orchestrator (R-SB-1):** `manifest.json` schema 2 writes `labelLanguage` in `formVersions[]` and `fields[]` — the property
+    name `C14ExportLabelTests.TheExportManifestRecordsTheLabelLanguageOfTheSourceLabels` searches for; no test change is needed.
+18. **To L-WEB-3 (R-L-WEB-3-5):** `scopeStatementCode` (dashboard record statistics), `sourceCode` (team directory),
+    `status.unavailableReasonCode`, `memberCountSourceCode` and `statusExplanationCode` (organization overview); codes in the handoff
+    file's presentation codes. Regenerate the client.
