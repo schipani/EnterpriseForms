@@ -85,6 +85,7 @@ describe("LayoutComparisonView", () => {
 describe("PublishReview", () => {
   const impact: PublishImpactResponse = {
     formDefinitionId: "form",
+    sourceLanguage: "en",
     draftRevision: 7,
     currentVersionNumber: 1,
     nextVersionNumber: 2,
