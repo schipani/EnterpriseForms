@@ -459,6 +459,32 @@ describe("French rendering of every Console page (AC-C14-21)", () => {
   });
 });
 
+describe("Coded-text parameters are plain text", () => {
+  const HOSTILE = "<b>x</b><img src=x onerror=alert(1)>";
+
+  for (const language of ["en", "fr"] as const) {
+    it(`renders an organization display name with markup literally in a coded consequence (${language})`, async () => {
+      window.localStorage.setItem(CONSOLE_LANGUAGE_STORAGE_KEY, language);
+      reloadConsoleLanguageChoice();
+      window.history.replaceState(null, "", `/platform/approvals/${ORG}/${REQUEST}`);
+      const hostileDetail = {
+        ...requestDetail,
+        consequences: ["English twin"],
+        consequenceItems: [{ code: "MEMBERSHIP_GRANTED", parameters: { subjectIdentifier: HOSTILE, issuerUri: HOSTILE, organizationDisplayName: HOSTILE, role: "Designer" } }],
+        request: { ...requestItem, organizationDisplayName: HOSTILE },
+      };
+      installFetch({ extra: (_method, path) => (path === `/organizations/${ORG}/membership-requests/${REQUEST}` ? { status: 200, body: hostileDetail } : undefined) });
+      const { container } = render(<App />);
+      const consequence = await screen.findByText((_content, element) => element?.tagName === "LI" && (element.textContent ?? "").includes(`(${HOSTILE})`));
+      // The hostile values appear literally (three times: subject, issuer, organization) as text, never as markup.
+      expect(consequence.textContent!.split(HOSTILE).length - 1).toBe(3);
+      expect(consequence.querySelector("b, img")).toBeNull();
+      expect(container.querySelector("b, img, [onerror]")).toBeNull();
+      expect(consequence.innerHTML).toContain("&lt;b&gt;x&lt;/b&gt;&lt;img src=x onerror=alert(1)&gt;");
+    });
+  }
+});
+
 describe("Console language switching", () => {
   it("switches live from the header, keeps the choice for this browser and updates <html lang> and the title", async () => {
     window.history.replaceState(null, "", "/platform/approvals");
