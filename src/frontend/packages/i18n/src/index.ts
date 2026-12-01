@@ -55,6 +55,7 @@ export {
   protectionModeText,
   publishNoticeText,
   publishStatementText,
+  searchScopeText,
   statementText,
   timelineCodeText,
   type AuthorityTextKind,

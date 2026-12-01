@@ -125,3 +125,17 @@ describe("unrecognized audit actions", () => {
     expect(auditUnrecognizedLabel("fr")).toBe(auditText.textIn("fr")("audit.unrecognized.label"));
   });
 });
+
+describe("search scope statements (R-L-WEB-2-12)", () => {
+  it("renders the plural sentence by code with formatted counts, and undefined without counts or for another code", async () => {
+    const { searchScopeText } = await import("./presentation");
+    setLanguageSource(source("en"));
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED", { scopeRecordCount: 1, pendingCreationCount: 0 })).toMatch(/^Complete: the 1 record of this form/);
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_INDEXED", { scopeRecordCount: 12, pendingCreationCount: "2" })).toMatch(/all 12 records .* match: 2\./);
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED_INDEX_FALLBACK", { scopeRecordCount: 3, pendingCreationCount: 0 })).toMatch(/every record in scope was verified instead\.$/);
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED", { scopeRecordCount: 3 })).toBeUndefined();
+    expect(searchScopeText("OTHER_CODE", { scopeRecordCount: 3, pendingCreationCount: 0 })).toBeUndefined();
+    setLanguageSource(source("fr"));
+    expect(searchScopeText("FIELD_SEARCH_SCOPE_VERIFIED", { scopeRecordCount: 4, pendingCreationCount: 0 })).toMatch(/^Recherche complète/);
+  });
+});
