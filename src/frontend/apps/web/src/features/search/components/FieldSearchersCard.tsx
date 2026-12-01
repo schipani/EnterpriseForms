@@ -1,9 +1,10 @@
 import type { DirectoryTeamResponse, DirectoryUserResponse } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
-import { Button, Card, DataTable, LoadingBlock, Select, StatusMessage } from "@enterpriseforms/ui";
+import { Button, Card, DataTable, LoadingBlock, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { lookup, useText } from "../i18n";
 import { fieldSearchKey } from "./FieldSearchSection";
 
 /**
@@ -12,6 +13,8 @@ import { fieldSearchKey } from "./FieldSearchSection";
  * Holding this permission never reveals a record: search results stay limited to records the person can already discover.
  */
 export function FieldSearchersCard({ formDefinitionId, people, teams }: { formDefinitionId: string; people: readonly DirectoryUserResponse[]; teams: readonly DirectoryTeamResponse[] }) {
+  const t = useText();
+  const formatter = useFormatter();
   const api = useApi();
   const queryClient = useQueryClient();
   const configuration = useQuery({ queryKey: fieldSearchKey(formDefinitionId), queryFn: ({ signal }) => api.forms.fieldSearch(formDefinitionId, signal).then((r) => r.result) });
@@ -28,53 +31,60 @@ export function FieldSearchersCard({ formDefinitionId, people, teams }: { formDe
   });
 
   if (configuration.isPending) {
-    return <LoadingBlock label="Reading search access from the Authorization Authority" />;
+    return <LoadingBlock label={t("search.searchers.loading")} />;
   }
   const searchers = configuration.data?.fieldSearchers ?? null;
   if (searchers === null) {
     // Not a security administrator (or no configuration for this person): say nothing about who may search.
     return configuration.isError ? null : (
-      <Card title="Who can search field values">
-        <p className="text-sm text-muted">Only security administrators can see or change who may search this form's approved fields.</p>
+      <Card title={t("search.searchers.title")}>
+        <p className="text-sm text-muted">{t("search.searchers.hidden")}</p>
       </Card>
     );
   }
   const userIds = new Set(searchers.filter((s) => s.subjectKind === "User").map((s) => s.subjectId));
   const teamIds = new Set(searchers.filter((s) => s.subjectKind === "Team").map((s) => s.subjectId));
   return (
-    <Card title={`Who can search field values (${searchers.length})`}>
+    <Card title={t("search.searchers.titleCount", { count: formatter.number(searchers.length) })}>
       <DataTable
-        caption="People and teams who can use Advanced Search on this form"
+        caption={t("search.searchers.caption")}
         rowKey={(row) => `${row.subjectKind}:${row.subjectId}`}
         rows={searchers}
-        emptyMessage="Nobody can search this form's fields yet."
+        emptyMessage={t("search.searchers.empty")}
         columns={[
-          { key: "name", header: "Name", isRowHeader: true, render: (row) => row.displayName },
-          { key: "kind", header: "Type", render: (row) => row.subjectKind },
+          { key: "name", header: t("search.searchers.name"), isRowHeader: true, render: (row) => <bdi dir="auto">{row.displayName}</bdi> },
+          // The subject kind is a code (User, Team); an unknown code is shown as given.
+          { key: "kind", header: t("search.searchers.type"), render: (row) => lookup(`search.subjectKind.${row.subjectKind}`) ?? row.subjectKind },
           {
             key: "actions",
-            header: "Actions",
+            header: t("search.searchers.actions"),
             isActions: true,
             render: (row) => (
-              <Button size="sm" variant="ghost" aria-label={`Remove search access for ${row.displayName}`} disabled={update.isPending} onClick={() => update.mutate({ grantUserIds: [], grantTeamIds: [], revokeUserIds: row.subjectKind === "User" ? [row.subjectId] : [], revokeTeamIds: row.subjectKind === "Team" ? [row.subjectId] : [] })}>
-                Remove
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={t("search.searchers.removeLabel", { name: row.displayName })}
+                disabled={update.isPending}
+                onClick={() => update.mutate({ grantUserIds: [], grantTeamIds: [], revokeUserIds: row.subjectKind === "User" ? [row.subjectId] : [], revokeTeamIds: row.subjectKind === "Team" ? [row.subjectId] : [] })}
+              >
+                {t("search.searchers.remove")}
               </Button>
             ),
           },
         ]}
       />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Select label="Person" value={personId} placeholder="Choose a person" options={people.filter((user) => !userIds.has(user.userId)).map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setPersonId} />
-        <Select label="Team" value={teamId} placeholder="Choose a team (optional)" options={teams.filter((team) => !teamIds.has(team.teamId)).map((team) => ({ value: team.teamId, label: team.teamName }))} onValueChange={setTeamId} />
+        <Select label={t("search.searchers.person")} value={personId} placeholder={t("search.searchers.choosePerson")} options={people.filter((user) => !userIds.has(user.userId)).map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setPersonId} />
+        <Select label={t("search.searchers.team")} value={teamId} placeholder={t("search.searchers.chooseTeam")} options={teams.filter((team) => !teamIds.has(team.teamId)).map((team) => ({ value: team.teamId, label: team.teamName }))} onValueChange={setTeamId} />
       </div>
       <div>
         <Button size="sm" busy={update.isPending} disabled={personId === undefined && teamId === undefined} onClick={() => update.mutate({ grantUserIds: personId ? [personId] : [], grantTeamIds: teamId ? [teamId] : [], revokeUserIds: [], revokeTeamIds: [] })}>
-          Grant search access
+          {t("search.searchers.grant")}
         </Button>
       </div>
       {update.isError ? <ErrorPanel error={update.error} /> : null}
-      <StatusMessage tone="info" title="What this changes">
-        Searching only, and only on fields a security administrator approved. It never shows a record the person could not already find. Searching itself is not turned on yet.
+      <StatusMessage tone="info" title={t("search.searchers.whatTitle")}>
+        {t("search.searchers.whatBody")}
       </StatusMessage>
     </Card>
   );
