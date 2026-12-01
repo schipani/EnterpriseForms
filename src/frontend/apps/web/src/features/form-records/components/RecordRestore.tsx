@@ -1,9 +1,10 @@
-import { presentError, useApi } from "@enterpriseforms/app-runtime";
+import { errorReasonText, presentError, useApi } from "@enterpriseforms/app-runtime";
 import type { RecordProjectionResponse, RecordRestoreResponse, RecordVersionItemResponse, RestorePreviewResponse } from "@enterpriseforms/api-client";
 import { ActionIcons, Badge, Button, Checkbox, DataTable, Dialog, LoadingBlock, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { lookup, t as text, useText } from "../i18n";
 import { actorText, changeText } from "./historyModel";
 import { formatDateTime } from "./recordList";
 import { RESTORE_REASON_MAX_LENGTH, canConfirmRestore, changeLabel, changedFields, displayValue, exclusions, needsPlaintextAcknowledgement, restoreEligibility } from "./restoreModel";
@@ -15,6 +16,7 @@ import { RESTORE_REASON_MAX_LENGTH, canConfirmRestore, changeLabel, changedField
  * condition again — this component never decides eligibility on its own.
  */
 export function RestoreVersionAction({ formRecordId, version, projection, onRestored }: { formRecordId: string; version: RecordVersionItemResponse; projection: RecordProjectionResponse | undefined; onRestored: (result: RecordRestoreResponse) => void }) {
+  const t = useText();
   const [open, setOpen] = useState(false);
   const eligibility = restoreEligibility(version.isCurrent, projection);
   if (eligibility.kind === "hidden") {
@@ -30,7 +32,7 @@ export function RestoreVersionAction({ formRecordId, version, projection, onRest
   return (
     <>
       <Button icon={ActionIcons.restoreVersion} onClick={() => setOpen(true)}>
-        Restore this version
+        {t("formRecords.restore.button")}
       </Button>
       {open ? (
         <RestoreDialog
@@ -50,6 +52,7 @@ export function RestoreVersionAction({ formRecordId, version, projection, onRest
 
 function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored }: { formRecordId: string; revision: number; projection: RecordProjectionResponse; onClose: () => void; onRestored: (result: RecordRestoreResponse) => void }) {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
@@ -93,13 +96,13 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
       open
       size="large"
       onOpenChange={(next) => (next ? undefined : onClose())}
-      title={`Restore version ${revision}?`}
-      description="Restoring copies this version's field values and section entries into a new version of the record. Earlier versions, including the current one, are kept unchanged in the history."
+      title={t("formRecords.restore.dialogTitle", { version: String(revision) })}
+      description={t("formRecords.restore.dialogDescription")}
       locked={mutation.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
-            Cancel
+            {t("formRecords.common.cancel")}
           </Button>
           {data?.canRestore ? (
             <Button
@@ -113,35 +116,35 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
                 }
               }}
             >
-              {`Restore version ${revision}`}
+              {t("formRecords.restore.confirm", { version: String(revision) })}
             </Button>
           ) : null}
         </>
       }
     >
-      {preview.isPending ? <LoadingBlock label={`Checking version ${revision} against the current record`} /> : null}
+      {preview.isPending ? <LoadingBlock label={t("formRecords.restore.checking", { version: String(revision) })} /> : null}
       {preview.isError ? <PreviewError error={preview.error} onRetry={() => void preview.refetch()} /> : null}
       {data ? (
         <div className="flex flex-col gap-4">
           <section aria-labelledby="restore-version-heading" className="rounded-control border border-line bg-page px-4 py-3">
             <h3 id="restore-version-heading" className="font-semibold">
-              Version {revision}
+              {t("formRecords.restore.versionHeading", { version: String(revision) })}
             </h3>
             <p className="text-sm">
-              Saved {formatDateTime(data.version.acceptedOn)} by {actorText(data.version)}
+              {t("formRecords.restore.savedBy", { time: formatDateTime(data.version.acceptedOn), actor: actorText(data.version) })}
               {(() => {
                 const change = changeText(data.version);
-                return change.note ? ` · ${change.text} (${change.note})` : ` · ${change.text}`;
+                return ` · ${change.note ? t("formRecords.version.changeWithNote", { change: change.text, note: change.note }) : change.text}`;
               })()}
             </p>
             <p className="text-sm text-muted">
-              The version number, time and person come from the Authorization Authority, which checked this version's saved content just now. The current record is version {String(data.currentContentRevision)}; restoring creates version {Number(data.currentContentRevision) + 1}.
+              {t("formRecords.restore.authorityNote", { current: String(data.currentContentRevision), next: String(Number(data.currentContentRevision) + 1) })}
             </p>
           </section>
 
           {!data.canRestore ? (
             <StatusMessage tone={data.blockedReasonCode === "RESTORE_NO_CHANGES" ? "info" : "warning"} title={blockedTitle(data.blockedReasonCode)}>
-              {data.blockedReason}
+              <BlockedBody data={data} />
               {data.validation && data.validation.fieldKeys.length > 0 ? (
                 <ul className="mt-2 list-disc pl-5">
                   {data.validation.fieldKeys.map((key) => (
@@ -156,21 +159,21 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
 
           {data.sections.length > 0 ? (
             <DataTable
-              caption="Section entries before and after the restore"
+              caption={t("formRecords.restore.sectionsCaption")}
               rowKey={(row) => row.groupKey}
               rows={data.sections}
               columns={[
-                { key: "section", header: "Section", isRowHeader: true, render: (row) => <span>{row.label}{row.inCurrentForm ? null : <> <Badge tone="warning">No longer in the form</Badge></>}</span> },
-                { key: "current", header: "Entries now", render: (row) => String(row.currentEntryCount) },
-                { key: "restored", header: "Entries after restore", render: (row) => String(row.restoredEntryCount) },
-                { key: "detail", header: "Detail", render: (row) => sectionDetail(Number(row.newEntryCount), Number(row.removedEntryCount)) },
+                { key: "section", header: t("formRecords.restore.section"), isRowHeader: true, render: (row) => <span><bdi dir="auto">{row.label}</bdi>{row.inCurrentForm ? null : <> <Badge tone="warning">{t("formRecords.restore.noLongerInForm")}</Badge></>}</span> },
+                { key: "current", header: t("formRecords.restore.entriesNow"), render: (row) => String(row.currentEntryCount) },
+                { key: "restored", header: t("formRecords.restore.entriesAfter"), render: (row) => String(row.restoredEntryCount) },
+                { key: "detail", header: t("formRecords.restore.detail"), render: (row) => sectionDetail(Number(row.newEntryCount), Number(row.removedEntryCount)) },
               ]}
             />
           ) : null}
 
           <section aria-labelledby="restore-excluded-heading" className="rounded-control border border-line px-4 py-3">
             <h3 id="restore-excluded-heading" className="font-semibold">
-              Not restored
+              {t("formRecords.restore.notRestored")}
             </h3>
             <ul className="mt-1 list-disc pl-5 text-sm">
               {exclusions(data).map((line) => (
@@ -182,19 +185,18 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
           {data.canRestore ? (
             <>
               {needsPlaintextAcknowledgement(data) ? (
-                <StatusMessage tone="warning" title="Some restored values will no longer be encrypted">
-                  These fields were encrypted when this version was saved, but the form now stores them without application encryption:{" "}
-                  {data.plaintextAcknowledgementFieldKeys.map((key) => fieldsByKey.get(key)?.fieldDisplayName ?? key).join(", ")}.
-                  <Checkbox label="I understand these values will be stored under the field's current setting (not encrypted)" checked={acknowledged} onCheckedChange={(checked) => setAcknowledged(checked === true)} error={attempted && !acknowledged ? "Confirm this to restore the version." : undefined} />
+                <StatusMessage tone="warning" title={t("formRecords.restore.plaintextTitle")}>
+                  {t("formRecords.restore.plaintextBody", { fields: data.plaintextAcknowledgementFieldKeys.map((key) => fieldsByKey.get(key)?.fieldDisplayName ?? key).join(", ") })}
+                  <Checkbox label={t("formRecords.restore.plaintextConfirm")} checked={acknowledged} onCheckedChange={(checked) => setAcknowledged(checked === true)} error={attempted && !acknowledged ? t("formRecords.restore.plaintextRequired") : undefined} />
                 </StatusMessage>
               ) : null}
               <TextInput
-                label="Reason for restoring"
+                label={t("formRecords.restore.reason")}
                 value={reason}
                 required
                 maxLength={RESTORE_REASON_MAX_LENGTH}
-                helpText="Recorded in the activity history. Don't include confidential details."
-                error={reasonMissing ? "Enter a reason for restoring this version." : undefined}
+                helpText={t("formRecords.restore.reasonHelp")}
+                error={reasonMissing ? t("formRecords.restore.reasonMissing") : undefined}
                 onChange={(event) => setReason(event.target.value)}
               />
             </>
@@ -204,14 +206,14 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
             stale ? (
               <StatusMessage
                 tone="warning"
-                title="The record changed since this preview was prepared"
+                title={t("formRecords.restore.staleTitle")}
                 actions={
                   <Button size="sm" variant="secondary" onClick={() => { mutation.reset(); void preview.refetch(); }}>
-                    Review the changes again
+                    {t("formRecords.restore.reviewAgain")}
                   </Button>
                 }
               >
-                Someone saved the record (or its history moved on). Nothing was restored. Review the comparison again before restoring.
+                {t("formRecords.restore.staleBody")}
               </StatusMessage>
             ) : (
               <div className="flex flex-col gap-2">
@@ -233,85 +235,102 @@ function RestoreDialog({ formRecordId, revision, projection, onClose, onRestored
 }
 
 function ComparisonTable({ data, fieldsByKey }: { data: RestorePreviewResponse; fieldsByKey: Map<string, RecordProjectionResponse["fields"][number]> }) {
+  const t = useText();
   const changed = changedFields(data);
   const unchanged = data.fields.length - changed.length;
   return (
     <section aria-labelledby="restore-compare-heading" className="flex flex-col gap-2">
       <h3 id="restore-compare-heading" className="font-semibold">
-        What changes
+        {t("formRecords.restore.whatChanges")}
       </h3>
       <DataTable
-        caption="Current and restored values"
+        caption={t("formRecords.restore.compareCaption")}
         rowKey={(row) => `${row.sectionPath ?? ""}/${row.fieldKey}`}
         rows={changed}
-        emptyMessage="No field values change."
+        emptyMessage={t("formRecords.restore.noValueChanges")}
         columns={[
           {
             key: "field",
-            header: "Field",
+            header: t("formRecords.restore.field"),
             isRowHeader: true,
             render: (row) => (
               <span className="flex flex-col gap-1">
-                <span>{row.label}</span>
-                {row.sectionPath ? <span className="text-xs text-muted">{row.sectionPath}</span> : null}
+                <bdi dir="auto">{row.label}</bdi>
+                {row.sectionPath ? <bdi dir="auto" className="text-xs text-muted">{row.sectionPath}</bdi> : null}
                 <span className="flex flex-wrap gap-1">
-                  {row.inCurrentForm ? null : <Badge tone="warning">No longer in the form</Badge>}
-                  {row.storedEncrypted ? <Badge tone="neutral">Encrypted</Badge> : null}
-                  {row.plaintextAcknowledgementRequired ? <Badge tone="warning">Will not be encrypted</Badge> : null}
+                  {row.inCurrentForm ? null : <Badge tone="warning">{t("formRecords.restore.noLongerInForm")}</Badge>}
+                  {row.storedEncrypted ? <Badge tone="neutral">{t("formRecords.restore.encrypted")}</Badge> : null}
+                  {row.plaintextAcknowledgementRequired ? <Badge tone="warning">{t("formRecords.restore.willNotEncrypt")}</Badge> : null}
                 </span>
               </span>
             ),
           },
-          { key: "current", header: "Now", render: (row) => <ValueText value={displayValue(row.currentValue, fieldsByKey.get(row.fieldKey))} /> },
-          { key: "restored", header: "After restore", render: (row) => <ValueText value={displayValue(row.restoredValue, fieldsByKey.get(row.fieldKey))} /> },
-          { key: "change", header: "Change", render: (row) => changeLabel(row.change) },
+          { key: "current", header: t("formRecords.restore.now"), render: (row) => <ValueText wire={row.currentValue} value={displayValue(row.currentValue, fieldsByKey.get(row.fieldKey))} /> },
+          { key: "restored", header: t("formRecords.restore.after"), render: (row) => <ValueText wire={row.restoredValue} value={displayValue(row.restoredValue, fieldsByKey.get(row.fieldKey))} /> },
+          { key: "change", header: t("formRecords.restore.change"), render: (row) => changeLabel(row.change) },
         ]}
       />
-      {unchanged > 0 ? <p className="text-sm text-muted">{unchanged === 1 ? "1 other field keeps its current value." : `${unchanged} other fields keep their current values.`}</p> : null}
+      {unchanged > 0 ? <p className="text-sm text-muted">{t("formRecords.restore.unchangedOthers", { count: unchanged })}</p> : null}
     </section>
   );
 }
 
-function ValueText({ value }: { value: string }) {
-  return value === "Empty" ? <span className="text-muted">Empty</span> : <span className="break-words">{value}</span>;
+/** A compared value: stored data, shown as stored and bidi-isolated; the empty marker is interface text. */
+function ValueText({ wire, value }: { wire: string; value: string }) {
+  return wire === "" ? <span className="text-muted">{value}</span> : <bdi dir="auto" className="break-words">{value}</bdi>;
 }
 
 function sectionDetail(added: number, removed: number): string {
   const parts: string[] = [];
   if (added > 0) {
-    parts.push(added === 1 ? "1 entry comes back as a new entry" : `${added} entries come back as new entries`);
+    parts.push(text("formRecords.restore.entriesBack", { count: added }));
   }
   if (removed > 0) {
-    parts.push(removed === 1 ? "1 current entry is removed" : `${removed} current entries are removed`);
+    parts.push(text("formRecords.restore.entriesRemoved", { count: removed }));
   }
-  return parts.length === 0 ? "Entry values change" : parts.join("; ");
+  return parts.length === 0 ? text("formRecords.restore.entryValuesChange") : parts.join("; ");
 }
 
 function blockedTitle(code: string | null | undefined): string {
-  switch (code) {
-    case "RECORD_NOT_EDITABLE":
-      return "Only a draft can be restored";
-    case "RESTORE_NO_CHANGES":
-      return "Nothing to restore";
-    case "RESTORE_VALIDATION_FAILED":
-      return "This version doesn't pass the current form's rules";
-    case "RESTORE_UNSUPPORTED":
-      return "This version can't be restored exactly";
-    default:
-      return "This version can't be restored";
+  return (code ? lookup(`formRecords.restore.blocked.${code}`) : undefined) ?? text("formRecords.restore.blocked.other");
+}
+
+/**
+ * Why the preview cannot be restored (Phase C14 §3.3): this feature's sentence for the code, plus the sub-reason
+ * (`blockedSubReason`) or the validation rule's reason from the shared error catalog. The server's English `blockedReason` is only
+ * a marked fallback (`lang="en"`) for a code this client does not know.
+ */
+function BlockedBody({ data }: { data: RestorePreviewResponse }) {
+  const t = useText();
+  const code = data.blockedReasonCode ?? "";
+  const sub = data.blockedSubReason ?? null;
+  const validation = data.validation ?? null;
+  const reasonText =
+    (sub ? errorReasonText(code, sub.reason, sub.parameters as Record<string, string | number | boolean>) : undefined) ??
+    (validation?.reason ? errorReasonText(validation.code, validation.reason.reason, validation.reason.parameters as Record<string, string | number | boolean>) : undefined);
+  const own = code ? lookup(`formRecords.restore.blockedBody.${code}`) : undefined;
+  if (reasonText || own) {
+    return (
+      <>
+        {own ? <p>{own}</p> : null}
+        {reasonText ? <p>{reasonText}</p> : null}
+      </>
+    );
   }
+  return data.blockedReason ? <span lang="en">{data.blockedReason}</span> : <>{t("formRecords.restore.blocked.other")}</>;
 }
 
 function PreviewError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const t = useText();
   const presented = presentError(error);
   if (presented.status === 404) {
-    return <StatusMessage tone="info" title="This version can't be restored">It doesn't exist, or you can't restore this record.</StatusMessage>;
+    return <StatusMessage tone="info" title={t("formRecords.restore.blocked.other")}>{t("formRecords.restore.notFound")}</StatusMessage>;
   }
   if (presented.code === "INTEGRITY_VERIFICATION_FAILED" || presented.code === "INTEGRITY_QUARANTINE") {
-    return <StatusMessage tone="danger" title="This version could not be verified">Its saved content doesn't match what was accepted, so it can't be restored. The record has been locked for review.</StatusMessage>;
+    return <StatusMessage tone="danger" title={t("formRecords.restore.unverifiedTitle")}>{t("formRecords.restore.unverifiedBody")}</StatusMessage>;
   }
   if (presented.code === "HISTORIC_VERSION_UNVERIFIABLE" || presented.code === "HISTORIC_KEY_UNAVAILABLE" || presented.code === "ENCRYPTION_UNAVAILABLE" || presented.code === "KEY_UNAVAILABLE") {
-    return <StatusMessage tone="warning" title="This version can't be restored right now">A key needed to check or decrypt it isn't available. Nothing has been changed.</StatusMessage>;
+    return <StatusMessage tone="warning" title={t("formRecords.restore.keyTitle")}>{t("formRecords.restore.keyBody")}</StatusMessage>;
   }
   return <ErrorPanel error={error} onRetry={onRetry} />;
 }

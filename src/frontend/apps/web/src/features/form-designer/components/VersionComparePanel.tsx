@@ -4,6 +4,7 @@ import { Button, Card, LoadingBlock, Select, StatusMessage } from "@enterprisefo
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
 import { LayoutComparisonView } from "./LayoutComparisonView";
 
 export const DRAFT = "draft";
@@ -53,6 +54,7 @@ export function reconcileSelection(current: CompareSelection, versions: readonly
  */
 export function VersionComparePanel({ formDefinitionId, versions, draftRevision }: { formDefinitionId: string; versions: readonly FormVersionResponse[]; draftRevision: number | null }) {
   const api = useApi();
+  const t = useText();
   const hasDraft = draftRevision !== null;
   const [selection, setSelection] = useState<CompareSelection>(() => ({ ...defaultComparison(versions, hasDraft), chosen: false }));
   const [resetNotice, setResetNotice] = useState(false);
@@ -73,7 +75,7 @@ export function VersionComparePanel({ formDefinitionId, versions, draftRevision 
     setSelection((current) => ({ ...current, [side]: value, chosen: true }));
   };
   const ordered = [...versions].sort((a, b) => Number(b.versionNumber) - Number(a.versionNumber));
-  const options = [...(hasDraft ? [{ value: DRAFT, label: `Draft (unpublished, revision ${draftRevision})` }] : []), ...ordered.map((version) => ({ value: version.formVersionId, label: `v${String(version.versionNumber)}` }))];
+  const options = [...(hasDraft ? [{ value: DRAFT, label: t("designer.compare.draftOption", { revision: String(draftRevision) }) }] : []), ...ordered.map((version) => ({ value: version.formVersionId, label: t("designer.compare.versionOption", { version: String(version.versionNumber) }) }))];
   const nameOf = (value: string | undefined) => options.find((option) => option.value === value)?.label ?? "";
   const valid = (value: string | undefined) => value !== undefined && options.some((option) => option.value === value);
   const ready = valid(from) && valid(to) && from !== to;
@@ -85,26 +87,25 @@ export function VersionComparePanel({ formDefinitionId, versions, draftRevision 
   });
   if (options.length < 2) {
     return (
-      <Card title="Compare versions">
-        <p className="m-0 text-sm text-muted">Comparison needs two published versions, or a published version and a draft.</p>
+      <Card title={t("designer.compare.panelTitle")}>
+        <p className="m-0 text-sm text-muted">{t("designer.compare.needTwo")}</p>
       </Card>
     );
   }
   return (
-    <Card title="Compare versions">
-      <p className="m-0 text-sm text-muted">Fields, sections and options are matched by their permanent identity, so renaming or moving something is not shown as a removal. Comparing never changes a version or the draft.</p>
+    <Card title={t("designer.compare.panelTitle")}>
+      <p className="m-0 text-sm text-muted">{t("designer.compare.intro")}</p>
       {resetNotice ? (
-        <StatusMessage tone="warning" title="Comparison reset">
-          A version or draft you chose is no longer available, so the comparison now shows {nameOf(from) || "the defaults"}
-          {to ? ` → ${nameOf(to)}` : ""}.
+        <StatusMessage tone="warning" title={t("designer.compare.resetTitle")}>
+          {t("designer.compare.resetBody", { comparison: to ? t("designer.compare.resetPair", { from: nameOf(from) || t("designer.compare.resetDefaults"), to: nameOf(to) }) : nameOf(from) || t("designer.compare.resetDefaults") })}
         </StatusMessage>
       ) : null}
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-48 flex-1">
-          <Select label="Compare from" value={valid(from) ? from : undefined} options={options} placeholder="Choose a version" onValueChange={(value) => choose("from", value)} />
+          <Select label={t("designer.compare.compareFrom")} value={valid(from) ? from : undefined} options={options} placeholder={t("designer.compare.chooseVersion")} onValueChange={(value) => choose("from", value)} />
         </div>
         <div className="min-w-48 flex-1">
-          <Select label="to" value={valid(to) ? to : undefined} options={options} placeholder="Choose a version" onValueChange={(value) => choose("to", value)} />
+          <Select label={t("designer.compare.compareTo")} value={valid(to) ? to : undefined} options={options} placeholder={t("designer.compare.chooseVersion")} onValueChange={(value) => choose("to", value)} />
         </div>
         <Button
           size="sm"
@@ -115,11 +116,11 @@ export function VersionComparePanel({ formDefinitionId, versions, draftRevision 
             setSelection((current) => ({ from: current.to, to: current.from, chosen: true }));
           }}
         >
-          Swap
+          {t("designer.compare.swap")}
         </Button>
       </div>
-      {!ready ? <p className="m-0 text-sm">Choose two different layouts to compare.</p> : null}
-      {ready && comparison.isPending ? <LoadingBlock label="Comparing" /> : null}
+      {!ready ? <p className="m-0 text-sm">{t("designer.compare.chooseTwo")}</p> : null}
+      {ready && comparison.isPending ? <LoadingBlock label={t("designer.compare.comparing")} /> : null}
       {ready && comparison.isError ? <ErrorPanel error={comparison.error} onRetry={() => void comparison.refetch()} /> : null}
       {ready && comparison.data ? <LayoutComparisonView comparison={comparison.data.comparison} fromLabel={nameOf(from)} toLabel={nameOf(to)} /> : null}
     </Card>

@@ -55,6 +55,7 @@ vi.mock("@tanstack/react-router", () => ({
   useBlocker: () => ({ status: "idle" }),
   useNavigate: () => vi.fn(),
   useParams: () => ({ formRecordId: RECORD }),
+  useSearch: () => ({}),
 }));
 
 const { EditRecordPage } = await import("./EditRecordPage");

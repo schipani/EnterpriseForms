@@ -1,4 +1,5 @@
 import { getActiveFormatter } from "@enterpriseforms/ui";
+import { lookup } from "../i18n";
 /** My Records URL state (filters and sort are shareable; the page cursor is not — it is bound to the session and expires). */
 export interface RecordsSearch {
   form?: string | undefined;
@@ -13,29 +14,32 @@ export interface RecordsSearch {
 
 export const RECORD_STATUSES = ["Draft", "Submitted", "Archived"] as const;
 
-const STATUS_LABELS: Record<string, string> = { Draft: "Draft", Submitted: "Submitted", Archived: "Archived", Deleted: "Deleted" };
-
+/** The label of a record status code in the rendered interface language; an unknown code is shown as itself (Phase C14). */
 export function recordStatusLabel(status: string): string {
-  return STATUS_LABELS[status] ?? status;
+  return lookup(`formRecords.status.${status}`) ?? status;
 }
 
 export interface SortChoice {
   key: string;
-  label: string;
   sortBy: "modifiedOn" | "createdOn" | "formName" | "recordStatus";
   sortDirection: "asc" | "desc";
 }
 
 /** The first choice is the default (most recently changed first). */
 export const SORT_CHOICES: readonly SortChoice[] = [
-  { key: "modified-desc", label: "Last changed (newest first)", sortBy: "modifiedOn", sortDirection: "desc" },
-  { key: "modified-asc", label: "Last changed (oldest first)", sortBy: "modifiedOn", sortDirection: "asc" },
-  { key: "created-desc", label: "Created (newest first)", sortBy: "createdOn", sortDirection: "desc" },
-  { key: "created-asc", label: "Created (oldest first)", sortBy: "createdOn", sortDirection: "asc" },
-  { key: "form-asc", label: "Form (A to Z)", sortBy: "formName", sortDirection: "asc" },
-  { key: "form-desc", label: "Form (Z to A)", sortBy: "formName", sortDirection: "desc" },
-  { key: "status-asc", label: "Status (A to Z)", sortBy: "recordStatus", sortDirection: "asc" },
+  { key: "modified-desc", sortBy: "modifiedOn", sortDirection: "desc" },
+  { key: "modified-asc", sortBy: "modifiedOn", sortDirection: "asc" },
+  { key: "created-desc", sortBy: "createdOn", sortDirection: "desc" },
+  { key: "created-asc", sortBy: "createdOn", sortDirection: "asc" },
+  { key: "form-asc", sortBy: "formName", sortDirection: "asc" },
+  { key: "form-desc", sortBy: "formName", sortDirection: "desc" },
+  { key: "status-asc", sortBy: "recordStatus", sortDirection: "asc" },
 ];
+
+/** The label of a sort choice in the rendered interface language. */
+export function sortChoiceLabel(choice: SortChoice): string {
+  return lookup(`formRecords.sort.${choice.key}`) ?? choice.key;
+}
 
 export function sortChoiceFor(key: string | undefined): SortChoice {
   return SORT_CHOICES.find((choice) => choice.key === key) ?? SORT_CHOICES[0]!;
