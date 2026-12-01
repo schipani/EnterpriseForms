@@ -2,8 +2,11 @@ namespace AuthorizationAuthority.Contracts.V1;
 
 /// <summary>
 /// C14 (design §3.3, R-CONSOLE-2): a statement the Authority returns for display, as a stable <c>Code</c> with its parameters
-/// (strings, integers or ISO 8601 instants; identifiers and names already shown to the caller, never free text). The client renders it
-/// from its catalogs; the English sentence beside it is a deprecated fallback.
+/// (strings, integers or ISO 8601 instants). The client renders it from its catalogs; the English sentence beside it is a deprecated
+/// fallback. Most parameters are codes, counts, identifiers or instants. A few carry display-only text the caller already sees elsewhere —
+/// identity and directory values or operator-entered references (<c>organizationDisplayName</c>, <c>subjectIdentifier</c>,
+/// <c>issuerUri</c>, <c>incidentReference</c>): such text is user content, never translated, never interpreted as a code and always
+/// rendered as plain text (never as markup).
 /// </summary>
 public sealed record CodedText(string Code, IReadOnlyDictionary<string, object> Parameters)
 {
@@ -14,31 +17,17 @@ public sealed record CodedText(string Code, IReadOnlyDictionary<string, object> 
 }
 
 /// <summary>
-/// C14: the assurance mode of an approval or evidence assurance. The Authority writes every assurance as its stable mode identifier
-/// (<c>SyntheticDevelopment</c> or <c>None</c>) followed by an English explanation in parentheses; the mode identifier is what the
-/// client renders from its catalogs.
+/// C14 (design §3.3 invariant 2): the stable assurance mode of an approval or evidence assurance, sent as <c>approvalAssuranceMode</c> /
+/// <c>evidenceAssuranceMode</c> beside the deprecated English <c>approvalAssurance</c> / <c>evidenceAssurance</c>. The producer that states
+/// the assurance (the operator approval verifier, the platform operator policy, the recovery approval verifier) states its mode explicitly;
+/// a mode is never derived from the English explanation.
 /// </summary>
 public static class AssuranceModes
 {
     public const string SyntheticDevelopment = "SyntheticDevelopment";
     public const string None = "None";
 
-    /// <summary>The leading mode identifier of an assurance (letters only), or null when the assurance has none.</summary>
-    public static string? Of(string? assurance)
-    {
-        if (string.IsNullOrEmpty(assurance))
-        {
-            return null;
-        }
-
-        var length = 0;
-        while (length < assurance.Length && char.IsAsciiLetter(assurance[length]))
-        {
-            length++;
-        }
-
-        return length == 0 ? null : assurance[..length];
-    }
+    public static IReadOnlyList<string> All { get; } = [SyntheticDevelopment, None];
 }
 
 /// <summary>C14: stable codes of the statements, warnings and details the Authority returns for display (R-CONSOLE-2).</summary>

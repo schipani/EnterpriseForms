@@ -99,11 +99,8 @@ public sealed record OrganizationOnboardingDecisionResponse(
     string? ArchiveState,
     bool Replayed,
     string ApprovalAssurance,
-    Guid CorrelationId)
-{
-    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
-    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
-}
+    string ApprovalAssuranceMode,
+    Guid CorrelationId);
 
 public sealed record OrganizationOnboardingOwnerView(Guid AuthorityUserId, string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string VerificationMethod, string VerificationReference, bool MemberOfOtherOrganizations);
 
@@ -148,11 +145,8 @@ public sealed record OrganizationOnboardingDetail(
     OrganizationOnboardingEligibility MyEligibility,
     long RowRevision,
     string ApprovalAssurance,
-    Guid CorrelationId)
-{
-    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
-    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
-}
+    string ApprovalAssuranceMode,
+    Guid CorrelationId);
 
 public sealed record OrganizationOnboardingListItem(
     Guid RequestId,
@@ -169,11 +163,7 @@ public sealed record OrganizationOnboardingListItem(
     string CreatedByOperatorDisplayName);
 
 /// <summary><c>ApprovedIdentityIssuers</c>: the owner issuers this environment accepts (the console's create form offers exactly these); empty when onboarding is unavailable.</summary>
-public sealed record OrganizationOnboardingPage(IReadOnlyList<OrganizationOnboardingListItem> Items, int TotalCount, string? NextCursor, int Limit, string Status, IReadOnlyList<string> ApprovedIdentityIssuers, string ApprovalAssurance, Guid CorrelationId)
-{
-    /// <summary>C14: the stable assurance mode (SyntheticDevelopment or None) the client renders; <c>ApprovalAssurance</c> is its deprecated English explanation.</summary>
-    public string? ApprovalAssuranceMode => AssuranceModes.Of(ApprovalAssurance);
-}
+public sealed record OrganizationOnboardingPage(IReadOnlyList<OrganizationOnboardingListItem> Items, int TotalCount, string? NextCursor, int Limit, string Status, IReadOnlyList<string> ApprovedIdentityIssuers, string ApprovalAssurance, string ApprovalAssuranceMode, Guid CorrelationId);
 
 public sealed record OrganizationDirectoryItem(
     Guid OrganizationId,

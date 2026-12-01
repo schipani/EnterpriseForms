@@ -41,7 +41,7 @@ public sealed partial class SecurityAdministratorProvisioningService(IAuthorityS
                     ?? throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
         var (members, usable) = await MembersAsync(scope, organizationId, cancellationToken).ConfigureAwait(false);
         return new OperatorSecurityAdministratorStatus(organizationId, state.OrganizationDisplayName, state.AuthorizationRevision, usable, verifier.Mode, verifier.Operational, verifier.Assurance,
-            OperatorApprovalVerifier.RequiredApprovals, verifier.MaxApprovalLifetimeSeconds, members, correlationId);
+            verifier.AssuranceMode, OperatorApprovalVerifier.RequiredApprovals, verifier.MaxApprovalLifetimeSeconds, members, correlationId);
     }
 
     public Task<SecurityAdministratorProvisioningResponse> FirstAppointmentAsync(Guid organizationId, FirstSecurityAdministratorRequest request, string operatorName, Guid correlationId, CancellationToken cancellationToken)
@@ -307,11 +307,11 @@ public sealed partial class SecurityAdministratorProvisioningService(IAuthorityS
             input.Kind == SecurityAdministratorProvisioningKinds.Recovery
                 ? CodedText.Of(AuthorityTextCodes.RecoveryRemovesAdministrators, ("incidentReference", input.IncidentReference ?? string.Empty), ("removedCount", removed.Count))
                 : CodedText.Of(AuthorityTextCodes.AllowedOnlyWithoutSecurityAdministrator),
-            Membership.MembershipProvisioningService.RegisteredApproversRequirement(OperatorApprovalVerifier.RequiredApprovals, verifier.Assurance),
+            Membership.MembershipProvisioningService.RegisteredApproversRequirement(OperatorApprovalVerifier.RequiredApprovals, verifier.AssuranceMode),
         };
         return new SecurityAdministratorProvisioningResponse(input.DryRun, eligible, refusal?.ErrorCode, refusal?.Detail, input.OperationId, input.Kind, state.OrganizationId, state.OrganizationDisplayName, target,
             OrganizationRoleNames.SystemAdministrator, members.Where(m => m.IsSecurityAdministrator).ToList(), removed, consequences, statementJson, statementSha256, verifier.Mode, verifier.Assurance,
-            OperatorApprovalVerifier.RequiredApprovals, verifier.MaxApprovalLifetimeSeconds, commandId, commandStatus, replayed, state.AuthorizationRevision, correlationId, consequenceItems);
+            verifier.AssuranceMode, OperatorApprovalVerifier.RequiredApprovals, verifier.MaxApprovalLifetimeSeconds, commandId, commandStatus, replayed, state.AuthorizationRevision, correlationId, consequenceItems);
     }
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._:/-]{2,63}$")]
