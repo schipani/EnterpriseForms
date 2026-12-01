@@ -2,6 +2,7 @@ import { useSession } from "@enterpriseforms/app-runtime";
 import { NavigationIcons, PageHeader, StatusMessage, type NavigationIconComponent } from "@enterpriseforms/ui";
 import { SideNavLayout } from "../../support";
 import type { PropsWithChildren, ReactNode } from "react";
+import { t as currentText, useText, type OrganizationsText, type OrganizationsTextKey } from "../i18n";
 
 export type OrganizationNavItem = { to: string; label: string; icon: NavigationIconComponent; exact?: boolean };
 export type OrganizationNavGroup = { id: string; title: string; icon: NavigationIconComponent; items: OrganizationNavItem[] };
@@ -9,8 +10,10 @@ export type OrganizationNavGroup = { id: string; title: string; icon: Navigation
 type Capabilities = { manage: boolean; security: boolean; administrator: boolean };
 
 /** One item of the declarative configuration: where it goes, how it is labelled and which capability shows it. */
-type ConfiguredItem = OrganizationNavItem & { visible: (c: Capabilities) => boolean };
-type ConfiguredGroup = Omit<OrganizationNavGroup, "items"> & { items: ConfiguredItem[] };
+/** Labels are catalog keys, resolved in the rendered interface language when the navigation is built (never frozen at load). */
+type NavigationTextKey = Extract<OrganizationsTextKey, `organizations.layout.${"group" | "item"}.${string}`>;
+type ConfiguredItem = Omit<OrganizationNavItem, "label"> & { labelKey: NavigationTextKey; visible: (c: Capabilities) => boolean };
+type ConfiguredGroup = Omit<OrganizationNavGroup, "items" | "title"> & { titleKey: NavigationTextKey; items: ConfiguredItem[] };
 
 /**
  * The Organization administration navigation: three groups with their icons, items in the specified order. Visibility is decided
@@ -20,47 +23,47 @@ type ConfiguredGroup = Omit<OrganizationNavGroup, "items"> & { items: Configured
 const CONFIGURATION: ConfiguredGroup[] = [
   {
     id: "organization",
-    title: "Organization",
+    titleKey: "organizations.layout.group.organization",
     icon: NavigationIcons.building2,
     items: [
-      { to: "/app/organization", label: "Overview", icon: NavigationIcons.layoutDashboard, exact: true, visible: (c) => c.administrator },
-      { to: "/app/organization/users", label: "People", icon: NavigationIcons.users, visible: (c) => c.administrator },
-      { to: "/app/organization/teams", label: "Teams", icon: NavigationIcons.usersRound, visible: (c) => c.administrator },
+      { to: "/app/organization", labelKey: "organizations.layout.item.overview", icon: NavigationIcons.layoutDashboard, exact: true, visible: (c) => c.administrator },
+      { to: "/app/organization/users", labelKey: "organizations.layout.item.people", icon: NavigationIcons.users, visible: (c) => c.administrator },
+      { to: "/app/organization/teams", labelKey: "organizations.layout.item.teams", icon: NavigationIcons.usersRound, visible: (c) => c.administrator },
     ],
   },
   {
     id: "appearance",
-    title: "Appearance & Localization",
+    titleKey: "organizations.layout.group.appearance",
     icon: NavigationIcons.palette,
     items: [
-      { to: "/app/organization/branding", label: "Branding", icon: NavigationIcons.paintbrush, visible: (c) => c.manage },
-      { to: "/app/organization/regional", label: "Regional Settings", icon: NavigationIcons.globe, visible: (c) => c.manage },
-      { to: "/app/organization/language", label: "Language", icon: NavigationIcons.languages, visible: (c) => c.manage },
-      { to: "/app/organization/text-size", label: "Text Size", icon: NavigationIcons.accessibility, visible: (c) => c.manage },
+      { to: "/app/organization/branding", labelKey: "organizations.layout.item.branding", icon: NavigationIcons.paintbrush, visible: (c) => c.manage },
+      { to: "/app/organization/regional", labelKey: "organizations.layout.item.regional", icon: NavigationIcons.globe, visible: (c) => c.manage },
+      { to: "/app/organization/language", labelKey: "organizations.layout.item.language", icon: NavigationIcons.languages, visible: (c) => c.manage },
+      { to: "/app/organization/text-size", labelKey: "organizations.layout.item.textSize", icon: NavigationIcons.accessibility, visible: (c) => c.manage },
     ],
   },
   {
     id: "security",
-    title: "Security & Governance",
+    titleKey: "organizations.layout.group.security",
     icon: NavigationIcons.shieldCheck,
     items: [
-      { to: "/app/organization/data-protection", label: "Data Protection", icon: NavigationIcons.lockKeyhole, visible: (c) => c.administrator },
-      { to: "/app/organization/security-administrators", label: "Security Administrators", icon: NavigationIcons.shieldUser, visible: (c) => c.administrator },
-      { to: "/app/organization/search-approvals", label: "Search Approvals", icon: NavigationIcons.clipboardCheck, visible: (c) => c.security },
+      { to: "/app/organization/data-protection", labelKey: "organizations.layout.item.dataProtection", icon: NavigationIcons.lockKeyhole, visible: (c) => c.administrator },
+      { to: "/app/organization/security-administrators", labelKey: "organizations.layout.item.securityAdministrators", icon: NavigationIcons.shieldUser, visible: (c) => c.administrator },
+      { to: "/app/organization/search-approvals", labelKey: "organizations.layout.item.searchApprovals", icon: NavigationIcons.clipboardCheck, visible: (c) => c.security },
     ],
   },
 ];
 
 /** The groups and items a session may see, in order. Pure, so it can be unit-tested without a router. */
-export function organizationNavigation(hasCapability: (capability: string) => boolean): OrganizationNavGroup[] {
+export function organizationNavigation(hasCapability: (capability: string) => boolean, text: OrganizationsText = currentText): OrganizationNavGroup[] {
   const manage = hasCapability("organization.manage");
   const security = hasCapability("security.administer");
   const capabilities: Capabilities = { manage, security, administrator: manage || security };
   return CONFIGURATION.map((group) => ({
     id: group.id,
-    title: group.title,
+    title: text(group.titleKey),
     icon: group.icon,
-    items: group.items.filter((item) => item.visible(capabilities)).map((item) => ({ to: item.to, label: item.label, icon: item.icon, ...(item.exact ? { exact: true } : {}) })),
+    items: group.items.filter((item) => item.visible(capabilities)).map((item) => ({ to: item.to, label: text(item.labelKey), icon: item.icon, ...(item.exact ? { exact: true } : {}) })),
   })).filter((group) => group.items.length > 0);
 }
 
@@ -71,13 +74,14 @@ export function organizationNavigation(hasCapability: (capability: string) => bo
  */
 export function OrganizationLayout({ title, lead, actions, children }: PropsWithChildren<{ title: string; lead?: ReactNode; actions?: ReactNode }>) {
   const session = useSession();
-  const groups = organizationNavigation(session.hasCapability);
+  const t = useText();
+  const groups = organizationNavigation(session.hasCapability, t);
   if (groups.length === 0) {
     return (
       <>
-        <PageHeader title="Organization" />
-        <StatusMessage tone="info" title="No permission">
-          Organization administration is for organization owners and Security Administrators. Access is decided by the independent authorization authority.
+        <PageHeader title={t("organizations.layout.noPermission.heading")} />
+        <StatusMessage tone="info" title={t("organizations.layout.noPermission.title")}>
+          {t("organizations.layout.noPermission.body")}
         </StatusMessage>
       </>
     );
@@ -85,7 +89,7 @@ export function OrganizationLayout({ title, lead, actions, children }: PropsWith
   return (
     <>
       <PageHeader title={title} lead={lead} actions={actions} />
-      <SideNavLayout label="Organization" groups={groups}>
+      <SideNavLayout label={t("organizations.layout.navigationLabel")} navId="organization" groups={groups}>
         {children}
       </SideNavLayout>
     </>

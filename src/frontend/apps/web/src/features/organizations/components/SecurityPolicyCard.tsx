@@ -1,8 +1,10 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Card, Checkbox, LoadingBlock, Select, StatusMessage, TextArea, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, Card, Checkbox, LoadingBlock, Select, StatusMessage, TextArea, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
+import { classificationText } from "./OverviewCards";
 
 const CLASSIFICATIONS = ["Public", "Internal", "Confidential", "Restricted"] as const;
 
@@ -12,7 +14,8 @@ const CLASSIFICATIONS = ["Public", "Internal", "Confidential", "Restricted"] as 
  * default and says so. Changing it is audited; it never changes how stored values are protected.
  */
 export function SecurityPolicyCard() {
-  useFormatter();
+  const formatter = useFormatter();
+  const t = useText();
   const api = useApi();
   const session = useSession();
   const queryClient = useQueryClient();
@@ -42,30 +45,30 @@ export function SecurityPolicyCard() {
   });
   const canManage = session.hasCapability("organization.manage");
   if (policy.isPending) {
-    return <LoadingBlock label="Loading data-protection policy" />;
+    return <LoadingBlock label={t("organizations.dataProtection.loading")} />;
   }
   if (policy.isError) {
     return <ErrorPanel error={policy.error} onRetry={() => void policy.refetch()} />;
   }
   return (
-    <Card title={<span id="data-protection-policy-heading">Data protection policy</span>} aria-labelledby="data-protection-policy-heading">
+    <Card title={<span id="data-protection-policy-heading">{t("organizations.dataProtection.title")}</span>} aria-labelledby="data-protection-policy-heading">
       <div className="flex flex-wrap gap-2">
-        <Badge tone={policy.data.isUnreviewedDefault ? "warning" : "success"}>{policy.data.isUnreviewedDefault ? "Development default — not yet reviewed" : `Reviewed ${getActiveFormatter().date(policy.data.policyReviewedOn!)}`}</Badge>
-        <Badge tone="neutral">Policy revision {String(policy.data.securityPolicyRevision)}</Badge>
+        <Badge tone={policy.data.isUnreviewedDefault ? "warning" : "success"}>{policy.data.isUnreviewedDefault ? t("organizations.dataProtection.unreviewed") : t("organizations.dataProtection.reviewedOn", { date: formatter.date(policy.data.policyReviewedOn!) })}</Badge>
+        <Badge tone="neutral">{t("organizations.dataProtection.revision", { revision: String(policy.data.securityPolicyRevision) })}</Badge>
       </div>
-      <p className="text-sm text-muted">New free text and documents are always Confidential and encrypted by default. This policy decides what designers may choose beyond that default. It never decrypts or re-protects stored values.</p>
-      <Select label="Minimum field classification" value={minimum} disabled={!canManage} options={CLASSIFICATIONS.map((value) => ({ value, label: value }))} onValueChange={setMinimum} helpText="Designers cannot classify a field below this. Confidential or higher means every new field is encrypted." />
-      <Checkbox label="Permit plaintext storage for Public/Internal fields" checked={plaintext} disabled={!canManage} onCheckedChange={(checked) => setPlaintext(checked === true)} helpText="Plaintext values are searchable within authorization and readable by a database administrator. Turning this off requires encryption for every new field." />
-      <Checkbox label="Permit removal of encryption from Public/Internal fields (governance)" checked={downgrade} disabled={!canManage || !plaintext} onCheckedChange={(checked) => setDowngrade(checked === true)} helpText="ADR-PB-004 Amendment A1. Lets the organization owner or a system administrator release an already encrypted Public/Internal field to plaintext through an audited background migration. Confidential or Restricted fields first need a declassification with a governance approval reference by one administrator and the release by a different one. The policy is published to the Authorization Authority, which enforces it." />
-      <Checkbox label="Permit search approvals for plaintext Public/Internal fields" checked={searchable} disabled={!canManage || !plaintext} onCheckedChange={(checked) => setSearchable(checked === true)} helpText="Phase C7 (AC-6). Lets a security administrator approve individual plaintext Public/Internal fields for Advanced Search. Encrypted, Confidential and Restricted fields can never be approved. Turning this off makes every existing approval unusable and invalidates it in the Authorization Authority. Searching itself stays off until trusted search is enabled." />
-      <TextArea label="Policy statement" value={statement} rows={3} maxLength={2000} disabled={!canManage} required helpText="Why plaintext is or is not acceptable for this organization (10 to 2000 characters); recorded with the audit event." onChange={(event) => setStatement(event.target.value)} />
-      {!canManage ? <StatusMessage tone="info" title="Read-only">Only the organization owner can change this policy.</StatusMessage> : null}
+      <p className="text-sm text-muted">{t("organizations.dataProtection.intro")}</p>
+      <Select label={t("organizations.dataProtection.minimum")} value={minimum} disabled={!canManage} options={CLASSIFICATIONS.map((value) => ({ value, label: classificationText(value) }))} onValueChange={setMinimum} helpText={t("organizations.dataProtection.minimumHelp")} />
+      <Checkbox label={t("organizations.dataProtection.plaintext")} checked={plaintext} disabled={!canManage} onCheckedChange={(checked) => setPlaintext(checked === true)} helpText={t("organizations.dataProtection.plaintextHelp")} />
+      <Checkbox label={t("organizations.dataProtection.downgrade")} checked={downgrade} disabled={!canManage || !plaintext} onCheckedChange={(checked) => setDowngrade(checked === true)} helpText={t("organizations.dataProtection.downgradeHelp")} />
+      <Checkbox label={t("organizations.dataProtection.searchable")} checked={searchable} disabled={!canManage || !plaintext} onCheckedChange={(checked) => setSearchable(checked === true)} helpText={t("organizations.dataProtection.searchableHelp")} />
+      <TextArea label={t("organizations.dataProtection.statement")} value={statement} rows={3} maxLength={2000} disabled={!canManage} required helpText={t("organizations.dataProtection.statementHelp")} onChange={(event) => setStatement(event.target.value)} />
+      {!canManage ? <StatusMessage tone="info" title={t("organizations.dataProtection.readOnlyTitle")}>{t("organizations.dataProtection.readOnlyBody")}</StatusMessage> : null}
       {save.isError ? <ErrorPanel error={save.error} /> : null}
-      {save.isSuccess ? <StatusMessage tone="success" title="Policy saved" /> : null}
+      {save.isSuccess ? <StatusMessage tone="success" title={t("organizations.dataProtection.saved")} /> : null}
       {canManage ? (
         <div>
           <Button busy={save.isPending} disabled={statement.trim().length < 10} onClick={() => save.mutate()}>
-            Save data protection policy
+            {t("organizations.dataProtection.save")}
           </Button>
         </div>
       ) : null}

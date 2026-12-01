@@ -1,2 +1,3 @@
 export { LanguagePreferencePage, PreferencesPage, TextSizePreferencePage } from "./pages/PreferencesPage";
-export { UserLayout, USER_NAVIGATION } from "./components/UserLayout";
+export { UserLayout, userNavigation } from "./components/UserLayout";
+export { LanguageName, countryLabel, countryName, presetLabel, sentenceWith, sortedLanguages, timeZoneName, timeZoneOptionLabel } from "./components/regionalNames";
