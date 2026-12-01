@@ -5,54 +5,68 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ErrorPanel } from "../components/ErrorPanel";
+import { has, useText } from "../i18n";
+import { FormName } from "../i18n/formName";
 
-/** Fixed sentences per kind (no text is stored with a notification; WP-0 Section 3.2). */
-export const NOTIFICATION_TEXT: Record<string, string> = {
-  ShareGranted: "A record was shared with you",
-  ShareScopeChanged: "Your access to a record changed",
-  ShareRevoked: "Your access to a record was removed",
-  OwnershipReceived: "You are now the owner of a record",
-  UploadReady: "Your upload finished processing",
-  UploadRejected: "Your upload was rejected",
-  UploadFailed: "Your upload could not be processed",
-  // Phase C12 (WP-0 §3.9, I-4): no scope, form or record name is stored with an export notification.
-  ExportReady: "Your export is ready",
-  ExportInvalidated: "Your export is no longer available",
-  // Phase C13 (WP-0 §3.12): the importer only; no form, file or value is stored with an import notification.
-  ImportReviewRequired: "Your import needs your review",
-  ImportCompleted: "Your import finished",
-  ImportFailed: "Your import stopped",
-  Unavailable: "An item is no longer available",
-};
+/**
+ * The notification kinds that have their own fixed sentence (no text is stored with a notification; WP-0 Section 3.2). The sentence
+ * is the catalog message `support.notifications.kind.<kind>`, chosen by the kind code alone; an unknown kind reads as Unavailable.
+ * Phase C12 (WP-0 §3.9, I-4): no scope, form or record name is stored with an export notification. Phase C13 (WP-0 §3.12): the
+ * importer only; no form, file or value is stored with an import notification.
+ */
+export const NOTIFICATION_KINDS = [
+  "ShareGranted",
+  "ShareScopeChanged",
+  "ShareRevoked",
+  "OwnershipReceived",
+  "UploadReady",
+  "UploadRejected",
+  "UploadFailed",
+  "ExportReady",
+  "ExportInvalidated",
+  "ImportReviewRequired",
+  "ImportCompleted",
+  "ImportFailed",
+  "Unavailable",
+] as const;
+
+type NotificationKindKey = `support.notifications.kind.${(typeof NOTIFICATION_KINDS)[number]}`;
+
+/** The catalog key of a notification kind's sentence (by code; an uncatalogued kind uses the generic Unavailable sentence). */
+export function notificationKindKey(kind: string): NotificationKindKey {
+  const key = `support.notifications.kind.${kind}`;
+  return has(key) && (NOTIFICATION_KINDS as readonly string[]).includes(kind) ? (key as NotificationKindKey) : "support.notifications.kind.Unavailable";
+}
 
 const IMPORT_KINDS = new Set(["ImportReviewRequired", "ImportCompleted", "ImportFailed"]);
 
 function NotificationTarget({ item }: { item: NotificationResponse }) {
+  const t = useText();
   if (!item.targetAvailable) {
     return null;
   }
   if (item.formRecordId) {
     return (
       <Link to="/app/records/$formRecordId" params={{ formRecordId: item.formRecordId }}>
-        {item.formDefinitionName ?? "Open record"}
+        {item.formDefinitionName ? <FormName name={item.formDefinitionName} /> : t("support.notifications.openRecord")}
       </Link>
     );
   }
   if (item.uploadSessionId) {
-    return <Link to="/app/uploads">Open uploads</Link>;
+    return <Link to="/app/uploads">{t("support.notifications.openUploads")}</Link>;
   }
   if (item.exportJobId) {
-    return <Link to="/app/jobs">Open my jobs</Link>;
+    return <Link to="/app/jobs">{t("support.notifications.openJobs")}</Link>;
   }
   // Phase C13: an import notification opens its own import in PG-076 (`?job=` reopens it at its current step; the server answers 404 for
   // anyone but the importer). Without an id the link falls back to PG-026, where every import has its own card.
   if (IMPORT_KINDS.has(item.notificationKindName)) {
     return item.importJobId ? (
       <Link to="/app/imports/new" search={{ job: item.importJobId }}>
-        Open the import
+        {t("support.notifications.openImport")}
       </Link>
     ) : (
-      <Link to="/app/jobs">Open my jobs</Link>
+      <Link to="/app/jobs">{t("support.notifications.openJobs")}</Link>
     );
   }
   return null;
@@ -65,12 +79,13 @@ function NotificationTarget({ item }: { item: NotificationResponse }) {
  */
 export function NotificationsPage() {
   useFormatter();
+  const t = useText();
   const session = useSession();
   const canManageOrganization = session.hasCapability("organization.manage");
   const canAdministerSecurity = session.hasCapability("security.administer");
   return (
     <>
-      <PageHeader title="Notifications and tasks" lead="Your notices and the work waiting for you" />
+      <PageHeader title={t("support.notifications.pageTitle")} lead={t("support.notifications.pageLead")} />
       <div className="flex flex-col gap-4">
         <NotificationsSection />
         {session.hasCapability("records.discover") ? <AccessRequestTasks /> : null}
@@ -84,6 +99,7 @@ export function NotificationsPage() {
 }
 
 function NotificationsSection() {
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const [cursor, setCursor] = useState<string | undefined>(undefined);
@@ -96,26 +112,26 @@ function NotificationsSection() {
   const formatter = getActiveFormatter();
   return (
     <Card
-      title="Notifications"
+      title={t("support.notifications.title")}
       actions={
         <Button size="sm" variant="secondary" busy={list.isFetching} onClick={() => void list.refetch()}>
-          Refresh
+          {t("support.notifications.refresh")}
         </Button>
       }
     >
-      {list.isPending ? <LoadingBlock label="Loading notifications" /> : null}
+      {list.isPending ? <LoadingBlock label={t("support.notifications.loading")} /> : null}
       {list.isError ? <ErrorPanel error={list.error} onRetry={() => void list.refetch()} /> : null}
       {list.data ? (
         list.data.items.length === 0 ? (
-          <EmptyState title="No notifications">Notices about shares, ownership and your uploads appear here for 90 days.</EmptyState>
+          <EmptyState title={t("support.notifications.emptyTitle")}>{t("support.notifications.emptyBody")}</EmptyState>
         ) : (
-          <ul className="flex flex-col divide-y divide-line" aria-label="Notifications">
+          <ul className="flex flex-col divide-y divide-line" aria-label={t("support.notifications.list")}>
             {list.data.items.map((item) => (
               <li key={item.userNotificationId} className="flex flex-wrap items-center gap-3 py-3">
                 <div className="min-w-0 flex-1">
                   <p className={item.isRead ? "text-body" : "font-semibold text-body"}>
-                    {item.isRead ? null : <span className="sr-only">Unread: </span>}
-                    {NOTIFICATION_TEXT[item.notificationKindName] ?? NOTIFICATION_TEXT.Unavailable}
+                    {item.isRead ? null : <span className="sr-only">{t("support.notifications.unread")}</span>}
+                    {t(notificationKindKey(item.notificationKindName))}
                   </p>
                   <p className="text-sm text-muted">
                     {formatter.instant(item.notificationCreatedOn)} <NotificationTarget item={item} />
@@ -124,11 +140,11 @@ function NotificationsSection() {
                 <div className="flex gap-1">
                   {item.isRead ? null : (
                     <Button size="sm" variant="ghost" onClick={() => markRead.mutate(item.userNotificationId)}>
-                      Mark as read
+                      {t("support.notifications.markRead")}
                     </Button>
                   )}
                   <Button size="sm" variant="ghost" onClick={() => dismiss.mutate(item.userNotificationId)}>
-                    Dismiss
+                    {t("support.notifications.dismiss")}
                   </Button>
                 </div>
               </li>
@@ -136,18 +152,18 @@ function NotificationsSection() {
           </ul>
         )
       ) : null}
-      {list.data?.incomplete ? <p className="mt-2 text-sm text-muted">Some items could not be checked against your current access and are shown as unavailable.</p> : null}
+      {list.data?.incomplete ? <p className="mt-2 text-sm text-muted">{t("support.notifications.incomplete")}</p> : null}
       {markRead.isError ? <ErrorPanel error={markRead.error} /> : null}
       {dismiss.isError ? <ErrorPanel error={dismiss.error} /> : null}
       <div className="mt-2 flex gap-2">
         {cursor ? (
           <Button size="sm" variant="ghost" onClick={() => setCursor(undefined)}>
-            Newest
+            {t("support.notifications.newest")}
           </Button>
         ) : null}
         {list.data?.nextCursor ? (
           <Button size="sm" variant="ghost" onClick={() => setCursor(list.data?.nextCursor ?? undefined)}>
-            Older
+            {t("support.notifications.older")}
           </Button>
         ) : null}
       </div>
@@ -156,16 +172,17 @@ function NotificationsSection() {
 }
 
 function TaskCard({ title, query, children }: { title: string; query: { isPending: boolean; isError: boolean; error: unknown; isFetching: boolean; refetch: () => unknown }; children: React.ReactNode }) {
+  const t = useText();
   return (
     <Card
       title={title}
       actions={
         <Button size="sm" variant="secondary" busy={query.isFetching} onClick={() => void query.refetch()}>
-          Refresh
+          {t("support.tasks.refresh")}
         </Button>
       }
     >
-      {query.isPending ? <LoadingBlock label={`Loading ${title.toLowerCase()}`} /> : null}
+      {query.isPending ? <LoadingBlock label={t("support.tasks.loading", { title })} /> : null}
       {query.isError ? <ErrorPanel error={query.error} onRetry={() => void query.refetch()} /> : null}
       {!query.isPending && !query.isError ? children : null}
     </Card>
@@ -173,35 +190,39 @@ function TaskCard({ title, query, children }: { title: string; query: { isPendin
 }
 
 function AccessRequestTasks() {
+  const t = useText();
   const api = useApi();
   const query = useQuery({ queryKey: ["tasks", "access-requests"], queryFn: ({ signal }) => api.accessRequests.approvable(undefined, signal).then((r) => r.result) });
   const count = query.data?.items.length ?? 0;
   return (
-    <TaskCard title="Access requests to review" query={query}>
-      <p className="text-sm">{count === 0 ? "No access requests are waiting for you." : `${count}${query.data?.nextCursor ? "+" : ""} waiting for your decision.`}</p>
+    <TaskCard title={t("support.tasks.accessRequestsTitle")} query={query}>
+      <p className="text-sm">{count === 0 ? t("support.tasks.accessRequestsNone") : query.data?.nextCursor ? t("support.tasks.accessRequestsWaitingMore", { count }) : t("support.tasks.accessRequestsWaiting", { count })}</p>
       <Link to="/app/access-requests" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
-        Open access requests
+        {t("support.tasks.openAccessRequests")}
       </Link>
     </TaskCard>
   );
 }
 
 function MembershipTasks() {
+  const t = useText();
   const api = useApi();
   const requests = useQuery({ queryKey: ["tasks", "membership-requests"], queryFn: ({ signal }) => api.organization.membershipRequests({ status: "Pending", pageSize: 5 }, signal).then((r) => r.result) });
   const proposals = useQuery({ queryKey: ["tasks", "owner-proposals"], queryFn: ({ signal }) => api.organization.ownerProposals({ status: "Pending", pageSize: 5 }, signal).then((r) => r.result) });
+  const requestCount = Number(requests.data?.totalCount ?? 0);
+  const proposalCount = Number(proposals.data?.totalCount ?? 0);
   return (
     <>
-      <TaskCard title="Membership requests" query={requests}>
-        <p className="text-sm">{(requests.data?.totalCount ?? 0) === 0 ? "No membership requests are pending." : `${requests.data?.totalCount} pending.`}</p>
+      <TaskCard title={t("support.tasks.membershipRequestsTitle")} query={requests}>
+        <p className="text-sm">{requestCount === 0 ? t("support.tasks.membershipRequestsNone") : t("support.tasks.pending", { count: requestCount })}</p>
         <Link to="/app/organization/users" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
-          Open people and approvals
+          {t("support.tasks.openPeopleAndApprovals")}
         </Link>
       </TaskCard>
-      <TaskCard title="Owner change proposals" query={proposals}>
-        <p className="text-sm">{(proposals.data?.totalCount ?? 0) === 0 ? "No owner change proposals are pending." : `${proposals.data?.totalCount} pending.`}</p>
+      <TaskCard title={t("support.tasks.ownerProposalsTitle")} query={proposals}>
+        <p className="text-sm">{proposalCount === 0 ? t("support.tasks.ownerProposalsNone") : t("support.tasks.pending", { count: proposalCount })}</p>
         <Link to="/app/organization/users" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
-          Open people and approvals
+          {t("support.tasks.openPeopleAndApprovals")}
         </Link>
       </TaskCard>
     </>
@@ -209,43 +230,46 @@ function MembershipTasks() {
 }
 
 function OwnerRecoveryTask() {
+  const t = useText();
   const api = useApi();
   const query = useQuery({ queryKey: ["tasks", "owner-recovery"], queryFn: ({ signal }) => api.organization.ownerRecoveryNotice(signal).then((r) => r.result) });
   if (query.isSuccess && !query.data.case) {
     return null;
   }
   return (
-    <TaskCard title="Organization owner recovery" query={query}>
-      <p className="text-sm">An organization owner recovery case is open. Review it on the organization overview.</p>
+    <TaskCard title={t("support.tasks.ownerRecoveryTitle")} query={query}>
+      <p className="text-sm">{t("support.tasks.ownerRecoveryBody")}</p>
       <Link to="/app/organization" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
-        Open organization overview
+        {t("support.tasks.openOrganizationOverview")}
       </Link>
     </TaskCard>
   );
 }
 
 function FieldSearchApprovalTask() {
+  const t = useText();
   return (
-    <Card title="Field search approvals">
-      <p className="text-sm">Review which fields may be searched in each form.</p>
+    <Card title={t("support.tasks.fieldSearchTitle")}>
+      <p className="text-sm">{t("support.tasks.fieldSearchBody")}</p>
       <Link to="/app/organization/search-approvals" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
-        Open field search approvals
+        {t("support.tasks.openFieldSearch")}
       </Link>
     </Card>
   );
 }
 
 function AssignedIncidentTasks() {
+  const t = useText();
   const api = useApi();
   const open = useQuery({ queryKey: ["tasks", "incidents", "Open"], queryFn: ({ signal }) => api.security.incidents({ assignedToMe: true, status: "Open", pageSize: 5 }, signal).then((r) => r.result) });
   const investigating = useQuery({ queryKey: ["tasks", "incidents", "Investigating"], queryFn: ({ signal }) => api.security.incidents({ assignedToMe: true, status: "Investigating", pageSize: 5 }, signal).then((r) => r.result) });
   const total = Number(open.data?.totalCount ?? 0) + Number(investigating.data?.totalCount ?? 0);
   const combined = { isPending: open.isPending || investigating.isPending, isError: open.isError || investigating.isError, error: open.error ?? investigating.error, isFetching: open.isFetching || investigating.isFetching, refetch: () => Promise.all([open.refetch(), investigating.refetch()]) };
   return (
-    <TaskCard title="Security incidents assigned to you" query={combined}>
-      <p className="text-sm">{total === 0 ? "No open incidents are assigned to you." : `${total} open or under investigation.`}</p>
+    <TaskCard title={t("support.tasks.incidentsTitle")} query={combined}>
+      <p className="text-sm">{total === 0 ? t("support.tasks.incidentsNone") : t("support.tasks.incidentsOpen", { count: total })}</p>
       <Link to="/app/security/incidents" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
-        Open security incidents
+        {t("support.tasks.openIncidents")}
       </Link>
     </TaskCard>
   );

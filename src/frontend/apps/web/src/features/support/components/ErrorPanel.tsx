@@ -1,35 +1,35 @@
 import { presentError } from "@enterpriseforms/app-runtime";
 import { Button, StatusMessage } from "@enterpriseforms/ui";
 import { Link } from "@tanstack/react-router";
+import { useText } from "../i18n";
 
 /**
  * One presentation for every failed request: access denied, not found, conflict, validation, degraded service.
- * Copy is derived from the Problem Details code only; correlation ids are shown so support can trace without leaking.
+ * Copy is derived from the Problem Details code only (`presentError` renders the code's and reason's catalog messages in the
+ * interface language, C14 §3.3); correlation ids are shown so support can trace without leaking.
  */
-export function ErrorPanel({ error, onRetry, retryLabel = "Try again" }: { error: unknown; onRetry?: (() => void) | undefined; retryLabel?: string }) {
+export function ErrorPanel({ error, onRetry, retryLabel }: { error: unknown; onRetry?: (() => void) | undefined; retryLabel?: string }) {
+  const t = useText();
   const presented = presentError(error);
   const tone = presented.kind === "validation" ? "warning" : presented.kind === "not-found" ? "info" : "danger";
   const actions =
     presented.kind === "access-denied" ? (
       <Link to="/app/dashboard" className="underline underline-offset-4">
-        Back to dashboard
+        {t("support.error.backToDashboard")}
       </Link>
     ) : presented.kind === "session-expired" ? (
       <Link to="/login" className="underline underline-offset-4">
-        Sign in again
+        {t("support.error.signInAgain")}
       </Link>
     ) : onRetry ? (
       <Button size="sm" variant="secondary" onClick={onRetry}>
-        {retryLabel}
+        {retryLabel ?? t("support.error.tryAgain")}
       </Button>
     ) : undefined;
   return (
     <StatusMessage tone={tone} title={presented.title} actions={actions}>
-      <p>{presented.kind === "access-denied" ? "The authorization authority denied this request. Nothing was changed." : presented.detail}</p>
-      <p className="mt-1 text-xs">
-        Code {presented.code}
-        {presented.correlationId ? ` · correlation ${presented.correlationId}` : ""}
-      </p>
+      <p>{presented.kind === "access-denied" ? t("support.error.accessDenied") : presented.detail}</p>
+      <p className="mt-1 text-xs">{presented.correlationId ? t("support.error.codeWithCorrelation", { code: presented.code, correlationId: presented.correlationId }) : t("support.error.code", { code: presented.code })}</p>
     </StatusMessage>
   );
 }
