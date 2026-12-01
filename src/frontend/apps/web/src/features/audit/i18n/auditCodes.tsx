@@ -8,7 +8,8 @@ import {
   auditMetadataLabel,
   auditPolicyText,
   auditStatementText,
-  auditText,
+  auditUnrecognizedDescription,
+  auditUnrecognizedLabel,
   auditWithheldLabel,
   statementText,
   timelineCodeText,
@@ -82,7 +83,7 @@ function spacedAction(action: string): string {
 
 /** The shared catalog's name of an action, or of the unrecognized-action envelope when the server says it is not catalogued. */
 function catalogActionLabel(action: string, recognized?: boolean | null): string | undefined {
-  return recognized === false ? auditText.lookup("audit.unrecognized.label") : auditActionLabel(action);
+  return recognized === false ? auditUnrecognizedLabel() : auditActionLabel(action);
 }
 
 /** The action's name as plain text (aria-labels, titles): shared catalog by `action`; else the server label; else the spaced code. */
@@ -109,7 +110,7 @@ export function AuditActionDescription({ action, recognized, text, source }: { a
       </>
     );
   }
-  const known = recognized === false ? auditText.lookup("audit.unrecognized.description") : auditActionDescription(action);
+  const known = recognized === false ? auditUnrecognizedDescription() : auditActionDescription(action);
   return known !== undefined ? <>{known}</> : <ServerFallback text={text} />;
 }
 

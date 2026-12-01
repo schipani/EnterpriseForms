@@ -282,4 +282,13 @@ export const en = {
   "search.approvals.formHeading": "{form} — published version {version}",
   "search.approvals.close": "Close",
   "search.approvals.loadingFields": "Reading the form's fields from the Authorization Authority",
+  "search.scope.FIELD_SEARCH_SCOPE_VERIFIED": {
+    one: "Complete: the {count} record of this form that you can find was verified at one Authority snapshot. Pending creations without accepted content, which cannot match: {pending}. Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched.",
+    other: "Complete: all {count} records of this form that you can find were verified at one Authority snapshot. Pending creations without accepted content, which cannot match: {pending}. Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched.",
+  },
+  "search.scope.indexFallback": "The search index could not answer this search, so every record in scope was verified instead.",
+  "search.scope.FIELD_SEARCH_SCOPE_INDEXED": {
+    one: "Complete: the {count} record of this form that you can find was searched at one Authority snapshot. Pending creations, which cannot match: {pending}. Results reflect the content the Authority last accepted for each record.",
+    other: "Complete: all {count} records of this form that you can find were searched at one Authority snapshot. Pending creations, which cannot match: {pending}. Results reflect the content the Authority last accepted for each record.",
+  },
 } as const satisfies Catalog;

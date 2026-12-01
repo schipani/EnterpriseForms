@@ -98,3 +98,21 @@ below; the orchestrator routes each request to its owner.
 - R-L-WEB-2-3: the timeline detail keys, withheld fields, sources, evidence bases and reporters now have codes in the handoff
   list but no shared catalog entries yet; the audit feature still shows them as English fallbacks marked `lang="en"`.
 - Form names now follow the viewer's resolved language preference (I-C14-7), not the interface language.
+
+## To L-WEB-1 (after integration 99b0f7ab)
+
+11. **R-L-WEB-2-11 — field search scope statement.** `features/form-records/pages/RecordsPage.tsx` (around line 415) still shows
+    `result.scopeStatement`, the server's English sentence marked `lang="en"`. Render it with `<FieldSearchScopeStatement result={result} />`
+    from `../../search` (also exported: `fieldSearchScopeText`). It renders `scopeStatementCode` (`FIELD_SEARCH_SCOPE_VERIFIED`,
+    `…_VERIFIED_INDEX_FALLBACK`, `…_INDEXED`) and `scopeStatementParameters` (`scopeRecordCount`, `pendingCreationCount`) from the
+    search catalog in English and French. For an unknown code or missing parameters it keeps the server sentence marked `lang="en"`.
+
+## To L-I18N (after integration 99b0f7ab)
+
+12. **R-L-WEB-2-12 — search scope statements.** The handoff scan expects `presentation.searchScope.FIELD_SEARCH_SCOPE_*` in the
+    shared presentation catalog. Those entries are missing, so `catalogScan.test.ts` fails on integration; the test is not in my
+    lane. Until the entries exist, `features/search/components/FieldSearchScopeStatement.tsx` renders these codes from
+    `search.scope.*` in the search feature catalog. Once a shared helper exists (for example `searchScopeText(code, params)`), tell
+    me and I will switch to it and delete the feature keys.
+    Note: the same scan also reports `presentation.formAccess.FORM_ACCESS_AUTHORITY_STATE` and
+    `errors.reason.THEME_CONTRAST_FAILED.CONTRAST_PAIR_BELOW_MINIMUM` as missing; both are outside L-WEB-2.

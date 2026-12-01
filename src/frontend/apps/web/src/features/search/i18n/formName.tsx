@@ -70,6 +70,12 @@ export function FormName({ name, sourceLanguage, translations }: { name: string;
   return shown.language ? <bdi {...langAttributes(shown.language)}>{shown.text}</bdi> : <bdi dir="auto">{shown.text}</bdi>;
 }
 
+/** Select-option props for a form name: the text for the viewer's language preference with its `lang`/`dir` (C14 §3.5). */
+export function formNameOption(name: string, sourceLanguage?: string | null | undefined, translations?: FormNameTranslations | null | undefined): { label: string; textValue: string; lang?: string; dir?: "ltr" | "rtl" } {
+  const shown = selectFormName({ name, sourceLanguage, translations }, currentPreferenceLanguage());
+  return shown.language ? { label: shown.text, textValue: shown.text, ...langAttributes(shown.language) } : { label: shown.text, textValue: shown.text };
+}
+
 /**
  * The form name for string-only contexts (select option text, `aria-label`, document title, message parameters): the same
  * selection for the viewer's language preference. Such contexts cannot carry `lang`; the text is the one shown elsewhere.
