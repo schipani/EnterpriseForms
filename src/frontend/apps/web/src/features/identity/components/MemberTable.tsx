@@ -173,7 +173,7 @@ export function MemberTable({
                       {row.displayName ? row.displayName : <span className="font-normal text-muted">{text("identity.members.nameUnknown")}</span>}
                     </div>
                     {identity ? (
-                      <div className="truncate text-help text-muted" title={`${row.identitySubject} · ${row.identityIssuer}`}>
+                      <div className="break-words text-help text-muted" title={`${row.identitySubject} · ${row.identityIssuer}`}>
                         {identity}
                       </div>
                     ) : null}
