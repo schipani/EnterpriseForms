@@ -1,3 +1,4 @@
+import { uiText } from "@enterpriseforms/i18n";
 import type { HTMLAttributes, ReactNode } from "react";
 
 export function Card({ title, actions, children, className = "", as: Tag = "section", ...rest }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; as?: "section" | "article" | "div" } & Omit<HTMLAttributes<HTMLElement>, "title">) {
@@ -33,18 +34,20 @@ const tones: Record<StatusTone, string> = {
   warning: "border-[#92400e] bg-[#fffbeb] text-[#78350f]",
   danger: "border-[#991b1b] bg-[#fef2f2] text-[#7f1d1d]",
 };
-const toneLabel: Record<StatusTone, string> = { info: "Information", success: "Success", warning: "Warning", danger: "Error" };
+const toneLabelKey = { info: "ui.status.info", success: "ui.status.success", warning: "ui.status.warning", danger: "ui.status.danger" } as const satisfies Record<StatusTone, string>;
 
 /**
  * Status messages are announced and never rely on color alone: a text prefix identifies the tone. `announce={false}` renders the same
  * message as static text (no live region), for a state that is already on the page when it loads and is announced elsewhere when it changes.
  */
 export function StatusMessage({ tone = "info", title, children, actions, announce = true }: { tone?: StatusTone; title?: string; children?: ReactNode; actions?: ReactNode; announce?: boolean }) {
+  const t = uiText.useText();
+  const toneLabel = t(toneLabelKey[tone]);
   return (
     <div role={announce ? (tone === "danger" ? "alert" : "status") : undefined} className={`flex flex-col gap-2 rounded-control border-l-4 px-4 py-3 ${tones[tone]}`}>
       <p className="font-semibold">
-        {title ?? toneLabel[tone]}
-        {title ? <span className="sr-only"> ({toneLabel[tone]})</span> : null}
+        {title ?? toneLabel}
+        {title ? <span className="sr-only"> ({toneLabel})</span> : null}
       </p>
       {children ? <div className="text-sm">{children}</div> : null}
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
@@ -67,11 +70,12 @@ export function EmptyState({ title, children, actions }: { title: string; childr
   );
 }
 
-export function LoadingBlock({ label = "Loading" }: { label?: string }) {
+export function LoadingBlock({ label }: { label?: string }) {
+  const t = uiText.useText();
   return (
     <div role="status" className="flex items-center gap-2 py-4 text-muted">
       <span aria-hidden="true" className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-current border-r-transparent" />
-      <span>{label}&hellip;</span>
+      <span>{label ?? t("ui.loading.label")}&hellip;</span>
     </div>
   );
 }

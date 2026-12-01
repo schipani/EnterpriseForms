@@ -49,13 +49,16 @@ this file.
 | attachment | pièce jointe | |
 | audit (n.) | audit (n.m.) | *journal d'audit* (audit log), *piste d'audit* (audit trail), *événement d'audit* |
 | auditor (security) | auditeur de sécurité | role *SecurityAuditor* |
+| authority (Authorization Authority) | Autorité d'autorisation; l'Autorité | a proper name of the separate security service: capitalized |
 | back | retour / revenir | button: *Retour* |
 | browser | navigateur | *Paramètres du navigateur* |
 | cancel | annuler | |
 | change (n.) | modification | *modifications non enregistrées* |
+| chunk (upload or import part) | segment |  |
 | clear (a value, a row) | effacer / vider | *Vider la rangée* (designer grid) |
 | close | fermer | |
 | column | colonne | |
+| commit / committed (content) | valider / validé | *contenu validé* |
 | comparison / compare | comparaison / comparer | |
 | condition | condition | |
 | confirm | confirmer | |
@@ -63,19 +66,22 @@ this file.
 | copy | copier / copie | |
 | correlation id | identifiant de corrélation | |
 | create | créer | |
+| credential (technical) | justificatif |  |
 | dashboard | tableau de bord | |
+| deactivate | désactiver | options are deactivated, never deleted |
 | default (organization) | par défaut de l'organisation | *Utiliser la valeur par défaut (paramètres de l'organisation)* |
 | delete | supprimer | permanent or soft delete of an item |
-| deactivate | désactiver | options are deactivated, never deleted |
 | description | description | |
 | designer (role) | concepteur | role *Designer*; *concepteur de formulaires* |
 | designer (tool) | concepteur de formulaires | PG-029 |
 | details | détails | |
+| digest / fingerprint | empreinte |  |
 | display language (form) | langue d'affichage du formulaire | distinct from the interface language |
 | document | document | |
 | download | télécharger | |
 | draft | brouillon (n.m.) | *Enregistrer le brouillon* |
 | dropdown | liste déroulante | |
+| dry run (import) | simulation |  |
 | duplicate (v.) | dupliquer | |
 | edit | modifier | |
 | email | courriel | |
@@ -102,11 +108,15 @@ this file.
 | list | liste | |
 | loading | chargement | *Chargement…* |
 | manager (share role) | gestionnaire | record role *Manager* |
+| manifest / seal | manifeste / sceau |  |
+| mapping (import) | mise en correspondance | *Ne pas importer* is the option name |
 | member | membre | |
+| membership (organization) / (team) | adhésion / appartenance à l'équipe |  |
 | move | déplacer | *Déplacer vers le haut / le bas* |
 | name | nom | |
 | new | nouveau / nouvelle | |
 | notification | notification | |
+| onboarding (organization) | intégration | *demande d'intégration* |
 | option | option | |
 | option list | liste d'options | |
 | optional | facultatif | |
@@ -118,14 +128,19 @@ this file.
 | passkey | clé d'accès | FIDO2 passkey |
 | permission | autorisation | |
 | placeholder | texte indicatif | |
+| Platform Console / Platform Operator | console de plateforme / opérateur de plateforme |  |
 | preferences | préférences | |
 | preview | aperçu | |
+| principal (security) | entité de sécurité |  |
 | publish | publier | *Publier la version* |
 | published | publié | |
 | quarantine | quarantaine | |
-| reader | lecteur | record role *Reader* |
 | read-only | lecture seule | |
+| reader | lecteur | record role *Reader* |
+| reconciliation | rapprochement | not *réconciliation* |
 | record | fiche (n.f.) | a form record; chosen over *enregistrement* to avoid *Enregistrer l'enregistrement* |
+| recovery (owner recovery) / recovery case | récupération / dossier de récupération |  |
+| redaction (audit) | caviardage | *non affiché en vertu de la politique* for "withheld by policy" |
 | related form list | liste de formulaires liés | |
 | remove (from the layout) | retirer | un-place, never delete data |
 | rename | renommer | |
@@ -142,11 +157,12 @@ this file.
 | search | rechercher / recherche | |
 | section | section | |
 | security | sécurité | |
+| security administrator | administrateur de la sécurité | role *SecurityAdministrator* |
 | security key | clé de sécurité | |
 | select / choose | sélectionner / choisir | |
 | settings | paramètres | *Paramètres régionaux* |
-| share (v.) | partager | |
 | share (n.) | partage | *Modifier le partage* |
+| share (v.) | partager | |
 | sign in / sign out | se connecter / se déconnecter | |
 | source language | langue source | form source language |
 | span (columns) | largeur (en colonnes) | *Largeur : 2 colonnes* |

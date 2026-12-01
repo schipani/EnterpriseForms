@@ -13,6 +13,7 @@
   "dependencies": {
     "@enterpriseforms/api-client": "0.0.0",
     "@enterpriseforms/design-tokens": "0.0.0",
+    "@enterpriseforms/i18n": "0.0.0",
     "@enterpriseforms/upload-manager": "0.0.0",
     "@enterpriseforms/work-queue": "0.0.0",
     "@tanstack/react-query": "5.104.4",

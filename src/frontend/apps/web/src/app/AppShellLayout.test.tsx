@@ -228,3 +228,25 @@ describe("C11 notifications badge", () => {
     expect(within(link).getByText("99+")).toBeInTheDocument();
   });
 });
+
+describe("AppShellLayout in French (Phase C14)", () => {
+  it("renders the shell from the catalogs in the rendered interface language; the organization's own name is not translated", async () => {
+    const { setLanguageSource, resetLanguageSource } = await import("@enterpriseforms/i18n");
+    setLanguageSource({ getLanguage: () => "fr-CA", subscribe: () => () => undefined });
+    try {
+      render(
+        <AppShellLayout>
+          <p>page</p>
+        </AppShellLayout>,
+      );
+      const fullHeader = fullHeaderEl();
+      const nav = within(fullHeader).getByRole("navigation", { name: "Navigation principale" });
+      expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Tableau de bord", "Mes fiches", "Formulaires", "Téléversements", "Mon activité", "Organisation"]);
+      expect(within(fullHeader).getByRole("button", { name: "Menu du compte de Avery Owner" })).toBeInTheDocument();
+      expect(screen.getByText("Passer au contenu principal")).toBeInTheDocument();
+      expect(screen.getByText("Northwind", { selector: "span.text-lg" })).toBeInTheDocument();
+    } finally {
+      resetLanguageSource();
+    }
+  });
+});
