@@ -91,8 +91,8 @@ function ensureConsoleData(browser: Browser): Promise<ConsoleData> {
       await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.recoveryNew.incidentReference"))) }).fill(`INC-${RUN}-c14`);
       await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.common.yourJustification"))) }).fill("The only owner left the company; the customer asked for recovery.");
       await page.getByRole("button", { name: t("en", "console.recoveryNew.proposeIdentity") }).click();
-      await page.getByRole("textbox", { name: t("en", "console.common.subjectIdentifier"), exact: true }).fill(`rec-${RUN}-c14-new-owner`);
-      await page.getByRole("textbox", { name: t("en", "console.common.displayName"), exact: true }).fill(`Replacement ${RUN}`);
+      await page.getByRole("textbox", { name: new RegExp("^" + escape(t("en", "console.common.subjectIdentifier"))) }).fill(`rec-${RUN}-c14-new-owner`);
+      await page.getByRole("textbox", { name: new RegExp("^" + escape(t("en", "console.common.displayName"))) }).fill(`Replacement ${RUN}`);
       await page.getByRole("button", { name: t("en", "console.recoveryNew.addIdentity") }).click();
       await expect(page.getByRole("list", { name: t("en", "console.recoveryNew.selectedList") }).getByRole("listitem")).toHaveCount(1);
       await page.getByRole("combobox", { name: new RegExp(escape(t("en", "console.recoveryNew.replacementMethod", { n: 1 }))) }).click();
