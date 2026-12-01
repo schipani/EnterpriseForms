@@ -2,6 +2,7 @@ import { packElements, visibleColumns, type Breakpoint, type FormLayout, type La
 import { IconButton as SharedIconButton, OverflowMenu } from "@enterpriseforms/ui";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { appendRow, emptyCells, fieldCells, isEmptyRow, maxSpanFor, moveByColumn, moveToCell, moveToNewRow, neighbourKey, placementProblem, refusalMessage, removeFromGrid, sectionGrid, setSpan, swapElements, type GridEditResult } from "./gridEdits";
+import { has, useText, type DesignerText } from "./i18n";
 import { duplicateSection, elementKey, findElement, moveSection, newSectionKey, sameScope, updateElement, updateSection } from "./layoutEdits";
 import type { GridOperation } from "./rowColumnEdits";
 
@@ -44,7 +45,11 @@ export interface DesignerCanvasProps {
   announce?: ((message: string) => void) | undefined;
 }
 
-const TYPE_LABEL: Record<string, string> = { String: "Text", Integer: "Whole number", Decimal: "Decimal", Date: "Date", DateTime: "Date and time", Guid: "Identifier", Boolean: "Yes/No toggle", Option: "Dropdown", File: "Document collection" };
+/** The interface name of a storage type (the type code itself is an identifier and is never shown). */
+function dataTypeLabel(t: DesignerText, dataType: string | undefined): string {
+  const key = `formDesigner.dataType.${dataType ?? ""}`;
+  return has(key) ? t(key as "formDesigner.dataType.String") : t("formDesigner.dataType.unknown");
+}
 
 /**
  * Designer canvas (PG-029, C1 designer rebuild): the form as a stack of titled, collapsible sections, each with its own
@@ -56,6 +61,7 @@ const TYPE_LABEL: Record<string, string> = { String: "Text", Integer: "Whole num
  */
 export function DesignerCanvas(props: DesignerCanvasProps) {
   const { layout, readOnly = false } = props;
+  const t = useText();
   const dragKey = useRef<string | null>(null);
   // A tile moved with the keyboard into another section remounts; this tells the new instance to take focus back.
   const focusKey = useRef<string | null>(null);
@@ -115,9 +121,9 @@ export function DesignerCanvas(props: DesignerCanvasProps) {
       dragKey.current = null;
       setDropTarget(null);
     },
-    toCell: (sectionIndex, row, column) => (key) => apply(moveToCell(layout, key, sectionIndex, row, column), key, `Moved to ${sectionTitle(layout.sections[sectionIndex]!)}, row ${row}, column ${column}`),
-    toSection: (sectionIndex) => (key) => apply(moveToNewRow(layout, key, sectionIndex), key, `Moved to a new row in ${sectionTitle(layout.sections[sectionIndex]!)}`),
-    onto: (targetKey) => (key) => (key === targetKey ? undefined : apply(swapElements(layout, key, targetKey), key, "Fields swapped")),
+    toCell: (sectionIndex, row, column) => (key) => apply(moveToCell(layout, key, sectionIndex, row, column), key, t("formDesigner.canvas.movedToCell", { section: sectionTitle(layout.sections[sectionIndex]!), row, column })),
+    toSection: (sectionIndex) => (key) => apply(moveToNewRow(layout, key, sectionIndex), key, t("formDesigner.canvas.movedToNewRow", { section: sectionTitle(layout.sections[sectionIndex]!) })),
+    onto: (targetKey) => (key) => (key === targetKey ? undefined : apply(swapElements(layout, key, targetKey), key, t("formDesigner.canvas.fieldsSwapped"))),
   };
 
   return (
@@ -181,6 +187,7 @@ function sectionTitle(section: LayoutSection): string {
 
 function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relationshipById, readOnly, drag, dropTarget, apply }: { section: LayoutSection; sectionIndex: number; props: DesignerCanvasProps; focusKey: React.RefObject<string | null>; fieldById: Map<string, RendererField>; relationshipById: Map<string, DesignerRelationship>; readOnly: boolean; drag: Drag; dropTarget: DropTarget | null; apply: Apply }) {
   const { layout, selection } = props;
+  const t = useText();
   const [gridRef, breakpoint] = useCanvasBreakpoint();
   const title = sectionTitle(section);
   const collapsed = props.collapsed.has(section.sectionKey);
@@ -216,19 +223,19 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
   const sectionMenu = readOnly
     ? []
     : [
-        { key: "rename", label: "Rename section", run: () => props.onRenamingSectionChange(section.sectionKey) },
-        { key: "up", label: "Move section up", disabled: sectionIndex === 0, run: () => props.onChange(moveSection(layout, sectionIndex, sectionIndex - 1)) },
-        { key: "down", label: "Move section down", disabled: sectionIndex === layout.sections.length - 1, run: () => props.onChange(moveSection(layout, sectionIndex, sectionIndex + 1)) },
+        { key: "rename", label: t("formDesigner.section.rename"), run: () => props.onRenamingSectionChange(section.sectionKey) },
+        { key: "up", label: t("formDesigner.section.moveUp"), disabled: sectionIndex === 0, run: () => props.onChange(moveSection(layout, sectionIndex, sectionIndex - 1)) },
+        { key: "down", label: t("formDesigner.section.moveDown"), disabled: sectionIndex === layout.sections.length - 1, run: () => props.onChange(moveSection(layout, sectionIndex, sectionIndex + 1)) },
         {
           key: "duplicate",
-          label: "Duplicate section (without fields)",
+          label: t("formDesigner.section.duplicate"),
           run: () => {
             const key = newSectionKey(layout);
             props.onChange(duplicateSection(layout, sectionIndex, key));
             props.onSelect({ kind: "section", sectionKey: key });
           },
         },
-        { key: "remove", label: "Remove section…", disabled: layout.sections.length <= 1, run: () => props.onRequestRemoveSection(sectionIndex) },
+        { key: "remove", label: t("formDesigner.section.remove"), disabled: layout.sections.length <= 1, run: () => props.onRequestRemoveSection(sectionIndex) },
       ];
 
   return (
@@ -240,7 +247,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
     >
       <div className="flex min-h-12 items-center gap-1 border-b border-line px-2 py-1">
         <SharedIconButton
-          label={`${collapsed ? "Expand" : "Collapse"} ${title}`}
+          label={collapsed ? t("formDesigner.section.expand", { title }) : t("formDesigner.section.collapse", { title })}
           aria-expanded={!collapsed}
           aria-controls={bodyId}
           onClick={() => props.onToggleCollapse(section.sectionKey)}
@@ -250,7 +257,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
         <h2 id={headingId} className="min-w-0 flex-1 text-lg font-semibold">
           {renaming ? (
             <InlineText
-              label="Rename section"
+              label={t("formDesigner.section.rename")}
               initial={section.title ?? ""}
               maxLength={200}
               selectAll
@@ -258,7 +265,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
                 props.onRenamingSectionChange(null);
                 if (value && value !== section.title) {
                   props.onChange(updateSection(layout, sectionIndex, { title: value }));
-                  props.announce?.(`Section renamed to ${value}`);
+                  props.announce?.(t("formDesigner.section.renamed", { title: value }));
                 }
               }}
               onCancel={() => props.onRenamingSectionChange(null)}
@@ -273,19 +280,19 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
                 props.onSelect({ kind: "section", sectionKey: section.sectionKey });
               }}
               onDoubleClick={() => !readOnly && props.onRenamingSectionChange(section.sectionKey)}
-              title={readOnly ? undefined : "Select the section; double-click to rename"}
+              title={readOnly ? undefined : t("formDesigner.section.selectHint")}
             >
               {title}
             </button>
           )}
         </h2>
         {section.repeat ? (
-          <span className="shrink-0 rounded-control border border-line px-1.5 py-0.5 text-xs" data-repeat-badge title="People can add several entries to this section; each entry has its own values.">
-            Multiple entries · {section.repeat.minOccurrences}–{section.repeat.maxOccurrences}
+          <span className="shrink-0 rounded-control border border-line px-1.5 py-0.5 text-xs" data-repeat-badge title={t("formDesigner.section.repeatHint")}>
+            {t("formDesigner.section.repeatBadge", { minimum: section.repeat.minOccurrences, maximum: section.repeat.maxOccurrences })}
           </span>
         ) : null}
-        {collapsed ? <span className="shrink-0 text-sm text-muted">{section.elements.length === 1 ? "1 item" : `${section.elements.length} items`}</span> : null}
-        {sectionMenu.length > 0 ? <MenuButton label={`Section actions for ${title}`} items={sectionMenu} /> : null}
+        {collapsed ? <span className="shrink-0 text-sm text-muted">{t("formDesigner.section.itemCount", { count: section.elements.length })}</span> : null}
+        {sectionMenu.length > 0 ? <MenuButton label={t("formDesigner.section.actions", { title })} items={sectionMenu} /> : null}
       </div>
       <div
         id={bodyId}
@@ -301,8 +308,8 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
         }}
       >
         {section.description ? <p className="mb-3 text-sm text-muted">{section.description}</p> : null}
-        {section.elements.length === 0 && readOnly ? <p className="text-sm text-muted">No fields in this section.</p> : null}
-        <ol ref={gridRef} aria-label={`Fields in ${title}`} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={breakpoint}>
+        {section.elements.length === 0 && readOnly ? <p className="text-sm text-muted">{t("formDesigner.section.empty")}</p> : null}
+        <ol ref={gridRef} aria-label={t("formDesigner.section.fieldsIn", { title })} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={breakpoint}>
           {packed.map((cell) => {
             const style = { gridColumn: `${cell.column} / span ${cell.span}`, gridRow: cell.row };
             if (cell.element.type === "slot") {
@@ -316,7 +323,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
                   <button
                     type="button"
                     aria-pressed={isSelected}
-                    aria-label={`Add Field to ${title}, row ${slot.row}, column ${slot.column}`}
+                    aria-label={t("formDesigner.slot.addFieldAt", { title, row: slot.row, column: slot.column })}
                     onClick={(event) => {
                       // A parent section/row selection must never intercept a column's own click (Phase C3 usability
                       // corrections): stop here even though the section-body handler already skips buttons.
@@ -328,7 +335,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
                     <span aria-hidden="true" className="text-xl leading-none">
                       +
                     </span>
-                    <span>Add Field</span>
+                    <span>{t("formDesigner.slot.addField")}</span>
                   </button>
                 </li>
               );
@@ -365,9 +372,10 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
 function FieldTile({ style, element, index, position, section, sectionIndex, field, relationship, selected, dropOutline: dropClass, props, focusKey, readOnly, drag, apply }: { style: React.CSSProperties; element: LayoutElement; index: number; position: { row: number; column: number }; section: LayoutSection; sectionIndex: number; field: RendererField | undefined; relationship: DesignerRelationship | undefined; selected: boolean; dropOutline: string; props: DesignerCanvasProps; focusKey: React.RefObject<string | null>; readOnly: boolean; drag: Drag; apply: Apply }) {
   const { layout } = props;
   const key = elementKey(element);
+  const t = useText();
   const [renaming, setRenaming] = useState(false);
-  const label = displayLabel(element, field, relationship);
-  const kind = element.kind === "relatedFormList" ? "Related list" : element.kind === "documentCollection" ? "Document collection" : `${TYPE_LABEL[field?.fieldDataType ?? ""] ?? "Field"} field`;
+  const label = displayLabel(element, field, relationship, t);
+  const kind = element.kind === "relatedFormList" ? t("formDesigner.tile.kindRelatedList") : element.kind === "documentCollection" ? t("formDesigner.tile.kindDocumentCollection") : t("formDesigner.tile.kindField", { type: dataTypeLabel(t, field?.fieldDataType) });
   const span = element.layout.columnSpan;
   const select = (event?: { stopPropagation: () => void }) => {
     event?.stopPropagation(); // a field's own click must never also select its containing section (Phase C3 usability corrections)
@@ -388,28 +396,28 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
   };
   const moveEarlier = () => {
     if (previous) {
-      apply(swapElements(layout, key, previous), key, `${label} moved earlier`);
+      apply(swapElements(layout, key, previous), key, t("formDesigner.tile.movedEarlier", { label }));
       return;
     }
     const target = adjacentSection(-1);
     if (target !== null) {
-      apply(moveToNewRow(layout, key, target), key, `${label} moved to ${sectionTitle(layout.sections[target]!)}`);
+      apply(moveToNewRow(layout, key, target), key, t("formDesigner.tile.movedToSection", { label, section: sectionTitle(layout.sections[target]!) }));
     }
   };
   const moveLater = () => {
     if (following) {
-      apply(swapElements(layout, key, following), key, `${label} moved later`);
+      apply(swapElements(layout, key, following), key, t("formDesigner.tile.movedLater", { label }));
       return;
     }
     const target = adjacentSection(1);
     if (target !== null) {
-      apply(moveToNewRow(layout, key, target, true), key, `${label} moved to ${sectionTitle(layout.sections[target]!)}`);
+      apply(moveToNewRow(layout, key, target, true), key, t("formDesigner.tile.movedToSection", { label, section: sectionTitle(layout.sections[target]!) }));
     }
   };
-  const moveColumn = (delta: -1 | 1) => apply(moveByColumn(layout, key, delta), key, `${label} moved to column ${position.column + delta}`);
+  const moveColumn = (delta: -1 | 1) => apply(moveByColumn(layout, key, delta), key, t("formDesigner.tile.movedToColumn", { label, column: position.column + delta }));
   const setWidth = (value: number) => {
     const columnSpan = Math.min(4, Math.max(1, value)) as 1 | 2 | 3 | 4;
-    apply(setSpan(layout, key, columnSpan), key, `${label} width ${columnSpan} of 4 columns`);
+    apply(setSpan(layout, key, columnSpan), key, t("formDesigner.tile.width", { label, span: columnSpan }));
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (readOnly || !event.altKey) {
@@ -444,25 +452,25 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
   const menu = readOnly
     ? []
     : [
-        { key: "earlier", label: "Move earlier", disabled: previous === null, run: moveEarlier },
-        { key: "later", label: "Move later", disabled: following === null, run: moveLater },
-        { key: "left", label: "Move one column left", disabled: position.column <= 1, run: () => moveColumn(-1) },
-        { key: "right", label: "Move one column right", disabled: position.column + span > 4, run: () => moveColumn(1) },
+        { key: "earlier", label: t("formDesigner.menu.moveEarlier"), disabled: previous === null, run: moveEarlier },
+        { key: "later", label: t("formDesigner.menu.moveLater"), disabled: following === null, run: moveLater },
+        { key: "left", label: t("formDesigner.menu.moveLeft"), disabled: position.column <= 1, run: () => moveColumn(-1) },
+        { key: "right", label: t("formDesigner.menu.moveRight"), disabled: position.column + span > 4, run: () => moveColumn(1) },
         ...layout.sections
           .map((candidate, candidateIndex) => ({ candidate, candidateIndex }))
           .filter(({ candidate, candidateIndex }) => candidateIndex !== sectionIndex && sameScope(candidate, section))
-          .map(({ candidate, candidateIndex }) => ({ key: `to-${candidate.sectionKey}`, label: `Move to ${sectionTitle(candidate)}`, run: () => apply(moveToNewRow(layout, key, candidateIndex), key, `${label} moved to ${sectionTitle(candidate)}`) })),
-        { key: "narrower", label: "Narrower", disabled: span <= 1, run: () => setWidth(span - 1) },
-        { key: "wider", label: "Wider", disabled: span >= 4 || maxSpanFor(layout, key) <= span, run: () => setWidth(span + 1) },
-        { key: "rename", label: "Rename label", run: () => setRenaming(true) },
-        { key: "remove", label: "Remove from layout", run: () => removeFromLayout() },
+          .map(({ candidate, candidateIndex }) => ({ key: `to-${candidate.sectionKey}`, label: t("formDesigner.menu.moveTo", { section: sectionTitle(candidate) }), run: () => apply(moveToNewRow(layout, key, candidateIndex), key, t("formDesigner.tile.movedToSection", { label, section: sectionTitle(candidate) })) })),
+        { key: "narrower", label: t("formDesigner.menu.narrower"), disabled: span <= 1, run: () => setWidth(span - 1) },
+        { key: "wider", label: t("formDesigner.menu.wider"), disabled: span >= 4 || maxSpanFor(layout, key) <= span, run: () => setWidth(span + 1) },
+        { key: "rename", label: t("formDesigner.menu.renameLabel"), run: () => setRenaming(true) },
+        { key: "remove", label: t("formDesigner.menu.removeFromLayout"), run: () => removeFromLayout() },
         ...(props.onRequestGridOperation
           ? (
               [
-                ["clearColumn", span > 1 ? `Clear columns ${position.column}–${position.column + span - 1}…` : `Clear column ${position.column}…`],
-                ["deleteColumn", `Delete column ${position.column}…`],
-                ["clearRow", `Clear row ${position.row}…`],
-                ["deleteRow", `Delete row ${position.row}…`],
+                ["clearColumn", span > 1 ? t("formDesigner.menu.clearColumns", { first: position.column, last: position.column + span - 1 }) : t("formDesigner.menu.clearColumn", { column: position.column })],
+                ["deleteColumn", t("formDesigner.menu.deleteColumn", { column: position.column })],
+                ["clearRow", t("formDesigner.menu.clearRow", { row: position.row })],
+                ["deleteRow", t("formDesigner.menu.deleteRow", { row: position.row })],
               ] as const
             ).map(([kind, text]) => ({ key: kind, label: text, run: () => props.onRequestGridOperation!({ kind, sectionKey: section.sectionKey, row: position.row, column: position.column }) }))
           : []),
@@ -470,7 +478,7 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
   function removeFromLayout() {
     props.onChange(removeFromGrid(layout, key));
     props.onSelect(null);
-    props.announce?.(`${label} removed from the layout. The field and its stored values are kept.`);
+    props.announce?.(t("formDesigner.tile.removed", { label }));
   }
 
   return (
@@ -496,7 +504,7 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
         <div className="flex min-w-0 items-start gap-1">
           {renaming ? (
             <InlineText
-              label="Rename field label"
+              label={t("formDesigner.tile.renameInput")}
               initial={element.label || label}
               maxLength={200}
               selectAll
@@ -504,7 +512,7 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
                 setRenaming(false);
                 if (value && value !== element.label) {
                   props.onChange(updateElement(layout, sectionIndex, index, (current) => ({ ...current, label: value })));
-                  props.announce?.(`Label changed to ${value}`);
+                  props.announce?.(t("formDesigner.tile.labelChanged", { label: value }));
                 }
               }}
               onCancel={() => setRenaming(false)}
@@ -520,7 +528,7 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
               onClick={select}
               onDoubleClick={() => !readOnly && setRenaming(true)}
               onKeyDown={onKeyDown}
-              title={readOnly ? undefined : "Click to select; double-click to rename; drag to an empty cell (or onto a field to swap), or Alt+Arrow keys to move"}
+              title={readOnly ? undefined : t("formDesigner.tile.hint")}
             >
               {label}
               {element.kind !== "relatedFormList" && element.required ? (
@@ -532,22 +540,28 @@ function FieldTile({ style, element, index, position, section, sectionIndex, fie
             </button>
           )}
           {selected && !readOnly && !renaming ? (
-            <div role="group" aria-label={`Actions for ${label}`} className="absolute -top-4 right-2 z-10 flex items-center gap-0.5 rounded-control border border-line bg-surface px-0.5 shadow-sm">
+            <div role="group" aria-label={t("formDesigner.tile.actionsFor", { label })} className="absolute -top-4 right-2 z-10 flex items-center gap-0.5 rounded-control border border-line bg-surface px-0.5 shadow-sm">
               {props.onOpenConfig ? (
-                <IconButton label={`Configure ${label}`} onClick={() => props.onOpenConfig!(key)}>
+                <IconButton label={t("formDesigner.tile.configure", { label })} onClick={() => props.onOpenConfig!(key)}>
                   <GearIcon />
                 </IconButton>
               ) : null}
-              <MenuButton label={`More actions for ${label}`} items={menu} compact />
-              <IconButton label={`Remove ${label} from layout`} onClick={removeFromLayout} danger>
+              <MenuButton label={t("formDesigner.tile.moreActions", { label })} items={menu} compact />
+              <IconButton label={t("formDesigner.tile.removeFromLayoutOf", { label })} onClick={removeFromLayout} danger>
                 <TrashIcon />
               </IconButton>
             </div>
           ) : null}
         </div>
         <span id={`${key}-desc`} className="sr-only">
-          {kind}, {span} of 4 columns, row {position.row}, column {position.column}{element.kind !== "relatedFormList" && element.required ? ", required" : ""}
-          {behaviorFlags(element, field).map((flag) => `, ${flag.description}`).join("")}, in {sectionTitle(section)}
+          {[
+            kind,
+            t("formDesigner.tile.spanOfFour", { span }),
+            t("formDesigner.tile.position", { row: position.row, column: position.column }),
+            ...(element.kind !== "relatedFormList" && element.required ? [t("formDesigner.tile.required")] : []),
+            ...behaviorFlags(element, field, t).map((flag) => flag.description),
+            t("formDesigner.tile.inSection", { section: sectionTitle(section) }),
+          ].join(", ")}
         </span>
         {/* The preview resembles the actual record form (control first); badges are designer-only metadata, shown
             below the control like Required's "*", never mistaken for a form value. */}
@@ -575,33 +589,34 @@ interface BehaviorFlag {
  * the same for a field placed inside a repeating section, since the canvas shows the field's placement once
  * regardless of how many entries a published record ends up with.
  */
-function behaviorFlags(element: LayoutElement, field: RendererField | undefined): BehaviorFlag[] {
+function behaviorFlags(element: LayoutElement, field: RendererField | undefined, t: DesignerText): BehaviorFlag[] {
   if (element.kind === "relatedFormList") {
     return [];
   }
   const flags: BehaviorFlag[] = [];
   if (element.kind === "field") {
     if (element.visibleWhen) {
-      flags.push({ key: "visible-rule", label: "Conditional", description: "shown only when a visibility rule holds" });
+      flags.push({ key: "visible-rule", label: t("formDesigner.flag.conditional"), description: t("formDesigner.flag.conditionalDescription") });
     }
     if (element.requiredWhen) {
-      flags.push({ key: "required-rule", label: "Required if", description: "required when a rule holds" });
+      flags.push({ key: "required-rule", label: t("formDesigner.flag.requiredIf"), description: t("formDesigner.flag.requiredIfDescription") });
     }
     if (element.showInForm === false) {
-      flags.push({ key: "not-in-form", label: "Not in form", description: "not shown in the data-entry form" });
+      flags.push({ key: "not-in-form", label: t("formDesigner.flag.notInForm"), description: t("formDesigner.flag.notInFormDescription") });
     }
     if (element.readOnly) {
-      flags.push({ key: "read-only", label: "Read-only", description: "read-only" });
+      flags.push({ key: "read-only", label: t("formDesigner.flag.readOnly"), description: t("formDesigner.flag.readOnlyDescription") });
     }
   }
   if (field?.applicationEncrypted === true) {
-    flags.push({ key: "encrypted", label: "Encrypted", description: "application-encrypted: protected at rest, not searchable", tone: "success" });
+    flags.push({ key: "encrypted", label: t("formDesigner.flag.encrypted"), description: t("formDesigner.flag.encryptedDescription"), tone: "success" });
   }
   return flags;
 }
 
 function TileBadges({ element, field }: { element: LayoutElement; field: RendererField | undefined }) {
-  const flags = behaviorFlags(element, field);
+  const t = useText();
+  const flags = behaviorFlags(element, field, t);
   if (flags.length === 0) {
     return null;
   }
@@ -622,19 +637,20 @@ function TileBadges({ element, field }: { element: LayoutElement; field: Rendere
   );
 }
 
-function displayLabel(element: LayoutElement, field: RendererField | undefined, relationship: DesignerRelationship | undefined): string {
-  const catalogName = element.kind === "relatedFormList" ? relationship?.relationshipDisplayName ?? "Related list" : field?.fieldDisplayName ?? "Unknown field";
+function displayLabel(element: LayoutElement, field: RendererField | undefined, relationship: DesignerRelationship | undefined, t: DesignerText): string {
+  const catalogName = element.kind === "relatedFormList" ? relationship?.relationshipDisplayName ?? t("formDesigner.tile.kindRelatedList") : field?.fieldDisplayName ?? t("formDesigner.tile.unknownField");
   return element.label.trim() || catalogName;
 }
 
 /** Inert, decorative picture of the control (aria-hidden): never a real input, so Design mode cannot capture record data. */
 function TilePreview({ element, field, relationship }: { element: LayoutElement; field: RendererField | undefined; relationship: DesignerRelationship | undefined }) {
+  const t = useText();
   const box = "flex min-h-9 w-full items-center justify-between gap-2 rounded-control border border-input bg-surface px-2.5 text-sm text-muted";
   let body: ReactNode;
   if (element.kind === "relatedFormList") {
     body = (
       <div className="flex flex-col gap-1 rounded-control border border-dashed border-input p-2 text-xs text-muted">
-        <span>Child records: {relationship?.childFormDefinitionName ?? "child form"}</span>
+        <span>{t("formDesigner.preview.childRecords", { form: relationship?.childFormDefinitionName ?? t("formDesigner.preview.childFormFallback") })}</span>
         <span className="h-1.5 w-3/4 rounded-control bg-page" />
         <span className="h-1.5 w-1/2 rounded-control bg-page" />
       </div>
@@ -643,7 +659,7 @@ function TilePreview({ element, field, relationship }: { element: LayoutElement;
     body = (
       <div className="flex min-h-9 items-center gap-2 rounded-control border border-dashed border-input px-2.5 text-sm text-muted">
         <UploadIcon />
-        <span className="truncate">Up to {element.upload?.maxFiles ?? 20} documents</span>
+        <span className="truncate">{t("formDesigner.preview.documentsUpTo", { count: element.upload?.maxFiles ?? 20 })}</span>
       </div>
     );
   } else {
@@ -659,7 +675,7 @@ function TilePreview({ element, field, relationship }: { element: LayoutElement;
       case "Option":
         body = (
           <span className={box}>
-            <span className="truncate">{placeholder || (field.optionSelectionMode === "Multiple" ? "Select several…" : "Select…")}</span>
+            <span className="truncate">{placeholder || t(field.optionSelectionMode === "Multiple" ? "formDesigner.preview.selectSeveral" : "formDesigner.preview.selectOne")}</span>
             <Chevron open />
           </span>
         );
@@ -668,7 +684,7 @@ function TilePreview({ element, field, relationship }: { element: LayoutElement;
       case "DateTime":
         body = (
           <span className={box}>
-            <span className="truncate">{field.fieldDataType === "Date" ? "yyyy-mm-dd" : "yyyy-mm-dd hh:mm"}</span>
+            <span className="truncate">{t(field.fieldDataType === "Date" ? "formDesigner.preview.dateFormat" : "formDesigner.preview.dateTimeFormat")}</span>
             <CalendarIcon />
           </span>
         );

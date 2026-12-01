@@ -2,6 +2,99 @@
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+/**
+ * Phase C14 §3.1 (AC-C14-03): user-visible interface text comes from the typed catalogs of `@enterpriseforms/i18n`, never from
+ * string literals in JSX. This in-repo rule (no dependency) reports
+ * - JSX text and string-literal JSX children that contain a letter;
+ * - string literals (also in template literals without expressions and in `?:` / `&&` / `||` branches) given to the text
+ *   attributes `title`, `placeholder`, `alt`, `label` and the text-carrying ARIA attributes (`aria-label`, `aria-description`,
+ *   `aria-roledescription`, `aria-valuetext`, `aria-placeholder`, `aria-braillelabel`, `aria-brailleroledescription`); token and
+ *   id-reference ARIA attributes (`aria-live="polite"`, `aria-labelledby`, `aria-hidden`, …) carry no prose and are not checked.
+ * Documented exceptions: tests and stories (excluded by file), the development-only internal gallery (excluded by file), and
+ * technical identifiers — text without any letter, all-capital codes or format names (`CSV`, `FORM_TRANSLATIONS_PUBLISHED`),
+ * and single dotted/dashed/slashed tokens (`feature.area.name`, `America/Toronto`, `en-CA`). Severity is `warn` while the
+ * migration lanes run; it becomes `error` for every in-scope directory by the end of the C14 implementation (§8).
+ */
+const TEXT_ATTRIBUTES = new Set(["title", "placeholder", "alt", "label", "aria-label", "aria-description", "aria-roledescription", "aria-valuetext", "aria-placeholder", "aria-braillelabel", "aria-brailleroledescription"]);
+
+function isInterfaceProse(raw) {
+  const text = raw.trim();
+  if (!/\p{L}/u.test(text)) {
+    return false;
+  }
+  if (/^[A-Z0-9_]+$/.test(text)) {
+    return false;
+  }
+  return !/^[A-Za-z0-9]+([._:/+-][A-Za-z0-9]+)+$/.test(text);
+}
+
+function literalTexts(node) {
+  if (!node) {
+    return [];
+  }
+  switch (node.type) {
+    case "Literal":
+      return typeof node.value === "string" ? [node.value] : [];
+    case "TemplateLiteral":
+      return node.quasis.map((quasi) => quasi.value.cooked ?? "");
+    case "ConditionalExpression":
+      return [...literalTexts(node.consequent), ...literalTexts(node.alternate)];
+    case "LogicalExpression":
+      return [...literalTexts(node.left), ...literalTexts(node.right)];
+    case "JSXExpressionContainer":
+      return literalTexts(node.expression);
+    default:
+      return [];
+  }
+}
+
+const noLiteralInterfaceText = {
+  meta: {
+    type: "suggestion",
+    docs: { description: "User-visible interface text must come from the i18n catalogs (Phase C14)." },
+    schema: [],
+    messages: {
+      jsxText: "Interface text \"{{text}}\" is a literal. Move it to the feature's i18n/{en,fr}.ts catalog and render it with useText() (C14).",
+      attribute: "The {{name}} text \"{{text}}\" is a literal. Move it to the feature's i18n/{en,fr}.ts catalog (C14).",
+    },
+  },
+  create(context) {
+    const excerpt = (text) => (text.trim().length > 40 ? `${text.trim().slice(0, 37)}...` : text.trim());
+    return {
+      JSXText(node) {
+        if (isInterfaceProse(node.value)) {
+          context.report({ node, messageId: "jsxText", data: { text: excerpt(node.value) } });
+        }
+      },
+      JSXExpressionContainer(node) {
+        if (node.parent?.type !== "JSXElement" && node.parent?.type !== "JSXFragment") {
+          return;
+        }
+        for (const text of literalTexts(node.expression)) {
+          if (isInterfaceProse(text)) {
+            context.report({ node, messageId: "jsxText", data: { text: excerpt(text) } });
+            return;
+          }
+        }
+      },
+      JSXAttribute(node) {
+        const name = node.name.type === "JSXIdentifier" ? node.name.name : null;
+        if (!name || !TEXT_ATTRIBUTES.has(name)) {
+          return;
+        }
+        for (const text of literalTexts(node.value)) {
+          if (isInterfaceProse(text)) {
+            context.report({ node, messageId: "attribute", data: { name, text: excerpt(text) } });
+            return;
+          }
+        }
+      },
+    };
+  },
+};
+
+const enterpriseFormsPlugin = { rules: { "no-literal-interface-text": noLiteralInterfaceText } };
+
 const transportMessage =
   "All server I/O goes through the app-shell request coordinator (ADR-PB-007). No raw fetch/axios in features or UI packages.";
 
@@ -45,6 +138,31 @@ export default tseslint.config(
     },
   },
   {
+    // Phase C14 §3.1: one interface-text mechanism; literal user-visible text in JSX is reported (see the rule's comment above).
+    files: ["apps/web/src/**/*.tsx", "apps/platform-console/src/**/*.tsx", "packages/*/src/**/*.tsx"],
+    ignores: ["**/*.test.{ts,tsx}", "**/*.stories.{ts,tsx}", "apps/web/src/features/support/pages/GalleryPage.tsx", "apps/web/src/features/support/developmentGallery.ts"],
+    plugins: { enterpriseforms: enterpriseFormsPlugin },
+    rules: { "enterpriseforms/no-literal-interface-text": "warn" },
+  },
+  {
+    // Phase C14: packages/i18n is a platform package. It depends on React only: never on business features, the API client,
+    // the request coordinator, the UI package or an application (so the web app, the Platform Console and packages/ui can all
+    // use it without a cycle), and it performs no network I/O.
+    files: ["packages/i18n/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-globals": ["error", { name: "fetch", message: transportMessage }, { name: "XMLHttpRequest", message: transportMessage }],
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["@enterpriseforms/*", "**/features/**", "**/apps/**", "**/packages/**"], message: "packages/i18n depends on React only (no business, API-client, UI or application imports)." },
+            { group: ["axios", "ky", "got", "node-fetch", "undici"], message: transportMessage },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Shared UI/design packages have zero business or API dependencies (ADR-ARCH-001 §4U.4).
     files: ["packages/ui/**/*.{ts,tsx}", "packages/design-tokens/**/*.{ts,tsx}", "packages/form-renderer/**/*.{ts,tsx}", "packages/form-designer/**/*.{ts,tsx}"],
     rules: {
@@ -79,6 +197,12 @@ export default tseslint.config(
   {
     files: ["apps/platform-console/src/api/client.ts"],
     rules: { "no-restricted-globals": ["error", { name: "localStorage", message: "No browser storage." }, { name: "sessionStorage", message: "No browser storage." }] },
+  },
+  {
+    // Phase C14 §3.1 (I-C14-8): the Console language choice is the one value the Console keeps in the browser — a non-sensitive
+    // code accepted only when it is exactly "en" or "fr", read and written inside try/catch, in this single module.
+    files: ["apps/platform-console/src/i18n/language.ts"],
+    rules: { "no-restricted-globals": ["error", { name: "fetch", message: "Only apps/platform-console/src/api/client.ts talks to the network." }, { name: "XMLHttpRequest", message: transportMessage }, { name: "sessionStorage", message: "The console stores nothing else in the browser." }] },
   },
   {
     // C8 M3: one formatting resolver. Dates, times and numbers are shown only through packages/ui/src/formatting.ts, which resolves

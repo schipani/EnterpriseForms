@@ -1,0 +1,170 @@
+# Canadian French glossary — Enterprise Forms interface text
+
+Phase C14 §3.2 (OD-C14-9 A). Binding for every `fr` catalog of the web application, the shared packages and the Platform
+Console. **Status: Claude-drafted Development/Test terminology. A human Canadian French language review is mandatory before any
+production use (C19); nothing here is a human-approved translation.** No translation service was used.
+
+Request additions or changes through your lane's requests file (`docs/architecture/c14-handoff/requests-<lane>.md`); L-I18N owns
+this file.
+
+## 1. Conventions
+
+- **Register:** formal *vous*; neutral, plain administrative language (Office québécois de la langue française usage first,
+  then the Translation Bureau of Canada). Prefer Canadian forms over European ones (*courriel*, *téléverser*, *clavarder* —
+  not *e-mail*, *uploader*, *chatter*).
+- **Capitalization:** sentence case, as in the English source — only the first word and proper nouns of a title, heading,
+  button or menu item take a capital (*Paramètres régionaux*, not *Paramètres Régionaux*). Product role names are common nouns
+  in running text (*le propriétaire de l'organisation*).
+- **Typography (checked by the catalog scan test):**
+  - non-breaking space U+00A0 before `:` and inside guillemets: `Langue : français`, `« Brouillon »`;
+  - narrow non-breaking space U+202F (or U+00A0) before `;`, `?` and `!`: `Voulez-vous continuer ?`;
+  - French quotation marks « … » — never `"…"` or `“…”`;
+  - apostrophe: the typographic ’ or the plain ' are both accepted; be consistent within a catalog file (the drafts use ').
+- **Numbers, dates and times** are never written into messages: pass them as parameters formatted by the shared formatter
+  (`useFormatter()`), which applies the user's number and date presets. Plural counts are formatted automatically.
+- **Plurals:** French treats 0 and 1 as singular (`{ one: "{count} fiche", other: "{count} fiches" }`; 0 → *0 fiche*).
+- **Inclusive writing:** prefer epicene wording (*la personne*, *les membres*, *l'équipe*) over doubled forms; when a role noun
+  is unavoidable use the masculine generic of the source term list below. No *·e·s* abbreviations.
+- **Gender and agreement of parameters:** a `{name}` parameter is user-authored text; write the sentence so that it does not
+  need to agree with it (*Partagé avec : {name}*).
+- **Never translated:** stable identifiers and codes (`FORM_TRANSLATIONS_PUBLISHED`, `INVALID_REQUEST`), field keys, IANA zone
+  ids (`America/Toronto`), ISO codes, correlation ids, format names (CSV, JSON, PDF), product name *Enterprise Forms*, and
+  every user-entered value, record data, document, search term or audit evidence text (CLAUDE.md §4F; C14 invariant 1).
+- **Language names** in language pickers are shown in their own language (*English*, *Français*, *Español*, *العربية* …) and
+  are not catalog entries.
+
+## 2. Terms
+
+| English | Canadian French | Notes |
+|---|---|---|
+| access | accès (n.m.) | *Accès refusé* |
+| access (permission) | autorisation (n.f.) | a permission granted to someone |
+| account | compte | |
+| action | action | |
+| active | actif / active | |
+| administration | administration | |
+| approval | approbation | *demande d'approbation* |
+| approve / reject | approuver / refuser | |
+| archive (v.) | archiver | *archivé* |
+| attachment | pièce jointe | |
+| audit (n.) | audit (n.m.) | *journal d'audit* (audit log), *piste d'audit* (audit trail), *événement d'audit* |
+| auditor (security) | auditeur de sécurité | role *SecurityAuditor* |
+| back | retour / revenir | button: *Retour* |
+| browser | navigateur | *Paramètres du navigateur* |
+| cancel | annuler | |
+| change (n.) | modification | *modifications non enregistrées* |
+| clear (a value, a row) | effacer / vider | *Vider la rangée* (designer grid) |
+| close | fermer | |
+| column | colonne | |
+| comparison / compare | comparaison / comparer | |
+| condition | condition | |
+| confirm | confirmer | |
+| contributor | contributeur | record role *Contributor* |
+| copy | copier / copie | |
+| correlation id | identifiant de corrélation | |
+| create | créer | |
+| dashboard | tableau de bord | |
+| default (organization) | par défaut de l'organisation | *Utiliser la valeur par défaut (paramètres de l'organisation)* |
+| delete | supprimer | permanent or soft delete of an item |
+| deactivate | désactiver | options are deactivated, never deleted |
+| description | description | |
+| designer (role) | concepteur | role *Designer*; *concepteur de formulaires* |
+| designer (tool) | concepteur de formulaires | PG-029 |
+| details | détails | |
+| display language (form) | langue d'affichage du formulaire | distinct from the interface language |
+| document | document | |
+| download | télécharger | |
+| draft | brouillon (n.m.) | *Enregistrer le brouillon* |
+| dropdown | liste déroulante | |
+| duplicate (v.) | dupliquer | |
+| edit | modifier | |
+| email | courriel | |
+| empty | vide | |
+| enable / disable | activer / désactiver | |
+| entry (repeating) | entrée | *Autoriser plusieurs entrées* |
+| error | erreur | |
+| expire / expiry | expirer / expiration | |
+| export (n. / v.) | exportation / exporter | *Centre d'exportation* |
+| field | champ | |
+| file | fichier | |
+| filter | filtre / filtrer | |
+| form | formulaire | |
+| group (repeating) | groupe répétitif | |
+| help text | texte d'aide | |
+| hidden | masqué | |
+| history | historique | |
+| import (n. / v.) | importation / importer | *Centre d'importation* |
+| interface language | langue de l'interface | |
+| job | tâche | background job |
+| label | libellé | field label |
+| language | langue | |
+| layout | disposition | form layout; *mise en page* only for printing |
+| list | liste | |
+| loading | chargement | *Chargement…* |
+| manager (share role) | gestionnaire | record role *Manager* |
+| member | membre | |
+| move | déplacer | *Déplacer vers le haut / le bas* |
+| name | nom | |
+| new | nouveau / nouvelle | |
+| notification | notification | |
+| option | option | |
+| option list | liste d'options | |
+| optional | facultatif | |
+| organization | organisation | the tenant |
+| organization owner | propriétaire de l'organisation | role *OrganizationOwner* |
+| owner | propriétaire | record owner |
+| ownership transfer | transfert de propriété | |
+| page | page | *Page précédente / suivante* |
+| passkey | clé d'accès | FIDO2 passkey |
+| permission | autorisation | |
+| placeholder | texte indicatif | |
+| preferences | préférences | |
+| preview | aperçu | |
+| publish | publier | *Publier la version* |
+| published | publié | |
+| quarantine | quarantaine | |
+| reader | lecteur | record role *Reader* |
+| read-only | lecture seule | |
+| record | fiche (n.f.) | a form record; chosen over *enregistrement* to avoid *Enregistrer l'enregistrement* |
+| related form list | liste de formulaires liés | |
+| remove (from the layout) | retirer | un-place, never delete data |
+| rename | renommer | |
+| required | obligatoire | |
+| restore | restaurer | |
+| revision | révision | |
+| revoke / revocation | révoquer / révocation | |
+| role | rôle | |
+| row (designer grid) | rangée | |
+| row (table, import file) | ligne | |
+| rule | règle | |
+| save | enregistrer | |
+| scan (malware) | analyse antimaliciel | |
+| search | rechercher / recherche | |
+| section | section | |
+| security | sécurité | |
+| security key | clé de sécurité | |
+| select / choose | sélectionner / choisir | |
+| settings | paramètres | *Paramètres régionaux* |
+| share (v.) | partager | |
+| share (n.) | partage | *Modifier le partage* |
+| sign in / sign out | se connecter / se déconnecter | |
+| source language | langue source | form source language |
+| span (columns) | largeur (en colonnes) | *Largeur : 2 colonnes* |
+| status | état | |
+| step-up authentication | authentification renforcée | *Une authentification renforcée est requise* |
+| submit | soumettre | |
+| system administrator | administrateur système | role *SystemAdministrator* |
+| team | équipe | |
+| team administrator | administrateur d'équipe | |
+| time zone | fuseau horaire | |
+| title | titre | |
+| translation | traduction | form translations (PG-036) |
+| undo / redo | annuler / rétablir | |
+| unsaved | non enregistré | |
+| upload | téléverser / téléversement | Canadian usage |
+| user | utilisateur | prefer *personne* where natural |
+| validation | validation | |
+| value | valeur | |
+| version | version | |
+| view (v.) | afficher / consulter | |
+| warning | avertissement | |

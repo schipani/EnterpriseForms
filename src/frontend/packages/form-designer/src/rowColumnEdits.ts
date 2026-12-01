@@ -1,6 +1,7 @@
 import type { FormLayout, LayoutElement } from "@enterpriseforms/form-renderer";
 import { emptyRowPlacement, fieldCells, GRID_COLUMNS, rebuildSection, replaceSection, sectionGrid, stationary, type GridCell, type Placement } from "./gridEdits";
 import { elementKey, sectionIndexOf } from "./layoutEdits";
+import { t } from "./i18n";
 import { optionFilterParents, ruleDependencies } from "./ruleEdit";
 
 /**
@@ -57,10 +58,15 @@ export type GridOperationPlan =
     }
   | { ok: false; operation: GridOperation; message: string };
 
-export const GRID_OPERATION_LABEL: Record<GridOperationKind, string> = { clearRow: "Clear row", deleteRow: "Delete row", clearColumn: "Clear column", deleteColumn: "Delete column" };
+const GRID_OPERATION_LABEL_KEY = { clearRow: "formDesigner.grid.clearRow", deleteRow: "formDesigner.grid.deleteRow", clearColumn: "formDesigner.grid.clearColumn", deleteColumn: "formDesigner.grid.deleteColumn" } as const;
+
+/** The operation's name in the rendered interface language (C14): each property is read at access time. */
+export const GRID_OPERATION_LABEL: Readonly<Record<GridOperationKind, string>> = Object.freeze(
+  Object.defineProperties({} as Record<GridOperationKind, string>, Object.fromEntries(Object.entries(GRID_OPERATION_LABEL_KEY).map(([kind, key]) => [kind, { enumerable: true, get: () => t(key) }]))),
+);
 
 function columnText(column: number, span: number): string {
-  return span > 1 ? `columns ${column}–${column + span - 1}` : `column ${column}`;
+  return span > 1 ? t("formDesigner.grid.columnRange", { first: column, last: column + span - 1 }) : t("formDesigner.grid.singleColumn", { column });
 }
 
 /** Plans an operation without applying it. */
@@ -69,13 +75,13 @@ export function planGridOperation(layout: FormLayout, operation: GridOperation):
   const sectionIndex = sectionIndexOf(layout, operation.sectionKey);
   const section = layout.sections[sectionIndex];
   if (!section) {
-    return refuse("That section is no longer in the layout.");
+    return refuse(t("formDesigner.grid.sectionGone"));
   }
   const cells = sectionGrid(section);
   const { row } = operation;
   const rowExists = cells.some((cell) => cell.row === row);
   if (!rowExists) {
-    return refuse(`Row ${row} is no longer in this section.`);
+    return refuse(t("formDesigner.grid.rowGone", { row }));
   }
   const inRow = fieldCells(cells).filter((cell) => cell.row === row);
   const others = cells.filter((cell) => cell.row !== row);
@@ -88,45 +94,45 @@ export function planGridOperation(layout: FormLayout, operation: GridOperation):
   switch (operation.kind) {
     case "clearRow":
       if (inRow.length === 0) {
-        return refuse(`Row ${row} is already empty.`);
+        return refuse(t("formDesigner.grid.rowAlreadyEmpty", { row }));
       }
-      return result([...stationary(others), emptyRowPlacement(row)], inRow, `row ${row}`);
+      return result([...stationary(others), emptyRowPlacement(row)], inRow, t("formDesigner.grid.affectedRow", { row }));
     case "deleteRow":
       if (inRow.length === 0 && others.length === 0) {
-        return refuse("This is the section's only row. An empty section always keeps one row to place fields in.");
+        return refuse(t("formDesigner.grid.onlyRow"));
       }
-      return result(stationary(others), inRow, `row ${row}`);
+      return result(stationary(others), inRow, t("formDesigner.grid.affectedRow", { row }));
     case "clearColumn":
     case "deleteColumn": {
       const column = operation.column ?? 0;
       if (column < 1 || column > GRID_COLUMNS) {
-        return refuse("Choose a column from 1 to 4.");
+        return refuse(t("formDesigner.grid.chooseColumn"));
       }
       const occupant = inRow.find((cell) => cell.column <= column && column < cell.column + cell.span);
       const label = occupant ? displayName(occupant.element) : "";
       if (operation.kind === "clearColumn") {
         if (!occupant) {
-          return refuse(`Row ${row}, column ${column} is already empty.`);
+          return refuse(t("formDesigner.grid.cellAlreadyEmpty", { row, column }));
         }
         const rest = inRow.filter((cell) => cell !== occupant);
-        return result([...stationary(others), ...stationary(rest), ...(rest.length === 0 ? [emptyRowPlacement(row)] : [])], [occupant], `row ${row}, ${columnText(occupant.column, occupant.span)}`);
+        return result([...stationary(others), ...stationary(rest), ...(rest.length === 0 ? [emptyRowPlacement(row)] : [])], [occupant], t("formDesigner.grid.affectedRowColumns", { row, columns: columnText(occupant.column, occupant.span) }));
       }
       if (occupant && occupant.span > 1) {
-        return refuse(`Column ${column} of row ${row} is part of “${label}”, which spans ${columnText(occupant.column, occupant.span)}. Deleting one column would have to resize or remove that field, so nothing was changed. Make the field narrower first, or use Clear column to remove the whole field.`);
+        return refuse(t("formDesigner.grid.columnInWideField", { column, row, label, columns: columnText(occupant.column, occupant.span) }));
       }
       const after = inRow.filter((cell) => cell !== occupant && cell.column > column);
       if (!occupant && after.length === 0) {
-        return refuse(`Row ${row} has no field in or after column ${column}, so there is nothing to delete.`);
+        return refuse(t("formDesigner.grid.nothingToDelete", { row, column }));
       }
       const kept = inRow.filter((cell) => cell !== occupant);
       const placements = kept.map((cell) => ({ element: cell.element, row, column: cell.column > column ? cell.column - 1 : cell.column }));
-      return result([...stationary(others), ...placements, ...(kept.length === 0 ? [emptyRowPlacement(row)] : [])], occupant ? [occupant] : [], `row ${row}, column ${column}`, after.length);
+      return result([...stationary(others), ...placements, ...(kept.length === 0 ? [emptyRowPlacement(row)] : [])], occupant ? [occupant] : [], t("formDesigner.grid.affectedRowColumns", { row, columns: columnText(column, 1) }), after.length);
     }
   }
 }
 
 function displayName(element: LayoutElement): string {
-  return element.label.trim() || "this field";
+  return element.label.trim() || t("formDesigner.grid.thisField");
 }
 
 /** Fields remaining in `layout` whose rules or dependent dropdown choices read one of the `removed` fields. */

@@ -1,4 +1,6 @@
 import { RuntimeProvider, SessionProvider, createRuntime, presentError } from "@enterpriseforms/app-runtime";
+import { setLanguageSource } from "@enterpriseforms/i18n";
+import { formattingLanguageSource } from "@enterpriseforms/ui";
 import CoordinatorWorker from "@enterpriseforms/work-queue/worker?worker";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
@@ -7,6 +9,9 @@ import { ExportRunnerProvider } from "../features/exports/runner";
 import { ImportRunnerProvider } from "../features/imports/runner";
 import { FormattingSync } from "./FormattingSync";
 import { createAppRouter } from "./router";
+
+// C14 §3.1: the rendered interface language is derived from the one formatting store (no second language state).
+setLanguageSource(formattingLanguageSource);
 
 /**
  * App shell: one runtime per tab (coordinator worker, typed API client, upload manager), TanStack Query for server

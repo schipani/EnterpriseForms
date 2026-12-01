@@ -1,4 +1,5 @@
 import { comparisonsOf, type FormLayout, type RuleCondition, type RuleField } from "@enterpriseforms/form-renderer";
+import { t } from "./i18n";
 
 /**
  * Pure, immutable edits and graph checks behind the Rules tab (unit-tested; no React). Rules are plain data in the
@@ -228,34 +229,34 @@ export function operandProblem(condition: RuleCondition, field: RuleField | unde
     return null;
   }
   if (!field) {
-    return "The field this rule reads is not in the form";
+    return t("formDesigner.rule.sourceMissing");
   }
   const operands = condition.values ?? (condition.value !== undefined ? [condition.value] : []);
   if (condition.op === "isEmpty" || condition.op === "isNotEmpty") {
     return null;
   }
   if (operands.length === 0 || operands.some((operand) => operand.trim() === "" && field.fieldDataType !== "String")) {
-    return "Enter a value";
+    return t("formDesigner.rule.enterValue");
   }
   for (const operand of operands) {
     switch (field.fieldDataType) {
       case "Integer":
-        if (!/^-?\d+$/.test(operand)) return "Enter a whole number";
+        if (!/^-?\d+$/.test(operand)) return t("formDesigner.validation.wholeNumber");
         break;
       case "Decimal":
-        if (!/^-?\d+(\.\d+)?$/.test(operand)) return "Enter a number";
+        if (!/^-?\d+(\.\d+)?$/.test(operand)) return t("formDesigner.validation.number");
         break;
       case "Date":
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(operand)) return "Enter a date";
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(operand)) return t("formDesigner.rule.enterDate");
         break;
       case "DateTime":
-        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(operand)) return "Enter a date and time";
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(operand)) return t("formDesigner.rule.enterDateTime");
         break;
       case "Boolean":
-        if (operand !== "true" && operand !== "false") return "Choose true or false";
+        if (operand !== "true" && operand !== "false") return t("formDesigner.rule.chooseTrueOrFalse");
         break;
       case "Guid":
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(operand)) return "Enter a UUID";
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(operand)) return t("formDesigner.rule.enterUuid");
         break;
       default:
         break;

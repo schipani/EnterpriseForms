@@ -1,5 +1,6 @@
 import { explicitColumn, packElements, type FormLayout, type LayoutElement, type LayoutSection } from "@enterpriseforms/form-renderer";
 import { elementKey, findElement, sameScope } from "./layoutEdits";
+import { t } from "./i18n";
 
 /**
  * FD-01 — explicit desktop grid placement for the designer (pure, immutable, unit-tested; no React).
@@ -482,19 +483,19 @@ export function nextEmptyCell(cells: readonly GridCell[], row: number, column: n
   return emptyCells(cells).find((cell) => cell.row > row || (cell.row === row && cell.column > column)) ?? null;
 }
 
-/** Human-readable refusal text for status announcements and inspector notices. */
+/** Human-readable refusal text for status announcements and inspector notices, in the rendered interface language (C14). */
 export function refusalMessage(reason: GridRefusal): string {
   switch (reason) {
     case "occupied":
-      return "That cell is already occupied. Choose an empty cell, or move the other field first.";
+      return t("formDesigner.grid.occupied");
     case "too-wide":
-      return "There is not enough free space in that row for this width. Choose a narrower width or free the neighbouring cells.";
+      return t("formDesigner.grid.tooWide");
     case "already-placed":
-      return "That field is already placed in this form.";
+      return t("formDesigner.grid.alreadyPlaced");
     case "different-scope":
-      return "Fields cannot move between a section that allows multiple entries and other sections.";
+      return t("formDesigner.grid.differentScope");
     default:
-      return "That placement is no longer available.";
+      return t("formDesigner.grid.unavailable");
   }
 }
 

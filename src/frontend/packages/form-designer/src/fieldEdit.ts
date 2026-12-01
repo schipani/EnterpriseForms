@@ -1,4 +1,5 @@
 import type { DocumentElement, FieldElement, FormLayout, LayoutElement } from "@enterpriseforms/form-renderer";
+import { t } from "./i18n";
 
 /**
  * Pure model behind the Edit Field dialog (unit-tested; no React). A field has a permanent identity (id, key, storage
@@ -67,35 +68,35 @@ export function toEditValues(element: FieldElement | DocumentElement | null, cat
 const integer = /^-?\d+$/;
 const decimal = /^-?\d+(\.\d+)?$/;
 
-/** Client-side mirror of the server's rule/type compatibility checks; the server remains authoritative. */
+/** Client-side mirror of the server's rule/type compatibility checks; the server remains authoritative. Messages are in the rendered interface language (C14). */
 export function validateEditValues(values: FieldEditValues, dataType: string): FieldEditErrors {
   const errors: FieldEditErrors = {};
   if (values.label.trim().length === 0 || values.label.length > 200) {
-    errors.label = "Enter a label of 1 to 200 characters";
+    errors.label = t("formDesigner.validation.labelLength");
   }
   if (/[<>]/.test(values.label) || /[<>]/.test(values.helpText)) {
-    errors.helpText = "Angle brackets are not permitted";
+    errors.helpText = t("formDesigner.validation.angleBrackets");
   }
   if (values.helpText.length > 1000) {
-    errors.helpText = "Help text may be at most 1000 characters";
+    errors.helpText = t("formDesigner.validation.helpTextLength");
   }
   if (dataType === "String") {
-    if (values.minLength && !/^\d+$/.test(values.minLength)) errors.minLength = "Enter a whole number";
-    if (values.maxLength && (!/^\d+$/.test(values.maxLength) || Number(values.maxLength) < 1 || Number(values.maxLength) > 4000)) errors.maxLength = "Enter a whole number from 1 to 4000";
-    if (!errors.minLength && !errors.maxLength && values.minLength && values.maxLength && Number(values.minLength) > Number(values.maxLength)) errors.minLength = "The minimum length cannot exceed the maximum length";
+    if (values.minLength && !/^\d+$/.test(values.minLength)) errors.minLength = t("formDesigner.validation.wholeNumber");
+    if (values.maxLength && (!/^\d+$/.test(values.maxLength) || Number(values.maxLength) < 1 || Number(values.maxLength) > 4000)) errors.maxLength = t("formDesigner.validation.wholeNumberRange", { minimum: 1, maximum: 4000 });
+    if (!errors.minLength && !errors.maxLength && values.minLength && values.maxLength && Number(values.minLength) > Number(values.maxLength)) errors.minLength = t("formDesigner.validation.minimumLengthAboveMaximum");
   }
   if (dataType === "Integer" || dataType === "Decimal") {
     const pattern = dataType === "Integer" ? integer : decimal;
-    if (values.minimum && !pattern.test(values.minimum)) errors.minimum = dataType === "Integer" ? "Enter a whole number" : "Enter a number";
-    if (values.maximum && !pattern.test(values.maximum)) errors.maximum = dataType === "Integer" ? "Enter a whole number" : "Enter a number";
-    if (!errors.minimum && !errors.maximum && values.minimum && values.maximum && Number(values.minimum) > Number(values.maximum)) errors.minimum = "The minimum cannot exceed the maximum";
+    if (values.minimum && !pattern.test(values.minimum)) errors.minimum = t(dataType === "Integer" ? "formDesigner.validation.wholeNumber" : "formDesigner.validation.number");
+    if (values.maximum && !pattern.test(values.maximum)) errors.maximum = t(dataType === "Integer" ? "formDesigner.validation.wholeNumber" : "formDesigner.validation.number");
+    if (!errors.minimum && !errors.maximum && values.minimum && values.maximum && Number(values.minimum) > Number(values.maximum)) errors.minimum = t("formDesigner.validation.minimumAboveMaximum");
   }
   if (dataType === "Date" || dataType === "DateTime") {
-    if (values.minDate && values.maxDate && values.minDate > values.maxDate) errors.minDate = "The earliest date cannot be after the latest date";
+    if (values.minDate && values.maxDate && values.minDate > values.maxDate) errors.minDate = t("formDesigner.validation.earliestAfterLatest");
   }
   if (dataType === "File") {
-    if (!/^\d+$/.test(values.maxFiles) || Number(values.maxFiles) < 1 || Number(values.maxFiles) > 100) errors.maxFiles = "Enter a whole number from 1 to 100";
-    if (!/^\d+$/.test(values.maxFileSizeMb) || Number(values.maxFileSizeMb) < 1 || Number(values.maxFileSizeMb) > 500) errors.maxFileSizeMb = "Enter a whole number from 1 to 500";
+    if (!/^\d+$/.test(values.maxFiles) || Number(values.maxFiles) < 1 || Number(values.maxFiles) > 100) errors.maxFiles = t("formDesigner.validation.wholeNumberRange", { minimum: 1, maximum: 100 });
+    if (!/^\d+$/.test(values.maxFileSizeMb) || Number(values.maxFileSizeMb) < 1 || Number(values.maxFileSizeMb) > 500) errors.maxFileSizeMb = t("formDesigner.validation.wholeNumberRange", { minimum: 1, maximum: 500 });
   }
   return errors;
 }
