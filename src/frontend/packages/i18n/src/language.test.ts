@@ -110,7 +110,7 @@ describe("language choices (AC-C14-26)", () => {
     const { languageChoices } = await import("./language");
     const choices = languageChoices();
     expect(choices.map((c) => c.code)).toEqual(["en", "fr", "es", "it", "zh-Hans", "de", "pt", "ar", "hi", "ru"]);
-    expect(choices.map((c) => c.nativeName)).toEqual(["English", "Français", "Español", "Italiano", "中文（简体）", "Deutsch", "Português", "العربية", "हिन्दी", "Русский"]);
+    expect(choices.map((c) => c.nativeName)).toEqual(["English", "Français", "Español", "Italiano", "简体中文", "Deutsch", "Português", "العربية", "हिन्दी", "Русский"]);
     expect(choices.find((c) => c.code === "ar")).toMatchObject({ lang: "ar", dir: "rtl" });
     expect(languageChoices(["ru", "fr", "xx"]).map((c) => c.code)).toEqual(["fr", "ru"]);
   });

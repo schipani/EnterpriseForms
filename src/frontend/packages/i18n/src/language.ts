@@ -95,7 +95,7 @@ export const NATIVE_LANGUAGE_NAMES: Readonly<Record<SupportedLanguage, string>> 
   fr: "Français",
   es: "Español",
   it: "Italiano",
-  "zh-Hans": "中文（简体）",
+  "zh-Hans": "简体中文",
   de: "Deutsch",
   pt: "Português",
   ar: "العربية",
