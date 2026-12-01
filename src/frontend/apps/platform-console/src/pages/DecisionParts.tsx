@@ -1,7 +1,7 @@
 import { Card, StatusMessage } from "@enterpriseforms/ui";
 import type { ReactNode } from "react";
 import { describeError } from "../app/errors";
-import { EnglishText, ErrorText } from "../app/ErrorText";
+import { ErrorText, LocalizedTextView } from "../app/ErrorText";
 import { formatNumber, modeText } from "../app/format";
 import { useText } from "../i18n";
 
@@ -56,10 +56,13 @@ export function SuccessBanner({ children, live = true }: { children: ReactNode; 
   );
 }
 
-/** The Authority's assurance of the approval evidence: a known mode from the catalog, otherwise the Authority's English text. */
-export function AssuranceText({ value }: { value: string }) {
-  const assurance = modeText("assurance", value);
-  return <p className="text-sm text-muted">{assurance.english ? <EnglishText>{assurance.text}</EnglishText> : assurance.text}</p>;
+/** The Authority's assurance of the approval evidence: its mode code from the catalog, otherwise the Authority's English text (marked). */
+export function AssuranceText({ mode, value }: { mode: string | null | undefined; value: string }) {
+  return (
+    <p className="text-sm text-muted">
+      <LocalizedTextView value={modeText("assurance", mode, value)} />
+    </p>
+  );
 }
 
 /** An error stored in page state, rendered in the current language. */

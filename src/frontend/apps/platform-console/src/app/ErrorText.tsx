@@ -36,3 +36,8 @@ export function EnglishText({ children, block = false }: { children: ReactNode; 
     </bdi>
   );
 }
+
+/** Text from the Console catalog, or the server's English fallback marked with its actual language. */
+export function LocalizedTextView({ value }: { value: { text: string; english: boolean } }) {
+  return value.english ? <EnglishText>{value.text}</EnglishText> : <>{value.text}</>;
+}
