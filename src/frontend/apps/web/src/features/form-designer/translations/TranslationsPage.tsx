@@ -7,7 +7,7 @@ import { Badge, Button, Card, Dialog, LoadingBlock, StatusMessage, errorTextClas
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useState } from "react";
-import { ErrorPanel } from "../../support";
+import { ErrorPanel, FormName } from "../../support";
 import { FormNameTranslationsEditor } from "./FormNameTranslationsEditor";
 import { useText } from "./i18n";
 import { LanguageName, fragments, languageNameText, slot } from "./languageName";
@@ -65,7 +65,8 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
   const [target, setTarget] = useState<FormLanguage | null>(null);
   const [filter, setFilter] = useState<TranslationFilter>("all");
   const [pendingSource, setPendingSource] = useState<{ language: FormLanguage; removed: number } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A notice is kept as a key (and its parameters) and worded at display time, so it follows an interface-language change.
+  const [notice, setNotice] = useState<{ key: "saved"; revision: string } | { key: "sourceChanged" } | null>(null);
   const idPrefix = useId();
 
   useEffect(() => {
@@ -96,7 +97,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
         setBaseline(fingerprint(parsed.layout));
       }
       setFromPublished(false);
-      setNotice(t("translationEditor.save.saved", { revision: String(draft.draftRevision) }));
+      setNotice({ key: "saved", revision: String(draft.draftRevision) });
       await queryClient.invalidateQueries({ queryKey: ["forms", formDefinitionId] });
     },
   });
@@ -139,7 +140,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
         <h1 className="m-0 text-2xl font-semibold">
           {t("translationEditor.page.title")}
           {" — "}
-          <bdi>{detail.data.summary.formDefinitionName}</bdi>
+          <FormName source={{ name: detail.data.summary.formDefinitionName, sourceLanguage: detail.data.summary.formNameSourceLanguage, translations: detail.data.summary.formNameTranslations ?? null }} />
         </h1>
         <p className="m-0 text-sm text-muted">{t("translationEditor.page.intro")}</p>
         {!canEdit ? <StatusMessage tone="info" title={t("translationEditor.page.readOnly")} announce={false} /> : null}
@@ -159,7 +160,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
                 setPendingSource({ language: code, removed: removedTranslations });
               } else {
                 edit(changeSourceLanguage(layout, code, draftOptionSource(fields)).layout);
-                setNotice(t("translationEditor.language.sourceChangedNotice"));
+                setNotice({ key: "sourceChanged" });
               }
             }} />
             <LanguageSelect id={`${idPrefix}-target`} label={t("translationEditor.language.target")} value={language} languages={FORM_LANGUAGES.filter((code) => code !== source)} onChange={setTarget} />
@@ -171,6 +172,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
                 <option value="all">{t("translationEditor.filter.all")}</option>
                 <option value="missing">{t("translationEditor.filter.missing")}</option>
                 <option value="sourceChanged">{t("translationEditor.filter.sourceChanged")}</option>
+                <option value="unverified">{t("translationEditor.filter.unverified")}</option>
               </select>
             </div>
           </div>
@@ -218,7 +220,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
               </Button>
             ) : null}
             <p className="m-0 text-sm" role="status" aria-live="polite">
-              {notice ?? (dirty ? t("translationEditor.save.unsaved") : "")}
+              {notice?.key === "saved" ? t("translationEditor.save.saved", { revision: notice.revision }) : notice?.key === "sourceChanged" ? t("translationEditor.language.sourceChangedNotice") : dirty ? t("translationEditor.save.unsaved") : ""}
             </p>
           </div>
         </div>
@@ -241,7 +243,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
               onClick={() => {
                 if (pendingSource) {
                   edit(changeSourceLanguage(layout, pendingSource.language, draftOptionSource(fields)).layout);
-                  setNotice(t("translationEditor.language.sourceChangedNotice"));
+                  setNotice({ key: "sourceChanged" });
                 }
                 setPendingSource(null);
               }}
@@ -297,7 +299,8 @@ function CompletenessList({ entries, selected, onSelect }: { entries: readonly L
             </span>
             <span className="text-sm">{t("translationEditor.completeness.value", { translated: entry.translated, count: entry.total })}</span>
             {entry.sourceChanged > 0 ? <span className="text-sm">{t("translationEditor.completeness.review", { count: entry.sourceChanged })}</span> : null}
-            {entry.total > 0 && entry.translated === entry.total && entry.sourceChanged === 0 ? <Badge tone="success">{t("translationEditor.completeness.complete")}</Badge> : entry.translated === 0 ? <Badge tone="neutral">{t("translationEditor.completeness.none")}</Badge> : null}
+            {entry.unverified > 0 ? <span className="text-sm">{t("translationEditor.completeness.unverified", { count: entry.unverified })}</span> : null}
+            {entry.total > 0 && entry.translated === entry.total && entry.sourceChanged === 0 && entry.unverified === 0 ? <Badge tone="success">{t("translationEditor.completeness.complete")}</Badge> : entry.translated === 0 ? <Badge tone="neutral">{t("translationEditor.completeness.none")}</Badge> : null}
           </button>
         </li>
       ))}
@@ -343,7 +346,7 @@ function TranslationRowEditor({ row, layout, language, sourceLanguage, problem, 
   const sourceAttributes = langAttributes(sourceLanguage);
   const targetAttributes = langAttributes(language);
   const multiline = text.maxLength > 200;
-  const describedBy = [`${id}-source`, row.state === "sourceChanged" ? `${id}-changed` : null, problem ? `${id}-problem` : null].filter(Boolean).join(" ");
+  const describedBy = [`${id}-source`, row.state === "sourceChanged" || row.state === "unverified" ? `${id}-changed` : null, problem ? `${id}-problem` : null].filter(Boolean).join(" ");
   const inputProps = {
     id: `${id}-input`,
     className: multiline ? `${inputClass} min-h-20` : inputClass,
@@ -383,11 +386,11 @@ function TranslationRowEditor({ row, layout, language, sourceLanguage, problem, 
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={row.state === "sourceChanged" ? "warning" : row.state === "missing" ? "neutral" : "success"}>{row.state === "sourceChanged" ? t("translationEditor.row.sourceChanged") : row.state === "missing" ? t("translationEditor.row.missing") : t("translationEditor.row.current")}</Badge>
-          {row.state === "sourceChanged" ? (
+          <Badge tone={row.state === "sourceChanged" || row.state === "unverified" ? "warning" : row.state === "missing" ? "neutral" : "success"}>{row.state === "sourceChanged" ? t("translationEditor.row.sourceChanged") : row.state === "missing" ? t("translationEditor.row.missing") : row.state === "unverified" ? t("translationEditor.row.unverified") : t("translationEditor.row.current")}</Badge>
+          {row.state === "sourceChanged" || row.state === "unverified" ? (
             <>
               <span id={`${id}-changed`} className="sr-only">
-                {t("translationEditor.row.sourceChangedHelp")}
+                {row.state === "sourceChanged" ? t("translationEditor.row.sourceChangedHelp") : t("translationEditor.row.unverifiedHelp")}
               </span>
               {canEdit ? (
                 <Button size="sm" variant="secondary" onClick={onConfirm}>

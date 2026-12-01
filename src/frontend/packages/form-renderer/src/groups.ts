@@ -2,7 +2,7 @@ import type { FieldElement, FormLayout, LayoutRepeat, LayoutSection } from "./la
 import { cascadeDependentClears, defaultSelection } from "./options";
 import { evaluateRuleStates, splitSelection, type FieldRuleState } from "./rules";
 import { getActiveFormatter } from "@enterpriseforms/ui";
-import { messageTextFor, ruleFieldsOf, validateElement, valuesById, type ErrorMap, type RendererField, type ValueMap } from "./validation";
+import { messageTextFor, ruleFieldsOf, validateElement, validateValues, valuesById, type ErrorMap, type RendererField, type ValueMap } from "./validation";
 import { validationText } from "./validationCatalog";
 
 /**
@@ -249,4 +249,12 @@ export function moveOccurrence(entries: readonly OccurrenceState[], index: numbe
   const next = [...entries];
   [next[index], next[target]] = [next[target]!, next[index]!];
   return next;
+}
+
+/**
+ * Every client validation of a record in one call (record-level fields and repeating sections), in the form display
+ * `language`. Pages re-run it when the viewer switches the form display language so a message shown is never in a stale language.
+ */
+export function validateAll(layout: FormLayout, fields: readonly RendererField[], values: ValueMap, groups: GroupValueMap, infos: readonly GroupInfo[], scope: "create" | "edit", applyRules: boolean, language: string): ErrorMap {
+  return { ...validateValues(layout, fields, values, scope, { applyRules, language }), ...validateGroups(layout, fields, values, groups, infos, scope, applyRules, language) };
 }

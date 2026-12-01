@@ -1,10 +1,11 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import type { RecordProjectionResponse } from "@enterpriseforms/api-client";
-import { FormLanguageSelector, FormRenderer, createFormText, useFormDisplayLanguage, type DocumentElement, type FormLayout, type FormTextResolver, type RelatedElement, type ShownText } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, createFormText, interfaceAttributes, sentinel, useFormDisplayLanguage, withFragment, type DocumentElement, type FormLayout, type FormTextResolver, type RelatedElement, type ShownText } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Card, DescriptionList, LoadingBlock, PageHeader, StatusMessage, Tabs, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { langAttributes, useRenderedLanguage } from "@enterpriseforms/i18n";
 import { RecordActivity } from "../../audit";
 import { exportScopeState } from "../../exports";
 import { DocumentCollection } from "../../documents";
@@ -283,6 +284,9 @@ function RecordSummary({ data }: { data: RecordProjectionResponse }) {
 /** Stands in the Details form where the designer placed a related list or document collection; the content lives in its own section. */
 function SectionPointer({ label, labelText, detail, target, text, onOpen }: { label: ReactNode; labelText: string; detail?: string; target: string; text: FormTextResolver; onOpen: () => void }) {
   const t = useText();
+  const nameId = useId();
+  const interfaceLanguage = useRenderedLanguage();
+  void labelText;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-page px-3 py-2">
       <span>
@@ -290,7 +294,11 @@ function SectionPointer({ label, labelText, detail, target, text, onOpen }: { la
         {detail ? <span className="text-sm text-muted"> · <RegionMessage message={detail} label={null} fallbackLabel="" text={text} /></span> : null}
       </span>
       {/* The accessible name starts with the visible text (WCAG 2.5.3) and adds which list or collection it opens. */}
-      <Button size="sm" variant="secondary" onClick={onOpen} aria-label={t("formRecords.view.viewInLabel", { target, label: labelText })}>
+      {/* C14 M1: the accessible name is interface text with the label in its own language (an aria-label cannot carry two). */}
+      <span id={nameId} hidden {...langAttributes(interfaceLanguage)}>
+        {withFragment(t("formRecords.view.viewInLabel", { target, label: sentinel() }), <span {...langAttributes(text.region.lang)}>{label}</span>)}
+      </span>
+      <Button size="sm" variant="secondary" onClick={onOpen} aria-labelledby={nameId} {...interfaceAttributes(interfaceLanguage, text.region.lang)}>
         <RegionMessage message={t("formRecords.view.viewIn", { target })} label={null} fallbackLabel="" text={text} />
       </Button>
     </div>

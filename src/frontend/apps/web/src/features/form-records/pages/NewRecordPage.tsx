@@ -1,5 +1,5 @@
 import { useApi } from "@enterpriseforms/app-runtime";
-import { FormLanguageSelector, FormRenderer, groupPayload, initialGroups, initialValues, tryParseLayout, useFormDisplayLanguageState, validateGroups, validateValues, type GroupValueMap, type RecordGroupPayload, type ValueMap } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, groupPayload, initialGroups, initialValues, tryParseLayout, useFormDisplayLanguageState, validateAll, type GroupValueMap, type RecordGroupPayload, type ValueMap } from "@enterpriseforms/form-renderer";
 import { Button, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
@@ -21,6 +21,8 @@ export function NewRecordPage() {
   const [values, setValues] = useState<ValueMap | null>(null);
   const [groups, setGroups] = useState<GroupValueMap | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // The form display language the validation messages were written in (C14 M1): re-worded when the viewer switches it.
+  const [errorsLanguage, setErrorsLanguage] = useState<string | null>(null);
   const parsedLayout = useMemo(() => (form.data?.currentVersion ? tryParseLayout(form.data.currentVersion.layoutJson) : null), [form.data]);
   const rendererFields = useMemo(() => (form.data ? toRendererFields(form.data.fields) : undefined), [form.data]);
   // Phase C14 (OD-C14-15 B): the form display language of this view (offered from the published layout this page received).
@@ -63,13 +65,16 @@ export function NewRecordPage() {
   const infos = toGroupInfos(form.data.groups);
   const currentGroups = groups ?? {};
   const submit = () => {
-    const validation = { ...validateValues(parsed.layout, fields, current, "create", { applyRules: true, language: display.language }), ...validateGroups(parsed.layout, fields, current, currentGroups, infos, "create", true, display.language) };
+    const validation = validateAll(parsed.layout, fields, current, currentGroups, infos, "create", true, display.language);
     setErrors(validation);
+    setErrorsLanguage(display.language);
     if (Object.keys(validation).length === 0) {
       create.mutate({ values: layoutValues(parsed.layout, fields, current, starting), groups: groupPayload(parsed.layout, fields, current, currentGroups, infos) });
     }
   };
-  const errorCount = Object.keys(errors).length;
+  // After a switch of the form display language the messages are produced again in the new language (never stale).
+  const shownErrors = errorsLanguage !== null && errorsLanguage !== display.language && Object.keys(errors).length > 0 ? validateAll(parsed.layout, fields, current, currentGroups, infos, "create", true, display.language) : errors;
+  const errorCount = Object.keys(shownErrors).length;
   return (
     <>
       <PageHeader title={<FormNameMessage message={t("formRecords.new.title", { name: FORM_NAME_SLOT })} form={form.data.summary} />} lead={t("formRecords.new.lead", { version: String(form.data.currentVersion.versionNumber) })} />
@@ -91,7 +96,7 @@ export function NewRecordPage() {
           layout={parsed.layout}
           fields={fields}
           values={current}
-          errors={errors}
+          errors={shownErrors}
           displayLanguage={display.language}
           groups={currentGroups}
           groupInfos={infos}
