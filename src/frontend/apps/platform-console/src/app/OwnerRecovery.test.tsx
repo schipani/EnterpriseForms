@@ -605,7 +605,8 @@ describe("PG-075 Recovery case details and decisions", () => {
     expect(screen.getByText("New identity")).toBeInTheDocument();
     expect(screen.getByText("HR confirmed departure.")).toBeInTheDocument();
     expect(screen.getByText("No owner has objected.")).toBeInTheDocument();
-    expect(screen.getByText(/SyntheticDevelopment \(development-only operator keys\)/)).toBeInTheDocument();
+    // The assurance mode is a code: rendered from the catalog, not as the Authority's English text (C14).
+    expect(screen.getByText(/^Synthetic development evidence: development-only operator keys/)).toBeInTheDocument();
     expect(screen.getByTestId("fingerprint")).toHaveTextContent(SHA.slice(0, 16));
   });
 
