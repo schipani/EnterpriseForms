@@ -79,7 +79,7 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
     throw new ConsoleApiError(
       response.status,
       typeof parsed["errorCode"] === "string" ? parsed["errorCode"] : `HTTP_${response.status}`,
-      typeof parsed["detail"] === "string" ? parsed["detail"] : "The request was refused.",
+      typeof parsed["detail"] === "string" ? parsed["detail"] : "",
       parsed["retryable"] === true,
       typeof parsed["correlationId"] === "string" ? parsed["correlationId"] : undefined,
     );
