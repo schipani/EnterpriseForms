@@ -45,6 +45,16 @@ describe("presentError (Phase C14 §3.3)", () => {
     expect(range.reasonText).not.toContain("{maximum}");
   });
 
+  it("shows a code parameter by its catalogued name (a contrast pair) and formats decimal ratios", () => {
+    setLanguageSource({ ...fixed("fr"), formatNumber: (value) => String(value).replace(".", ",") });
+    const contrast = presentError(failure(422, "THEME_CONTRAST_FAILED", { title: "THEME_CONTRAST_FAILED", reason: "CONTRAST_PAIR_BELOW_MINIMUM", reason_parameters: { pairKey: "primaryButtonText", ratio: "2.9", required: "4.5", failedPairCount: 2 } }));
+    expect(contrast.reasonText).toContain(errorText.textIn("fr")("errors.parameter.pairKey.primaryButtonText"));
+    expect(contrast.reasonText).toContain("2,9");
+    expect(contrast.reasonText).toContain("4,5");
+    const unknownPair = presentError(failure(422, "THEME_CONTRAST_FAILED", { title: "THEME_CONTRAST_FAILED", reason: "CONTRAST_PAIR_BELOW_MINIMUM", reason_parameters: { pairKey: "futurePair", ratio: "1", required: "3", failedPairCount: 1 } }));
+    expect(unknownPair.reasonText).toContain("futurePair");
+  });
+
   it("an unknown reason leaves the code's title alone; malformed reasons and parameters are dropped", () => {
     setLanguageSource(fixed("en"));
     const unknown = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", detail: "diagnostic", reason: "NOT_A_KNOWN_REASON", reason_parameters: { maxLength: 200 } }));

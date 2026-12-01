@@ -720,4 +720,11 @@ export const fr = {
   "errors.upload.Expired": "La session de téléversement a expiré. Téléversez le fichier de nouveau.",
   "errors.upload.Failed": "Le téléversement a échoué. Téléversez le fichier de nouveau.",
   "errors.upload.Cancelled": "Le téléversement a été annulé.",
+  "errors.reason.THEME_CONTRAST_FAILED.CONTRAST_PAIR_BELOW_MINIMUM": "Le contraste {pairKey} est de {ratio}:1 ; au moins {required}:1 est requis ({failedPairCount} paires échouent)",
+  "errors.parameter.pairKey.primaryButtonText": "du libellé du bouton principal",
+  "errors.parameter.pairKey.primaryButtonBoundarySurface": "du bouton principal sur la surface",
+  "errors.parameter.pairKey.primaryButtonBoundaryPage": "du bouton principal sur la page",
+  "errors.parameter.pairKey.secondaryButtonText": "du libellé du bouton secondaire",
+  "errors.parameter.pairKey.secondaryButtonBorderSurface": "de la bordure du bouton secondaire sur la surface",
+  "errors.parameter.pairKey.secondaryButtonBorderBackground": "de la bordure du bouton secondaire sur son arrière-plan",
 } as const satisfies Translation<typeof en>;
