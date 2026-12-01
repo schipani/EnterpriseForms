@@ -277,7 +277,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `INVALID_REQUEST` | `FIELD_NOT_DOCUMENT_COLLECTION` | — | This field does not hold documents in this form version | L-BE-TEXT (Documents) |
 | `INVALID_REQUEST` | `FILE_NAME_INVALID` | maxLength:number | A plain file name of 1 to {maxLength} characters is required | L-BE-TEXT (Documents) |
 | `INVALID_REQUEST` | `FILTERS_NOT_SUPPORTED` | — | These filters cannot be used on the security-command timeline | L-BE-TEXT (Audit) |
-| `INVALID_REQUEST` | `FILTER_VALUE_INVALID` | filter:code | The value of the filter {filter} is not valid (filter codes: category, outcome, actorType, kind, state, uploadStatus, recordStatus, status, type, severity and the other list filters) | L-BE-TEXT (Audit) |
+| `INVALID_REQUEST` | `FILTER_VALUE_INVALID` | filter:code | The value of the filter {filter} is not valid (filter codes: action, category, outcome, entityType (audit explorer); kind, state (security-command timeline); uploadStatus, formAccess, formStatus (dashboard); recordStatus (My Records); status (approvals, incidents); role, signInStatus, membershipState (member directory); incidentType, severity (incidents)) | L-BE-TEXT (Audit) |
 | `INVALID_REQUEST` | `FORM_SCOPE_INVALID` | — | A whole-form export names one form and no individual records | L-BE-TEXT (Exports) |
 | `INVALID_REQUEST` | `IDEMPOTENCY_KEY_TOO_LONG` | — | The request key is too long; reload and try again | L-BE-TEXT (Teams) |
 | `INVALID_REQUEST` | `IDENTIFIER_FILTER_EMPTY` | — | An identifier filter cannot be empty | L-BE-TEXT (Audit) |
@@ -490,7 +490,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `SEARCH_REQUEST_INVALID` | `CONDITION_VALUE_REQUIRED` | conditionNumber:number | Condition {conditionNumber}: enter a value | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `CONDITION_VALUE_TYPE_UNKNOWN` | conditionNumber:number | Condition {conditionNumber}: the kind of value is not known | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `CURSOR_REQUIRED` | — | The next page cannot be loaded; run the search again | L-BE-TEXT (Search) |
-| `SEARCH_REQUEST_INVALID` | `FILTER_VALUE_INVALID` | filter:code | The value of the filter {filter} is not valid (filter codes: category, outcome, actorType, kind, state, uploadStatus, recordStatus, status, type, severity and the other list filters) | L-BE-TEXT (Search) |
+| `SEARCH_REQUEST_INVALID` | `FILTER_VALUE_INVALID` | filter:code | The value of the filter {filter} is not valid (filter code: recordStatus) | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `FORM_REQUIRED` | — | Select a form: advanced search runs over one form | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `PAGE_SIZE_NOT_OFFERED` | — | Show 10, 25, 50 or 100 results per page | L-BE-TEXT (Search) |
 | `SEARCH_REQUEST_INVALID` | `REQUEST_BODY_REQUIRED` | — | The search request is empty | L-BE-TEXT (Search) |
@@ -1099,9 +1099,12 @@ Producers: the Authorization Authority (`src/authority`, codes in `Authorization
 integers or ISO 8601 instants) beside the deprecated English: `consequenceItems` beside `consequences` (membership request detail,
 membership approval and Security Administrator provisioning responses), `warningItems` beside `warnings` (onboarding and owner recovery
 create/dry-run responses), `keyCustody.detailCode` beside `keyCustody.detail`, `coverageStatementCode` beside an attestation's
-`coverageStatement`, and `approvalAssuranceMode` / `evidenceAssuranceMode` beside every `approvalAssurance` / `evidenceAssurance`. Parameters
-named `subjectIdentifier`, `issuerUri`, `organizationDisplayName` and `incidentReference` are identity or directory values already shown
-to the operator (user content, shown as given); `role` is `None` or `Designer`; `assuranceMode` is an assurance mode code.
+`coverageStatement`, and `approvalAssuranceMode` / `evidenceAssuranceMode` beside every `approvalAssurance` / `evidenceAssurance` (the mode is stated by
+its producer — `OperatorApprovalVerifier`, `PlatformOperatorPolicy`, `DPlusRecoveryApprovalVerifier` — and is never derived from the
+English). Parameters named `subjectIdentifier`, `issuerUri`, `organizationDisplayName` and `incidentReference` are free text: identity
+or directory values and operator-entered references already shown to the operator (user content, display-only, shown as given,
+never translated or read as a code, always rendered as plain text and never as markup); `role` is `None` or `Designer`;
+`assuranceMode` is an assurance mode code.
 
 | Code | Kind | Parameters | English meaning | Producer |
 |---|---|---|---|---|

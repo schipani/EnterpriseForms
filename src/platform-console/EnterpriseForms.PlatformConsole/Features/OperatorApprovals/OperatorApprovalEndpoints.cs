@@ -18,11 +18,8 @@ public sealed record ApprovalStatusView(
     string? RefusalDetail,
     string StatementSha256,
     string EvidenceAssurance,
-    Guid CorrelationId)
-{
-    /// <summary>C14: the stable evidence assurance mode (SyntheticDevelopment or None); <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
-    public string? EvidenceAssuranceMode => AuthorizationAuthority.Contracts.V1.AssuranceModes.Of(EvidenceAssurance);
-}
+    string? EvidenceAssuranceMode,
+    Guid CorrelationId);
 
 /// <summary>
 /// PG-070 "Operator approvals" API (feature owner: Platform administration / Security). Every endpoint needs a live console session
@@ -61,7 +58,7 @@ public static class OperatorApprovalEndpoints
         group.MapGet("/organizations/{organizationId:guid}/membership-requests/{requestId:guid}/approval-status", static async Task<Ok<ApprovalStatusView>> (Guid organizationId, Guid requestId, HttpContext http, OperatorDecisionService decisions, CancellationToken cancellationToken) =>
             {
                 var preview = await decisions.PreviewAsync(http, RequireOperatorSession.Current(http), organizationId, requestId, cancellationToken).ConfigureAwait(false);
-                return TypedResults.Ok(new ApprovalStatusView(preview.RequestId, preview.OrganizationId, preview.ApprovalsRecorded, preview.ApprovalsRequired, preview.Eligible, preview.RefusalCode, preview.RefusalDetail, preview.StatementSha256, preview.EvidenceAssurance, preview.CorrelationId));
+                return TypedResults.Ok(new ApprovalStatusView(preview.RequestId, preview.OrganizationId, preview.ApprovalsRecorded, preview.ApprovalsRequired, preview.Eligible, preview.RefusalCode, preview.RefusalDetail, preview.StatementSha256, preview.EvidenceAssurance, preview.EvidenceAssuranceMode, preview.CorrelationId));
             })
             .WithName("GetMembershipApprovalStatus")
             .WithSummary("Pending approval status (approvals recorded of required) and whether the signed-in operator can approve now.");

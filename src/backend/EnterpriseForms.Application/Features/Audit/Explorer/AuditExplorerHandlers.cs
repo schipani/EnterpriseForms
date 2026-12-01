@@ -85,7 +85,7 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
     public static AuditExplorerQuery Normalize(DateTimeOffset? from, DateTimeOffset? to, Guid? actorUserId, string? action, string? category, string? outcome, string? entityType, Guid? entityId, Guid? formRecordId, Guid? correlationId,
         bool? excludeAuditAccess, int? pageSize)
     {
-        static string? Checked(string? value, Regex pattern, string name)
+        static string? Checked(string? value, Regex pattern, string filter, string name)
         {
             if (string.IsNullOrWhiteSpace(value))
             {
@@ -93,7 +93,7 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
             }
 
             var trimmed = value.Trim();
-            return pattern.IsMatch(trimmed) ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "invalid " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", name) };
+            return pattern.IsMatch(trimmed) ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "invalid " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", filter) };
         }
 
         if (from is { } f && to is { } t && t <= f)
@@ -108,8 +108,8 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
 
         static Guid? NonEmpty(Guid? id) => id == Guid.Empty ? throw new BusinessException("INVALID_REQUEST", 422, "an identifier filter must not be empty") { Reason = ErrorReason.Of("IDENTIFIER_FILTER_EMPTY") } : id;
 
-        return new AuditExplorerQuery(from?.ToUniversalTime(), to?.ToUniversalTime(), NonEmpty(actorUserId), Checked(action, ActionPattern(), "action"), Checked(category, WordPattern(), "category"), Checked(outcome, WordPattern(), "outcome"),
-            Checked(entityType, EntityTypePattern(), "entity type"), NonEmpty(entityId), NonEmpty(formRecordId), NonEmpty(correlationId), excludeAuditAccess ?? false, pageSize ?? AuditExplorerQuery.DefaultPageSize);
+        return new AuditExplorerQuery(from?.ToUniversalTime(), to?.ToUniversalTime(), NonEmpty(actorUserId), Checked(action, ActionPattern(), "action", "action"), Checked(category, WordPattern(), "category", "category"), Checked(outcome, WordPattern(), "outcome", "outcome"),
+            Checked(entityType, EntityTypePattern(), "entityType", "entity type"), NonEmpty(entityId), NonEmpty(formRecordId), NonEmpty(correlationId), excludeAuditAccess ?? false, pageSize ?? AuditExplorerQuery.DefaultPageSize);
     }
 
     public async Task<AuditExplorerPageResponse> SearchAsync(RequestContext context, AuditExplorerQuery query, string? cursor, CancellationToken cancellationToken)

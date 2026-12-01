@@ -46,8 +46,8 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
 
     public static SecurityIncidentListQuery Normalize(string? search, string? type, string? severity, string? status, DateTimeOffset? from, DateTimeOffset? before, int? pageSize, bool assignedToMe = false)
     {
-        static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
-            string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", name) };
+        static string? Allowed(string? value, IReadOnlyList<string> allowed, string filter, string name) =>
+            string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", filter) };
 
         var text = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         if (text is { Length: > 64 })
@@ -60,7 +60,7 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             throw new BusinessException("INVALID_REQUEST", 422, "the end date must be after the start date") { Reason = ErrorReason.Of("PERIOD_END_BEFORE_START") };
         }
 
-        return new SecurityIncidentListQuery(text, Allowed(type, SecurityIncidentTypes.All, "incident type"), Allowed(severity, SecurityIncidentSeverities.All, "severity"), Allowed(status, SecurityIncidentStatuses.All, "status"), from, before, OffsetPageCursor.ClampPageSize(pageSize), assignedToMe);
+        return new SecurityIncidentListQuery(text, Allowed(type, SecurityIncidentTypes.All, "incidentType", "incident type"), Allowed(severity, SecurityIncidentSeverities.All, "severity", "severity"), Allowed(status, SecurityIncidentStatuses.All, "status", "status"), from, before, OffsetPageCursor.ClampPageSize(pageSize), assignedToMe);
     }
 
     public async Task<SecurityIncidentPageResponse> ListAsync(RequestContext context, SecurityIncidentListQuery query, string? continuationToken, CancellationToken cancellationToken)

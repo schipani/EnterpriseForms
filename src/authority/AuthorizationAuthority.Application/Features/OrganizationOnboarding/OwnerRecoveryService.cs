@@ -908,7 +908,7 @@ public sealed partial class OwnerRecoveryService(
         }
 
         var next = page.Rows.Count > limit ? OrganizationOnboardingService.WriteCursor(rows[^1].Case.CaseOpenedOn.UtcTicks.ToString(CultureInfo.InvariantCulture), rows[^1].Case.OrganizationOwnerRecoveryCaseId, binding) : null;
-        return new OwnerRecoveryPage(items, page.TotalCount, next, limit, status, (long)policy.RecoveryWaitingPeriod.TotalSeconds, platformPolicy.Assurance, correlationId);
+        return new OwnerRecoveryPage(items, page.TotalCount, next, limit, status, (long)policy.RecoveryWaitingPeriod.TotalSeconds, platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
     }
 
     /// <summary>The case, its frozen statement, owners, evidence and approvals. Discloses identities and evidence, so the view is audited on the organization's audit stream before it is returned.</summary>
@@ -983,7 +983,7 @@ public sealed partial class OwnerRecoveryService(
             approvals.Select(a => new OwnerRecoveryApprovalView(a.OrganizationOwnerRecoveryApprovalId, a.PlatformOperatorId, operators.TryGetValue(a.PlatformOperatorId, out var o) ? o.OperatorDisplayName : "Unknown operator",
                 a.PlatformOperatorId == me.PlatformOperatorId, a.ApprovalJustificationText, a.ApprovalRecordedOn, a.ApprovalStateName, a.ApprovalClosureReasonName)).ToList(),
             recorded, RequiredApprovals, objection, recoveryCase.RecoveryStatementJson, Convert.ToHexStringLower(recoveryCase.RecoveryStatementSha256), activation, eligibility, recoveryCase.CaseRowRevision,
-            platformPolicy.Assurance, correlationId);
+            platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
     }
 
     // ---- validation and shared rules ----
@@ -1280,7 +1280,7 @@ public sealed partial class OwnerRecoveryService(
     private OwnerRecoveryDecisionResponse Response(bool dryRun, AuthorityException? refusal, OrganizationOwnerRecoveryCase recoveryCase, string decision, string statementJson, string statementSha256, string outcome,
         List<OrganizationOwnerRecoveryApproval> approvals, Guid? commandId, bool replayed, DateTimeOffset now, Guid correlationId) =>
         new(dryRun, refusal is null, refusal?.ErrorCode, refusal?.Detail, recoveryCase.OrganizationOwnerRecoveryCaseId, recoveryCase.OrganizationId, decision, statementJson, statementSha256, outcome, Recorded(approvals),
-            RequiredApprovals, recoveryCase.RecoveryStateName, DisplayState(recoveryCase, Recorded(approvals), now, null), commandId, null, replayed, platformPolicy.Assurance, correlationId);
+            RequiredApprovals, recoveryCase.RecoveryStateName, DisplayState(recoveryCase, Recorded(approvals), now, null), commandId, null, replayed, platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
 
     private static object Detail(DecisionContext c, string decision, VerifiedOperatorEvidence evidence, object extra) => new
     {
