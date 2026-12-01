@@ -1,26 +1,37 @@
 import type { DocumentSummaryResponse } from "@enterpriseforms/api-client";
 import { DOWNLOAD_PATH, resolvePath, useApi, useRuntime } from "@enterpriseforms/app-runtime";
 import type { LayoutUploadPolicy } from "@enterpriseforms/form-renderer";
+import { uploadFailureText } from "@enterpriseforms/upload-manager";
 import { ActionIcons, Badge, Button, buttonClass, Card, DataTable, Dialog, LoadingBlock, ProgressBar, RowActions, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { phaseTone, useUploadItems } from "../../jobs";
 import { ErrorPanel } from "../../support";
+import { lookup, t as text, useText } from "../i18n";
 
-const formatBytes = (bytes: number | string) => {
+/** A size in the viewer's number format (B, KB, MB with one decimal). */
+export const formatBytes = (bytes: number | string) => {
   const value = Number(bytes);
-  return value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  const number = (amount: number, digits: number) => getActiveFormatter().number(Number(amount.toFixed(digits)), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return value < 1024 ? text("documents.size.bytes", { value: number(value, 0) }) : value < 1024 * 1024 ? text("documents.size.kilobytes", { value: number(value / 1024, 1) }) : text("documents.size.megabytes", { value: number(value / (1024 * 1024), 1) });
 };
+
+/** The label of a code (upload phase, document state, scan verdict); an unknown code is shown as itself. */
+const codeText = (prefix: "documents.phase" | "documents.state" | "documents.scan" | "documents.versionState", code: string) => lookup(`${prefix}.${code}`) ?? code;
+
+/** `lang`/`dir` of the collection label when it is form content in a known language (the form display language). */
+export type LabelAttributes = { lang?: string | undefined; dir?: "ltr" | "rtl" | "auto" | undefined };
 
 /**
  * PG-020 document collection on a record: concurrent uploads with progress (durable across navigation via the
  * app-shell upload manager), listing, authorized download (browser-native, server-decrypted), version history, remove.
  * A document is only shown as Ready when the server committed its verified version.
  */
-export function DocumentCollection({ formRecordId, fieldDefinitionId, label, documents, policy, canEdit, contentRevision, editLayoutVersionId = null, onChanged, replaceableIds = [] }: { formRecordId: string; fieldDefinitionId: string; label: string; documents: readonly DocumentSummaryResponse[]; policy: LayoutUploadPolicy | undefined; canEdit: boolean; contentRevision: number; editLayoutVersionId?: string | null; onChanged: () => void; replaceableIds?: readonly string[] }) {
+export function DocumentCollection({ formRecordId, fieldDefinitionId, label, labelAttributes, documents, policy, canEdit, contentRevision, editLayoutVersionId = null, onChanged, replaceableIds = [] }: { formRecordId: string; fieldDefinitionId: string; label: string; labelAttributes?: LabelAttributes | undefined; documents: readonly DocumentSummaryResponse[]; policy: LayoutUploadPolicy | undefined; canEdit: boolean; contentRevision: number; editLayoutVersionId?: string | null; onChanged: () => void; replaceableIds?: readonly string[] }) {
   // C10 WP8-B: a share recipient may replace only the documents the authority lists for them (advisory; the server decides).
   const mayReplace = (fileAttachmentId: string) => canEdit || replaceableIds.includes(fileAttachmentId);
   useFormatter();
+  const t = useText();
   const { uploads } = useRuntime();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -37,6 +48,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
   const maxBytes = policy?.maxFileSizeBytes ?? 500 * 1024 * 1024;
   const allowed = policy?.allowedContentTypes ?? [];
   const activeDocuments = documents.filter((document) => document.attachmentLifecycleState !== "Removed");
+  const labelNode = <bdi {...(labelAttributes?.lang ? { lang: labelAttributes.lang } : {})} dir={labelAttributes?.dir ?? "auto"}>{label}</bdi>;
 
   // Re-read the projection whenever another upload becomes Ready (server-committed). The callback is kept in a ref
   // so a parent re-render does not retrigger the effect.
@@ -56,14 +68,15 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
     }
   }, [layoutChangedCount]);
 
+  const typeProblem = (file: File) => t("documents.rejected.type", { fileName: file.name, type: file.type || t("documents.rejected.unknownType") });
   /** Replace = a new immutable version of an existing document through the same upload pipeline (B-05). */
   const acceptReplacement = (file: File, target: DocumentSummaryResponse) => {
     if (file.size > maxBytes) {
-      setRejected([`${file.name}: larger than ${formatBytes(maxBytes)}`]);
+      setRejected([t("documents.rejected.tooLarge", { fileName: file.name, maxSize: formatBytes(maxBytes) })]);
       return;
     }
     if (allowed.length > 0 && !allowed.includes(file.type)) {
-      setRejected([`${file.name}: type ${file.type || "unknown"} is not allowed`]);
+      setRejected([typeProblem(file)]);
       return;
     }
     setRejected([]);
@@ -76,11 +89,11 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
     const remaining = maxFiles - activeDocuments.length - items.filter((item) => item.phase !== "Ready" && item.phase !== "Rejected" && item.phase !== "Failed" && item.phase !== "Cancelled").length;
     for (const file of list) {
       if (accepted.length >= remaining) {
-        problems.push(`${file.name}: the collection allows at most ${maxFiles} files`);
+        problems.push(t("documents.rejected.tooMany", { fileName: file.name, maxFiles }));
       } else if (file.size > maxBytes) {
-        problems.push(`${file.name}: larger than ${formatBytes(maxBytes)}`);
+        problems.push(t("documents.rejected.tooLarge", { fileName: file.name, maxSize: formatBytes(maxBytes) }));
       } else if (allowed.length > 0 && !allowed.includes(file.type)) {
-        problems.push(`${file.name}: type ${file.type || "unknown"} is not allowed`);
+        problems.push(typeProblem(file));
       } else {
         accepted.push(file);
       }
@@ -107,12 +120,24 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
     },
   });
 
+  // The card title keeps the label as its own bidi-isolated element (form content) around the interface-language count.
+  const titleText = policy ? t("documents.collection.titleOfMax", { label: "\u0000", count: activeDocuments.length, max: maxFiles }) : t("documents.collection.title", { label: "\u0000", count: activeDocuments.length });
+  const [titleBefore, titleAfter] = titleText.split("\u0000") as [string, string | undefined];
+
   return (
-    <Card title={`${label} (${activeDocuments.length}${policy ? ` of ${maxFiles}` : ""})`}>
+    <Card
+      title={
+        <>
+          {titleBefore}
+          {labelNode}
+          {titleAfter ?? ""}
+        </>
+      }
+    >
       {canEdit ? (
         <div
           role="group"
-          aria-label={`Upload to ${label}`}
+          aria-label={t("documents.upload.group", { label })}
           onDragOver={(event) => {
             event.preventDefault();
             setDragging(true);
@@ -121,18 +146,16 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
           onDrop={onDrop}
           className={`flex flex-col items-start gap-2 rounded-control border-2 border-dashed p-4 ${dragging ? "border-primary bg-page" : "border-input"}`}
         >
-          <p className="text-sm">Drop files here, or</p>
+          <p className="text-sm">{t("documents.upload.drop")}</p>
           <Button variant="secondary" size="sm" onClick={() => input.current?.click()}>
-            Choose files
+            {t("documents.upload.choose")}
           </Button>
-          <input ref={input} type="file" multiple className="sr-only" aria-label={`Choose files for ${label}`} accept={allowed.join(",") || undefined} onChange={(event) => { if (event.target.files) { accept(event.target.files); } event.target.value = ""; }} />
-          <p className="text-xs text-muted">
-            Up to {maxFiles} files, {formatBytes(maxBytes)} each{allowed.length > 0 ? `; types: ${allowed.join(", ")}` : ""}. Files are scanned and encrypted before they become available.
-          </p>
+          <input ref={input} type="file" multiple className="sr-only" aria-label={t("documents.upload.chooseFor", { label })} accept={allowed.join(",") || undefined} onChange={(event) => { if (event.target.files) { accept(event.target.files); } event.target.value = ""; }} />
+          <p className="text-xs text-muted">{allowed.length > 0 ? t("documents.upload.limitsWithTypes", { maxFiles, maxSize: formatBytes(maxBytes), types: allowed.join(", ") }) : t("documents.upload.limits", { maxFiles, maxSize: formatBytes(maxBytes) })}</p>
         </div>
       ) : null}
       {rejected.length > 0 ? (
-        <StatusMessage tone="warning" title="Some files were not added">
+        <StatusMessage tone="warning" title={t("documents.rejected.title")}>
           <ul className="list-disc pl-5">
             {rejected.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -141,24 +164,25 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
         </StatusMessage>
       ) : null}
       {items.length > 0 ? (
-        <ul className="flex flex-col gap-2" aria-label="Uploads in progress">
+        <ul className="flex flex-col gap-2" aria-label={t("documents.uploads.label")}>
           {items.map((item) => (
             <li key={item.clientUploadId} className="rounded-control border border-line p-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium">
                   {item.fileName}
-                  {item.replacesFileAttachmentId ? <span className="ml-2 text-xs text-muted">(new version)</span> : null}
+                  {item.replacesFileAttachmentId ? <span className="ml-2 text-xs text-muted">{t("documents.uploads.newVersion")}</span> : null}
                 </span>
-                <Badge tone={phaseTone(item.phase)}>{item.phase === "Processing" ? `Scanning/encrypting (${item.processingStage ?? "queued"})` : item.phase}</Badge>
+                <Badge tone={phaseTone(item.phase)}>{item.phase === "Processing" ? t("documents.uploads.processing", { stage: item.processingStage ?? t("documents.uploads.queuedStage") }) : codeText("documents.phase", item.phase)}</Badge>
               </div>
-              {item.phase !== "Ready" ? <ProgressBar label={`${item.fileName} transfer`} value={item.transferredBytes} max={item.sizeBytes} /> : null}
-              {item.errorCode ? <p className="text-sm text-danger">{item.errorCode}{item.errorDetail ? `: ${item.errorDetail}` : ""}</p> : null}
+              {item.phase !== "Ready" ? <ProgressBar label={t("documents.uploads.transfer", { fileName: item.fileName })} value={item.transferredBytes} max={item.sizeBytes} /> : null}
+              {/* Phase C14 §3.3: the failure is rendered from its stable code; server diagnostic text is never shown. */}
+              {item.errorCode ? <p className="text-sm text-danger">{uploadFailureText(item.errorCode)}</p> : null}
               <div className="mt-1 flex gap-2">
-                {item.phase === "Failed" && item.hasBytes ? <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>Retry</Button> : null}
-                {item.phase === "Paused" && item.hasBytes ? <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>Resume</Button> : null}
-                {item.phase === "Queued" || item.phase === "Transferring" || item.phase === "Starting" ? <Button size="sm" variant="secondary" onClick={() => uploads.pause(item.clientUploadId)}>Pause</Button> : null}
-                {item.phase === "Queued" || item.phase === "Transferring" || item.phase === "Starting" || item.phase === "Paused" ? <Button size="sm" variant="secondary" onClick={() => uploads.cancel(item.clientUploadId)}>Cancel</Button> : null}
-                {item.phase === "Ready" || item.phase === "Rejected" || item.phase === "Failed" || item.phase === "Cancelled" ? <Button size="sm" variant="ghost" onClick={() => uploads.dismiss(item.clientUploadId)}>Dismiss</Button> : null}
+                {item.phase === "Failed" && item.hasBytes ? <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>{t("documents.uploads.retry")}</Button> : null}
+                {item.phase === "Paused" && item.hasBytes ? <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>{t("documents.uploads.resume")}</Button> : null}
+                {item.phase === "Queued" || item.phase === "Transferring" || item.phase === "Starting" ? <Button size="sm" variant="secondary" onClick={() => uploads.pause(item.clientUploadId)}>{t("documents.uploads.pause")}</Button> : null}
+                {item.phase === "Queued" || item.phase === "Transferring" || item.phase === "Starting" || item.phase === "Paused" ? <Button size="sm" variant="secondary" onClick={() => uploads.cancel(item.clientUploadId)}>{t("documents.uploads.cancel")}</Button> : null}
+                {item.phase === "Ready" || item.phase === "Rejected" || item.phase === "Failed" || item.phase === "Cancelled" ? <Button size="sm" variant="ghost" onClick={() => uploads.dismiss(item.clientUploadId)}>{t("documents.uploads.dismiss")}</Button> : null}
               </div>
             </li>
           ))}
@@ -168,24 +192,24 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
         caption={label}
         rowKey={(row) => row.fileAttachmentId}
         rows={activeDocuments}
-        emptyMessage="No documents yet."
+        emptyMessage={t("documents.table.empty")}
         columns={[
-          { key: "name", header: "File", isRowHeader: true, render: (row) => row.originalFileName },
-          { key: "type", header: "Type", render: (row) => row.detectedContentType },
-          { key: "size", header: "Size", render: (row) => formatBytes(row.plaintextSizeBytes) },
-          { key: "version", header: "Version", render: (row) => `v${row.currentVersionNumber}` },
-          { key: "scan", header: "Scan", render: (row) => <Badge tone={row.scanVerdict === "Clean" ? "success" : "danger"}>{row.scanVerdict}</Badge> },
-          { key: "state", header: "State", render: (row) => <Badge tone={row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest ? "success" : "warning"}>{row.inAcceptedManifest ? row.attachmentLifecycleState : "Not in verified manifest"}</Badge> },
-          { key: "uploaded", header: "Uploaded", render: (row) => getActiveFormatter().instant(row.uploadedOn) },
+          { key: "name", header: t("documents.column.file"), isRowHeader: true, render: (row) => row.originalFileName },
+          { key: "type", header: t("documents.column.type"), render: (row) => row.detectedContentType },
+          { key: "size", header: t("documents.column.size"), render: (row) => formatBytes(row.plaintextSizeBytes) },
+          { key: "version", header: t("documents.column.version"), render: (row) => t("documents.version.short", { version: String(row.currentVersionNumber) }) },
+          { key: "scan", header: t("documents.column.scan"), render: (row) => <Badge tone={row.scanVerdict === "Clean" ? "success" : "danger"}>{codeText("documents.scan", row.scanVerdict)}</Badge> },
+          { key: "state", header: t("documents.column.state"), render: (row) => <Badge tone={row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest ? "success" : "warning"}>{row.inAcceptedManifest ? codeText("documents.state", row.attachmentLifecycleState) : t("documents.state.notInManifest")}</Badge> },
+          { key: "uploaded", header: t("documents.column.uploaded"), render: (row) => getActiveFormatter().instant(row.uploadedOn) },
           {
             key: "actions",
-            header: "Actions",
+            header: t("documents.column.actions"),
             isActions: true,
             render: (row) => {
               const ready = row.attachmentLifecycleState === "Ready" && row.inAcceptedManifest;
               const overflow: Array<{ key: string; content: ReactNode }> = [];
               if (ready) {
-                overflow.push({ key: "versions", content: <button type="button" className="w-full text-left" onClick={() => setHistoryTarget(row)}>Versions</button> });
+                overflow.push({ key: "versions", content: <button type="button" className="w-full text-left" onClick={() => setHistoryTarget(row)}>{t("documents.actions.versions")}</button> });
               }
               if (mayReplace(row.fileAttachmentId) && row.attachmentLifecycleState === "Ready") {
                 overflow.push({
@@ -199,25 +223,25 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
                         replaceInput.current?.click();
                       }}
                     >
-                      Replace
+                      {t("documents.actions.replace")}
                     </button>
                   ),
                 });
               }
               if (canEdit) {
-                overflow.push({ key: "remove", content: <button type="button" className="w-full text-left" onClick={() => setRemoveTarget(row)}>Remove</button> });
+                overflow.push({ key: "remove", content: <button type="button" className="w-full text-left" onClick={() => setRemoveTarget(row)}>{t("documents.actions.remove")}</button> });
               }
               return (
                 <RowActions
-                  overflowLabel={`More actions for ${row.originalFileName}`}
+                  overflowLabel={t("documents.actions.more", { fileName: row.originalFileName })}
                   primary={
                     ready ? (
                       <a href={resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: row.fileAttachmentId })} download={row.originalFileName} className={buttonClass("secondary", "sm")}>
-                        Download
+                        {t("documents.actions.download")}
                       </a>
                     ) : (
                       <Button size="sm" variant="secondary" onClick={() => setHistoryTarget(row)}>
-                        Versions
+                        {t("documents.actions.versions")}
                       </Button>
                     )
                   }
@@ -233,7 +257,7 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
           ref={replaceInput}
           type="file"
           className="sr-only"
-          aria-label={`Choose the replacement file for ${replaceTarget?.originalFileName ?? "the selected document"}`}
+          aria-label={replaceTarget ? t("documents.replace.choose", { fileName: replaceTarget.originalFileName }) : t("documents.replace.chooseSelected")}
           accept={allowed.join(",") || undefined}
           onChange={(event) => {
             const file = event.target.files?.[0];
@@ -248,21 +272,21 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
       <Dialog
         open={removeTarget !== null}
         onOpenChange={(open) => (open ? undefined : setRemoveTarget(null))}
-        title={`Remove ${removeTarget?.originalFileName ?? "document"}`}
-        description="The document is unlinked from the verified record content; its versions are retained for audit and recovery."
+        title={removeTarget ? t("documents.remove.title", { fileName: removeTarget.originalFileName }) : t("documents.remove.titleGeneric")}
+        description={t("documents.remove.description")}
         locked={remove.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={() => setRemoveTarget(null)} disabled={remove.isPending}>
-              Cancel
+              {t("documents.remove.cancel")}
             </Button>
             <Button variant="danger" icon={ActionIcons.delete} busy={remove.isPending} disabled={reason.trim().length < 3} onClick={() => removeTarget && remove.mutate(removeTarget)}>
-              Remove document
+              {t("documents.remove.confirm")}
             </Button>
           </>
         }
       >
-        <TextInput label="Reason" value={reason} required maxLength={500} onChange={(event) => setReason(event.target.value)} />
+        <TextInput label={t("documents.remove.reason")} value={reason} required maxLength={500} onChange={(event) => setReason(event.target.value)} />
         {remove.isError ? <ErrorPanel error={remove.error} /> : null}
       </Dialog>
       {historyTarget ? <VersionHistoryDialog formRecordId={formRecordId} document={historyTarget} onClose={() => setHistoryTarget(null)} /> : null}
@@ -272,25 +296,26 @@ export function DocumentCollection({ formRecordId, fieldDefinitionId, label, doc
 
 function VersionHistoryDialog({ formRecordId, document, onClose }: { formRecordId: string; document: DocumentSummaryResponse; onClose: () => void }) {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const detail = useQuery({ queryKey: ["documents", formRecordId, document.fileAttachmentId], queryFn: () => api.documents.get(formRecordId, document.fileAttachmentId).then((r) => r.result) });
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())} title={`Versions of ${document.originalFileName}`} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
-      {detail.isPending ? <LoadingBlock label="Loading versions" /> : null}
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())} title={t("documents.history.title", { fileName: document.originalFileName })} footer={<Button variant="secondary" onClick={onClose}>{t("documents.history.close")}</Button>}>
+      {detail.isPending ? <LoadingBlock label={t("documents.history.loading")} /> : null}
       {detail.isError ? <ErrorPanel error={detail.error} onRetry={() => void detail.refetch()} /> : null}
       {detail.data ? (
         <DataTable
-          caption="Document versions"
+          caption={t("documents.history.caption")}
           rowKey={(row) => row.fileAttachmentVersionId}
           rows={detail.data.versions}
           columns={[
-            { key: "v", header: "Version", isRowHeader: true, render: (row) => `v${row.versionNumber}` },
-            { key: "name", header: "File", render: (row) => row.originalFileName },
-            { key: "size", header: "Size", render: (row) => formatBytes(row.plaintextSizeBytes) },
-            { key: "scan", header: "Scanner", render: (row) => `${row.scanVerdict} (${row.scannerName})` },
-            { key: "state", header: "State", render: (row) => <Badge tone={row.versionState === "Current" ? "success" : row.versionState === "Processed" ? "warning" : "neutral"}>{row.versionState === "Processed" ? "Processed (not committed)" : row.versionState}</Badge> },
-            { key: "uploaded", header: "Uploaded", render: (row) => getActiveFormatter().instant(row.uploadedOn) },
-            { key: "dl", header: "Actions", isActions: true, render: (row) => (row.versionState !== "Processed" ? <a href={`${resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: document.fileAttachmentId })}?versionNumber=${row.versionNumber}`} download={row.originalFileName} className="underline underline-offset-4">Download v{row.versionNumber}</a> : null) },
+            { key: "v", header: t("documents.column.version"), isRowHeader: true, render: (row) => t("documents.version.short", { version: String(row.versionNumber) }) },
+            { key: "name", header: t("documents.column.file"), render: (row) => row.originalFileName },
+            { key: "size", header: t("documents.column.size"), render: (row) => formatBytes(row.plaintextSizeBytes) },
+            { key: "scan", header: t("documents.column.scanner"), render: (row) => t("documents.scan.withScanner", { verdict: codeText("documents.scan", row.scanVerdict), scanner: row.scannerName }) },
+            { key: "state", header: t("documents.column.state"), render: (row) => <Badge tone={row.versionState === "Current" ? "success" : row.versionState === "Processed" ? "warning" : "neutral"}>{codeText("documents.versionState", row.versionState)}</Badge> },
+            { key: "uploaded", header: t("documents.column.uploaded"), render: (row) => getActiveFormatter().instant(row.uploadedOn) },
+            { key: "dl", header: t("documents.column.actions"), isActions: true, render: (row) => (row.versionState !== "Processed" ? <a href={`${resolvePath(DOWNLOAD_PATH, { formRecordId, fileAttachmentId: document.fileAttachmentId })}?versionNumber=${row.versionNumber}`} download={row.originalFileName} className="underline underline-offset-4">{t("documents.history.download", { version: String(row.versionNumber) })}</a> : null) },
           ]}
         />
       ) : null}
