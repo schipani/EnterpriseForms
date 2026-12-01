@@ -149,7 +149,7 @@ export function AuditWithheldPolicy({ policyCode, serverPolicy }: { policyCode?:
 
 /**
  * A server statement by its code (`orderingStatementCode`, `evidenceStatementCode`, `accessEvidence.statementCode`), rendered from
- * `audit.statement.<CODE>`. `trustNoteCode` is rendered the same way. An absent or unknown code keeps the server sentence,
+ * the shared `auditStatementText` (audit/timeline statements) or `statementText` (incl. the record-activity `trustNoteCode`). An absent or unknown code keeps the server sentence,
  * marked English.
  */
 export function AuditStatement({ code, text }: { code?: string | null | undefined; text: string }) {
