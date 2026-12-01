@@ -1712,6 +1712,21 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("modified_on");
 
+                    b.Property<string>("NameSourceLanguageCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("en")
+                        .HasColumnName("name_source_language_code");
+
+                    b.Property<long>("NameTranslationsRevision")
+                        .ValueGeneratedOnAdd()
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("name_translations_revision");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -1724,6 +1739,9 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                     b.HasKey("FormDefinitionId");
 
+                    b.HasAlternateKey("TenantId", "FormDefinitionId")
+                        .HasName("uq_form_definitions_tenant_definition");
+
                     b.HasIndex("TenantId", "FormDefinitionName")
                         .HasDatabaseName("ix_form_definitions_tenant_name");
 
@@ -1731,7 +1749,96 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_form_definitions_lifecycle", "lifecycle_status IN ('Active','Archived','Deleted')");
 
+                            t.HasCheckConstraint("ck_form_definitions_name_source_language", "name_source_language_code IN ('en','fr','es','it','zh-Hans','de','pt','ar','hi','ru')");
+
+                            t.HasCheckConstraint("ck_form_definitions_name_translations_revision_positive", "name_translations_revision >= 1");
+
                             t.HasCheckConstraint("ck_form_definitions_version_behavior", "version_behavior IN ('Historical','Latest','Hybrid')");
+                        });
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinitionTranslation", b =>
+                {
+                    b.Property<Guid>("FormDefinitionTranslationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_translation_id");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on");
+
+                    b.Property<Guid>("FormDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_definition_id");
+
+                    b.Property<string>("LanguageCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("language_code");
+
+                    b.Property<Guid>("ModifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("modified_by_user_id");
+
+                    b.Property<DateTimeOffset>("ModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_on");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TranslatedFormDefinitionDescription")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("translated_form_definition_description");
+
+                    b.Property<string>("TranslatedFormDefinitionName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("translated_form_definition_name");
+
+                    b.Property<Guid?>("TranslationRemovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("translation_removed_by_user_id");
+
+                    b.Property<DateTimeOffset?>("TranslationRemovedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("translation_removed_on");
+
+                    b.Property<string>("TranslationSourceDigest")
+                        .IsRequired()
+                        .HasColumnType("character(64)")
+                        .HasColumnName("translation_source_digest");
+
+                    b.HasKey("FormDefinitionTranslationId");
+
+                    b.HasIndex("FormDefinitionId", "LanguageCode")
+                        .IsUnique()
+                        .HasDatabaseName("uq_form_definition_translations_active_language")
+                        .HasFilter("translation_removed_on IS NULL");
+
+                    b.HasIndex("TenantId", "FormDefinitionId")
+                        .HasDatabaseName("ix_form_definition_translations_tenant_definition");
+
+                    b.ToTable("form_definition_translations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_form_definition_translations_description_present", "translated_form_definition_description IS NULL OR char_length(btrim(translated_form_definition_description)) > 0");
+
+                            t.HasCheckConstraint("ck_form_definition_translations_language", "language_code IN ('en','fr','es','it','zh-Hans','de','pt','ar','hi','ru')");
+
+                            t.HasCheckConstraint("ck_form_definition_translations_name_present", "char_length(btrim(translated_form_definition_name)) > 0");
+
+                            t.HasCheckConstraint("ck_form_definition_translations_removal", "(translation_removed_on IS NULL) = (translation_removed_by_user_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_form_definition_translations_source_digest", "translation_source_digest ~ '^[0-9a-f]{64}$'");
                         });
                 });
 
@@ -3577,6 +3684,18 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("error_item_count");
 
+                    b.Property<int>("EvidenceReconciliationAttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("evidence_reconciliation_attempt_count");
+
+                    b.Property<DateTimeOffset?>("EvidenceReconciliationAttemptedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("evidence_reconciliation_attempted_on");
+
+                    b.Property<DateTimeOffset?>("EvidenceReconciliationStoppedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("evidence_reconciliation_stopped_on");
+
                     b.Property<int>("ExcludedItemCount")
                         .HasColumnType("integer")
                         .HasColumnName("excluded_item_count");
@@ -3652,18 +3771,6 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("LedgerReconciledOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ledger_reconciled_on");
-
-                    b.Property<int>("EvidenceReconciliationAttemptCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("evidence_reconciliation_attempt_count");
-
-                    b.Property<DateTimeOffset?>("EvidenceReconciliationAttemptedOn")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("evidence_reconciliation_attempted_on");
-
-                    b.Property<DateTimeOffset?>("EvidenceReconciliationStoppedOn")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("evidence_reconciliation_stopped_on");
 
                     b.Property<string>("MappingConfigurationJson")
                         .HasColumnType("jsonb")
@@ -3810,9 +3917,9 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_import_jobs_erased", "artifacts_erased_on IS NULL OR (terminal_on IS NOT NULL AND sealed_job_seed_bytes IS NULL)");
 
-                            t.HasCheckConstraint("ck_import_jobs_format", "import_source_format IS NULL OR import_source_format IN ('Csv','Json','JsonArchive')");
-
                             t.HasCheckConstraint("ck_import_jobs_evidence_attempts", "evidence_reconciliation_attempt_count >= 0 AND (evidence_reconciliation_attempted_on IS NULL) = (evidence_reconciliation_attempt_count = 0) AND (evidence_reconciliation_attempted_on IS NULL OR terminal_on IS NOT NULL) AND (approved_keyed_item_count IS NULL OR approved_keyed_item_count >= 0) AND (evidence_reconciliation_stopped_on IS NULL OR (terminal_on IS NOT NULL AND authority_import_authorization_id IS NOT NULL))");
+
+                            t.HasCheckConstraint("ck_import_jobs_format", "import_source_format IS NULL OR import_source_format IN ('Csv','Json','JsonArchive')");
 
                             t.HasCheckConstraint("ck_import_jobs_ledger_reconciled", "ledger_reconciled_on IS NULL OR terminal_on IS NOT NULL");
 
@@ -5788,6 +5895,24 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_form_definitions_tenant");
+                });
+
+            modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinitionTranslation", b =>
+                {
+                    b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_form_definition_translations_tenant");
+
+                    b.HasOne("EnterpriseForms.Domain.Features.FormDefinitions.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "FormDefinitionId")
+                        .HasPrincipalKey("TenantId", "FormDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_form_definition_translations_definition");
                 });
 
             modelBuilder.Entity("EnterpriseForms.Domain.Features.FormDefinitions.FormDraft", b =>

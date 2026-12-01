@@ -29,8 +29,9 @@ public sealed partial class FormDesignerHandlers
         var catalogFields = (await scope.GetFieldDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(f => f.FieldDefinitionId);
         var catalogRelationships = (await scope.GetRelationshipDefinitionsAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.FormRelationshipDefinitionId);
         var catalogOptions = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).GroupBy(o => o.FieldDefinitionId).ToDictionary(g => g.Key, g => g.ToList());
-        var snapshot = SnapshotLabels(layout, catalogFields, catalogRelationships, catalogOptions);
-        return new PublishSnapshot(snapshot, FormLayoutCodec.Serialize(snapshot with { LayoutSchemaVersion = FormLayout.CurrentSchemaVersion }), catalogFields);
+        // Phase C14: the snapshot is written as v3 (texts NFC) and must read back with the strict reader before it can be published.
+        var snapshot = FormLayoutCodec.ToCurrentVersion(SnapshotLabels(layout, catalogFields, catalogRelationships, catalogOptions));
+        return new PublishSnapshot(snapshot, CanonicalCurrent(snapshot), catalogFields);
     }
 
     /// <summary>
@@ -84,17 +85,20 @@ public sealed partial class FormDesignerHandlers
             }
 
             snapshot = await SnapshotForPublishAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
-            if (blockedCode is null && currentVersion is not null && FormLayoutCodec.Serialize(FormLayoutCodec.Parse(currentVersion.LayoutJson)) == snapshot.Canonical)
+            if (blockedCode is null && currentVersion is not null && SameAsPublished(currentVersion, snapshot.Canonical))
             {
                 blockedCode = "NO_DRAFT_CHANGES";
                 blocked = "the draft is identical to the current published version; nothing to publish";
             }
         }
 
-        var comparison = FormLayoutComparison.Compare(currentVersion is null ? null : FormLayoutCodec.Parse(currentVersion.LayoutJson), FormLayoutCodec.Parse(snapshot.Canonical));
+        var published = FormLayoutCodec.Parse(snapshot.Canonical);
+        var comparison = FormLayoutComparison.Compare(currentVersion is null ? null : FormLayoutCodec.Parse(currentVersion.LayoutJson), published);
         var records = await PublishRecordImpactAsync(context, definition, cancellationToken).ConfigureAwait(false);
+        // Phase C14 (AC-C14-11, OD-C14-6 A): the draft's source language and per-language completeness; missing translations never block publishing.
         return new PublishImpactResponse(formDefinitionId, draftRevision, currentVersion?.VersionNumber, nextNumber, definition.VersionBehavior, blockedCode is null, blockedCode, blocked,
-            ToResponse(comparison), Notices(comparison), records, PublishDataStatement);
+            ToResponse(comparison), Notices(comparison), records, PublishDataStatement, published.EffectiveSourceLanguage,
+            LayoutTranslationInventory.Completeness(published).Select(c => new TranslationCompletenessResponse(c.LanguageCode, c.TranslatedTextCount, c.TranslatableTextCount)).ToList());
     }
 
     /// <summary>
@@ -210,6 +214,6 @@ public sealed partial class FormDesignerHandlers
         ArgumentNullException.ThrowIfNull(comparison);
         return new LayoutComparisonResponse(comparison.AddedCount, comparison.RemovedCount, comparison.BehaviourChangeCount, comparison.PresentationChangeCount, comparison.HasChanges,
             comparison.Changes.Select(c => new LayoutChangeResponse(c.Target, c.ElementId, c.ChangeType, c.Significance, c.Label, c.SectionTitle,
-                c.Details.Select(d => new LayoutChangeDetailResponse(d.Aspect, d.Significance, d.Before, d.After, d.Subject, d.Tightened)).ToList())).ToList());
+                c.Details.Select(d => new LayoutChangeDetailResponse(d.Aspect, d.Significance, d.Before, d.After, d.Subject, d.Tightened, d.LanguageCode)).ToList())).ToList());
     }
 }

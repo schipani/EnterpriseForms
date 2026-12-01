@@ -81,10 +81,20 @@ public static class LayoutChangeAspects
     public const string RepeatGroup = "RepeatGroup";
     public const string Kind = "Kind";
     public const string Element = "Element";
+
+    // Phase C14 (D9-9a): translation changes (presentation only), each with the translation's language code.
+    public const string SourceLanguage = "SourceLanguage";
+    public const string TitleTranslation = "TitleTranslation";
+    public const string DescriptionTranslation = "DescriptionTranslation";
+    public const string LabelTranslation = "LabelTranslation";
+    public const string HelpTextTranslation = "HelpTextTranslation";
+    public const string PlaceholderTranslation = "PlaceholderTranslation";
+    public const string OptionLabelTranslation = "OptionLabelTranslation";
 }
 
 /// <summary>One changed aspect; <see cref="Tightened"/> marks a validation or limit that can refuse input it accepted before.</summary>
-public sealed record LayoutChangeDetail(string Aspect, string Significance, string? Before = null, string? After = null, string? Subject = null, bool Tightened = false);
+/// <remarks>Phase C14: <see cref="LanguageCode"/> is the language of a translation aspect (null otherwise).</remarks>
+public sealed record LayoutChangeDetail(string Aspect, string Significance, string? Before = null, string? After = null, string? Subject = null, bool Tightened = false, string? LanguageCode = null);
 
 /// <summary>One changed element (identified by its stable id, never by its label or position).</summary>
 public sealed record LayoutChange(string Target, string ElementId, string ChangeType, string Significance, string Label, string? SectionTitle, IReadOnlyList<LayoutChangeDetail> Details);
@@ -119,10 +129,25 @@ public static class FormLayoutComparison
         ArgumentNullException.ThrowIfNull(to);
         var changes = new List<LayoutChange>();
         var fromSections = from?.Sections ?? NoSections;
-        if (from is not null && !string.Equals(from.Title, to.Title, StringComparison.Ordinal))
+        if (from is not null)
         {
-            changes.Add(new LayoutChange(LayoutChangeTargets.Form, "form", LayoutChangeTypes.Modified, LayoutChangeSignificance.Presentation, to.Title, null,
-                [new LayoutChangeDetail(LayoutChangeAspects.Title, LayoutChangeSignificance.Presentation, from.Title, to.Title)]));
+            var form = new List<LayoutChangeDetail>();
+            if (!string.Equals(from.Title, to.Title, StringComparison.Ordinal))
+            {
+                form.Add(new LayoutChangeDetail(LayoutChangeAspects.Title, LayoutChangeSignificance.Presentation, from.Title, to.Title));
+            }
+
+            // Phase C14: the source language and the title's translations (presentation only; never a data change).
+            if (!string.Equals(from.EffectiveSourceLanguage, to.EffectiveSourceLanguage, StringComparison.Ordinal))
+            {
+                form.Add(new LayoutChangeDetail(LayoutChangeAspects.SourceLanguage, LayoutChangeSignificance.Presentation, from.EffectiveSourceLanguage, to.EffectiveSourceLanguage));
+            }
+
+            Translations(form, LayoutChangeAspects.TitleTranslation, from.TitleTranslations, to.TitleTranslations);
+            if (form.Count > 0)
+            {
+                changes.Add(new LayoutChange(LayoutChangeTargets.Form, "form", LayoutChangeTypes.Modified, LayoutChangeSignificance.Presentation, to.Title, null, form));
+            }
         }
 
         CompareSections(fromSections, to.Sections, changes);
@@ -148,6 +173,8 @@ public static class FormLayoutComparison
             var details = new List<LayoutChangeDetail>();
             Text(details, LayoutChangeAspects.Title, before.Title, section.Title, LayoutChangeSignificance.Presentation);
             Text(details, LayoutChangeAspects.Description, before.Description, section.Description, LayoutChangeSignificance.Presentation);
+            Translations(details, LayoutChangeAspects.TitleTranslation, PerText(before.Translations, t => t.Title), PerText(section.Translations, t => t.Title));
+            Translations(details, LayoutChangeAspects.DescriptionTranslation, PerText(before.Translations, t => t.Description), PerText(section.Translations, t => t.Description));
             if (fromOrder[section.SectionKey] != toOrder[section.SectionKey])
             {
                 details.Add(new LayoutChangeDetail(LayoutChangeAspects.Position, LayoutChangeSignificance.Presentation));
@@ -234,6 +261,9 @@ public static class FormLayoutComparison
         Text(details, LayoutChangeAspects.Label, a.Label, b.Label, P);
         Text(details, LayoutChangeAspects.HelpText, a.HelpText, b.HelpText, P);
         Text(details, LayoutChangeAspects.Placeholder, a.Placeholder, b.Placeholder, P);
+        Translations(details, LayoutChangeAspects.LabelTranslation, PerText(a.Translations, t => t.Label), PerText(b.Translations, t => t.Label));
+        Translations(details, LayoutChangeAspects.HelpTextTranslation, PerText(a.Translations, t => t.HelpText), PerText(b.Translations, t => t.HelpText));
+        Translations(details, LayoutChangeAspects.PlaceholderTranslation, PerText(a.Translations, t => t.Placeholder), PerText(b.Translations, t => t.Placeholder));
         Text(details, LayoutChangeAspects.Control, a.Control, b.Control, P);
         Text(details, LayoutChangeAspects.Placement, PlacementText(a.Layout), PlacementText(b.Layout), P);
 
@@ -339,6 +369,8 @@ public static class FormLayoutComparison
             {
                 details.Add(new LayoutChangeDetail(LayoutChangeAspects.OptionRelabelled, LayoutChangeSignificance.Presentation, before.Label, option.Label, option.Label));
             }
+
+            Translations(details, LayoutChangeAspects.OptionLabelTranslation, before.Translations, option.Translations, option.Label);
 
             if (before.IsActive && !option.IsActive)
             {
@@ -461,6 +493,44 @@ public static class FormLayoutComparison
         }
 
         return result;
+    }
+
+    /// <summary>One text's translations per language, from a per-language map of an element's or section's texts.</summary>
+    private static Dictionary<string, LayoutText>? PerText<T>(IReadOnlyDictionary<string, T>? map, Func<T, LayoutText?> text)
+    {
+        if (map is null)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<string, LayoutText>(StringComparer.Ordinal);
+        foreach (var (language, value) in map)
+        {
+            if (text(value) is { } item)
+            {
+                result[language] = item;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Phase C14 (D9-9a): one presentation detail per language whose translated text was added, changed or removed (texts compared
+    /// ordinally; a changed <c>sourceDigest</c> alone is not a change of what people see). Languages in ordinal order (deterministic).
+    /// </summary>
+    private static void Translations(List<LayoutChangeDetail> details, string aspect, IReadOnlyDictionary<string, LayoutText>? before, IReadOnlyDictionary<string, LayoutText>? after, string? subject = null)
+    {
+        var languages = (before?.Keys ?? []).Concat(after?.Keys ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        foreach (var language in languages)
+        {
+            var a = before?.GetValueOrDefault(language)?.Text;
+            var b = after?.GetValueOrDefault(language)?.Text;
+            if (!string.Equals(a, b, StringComparison.Ordinal))
+            {
+                details.Add(new LayoutChangeDetail(aspect, LayoutChangeSignificance.Presentation, a, b, subject, LanguageCode: language));
+            }
+        }
     }
 
     private static void Text(List<LayoutChangeDetail> details, string aspect, string? before, string? after, string significance)

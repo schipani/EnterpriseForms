@@ -30,6 +30,16 @@ public sealed class FormDefinition
 
     /// <summary>Optimistic-concurrency revision of the editable catalog metadata (the display name). Identity, versions and records never change with it.</summary>
     public long FormDefinitionRevision { get; set; } = 1;
+
+    /// <summary>
+    /// Phase C14 (WP-0 §3.5): the language of <see cref="FormDefinitionName"/> and <see cref="FormDefinitionDescription"/> (one of
+    /// <see cref="FormLanguages.All"/>; <c>en</c> for forms created before C14). Independent of any version's layout source language;
+    /// changed only explicitly through the name-translation map.
+    /// </summary>
+    public string NameSourceLanguageCode { get; set; } = FormLanguages.English;
+
+    /// <summary>Phase C14: aggregate optimistic-concurrency token of the name-translation map (the ETag of the map endpoint).</summary>
+    public long NameTranslationsRevision { get; set; } = 1;
 }
 
 /// <summary>Naming rule shared by form creation and rename: trimmed, 1-200 characters, no control characters. Names need not be unique.</summary>
