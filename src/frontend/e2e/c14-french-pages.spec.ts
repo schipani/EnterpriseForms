@@ -267,10 +267,10 @@ test.describe("C14 French web application pages", () => {
 
       const shown = page.locator("main [role=alert], main [role=status]").filter({ hasNotText: /^\s*$/ }).first();
       await expect(shown).toBeVisible();
-      if (hasMessage("fr", `errors.code.${code}`)) {
-        await expect(page.getByText(text("fr", `errors.code.${code}`)).first()).toBeVisible();
-        await expect(page.getByText(text("en", `errors.code.${code}`), { exact: true })).toHaveCount(0);
-      }
+      // AC-C14-03: every code is catalogued, so its French title is shown and the server's English detail never is.
+      expect(hasMessage("fr", `errors.code.${code}`), `errors.code.${code} is catalogued`).toBe(true);
+      await expect(page.getByText(text("fr", `errors.code.${code}`)).first()).toBeVisible();
+      await expect(page.getByText(text("en", `errors.code.${code}`), { exact: true })).toHaveCount(0);
       if (problem.reason) {
         expect(hasMessage("fr", `errors.reason.${code}.${problem.reason}`), `reason ${code}.${problem.reason} is catalogued`).toBe(true);
         await expect(page.getByText(text("fr", `errors.reason.${code}.${problem.reason}`, problem.reason_parameters ?? {})).first()).toBeVisible();

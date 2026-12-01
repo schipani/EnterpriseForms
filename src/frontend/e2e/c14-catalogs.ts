@@ -19,10 +19,10 @@ export type InterfaceLanguage = "en" | "fr";
 const FRONTEND_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Parses the object literal assigned to `export const <exportName>` (keys quoted or bare; values strings or `{ one, other, … }`). */
-export function parseCatalogSource(source: string, exportName: string): Map<string, Message> {
-  const declaration = new RegExp(`export\\s+const\\s+${exportName}\\b[^=]*=\\s*\\{`).exec(source);
+export function parseCatalogSource(source: string, exportName: string, resolveSpread?: (identifier: string) => Map<string, Message>): Map<string, Message> {
+  const declaration = declarationOf(source, exportName).exec(source);
   if (!declaration) {
-    throw new Error(`no "export const ${exportName} = {" in catalog source`);
+    throw new Error(`no "const ${exportName} = {" in catalog source`);
   }
   const scanner = new Scanner(source, declaration.index + declaration[0].length);
   const entries = new Map<string, Message>();
@@ -30,6 +30,22 @@ export function parseCatalogSource(source: string, exportName: string): Map<stri
     scanner.skipTrivia();
     if (scanner.peek() === "}") {
       return entries;
+    }
+    if (scanner.peekSpread()) {
+      // `...areaCatalog`: an object of the same source, or one the resolver finds (catalogs split by area into sibling files).
+      const identifier = scanner.readSpread();
+      const spread = declarationOf(source, identifier).test(source) ? parseCatalogSource(source, identifier, resolveSpread) : resolveSpread?.(identifier);
+      if (!spread) {
+        throw new Error(`catalog parse: cannot resolve the spread "...${identifier}"`);
+      }
+      for (const [key, message] of spread) {
+        entries.set(key, message);
+      }
+      scanner.skipTrivia();
+      if (scanner.peek() === ",") {
+        scanner.expect(",");
+      }
+      continue;
     }
     const key = scanner.readKey();
     scanner.skipTrivia();
@@ -65,6 +81,35 @@ export function parseCatalogSource(source: string, exportName: string): Map<stri
   }
 }
 
+function declarationOf(source: string, name: string): RegExp {
+  return new RegExp(`(?:export\\s+)?const\\s+${name}\\b[^=]*=\\s*\\{`);
+}
+
+/**
+ * Parses `const <name> = { … }` of a catalog file, following spreads (`...designerEn`) to objects of the same file or to named
+ * imports from relative files (`import { designerEn } from "./designer.en"`), recursively.
+ */
+export function parseCatalogFile(file: string, name: string, seen: ReadonlySet<string> = new Set()): Map<string, Message> {
+  const marker = `${file}#${name}`;
+  if (seen.has(marker)) {
+    throw new Error(`catalog parse: circular spread ${marker}`);
+  }
+  const visited = new Set([...seen, marker]);
+  const source = readFileSync(file, "utf8");
+  return parseCatalogSource(source, name, (identifier) => {
+    for (const match of source.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+      for (const part of (match[1] ?? "").split(",")) {
+        const [imported, local] = part.trim().split(/\s+as\s+/).map((value) => value.trim());
+        if (imported && (local ?? imported) === identifier) {
+          const specifier = match[2] ?? "";
+          return parseCatalogFile(join(dirname(file), specifier.endsWith(".ts") ? specifier : `${specifier}.ts`), imported, visited);
+        }
+      }
+    }
+    throw new Error(`catalog parse: "...${identifier}" in ${file} is neither a local object nor a relative named import`);
+  });
+}
+
 class Scanner {
   constructor(
     private readonly source: string,
@@ -73,6 +118,16 @@ class Scanner {
 
   peek(): string {
     return this.source[this.position] ?? "";
+  }
+
+  peekSpread(): boolean {
+    return this.source.startsWith("...", this.position);
+  }
+
+  readSpread(): string {
+    this.position += 3;
+    this.skipTrivia();
+    return this.readKey();
   }
 
   expect(character: string): void {
@@ -237,12 +292,12 @@ export function interfaceCatalogs(): Catalogs {
   const files: string[] = [];
   for (const pair of interfaceCatalogFiles()) {
     files.push(relative(FRONTEND_ROOT, pair.en));
-    for (const [key, message] of parseCatalogSource(readFileSync(pair.en, "utf8"), "en")) {
+    for (const [key, message] of parseCatalogFile(pair.en, "en")) {
       if (!en.has(key)) {
         en.set(key, message);
       }
     }
-    for (const [key, message] of parseCatalogSource(readFileSync(pair.fr, "utf8"), "fr")) {
+    for (const [key, message] of parseCatalogFile(pair.fr, "fr")) {
       if (!fr.has(key)) {
         fr.set(key, message);
       }
