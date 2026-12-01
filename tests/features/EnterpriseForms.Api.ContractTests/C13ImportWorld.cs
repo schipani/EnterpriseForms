@@ -920,6 +920,9 @@ internal sealed class C13ImportWorld
         /// <summary>Seventh AI review F1: the next RevokeImport calls answer these refusals, one each (for example an unbodied 403 or 404).</summary>
         public Queue<AuthorityClientException> NextRevokeRefusals { get; } = new();
 
+        /// <summary>C-226 (C13 R10): every RevokeImport reason received, with whether the workload (not a user assertion) sent it.</summary>
+        public List<(string Reason, bool Workload)> RevocationRequests { get; } = [];
+
         /// <summary>Eighth AI review 4: the next evidence calls answer these refusals, one each.</summary>
         public Queue<AuthorityClientException> NextEvidenceRefusals { get; } = new();
 
@@ -1164,6 +1167,13 @@ internal sealed class C13ImportWorld
                 throw Refusal("INVALID_COMMAND", 422);
             }
 
+            // C-226 (C13 R10): the real RevokeImport's closed reason allowlist per revoker (the requester's user assertion, or the workload).
+            RevocationRequests.Add((request.ReasonCode!, userId is null));
+            if (userId is null ? request.ReasonCode is not ("EXPIRED" or "STOPPED") : request.ReasonCode is not ("CANCELLED" or "COMPLETED" or "APPROVAL_NOT_BOUND" or "STOPPED"))
+            {
+                throw Refusal("INVALID_COMMAND", 422);
+            }
+
             // The real RevokeImport: by authorization id, or by job within the organization; another organization's is not found.
             var authorization = Authorizations.FirstOrDefault(a => a.Id == request.ImportAuthorizationId || (request.ImportJobId is { } job && a.JobId == job && a.OrganizationId == request.OrganizationId));
             if (authorization is null || authorization.OrganizationId != request.OrganizationId || (userId is { } id && authorization.UserId != id))
@@ -1173,7 +1183,13 @@ internal sealed class C13ImportWorld
 
             var already = authorization.RevokedOn is not null;
             authorization.RevokedOn ??= world.Clock.GetUtcNow();
-            authorization.RevocationReason ??= request.ReasonCode;
+            // C-226: EXPIRED only past the Authority-held expiry, APPROVAL_NOT_BOUND only while nothing is registered; otherwise STOPPED.
+            authorization.RevocationReason ??= request.ReasonCode switch
+            {
+                "EXPIRED" => world.Clock.GetUtcNow() >= authorization.ExpiresOn ? "EXPIRED" : "STOPPED",
+                "APPROVAL_NOT_BOUND" => authorization.Items.Any(i => i.RegisteredBy is not null) ? "STOPPED" : "APPROVAL_NOT_BOUND",
+                _ => request.ReasonCode,
+            };
             if (AfterNextRevoke is { } after)
             {
                 AfterNextRevoke = null;

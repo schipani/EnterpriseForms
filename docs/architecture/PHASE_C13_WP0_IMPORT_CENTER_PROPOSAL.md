@@ -1093,7 +1093,7 @@ review; Dev/Test, unreviewed; contract tests `C13ImportSeventhReviewTests`, Auth
   the job's own authorization plus one hour of clock skew (at first 49 h after the business-held approval time); no schema change.
   (F7 b) Recorded: the sweeper revokes a terminal job with that job's own sanitized state reason, which a BusinessDb writer can choose, so a
   hostile database can choose the Authority's revocation reason label of a terminal job (labels only; never `COMPLETED`, which only the
-  completion sends, and the Authority keeps the first reason it receives). (F7 c) Recorded: m4's evidence-first read adds one evidence read
+  completion sends, and the Authority keeps the first reason it receives) — **superseded by C-226 (R10 corrected, §18.12)**. (F7 c) Recorded: m4's evidence-first read adds one evidence read
   (all pages) to the reconciliation of a job whose authorization is not yet revoked (read, revoke, read again); for an already revoked one it
   saves the revocation and the Authority's organization lock.
 - **Residuals (recorded).** A BusinessDb rewrite of both the authorization id and the approval time of a job, together with its state
@@ -1757,7 +1757,7 @@ Residuals recorded in §3.14 by the review rounds that remain open (no code chan
   availability and detection only, holder semantics corrected, §18.3 b);
 - seventh review: a rewrite of the authorization id, the approval time and the state leaves no business trace (Authority expiry bounds it);
   an integrity stop whose revocation is never answered stays in the sweeper's queue; an Authority approval answered but not bound stays live
-  until its expiry; F7 b: a hostile database can choose the revocation reason label of a terminal job (never `COMPLETED`);
+  until its expiry; F7 b: a hostile database can choose the revocation reason label of a terminal job (never `COMPLETED`) — superseded by C-226 (§18.12);
 - final review: F2 (a job partially completed only because an older Authority omits the approved document counts is not raised to
   `Completed` afterwards); F8 second item (an evidence outage after a cancellation's answered revocation ends the job through a later
   path, not as `Cancelled`); stops and expiries deferred by F1 repeat until the evidence is readable;
@@ -2068,7 +2068,7 @@ not yet accepted).
 
 | # | Residual (§3.14 / §17.2) | Classification | Basis |
 |---|---|---|---|
-| R1 | A stored MAC rewritten by a DBA **after** its item committed is not detected by the cleanup paths (they do not read the source) | Hostile-BusinessDb limitation of a data-quality control — *owner acceptance requested* | it can only make duplicate detection miss a key (a later import of it is a new, importer-approved Draft record); it creates nothing outside the Authority-approved items; a removed or added MAC is detected (`approved_keyed_item_count`); the ledger is BusinessDb-resident by design (§3.9) |
+| R1 | A stored MAC rewritten by a DBA **after** its item committed is not detected by the cleanup paths (they do not read the source) | **Accepted by the owner (C-226, option A)** within the documented threat boundary only, as a data-quality integrity limitation (not availability-only); option C (Authority-bound duplicate evidence with operator reconciliation detection) recorded as a C16 design consideration; options B and C not implemented | it can only make duplicate detection miss a key (a later import of it is a new, importer-approved Draft record); it creates nothing outside the Authority-approved items; a removed or added MAC is detected (`approved_keyed_item_count`); the ledger is BusinessDb-resident by design (§3.9) |
 | R2 | Jobs approved before migration `BusinessC13ImportLedgerEvidence` fail with a false-positive incident (ledger review minor 6) | Not applicable (no deployed data) | the migration is unmerged; no such job exists outside Development/Test (§17.3 in-place edits: recreate databases) |
 | R3 | The runtime role can write a plausible-looking correction or a non-`Committed` row outcome of a terminal job | Accepted limitation (design) | §3.6 "BusinessDb row outcomes are otherwise display hints only"; the Authority's evidence stays authoritative; the guard refuses a correction away from a committed record or a second correction |
 | R4 | (minor 10 a) An unreconciled job keeps blocking its keys; a stopped reconciliation blocks them until an operator acts | Availability-only (fail closed) + **C16** | owner condition (a) above: observable and auditable since `0c80d58b`; operator reconciliation and recovery recorded on C16 |
@@ -2077,11 +2077,11 @@ not yet accepted).
 | R7 | (seventh review) A rewrite of the authorization id, the approval time and the state leaves no business trace; the Authority expiry bounds it | Availability-only | the same Authority bindings as (b) 1–5 apply; nothing can be registered or committed without the job, the importer's session and the approved items |
 | R8 | (seventh review) An integrity stop whose revocation is never answered stays in the sweeper's queue | Availability-only (operational) | retried each sweep until the Authority states the authorization revoked or expired (+1 h skew); now also recorded as `IMPORT_RECONCILIATION_UNRESOLVED` on the escalation schedule |
 | R9 | (seventh review) An approval answered by the Authority but not bound by the business stays live until its expiry | Availability-only | nothing can be registered or committed without the job's binding and the importer's session; approving again replays and binds it |
-| R10 | (seventh review F7 b) A hostile database chooses the revocation **reason label** of a terminal job (never `COMPLETED`) | Accepted limitation (label only) — *owner acceptance requested* | the Authority keeps the first reason it receives; no decision reads the label except `COMPLETED`, which only the completion sends |
+| R10 | (seventh review F7 b; historical) A hostile database chose the revocation reason recorded in the Authority journal and timeline (never `COMPLETED`) — no longer possible after C-226 | **Corrected (C-226, owner authorization)**: the reason reached the Authority journal and the security timeline, so it was not label-only; the business now sends fixed code-path reasons, the Authority enforces a closed allowlist per revoker and records EXPIRED / APPROVAL_NOT_BOUND only when its own facts support them (else STOPPED), and the journal records the Authority-held counts | §18.12: fixed reasons, Authority allowlist per revoker, fact-based normalization, Authority-held counts in the journal |
 | R11 | (final review F2) A job partially completed only because an older Authority omitted the approved document counts is not raised to `Completed` later | **Production dependency** (PB-05 deployment order: Authority before business) | the outcomes stay provisional and are corrected; only the state label stays `PartiallyCompleted` |
 | R12 | (final review F8, second item) An evidence outage after a cancellation's answered revocation ends the job through a later path (for example the expiry, as `Failed`), not as `Cancelled` | Availability-only (terminal label) | the revocation is final at the Authority; counts and report come from the Authority's evidence |
 | R13 | (final review) Stops and expiries deferred by F1 repeat until the evidence can be read | Availability-only (outage-bound) — **wording corrected** | since `0c80d58b` (delta review m1) only an evidence **outage** defers; readable but incomplete evidence ends the job with provisional outcomes, escalated as `EvidenceIncomplete`; a deferred expiry is taken last (no starvation) |
-| R14 | (§16.2 m7) No MAC key rotation operation (detection across retained versions exists) | **C16** (operator key management) — *owner decision requested* | design §3.9 "Rotation tests are required": multi-version lookup and determinism are contract-tested; the rotation operation itself does not exist in C13 |
+| R14 | (§16.2 m7) No MAC key rotation operation (detection across retained versions exists) | **C16** (operator key management) — **assigned by the owner (C-226)**; obligations recorded in §18.12 | design §3.9 "Rotation tests are required": multi-version lookup and determinism are contract-tested; the rotation operation itself does not exist in C13 |
 | R15 | DOC-MO1: no Authority record-level quarantine for a missing committed object | **Production dependency (G14)** | §18.2; does not weaken C13 |
 | R16 | (delta review M1) A completion that read no complete evidence ended `Completed` from BusinessDb rows | **Defect — corrected** `0c80d58b` | §18.4 |
 | R17 | (delta review m1) A deferral on readable-but-incomplete evidence never ended; deferred jobs could crowd out other expiries and erasures | **Defect — corrected** `0c80d58b` | §18.4 |
@@ -2346,3 +2346,72 @@ key rotation; C17 identity mapping and the other PB-13 production-gate deferrals
 - **Post-merge CI on `main` `37e0d5dd`:** `ci` (.NET, frontend, specifications and manifest, Docker Compose profiles) and CodeQL (`Push on main`) both completed successfully.
 - **Status:** C13 is **implemented and integrated in Development/Test; formal acceptance pending; not production-ready.** The open items
   of §18.10 stay open and assigned.
+
+### 18.12 Owner decisions on the C13 residuals (C-226, 2026-11-30)
+
+- **R1, option A accepted** — only within the documented threat boundary (a hostile BusinessDb administrator, who can rewrite a stored
+  duplicate MAC or ledger row after commit with owner/superuser privileges) and only as a **data-quality integrity limitation** of
+  cross-job duplicate detection. The acceptance does **not** cover: unauthorized record creation; duplicate registration within an
+  approved import job (Authority-enforced); modification of Authority evidence; bypass of import approval; or cross-organization
+  authorization violations. Option C (bind each item's source-key MAC into the Authority approved-item set; detect ledger rewrites in C16
+  operator reconciliation) is a **C16 design consideration**; options B and C are not implemented.
+- **R10, corrected** (owner authorization; separate signed PR). The sweeper took the Authority revocation reason from the BusinessDb
+  `import_jobs.state_reason_code`, so a hostile BusinessDb chose the reason in the Authority journal (`ImportAuthorizationRevoked`) and the
+  security command timeline. Now:
+  - the business sends only fixed code-path reasons (`ImportRevocations`): the importer's cancel `CANCELLED`, the completion
+    `COMPLETED`, an approval the business refused to bind `APPROVAL_NOT_BOUND`, every stop before completion (a step's stop or the
+    sweeper's reconciliation of an ended job) `STOPPED`, the sweeper's expiry `EXPIRED`; `ForJob` refuses any other value;
+  - the Authority accepts only the reasons permitted for the revoker (requester: CANCELLED, COMPLETED, APPROVAL_NOT_BOUND, STOPPED;
+    business workload: EXPIRED, STOPPED), refused before anything is read;
+  - because a hostile BusinessDb can still steer which path runs (for example by moving the job's expiry forward), the Authority records
+    `EXPIRED` only when its own expiry has passed and `APPROVAL_NOT_BOUND` only while no item is registered, otherwise the neutral, accurate
+    `STOPPED`; the journal entry and the timeline also carry the Authority-held approved, registered and first-committed item counts;
+  - `COMPLETED` means "the completion step ran", not "every approved item was committed": a legitimate partial completion and a completion
+    a hostile BusinessDb steered (for example by marking rows as data errors or duplicate collisions, R1) look alike to the Authority, so the
+    journaled counts — not the reason — tell them apart; the Authority does not normalize `COMPLETED` because the business's completion
+    invariant depends on it;
+  - deployment rule: the Authority and the business are deployed together for this change (an older business sending its former stop
+    codes would be refused with 422 and its revocations retried until the Authority expiry); a refused revocation is never treated as
+    confirmed;
+  - preserved: revoker identity, authorization identity, revocation time, the completion invariant (`COMPLETED` is sent only by the
+    completion path and is the only reason a decision reads), cancel and expiry behaviour, idempotency (the first recorded reason is kept)
+    and the immutable journal. The job's own state reason stays non-authoritative BusinessDb presentation metadata.
+- **R14, assigned to C16.** The operator MAC key rotation tooling is a C16 deliverable with these obligations: an explicit key-management
+  permission held by the Organization Owner or a security operator (never the importer); fresh phishing-resistant step-up (PB-08);
+  separation of duties (a second approver is the recommended C16 default, §4C.3); a catalogued audit event with old/new key versions,
+  actor, reason and correlation id, never key material; idempotent, crash-safe insert of the new version and atomic current-version
+  switch; in-flight imports keep the version captured at approval; retention of every version while any ledger entry uses it (the ledger
+  cannot be re-keyed); retirement only after C16 retention purges its entries; wrapping-key rewrap separate from MAC re-keying; backup and
+  DR of every wrapped version and KEK version (G14); compromise response (a leaked MAC key allows brute force of low-entropy source keys).
+  The existing multi-version detection (`C13ImportJobTests.Ac10…`, `C13ImportFourthReviewTests.F2…`) is preserved; C16 adds Stage B
+  rotation coverage. Not implemented now.
+- **OPT-4G1, assessed behaviour approved.** A field hidden by a rule during the same save is outside the editable scope; historical values
+  are preserved; field-level authorization is maintained; hidden values cannot be modified (`FIELD_HIDDEN_BY_RULE` for user writes);
+  required validation is not bypassed (requiredness follows the designer's rules on the post-change candidate); visibility changes never
+  confer write authority. The designer-configured clear-when-hidden semantics, immutable historical revisions and the share-editor
+  restriction (`CHANGE_AFFECTS_OTHER_FIELDS`) are preserved.
+
+C13 formal acceptance remains pending.
+
+### 18.13 R10 correction verification (C-226; Development/Test; AI-reviewed only)
+
+- **Unit and contract:** Authority `AuthorizationAuthority.Tests` (allowlist per revoker, refusal before any read, fact-based
+  normalization, first reason kept, journaled counts, timeline counts) and contract `C13R10RevocationReasonTests` (each code path's reason
+  and revoker; hostile state reason and hostile expiry; `ForJob` refuses non-fixed reasons) plus the updated C13 contract classes.
+- **CI-equivalent .NET gate** (`scripts/ci/run_dotnet_tests.py`, Release, at `a3f14cca`): 4 404 passed, 0 failed, 223 authorized skips
+  (Authority 2 341, contract 1 714, architecture 253, integrity 73, Platform Console 23).
+- **Focused Stage B** (C-131 release-testing authorization of 2026-11-30; fresh isolated `enterpriseforms-sectest` stack):
+  - at `0743852f`: `C13ImportRevocationReasonTests` 3/3 (`20261130-220937-2e6381b5`), `C13ImportLateOutcomeReconciliationTests` 2/2
+    (`20261130-221156-a52b2efb`), `C13ImportClosureSecurityTests` 6/6 (`20261130-222128-23117365`), `C13ImportExecutionRecoveryTests` 5/5
+    (`20261130-222531-fb7b693f`), `C13ImportCrashRecoveryTests` 5/5 (`20261130-222708-4e3ba451`), `C13ImportLedgerEvidenceTests` 6/6
+    (`20261130-223323-2b61ec14`), `C13ImportAuthorityContractTests` 4/4 (`20261130-223905-d2a1851c`),
+    `C13ImportDuplicateLedgerReviewTests` 4/4 (`20261130-224137-095cfd43`) — 35/35, first run, no retries;
+  - after the review minors, at `a3f14cca` on a fresh rebuilt stack: `C13ImportRevocationReasonTests` 3/3 (`20261130-225752-67083f07`),
+    `C13ImportAuthorityContractTests` 4/4 (`20261130-225900-ebeb785d`), `C13ImportClosureSecurityTests` 6/6 (`20261130-230105-c4fdb0c6`).
+  - Two existing expectations changed by design: the crash-recovery and ledger-evidence cases whose business expiry a DBA moves now record
+    `STOPPED` (the Authority-held expiry had not passed).
+- **AI review** (one fresh-context Claude Code subagent; not an independent human review): no blocking or material findings; minors fixed
+  (`a3f14cca`: the already-revoked answer never echoes the caller's reason; completion through `ForJob`; permitted reasons in the RevokeImport
+  summary and internal OpenAPI; timeline count test; records on partial completion, deployment order and superseded text). Open minor test
+  gaps (accepted for now): no contract test drives the approval-refusal paths to `APPROVAL_NOT_BOUND` end to end (covered by the Authority
+  unit tests and `ForJob`), and no real-stack test of a requester sending `STOPPED`.

@@ -200,7 +200,8 @@ public static partial class SecurityCommandTimelineCatalog
             Time("expires_on"), Count("authorization_revision"), Id("correlation_id")),
         ["ImportAuthorizationRebound"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Count("session_rebind_count"), Flag("expiry_extended"), Time("expires_on"),
             Count("authorization_revision"), Id("correlation_id")),
-        ["ImportAuthorizationRevoked"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id")),
+        ["ImportAuthorizationRevoked"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("revocation_reason"), Code("revoked_by"), Id("correlation_id"),
+            Count("approved_item_count"), Count("registered_item_count"), Count("first_content_committed_item_count")),
         ["ImportRefused"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("import_operation"), Code("refusal_reason"), Count("item_count"), Count("form_count"),
             Count("authorization_revision"), Id("correlation_id")),
 

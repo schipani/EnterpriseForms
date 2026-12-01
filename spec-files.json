@@ -304,8 +304,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C13_WP0_IMPORT_CENTER_PROPOSAL.md",
-      "sha256": "9cd7853bfc17ffd708cd2939b8935b2649e0bd51334d489887abd998a1cb591c",
-      "bytes": 258879
+      "sha256": "a93e10534a9cd95f84acfe522153862fcc181ae058b0e3957f46bcb0bdd0613b",
+      "bytes": 267183
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
@@ -509,8 +509,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "a65dab47b3ef4bf62ee835e55a5f798a50d21d7c18dbc3b4f1c6632d2621b86a",
-      "bytes": 412302
+      "sha256": "f0acd34f72bdc2e149093da517941523be5bcdf2d16e3ac35d79fed78a2aedee",
+      "bytes": 413336
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -594,8 +594,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "b1d351c2bf9f1f449acf2dac14a1f55197e574c62a7be4a0533e76e613aa69ce",
-      "bytes": 58562
+      "sha256": "f2dfe2c5110b3db3417c86dbe0c43423d8a675b57838e1bd64492aeb926a3ea0",
+      "bytes": 59136
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",

@@ -396,3 +396,10 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** C14 implementation, C14b, C15, formal acceptance, human French review, production or Azure change.
 
 **Next permitted step:** AI delta review and conditional design integration; then the authorized parallel C14 implementation.
+
+## Direct development checkpoint 32 — 2026-11-30 (C13 residual decisions and the R10 correction; C-226)
+
+- **Done:** owner decisions on R1 (option A, bounded acceptance), R14 (C16), OPT-4G1 (approved) recorded (C13 WP-0 §18.12); R10
+  corrected (fixed revocation reasons, Authority allowlist and fact-based normalization) with Authority unit and contract tests.
+- **Open:** C13 formal acceptance; C16 R14 tooling and the R1 option-C consideration; C19 manual screen-reader review.
+- **Not done:** formal acceptance, independent human review, production or Azure change.

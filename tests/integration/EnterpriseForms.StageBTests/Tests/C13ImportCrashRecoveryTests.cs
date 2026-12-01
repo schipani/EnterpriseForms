@@ -207,7 +207,7 @@ public sealed class C13ImportCrashRecoveryTests(StageBFixture fixture)
                 await C13ImportHarness.WaitSweeperAsync(() => h.State(job) == "Failed" && h.BusinessScalar($"SELECT coalesce(artifacts_erased_on::text, '') FROM import_jobs WHERE import_job_id = '{job:D}';").Length > 0,
                     TimeSpan.FromMinutes(5), "expire and erase the crashed job");
                 Assert.Equal("IMPORT_EXPIRED", h.BusinessScalar($"SELECT state_reason_code FROM import_jobs WHERE import_job_id = '{job:D}';"));
-                Assert.Equal("EXPIRED|BusinessWorkload", h.Authority($"SELECT authorization_revocation_reason_code || '|' || authorization_revoked_by_name FROM import_authorizations WHERE import_job_id = '{job:D}';"));
+                Assert.Equal("STOPPED|BusinessWorkload", h.Authority($"SELECT authorization_revocation_reason_code || '|' || authorization_revoked_by_name FROM import_authorizations WHERE import_job_id = '{job:D}';")); // C-226 (R10): the business expiry was moved by the DBA; the Authority-held expiry has not passed
                 Assert.Equal("1", h.BusinessScalar($"SELECT committed_item_count FROM import_jobs WHERE import_job_id = '{job:D}';"));
                 var probe = new AzuriteProbe(fixture.Stack);
                 Assert.All(parts, p => Assert.Equal(404, probe.GetBlob(C13ImportHarness.StagingContainer, p.Key).Status));
