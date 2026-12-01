@@ -86,3 +86,21 @@ The shared audit catalog is canonical for action names and descriptions, metadat
 keys, withheld fields, sources, evidence basis, reporters, archive/receipt states, command states and timeline kinds. The audit
 feature keeps only its own presentation codes: categories, outcomes and actor types. Glossary: dry run is « simulation » only (the
 imports catalog still uses « essai à blanc »); withheld by policy is « non affiché en vertu de la politique ».
+
+## Phase 4 — for L-WEB-2 (failing tests on the merged tree)
+
+`features/audit/i18n/auditCodes.tsx` still uses the phase-2 key scheme: per-action metadata only
+(`audit.action.<A>.metadata.<key>`) and the old policy keys (`audit.policy.freeText`, …). Since phase 3 the shared audit catalog holds
+the generic label at `audit.metadata.<key>` with per-action overrides only where the label differs, and the policies under their
+codes (`audit.policy.FREE_TEXT`, …). Please call the shared helpers instead of building keys: `auditMetadataLabel(key, action)`,
+`auditWithheldLabel(key, action)`, `auditPolicyText(policyCode)`, `auditStatementText(code)`, `auditActionLabel(action)`,
+`auditActionDescription(action)`. Three tests fail until then: `auditCodes.test.tsx` ("names actions and metadata from the shared
+catalog …") and two in `features/audit/i18n/i18n.test.tsx` ("renders a catalogued audit event …", "renders audit presentation codes
+in French …").
+
+## Phase 4 — literal-text rule not flipped
+
+`npm run lint` on the merged tree (7976ec37 + phase 4) still reports 917 `enterpriseforms/no-literal-interface-text` warnings in 33
+files, all in L-WEB-1 folders (form-designer 590, form-records 253, documents 35, form-catalog 24, related-forms 18; largest:
+DesignerPage 108, DesignerInspector 102, FieldSecuritySection 97, RulesTab 68, RecordsPage 68, EditRecordPage 49). The rule stays
+`warn` until they are migrated.
