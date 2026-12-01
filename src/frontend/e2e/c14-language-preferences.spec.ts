@@ -208,7 +208,7 @@ test.describe("C14 interface language preference", () => {
   });
 
   test("a change in one tab reaches the user's other open tab without reload, and another device at its next focus (AC-C14-02)", async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(180_000);
     const clerk = await personaSession(browser, "clerk", { locale: "en-CA" });
     const other = await clerk.context.newPage();
     const device = await personaSession(browser, "clerk", { locale: "en-CA" });
@@ -232,22 +232,16 @@ test.describe("C14 interface language preference", () => {
       await expect(other.getByRole("link", { name: text("fr", "shell.nav.dashboard"), exact: true }).first()).toBeVisible();
       expect(reloads, "the other tab was not reloaded").toEqual([]);
 
-      // Another device (separate browser and session): picks the change up when it regains focus once its preferences are stale
-      // (FormattingSync: staleTime 60 s, refetchOnWindowFocus), so focus is signalled repeatedly for up to 90 s.
+      // Another device (separate browser and session, no shared channel): still English until it regains focus; then the preferences
+      // refetch at once (FormattingSync: refetchOnWindowFocus "always", independent of the 60 s stale time) and it turns French.
+      await expect(device.page.locator("html")).toHaveAttribute("lang", "en");
       await device.page.bringToFront();
-      await expect
-        .poll(
-          async () => {
-            // TanStack Query v5's focusManager listens for `visibilitychange` on window (not document, not `focus`); a real tab
-            // switch fires it on document and it bubbles to window. Dispatch it bubbling, as the browser does.
-            await device.page.evaluate(() => {
-              document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-            });
-            return device.page.locator("html").getAttribute("lang");
-          },
-          { timeout: 90_000, intervals: [5_000] },
-        )
-        .toBe("fr");
+      // TanStack Query v5's focusManager listens for `visibilitychange` on window (not document, not `focus`); a real tab switch fires
+      // it on document and it bubbles to window. Dispatch it once, bubbling, as the browser does.
+      await device.page.evaluate(() => {
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      });
+      await expect(device.page.locator("html")).toHaveAttribute("lang", "fr", { timeout: 15_000 });
 
       // And back: the other tab follows the reset too.
       await chooseLanguageMode(clerk.page, "OrganizationDefault");
