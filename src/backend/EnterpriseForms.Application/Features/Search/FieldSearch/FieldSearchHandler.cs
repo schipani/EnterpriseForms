@@ -37,6 +37,18 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
 
     public const string CompletenessComplete = "Complete";
 
+    // C14 (R-WEB1-2): codes of the result scope statement (parameters scopeRecordCount and pendingCreationCount); the English
+    // ScopeStatement stays as a deprecated fallback.
+    public const string ScopeVerifiedCode = "FIELD_SEARCH_SCOPE_VERIFIED";
+    public const string ScopeVerifiedIndexFallbackCode = "FIELD_SEARCH_SCOPE_VERIFIED_INDEX_FALLBACK";
+    public const string ScopeIndexedCode = "FIELD_SEARCH_SCOPE_INDEXED";
+
+    /// <summary>C14: the safe parameters of the scope statement (counts only), or null for a cursor issued before C14.</summary>
+    public static IReadOnlyDictionary<string, object>? ScopeParameters(long? scopeRecordCount, long? pendingCreationCount) =>
+        scopeRecordCount is { } records
+            ? new Dictionary<string, object>(StringComparer.Ordinal) { ["scopeRecordCount"] = records, ["pendingCreationCount"] = pendingCreationCount ?? 0 }
+            : null;
+
     /// <summary>
     /// Searchable fields only with an active approval and the caller's query permission; the not-searchable list only for
     /// callers who may see the form's search configuration (designers, security administrators). A form the caller may not
@@ -271,7 +283,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
                         + ". Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched."
                         + statementNote;
         var cursor = new FieldSearchCursor(context.OrganizationId, context.LocalUserId, request.FormDefinitionId, scope.SearchCatalogueSnapshotId, scope.AuthorizationRevision, Digest(request), request.PageSize,
-            scope.SnapshotExpiresOn, statement, ordered);
+            scope.SnapshotExpiresOn, statement, ordered, statementNote is null ? ScopeVerifiedCode : ScopeVerifiedIndexFallbackCode, scope.Records.Count, scope.RecordsWithoutContent);
         return (await PageResponseAsync(context, cursor, 0, cancellationToken).ConfigureAwait(false), ordered.Select(m => m.FormRecordId).ToList());
     }
 
@@ -413,7 +425,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
         var next = offset + page.Count < cursor.Matches.Count ? cursor.Encode(cursors, offset + page.Count, now) : null;
         var previous = offset > 0 ? cursor.Encode(cursors, Math.Max(0, offset - cursor.PageSize), now) : null;
         return new FieldSearchResponse(items, cursor.Matches.Count, cursor.Matches.Count == 0 ? 0 : offset + 1, cursor.PageSize, cursor.SearchCatalogueSnapshotId.ToString("D"), cursor.AuthorizationRevision,
-            CompletenessComplete, cursor.ScopeStatement, next, previous, FieldSearchResultBases.VerifiedScan);
+            CompletenessComplete, cursor.ScopeStatement, next, previous, FieldSearchResultBases.VerifiedScan, cursor.ScopeStatementCode, ScopeParameters(cursor.ScopeRecordCount, cursor.PendingCreationCount));
     }
 
     /// <summary>Digest of everything that shaped the result (kept inside the protected cursor; never logged).</summary>

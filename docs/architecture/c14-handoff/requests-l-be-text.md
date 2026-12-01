@@ -98,3 +98,12 @@ Lane L-BE-TEXT cannot edit these files; the orchestrator routes each request to 
 18. **To L-WEB-3 (R-L-WEB-3-5):** `scopeStatementCode` (dashboard record statistics), `sourceCode` (team directory),
     `status.unavailableReasonCode`, `memberCountSourceCode` and `statusExplanationCode` (organization overview); codes in the handoff
     file's presentation codes. Regenerate the client.
+
+## Phase 7 (L-BE-TEXT phase 7 commit)
+
+19. **To L-WEB-3:** `pairKey` on the design-tokens `ContrastFailure` (equal to your `organizations.branding.pair.*` suffixes) and the
+    server reason `CONTRAST_PAIR_BELOW_MINIMUM` on `THEME_CONTRAST_FAILED`; `TeamDetailResponse.sourceCode`.
+20. **To L-WEB-1 / L-WEB-2:** `FieldSearchResponse.scopeStatementCode` + `scopeStatementParameters`; `FormAccessResponse.sourceCode`.
+21. **To the orchestrator:** `packages/design-tokens/src/contrast.ts` and its colocated test were changed (additive `pairKey`,
+    `CONTRAST_PAIR_KEYS`, `ContrastPairKey`); this worktree has no `node_modules`, so `vitest`/typecheck for that package were not run here.
+    Regenerate the OpenAPI contract and client.
