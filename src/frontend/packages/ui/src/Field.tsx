@@ -1,4 +1,4 @@
-import { uiText } from "@enterpriseforms/i18n";
+import { langAttributes, uiText, useRenderedLanguage } from "@enterpriseforms/i18n";
 import * as Label from "@radix-ui/react-label";
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 
@@ -91,15 +91,23 @@ export const legendClass = "text-label font-medium text-body";
 export const helpTextClass = "text-help text-muted";
 export const errorTextClass = "text-help font-medium text-danger";
 
-/** The required-field marker: a decorative asterisk plus "(required)" for screen readers. */
+/**
+ * The required-field marker: a decorative asterisk plus "(required)" for screen readers. The screen-reader text is interface
+ * text and carries the interface language itself, so it is announced correctly inside a form region in another language
+ * (C14 M1; a form label around it may be in any of the ten form languages).
+ */
 export function RequiredMarker() {
   const t = uiText.useText();
+  const language = useRenderedLanguage();
   return (
     <>
       <span className="ms-1 text-danger" aria-hidden="true">
         *
       </span>
-      <span className="sr-only"> {t("ui.field.required")}</span>
+      <span className="sr-only" {...langAttributes(language)}>
+        {" "}
+        {t("ui.field.required")}
+      </span>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { uiText } from "@enterpriseforms/i18n";
+import { langAttributes, uiText, useRenderedLanguage } from "@enterpriseforms/i18n";
 import * as RadixCheckbox from "@radix-ui/react-checkbox";
 import { useId, type ReactNode } from "react";
 import { errorTextClass, helpTextClass } from "./Field";
@@ -20,6 +20,7 @@ export interface CheckboxProps {
 export function Checkbox({ label, checked, onCheckedChange, helpText, error, disabled, required, name, describedBy: extraDescribedBy }: CheckboxProps) {
   const id = useId();
   const t = uiText.useText();
+  const language = useRenderedLanguage();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const describedBy = [helpText ? helpId : null, error ? errorId : null, extraDescribedBy ?? null].filter(Boolean).join(" ") || undefined;
@@ -45,7 +46,12 @@ export function Checkbox({ label, checked, onCheckedChange, helpText, error, dis
         </RadixCheckbox.Root>
         <label htmlFor={id} className="text-label font-medium text-body">
           {label}
-          {required ? <span className="sr-only"> {t("ui.field.required")}</span> : null}
+          {required ? (
+            <span className="sr-only" {...langAttributes(language)}>
+              {" "}
+              {t("ui.field.required")}
+            </span>
+          ) : null}
         </label>
       </div>
       {helpText ? (

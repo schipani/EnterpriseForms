@@ -54,7 +54,7 @@ export {
 export { sha256Hex, sourceDigest } from "./sha256";
 export { VALIDATION_CATALOGS, validationText, type ValidationMessageKey, type ValidationText } from "./validationCatalog";
 export { FormLanguageSelector, useFormDisplayLanguage, useFormDisplayLanguageState, usePreferenceLanguage, type FormDisplayLanguage } from "./FormLanguageSelector";
-export { RegionLanguageContext, contentNode, interfaceNode, useLanguageMarks, useRegionMarks } from "./languageMarks";
+export { InterfaceLabel, RegionLanguageContext, USER_TEXT_ATTRIBUTES, UserValue, contentNode, interfaceAttributes, interfaceNode, listNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
 export {
   changeInOccurrence,
   changeTopLevel,
@@ -68,6 +68,7 @@ export {
   repeatingSections,
   toGroupValueMap,
   topLevelFieldElements,
+  validateAll,
   validateGroups,
   type GroupInfo,
   type GroupValueMap,
@@ -105,3 +106,4 @@ export {
 } from "./rules";
 export { FieldControl, FormRenderer, ReadOnlyValue, displayValue, useContainerBreakpoint, type FormRendererProps } from "./FormRenderer";
 export { ConditionSummary } from "./ConditionSummary";
+export { SelectionText } from "./SelectionText";

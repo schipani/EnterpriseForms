@@ -1,6 +1,6 @@
 import { DOWNLOAD_PATH, presentError, resolvePath, useApi } from "@enterpriseforms/app-runtime";
 import type { RecordRestoreResponse, RecordVersionViewResponse } from "@enterpriseforms/api-client";
-import { FormLanguageSelector, FormRenderer, contentNode, useFormDisplayLanguageState, type FormLayout } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, UserValue, contentNode, useFormDisplayLanguageState, type FormLayout } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Card, DescriptionList, LoadingBlock, PageHeader, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -190,7 +190,7 @@ export function RecordVersionPage() {
       {others.length > 0 ? (
         <Card title={t("formRecords.version.otherValues")} aria-label={t("formRecords.version.otherValues")} className="mb-4">
           <p className="text-sm text-muted">{t("formRecords.version.otherValuesNote")}</p>
-          <DescriptionList items={others.map((other) => ({ term: other.retired ? t("formRecords.version.retired", { label: other.label }) : other.label, detail: other.value ? <bdi dir="auto">{other.value}</bdi> : t("formRecords.common.empty") }))} />
+          <DescriptionList items={others.map((other) => ({ term: other.retired ? t("formRecords.version.retired", { label: other.label }) : other.label, detail: other.value ? <UserValue>{other.value}</UserValue> : t("formRecords.common.empty") }))} />
         </Card>
       ) : null}
     </>

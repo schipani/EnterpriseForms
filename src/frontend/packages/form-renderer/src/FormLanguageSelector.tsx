@@ -1,4 +1,4 @@
-import { languageDirection, subscribeRenderedLanguage } from "@enterpriseforms/i18n";
+import { langAttributes, languageDirection, subscribeRenderedLanguage } from "@enterpriseforms/i18n";
 import { helpTextClass, inputClass, fieldLabelClass } from "@enterpriseforms/ui";
 import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import { useText } from "./i18n";
@@ -64,7 +64,7 @@ export function FormLanguageSelector({ offered, value, onChange, showDescription
       <label htmlFor={id} className={fieldLabelClass}>
         {t("formRenderer.language.label")}
       </label>
-      <select id={id} className={`${inputClass} w-auto max-w-full`} value={languages.includes(value as FormLanguage) ? value : languages[0]} onChange={(event) => onChange(event.target.value)} aria-describedby={showDescription ? `${id}-description` : undefined}>
+      <select id={id} className={`${inputClass} w-auto max-w-full`} {...langAttributes(languages.includes(value as FormLanguage) ? value : languages[0]!)} value={languages.includes(value as FormLanguage) ? value : languages[0]} onChange={(event) => onChange(event.target.value)} aria-describedby={showDescription ? `${id}-description` : undefined}>
         {languages.map((code) => (
           <option key={code} value={code} lang={code} dir={languageDirection(code)}>
             {NATIVE_LANGUAGE_NAMES[code]}

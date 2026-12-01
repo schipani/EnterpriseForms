@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { changeInOccurrence, changeTopLevel, groupKeyFor, initialGroups, moveOccurrence, newOccurrence, occurrenceErrorKey, occurrenceRuleStates, occurrenceScopeValues, type GroupInfo, type GroupValueMap, type RepeatingSection } from "./groups";
 import { t as tText, useText } from "./i18n";
 import { languageDirection } from "@enterpriseforms/i18n";
-import { RegionLanguageContext, asUiText, contentNode, interfaceNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
+import { InterfaceLabel, RegionLanguageContext, USER_TEXT_ATTRIBUTES, UserValue, asUiText, contentNode, interfaceAttributes, listNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
 import type { DocumentElement, FieldElement, FormLayout, LayoutElement, LayoutSection, RelatedElement } from "./layout";
 import { dependentChoicesFor, selectionParts, type ChoiceOption } from "./options";
 import { breakpointForWidth, packVisibleElements, visibleColumns, type Breakpoint } from "./packer";
@@ -102,19 +102,20 @@ export function FormRenderer({ layout, fields, values, errors = {}, interfaceErr
   const [localGroups, setLocalGroups] = useState<GroupValueMap>(() => initialGroups(layout, fields, infos));
   const currentGroups = groups ?? localGroups;
   const setGroups = (next: GroupValueMap) => (onGroupsChange ? onGroupsChange(next) : setLocalGroups(next));
-  const [announcement, setAnnouncement] = useState("");
-  const labelOf = (key: string) => {
+  // The live region is interface text (interface language); field labels inside it keep their own language (m7).
+  const [announcement, setAnnouncement] = useState<ReactNode>("");
+  const labelOf = (key: string): ReactNode => {
     const field = fields.find((candidate) => candidate.fieldKey === key.replace(/^.*\]\./, ""));
     const entry = /^.*\[(\d+)\]\./.exec(key);
     if (!field) {
-      return key;
+      return <bdi>{key}</bdi>;
     }
-    const label = text.fieldLabel(field.fieldDefinitionId, field.fieldDisplayName).text;
-    return entry ? t("formRenderer.entries.entryOf", { label, number: entry[1]! }) : label;
+    const label = contentNode(text.fieldLabel(field.fieldDefinitionId, field.fieldDisplayName), marks.interfaceLanguage);
+    return entry ? withFragment(t("formRenderer.entries.entryOf", { label: sentinel(), number: entry[1]! }), label) : label;
   };
   const announceCleared = (cleared: readonly string[]) => {
     if (cleared.length > 0) {
-      setAnnouncement(t("formRenderer.choices.cleared", { fields: cleared.map(labelOf).join(", ") }));
+      setAnnouncement(withFragment(t("formRenderer.choices.cleared", { fields: sentinel() }), listNode(cleared.map(labelOf), marks.interfaceLanguage)));
     }
   };
 
@@ -268,7 +269,7 @@ function RepeatingSectionView({
   active: Breakpoint;
   columns: number;
   context: RenderContext;
-  onEntriesChange: (entries: GroupValueMap[string], announcement?: string) => void;
+  onEntriesChange: (entries: GroupValueMap[string], announcement?: ReactNode) => void;
   onFieldChange: (index: number, fieldKey: string, value: string) => void;
   renderRelatedList: FormRendererProps["renderRelatedList"];
   renderDocumentCollection: FormRendererProps["renderDocumentCollection"];
@@ -276,7 +277,6 @@ function RepeatingSectionView({
   const { repeat } = section;
   const { text, marks, t } = context;
   const shownTitle: ShownText = text.sectionTitle(section) ?? text.source(section.sectionKey);
-  const title = shownTitle.text;
   const headingId = useId();
   const focusKey = useRef<string | null>(null);
   const entryRefs = useRef(new Map<string, HTMLElement>());
@@ -292,6 +292,10 @@ function RepeatingSectionView({
   const sectionError = errorFor(errors, groupKey, groupKey, context);
   const description = text.sectionDescription(section);
   const count = { current: entries.length, count: repeat.maxOccurrences };
+  // Accessible names are interface text with the section title embedded in its own language (M1): hidden labelling elements.
+  const ui = marks.interfaceLanguage;
+  const uiAttributes = interfaceAttributes(ui, text.region.lang);
+  const said = (message: string) => withFragment(message, contentNode(shownTitle, ui));
   return (
     <fieldset className="min-w-0 rounded-panel border border-line bg-surface p-5" data-repeating-section={groupKey} aria-describedby={sectionError ? `${headingId}-error` : undefined}>
       <legend className="px-1 text-lg font-semibold">{marks.content(shownTitle)}</legend>
@@ -303,7 +307,8 @@ function RepeatingSectionView({
         </p>
       ) : null}
       {entries.length === 0 ? <p className="mb-3 text-sm text-muted">{marks.ui(readOnly ? t("formRenderer.entries.none") : t("formRenderer.entries.noneYet"))}</p> : null}
-      <ol className="m-0 flex list-none flex-col gap-3 p-0" aria-label={t("formRenderer.entries.listLabel", { title })}>
+      <InterfaceLabel id={`${headingId}-list`} message={t("formRenderer.entries.listLabel", { title: sentinel() })} fragment={shownTitle} interfaceLanguage={ui} />
+      <ol className="m-0 flex list-none flex-col gap-3 p-0" aria-labelledby={`${headingId}-list`}>
         {entries.map((entry, index) => {
           const scopeValues = occurrenceScopeValues(values, entry);
           const states = occurrenceRuleStates(layout, section, fields, values, entry, applyRules);
@@ -320,28 +325,34 @@ function RepeatingSectionView({
                   }
                 }}
                 tabIndex={-1}
-                aria-label={t("formRenderer.entries.position", { title, number, total: entries.length })}
+                aria-labelledby={`${headingId}-${entry.clientKey}-position`}
                 data-entry-index={number}
                 className="rounded-control border border-line p-3 focus:outline focus:outline-2 focus:outline-offset-2"
               >
+                <InterfaceLabel id={`${headingId}-${entry.clientKey}-position`} message={t("formRenderer.entries.position", { title: sentinel(), number, total: entries.length })} fragment={shownTitle} interfaceLanguage={ui} />
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="m-0 text-base font-semibold">{marks.uiWith(t("formRenderer.entries.heading", { title: sentinel(), number }), shownTitle)}</h3>
                   {!readOnly ? (
                     <div className="flex flex-wrap gap-2">
                       {canReorder ? (
                         <>
-                          <Button size="sm" variant="ghost" disabled={index === 0} aria-label={t("formRenderer.entries.moveUpLabel", { title, number })} onClick={() => onEntriesChange(moveOccurrence(entries, index, -1), t("formRenderer.entries.moved", { title, number, position: index }))}>
-                            {marks.ui(t("formRenderer.entries.moveUp"))}
+                          <InterfaceLabel id={`${headingId}-${entry.clientKey}-up`} message={t("formRenderer.entries.moveUpLabel", { title: sentinel(), number })} fragment={shownTitle} interfaceLanguage={ui} />
+                          <Button size="sm" variant="ghost" {...uiAttributes} disabled={index === 0} aria-labelledby={`${headingId}-${entry.clientKey}-up`} onClick={() => onEntriesChange(moveOccurrence(entries, index, -1), said(t("formRenderer.entries.moved", { title: sentinel(), number, position: index })))}>
+                            {t("formRenderer.entries.moveUp")}
                           </Button>
-                          <Button size="sm" variant="ghost" disabled={index === entries.length - 1} aria-label={t("formRenderer.entries.moveDownLabel", { title, number })} onClick={() => onEntriesChange(moveOccurrence(entries, index, 1), t("formRenderer.entries.moved", { title, number, position: index + 2 }))}>
-                            {marks.ui(t("formRenderer.entries.moveDown"))}
+                          <InterfaceLabel id={`${headingId}-${entry.clientKey}-down`} message={t("formRenderer.entries.moveDownLabel", { title: sentinel(), number })} fragment={shownTitle} interfaceLanguage={ui} />
+                          <Button size="sm" variant="ghost" {...uiAttributes} disabled={index === entries.length - 1} aria-labelledby={`${headingId}-${entry.clientKey}-down`} onClick={() => onEntriesChange(moveOccurrence(entries, index, 1), said(t("formRenderer.entries.moved", { title: sentinel(), number, position: index + 2 })))}>
+                            {t("formRenderer.entries.moveDown")}
                           </Button>
                         </>
                       ) : null}
                       {canRemove ? (
-                        <Button size="sm" variant="secondary" aria-label={t("formRenderer.entries.removeLabel", { title, number })} onClick={() => onEntriesChange(entries.filter((_, i) => i !== index), t("formRenderer.entries.removed", { title, number, count: entries.length - 1 }))}>
-                          {marks.ui(t("formRenderer.entries.remove"))}
-                        </Button>
+                        <>
+                          <InterfaceLabel id={`${headingId}-${entry.clientKey}-remove`} message={t("formRenderer.entries.removeLabel", { title: sentinel(), number })} fragment={shownTitle} interfaceLanguage={ui} />
+                          <Button size="sm" variant="secondary" {...uiAttributes} aria-labelledby={`${headingId}-${entry.clientKey}-remove`} onClick={() => onEntriesChange(entries.filter((_, i) => i !== index), said(t("formRenderer.entries.removed", { title: sentinel(), number, count: entries.length - 1 })))}>
+                            {t("formRenderer.entries.remove")}
+                          </Button>
+                        </>
                       ) : null}
                     </div>
                   ) : null}
@@ -365,7 +376,7 @@ function RepeatingSectionView({
             onClick={() => {
               const entry = newOccurrence(section, fields);
               focusKey.current = entry.clientKey;
-              onEntriesChange([...entries, entry], t("formRenderer.entries.added", { title, number: entries.length + 1 }));
+              onEntriesChange([...entries, entry], said(t("formRenderer.entries.added", { title: sentinel(), number: entries.length + 1 })));
             }}
           >
             {marks.uiWith(t("formRenderer.entries.add", { title: sentinel() }), shownTitle)}
@@ -485,23 +496,23 @@ export function FieldControl({
   }
   switch (field.fieldDataType) {
     case "String":
-      // User-entered text keeps its own direction (dir="auto") and is never translated.
+      // User-entered text: language unknown (lang=""), its own direction (dir="auto"), never translated (M2).
       return element.control === "textarea" ? (
-        <TextArea {...common} dir="auto" value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} onChange={(event) => onChange(event.target.value)} />
+        <TextArea {...common} {...USER_TEXT_ATTRIBUTES} value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <TextInput {...common} dir="auto" type="text" value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
+        <TextInput {...common} {...USER_TEXT_ATTRIBUTES} type="text" value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
       );
     case "Integer":
-      return <TextInput {...common} dir="ltr" type="text" inputMode="numeric" pattern="-?[0-9]*" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
+      return <TextInput {...common} lang="" dir="ltr" type="text" inputMode="numeric" pattern="-?[0-9]*" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
     case "Decimal":
-      return <TextInput {...common} dir="ltr" type="text" inputMode="decimal" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
+      return <TextInput {...common} lang="" dir="ltr" type="text" inputMode="decimal" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
     case "Date":
       return <TextInput {...common} type="date" value={value} min={element.validation?.minDate} max={element.validation?.maxDate} onChange={(event) => onChange(event.target.value)} />;
     case "DateTime":
       // The control edits wall-clock time in the user's effective time zone; the value sent and stored is the UTC instant.
       return <DateTimeControl common={common} value={value} onChange={onChange} language={text.displayLanguage} marks={marks} />;
     case "Guid":
-      return <TextInput {...common} dir="ltr" type="text" inputMode="text" autoComplete="off" spellCheck={false} placeholder="0199a2b3-c4d5-7e6f-8123-456789abcdef" value={value} maxLength={36} onChange={(event) => onChange(event.target.value.trim().toLowerCase())} />;
+      return <TextInput {...common} lang="" dir="ltr" type="text" inputMode="text" autoComplete="off" spellCheck={false} placeholder="0199a2b3-c4d5-7e6f-8123-456789abcdef" value={value} maxLength={36} onChange={(event) => onChange(event.target.value.trim().toLowerCase())} />;
     case "Boolean":
       return <Checkbox label={label} helpText={helpText || note ? asUiText(<>{helpText ? marks.content(shownHelp) : null}{helpText && note ? " " : null}{note ? marks.ui(t("formRenderer.field.encryptedNote")) : null}</>) : undefined} error={error} required={isRequired} disabled={readOnly} checked={value === "true"} onCheckedChange={(checked) => onChange(checked ? "true" : "false")} />;
     case "Option":
@@ -551,11 +562,12 @@ function portalOption(choice: ChoiceOption, parent: ShownText | undefined, regio
   let noticeText = "";
   if (!choice.isActive) {
     noticeText = t("formRenderer.choices.noLongerAvailable");
-    notice = interfaceNode(noticeText, interfaceLanguage, lang);
+    // Always marked: the Radix trigger shows the item's text without the item's lang (m1).
+    notice = <span lang={interfaceLanguage} dir={languageDirection(interfaceLanguage)}>{noticeText}</span>;
   } else if (choice.allowedByParent === false) {
     noticeText = parent ? t("formRenderer.choices.notAvailableFor", { parent: parent.text }) : t("formRenderer.choices.notAvailableForValue");
     const message = parent ? withFragment(t("formRenderer.choices.notAvailableFor", { parent: sentinel() }), contentNode(parent, interfaceLanguage)) : noticeText;
-    notice = interfaceLanguage === lang ? message : <span lang={interfaceLanguage} dir={languageDirection(interfaceLanguage)}>{message}</span>;
+    notice = <span lang={interfaceLanguage} dir={languageDirection(interfaceLanguage)}>{message}</span>;
   }
   return {
     label: notice === null ? own : (
@@ -691,7 +703,7 @@ function valueNode(field: RendererField, value: string, element: FieldElement, t
     return parts.map((part, index) => (
       <span key={part.optionKey}>
         {index > 0 ? ", " : null}
-        {part.shown ? marks.content(part.shown) : <bdi>{part.label}</bdi>}
+        {part.shown ? marks.content(part.shown) : <UserValue>{part.label}</UserValue>}
         {part.isActive ? null : <> {marks.ui(t("formRenderer.choices.noLongerAvailable"))}</>}
       </span>
     ));
@@ -700,7 +712,7 @@ function valueNode(field: RendererField, value: string, element: FieldElement, t
     return marks.ui(value === "true" ? t("formRenderer.field.yes") : t("formRenderer.field.no"));
   }
   // User-entered values and formatted instants keep their own direction and are isolated from the surrounding text.
-  return <bdi>{displayValue(field, value, element, text)}</bdi>;
+  return <UserValue>{displayValue(field, value, element, text)}</UserValue>;
 }
 
 
@@ -789,7 +801,7 @@ function DateTimeControl({ common, value, onChange, language, marks }: { common:
         }}
       />
       {entry.kind === "ambiguous" ? (
-        <div role="group" aria-label={t("formRenderer.dateTime.whichOccurrence")} className="flex flex-wrap gap-2">
+        <div role="group" aria-label={t("formRenderer.dateTime.whichOccurrence")} className="flex flex-wrap gap-2" lang={marks.interfaceLanguage} dir={languageDirection(marks.interfaceLanguage)}>
           {(["earlier", "later"] as const).map((which) => (
             <Button
               key={which}
@@ -814,23 +826,25 @@ function DateTimeControl({ common, value, onChange, language, marks }: { common:
 export function ReadOnlyValue({ label, value, helpText, encrypted, locked }: { label: ReactNode; value: ReactNode; helpText?: ReactNode | undefined; encrypted?: boolean | undefined; locked?: boolean | undefined }) {
   const t = useText();
   const marks = useRegionMarks();
+  // Badges and their title tooltips are interface text: the badge element itself carries the interface language (M1, minor 3).
+  const badge = interfaceAttributes(marks.interfaceLanguage, marks.regionLanguage);
   const empty = value === "" || value === null || value === undefined;
   return (
     <div className="flex min-w-0 flex-col gap-1" data-readonly-field={locked ? "true" : undefined}>
       <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted">
         <span>{label}</span>
         {locked ? (
-          <span className="rounded-control border border-line px-1.5 py-0.5 text-xs font-normal" title={t("formRenderer.field.readOnlyTitle")}>
-            {marks.ui(t("formRenderer.field.readOnlyBadge"))}
+          <span className="rounded-control border border-line px-1.5 py-0.5 text-xs font-normal" title={t("formRenderer.field.readOnlyTitle")} {...badge}>
+            {t("formRenderer.field.readOnlyBadge")}
           </span>
         ) : null}
         {encrypted ? (
-          <span className="rounded-control border border-line px-1.5 py-0.5 text-xs font-normal" title={t("formRenderer.field.encryptedTitle")}>
-            {marks.ui(t("formRenderer.field.encryptedBadge"))}
+          <span className="rounded-control border border-line px-1.5 py-0.5 text-xs font-normal" title={t("formRenderer.field.encryptedTitle")} {...badge}>
+            {t("formRenderer.field.encryptedBadge")}
           </span>
         ) : null}
       </span>
-      <span className="min-h-6 break-words text-base text-body">{empty ? <span className="text-muted">{marks.ui(t("formRenderer.field.notProvided"))}</span> : typeof value === "string" ? <bdi>{value}</bdi> : value}</span>
+      <span className="min-h-6 break-words text-base text-body">{empty ? <span className="text-muted">{marks.ui(t("formRenderer.field.notProvided"))}</span> : typeof value === "string" ? <UserValue>{value}</UserValue> : value}</span>
       {helpText ? <span className="text-xs text-muted">{helpText}</span> : null}
     </div>
   );

@@ -1,3 +1,4 @@
+import { UserValue } from "@enterpriseforms/form-renderer";
 import { errorReasonText, presentError, useApi } from "@enterpriseforms/app-runtime";
 import type { RecordProjectionResponse, RecordRestoreResponse, RecordVersionItemResponse, RestorePreviewResponse } from "@enterpriseforms/api-client";
 import { ActionIcons, Badge, Button, Checkbox, DataTable, Dialog, LoadingBlock, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
@@ -277,7 +278,8 @@ function ComparisonTable({ data, fieldsByKey }: { data: RestorePreviewResponse; 
 
 /** A compared value: stored data, shown as stored and bidi-isolated; the empty marker is interface text. */
 function ValueText({ wire, value }: { wire: string; value: string }) {
-  return wire === "" ? <span className="text-muted">{value}</span> : <bdi dir="auto" className="break-words">{value}</bdi>;
+  // Stored data: language unknown (lang=""), bidi-isolated, never translated (C14 M2).
+  return wire === "" ? <span className="text-muted">{value}</span> : <UserValue className="break-words">{value}</UserValue>;
 }
 
 function sectionDetail(added: number, removed: number): string {

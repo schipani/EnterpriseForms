@@ -96,7 +96,9 @@ describe("translation model", () => {
     expect(filterRows(rows, "sourceChanged")).toHaveLength(1);
     expect(filterRows(rows, "missing")).toHaveLength(4);
     const fr = completenessByLanguage(draftLayout(), fields).find((entry) => entry.language === "fr")!;
-    expect(fr).toMatchObject({ translated: 2, sourceChanged: 1, total: 6 });
+    expect(fr).toMatchObject({ translated: 2, sourceChanged: 1, unverified: 1, total: 6 });
+    // A translation without a source digest is its own state ("not reviewed"), filterable, and never counts as complete.
+    expect(filterRows(rows, "unverified").map((row) => row.text.kind)).toEqual(["option"]);
     expect(completenessByLanguage(draftLayout(), fields).map((entry) => entry.language)).not.toContain("en");
     expect(snapshotOptionLabel("A<b>")).toBe("Ab");
   });
