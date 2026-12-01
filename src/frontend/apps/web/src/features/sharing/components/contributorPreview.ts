@@ -1,15 +1,24 @@
 import type { RecordProjectionResponse } from "@enterpriseforms/api-client";
 import { comparisonsOf, tryParseLayout, type FieldElement } from "@enterpriseforms/form-renderer";
+import { t } from "../i18n";
 
 type ProjectionField = RecordProjectionResponse["fields"][number];
+
+/** Why a selected field would stay view only for a contributor (a code; the sentence is `sharing.viewOnlyReason.<code>`). */
+export type ViewOnlyReason = "NotInForm" | "ReadOnly" | "Restricted" | "Document" | "RepeatingSection" | "MultipleChoice" | "DependsOnUnshared" | "AffectsUnshared";
+
+/** The sentence for a view-only reason in the rendered interface language. */
+export function viewOnlyReasonText(reason: ViewOnlyReason): string {
+  return t(`sharing.viewOnlyReason.${reason}`);
+}
 
 /**
  * Phase C5 share-dialog preview: which of the selected fields a contributor could NOT change, and why — a client mirror
  * of the server's static eligibility (SharedFieldEligibility: read-only, restricted, multi-select, document, repeating
  * section, and rules R1/R2 against the selected field set). Advisory only: the server and the Authority decide on save.
  */
-export function contributorViewOnlyReasons(layoutJson: string, fields: readonly ProjectionField[], selectedKeys: ReadonlySet<string>): Map<string, string> {
-  const result = new Map<string, string>();
+export function contributorViewOnlyReasons(layoutJson: string, fields: readonly ProjectionField[], selectedKeys: ReadonlySet<string>): Map<string, ViewOnlyReason> {
+  const result = new Map<string, ViewOnlyReason>();
   const parsed = tryParseLayout(layoutJson);
   if (!parsed.ok) {
     return result;
@@ -48,34 +57,34 @@ export function contributorViewOnlyReasons(layoutJson: string, fields: readonly 
   const selectedIds = new Set(fields.filter((field) => selectedKeys.has(field.fieldKey)).map((field) => field.fieldDefinitionId));
   const allSelected = (ids: Iterable<string>) => [...ids].every((id) => selectedIds.has(id));
 
-  const reasonFor = (field: ProjectionField): string | null => {
+  const reasonFor = (field: ProjectionField): ViewOnlyReason | null => {
     const element = elementById.get(field.fieldDefinitionId);
     if (!element) {
-      return "not part of this form";
+      return "NotInForm";
     }
     if (element.readOnly) {
-      return "read-only in this form";
+      return "ReadOnly";
     }
     if (field.fieldClassification === "Restricted") {
-      return "restricted information";
+      return "Restricted";
     }
     if (field.fieldDataType === "File") {
-      return "a document field";
+      return "Document";
     }
     if (field.groupDefinitionId) {
-      return "in a section with multiple entries";
+      return "RepeatingSection";
     }
     if (field.fieldDataType === "Option" && field.optionSelectionMode === "Multiple") {
-      return "a multiple-choice field";
+      return "MultipleChoice";
     }
     // R1: whatever decides this field's visibility, requiredness or choices must be shared too.
     if (!allSelected(closures.get(field.fieldDefinitionId) ?? [])) {
-      return "depends on fields not included in this share";
+      return "DependsOnUnshared";
     }
     // R2: every field this one drives must be shared, with everything that decides it.
     const drives = [...closures].filter(([id, closure]) => id !== field.fieldDefinitionId && closure.has(field.fieldDefinitionId));
     if (drives.some(([id, closure]) => !selectedIds.has(id) || !allSelected(closure))) {
-      return "affects fields not included in this share";
+      return "AffectsUnshared";
     }
     return null;
   };

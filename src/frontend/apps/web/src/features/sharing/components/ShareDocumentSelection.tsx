@@ -1,5 +1,6 @@
 import type { DocumentSummaryResponse } from "@enterpriseforms/api-client";
 import { Checkbox, legendClass } from "@enterpriseforms/ui";
+import { useText } from "../i18n";
 
 /** Selected documents of a share: attachment id → whether the recipient may download (viewing is always included). */
 export type DocumentSelection = ReadonlyMap<string, { download: boolean; replace?: boolean }>;
@@ -13,6 +14,7 @@ export const toDocumentRequests = (selection: DocumentSelection) =>
  * covers the version that is current now; versions added later stay hidden until the share is updated.
  */
 export function ShareDocumentSelection({ documents, selection, onChange, allowReplace = false }: { documents: readonly DocumentSummaryResponse[]; selection: DocumentSelection; onChange: (next: DocumentSelection) => void; allowReplace?: boolean }) {
+  const t = useText();
   if (documents.length === 0) {
     return null;
   }
@@ -27,23 +29,23 @@ export function ShareDocumentSelection({ documents, selection, onChange, allowRe
   };
   return (
     <fieldset className="flex flex-col gap-2 rounded-control border border-line p-3">
-      <legend className={`px-1 ${legendClass}`}>Documents to share</legend>
+      <legend className={`px-1 ${legendClass}`}>{t("sharing.documents.legend")}</legend>
       {documents.map((document) => {
         const chosen = selection.get(document.fileAttachmentId);
         return (
           <div key={document.fileAttachmentId} className="flex flex-wrap items-center gap-4">
             <Checkbox label={document.originalFileName} checked={!!chosen} onCheckedChange={(checked) => set(document.fileAttachmentId, checked === true ? { download: chosen?.download ?? false } : null)} />
             {chosen ? (
-              <Checkbox label={`Allow download of ${document.originalFileName}`} checked={chosen.download} onCheckedChange={(checked) => set(document.fileAttachmentId, { ...chosen, download: checked === true })} />
+              <Checkbox label={t("sharing.documents.allowDownload", { name: document.originalFileName })} checked={chosen.download} onCheckedChange={(checked) => set(document.fileAttachmentId, { ...chosen, download: checked === true })} />
             ) : null}
             {chosen && allowReplace ? (
-              <Checkbox label={`Allow replacing ${document.originalFileName}`} checked={chosen.replace === true} onCheckedChange={(checked) => set(document.fileAttachmentId, { ...chosen, replace: checked === true })} />
+              <Checkbox label={t("sharing.documents.allowReplace", { name: document.originalFileName })} checked={chosen.replace === true} onCheckedChange={(checked) => set(document.fileAttachmentId, { ...chosen, replace: checked === true })} />
             ) : null}
           </div>
         );
       })}
-      <p className="text-sm text-muted">A shared document covers its current version. Versions added later are not included until the share is updated.</p>
-      {allowReplace ? <p className="text-sm text-muted">Replacing is possible only on a share you grant directly, with the Contributor or Manager role. People this share is delegated to can view and download, never replace.</p> : null}
+      <p className="text-sm text-muted">{t("sharing.documents.versionNote")}</p>
+      {allowReplace ? <p className="text-sm text-muted">{t("sharing.documents.replaceNote")}</p> : null}
     </fieldset>
   );
 }

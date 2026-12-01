@@ -4,13 +4,8 @@ import { Badge, Button, buttonClass, DataTable, EmptyState, LoadingBlock, PageHe
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorPanel } from "../../support";
-
-const SOURCE_TEXT: Record<string, string> = {
-  Owner: "You own it",
-  OwningTeam: "Your team owns it",
-  DirectShare: "Shared with you",
-  TeamShare: "Shared with your team",
-};
+import { codeText, useText } from "../i18n";
+import { FormName } from "../i18n/formName";
 
 /**
  * PG-066 My access and shared-with-me (C10 M3, WP-0 Section 3.5): the records you can reach and why, as the authorization authority
@@ -19,66 +14,67 @@ const SOURCE_TEXT: Record<string, string> = {
  */
 export function MyAccessPage() {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const access = useQuery({ queryKey: ["me", "access"], queryFn: ({ signal }) => api.shares.mine(signal).then((r) => r.result), refetchOnMount: "always" });
   const formatter = getActiveFormatter();
   return (
     <>
       <PageHeader
-        title="My access"
-        lead="Records you own and records shared with you or your teams"
+        title={t("sharing.myAccess.title")}
+        lead={t("sharing.myAccess.lead")}
         actions={
           <>
             <Link to="/app/access-requests" className={buttonClass("secondary")}>
-              Access requests
+              {t("sharing.myAccess.accessRequests")}
             </Link>
             <Button variant="secondary" busy={access.isFetching} onClick={() => void access.refetch()}>
-              Refresh
+              {t("sharing.common.refresh")}
             </Button>
           </>
         }
       />
-      {access.isPending ? <LoadingBlock label="Loading your access" /> : null}
+      {access.isPending ? <LoadingBlock label={t("sharing.myAccess.loading")} /> : null}
       {access.isError ? <ErrorPanel error={access.error} onRetry={() => void access.refetch()} /> : null}
       {access.data ? (
         access.data.entries.length === 0 ? (
-          <EmptyState title="No records yet">Records you create and records shared with you appear here.</EmptyState>
+          <EmptyState title={t("sharing.myAccess.emptyTitle")}>{t("sharing.myAccess.emptyBody")}</EmptyState>
         ) : (
           <DataTable<MyAccessEntryResponse>
-            caption="Your access, as decided by the authorization authority"
+            caption={t("sharing.myAccess.caption")}
             rowKey={(row) => `${row.formRecordId}:${row.accessSource}:${row.recordShareId ?? ""}:${row.teamId ?? ""}`}
             rows={access.data.entries}
             columns={[
               {
                 key: "record",
-                header: "Record",
+                header: t("sharing.myAccess.columnRecord"),
                 isRowHeader: true,
                 render: (row) => (
                   <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }}>
-                    {row.formDefinitionName ?? "Record"}
+                    {row.formDefinitionName ? <FormName name={row.formDefinitionName} /> : t("sharing.common.record")}
                   </Link>
                 ),
               },
-              { key: "source", header: "Why", render: (row) => SOURCE_TEXT[row.accessSource] ?? row.accessSource },
-              { key: "role", header: "Role", render: (row) => row.recipientRole ?? "Owner" },
+              { key: "source", header: t("sharing.myAccess.columnWhy"), render: (row) => codeText("sharing.myAccess.source", row.accessSource) },
+              { key: "role", header: t("sharing.myAccess.columnRole"), render: (row) => codeText("sharing.role", row.recipientRole ?? "Owner") },
               {
                 key: "expires",
-                header: "Expires",
+                header: t("sharing.myAccess.columnExpires"),
                 render: (row) =>
                   row.effectiveExpiresOn ? (
                     <span className="flex flex-wrap items-center gap-2">
                       {formatter.instant(row.effectiveExpiresOn)}
-                      {row.expiringSoon ? <Badge tone="warning">Expiring soon</Badge> : null}
+                      {row.expiringSoon ? <Badge tone="warning">{t("sharing.myAccess.expiringSoon")}</Badge> : null}
                     </span>
                   ) : (
-                    "No expiry"
+                    t("sharing.common.noExpiry")
                   ),
               },
             ]}
           />
         )
       ) : null}
-      {access.data?.truncated ? <p className="mt-2 text-sm text-muted">Only the first entries are shown.</p> : null}
+      {access.data?.truncated ? <p className="mt-2 text-sm text-muted">{t("sharing.myAccess.truncated")}</p> : null}
     </>
   );
 }
