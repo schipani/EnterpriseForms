@@ -74,6 +74,9 @@ export const defaultTheme: ThemeTokens = {
 };
 
 export interface ContrastFailure {
+  /** Stable code of the pair (C14); the client labels it from its catalog. */
+  pairKey: ContrastPairKey;
+  /** English description of the pair (deprecated as display text; use `pairKey`). */
   pair: string;
   foreground: string;
   background: string;
@@ -88,26 +91,43 @@ export interface ContrastFailure {
  * surface, not against the button fill. Phase 0 finding: the PB-14 reference `--ui-border` (#cbd5e1) is 1.48:1 on
  * white and cannot be the sole form-control boundary; `inputBorder` was added for that role (design approval pending).
  */
+/** Stable codes of the checked pairs (C14); they match the branding catalog keys `organizations.branding.pair.<pairKey>`. */
+export const CONTRAST_PAIR_KEYS = [
+  "primaryButtonLabel",
+  "secondaryButtonLabel",
+  "secondaryButtonBorder",
+  "bodyTextOnPage",
+  "bodyTextOnSurface",
+  "mutedTextOnSurface",
+  "mutedTextOnPage",
+  "inputBorderSurface",
+  "inputBorderPage",
+  "focusRingSurface",
+  "focusRingPage",
+] as const;
+
+export type ContrastPairKey = (typeof CONTRAST_PAIR_KEYS)[number];
+
 export function validateThemePairs(theme: ThemeTokens): ContrastFailure[] {
-  const checks: Array<[string, string, string, ContrastKind]> = [
-    ["primary button label", theme.primaryForeground, theme.primaryBackground, "normal-text"],
-    ["secondary button label", theme.secondaryForeground, theme.secondaryBackground, "normal-text"],
-    ["secondary button border vs surface", theme.secondaryBorder, theme.surface, "essential-nontext"],
-    ["body text on page", theme.bodyText, theme.page, "normal-text"],
-    ["body text on surface", theme.bodyText, theme.surface, "normal-text"],
-    ["muted text on surface", theme.mutedText, theme.surface, "normal-text"],
-    ["muted text on page", theme.mutedText, theme.page, "normal-text"],
-    ["input border vs surface", theme.inputBorder, theme.surface, "essential-nontext"],
-    ["input border vs page", theme.inputBorder, theme.page, "essential-nontext"],
-    ["focus ring vs surface", theme.focus, theme.surface, "essential-nontext"],
-    ["focus ring vs page", theme.focus, theme.page, "essential-nontext"],
+  const checks: Array<[ContrastPairKey, string, string, string, ContrastKind]> = [
+    ["primaryButtonLabel", "primary button label", theme.primaryForeground, theme.primaryBackground, "normal-text"],
+    ["secondaryButtonLabel", "secondary button label", theme.secondaryForeground, theme.secondaryBackground, "normal-text"],
+    ["secondaryButtonBorder", "secondary button border vs surface", theme.secondaryBorder, theme.surface, "essential-nontext"],
+    ["bodyTextOnPage", "body text on page", theme.bodyText, theme.page, "normal-text"],
+    ["bodyTextOnSurface", "body text on surface", theme.bodyText, theme.surface, "normal-text"],
+    ["mutedTextOnSurface", "muted text on surface", theme.mutedText, theme.surface, "normal-text"],
+    ["mutedTextOnPage", "muted text on page", theme.mutedText, theme.page, "normal-text"],
+    ["inputBorderSurface", "input border vs surface", theme.inputBorder, theme.surface, "essential-nontext"],
+    ["inputBorderPage", "input border vs page", theme.inputBorder, theme.page, "essential-nontext"],
+    ["focusRingSurface", "focus ring vs surface", theme.focus, theme.surface, "essential-nontext"],
+    ["focusRingPage", "focus ring vs page", theme.focus, theme.page, "essential-nontext"],
   ];
   const failures: ContrastFailure[] = [];
-  for (const [pair, foreground, background, kind] of checks) {
+  for (const [pairKey, pair, foreground, background, kind] of checks) {
     const ratio = contrastRatio(foreground, background);
     const required = requiredRatio(kind);
     if (ratio + 1e-10 < required) {
-      failures.push({ pair, foreground, background, kind, ratio, required });
+      failures.push({ pairKey, pair, foreground, background, kind, ratio, required });
     }
   }
   return failures;
