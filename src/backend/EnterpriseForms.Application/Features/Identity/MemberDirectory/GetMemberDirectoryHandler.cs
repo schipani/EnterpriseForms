@@ -225,9 +225,9 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
         }
 
         var trimmed = text.Trim();
-        return trimmed.Length <= 120 ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long");
+        return trimmed.Length <= 120 ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long") { Reason = ErrorReason.Of("SEARCH_TEXT_TOO_LONG").Number("maxLength", 120) };
     }
 
     private static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
-        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name);
+        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", name) };
 }

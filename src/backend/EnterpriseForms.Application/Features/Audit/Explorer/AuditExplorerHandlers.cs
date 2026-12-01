@@ -65,6 +65,11 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
 
     public const string AccessStatement = "Access authorized and recorded by the Authorization Authority; delivery is business-reported.";
 
+    // C14: stable codes of the statements above (the English constants stay as deprecated fallbacks).
+    public const string OrderingStatementCode = "AUDIT_EVENT_TIME_ORDER";
+    public const string EvidenceStatementCode = "AUDIT_BUSINESS_PROJECTION_UNVERIFIED";
+    public const string AccessStatementCode = "AUDIT_ACCESS_AUTHORITY_RECORDED";
+
     private static readonly string[] AuditAccessActions = [AuditActions.AuditEventsViewed, AuditActions.AuditEventViewed];
 
     [GeneratedRegex("^[A-Z][A-Z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
@@ -87,20 +92,20 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
             }
 
             var trimmed = value.Trim();
-            return pattern.IsMatch(trimmed) ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "invalid " + name);
+            return pattern.IsMatch(trimmed) ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "invalid " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", name) };
         }
 
         if (from is { } f && to is { } t && t <= f)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "the end of the period must be after its start");
+            throw new BusinessException("INVALID_REQUEST", 422, "the end of the period must be after its start") { Reason = ErrorReason.Of("PERIOD_END_BEFORE_START") };
         }
 
         if (pageSize is < 1 or > AuditExplorerQuery.MaximumPageSize)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "pageSize must be 1..50");
+            throw new BusinessException("INVALID_REQUEST", 422, "pageSize must be 1..50") { Reason = ErrorReason.Of("PAGE_SIZE_OUT_OF_RANGE").Number("minimum", 1).Number("maximum", 50) };
         }
 
-        static Guid? NonEmpty(Guid? id) => id == Guid.Empty ? throw new BusinessException("INVALID_REQUEST", 422, "an identifier filter must not be empty") : id;
+        static Guid? NonEmpty(Guid? id) => id == Guid.Empty ? throw new BusinessException("INVALID_REQUEST", 422, "an identifier filter must not be empty") { Reason = ErrorReason.Of("IDENTIFIER_FILTER_EMPTY") } : id;
 
         return new AuditExplorerQuery(from?.ToUniversalTime(), to?.ToUniversalTime(), NonEmpty(actorUserId), Checked(action, ActionPattern(), "action"), Checked(category, WordPattern(), "category"), Checked(outcome, WordPattern(), "outcome"),
             Checked(entityType, EntityTypePattern(), "entity type"), NonEmpty(entityId), NonEmpty(formRecordId), NonEmpty(correlationId), excludeAuditAccess ?? false, pageSize ?? AuditExplorerQuery.DefaultPageSize);
@@ -126,7 +131,8 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
             var next = rows.Count > query.PageSize ? AuditExplorerCursor.Encode(cursors, context, digest, new AuditEventPosition(page[^1].EventOccurredOn, page[^1].AuditSequence)) : null;
             RecordDelivery(scope, context, AuditActions.AuditEventsViewed, "audit explorer page served", "Delivered", decision, "ExplorerPage", digest, null);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return new AuditExplorerPageResponse(items, next, query.PageSize, OrderingStatement, EvidenceStatement, new AuditAccessEvidenceResponse(decision.AuditJournalRevision, AccessStatement));
+            return new AuditExplorerPageResponse(items, next, query.PageSize, OrderingStatement, EvidenceStatement, new AuditAccessEvidenceResponse(decision.AuditJournalRevision, AccessStatement, AccessStatementCode),
+                OrderingStatementCode, EvidenceStatementCode);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
         {
@@ -153,12 +159,15 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
                     Envelope(row, directory),
                     rendered.Description,
                     rendered.Metadata.Select(m => new AuditMetadataItemResponse(m.Key, m.Label, m.Kind.ToString(), m.Value)).ToList(),
-                    rendered.Withheld.Select(w => new AuditWithheldMetadataResponse(w.Label, w.Policy)).ToList(),
+                    rendered.Withheld.Select(w => new AuditWithheldMetadataResponse(w.Label, w.Policy, w.Key, w.PolicyCode)).ToList(),
                     Links(row),
                     new AuditReceiptResponse("None", "AUD-C7-01/G24"),
                     OrderingStatement,
                     EvidenceStatement,
-                    new AuditAccessEvidenceResponse(decision.AuditJournalRevision, AccessStatement));
+                    new AuditAccessEvidenceResponse(decision.AuditJournalRevision, AccessStatement, AccessStatementCode),
+                    rendered.DescriptionSource,
+                    OrderingStatementCode,
+                    EvidenceStatementCode);
             }
 
             // Another organization's id and an unknown id are the same 404; the authorized access is still reported.

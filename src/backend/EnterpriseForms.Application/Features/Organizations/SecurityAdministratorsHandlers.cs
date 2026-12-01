@@ -62,7 +62,7 @@ public sealed class SecurityAdministratorsHandlers(IBusinessStore store, IAuthor
     {
         if (userId == Guid.Empty || string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 3 || reason.Length > 500)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "choose a person and give a reason (3 to 500 characters)");
+            throw new BusinessException("INVALID_REQUEST", 422, "choose a person and give a reason (3 to 500 characters)") { Reason = ErrorReason.Of("PERSON_AND_REASON_REQUIRED") };
         }
 
         // No business pre-check: every attempt, including an owner's or another member's, goes to the Authority, which alone

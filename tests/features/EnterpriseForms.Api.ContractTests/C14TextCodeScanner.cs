@@ -115,7 +115,8 @@ internal static partial class C14TextCodeScanner
 
             if (harvest)
             {
-                foreach (Match literal in Literal().Matches(text))
+                // Reason sub-codes and parameter names are not error codes (they are read by Reasons below).
+                foreach (Match literal in Literal().Matches(ReasonStart().Replace(text, string.Empty)))
                 {
                     if (MultiSegmentCode().IsMatch(literal.Groups[1].Value))
                     {

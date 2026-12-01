@@ -39,12 +39,12 @@ public sealed class BrandingHandlers(IBusinessStore store, IAuthorizationAuthori
         await RequireOrganizationOwnerAsync(context, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(request.OrganizationDisplayName) || request.OrganizationDisplayName.Length > 200 || (request.LogoAlternativeText?.Length ?? 0) > 200)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "organization display name (max 200) is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "organization display name (max 200) is required") { Reason = ErrorReason.Of("ORGANIZATION_NAME_INVALID").Number("maxLength", 200) };
         }
 
         if (!AllowedScales.Contains(request.OrganizationDefaultTextScalePercent) || request.OrganizationColorMode is not ("Light" or "Dark"))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "text scale must be one of 100, 112.5, 125, 150 and color mode Light or Dark");
+            throw new BusinessException("INVALID_REQUEST", 422, "text scale must be one of 100, 112.5, 125, 150 and color mode Light or Dark") { Reason = ErrorReason.Of("UI_PREFERENCE_INVALID") };
         }
 
         var failures = ThemeContrast.Validate(request.PrimaryButtonBackgroundColor, request.PrimaryButtonForegroundColor, request.SecondaryButtonBackgroundColor, request.SecondaryButtonForegroundColor, request.SecondaryButtonBorderColor, request.OrganizationColorMode);
@@ -93,7 +93,7 @@ public sealed class BrandingHandlers(IBusinessStore store, IAuthorizationAuthori
         await RequireOrganizationOwnerAsync(context, cancellationToken).ConfigureAwait(false);
         if (png.Length is < 8 or > 2 * 1024 * 1024 || !png.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "logo must be a PNG of at most 2 MiB");
+            throw new BusinessException("INVALID_REQUEST", 422, "logo must be a PNG of at most 2 MiB") { Reason = ErrorReason.Of("LOGO_INVALID").Number("maxMebibytes", 2) };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -134,7 +134,7 @@ public sealed class BrandingHandlers(IBusinessStore store, IAuthorizationAuthori
         if (request.TextScalePreferenceMode is not ("OrganizationDefault" or "BrowserDefault" or "Explicit") || (request.TextScalePreferenceMode == "Explicit") != request.ExplicitTextScalePercent.HasValue
             || (request.ExplicitTextScalePercent is { } s && !AllowedScales.Contains(s)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "mode must be OrganizationDefault, BrowserDefault or Explicit (with an allowed scale)");
+            throw new BusinessException("INVALID_REQUEST", 422, "mode must be OrganizationDefault, BrowserDefault or Explicit (with an allowed scale)") { Reason = ErrorReason.Of("TEXT_SCALE_MODE_INVALID") };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -233,7 +233,7 @@ public static class ThemeContrast
     {
         if (string.IsNullOrWhiteSpace(hex) || !System.Text.RegularExpressions.Regex.IsMatch(hex, "^#[0-9a-fA-F]{6}$"))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "colours must be #RRGGBB");
+            throw new BusinessException("INVALID_REQUEST", 422, "colours must be #RRGGBB") { Reason = ErrorReason.Of("COLOUR_FORMAT_INVALID") };
         }
 
         return hex.ToUpperInvariant();

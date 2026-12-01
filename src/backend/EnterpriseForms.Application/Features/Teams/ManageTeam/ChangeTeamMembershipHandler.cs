@@ -100,7 +100,7 @@ public sealed class ChangeTeamMembershipHandler(IBusinessStore store, IAuthoriza
     {
         if (authorityKey.Length > 128)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "Idempotency-Key is too long for a team membership command");
+            throw new BusinessException("INVALID_REQUEST", 422, "Idempotency-Key is too long for a team membership command") { Reason = ErrorReason.Of("IDEMPOTENCY_KEY_TOO_LONG") };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);

@@ -61,7 +61,7 @@ public static class RecordLifecycle
         ArgumentNullException.ThrowIfNull(verified);
         if (!IsContentEditable(verified.Header.RecordStatus))
         {
-            throw new BusinessException("RECORD_NOT_EDITABLE", 409, $"this record is {verified.Header.RecordStatus} and cannot be changed; the owner can reopen a submitted record or unarchive an archived one");
+            throw new BusinessException("RECORD_NOT_EDITABLE", 409, $"this record is {verified.Header.RecordStatus} and cannot be changed; the owner can reopen a submitted record or unarchive an archived one") { Reason = ErrorReason.Of("RECORD_STATUS_LOCKED").Code("recordStatus", verified.Header.RecordStatus) };
         }
     }
 

@@ -47,7 +47,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
         ArgumentNullException.ThrowIfNull(context);
         if (formDefinitionId == Guid.Empty)
         {
-            throw SearchException.RequestInvalid("select a form: advanced field search runs over one form");
+            throw SearchException.RequestInvalid("select a form: advanced field search runs over one form", ErrorReason.Of("FORM_REQUIRED"));
         }
 
         var capabilities = await policy.GetFieldSearchCapabilitiesAsync(context.ToDelegatedUser(), new FieldSearchCapabilitiesQuery(context.OrganizationId, formDefinitionId), cancellationToken).ConfigureAwait(false);

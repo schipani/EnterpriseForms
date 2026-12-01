@@ -42,7 +42,7 @@ public sealed class SecurityPolicyHandlers(IBusinessStore store, IAuthorizationA
         var statement = request.PolicyStatementText?.Trim() ?? string.Empty;
         if (statement.Length is < 10 or > 2000)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a policy statement of 10..2000 characters is required (why plaintext is or is not acceptable for this organization)");
+            throw new BusinessException("INVALID_REQUEST", 422, "a policy statement of 10..2000 characters is required (why plaintext is or is not acceptable for this organization)") { Reason = ErrorReason.Of("POLICY_STATEMENT_LENGTH_INVALID").Number("minLength", 10).Number("maxLength", 2000) };
         }
 
         long expected;

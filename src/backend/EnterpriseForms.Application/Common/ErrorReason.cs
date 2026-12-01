@@ -96,6 +96,9 @@ public sealed partial class ErrorReason
         return map;
     }
 
+    /// <summary>The reason as a response DTO field (for responses that report a refusal without failing).</summary>
+    public Contracts.Features.ErrorReasonResponse ToResponse() => new(ReasonCode, ToExtensionValue());
+
     private ErrorReason With(string name, ErrorReasonParameterKind kind, object value)
     {
         Checked(name);

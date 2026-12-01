@@ -12,7 +12,9 @@ public sealed record SecurityCommandTimelinePageResponse(
     int PageSize,
     string OrderingStatement,
     string EvidenceStatement,
-    AuditAccessEvidenceResponse AccessEvidence);
+    AuditAccessEvidenceResponse AccessEvidence,
+    string? OrderingStatementCode = null,
+    string? EvidenceStatementCode = null);
 
 /// <param name="Source">"Command" (a security-command row) or "AuditStream" (an allowlisted audit-stream entry).</param>
 /// <param name="EvidenceBasis">"JournalBacked" (a journal entry naming the item was found; a command item's fields are still read from the unverified command row and are not checked against that entry) or "CommandRowOnly" (expected for most rejected commands; not a sign of tampering).</param>

@@ -74,7 +74,7 @@ public sealed record IndexedFieldSearchCursor(Guid OrganizationId, Guid UserId, 
         var dot = body?.IndexOf('.', StringComparison.Ordinal) ?? -1;
         if (body is null || token!.Length > MaximumTokenLength || dot < 1 || !int.TryParse(body.AsSpan(0, dot), NumberStyles.None, CultureInfo.InvariantCulture, out var offset))
         {
-            throw SearchException.RequestInvalid("this result page is not valid; run the search again");
+            throw SearchException.RequestInvalid("this result page is not valid; run the search again", ErrorReason.Of("RESULT_PAGE_INVALID"));
         }
 
         Payload? payload = null;
@@ -99,7 +99,7 @@ public sealed record IndexedFieldSearchCursor(Guid OrganizationId, Guid UserId, 
 
         if (offset > payload.C)
         {
-            throw SearchException.RequestInvalid("this result page is not valid; run the search again");
+            throw SearchException.RequestInvalid("this result page is not valid; run the search again", ErrorReason.Of("RESULT_PAGE_INVALID"));
         }
 
         return (new IndexedFieldSearchCursor(payload.O, payload.U, payload.D, payload.F, payload.S, payload.N, payload.Q, payload.C, payload.R, payload.X, payload.T), offset);
