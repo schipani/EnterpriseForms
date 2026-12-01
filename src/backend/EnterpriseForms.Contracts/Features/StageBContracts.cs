@@ -304,8 +304,12 @@ public sealed record RecordLifecycleStateResponse(string Status, DateTimeOffset?
 /// ProtectionMigration or Unknown), <c>IsCurrent</c> and <c>VerifiableNow</c> are Authorization Authority facts; the display name
 /// is the local user directory's name for that actor. <c>ActionLabel</c> is reported with its source: <c>Authority</c> (first
 /// version, protection migration), <c>ActivityLog</c> (the local, unverified activity projection) or <c>None</c>.
+/// C14 (design §3.3): <c>ChangeKind</c> is the stable code of the same action (Created, ProtectionUpdated, Edited, SharedEdited,
+/// Submitted, Reopened, Archived, Unarchived, DocumentAdded, DocumentRemoved, Restored; null when no action is shown), with
+/// <c>RestoredFromVersion</c> for Restored; the client renders it from its catalogs. <c>ActionLabel</c> is the English label,
+/// kept until the client has moved to the codes.
 /// </summary>
-public sealed record RecordVersionItemResponse(long ContentRevision, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorUserId, string? ActorDisplayName, bool IsCurrent, bool VerifiableNow, string? ActionLabel, string ActionSource);
+public sealed record RecordVersionItemResponse(long ContentRevision, DateTimeOffset AcceptedOn, string ActorKind, Guid? ActorUserId, string? ActorDisplayName, bool IsCurrent, bool VerifiableNow, string? ActionLabel, string ActionSource, string? ChangeKind = null, long? RestoredFromVersion = null);
 
 /// <summary>Phase C6 M2: accepted versions of a record in chronological order; <c>NextAfterRevision</c> continues the list.</summary>
 public sealed record RecordVersionListResponse(Guid FormRecordId, long CurrentContentRevision, IReadOnlyList<RecordVersionItemResponse> Versions, long? NextAfterRevision, long AuthorizationRevision);

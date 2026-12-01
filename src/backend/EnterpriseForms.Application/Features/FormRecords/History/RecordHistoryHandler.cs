@@ -41,6 +41,40 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
         public const string None = "None";
     }
 
+    /// <summary>
+    /// C14 (design §3.3): stable change kinds of a version row; the client renders them from its catalogs (with
+    /// <c>restoredFromVersion</c> for <see cref="Restored"/>). <c>ActionLabel</c> stays, in English, until the client has moved.
+    /// </summary>
+    public static class ChangeKinds
+    {
+        public const string Created = "Created";
+        public const string ProtectionUpdated = "ProtectionUpdated";
+        public const string Edited = "Edited";
+        public const string SharedEdited = "SharedEdited";
+        public const string Submitted = "Submitted";
+        public const string Reopened = "Reopened";
+        public const string Archived = "Archived";
+        public const string Unarchived = "Unarchived";
+        public const string DocumentAdded = "DocumentAdded";
+        public const string DocumentRemoved = "DocumentRemoved";
+        public const string Restored = "Restored";
+
+        public static IReadOnlyList<string> All { get; } = [Created, ProtectionUpdated, Edited, SharedEdited, Submitted, Reopened, Archived, Unarchived, DocumentAdded, DocumentRemoved, Restored];
+    }
+
+    /// <summary>The change kind of each local activity action that changes content.</summary>
+    public static readonly IReadOnlyDictionary<string, string> LocalChangeKinds = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [AuditActions.RecordUpdated] = ChangeKinds.Edited,
+        [AuditActions.RecordSubmitted] = ChangeKinds.Submitted,
+        [AuditActions.RecordReopened] = ChangeKinds.Reopened,
+        [AuditActions.RecordArchived] = ChangeKinds.Archived,
+        [AuditActions.RecordUnarchived] = ChangeKinds.Unarchived,
+        [AuditActions.DocumentReady] = ChangeKinds.DocumentAdded,
+        [AuditActions.DocumentRemoved] = ChangeKinds.DocumentRemoved,
+        [AuditActions.RecordVersionRestored] = ChangeKinds.Restored,
+    };
+
     public async Task<RecordVersionListResponse> ListAsync(RequestContext context, Guid formRecordId, long? afterRevision, int? pageSize, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -50,8 +84,8 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
         }
 
         var page = await authority.GetContentHistoryAsync(context.ToDelegatedUser(), context.OrganizationId, formRecordId, afterRevision, Math.Clamp(pageSize ?? DefaultPageSize, 1, MaximumPageSize), cancellationToken).ConfigureAwait(false);
-        var (names, labels) = await DescribeAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
-        return new RecordVersionListResponse(formRecordId, page.CurrentContentRevision, page.Entries.Select(e => ToItem(e, names, labels)).ToList(), page.NextAfterRevision, page.AuthorizationRevision);
+        var (names, labels, restoredFrom) = await DescribeAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
+        return new RecordVersionListResponse(formRecordId, page.CurrentContentRevision, page.Entries.Select(e => ToItem(e, names, labels, restoredFrom)).ToList(), page.NextAfterRevision, page.AuthorizationRevision);
     }
 
     public async Task<RecordVersionViewResponse> ViewAsync(RequestContext context, Guid formRecordId, long contentRevision, CancellationToken cancellationToken)
@@ -78,7 +112,7 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
             throw new BusinessException("INTEGRITY_VERIFICATION_FAILED", 423, "the verified revision does not match the requested version");
         }
 
-        var (names, labels) = await DescribeAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
+        var (names, labels, restoredFrom) = await DescribeAsync(context, formRecordId, cancellationToken).ConfigureAwait(false);
         RecordProjectionSummaryResponse summary;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -115,28 +149,33 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
             summary,
             null,
             new RecordLifecycleStateResponse(verified.Header.RecordStatus, verified.Header.SubmittedOn, [], false));
-        return new RecordVersionViewResponse(ToItem(entry, names, labels), projection, page.CurrentContentRevision);
+        return new RecordVersionViewResponse(ToItem(entry, names, labels, restoredFrom), projection, page.CurrentContentRevision);
     }
 
-    private async Task<(Dictionary<Guid, string> Names, Dictionary<long, (string Action, Guid? Actor, string Description)> Labels)> DescribeAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
+    private async Task<(Dictionary<Guid, string> Names, Dictionary<long, (string Action, Guid? Actor, string Description)> Labels, Dictionary<long, long> RestoredFrom)> DescribeAsync(RequestContext context, Guid formRecordId, CancellationToken cancellationToken)
     {
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var names = (await scope.GetUsersAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.UserId, u => u.DisplayName);
         var events = await scope.GetRecordAuditEventsAsync(context.OrganizationId, formRecordId, MaximumAuditEventsForLabels, cancellationToken).ConfigureAwait(false);
         var labels = new Dictionary<long, (string, Guid?, string)>();
+        var restoredFrom = new Dictionary<long, long>(); // C14: source version of each restore, from the metadata (never the text)
         foreach (var audit in events.Where(e => e.FormRecordId == formRecordId && string.Equals(e.EventOutcome, "Success", StringComparison.Ordinal) && LocalLabels.ContainsKey(e.EventAction)))
         {
             if (ContentRevisionOf(audit.EventMetadataJson) is { } revision)
             {
                 // A restore names its source version in the label (still from the activity log, marked as such).
-                var description = audit.EventAction == AuditActions.RecordVersionRestored && ContentRevisionOf(audit.EventMetadataJson, "sourceContentRevision") is { } sourceRevision
+                var source = audit.EventAction == AuditActions.RecordVersionRestored ? ContentRevisionOf(audit.EventMetadataJson, "sourceContentRevision") : null;
+                var description = source is { } sourceRevision
                     ? "Restored version " + sourceRevision.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     : audit.EventDescription;
-                labels.TryAdd(revision, (audit.EventAction, audit.ActorUserId, description));
+                if (labels.TryAdd(revision, (audit.EventAction, audit.ActorUserId, description)) && source is { } restored)
+                {
+                    restoredFrom[revision] = restored;
+                }
             }
         }
 
-        return (names, labels);
+        return (names, labels, restoredFrom);
     }
 
     /// <summary>Local activity actions that change content, with the label shown (marked as coming from the activity log).</summary>
@@ -157,28 +196,38 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
     /// for the first revision ("Created") and a protection migration; otherwise it is the local activity label for the same
     /// revision, used only when the logged actor is the Authority's actor, and reported with source <c>ActivityLog</c>.
     /// </summary>
-    public static RecordVersionItemResponse ToItem(ContentHistoryEntry entry, IReadOnlyDictionary<Guid, string> names, IReadOnlyDictionary<long, (string Action, Guid? Actor, string Description)> labels)
+    public static RecordVersionItemResponse ToItem(ContentHistoryEntry entry, IReadOnlyDictionary<Guid, string> names, IReadOnlyDictionary<long, (string Action, Guid? Actor, string Description)> labels, IReadOnlyDictionary<long, long>? restoredFrom = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(names);
         ArgumentNullException.ThrowIfNull(labels);
         string? label = null;
+        string? changeKind = null;
+        long? restoredFromVersion = null;
         var source = ActionSources.None;
         if (entry.ActorKind == "ProtectionMigration")
         {
-            (label, source) = ("Protection update (system)", ActionSources.Authority);
+            (label, changeKind, source) = ("Protection update (system)", ChangeKinds.ProtectionUpdated, ActionSources.Authority);
         }
         else if (entry.ContentRevision == 1)
         {
-            (label, source) = ("Created", ActionSources.Authority);
+            (label, changeKind, source) = ("Created", ChangeKinds.Created, ActionSources.Authority);
         }
         else if (entry.ActorKind == "User" && labels.TryGetValue(entry.ContentRevision, out var local) && local.Actor == entry.ActorAuthorityUserId)
         {
-            label = local.Action == AuditActions.RecordUpdated && string.Equals(local.Description, UpdateFormRecord.UpdateFormRecordHandler.SharedEditAuditDescription, StringComparison.Ordinal)
+            // The shared edit is told apart by the server's own fixed audit description constant, never by displayed text.
+            var sharedEdit = local.Action == AuditActions.RecordUpdated && string.Equals(local.Description, UpdateFormRecord.UpdateFormRecordHandler.SharedEditAuditDescription, StringComparison.Ordinal);
+            label = sharedEdit
                 ? "Shared fields edited"
                 : local.Action == AuditActions.RecordVersionRestored && local.Description.StartsWith("Restored version ", StringComparison.Ordinal)
                     ? local.Description
                     : LocalLabels[local.Action];
+            changeKind = sharedEdit ? ChangeKinds.SharedEdited : LocalChangeKinds[local.Action];
+            if (changeKind == ChangeKinds.Restored && restoredFrom is not null && restoredFrom.TryGetValue(entry.ContentRevision, out var restored))
+            {
+                restoredFromVersion = restored;
+            }
+
             source = ActionSources.ActivityLog;
         }
 
@@ -188,7 +237,7 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
             "ProtectionMigration" => "System (field protection update)",
             _ => null,
         };
-        return new RecordVersionItemResponse(entry.ContentRevision, entry.AcceptedOn, entry.ActorKind, entry.ActorKind == "User" ? entry.ActorAuthorityUserId : null, actorName, entry.IsCurrent, entry.VerifiableNow, label, source);
+        return new RecordVersionItemResponse(entry.ContentRevision, entry.AcceptedOn, entry.ActorKind, entry.ActorKind == "User" ? entry.ActorAuthorityUserId : null, actorName, entry.IsCurrent, entry.VerifiableNow, label, source, changeKind, restoredFromVersion);
     }
 
     private static long? ContentRevisionOf(string metadataJson, string property = "contentRevision")

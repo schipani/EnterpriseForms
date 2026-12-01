@@ -1,0 +1,42 @@
+# C14 — requests from L-BE-TEXT to other owners
+
+Lane L-BE-TEXT cannot edit these files; the orchestrator routes each request to its owner.
+
+## To the orchestrator
+
+1. **Regenerate** `contracts/openapi/enterprise-forms-v1.json` and the generated client (`packages/api-client`) after merging the
+   L-BE-TEXT phase-1 commit. The diff is additive: the `ProblemDetails` schema gains `reason` (string|null) and
+   `reason_parameters` (object|null, values string|integer|boolean); `RecordVersionItemResponse` gains `changeKind` (string|null)
+   and `restoredFromVersion` (integer|null). L-BE-TEXT did not commit the regenerated contract.
+
+## To L-I18N
+
+2. **Catalog entries** for every row of `docs/architecture/c14-handoff/be-text-codes.md` (code titles; reasons once phase 2 adds
+   them) in `en` and `fr`. New framework codes not yet in `packages/app-runtime/src/errors.ts`: `INTERNAL_ERROR`,
+   `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `REQUEST_TIMEOUT`, `CONFLICT`, `PRECONDITION_REQUIRED`, `REQUEST_TOO_LARGE`,
+   `UNSUPPORTED_MEDIA_TYPE`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`, `REQUEST_REFUSED`. Before C14 the framework answered with titles
+   such as `Not Found`, `Unauthorized` or `Bad Request`; it now answers with these codes (and `NOT_FOUND`, `UNAUTHORIZED`,
+   `FORBIDDEN`, `INVALID_REQUEST`, `CSRF_TOKEN_INVALID`).
+3. **Problem shape in the client** (`packages/work-queue` `ProblemDetails`, `packages/app-runtime` `presentError`): read the optional
+   `reason` and `reason_parameters` extensions; render the reason sentence from the catalog with the parameters inserted as text
+   (types: number, boolean, key, code, id); tolerate a missing parameter (the server drops a value that is not of its type's
+   shape); never display `detail` when the code is catalogued.
+4. **Record history** (via L-WEB-1, `features/form-records`): render `changeKind` (+ `restoredFromVersion`) from the catalog
+   instead of `actionLabel`; the kinds are listed in the handoff file's "Record history change kinds" section.
+
+## To L-BE-FORMS
+
+5. **Carry the reason when re-wrapping** a caught `BusinessException` in FormDesigner
+   (`Features/FormDesigner/Publication/FormDesignerHandlers.AuthorityRegistration.cs` around line 124 wraps an Authority refusal; any
+   site that rethrows a caught `BusinessException` with another detail or field keys should set `Reason = ex.Reason`).
+6. **`be-forms-codes.md`** must list (at least) these FormDefinitions/FormDesigner-only codes found by the scan on `d67626f0`:
+   `CLASSIFICATION_BELOW_FLOOR`, `DECLASSIFICATION_REQUIRED`, `DRAFT_REVISION_CONFLICT`, `FIELD_KEY_EXISTS`, `FIELD_KEY_IMMUTABLE`,
+   `FIELD_PROTECTION_DOWNGRADE_REFUSED`, `FIELD_PROTECTION_REQUIRED`, `FIELD_REVISION_CONFLICT`, `FIELD_TYPE_IMMUTABLE`,
+   `FORM_DEFINITION_MODIFIED_CONCURRENTLY`, `GROUP_KEY_EXISTS`, `IDEMPOTENCY_KEY_REQUIRED`, `LAYOUT_INVALID`,
+   `MIGRATION_IN_PROGRESS`, `MIGRATION_NOT_RETRYABLE`, `NO_DOWNGRADE_TO_CANCEL`, `NO_DRAFT`, `NO_DRAFT_CHANGES`,
+   `NO_PROTECTION_CHANGE`, `NO_PROTECTION_DECISION`, `OPTION_LIST_EXISTS`, `OPTION_LIST_REVISION_CONFLICT`,
+   `OPTION_MANAGED_BY_LIST`, `PLAINTEXT_DOWNGRADE_NOT_PERMITTED`, `PLAINTEXT_NOT_PERMITTED`, `RECONCILIATION_IN_PROGRESS`,
+   `RELATIONSHIP_CYCLE`, `RELATIONSHIP_KEY_EXISTS`, `VERSION_CONFLICT`. Use the same table layout as `be-text-codes.md` (section
+   `## Codes and reasons`, columns Code | Reason | Parameters | English meaning | Owner lane); the scan
+   (`C14TextCoverageScanTests.FormsFeatureCodesAndReasonsAreListedInAHandoffList`) is skipped until the file exists and enforced
+   afterwards. Write reasons as one fluent `ErrorReason.Of("…").Key("…", …)…` expression with literal names so the scan reads them.

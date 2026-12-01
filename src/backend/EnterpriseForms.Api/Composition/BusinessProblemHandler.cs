@@ -6,10 +6,18 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseForms.Api.Composition;
 
-/// <summary>RFC 9457 Problem Details with stable, non-leaking error codes (PB-06). Authority failures surface as fail-closed 503/403/423, never as allow.</summary>
+/// <summary>
+/// RFC 9457 Problem Details with stable, non-leaking error codes (PB-06). Authority failures surface as fail-closed 503/403/423, never as allow.
+/// C14: a business failure's <see cref="BusinessException.Reason"/> adds the <c>reason</c> and <c>reason_parameters</c> extensions;
+/// framework-produced problems and unhandled exceptions are coded by <see cref="FrameworkProblemDetails"/>.
+/// </summary>
 public sealed class BusinessProblemHandler : IExceptionHandler
 {
-    private const string TypeBase = "https://enterpriseforms.invalid/problems/";
+    /// <summary>C14: problem extension carrying the stable reason sub-code.</summary>
+    public const string ReasonExtension = "reason";
+
+    /// <summary>C14: problem extension carrying the reason's typed safe parameters (name → string, integer or boolean).</summary>
+    public const string ReasonParametersExtension = "reason_parameters";
 
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -23,6 +31,7 @@ public sealed class BusinessProblemHandler : IExceptionHandler
             case Application.Features.Search.FieldSearch.SearchException ex:
                 // ADR-PB-004 typed search failure: retry guidance and the reason, never a predicate value or field existence.
                 problem = Build(ex.HttpStatusCode, ex.ErrorCode, ex.Message);
+                AddReason(problem, ex.Reason);
                 problem.Extensions["retryable"] = ex.Retryable;
                 if (ex.UnavailableReason is not null)
                 {
@@ -37,6 +46,7 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 break;
             case BusinessException ex:
                 problem = Build(ex.HttpStatusCode, ex.ErrorCode, ex.Message);
+                AddReason(problem, ex.Reason);
                 if (ex.FieldKeys.Count > 0)
                 {
                     // Field keys of the caller's own submission (never values): lets the form mark the exact fields (C-31).
@@ -59,7 +69,9 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 problem.Extensions["retryable"] = false;
                 break;
             case AuthorityClientException ex:
-                problem = Build(ex.HttpStatusCode, ex.ErrorCode, ex.Message);
+                // A refusal passes the Authority's code and its authored detail through; an unavailable Authority (5xx) gets a
+                // fixed detail, because the client's own message may carry transport exception text (C14 §3.3).
+                problem = Build(ex.HttpStatusCode, ex.ErrorCode, ex.HttpStatusCode >= 500 ? "the authorization authority is unavailable; try again shortly" : ex.Message);
                 problem.Extensions["retryable"] = ex.Retryable;
                 break;
             case PendingCommandException ex:
@@ -74,6 +86,16 @@ public sealed class BusinessProblemHandler : IExceptionHandler
             case System.Security.Cryptography.CryptographicException:
                 problem = Build(StatusCodes.Status423Locked, "FIELD_DECRYPTION_FAILED", "a protected value failed authenticated decryption; nothing was released");
                 break;
+            case Microsoft.AspNetCore.Antiforgery.AntiforgeryValidationException:
+            case BadHttpRequestException when httpContext.Features.Get<Microsoft.AspNetCore.Antiforgery.IAntiforgeryValidationFeature>() is { IsValid: false }:
+                // C14: antiforgery failure of a form-bound endpoint (the session double-submit check answers 403 with the same code).
+                problem = Build(StatusCodes.Status400BadRequest, FrameworkProblemDetails.AntiforgeryCode, "the antiforgery token is missing or invalid");
+                break;
+            case BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge or StatusCodes.Status415UnsupportedMediaType } ex:
+                // C14: the server's size and media-type refusals keep their status and get the framework codes.
+                var (code, detail) = FrameworkProblemDetails.For(ex.StatusCode);
+                problem = Build(ex.StatusCode, code, detail);
+                break;
             case BadHttpRequestException:
             case System.Text.Json.JsonException:
                 problem = Build(StatusCodes.Status422UnprocessableEntity, "INVALID_REQUEST", "request body invalid");
@@ -83,6 +105,8 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 problem = Build(StatusCodes.Status503ServiceUnavailable, "STORE_UNAVAILABLE", "business store unavailable");
                 break;
             default:
+                // Unhandled: the framework logs it and writes a 500 through the problem details service, where
+                // FrameworkProblemDetails gives it the INTERNAL_ERROR code and a fixed detail (never the exception's text).
                 return false;
         }
 
@@ -122,7 +146,22 @@ public sealed class BusinessProblemHandler : IExceptionHandler
     {
         Status = status,
         Title = code,
-        Type = TypeBase + code.ToLowerInvariant().Replace('_', '-'),
+        Type = FrameworkProblemDetails.TypeOf(code),
         Detail = detail,
     };
+
+    /// <summary>C14 (OD-C14-12 B): the stable sub-code and its typed safe parameters, as additive extensions.</summary>
+    private static void AddReason(ProblemDetails problem, ErrorReason? reason)
+    {
+        if (reason is null)
+        {
+            return;
+        }
+
+        problem.Extensions[ReasonExtension] = reason.ReasonCode;
+        if (reason.Parameters.Count > 0)
+        {
+            problem.Extensions[ReasonParametersExtension] = reason.ToExtensionValue();
+        }
+    }
 }

@@ -377,7 +377,7 @@ public static class CandidateBuilder
                 catch (BusinessException ex) when (ex.FieldKeys.Count > 0 && ex.FieldKeys.Any(k => !k.Contains('[', StringComparison.Ordinal)))
                 {
                     // Value validation names the bare field key; inside an entry the client addresses it as group[n].field.
-                    throw new BusinessException(ex.ErrorCode, ex.HttpStatusCode, ex.Message) { FieldKeys = ex.FieldKeys.Select(k => k.Contains('[', StringComparison.Ordinal) ? k : path + k).ToList() };
+                    throw new BusinessException(ex.ErrorCode, ex.HttpStatusCode, ex.Message) { FieldKeys = ex.FieldKeys.Select(k => k.Contains('[', StringComparison.Ordinal) ? k : path + k).ToList(), Reason = ex.Reason };
                 }
 
                 scopes.Add((applied, occurrence, path));
