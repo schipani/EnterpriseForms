@@ -1079,3 +1079,52 @@ only for the forms whose name the same response already shows to the caller; a c
 | Security Home coverage | `SecurityCoverageDecisionResponse` | forms of the decisions returned |
 | Dashboard forms | `FormDefinitionSummaryResponse` | (L-BE-FORMS) |
 | Imports, exports | — | their responses carry form ids, not names; export files keep invariant source labels (OD-C14-8 A) |
+
+## Authority and Platform Console text codes (phase 4, R-CONSOLE-2)
+
+Producers: the Authorization Authority (`src/authority`, codes in `AuthorizationAuthority.Contracts.V1.AuthorityTextCodes` and
+`AssuranceModes`) and the Platform Console BFF (`src/platform-console`). Each item travels as `CodedText` (`code` + `parameters`: strings,
+integers or ISO 8601 instants) beside the deprecated English: `consequenceItems` beside `consequences` (membership request detail,
+membership approval and Security Administrator provisioning responses), `warningItems` beside `warnings` (onboarding and owner recovery
+create/dry-run responses), `keyCustody.detailCode` beside `keyCustody.detail`, `coverageStatementCode` beside an attestation's
+`coverageStatement`, and `approvalAssuranceMode` / `evidenceAssuranceMode` beside every `approvalAssurance` / `evidenceAssurance`. Parameters
+named `subjectIdentifier`, `issuerUri`, `organizationDisplayName` and `incidentReference` are identity or directory values already shown
+to the operator (user content, shown as given); `role` is `None` or `Designer`; `assuranceMode` is an assurance mode code.
+
+| Code | Kind | Parameters | English meaning | Producer |
+|---|---|---|---|---|
+| `MEMBERSHIP_GRANTED` | consequence | subjectIdentifier, issuerUri, organizationDisplayName, role | {subjectIdentifier} ({issuerUri}) becomes a member of "{organizationDisplayName}" with {role: no organization role / the designer role} | Authority |
+| `MEMBERSHIP_IS_NOT_SIGN_IN` | consequence | — | Membership is not sign-in: the person can sign in only through the organization's identity provider | Authority |
+| `NO_OTHER_ACCESS_GRANTED` | consequence | — | No organization owner, Security Administrator, record, share or team access is granted | Authority |
+| `REQUESTED_BY_OWNER` | consequence | ownerUserId, expiresOn | Requested by owner {ownerUserId}; expires {expiresOn} | Authority |
+| `APPROVALS_REQUIRED_REGISTERED_APPROVERS` | consequence | count, assuranceMode | Requires {count} approvals from distinct registered approvers ({assuranceMode}) | Authority |
+| `APPROVALS_REQUIRED_PLATFORM_OPERATORS` | consequence | count, assuranceMode | Requires {count} approvals from different Platform Operators, each with their own evidence ({assuranceMode}) | Authority |
+| `SECURITY_ADMINISTRATOR_GRANTED` | consequence | subjectIdentifier, issuerUri, organizationDisplayName | {subjectIdentifier} ({issuerUri}) becomes a Security Administrator in "{organizationDisplayName}" | Authority |
+| `SECURITY_ADMINISTRATOR_POWERS` | consequence | — | Security Administrators approve plaintext field search, grant search access and appoint or remove Security Administrators (with step-up) | Authority |
+| `SECURITY_ADMINISTRATOR_NO_OTHER_ACCESS` | consequence | — | No Form Designer rights, record ownership, record content, encryption-policy change or access to another organization is granted | Authority |
+| `RECOVERY_REMOVES_ADMINISTRATORS` | consequence | incidentReference, removedCount | Recovery under incident {incidentReference}: {removedCount} named administrators lose the role; a critical security alert is raised | Authority |
+| `ALLOWED_ONLY_WITHOUT_SECURITY_ADMINISTRATOR` | consequence | — | Allowed only while the organization has no Security Administrator with an enabled identity | Authority |
+| `FEWER_THAN_RECOMMENDED_OWNERS` | warning | count, recommended | Only {count} initial owners: {recommended} are recommended, because with two owners neither can later be removed or disabled | Authority |
+| `OWNER_MEMBER_ELSEWHERE` | warning | subjectIdentifier, organizationCount | {subjectIdentifier} is already a member of {organizationCount} other organizations; memberships stay independent | Authority |
+| `RECOVERY_LEAVES_FEW_OWNERS` | warning | count, recommended | The case leaves {count} eligible owners: {recommended} are recommended | Authority |
+| `KEY_NOT_FOUND` | keyCustody | — | No key exists under this name | Authority |
+| `KEY_NOT_HMAC` | keyCustody | — | The key is not an HMAC key | Authority |
+| `KEY_EXPORTABLE` | keyCustody | — | The key is exportable or allows plaintext backup | Authority |
+| `KEY_HAS_NO_VERSION` | keyCustody | — | The key has no version | Authority |
+| `KEY_USABLE` | keyCustody | — | Non-exportable HMAC key | Authority |
+| `LOCAL_TEST_KEY` | keyCustody | — | Local test key | Authority |
+| `SIGNING_PROVIDER_UNREACHABLE` | keyCustody | — | The signing provider cannot be reached | Authority |
+| `PROTECTION_ATTESTATION_COVERAGE` | statement | — (counts are the attestation's fields) | Current accepted revision of every record the Authority registers for this form; retained earlier revisions and retired records are not covered; pending creations hold no accepted content | Authority |
+| `SyntheticDevelopment` | assuranceMode | — | Synthetic development evidence: development-only keys; not two-human approval evidence | Authority / BFF |
+| `None` | assuranceMode | — | Not available in this environment | Authority / BFF |
+| `DEVELOPMENT_OPERATORS_SYNTHETIC` | environmentNotice | — | Development operators: approvals made here are synthetic and are not two-person evidence | BFF |
+| `RECORDS_QUARANTINED` | attestationIncompleteReason | — | Records are quarantined | Authority |
+| `RECORDS_UNVERIFIED` | attestationIncompleteReason | — | Records could not be verified | Authority |
+| `RECORDS_NOT_CENSUSED` | attestationIncompleteReason | — | Records have not been counted yet | Authority |
+| `OLD_FORM_REMAINING` | attestationIncompleteReason | — | Records still hold values in the old form | Authority |
+| `ENVELOPE_ISSUES` | attestationIncompleteReason | — | Records have encryption envelope issues | Authority |
+| `SEARCH_APPROVAL_ACTIVE` | attestationIncompleteReason | — | A search approval is active | Authority |
+
+`authenticationModeCode` (BFF) uses the assurance mode code `SyntheticDevelopment`. The owner-recovery eligibility texts
+(`approveRefusalText`, `executeRefusalText`) accompany their Authority error codes (`approveRefusalCode`, `executeRefusalCode`) and are
+deprecated fallbacks of those codes.
