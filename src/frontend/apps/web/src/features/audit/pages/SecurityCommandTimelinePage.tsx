@@ -2,7 +2,7 @@ import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import type { SecurityCommandTimelineItemResponse } from "@enterpriseforms/api-client";
 import { ActionIcons, Badge, Button, Card, DataTable, EmptyState, LoadingBlock, PageHeader, Select, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { usePagingErrorFocus } from "../components/usePagingErrorFocus";
 import { ErrorPanel } from "../../support";
 import { AuditViewTabs } from "../components/AuditViewTabs";
@@ -21,7 +21,7 @@ import {
   type TimelineFilterState,
 } from "../components/securityCommandTimelineModel";
 import { useText, type AuditText } from "../i18n";
-import { AuditStatement, DirectoryName, TimelineDetailKey, archiveStateLabel, timelineKindLabel, timelineLabel, timelineWithheldFieldText } from "../i18n/auditCodes";
+import { AuditStatement, DirectoryName, TimelineDetailKey, archiveStateLabel, timelineKindLabel, timelineLabel, TimelineWithheldField } from "../i18n/auditCodes";
 
 /**
  * Security-command timeline (C8 M4-3, AC-8.2; a tab of PG-054). Security Auditors only. Every page is read and served by the
@@ -260,7 +260,16 @@ function timelineColumns(t: AuditText) {
           ) : (
             <span className="text-muted">—</span>
           )}
-          {row.withheldFields.length > 0 ? <span className="text-help text-muted">{row.withheldFields.map(timelineWithheldFieldText).join("; ")}</span> : null}
+          {row.withheldFields.length > 0 ? (
+            <span className="text-help text-muted">
+              {row.withheldFields.map((field, index) => (
+                <Fragment key={field}>
+                  {index > 0 ? "; " : null}
+                  <TimelineWithheldField field={field} />
+                </Fragment>
+              ))}
+            </span>
+          ) : null}
         </span>
       ),
     },

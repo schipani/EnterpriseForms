@@ -405,6 +405,8 @@ export const designerEn = {
   "designer.registration.neverBody": "Field search uses the last version the Authority registered. Publish the form again to register its current layout.",
   "designer.registration.refused": "The Authority refused the registration ({reason}).",
   "designer.registration.noReason": "no reason given",
+  "designer.registration.reason.ABANDONMENT_ATTESTATION_UNAVAILABLE": "The Authority refused the registration: the attestation needed to withdraw a version that was never published is not available on this server. The registration stays pending; contact your administrator.",
+  "designer.registration.reason.NON_COMMITMENT_NOT_ESTABLISHED": "The Authority refused the registration: it could not be established that the pending version was never published, so it was not withdrawn. The registration stays pending; contact your administrator.",
 
   // Form permissions panel.
   "designer.access.permissionsTitle": "Form permissions",

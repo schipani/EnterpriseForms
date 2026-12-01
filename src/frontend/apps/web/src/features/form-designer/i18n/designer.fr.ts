@@ -394,6 +394,8 @@ export const designerFr = {
   "designer.registration.pendingBody": "La recherche par champ dans ce formulaire est indisponible jusqu'à ce que la dernière version publiée soit inscrite. Les fiches et le formulaire lui-même ne sont pas touchés. Réessayer ne publie rien de nouveau.",
   "designer.registration.neverBody": "La recherche par champ utilise la dernière version inscrite par l'Autorité. Publiez de nouveau le formulaire pour inscrire sa disposition actuelle.",
   "designer.registration.refused": "L'Autorité a refusé l'inscription ({reason}).",
+  "designer.registration.reason.ABANDONMENT_ATTESTATION_UNAVAILABLE": "L'autorité a refusé l'enregistrement\u00a0: l'attestation nécessaire pour retirer une version jamais publiée n'est pas disponible sur ce serveur. L'enregistrement reste en attente\u202f; communiquez avec votre administrateur.",
+  "designer.registration.reason.NON_COMMITMENT_NOT_ESTABLISHED": "L'autorité a refusé l'enregistrement\u00a0: il n'a pas pu être établi que la version en attente n'a jamais été publiée\u202f; elle n'a donc pas été retirée. L'enregistrement reste en attente\u202f; communiquez avec votre administrateur.",
   "designer.registration.noReason": "aucune raison fournie",
 
   "designer.access.permissionsTitle": "Autorisations du formulaire",
