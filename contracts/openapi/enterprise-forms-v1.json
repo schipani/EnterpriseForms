@@ -12628,6 +12628,10 @@
           },
           "coverageStatement": {
             "type": "string"
+          },
+          "coverageStatementCode": {
+            "type": "string",
+            "default": "PROTECTION_ATTESTATION_COVERAGE"
           }
         }
       },
