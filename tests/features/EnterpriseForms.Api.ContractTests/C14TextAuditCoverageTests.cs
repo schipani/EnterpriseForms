@@ -42,6 +42,8 @@ public sealed class C14TextAuditCoverageTests
         (Application.Features.Identity.MemberDirectory.GetMemberDirectoryHandler.CompleteCoverageCode, "memberDirectory", Application.Features.Identity.MemberDirectory.GetMemberDirectoryHandler.CompleteCoverage),
         (Application.Features.Identity.MemberDirectory.GetMemberDirectoryHandler.FallbackCoverageCode, "memberDirectory", Application.Features.Identity.MemberDirectory.GetMemberDirectoryHandler.FallbackCoverage),
         (Application.Features.Identity.MemberDirectory.GetMemberDirectoryHandler.RolesUnavailableCode, "memberDirectory", "The Authorization Authority roster is unavailable; no role or membership state is shown and no change can be made"),
+        (AuditExplorerHandlers.DirectoryActorName, "auditActorName", "The actor's directory display name (user content, shown as given)"),
+        (AuditExplorerHandlers.FormerMemberActorName, "auditActorName", "Former member"),
         (RecordHistoryHandler.ActorNameKinds.Directory, "historyActorName", "The user's directory display name (user content, shown as given)"),
         (RecordHistoryHandler.ActorNameKinds.UnknownUser, "historyActorName", "Unknown user"),
         (RecordHistoryHandler.ActorNameKinds.ProtectionMigrationSystem, "historyActorName", "System (field protection update)"),

@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
@@ -107,9 +108,13 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
     private async Task<SecurityCoverageResponse> CoverageAsync(RequestContext context, AuthoritySecurityCoverage coverage, CancellationToken cancellationToken)
     {
         Dictionary<Guid, string> forms;
+        IReadOnlyDictionary<Guid, LocalizedFormName> localized;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            forms = (await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(f => f.FormDefinitionId, f => f.FormDefinitionName);
+            var definitions = await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+            forms = definitions.ToDictionary(f => f.FormDefinitionId, f => f.FormDefinitionName);
+            // C14: translations only for the forms of the decisions the Authority returned to this caller.
+            localized = await FormNameLocalization.LoadAsync(scope, context.OrganizationId, definitions, coverage.Decisions.Select(d => d.FormDefinitionId), cancellationToken).ConfigureAwait(false);
         }
 
         var decisions = coverage.Decisions.Select(d => new SecurityCoverageDecisionResponse(
@@ -122,7 +127,8 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
             d.AttestationState,
             d.Attestation is not { } a ? null : new SecurityCoverageAttestationResponse(a.AttestationId, a.AttestationComplete, a.AttestationIncompleteReasonCode, a.ExpectedRecordCount, a.AcceptedRecordCount,
                 a.CompliantRecordCount, a.PendingCreationRecordCount, a.QuarantinedRecordCount, a.UnverifiedRecordCount, a.NotYetCensusedRecordCount, a.RetiredRecordCount, a.RetainedHistoryRevisionCount,
-                a.AuditJournalRevision, a.AttestedContentIntegrityRevision, a.AttestedOn))).ToList();
+                a.AuditJournalRevision, a.AttestedContentIntegrityRevision, a.AttestedOn),
+            localized.GetValueOrDefault(d.FormDefinitionId)?.SourceLanguage, localized.GetValueOrDefault(d.FormDefinitionId)?.Translations)).ToList();
         return new SecurityCoverageResponse(coverage.RegisteredFormCount, coverage.DecisionCount, coverage.AttestedCompleteDecisionCount, coverage.MissingDecisionCount, coverage.StaleDecisionCount,
             coverage.OrganizationContentIntegrityRevision, decisions, coverage.CoverageStatement, coverage.StalenessStatement, FormNameStatement,
             CoverageStatementCode, StalenessStatementCode, FormNameStatementCode);

@@ -243,9 +243,11 @@ public sealed record CreateRecordV2Request(IReadOnlyDictionary<string, string> V
 /// metadata (allowlisted discovery metadata only — never a field value). <c>CanEdit</c> is the authority's current answer.
 /// </summary>
 public sealed record RecordListItemResponse(Guid FormRecordId, Guid FormDefinitionId, string FormDefinitionName, string RecordStatus, DateTimeOffset CreatedOn, DateTimeOffset ModifiedOn, Guid? ParentFormRecordId, bool ProjectionVerified,
-    string RecordReference = "", string? CreatedByDisplayName = null, bool CreatedByCurrentUser = false, bool CanEdit = false);
+    string RecordReference = "", string? CreatedByDisplayName = null, bool CreatedByCurrentUser = false, bool CanEdit = false,
+    string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
-public sealed record RecordListFormOption(Guid FormDefinitionId, string FormDefinitionName);
+/// <summary>C14 (WP-0 §3.5): <c>FormNameSourceLanguage</c> / <c>FormNameTranslations</c> describe the form name (only for forms the caller may see).</summary>
+public sealed record RecordListFormOption(Guid FormDefinitionId, string FormDefinitionName, string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 /// <summary>
 /// A page of the caller's discoverable records (C-29). <c>TotalCount</c> counts the listed records matching the filters
@@ -282,7 +284,8 @@ public sealed record RecordProjectionResponse(
     int? CreatedFormVersionNumber = null,
     Guid? EditLayoutVersionId = null,
     int? EditLayoutVersionNumber = null,
-    IReadOnlyList<Guid>? ReplaceableDocumentIds = null);
+    IReadOnlyList<Guid>? ReplaceableDocumentIds = null,
+    string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 /// <summary>
 /// Phase C5: for a share editor's partial projection, whether each readable field can be changed and, if not, why

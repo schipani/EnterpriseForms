@@ -1035,6 +1035,8 @@ labels and actor names in responses remain as deprecated fallbacks until the web
 | `MEMBER_DIRECTORY_COMPLETE` | memberDirectory | Lists every identity the Authorization Authority has bound to this organization, enabled or disabled, with its organization roles. | L-BE-TEXT |
 | `MEMBER_DIRECTORY_ROSTER_UNAVAILABLE` | memberDirectory | The Authorization Authority roster is unavailable: only people known to this application are listed, without roles or membership state, and no change can be made. | L-BE-TEXT |
 | `MEMBER_DIRECTORY_ROLES_UNAVAILABLE` | memberDirectory | The Authorization Authority roster is unavailable; no role or membership state is shown and no change can be made | L-BE-TEXT |
+| `Directory` | auditActorName | The actor's directory display name (user content, shown as given) | L-BE-TEXT |
+| `FormerMember` | auditActorName | Former member | L-BE-TEXT |
 
 ## Server-side English kept as justified exceptions (phase 3 sweep)
 
@@ -1050,8 +1052,30 @@ out of scope by design (§3.3).
 | Time zone display names (`RegionalCatalog`) | "Eastern Time (Toronto)", … | Deprecated fallback (design §3.3: regional names come from the client) | the IANA id, through `Intl` |
 | Field search administration form title fallback (`FieldSearchPolicyHandlers`) | "Untitled form (publish again to register its title)" | Deprecated fallback | the `formTitleRegistered` flag |
 | Security policy development default (`SecurityPolicyHandlers.DevelopmentDefaultStatement`) | "Development default, not yet reviewed: …" | Stored organization policy text (data an owner replaces), Development/Testing seed only | shown as stored content |
+| Audit explorer actor "Former member" | "Former member" | Deprecated fallback | `actor.displayNameKind` (`FormerMember`) |
 | Audit explorer link labels | "Open the record (authorized separately)", … | Deprecated fallback | the link `relation` |
 | Record history labels, restore preview `blockedReason`, `RestoreValidationResponse.message` | "Edited", "This version has the same values …" | Deprecated fallbacks | `changeKind`, `actorNameKind`, `blockedReasonCode` + `blockedSubReason`, `reason` |
 | Audit catalog labels and descriptions, metadata labels, statements | (catalog sentences) | Deprecated fallbacks | action codes, metadata keys, statement codes |
 | Testing-only stack identity endpoint (`TestStackIdentityEndpoints`) | "Stack not identified", "Authority not identified" | Mapped only in the isolated Testing stack; never reaches users | — |
 | Team membership outcome validator reasons (`TeamMembershipOutcomeValidator`) | "correlation id differs from the request", … | Internal reconciliation diagnostics (logs), not returned to the client | — |
+
+## Form-name translations on read surfaces (R-BF-4, AC-C14-19)
+
+Each response below that names a form now also carries `formNameSourceLanguage` and `formNameTranslations` (language → `{formDefinitionName,
+formDefinitionDescription}`), filled through `FormNameLocalization` (FormRecords port over the FormDefinitions `FormNameTranslationProjection`)
+only for the forms whose name the same response already shows to the caller; a collapsed or unauthorized item carries neither.
+
+| Surface | Response | Visible forms |
+|---|---|---|
+| My Records (both engines) | `RecordListItemResponse`, `RecordListFormOption` | forms of the records and filter options the Authority listed |
+| Field search results (both engines) | `RecordListItemResponse` | the searched form |
+| Record workspace / projection | `RecordProjectionResponse`; its `relationships[].childFormName*` | the record's form; child forms of the related lists returned |
+| Earlier record version | `RecordVersionViewResponse.projection` | the record's form |
+| Child record list | `ChildRecordListResponse.relationship.childFormName*` | the list's child form |
+| Notifications | `NotificationResponse` | forms of reachable targets only (collapsed rows: none) |
+| Access requests | `AccessRequestResponse` | forms of reachable requests (requester) or of the approver's requests |
+| My access | `MyAccessEntryResponse` | forms of the records the Authority lists |
+| Audit explorer | `AuditExplorerEventResponse` | forms named on the authorized page or detail |
+| Security Home coverage | `SecurityCoverageDecisionResponse` | forms of the decisions returned |
+| Dashboard forms | `FormDefinitionSummaryResponse` | (L-BE-FORMS) |
+| Imports, exports | — | their responses carry form ids, not names; export files keep invariant source labels (OD-C14-8 A) |

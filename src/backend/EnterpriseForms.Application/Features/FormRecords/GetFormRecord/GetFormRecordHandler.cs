@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
@@ -48,6 +49,7 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
 
         List<Domain.Features.RelatedForms.FormRelationshipDefinition> relationships;
         Dictionary<Guid, string> formNames;
+        IReadOnlyDictionary<Guid, LocalizedFormName> localized;
         List<FileAttachment> attachments;
         RecordProjectionSummaryResponse summary;
         var linkedToParent = false;
@@ -56,6 +58,8 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
             relationships = await scope.GetRelationshipDefinitionsAsync(context.OrganizationId, verified.Definition.FormDefinitionId, cancellationToken).ConfigureAwait(false);
             var definitions = await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
             formNames = definitions.ToDictionary(d => d.FormDefinitionId, d => d.FormDefinitionName);
+            // C14: the record's form and the child forms of its related lists (only the lists returned below are serialized).
+            localized = await FormNameLocalization.LoadAsync(scope, context.OrganizationId, definitions, relationships.Select(r => r.ChildFormDefinitionId).Append(verified.Definition.FormDefinitionId), cancellationToken).ConfigureAwait(false);
             attachments = await scope.GetAttachmentsAsync(formRecordId, cancellationToken).ConfigureAwait(false);
             var row = await scope.FindFormRecordAsync(context.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
             // The current link (cleared by an unlink); the signed header keeps the parent the record was created under.
@@ -100,10 +104,11 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
         return new RecordProjectionResponse(
             await verified.ToRecordResponseAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false),
             verified.Definition.FormDefinitionName,
-            new FormVersionResponse(version.FormVersionId, version.VersionNumber, version.LayoutSchemaVersion, verified.IsComplete ? version.LayoutJson : FormLayoutCodec.Serialize(layout), version.ChangeReason, version.RestoredFromFormVersionId, version.PublishedOn, version.PublishedByUserId),
+            new FormVersionResponse(version.FormVersionId, version.VersionNumber, version.LayoutSchemaVersion, FormLayoutCodec.SerializePresentation(layout), version.ChangeReason, version.RestoredFromFormVersionId, version.PublishedOn, version.PublishedByUserId),
             fields,
             documents,
-            relationships.Where(r => verified.IsComplete || visibleRelationshipIds.Contains(r.FormRelationshipDefinitionId)).Select(r => new RelationshipDefinitionResponse(r.FormRelationshipDefinitionId, r.ParentFormDefinitionId, r.ChildFormDefinitionId, formNames.GetValueOrDefault(r.ChildFormDefinitionId, string.Empty), r.RelationshipDefinitionKey, r.RelationshipDisplayName, r.MinimumChildCount, r.MaximumChildCount, r.LifecycleStatus)).ToList(),
+            relationships.Where(r => verified.IsComplete || visibleRelationshipIds.Contains(r.FormRelationshipDefinitionId)).Select(r => new RelationshipDefinitionResponse(r.FormRelationshipDefinitionId, r.ParentFormDefinitionId, r.ChildFormDefinitionId, formNames.GetValueOrDefault(r.ChildFormDefinitionId, string.Empty), r.RelationshipDefinitionKey, r.RelationshipDisplayName, r.MinimumChildCount, r.MaximumChildCount, r.LifecycleStatus,
+                localized.GetValueOrDefault(r.ChildFormDefinitionId)?.SourceLanguage, localized.GetValueOrDefault(r.ChildFormDefinitionId)?.Translations)).ToList(),
             // C10: a child record is owned through its parent and cannot be transferred on its own (the Authority refuses it).
             new RecordPermissionsResponse(true, decisions[0].Allowed, decisions[1].Allowed, decisions[2].Allowed && !linkedToParent, verified.IsComplete, sharedAccess?.Any(a => a.Editable) == true && Lifecycle.RecordLifecycle.IsContentEditable(verified.Header.RecordStatus), verified.Verification.ContributorWritesEnabled),
             verified.Header.ParentFormRecordId,
@@ -119,7 +124,9 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
             verified.EditLayoutVersion?.FormVersionId,
             verified.EditLayoutVersion?.VersionNumber,
             // C10 WP8-B (advisory for the UI): documents the share recipient may replace; the Authority decides at Prepare and Commit.
-            verified.IsComplete || !Lifecycle.RecordLifecycle.IsContentEditable(verified.Header.RecordStatus) ? null : verified.Verification.ReplaceableItems?.Select(i => i.ItemId).ToList());
+            verified.IsComplete || !Lifecycle.RecordLifecycle.IsContentEditable(verified.Header.RecordStatus) ? null : verified.Verification.ReplaceableItems?.Select(i => i.ItemId).ToList(),
+            localized.GetValueOrDefault(verified.Definition.FormDefinitionId)?.SourceLanguage,
+            localized.GetValueOrDefault(verified.Definition.FormDefinitionId)?.Translations);
     }
 
     /// <summary>

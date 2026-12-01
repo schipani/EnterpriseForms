@@ -71,7 +71,8 @@ public sealed record SecurityCoverageDecisionResponse(
     string ProtectionDirection,
     bool FormRegisteredActive,
     string AttestationState,
-    SecurityCoverageAttestationResponse? Attestation);
+    SecurityCoverageAttestationResponse? Attestation,
+    string? FormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 public sealed record SecurityCoverageAttestationResponse(
     Guid AttestationId,

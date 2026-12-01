@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
@@ -104,19 +105,23 @@ public sealed class RecordListIndexedEngine(RecordListOptions options, IIndexedR
 
         observer?.Listed(RecordListOptions.EngineIndexed, null);
         Dictionary<Guid, string> formNames = [];
+        IReadOnlyDictionary<Guid, LocalizedFormName> localized;
         Dictionary<Guid, string> userNames = [];
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            formNames = (await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(d => d.FormDefinitionId, d => d.FormDefinitionName);
+            var definitions = await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+            formNames = definitions.ToDictionary(d => d.FormDefinitionId, d => d.FormDefinitionName);
+            // C14: only the forms the Authority's verified index lists for this caller get their translations.
+            localized = await FormNameLocalization.LoadAsync(scope, context.OrganizationId, definitions, result.Items.Select(i => i.FormDefinitionId).Concat(result.AvailableFormDefinitionIds), cancellationToken).ConfigureAwait(false);
             userNames = (await scope.GetUsersAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.UserId, u => u.DisplayName);
         }
 
         // ProjectionVerified stays false: the business copy was not read; the listed facts are the Authority's verified index header facts.
         var items = result.Items.Select(i => new RecordListItemResponse(i.FormRecordId, i.FormDefinitionId, formNames.GetValueOrDefault(i.FormDefinitionId, string.Empty), i.RecordStatusName,
                 i.RecordRegisteredOn, i.ContentHeadModifiedOn, i.ParentFormRecordId, false, RecordListQuery.ReferenceFor(i.FormRecordId), userNames.GetValueOrDefault(i.CreatedByBusinessUserId),
-                i.CreatedByBusinessUserId == context.LocalUserId, i.Editable))
+                i.CreatedByBusinessUserId == context.LocalUserId, i.Editable) { FormNameSourceLanguage = localized.GetValueOrDefault(i.FormDefinitionId)?.SourceLanguage, FormNameTranslations = localized.GetValueOrDefault(i.FormDefinitionId)?.Translations })
             .ToList();
-        var availableForms = result.AvailableFormDefinitionIds.Select(id => new RecordListFormOption(id, formNames.GetValueOrDefault(id, string.Empty)))
+        var availableForms = result.AvailableFormDefinitionIds.Select(id => new RecordListFormOption(id, formNames.GetValueOrDefault(id, string.Empty)) { FormNameSourceLanguage = localized.GetValueOrDefault(id)?.SourceLanguage, FormNameTranslations = localized.GetValueOrDefault(id)?.Translations })
             .OrderBy(f => f.FormDefinitionName, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.FormDefinitionId).ToList();
         var digest = query.ScopeDigest();
         var offset = result.Offset;

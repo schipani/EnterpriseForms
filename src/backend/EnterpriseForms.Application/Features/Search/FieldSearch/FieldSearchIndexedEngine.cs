@@ -217,9 +217,10 @@ public sealed class FieldSearchIndexedEngine(FieldSearchLimits limits, IIndexedS
     {
         var names = await directory.GetNamesAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
         var formName = names.FormNames.GetValueOrDefault(cursor.FormDefinitionId, string.Empty);
+        var localizedName = await directory.GetFormNameLocalizationAsync(context.OrganizationId, cursor.FormDefinitionId, cancellationToken).ConfigureAwait(false); // C14: the searched form only
         // ProjectionVerified is false: the business copy of these records was not read or verified by this search (§6.6).
         var items = result.Items.Select(i => new RecordListItemResponse(i.FormRecordId, cursor.FormDefinitionId, formName, i.RecordStatusName, i.RecordRegisteredOn, i.ContentHeadModifiedOn, i.ParentFormRecordId, false,
-                directory.ReferenceFor(i.FormRecordId), names.UserNames.GetValueOrDefault(i.CreatedByBusinessUserId), i.CreatedByBusinessUserId == context.LocalUserId, i.Editable))
+                directory.ReferenceFor(i.FormRecordId), names.UserNames.GetValueOrDefault(i.CreatedByBusinessUserId), i.CreatedByBusinessUserId == context.LocalUserId, i.Editable) { FormNameSourceLanguage = localizedName?.SourceLanguage, FormNameTranslations = localizedName?.Translations })
             .ToList();
         var offset = result.Offset;
         var now = clock.GetUtcNow();

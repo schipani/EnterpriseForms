@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -126,7 +127,7 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
             await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
             var rows = await scope.QueryOrganizationAuditEventsAsync(context.OrganizationId, filter, position, query.PageSize + 1, cancellationToken).ConfigureAwait(false);
             var page = rows.Take(query.PageSize).ToList();
-            var directory = await DirectoryAsync(scope, context, cancellationToken).ConfigureAwait(false);
+            var directory = await DirectoryAsync(scope, context, page.Select(e => e.FormDefinitionId).OfType<Guid>(), cancellationToken).ConfigureAwait(false);
             var items = page.Select(e => Envelope(e, directory)).ToList();
             var next = rows.Count > query.PageSize ? AuditExplorerCursor.Encode(cursors, context, digest, new AuditEventPosition(page[^1].EventOccurredOn, page[^1].AuditSequence)) : null;
             RecordDelivery(scope, context, AuditActions.AuditEventsViewed, "audit explorer page served", "Delivered", decision, "ExplorerPage", digest, null);
@@ -153,7 +154,7 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
             var row = await scope.FindOrganizationAuditEventAsync(context.OrganizationId, auditEventId, cancellationToken).ConfigureAwait(false);
             if (row is not null)
             {
-                var directory = await DirectoryAsync(scope, context, cancellationToken).ConfigureAwait(false);
+                var directory = await DirectoryAsync(scope, context, row.FormDefinitionId is { } formId ? [formId] : [], cancellationToken).ConfigureAwait(false);
                 var rendered = AuditEventCatalog.Render(row);
                 response = new AuditEventDetailResponse(
                     Envelope(row, directory),
@@ -234,21 +235,32 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
         }
     }
 
-    private static async Task<(Dictionary<Guid, string> Users, Dictionary<Guid, string> Forms)> DirectoryAsync(IBusinessScope scope, RequestContext context, CancellationToken cancellationToken)
+    /// <summary>C14: whether an actor's display name is a directory name or the "former member" placeholder (rendered by the client).</summary>
+    public const string DirectoryActorName = "Directory";
+    public const string FormerMemberActorName = "FormerMember";
+
+    private sealed record Directory(Dictionary<Guid, string> Users, Dictionary<Guid, string> Forms, IReadOnlyDictionary<Guid, LocalizedFormName> LocalizedForms);
+
+    private static async Task<Directory> DirectoryAsync(IBusinessScope scope, RequestContext context, IEnumerable<Guid> shownFormIds, CancellationToken cancellationToken)
     {
         var users = (await scope.GetUsersAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.UserId, u => u.DisplayName);
-        var forms = (await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(f => f.FormDefinitionId, f => f.FormDefinitionName);
-        return (users, forms);
+        var definitions = await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        var forms = definitions.ToDictionary(f => f.FormDefinitionId, f => f.FormDefinitionName);
+        // C14: translations only for the forms named in the authorized page or detail.
+        var localized = await FormNameLocalization.LoadAsync(scope, context.OrganizationId, definitions, shownFormIds, cancellationToken).ConfigureAwait(false);
+        return new Directory(users, forms, localized);
     }
 
-    private static AuditExplorerEventResponse Envelope(AuditEvent e, (Dictionary<Guid, string> Users, Dictionary<Guid, string> Forms) directory)
+    private static AuditExplorerEventResponse Envelope(AuditEvent e, Directory directory)
     {
         var recognized = AuditEventCatalog.Find(e.EventAction) is not null;
+        var known = e.ActorUserId is { } member && directory.Users.ContainsKey(member);
         string? actorName = e.ActorUserId is { } actor ? directory.Users.GetValueOrDefault(actor) ?? "Former member" : null;
         string? formName = e.FormDefinitionId is { } form ? directory.Forms.GetValueOrDefault(form) : null;
+        var localized = formName is not null && e.FormDefinitionId is { } shown ? directory.LocalizedForms.GetValueOrDefault(shown) : null;
         return new AuditExplorerEventResponse(e.AuditEventId, e.EventOccurredOn, e.AuditSequence, e.EventCategory, e.EventAction, AuditEventCatalog.LabelFor(e.EventAction), recognized, e.EventOutcome,
-            new AuditExplorerActorResponse(e.ActorUserId, actorName, e.ActorType), new AuditExplorerTargetResponse(e.TargetEntityType, e.TargetEntityId),
-            e.FormDefinitionId, formName, e.FormRecordId, e.FieldDefinitionId, e.CorrelationIdentifier, e.EventSchemaVersion, "BusinessProjection");
+            new AuditExplorerActorResponse(e.ActorUserId, actorName, e.ActorType, e.ActorUserId is null ? null : known ? DirectoryActorName : FormerMemberActorName), new AuditExplorerTargetResponse(e.TargetEntityType, e.TargetEntityId),
+            e.FormDefinitionId, formName, e.FormRecordId, e.FieldDefinitionId, e.CorrelationIdentifier, e.EventSchemaVersion, "BusinessProjection", localized?.SourceLanguage, localized?.Translations);
     }
 
     /// <summary>Links to normal routes, which authorize on their own (R-4); and explorer filters by actor and correlation.</summary>

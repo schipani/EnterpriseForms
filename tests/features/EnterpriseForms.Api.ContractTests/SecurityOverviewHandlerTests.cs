@@ -237,6 +237,7 @@ public sealed class SecurityOverviewHandlerTests
         private IBusinessScope Scope() => Stub.Create<IBusinessScope>((method, args) => method.Name switch
         {
             nameof(IBusinessScope.GetFormDefinitionsAsync) => DirectoryOf((Guid)args[0]!),
+            nameof(IBusinessScope.GetFormDefinitionTranslationsAsync) => Task.FromResult(new List<FormDefinitionTranslation>()), // C14: form-name translations (none here)
             nameof(IAsyncDisposable.DisposeAsync) => ValueTask.CompletedTask,
             _ => CountWrite(method.Name),
         });
