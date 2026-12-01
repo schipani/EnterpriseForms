@@ -107,3 +107,23 @@ Lane L-BE-TEXT cannot edit these files; the orchestrator routes each request to 
 21. **To the orchestrator:** `packages/design-tokens/src/contrast.ts` and its colocated test were changed (additive `pairKey`,
     `CONTRAST_PAIR_KEYS`, `ContrastPairKey`); this worktree has no `node_modules`, so `vitest`/typecheck for that package were not run here.
     Regenerate the OpenAPI contract and client.
+
+## Review follow-up (filter codes, assurance modes, CodedText free text)
+
+22. **To L-CONSOLE:** `tests/platform-console/EnterpriseForms.PlatformConsole.Tests/ConsoleTestHost.cs` builds `PlatformOperatorProfile`,
+    `PlatformMembershipRequestPage`, `PlatformMembershipRequestDetail` and `PlatformMembershipDecisionResponse` positionally; their
+    `EvidenceAssuranceMode` is now an explicit constructor value (optional on these four records only, so the host still compiles). Please
+    pass `EvidenceAssuranceMode: PlatformOperatorPolicy.SyntheticAssuranceMode` in each, so the fake Authority's JSON carries the mode the
+    real Authority sends; after that, L-BE-TEXT makes the parameter required on these records too.
+23. **To L-CONSOLE:** add a literal-rendering test: the CodedText parameters `organizationDisplayName`, `subjectIdentifier`, `issuerUri`
+    and `incidentReference` (codes `MEMBERSHIP_GRANTED`, `SECURITY_ADMINISTRATOR_GRANTED`, `OWNER_MEMBER_ELSEWHERE`,
+    `RECOVERY_REMOVES_ADMINISTRATORS`) carry free text and must render as plain text (for example a value `<b>x</b>{count}` appears
+    verbatim, unformatted and uninterpreted).
+24. **To L-I18N:** `FILTER_VALUE_INVALID` now names every list filter by code: `action`, `category`, `outcome`, `entityType`, `kind`,
+    `state`, `uploadStatus`, `formAccess`, `formStatus`, `recordStatus`, `status`, `role`, `signInStatus`, `membershipState`,
+    `incidentType`, `severity`. The catalogs render `{filter}` verbatim; the sentence's code list (which still names `type` and
+    `actorType`, neither of which is emitted) can be aligned with the handoff row, and the filter codes can be given display names
+    (proposed keys in the lane report).
+25. **To the orchestrator:** regenerate `contracts/openapi/authorization-authority-internal-v1.json` and `platform-console-v1.json`
+    (assurance modes are now constructor values: required non-null on most Authority responses, nullable on the four records above and
+    on the Console views) and the Platform Console client.
