@@ -1,7 +1,21 @@
 import type { ReactNode } from "react";
+import {
+  auditActionDescription,
+  auditActionLabel,
+  auditActorNameText,
+  auditBooleanText,
+  auditDescriptionSourceText,
+  auditMetadataLabel,
+  auditPolicyText,
+  auditStatementText,
+  auditText,
+  auditWithheldLabel,
+  statementText,
+  timelineCodeText,
+  type TimelineCodeKind,
+} from "@enterpriseforms/i18n";
 import { humanizeKey } from "../components/securityCommandTimelineModel";
-import { auditText } from "@enterpriseforms/i18n";
-import { lookup, t } from "./index";
+import { lookup } from "./index";
 
 /**
  * Code-based audit presentation (Phase C14 §3.3, AC-C14-06): the single switch point for every audit text that comes from the
@@ -10,12 +24,12 @@ import { lookup, t } from "./index";
  * shown marked `lang="en"` and bidi-isolated.
  *
  * Sources:
- * - The SHARED audit catalog of `@enterpriseforms/i18n` (`auditText`, written from the server's redaction catalog): action names
- *   and descriptions (`audit.action.<ACTION>.label|description`), metadata and withheld-item labels (`…metadata.<key>`, per
- *   action), withheld policies (`audit.policy.*`, mapped from `policyCode`), boolean values and the unrecognized-action envelope.
- * - This feature's catalog: its own vocabulary (categories, outcomes, actor types, timeline kinds, command, archive and receipt
- *   states, link relations) and the server statements by code (`audit.statement.<CODE>`, including the record-activity
- *   `trustNoteCode`).
+ * - The SHARED presentation API of `@enterpriseforms/i18n` (L-I18N): action names and descriptions, metadata and withheld-item
+ *   labels (per action first), withheld policies by `policyCode`, boolean values, description sources, actor-name kinds, the
+ *   audit/timeline statements (`auditStatementText`) and the other statements incl. the record-activity `trustNoteCode`
+ *   (`statementText`), and every security-command timeline code (`timelineCodeText`: kinds, command/archive/receipt states,
+ *   detail keys, withheld fields, sources, evidence bases, reporters).
+ * - This feature's catalog: its own vocabulary only (categories, outcomes, actor types, related-link relations).
  * - Original stored evidence (an event's stored description when `descriptionSource` is `StoredEvidence`, the record-activity
  *   `eventDescription`) is immutable evidence in its source language: shown unaltered and marked `lang="en"`.
  */
@@ -68,7 +82,7 @@ function spacedAction(action: string): string {
 
 /** The shared catalog's name of an action, or of the unrecognized-action envelope when the server says it is not catalogued. */
 function catalogActionLabel(action: string, recognized?: boolean | null): string | undefined {
-  return recognized === false ? auditText.lookup("audit.unrecognized.label") : auditText.lookup(`audit.action.${action}.label`);
+  return recognized === false ? auditText.lookup("audit.unrecognized.label") : auditActionLabel(action);
 }
 
 /** The action's name as plain text (aria-labels, titles): shared catalog by `action`; else the server label; else the spaced code. */
@@ -91,11 +105,11 @@ export function AuditActionDescription({ action, recognized, text, source }: { a
   if (source === "StoredEvidence") {
     return (
       <>
-        <span className="text-muted">{t("audit.event.storedEvidenceLabel")}</span> <AuditEvidenceText text={text} />
+        <span className="text-muted">{auditDescriptionSourceText("StoredEvidence")}</span> <AuditEvidenceText text={text} />
       </>
     );
   }
-  const known = recognized === false ? auditText.lookup("audit.unrecognized.description") : auditText.lookup(`audit.action.${action}.description`);
+  const known = recognized === false ? auditText.lookup("audit.unrecognized.description") : auditActionDescription(action);
   return known !== undefined ? <>{known}</> : <ServerFallback text={text} />;
 }
 
@@ -104,7 +118,7 @@ export function AuditActionDescription({ action, recognized, text, source }: { a
  * `key`; the server label for a key this client does not know.
  */
 export function auditMetadataLabelText(action: string, metadataKey: string, serverLabel: string): string {
-  return auditText.lookup(`audit.action.${action}.metadata.${metadataKey}`) ?? serverLabel;
+  return auditMetadataLabel(metadataKey, action) ?? serverLabel;
 }
 
 /**
@@ -113,7 +127,7 @@ export function auditMetadataLabelText(action: string, metadataKey: string, serv
  */
 export function AuditMetadataValue({ kind, value, booleanValue }: { kind: string; value: string; booleanValue?: boolean | null | undefined }) {
   if (booleanValue === true || booleanValue === false) {
-    return <>{auditText.t(booleanValue ? "audit.value.yes" : "audit.value.no")}</>;
+    return <>{auditBooleanText(booleanValue)}</>;
   }
   if (kind === "Status") {
     return <ServerFallback text={value} />;
@@ -123,23 +137,13 @@ export function AuditMetadataValue({ kind, value, booleanValue }: { kind: string
 
 /** A withheld item's label: the shared catalog's per-action row by withheld `key`; the server label (marked English) otherwise. */
 export function AuditWithheldLabel({ action, metadataKey, serverLabel }: { action: string; metadataKey?: string | null | undefined; serverLabel: string }) {
-  const known = metadataKey ? auditText.lookup(`audit.action.${action}.metadata.${metadataKey}`) : undefined;
+  const known = metadataKey ? auditWithheldLabel(metadataKey, action) : undefined;
   return known !== undefined ? <>{known}</> : <ServerFallback text={serverLabel} />;
 }
 
-/** `policyCode` → the shared catalog's withholding notice. */
-const POLICY_KEYS: Readonly<Record<string, string>> = {
-  FREE_TEXT: "audit.policy.freeText",
-  DESIGN_LABEL: "audit.policy.designLabel",
-  DESIGN_DIFF: "audit.policy.designDiff",
-  RECORD_SCOPE: "audit.policy.scope",
-  UNEXPECTED_SHAPE: "audit.policy.shape",
-};
-
 /** A withheld item's policy by its `policyCode`; an absent or unknown code keeps the server sentence, marked English. */
 export function AuditWithheldPolicy({ policyCode, serverPolicy }: { policyCode?: string | null | undefined; serverPolicy: string }) {
-  const key = policyCode ? POLICY_KEYS[policyCode] : undefined;
-  const known = key ? auditText.lookup(key) : undefined;
+  const known = policyCode ? auditPolicyText(policyCode) : undefined;
   return known !== undefined ? <>{known}</> : <ServerFallback text={serverPolicy} />;
 }
 
@@ -149,7 +153,7 @@ export function AuditWithheldPolicy({ policyCode, serverPolicy }: { policyCode?:
  * marked English.
  */
 export function AuditStatement({ code, text }: { code?: string | null | undefined; text: string }) {
-  const known = code ? lookup(`audit.statement.${code}`) : undefined;
+  const known = code ? (auditStatementText(code) ?? statementText(code)) : undefined;
   return known !== undefined ? <>{known}</> : <ServerFallback text={text} />;
 }
 
@@ -158,8 +162,9 @@ export function AuditStatement({ code, text }: { code?: string | null | undefine
  * is the directory display name, shown as given and isolated; no name falls back to the actor type.
  */
 export function AuditActorName({ actor }: { actor: { displayName: string | null; displayNameKind?: string | null | undefined; actorType: string } }) {
-  if (actor.displayNameKind === "FormerMember") {
-    return <>{t("audit.actorName.FormerMember")}</>;
+  const kindName = actor.displayNameKind ? auditActorNameText(actor.displayNameKind) : undefined;
+  if (kindName !== undefined) {
+    return <>{kindName}</>;
   }
   if (actor.displayName) {
     return <DirectoryName name={actor.displayName} />;
@@ -167,14 +172,20 @@ export function AuditActorName({ actor }: { actor: { displayName: string | null;
   return <>{codeText("actorType", actor.actorType)}</>;
 }
 
-/** A security-command timeline detail key (Authority snake_case code); no catalog exists yet, so its spaced form, marked English. */
-export function TimelineDetailKey({ detailKey }: { detailKey: string }) {
-  return <ServerFallback text={humanizeKey(detailKey)} />;
+/** A security-command timeline code (`timelineCodeText`); an unknown code is shown as itself (version skew). */
+export function timelineLabel(kind: TimelineCodeKind, code: string | null | undefined): string {
+  return code ? (timelineCodeText(kind, code) ?? code) : "—";
 }
 
-/** Plain-text form of `TimelineDetailKey` (lists joined into one sentence parameter). */
-export function timelineDetailKeyText(detailKey: string): string {
-  return humanizeKey(detailKey);
+/** A security-command timeline detail key (Authority snake_case code); an unknown key keeps its spaced form, marked English. */
+export function TimelineDetailKey({ detailKey }: { detailKey: string }) {
+  const known = timelineCodeText("detailKey", detailKey);
+  return known !== undefined ? <>{known}</> : <ServerFallback text={humanizeKey(detailKey)} />;
+}
+
+/** A withheld timeline field's name (plain text, joined into a list). */
+export function timelineWithheldFieldText(field: string): string {
+  return timelineCodeText("withheldField", field) ?? humanizeKey(field);
 }
 
 // ---- this feature's own codes ----
@@ -184,10 +195,10 @@ const codeText = (area: string, code: string | null | undefined): string => (cod
 export const categoryLabel = (category: string): string => codeText("category", category);
 export const outcomeLabel = (outcome: string): string => codeText("outcome", outcome);
 export const actorTypeLabel = (actorType: string): string => codeText("actorType", actorType);
-export const timelineKindLabel = (kind: string): string => codeText("timelineKind", kind);
-export const commandStateLabel = (state: string | null | undefined): string => codeText("commandState", state);
-export const archiveStateLabel = (state: string): string => codeText("archiveState", state);
-export const receiptStateLabel = (state: string): string => codeText("receipt", state);
+export const timelineKindLabel = (kind: string): string => timelineLabel("kind", kind);
+export const commandStateLabel = (state: string | null | undefined): string => timelineLabel("commandState", state);
+export const archiveStateLabel = (state: string): string => timelineLabel("archiveState", state);
+export const receiptStateLabel = (state: string): string => timelineLabel("receiptState", state);
 
 /** A related link's text by its relation code; an unknown relation keeps the server label, marked English. */
 export function AuditLinkLabel({ relation, serverLabel }: { relation: string; serverLabel: string }) {

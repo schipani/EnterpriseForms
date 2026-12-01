@@ -73,11 +73,12 @@ export function exportRunnerStopText(code: string | null | undefined): string {
 
 /**
  * Title and sentence for an export refusal (refusals of preview, submission, download, cancel and retry, WP-0 §5). The title is the shared
- * presentation's (by code); the sentence is the export catalog's for the code, else the shared title again — never the server's detail.
+ * presentation's (by code); the sentence is the shared localized reason sentence when the server sent a catalogued reason, else the
+ * export catalog's for the code, else the shared title again — never the server's detail.
  */
 export function exportErrorMessage(error: unknown): { code: string; title: string; detail: string } {
   const presented = presentError(error);
-  return { code: presented.code, title: presented.title, detail: codeText("error", presented.code) ?? presented.title };
+  return { code: presented.code, title: presented.title, detail: presented.reasonText ?? codeText("error", presented.code) ?? presented.title };
 }
 
 /** The label of a classification code (`Public`, `Internal`, `Confidential`, `Restricted`); an unknown code is shown as is. */

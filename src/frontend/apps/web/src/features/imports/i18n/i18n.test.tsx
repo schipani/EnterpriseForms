@@ -166,7 +166,7 @@ describe("imports in French", () => {
     expect(screen.getByRole("group", { name: /^Groupe 1 : Répétée dans ce fichier/ })).toBeInTheDocument();
     expect(screen.getByText("1 groupe exige un choix enregistré avant que vous puissiez approuver.")).toBeInTheDocument();
     expect(screen.getByText(/^2 fiches seront créées comme brouillons .*l'équipe choisie en sera propriétaire/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Télécharger le rapport de l'essai à blanc (CSV)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Télécharger le rapport de la simulation (CSV)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approuver et lancer l'importation" })).toBeDisabled();
     expect(screen.getByText("family_name")).toBeInTheDocument();
     expectNoEnglish(container);
