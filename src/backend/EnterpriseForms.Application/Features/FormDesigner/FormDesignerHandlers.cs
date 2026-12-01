@@ -222,7 +222,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
                     FormDraftId = Guid.CreateVersion7(),
                     FormDefinitionId = formDefinitionId,
                     LayoutSchemaVersion = FormLayout.CurrentSchemaVersion,
-                    LayoutJson = FormLayoutCodec.Serialize(FormLayoutCodec.ToCurrentVersion(new FormLayout(FormLayout.CurrentSchemaVersion, definition.FormDefinitionName, [new LayoutSection("main", definition.FormDefinitionName, 4, [])]), sourceLanguage)),
+                    LayoutJson = FormLayoutCodec.Serialize(FormLayoutCodec.ToCurrentVersion(FirstDraftLayout(definition.FormDefinitionName), sourceLanguage)),
                     DraftRevision = 1,
                     CreatedOn = now,
                     CreatedByUserId = context.LocalUserId,

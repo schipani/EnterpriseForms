@@ -80,16 +80,18 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
             CreatedByUserId = context.LocalUserId,
         }).ToList();
 
+        // R-BF-10: the layout titles are derived from the name without '<'/'>' (the name itself keeps them), so the stored version reads back.
+        var sectionTitle = Layout.FormLayoutCodec.DerivedTitle(request.FormDefinitionName, "main");
         var layout = new
         {
             layoutSchemaVersion = 1,
-            title = request.FormDefinitionName,
+            title = Layout.FormLayoutCodec.DerivedTitle(request.FormDefinitionName, sectionTitle),
             sections = new[]
             {
                 new
                 {
                     sectionKey = "main",
-                    title = request.FormDefinitionName,
+                    title = sectionTitle,
                     gridColumns = 4,
                     elements = fields.Select(f => new { kind = "field", fieldDefinitionId = f.FieldDefinitionId, control = "text", label = f.FieldDisplayName, layout = new { columnSpan = 4, startOnNewRow = false } }).ToArray(),
                 },
