@@ -495,7 +495,7 @@ export const en = {
   "audit.metadata.securityCommandId": "Authority command",
   "audit.metadata.securityIncidentNoteId": "Note",
   "audit.metadata.self": "Own profile",
-  "audit.metadata.sharedEdit": "Shared edit",
+  "audit.metadata.sharedEdit": "Edited through a share",
   "audit.metadata.signature": "Detection",
   "audit.metadata.sizeBytes": "Size (bytes)",
   "audit.metadata.sourceBytes": "Bytes",
