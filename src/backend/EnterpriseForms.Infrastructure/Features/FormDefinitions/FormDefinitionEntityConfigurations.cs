@@ -18,7 +18,7 @@ public sealed class FormDefinitionConfiguration : IEntityTypeConfiguration<FormD
         builder.Property(f => f.LifecycleStatus).HasMaxLength(20);
         builder.Property(f => f.FormDefinitionRevision).HasDefaultValue(1L);
         builder.Property(f => f.NameSourceLanguageCode).HasMaxLength(16).HasDefaultValue(FormLanguages.English);
-        builder.Property(f => f.NameTranslationsRevision).HasDefaultValue(1L);
+        builder.Property(f => f.NameTranslationsRevision).HasDefaultValue(1L).IsConcurrencyToken();
         builder.HasOne<Tenant>().WithMany().HasForeignKey(f => f.TenantId).HasConstraintName("fk_form_definitions_tenant");
         builder.HasIndex(f => new { f.TenantId, f.FormDefinitionName }).HasDatabaseName("ix_form_definitions_tenant_name");
         // Phase C14: the target of the tenant-safe composite foreign key of form_definition_translations.
