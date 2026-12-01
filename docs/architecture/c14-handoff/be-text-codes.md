@@ -1128,3 +1128,278 @@ to the operator (user content, shown as given); `role` is `None` or `Designer`; 
 `authenticationModeCode` (BFF) uses the assurance mode code `SyntheticDevelopment`. The owner-recovery eligibility texts
 (`approveRefusalText`, `executeRefusalText`) accompany their Authority error codes (`approveRefusalCode`, `executeRefusalCode`) and are
 deprecated fallbacks of those codes.
+
+## Security-command timeline and record activity codes (phase 5)
+
+R-L-WEB-2-1..3. The security-command timeline (`SecurityCommandTimelineItemResponse`) returns codes only: detail `key` (labelled by the
+client; values are identifiers, codes, counts, flags, timestamps or digests), `withheldFields` names, `source`, `evidenceBasis`,
+`reportedBy`, `evidence.archiveState`, `commandState` and `kind`; the audit event detail's `receipt.state` is `None`. Detail-key English
+meanings below are seeds from the key names (L-I18N may polish them). Record activity (`RecordActivityResponse`) adds `trustNoteCode`, and
+each `AuditEventResponse` (record activity, dashboard activity, security incident trail) adds `sharedEdit` (true/false for
+`RECORD_UPDATED`, null otherwise) from the event's `sharedEdit` metadata flag or, for older events, the server's fixed description.
+
+| Value | Kind | English meaning | Owner lane |
+|---|---|---|---|
+| `access_kind` | timelineDetailKey | Access kind | L-BE-TEXT |
+| `actor_authority_user_id` | timelineDetailKey | Actor authority user id | L-BE-TEXT |
+| `added_exporters` | timelineDetailKey | Added exporters | L-BE-TEXT |
+| `added_importers` | timelineDetailKey | Added importers | L-BE-TEXT |
+| `added_principals` | timelineDetailKey | Added principals | L-BE-TEXT |
+| `added_searchers` | timelineDetailKey | Added searchers | L-BE-TEXT |
+| `alert_kind` | timelineDetailKey | Alert kind | L-BE-TEXT |
+| `alert_raised` | timelineDetailKey | Alert raised | L-BE-TEXT |
+| `approval_assurance` | timelineDetailKey | Approval assurance | L-BE-TEXT |
+| `approved_by_platform_operator_ids` | timelineDetailKey | Approved by platform operator ids | L-BE-TEXT |
+| `approved_item_count` | timelineDetailKey | Approved item count | L-BE-TEXT |
+| `approved_item_set_digest` | timelineDetailKey | Approved item set digest | L-BE-TEXT |
+| `artifact_expires_on` | timelineDetailKey | Artifact expires on | L-BE-TEXT |
+| `artifact_parts_digest` | timelineDetailKey | Artifact parts digest | L-BE-TEXT |
+| `attestation_complete` | timelineDetailKey | Attestation complete | L-BE-TEXT |
+| `attestation_incomplete_reason` | timelineDetailKey | Attestation incomplete reason | L-BE-TEXT |
+| `attested_on` | timelineDetailKey | Attested on | L-BE-TEXT |
+| `audit_event_id` | timelineDetailKey | Audit event id | L-BE-TEXT |
+| `authority_user_id` | timelineDetailKey | Authority user id | L-BE-TEXT |
+| `authorization_revision` | timelineDetailKey | Authorization revision | L-BE-TEXT |
+| `client_capability_level` | timelineDetailKey | Client capability level | L-BE-TEXT |
+| `closure` | timelineDetailKey | Closure | L-BE-TEXT |
+| `command_kind` | timelineDetailKey | Command kind | L-BE-TEXT |
+| `command_state_at_commit` | timelineDetailKey | Command state at commit | L-BE-TEXT |
+| `committed_content_revision` | timelineDetailKey | Committed content revision | L-BE-TEXT |
+| `condition_count` | timelineDetailKey | Condition count | L-BE-TEXT |
+| `content_change_operation_id` | timelineDetailKey | Content change operation id | L-BE-TEXT |
+| `content_integrity_revision` | timelineDetailKey | Content integrity revision | L-BE-TEXT |
+| `content_sha256` | timelineDetailKey | Content sha256 | L-BE-TEXT |
+| `correlation_id` | timelineDetailKey | Correlation id | L-BE-TEXT |
+| `declared_unavailable_user_ids` | timelineDetailKey | Declared unavailable user ids | L-BE-TEXT |
+| `delivery` | timelineDetailKey | Delivery | L-BE-TEXT |
+| `disclosed` | timelineDetailKey | Disclosed | L-BE-TEXT |
+| `document_count` | timelineDetailKey | Document count | L-BE-TEXT |
+| `document_entry_count` | timelineDetailKey | Document entry count | L-BE-TEXT |
+| `documents_included` | timelineDetailKey | Documents included | L-BE-TEXT |
+| `download_authorization_expires_on` | timelineDetailKey | Download authorization expires on | L-BE-TEXT |
+| `dry_run_digest` | timelineDetailKey | Dry run digest | L-BE-TEXT |
+| `entry_point` | timelineDetailKey | Entry point | L-BE-TEXT |
+| `evaluated_on` | timelineDetailKey | Evaluated on | L-BE-TEXT |
+| `evidence_database_time_utc` | timelineDetailKey | Evidence database time utc | L-BE-TEXT |
+| `executed_by_platform_operator_id` | timelineDetailKey | Executed by platform operator id | L-BE-TEXT |
+| `expires_on` | timelineDetailKey | Expires on | L-BE-TEXT |
+| `expiry_changed` | timelineDetailKey | Expiry changed | L-BE-TEXT |
+| `expiry_extended` | timelineDetailKey | Expiry extended | L-BE-TEXT |
+| `expiry_source_security_command_id` | timelineDetailKey | Expiry source security command id | L-BE-TEXT |
+| `export_authorization_id` | timelineDetailKey | Export authorization id | L-BE-TEXT |
+| `export_download_authorization_id` | timelineDetailKey | Export download authorization id | L-BE-TEXT |
+| `export_format` | timelineDetailKey | Export format | L-BE-TEXT |
+| `export_intent` | timelineDetailKey | Export intent | L-BE-TEXT |
+| `export_job_id` | timelineDetailKey | Export job id | L-BE-TEXT |
+| `export_operation` | timelineDetailKey | Export operation | L-BE-TEXT |
+| `field_classification` | timelineDetailKey | Field classification | L-BE-TEXT |
+| `field_definition_id` | timelineDetailKey | Field definition id | L-BE-TEXT |
+| `field_definition_ids` | timelineDetailKey | Field definition ids | L-BE-TEXT |
+| `field_item_count` | timelineDetailKey | Field item count | L-BE-TEXT |
+| `field_items_added` | timelineDetailKey | Field items added | L-BE-TEXT |
+| `field_items_removed` | timelineDetailKey | Field items removed | L-BE-TEXT |
+| `filter_digest` | timelineDetailKey | Filter digest | L-BE-TEXT |
+| `first_content_committed_item_count` | timelineDetailKey | First content committed item count | L-BE-TEXT |
+| `form_count` | timelineDetailKey | Form count | L-BE-TEXT |
+| `form_definition_id` | timelineDetailKey | Form definition id | L-BE-TEXT |
+| `form_definition_ids` | timelineDetailKey | Form definition ids | L-BE-TEXT |
+| `form_record_id` | timelineDetailKey | Form record id | L-BE-TEXT |
+| `generation_deadline_on` | timelineDetailKey | Generation deadline on | L-BE-TEXT |
+| `has_expiry` | timelineDetailKey | Has expiry | L-BE-TEXT |
+| `import_authorization_id` | timelineDetailKey | Import authorization id | L-BE-TEXT |
+| `import_job_id` | timelineDetailKey | Import job id | L-BE-TEXT |
+| `import_operation` | timelineDetailKey | Import operation | L-BE-TEXT |
+| `initial_owner_user_ids` | timelineDetailKey | Initial owner user ids | L-BE-TEXT |
+| `initial_role_name` | timelineDetailKey | Initial role name | L-BE-TEXT |
+| `initialized_by_platform_operator_id` | timelineDetailKey | Initialized by platform operator id | L-BE-TEXT |
+| `invalidated_descendant_share_ids` | timelineDetailKey | Invalidated descendant share ids | L-BE-TEXT |
+| `invalidation_reason` | timelineDetailKey | Invalidation reason | L-BE-TEXT |
+| `item_count` | timelineDetailKey | Item count | L-BE-TEXT |
+| `job_seed_digest` | timelineDetailKey | Job seed digest | L-BE-TEXT |
+| `manifest_sha256` | timelineDetailKey | Manifest sha256 | L-BE-TEXT |
+| `member_user_id` | timelineDetailKey | Member user id | L-BE-TEXT |
+| `membership_request_id` | timelineDetailKey | Membership request id | L-BE-TEXT |
+| `minimum_field_classification` | timelineDetailKey | Minimum field classification | L-BE-TEXT |
+| `new_authority_user_id` | timelineDetailKey | New authority user id | L-BE-TEXT |
+| `new_binding_user_ids` | timelineDetailKey | New binding user ids | L-BE-TEXT |
+| `new_owner` | timelineDetailKey | New owner | L-BE-TEXT |
+| `objected_by_authority_user_id` | timelineDetailKey | Objected by authority user id | L-BE-TEXT |
+| `operation_id` | timelineDetailKey | Operation id | L-BE-TEXT |
+| `operation_kind` | timelineDetailKey | Operation kind | L-BE-TEXT |
+| `operator_workload` | timelineDetailKey | Operator workload | L-BE-TEXT |
+| `operators` | timelineDetailKey | Operators | L-BE-TEXT |
+| `organization_onboarding_request_id` | timelineDetailKey | Organization onboarding request id | L-BE-TEXT |
+| `organization_owner_recovery_case_id` | timelineDetailKey | Organization owner recovery case id | L-BE-TEXT |
+| `outcome` | timelineDetailKey | Outcome | L-BE-TEXT |
+| `owner_subject_kind` | timelineDetailKey | Owner subject kind | L-BE-TEXT |
+| `owner_team_id` | timelineDetailKey | Owner team id | L-BE-TEXT |
+| `page_size` | timelineDetailKey | Page size | L-BE-TEXT |
+| `part_count` | timelineDetailKey | Part count | L-BE-TEXT |
+| `parts_digest` | timelineDetailKey | Parts digest | L-BE-TEXT |
+| `plaintext_downgrade_permitted` | timelineDetailKey | Plaintext downgrade permitted | L-BE-TEXT |
+| `plaintext_internal_fields_permitted` | timelineDetailKey | Plaintext internal fields permitted | L-BE-TEXT |
+| `plaintext_search_permitted` | timelineDetailKey | Plaintext search permitted | L-BE-TEXT |
+| `platform_operator_approval_id` | timelineDetailKey | Platform operator approval id | L-BE-TEXT |
+| `platform_operator_id` | timelineDetailKey | Platform operator id | L-BE-TEXT |
+| `previous_share_revision` | timelineDetailKey | Previous share revision | L-BE-TEXT |
+| `previous_shared_through_version` | timelineDetailKey | Previous shared through version | L-BE-TEXT |
+| `probation_ends_on` | timelineDetailKey | Probation ends on | L-BE-TEXT |
+| `projection_revision` | timelineDetailKey | Projection revision | L-BE-TEXT |
+| `proposal_id` | timelineDetailKey | Proposal id | L-BE-TEXT |
+| `proposed_change` | timelineDetailKey | Proposed change | L-BE-TEXT |
+| `protection_direction` | timelineDetailKey | Protection direction | L-BE-TEXT |
+| `protection_policy_revision` | timelineDetailKey | Protection policy revision | L-BE-TEXT |
+| `protection_reconciliation_attestation_id` | timelineDetailKey | Protection reconciliation attestation id | L-BE-TEXT |
+| `published_on` | timelineDetailKey | Published on | L-BE-TEXT |
+| `reason_code` | timelineDetailKey | Reason code | L-BE-TEXT |
+| `recipient` | timelineDetailKey | Recipient | L-BE-TEXT |
+| `recipient_role` | timelineDetailKey | Recipient role | L-BE-TEXT |
+| `record_count` | timelineDetailKey | Record count | L-BE-TEXT |
+| `record_set_digest` | timelineDetailKey | Record set digest | L-BE-TEXT |
+| `record_share_id` | timelineDetailKey | Record share id | L-BE-TEXT |
+| `refusal_code` | timelineDetailKey | Refusal code | L-BE-TEXT |
+| `refusal_reason` | timelineDetailKey | Refusal reason | L-BE-TEXT |
+| `registered_item_count` | timelineDetailKey | Registered item count | L-BE-TEXT |
+| `rejection_reason` | timelineDetailKey | Rejection reason | L-BE-TEXT |
+| `related_records_included` | timelineDetailKey | Related records included | L-BE-TEXT |
+| `removed_exporters` | timelineDetailKey | Removed exporters | L-BE-TEXT |
+| `removed_importers` | timelineDetailKey | Removed importers | L-BE-TEXT |
+| `removed_principals` | timelineDetailKey | Removed principals | L-BE-TEXT |
+| `removed_searchers` | timelineDetailKey | Removed searchers | L-BE-TEXT |
+| `replaced_membership_request_id` | timelineDetailKey | Replaced membership request id | L-BE-TEXT |
+| `replacement_user_ids` | timelineDetailKey | Replacement user ids | L-BE-TEXT |
+| `requested_by_authority_user_id` | timelineDetailKey | Requested by authority user id | L-BE-TEXT |
+| `requested_initial_role` | timelineDetailKey | Requested initial role | L-BE-TEXT |
+| `requested_record_count` | timelineDetailKey | Requested record count | L-BE-TEXT |
+| `required_protection_mode` | timelineDetailKey | Required protection mode | L-BE-TEXT |
+| `returned_count` | timelineDetailKey | Returned count | L-BE-TEXT |
+| `revocation_reason` | timelineDetailKey | Revocation reason | L-BE-TEXT |
+| `revoked_by` | timelineDetailKey | Revoked by | L-BE-TEXT |
+| `role_changed` | timelineDetailKey | Role changed | L-BE-TEXT |
+| `role_name` | timelineDetailKey | Role name | L-BE-TEXT |
+| `root_item_count` | timelineDetailKey | Root item count | L-BE-TEXT |
+| `scope_digest` | timelineDetailKey | Scope digest | L-BE-TEXT |
+| `scope_expires_on` | timelineDetailKey | Scope expires on | L-BE-TEXT |
+| `scope_kind` | timelineDetailKey | Scope kind | L-BE-TEXT |
+| `search_catalogue_snapshot_id` | timelineDetailKey | Search catalogue snapshot id | L-BE-TEXT |
+| `search_result_snapshot_id` | timelineDetailKey | Search result snapshot id | L-BE-TEXT |
+| `security_command_id` | timelineDetailKey | Security command id | L-BE-TEXT |
+| `served_by` | timelineDetailKey | Served by | L-BE-TEXT |
+| `session_rebind_count` | timelineDetailKey | Session rebind count | L-BE-TEXT |
+| `severity` | timelineDetailKey | Severity | L-BE-TEXT |
+| `share_document_binding_id` | timelineDetailKey | Share document binding id | L-BE-TEXT |
+| `share_revision` | timelineDetailKey | Share revision | L-BE-TEXT |
+| `shared_through_version` | timelineDetailKey | Shared through version | L-BE-TEXT |
+| `signing_key_name` | timelineDetailKey | Signing key name | L-BE-TEXT |
+| `signing_key_version` | timelineDetailKey | Signing key version | L-BE-TEXT |
+| `target_authority_user_id` | timelineDetailKey | Target authority user id | L-BE-TEXT |
+| `target_classification` | timelineDetailKey | Target classification | L-BE-TEXT |
+| `target_user_id` | timelineDetailKey | Target user id | L-BE-TEXT |
+| `team_id` | timelineDetailKey | Team id | L-BE-TEXT |
+| `upstream_record_share_id` | timelineDetailKey | Upstream record share id | L-BE-TEXT |
+| `waiting_period_ends_on` | timelineDetailKey | Waiting period ends on | L-BE-TEXT |
+| `workload_name` | timelineDetailKey | Workload name | L-BE-TEXT |
+| `approval_reference` | timelineWithheldField | Approval reference (withheld by policy) | L-BE-TEXT |
+| `change_reason` | timelineWithheldField | Change reason (withheld by policy) | L-BE-TEXT |
+| `coverage_statement` | timelineWithheldField | Coverage statement (withheld by policy) | L-BE-TEXT |
+| `display_name_hint` | timelineWithheldField | Display name hint (withheld by policy) | L-BE-TEXT |
+| `evaluated_record_count` | timelineWithheldField | Evaluated record count (withheld by policy) | L-BE-TEXT |
+| `identity_identifiers` | timelineWithheldField | Identity identifiers (withheld by policy) | L-BE-TEXT |
+| `incident_reference` | timelineWithheldField | Incident reference (withheld by policy) | L-BE-TEXT |
+| `justification` | timelineWithheldField | Justification (withheld by policy) | L-BE-TEXT |
+| `matched_record_count` | timelineWithheldField | Matched record count (withheld by policy) | L-BE-TEXT |
+| `notification` | timelineWithheldField | Notification (withheld by policy) | L-BE-TEXT |
+| `reason` | timelineWithheldField | Reason (withheld by policy) | L-BE-TEXT |
+| `reason_note` | timelineWithheldField | Reason note (withheld by policy) | L-BE-TEXT |
+| `refusal_observed_on_utc` | timelineWithheldField | Refusal observed on utc (withheld by policy) | L-BE-TEXT |
+| `rejection_detail` | timelineWithheldField | Rejection detail (withheld by policy) | L-BE-TEXT |
+| `share_expiry` | timelineWithheldField | Share expiry (withheld by policy) | L-BE-TEXT |
+| `share_scope` | timelineWithheldField | Share scope (withheld by policy) | L-BE-TEXT |
+| `step_up_evidence` | timelineWithheldField | Step up evidence (withheld by policy) | L-BE-TEXT |
+| `withdrawal_reason` | timelineWithheldField | Withdrawal reason (withheld by policy) | L-BE-TEXT |
+| `Command` | timelineSource | Security command | L-BE-TEXT |
+| `AuditStream` | timelineSource | Audit-stream entry | L-BE-TEXT |
+| `JournalBacked` | timelineEvidenceBasis | Journal-backed: a journal entry naming the item was found | L-BE-TEXT |
+| `CommandRowOnly` | timelineEvidenceBasis | Command row only (expected for most rejected commands; not a sign of tampering) | L-BE-TEXT |
+| `Authority` | timelineReportedBy | Reported by the Authorization Authority | L-BE-TEXT |
+| `BusinessRuntime` | timelineReportedBy | Reported by the business runtime | L-BE-TEXT |
+| `Pending` | timelineArchiveState | Archive delivery pending | L-BE-TEXT |
+| `Anchored` | timelineArchiveState | A local archive receipt was recorded | L-BE-TEXT |
+| `VerificationFailed` | timelineArchiveState | Archive verification failed | L-BE-TEXT |
+| `CommittedAwaitingProjection` | timelineCommandState | Committed awaiting projection | L-BE-TEXT |
+| `Effective` | timelineCommandState | Effective | L-BE-TEXT |
+| `FailedReconciliation` | timelineCommandState | Failed reconciliation | L-BE-TEXT |
+| `Pending` | timelineCommandState | Pending | L-BE-TEXT |
+| `Rejected` | timelineCommandState | Rejected | L-BE-TEXT |
+| `AddTeamMember` | timelineKind | Add Team Member | L-BE-TEXT |
+| `ApproveFieldSearch` | timelineKind | Approve Field Search | L-BE-TEXT |
+| `AuditAccessAuthorized` | timelineKind | Audit Access Authorized | L-BE-TEXT |
+| `CancelOrganizationMembershipRequest` | timelineKind | Cancel Organization Membership Request | L-BE-TEXT |
+| `CreateShare` | timelineKind | Create Share | L-BE-TEXT |
+| `DisableIdentityBinding` | timelineKind | Disable Identity Binding | L-BE-TEXT |
+| `EnableIdentityBinding` | timelineKind | Enable Identity Binding | L-BE-TEXT |
+| `EnvelopeCapabilityRefused` | timelineKind | Envelope Capability Refused | L-BE-TEXT |
+| `ExportAuthorizationRebound` | timelineKind | Export Authorization Rebound | L-BE-TEXT |
+| `ExportAuthorizationRevoked` | timelineKind | Export Authorization Revoked | L-BE-TEXT |
+| `ExportAuthorized` | timelineKind | Export Authorized | L-BE-TEXT |
+| `ExportDownloadAuthorized` | timelineKind | Export Download Authorized | L-BE-TEXT |
+| `ExportDownloadStarted` | timelineKind | Export Download Started | L-BE-TEXT |
+| `ExportPublished` | timelineKind | Export Published | L-BE-TEXT |
+| `ExportRefused` | timelineKind | Export Refused | L-BE-TEXT |
+| `FieldSearchExecuted` | timelineKind | Field Search Executed | L-BE-TEXT |
+| `GrantOrganizationRole` | timelineKind | Grant Organization Role | L-BE-TEXT |
+| `GrantSystemRole` | timelineKind | Grant System Role | L-BE-TEXT |
+| `ImportAuthorizationRebound` | timelineKind | Import Authorization Rebound | L-BE-TEXT |
+| `ImportAuthorizationRevoked` | timelineKind | Import Authorization Revoked | L-BE-TEXT |
+| `ImportAuthorized` | timelineKind | Import Authorized | L-BE-TEXT |
+| `ImportRefused` | timelineKind | Import Refused | L-BE-TEXT |
+| `OrganizationInitialized` | timelineKind | Organization Initialized | L-BE-TEXT |
+| `OrganizationMembershipApprovalRejected` | timelineKind | Organization Membership Approval Rejected | L-BE-TEXT |
+| `OrganizationMembershipApproved` | timelineKind | Organization Membership Approved | L-BE-TEXT |
+| `OrganizationMembershipRejected` | timelineKind | Organization Membership Rejected | L-BE-TEXT |
+| `OwnerRecoveryExecuted` | timelineKind | Owner Recovery Executed | L-BE-TEXT |
+| `OwnerRecoveryInvalidated` | timelineKind | Owner Recovery Invalidated | L-BE-TEXT |
+| `OwnerRecoveryObjected` | timelineKind | Owner Recovery Objected | L-BE-TEXT |
+| `OwnerRecoveryOpened` | timelineKind | Owner Recovery Opened | L-BE-TEXT |
+| `PlatformMembershipRequestViewed` | timelineKind | Platform Membership Request Viewed | L-BE-TEXT |
+| `PlatformOperatorApprovalRecorded` | timelineKind | Platform Operator Approval Recorded | L-BE-TEXT |
+| `PlatformOperatorApprovalWithdrawn` | timelineKind | Platform Operator Approval Withdrawn | L-BE-TEXT |
+| `PlatformOperatorApprovalsInvalidated` | timelineKind | Platform Operator Approvals Invalidated | L-BE-TEXT |
+| `PlatformOperatorDecisionRefused` | timelineKind | Platform Operator Decision Refused | L-BE-TEXT |
+| `PlatformOrganizationDirectoryViewed` | timelineKind | Platform Organization Directory Viewed | L-BE-TEXT |
+| `PlatformOwnerRecoveryCaseViewed` | timelineKind | Platform Owner Recovery Case Viewed | L-BE-TEXT |
+| `PlatformOwnerRecoveryMembersViewed` | timelineKind | Platform Owner Recovery Members Viewed | L-BE-TEXT |
+| `ProposeOrganizationOwnerChange` | timelineKind | Propose Organization Owner Change | L-BE-TEXT |
+| `ProtectionReconciliationAttested` | timelineKind | Protection Reconciliation Attested | L-BE-TEXT |
+| `PublishFormSecurityRevision` | timelineKind | Publish Form Security Revision | L-BE-TEXT |
+| `ReclassifyField` | timelineKind | Reclassify Field | L-BE-TEXT |
+| `RegisterTeam` | timelineKind | Register Team | L-BE-TEXT |
+| `RemoveTeamMember` | timelineKind | Remove Team Member | L-BE-TEXT |
+| `ReplaceOrganizationMembershipRequest` | timelineKind | Replace Organization Membership Request | L-BE-TEXT |
+| `RequestOrganizationMembership` | timelineKind | Request Organization Membership | L-BE-TEXT |
+| `RevokeOrganizationRole` | timelineKind | Revoke Organization Role | L-BE-TEXT |
+| `RevokeShare` | timelineKind | Revoke Share | L-BE-TEXT |
+| `RevokeSystemRole` | timelineKind | Revoke System Role | L-BE-TEXT |
+| `SecurityAdministratorFirstAppointed` | timelineKind | Security Administrator First Appointed | L-BE-TEXT |
+| `SecurityAdministratorProvisioningRejected` | timelineKind | Security Administrator Provisioning Rejected | L-BE-TEXT |
+| `SecurityAdministratorRecovered` | timelineKind | Security Administrator Recovered | L-BE-TEXT |
+| `SecurityAlertRaised` | timelineKind | Security Alert Raised | L-BE-TEXT |
+| `ShareDocumentBoundaryExtended` | timelineKind | Share Document Boundary Extended | L-BE-TEXT |
+| `ShareExpired` | timelineKind | Share Expired | L-BE-TEXT |
+| `ShareInvalidated` | timelineKind | Share Invalidated | L-BE-TEXT |
+| `ShareScopeUpdated` | timelineKind | Share Scope Updated | L-BE-TEXT |
+| `TransferOwnership` | timelineKind | Transfer Ownership | L-BE-TEXT |
+| `UpdateFieldSearchers` | timelineKind | Update Field Searchers | L-BE-TEXT |
+| `UpdateFormUsers` | timelineKind | Update Form Users | L-BE-TEXT |
+| `UpdateMandatoryPolicy` | timelineKind | Update Mandatory Policy | L-BE-TEXT |
+| `UpdateRecordExporters` | timelineKind | Update Record Exporters | L-BE-TEXT |
+| `UpdateRecordImporters` | timelineKind | Update Record Importers | L-BE-TEXT |
+| `UpdateShareScope` | timelineKind | Update Share Scope | L-BE-TEXT |
+| `WithdrawFieldSearch` | timelineKind | Withdraw Field Search | L-BE-TEXT |
+| `None` | auditReceiptState | No archive receipt (business projection; AUD-C7-01/G24 open) | L-BE-TEXT |
+| `RECORD_ACTIVITY_LOCAL_PROJECTION` | statement | Local audit projection (ADR-SEC-2026-10-16-01). The independent Authorization Authority journal is the trusted security evidence; command ids in event metadata reference it. | L-BE-TEXT |
+
+The audit event detail (`AuditEventDetailResponse.event`) already carries `formNameSourceLanguage` and `formNameTranslations` (phase 3,
+the same rule: only the form the detail names). **Justified exception:** the field search approvals list (`FieldSearchAdministrationFormResponse.formTitle`)
+is the Authority-registered title snapshot of the form version the approvals bind to (§3.9), not a directory form name; it stays
+untranslated and is shown as stored (with `formTitleRegistered` for the "untitled" case).
