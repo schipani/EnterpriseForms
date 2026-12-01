@@ -278,6 +278,9 @@ public static class FormLayoutCodec
     /// The layout as a current (v3) layout: stamped v3, the source language set (<paramref name="sourceLanguage"/>, else the layout's, else
     /// <c>en</c>) and every text normalized to NFC. Used where a layout is written as v3 that was not read from v3 input (a new form's first
     /// draft, a restored v1/v2 version, the publish snapshot). Never applied to the re-serialization of a stored v1/v2 layout.
+    /// R-BF-10: lifting a v1/v2 layout also derives its root title with <see cref="DerivedTitle"/> (v1/v2 read the root title without the
+    /// markup rule, v3 refuses <c>&lt;</c>), falling back to the first section's title, else its key, when nothing is left; deterministic, so
+    /// a restored draft and the lifted current version compare equal.
     /// </summary>
     public static FormLayout ToCurrentVersion(FormLayout layout, string? sourceLanguage = null)
     {
@@ -288,7 +291,28 @@ public static class FormLayoutCodec
             throw new BusinessException("LAYOUT_INVALID", 422, "sourceLanguage must be one of the ten form languages") { Reason = ErrorReason.Of("SOURCE_LANGUAGE_UNSUPPORTED") };
         }
 
-        return MapTexts(layout with { LayoutSchemaVersion = FormLayout.CurrentSchemaVersion, SourceLanguage = language }, Nfc, t => t with { Text = Nfc(t.Text) });
+        var title = layout.LayoutSchemaVersion < FormLayout.CurrentSchemaVersion
+            ? DerivedTitle(layout.Title, layout.Sections.Count > 0 && !string.IsNullOrWhiteSpace(layout.Sections[0].Title) ? layout.Sections[0].Title : layout.Sections.Count > 0 ? layout.Sections[0].SectionKey : string.Empty)
+            : layout.Title;
+        return MapTexts(layout with { LayoutSchemaVersion = FormLayout.CurrentSchemaVersion, SourceLanguage = language, Title = title }, Nfc, t => t with { Text = Nfc(t.Text) });
+    }
+
+    /// <summary>
+    /// Phase C14 (R-BF-10, orchestrator interpretation of WP-0 §7, option a): a layout title derived from a text that may contain
+    /// <c>&lt;</c>/<c>&gt;</c> (a form name, which may contain them, or a v1/v2 root title): both characters are removed and the rest is
+    /// trimmed, the convention of option snapshot labels (<c>SnapshotOptionLabel</c>) and of the designer's text inputs. A text without them
+    /// is returned unchanged; when removal leaves nothing, <paramref name="fallback"/>. Form names and translation rules are unchanged.
+    /// </summary>
+    public static string DerivedTitle(string text, string fallback)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.IndexOfAny(['<', '>']) < 0)
+        {
+            return text;
+        }
+
+        var stripped = text.Replace("<", string.Empty, StringComparison.Ordinal).Replace(">", string.Empty, StringComparison.Ordinal).Trim();
+        return stripped.Length == 0 ? fallback : stripped;
     }
 
     /// <summary>

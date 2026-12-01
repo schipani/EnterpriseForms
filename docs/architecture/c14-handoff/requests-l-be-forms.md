@@ -108,3 +108,13 @@ title contains `<` or is longer than 200 characters (the latter only reachable t
 v3 root/section title from the name with `<`/`>` removed (the existing convention of `SnapshotOptionLabel` and of every designer text
 input), and apply the same when lifting a v1/v2 title in `ToCurrentVersion`; (b) refuse `<`/`>` in new form names (existing
 `FORM_NAME_INVALID`, whose text would need to mention markup); (c) keep refusing. Needs a decision; not changed in this lane.
+
+**R-BF-10 resolution (orchestrator interpretation, option a; to be recorded in WP-0 §7, the owner may overrule):** implemented.
+`FormLayoutCodec.DerivedTitle(text, fallback)` removes `<` and `>` and trims, only when the text contains them (otherwise unchanged). It
+is applied (1) to a new form's first draft (`FormDesignerHandlers.FirstDraftLayout`): root and section titles from the name; (2) to the
+Stage A create route's v1 layout (`CreateFormDefinitionHandler`), the only other place a layout title is derived from the catalog name;
+(3) in `ToCurrentVersion` when lifting a v1/v2 layout, to the root title only. Empty after removal: the section title falls back to its
+section key (`main`, the existing fallback for a section without a title) and the root title to the first section's title, else its key.
+Form-name validation, translation-text rules and the v3 reader (still refusing `<` in titles) are unchanged. The lift is deterministic, so
+a restored draft compares equal to the lifted current version (`SameAsPublished`; publishing it unchanged is `NO_DRAFT_CHANGES`). A v1/v2
+root title over 200 characters is still refused (TEXT_INVALID, see m-2).

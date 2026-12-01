@@ -29,6 +29,18 @@ public sealed partial class FormDesignerHandlers
     }
 
     /// <summary>
+    /// R-BF-10: a new form's first draft. Its root and section titles are derived from the form name with <c>&lt;</c>/<c>&gt;</c> removed
+    /// (<see cref="FormLayoutCodec.DerivedTitle"/>; the name itself may keep them); when nothing is left, the section title falls back to its
+    /// key (<c>main</c>, as for a section without a title) and the root title to the section title.
+    /// </summary>
+    internal static FormLayout FirstDraftLayout(string formDefinitionName)
+    {
+        const string sectionKey = "main";
+        var sectionTitle = FormLayoutCodec.DerivedTitle(formDefinitionName, sectionKey);
+        return new FormLayout(FormLayout.CurrentSchemaVersion, FormLayoutCodec.DerivedTitle(formDefinitionName, sectionTitle), [new LayoutSection(sectionKey, sectionTitle, 4, [])]);
+    }
+
+    /// <summary>
     /// Whether the would-be canonical v3 layout equals the stored version, compared as v3 (a v1/v2 version is lifted to v3 for the
     /// comparison only; the stored version is never rewritten). Before C14 the bytes were compared directly.
     /// </summary>
