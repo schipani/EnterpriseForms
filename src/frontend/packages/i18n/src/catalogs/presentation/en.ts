@@ -159,4 +159,5 @@ export const en = {
   "presentation.authority.attestationIncompleteReason.OLD_FORM_REMAINING": "Records still hold values in the old form",
   "presentation.authority.attestationIncompleteReason.ENVELOPE_ISSUES": "Records have encryption envelope issues",
   "presentation.authority.attestationIncompleteReason.SEARCH_APPROVAL_ACTIVE": "A search approval is active",
+  "presentation.statement.RECORD_ACTIVITY_LOCAL_PROJECTION": "Local audit projection (ADR-SEC-2026-10-16-01). The independent Authorization Authority journal is the trusted security evidence; command ids in event metadata reference it.",
 } as const satisfies Catalog;

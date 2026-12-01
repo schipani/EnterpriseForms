@@ -1,4 +1,4 @@
-import { auditText, historyText, presentationText } from "./catalogs";
+import { auditText, historyText, presentationText, timelineText } from "./catalogs";
 import type { InterfaceLanguage } from "./language";
 import { formatCount, formatInstant, getRenderedLanguage as currentLanguage } from "./source";
 
@@ -247,4 +247,16 @@ export function authorityText(kind: AuthorityTextKind, item: { code: string; par
     params["assuranceMode"] = presentationText.lookup(`presentation.authority.assuranceMode.${params["assuranceMode"]}`, undefined, language) ?? params["assuranceMode"];
   }
   return settle(presentationText.lookup(`presentation.authority.${kind}.${item.code}`, textParams(params), language));
+}
+
+// ---------------------------------------------------------------------------------------------------------------- timeline
+
+export type TimelineCodeKind = "detailKey" | "withheldField" | "source" | "evidenceBasis" | "reportedBy" | "archiveState" | "commandState" | "kind" | "receiptState";
+
+/**
+ * Security-command timeline and record activity codes (phase 5): a detail key's label (snake_case key), a withheld field's name,
+ * the item kind, command state, source, evidence basis, reporter, archive state or audit receipt state.
+ */
+export function timelineCodeText(kind: TimelineCodeKind, code: string, language?: InterfaceLanguage): string | undefined {
+  return /^[A-Za-z][A-Za-z0-9_]{0,80}$/.test(code) ? timelineText.lookup(`timeline.${kind}.${code}`, undefined, language) : undefined;
 }

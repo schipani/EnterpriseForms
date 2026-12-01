@@ -140,6 +140,11 @@ describe("handoff coverage", () => {
     for (const match of sectionOf(text, "Authority and Platform Console text codes").matchAll(/^\| `([A-Za-z_]+)` \| (\w+) \|/gm)) {
       required.push({ catalog: "presentation", key: `presentation.authority.${match[2]}.${match[1]}`, source: list });
     }
+    const timelineKind: Record<string, string> = { timelineDetailKey: "detailKey", timelineWithheldField: "withheldField", timelineSource: "source", timelineEvidenceBasis: "evidenceBasis", timelineReportedBy: "reportedBy", timelineArchiveState: "archiveState", timelineCommandState: "commandState", timelineKind: "kind", auditReceiptState: "receiptState" };
+    for (const match of sectionOf(text, "Security-command timeline and record activity codes").matchAll(/^\| `([A-Za-z0-9_]+)` \| (\w+) \|/gm)) {
+      const kind = match[2]!;
+      required.push(kind === "statement" ? { catalog: "presentation", key: `presentation.statement.${match[1]}`, source: list } : { catalog: "timeline", key: `timeline.${timelineKind[kind] ?? kind}.${match[1]}`, source: list });
+    }
     const forms = sectionOf(text, "Presentation codes (not errors)");
     if (forms) {
       for (const match of forms.matchAll(/^\| `[^`]+`(?:, `[^`]+`)* \| `([A-Z][A-Z0-9_]*)` \|/gm)) {
@@ -177,7 +182,7 @@ describe("handoff coverage", () => {
     expect(lists).toEqual(expect.arrayContaining(["be-text-codes.md", "be-forms-codes.md"]));
     expect(rows.filter((row) => row.reason !== null).length).toBeGreaterThan(200);
     expect(kinds.length).toBeGreaterThanOrEqual(11);
-    for (const prefix of ["audit.action.", "audit.metadata.", "audit.policy.", "audit.statement.", "history.actorName.", "presentation.statement.", "presentation.authority.", "presentation.publish.", "presentation.publishNotice.", "presentation.comparison.aspect.", "presentation.comparison.valueKind."]) {
+    for (const prefix of ["audit.action.", "audit.metadata.", "audit.policy.", "audit.statement.", "history.actorName.", "presentation.statement.", "presentation.authority.", "presentation.publish.", "presentation.publishNotice.", "presentation.comparison.aspect.", "presentation.comparison.valueKind.", "timeline.kind.", "timeline.detailKey."]) {
       expect(required.some((item) => item.key.startsWith(prefix)), prefix).toBe(true);
     }
   });

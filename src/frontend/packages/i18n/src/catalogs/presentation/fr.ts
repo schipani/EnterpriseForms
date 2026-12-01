@@ -155,4 +155,5 @@ export const fr = {
   "presentation.authority.attestationIncompleteReason.OLD_FORM_REMAINING": "Des fiches contiennent encore des valeurs sous l'ancienne forme",
   "presentation.authority.attestationIncompleteReason.ENVELOPE_ISSUES": "Des fiches présentent des problèmes d'enveloppe de chiffrement",
   "presentation.authority.attestationIncompleteReason.SEARCH_APPROVAL_ACTIVE": "Une approbation de recherche est active",
+  "presentation.statement.RECORD_ACTIVITY_LOCAL_PROJECTION": "Projection d'audit locale (ADR-SEC-2026-10-16-01). Le journal indépendant de l'Autorité d'autorisation constitue la preuve de sécurité fiable\u202f; les ID de commande figurant dans les métadonnées des événements y renvoient.",
 } as const satisfies Translation<typeof en>;

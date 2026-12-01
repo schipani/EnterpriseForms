@@ -8,6 +8,8 @@ import { en as presentationEn } from "./presentation/en";
 import { fr as presentationFr } from "./presentation/fr";
 import { fr as historyFr } from "./history/fr";
 import { en as shellEn } from "./shell/en";
+import { en as timelineEn } from "./timeline/en";
+import { fr as timelineFr } from "./timeline/fr";
 import { fr as shellFr } from "./shell/fr";
 import { en as uiEn } from "./ui/en";
 import { fr as uiFr } from "./ui/fr";
@@ -22,6 +24,7 @@ export const auditText = createText({ en: auditEn, fr: auditFr });
 export const historyText = createText({ en: historyEn, fr: historyFr });
 export const presentationText = createText({ en: presentationEn, fr: presentationFr });
 export const shellText = createText({ en: shellEn, fr: shellFr });
+export const timelineText = createText({ en: timelineEn, fr: timelineFr });
 export const uiText = createText({ en: uiEn, fr: uiFr });
 
 export type ShellText = TextFunction<typeof shellEn>;

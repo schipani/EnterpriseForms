@@ -66,6 +66,7 @@ this file.
 | command row only (timeline) | ligne de la commande seulement | avoid *ligne de commande* alone (command line) |
 | commit / committed (content) | valider / validé | *contenu validé* |
 | comparison / compare | comparaison / comparer | |
+| completeness (of translations) | état des traductions |  |
 | condition | condition | |
 | confirm | confirmer | |
 | contributor | contributeur | record role *Contributor* |
@@ -91,6 +92,7 @@ this file.
 | duplicate (n.) | doublon |  |
 | duplicate (v.) | dupliquer | |
 | edit | modifier | |
+| effective (command state) | en vigueur |  |
 | eligibility | admissibilité |  |
 | email | courriel | |
 | empty | vide | |
@@ -100,6 +102,7 @@ this file.
 | expire / expiry | expirer / expiration | |
 | export (n. / v.) | exportation / exporter | *Centre d'exportation* |
 | fail closed | fermeture sécuritaire |  |
+| fallback (language) | langue de repli |  |
 | field | champ | |
 | file | fichier | |
 | filter | filtre / filtrer | |
@@ -126,6 +129,7 @@ this file.
 | manifest / seal | manifeste / sceau |  |
 | manifest digest | condensé du manifeste |  |
 | mapping (import) | mise en correspondance | *Ne pas importer* is the option name; not *correspondance* alone |
+| mark as reviewed | marquer comme revue |  |
 | member | membre | |
 | membership (organization) / (team) | adhésion / appartenance à l'équipe |  |
 | membership request | demande d'adhésion |  |
@@ -146,7 +150,7 @@ this file.
 | page | page | *Page précédente / suivante* |
 | passkey | clé d'accès | FIDO2 passkey |
 | permission | autorisation | |
-| placeholder | texte indicatif | |
+| placeholder | texte indicatif |  |
 | plaintext | texte clair |  |
 | Platform Console / Platform Operator | Console de plateforme / opérateur de plateforme | the Console is a product name: capitalized |
 | preferences | préférences | |
@@ -159,6 +163,7 @@ this file.
 | read-only | lecture seule | |
 | readable field | champ lisible |  |
 | reader | lecteur | record role *Reader* |
+| rebound (authorization) | liée de nouveau |  |
 | reconciliation | rapprochement | not *réconciliation* |
 | record | fiche (n.f.) | a form record; chosen over *enregistrement* to avoid *Enregistrer l'enregistrement* |
 | recorded (evidence) | consigné |  |
@@ -188,6 +193,7 @@ this file.
 | share (v.) | partager | |
 | sign in / sign out | se connecter / se déconnecter | |
 | signing key | clé de signature |  |
+| source changed (translation) | texte source modifié |  |
 | source language | langue source | form source language |
 | source record key | clé de fiche source |  |
 | span (columns) | largeur (en colonnes) | *Largeur : 2 colonnes* |

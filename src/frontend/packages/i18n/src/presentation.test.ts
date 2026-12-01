@@ -103,3 +103,15 @@ describe("shared presentation helpers (Phase C14 §3.3)", () => {
     expect(authorityText("warning", { code: "NOT_LISTED" })).toBeUndefined();
   });
 });
+
+describe("timeline codes (phase 5)", () => {
+  it("labels detail keys, kinds and states by code", async () => {
+    const { timelineCodeText } = await import("./presentation");
+    setLanguageSource(source("en"));
+    expect(timelineCodeText("detailKey", "content_sha256")).toBe("Content SHA-256");
+    expect(timelineCodeText("commandState", "Effective")).toBe("Effective");
+    expect(timelineCodeText("kind", "NotAKind")).toBeUndefined();
+    setLanguageSource(source("fr"));
+    expect(timelineCodeText("kind", "CreateShare")).not.toBe("Create share");
+  });
+});

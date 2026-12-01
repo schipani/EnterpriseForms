@@ -31,7 +31,7 @@ export {
   type PreferenceChangeMessage,
   type PreferenceChannel,
 } from "./broadcast";
-export { REASON_PARAMETER_TYPES, auditText, errorText, historyText, presentationText, shellText, uiText, type ReasonParameterType, type ShellText, type UiText } from "./catalogs";
+export { REASON_PARAMETER_TYPES, auditText, errorText, historyText, presentationText, shellText, timelineText, uiText, type ReasonParameterType, type ShellText, type UiText } from "./catalogs";
 export {
   auditActionDescription,
   auditActionLabel,
@@ -54,6 +54,8 @@ export {
   publishNoticeText,
   publishStatementText,
   statementText,
+  timelineCodeText,
   type AuthorityTextKind,
+  type TimelineCodeKind,
   type ComparisonCodeKind,
 } from "./presentation";
