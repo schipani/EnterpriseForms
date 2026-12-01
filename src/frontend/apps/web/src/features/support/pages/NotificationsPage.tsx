@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ErrorPanel } from "../components/ErrorPanel";
 import { has, useText } from "../i18n";
-import { FormName } from "../i18n/formName";
+import { FormName, formNameOf } from "../i18n/formName";
 
 /**
  * The notification kinds that have their own fixed sentence (no text is stored with a notification; WP-0 Section 3.2). The sentence
@@ -48,7 +48,7 @@ function NotificationTarget({ item }: { item: NotificationResponse }) {
   if (item.formRecordId) {
     return (
       <Link to="/app/records/$formRecordId" params={{ formRecordId: item.formRecordId }}>
-        {item.formDefinitionName ? <FormName name={item.formDefinitionName} /> : t("support.notifications.openRecord")}
+        {item.formDefinitionName ? <FormName source={formNameOf({ ...item, formDefinitionName: item.formDefinitionName })} /> : t("support.notifications.openRecord")}
       </Link>
     );
   }
