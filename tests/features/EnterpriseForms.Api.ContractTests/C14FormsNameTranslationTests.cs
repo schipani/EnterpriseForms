@@ -1,6 +1,6 @@
 using System.Text.Json;
 using EnterpriseForms.Application.Common;
-using EnterpriseForms.Application.Features.FormDefinitions.NameTranslations;
+using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Application.Features.FormDesigner;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.FormDefinitions;
@@ -83,7 +83,7 @@ public sealed class C14FormsNameTranslationTests
         Assert.Equal(2, world.NameTranslations.Count(t => t.LanguageCode == "ar"));
         Assert.Single(world.NameTranslations, t => t.LanguageCode == "ar" && t.TranslationRemovedOn is null);
 
-        var audits = world.AuditEvents.Where(e => e.EventAction == FormTranslationAuditActions.FormDefinitionTranslationsUpdated).Select(e => JsonDocument.Parse(e.EventMetadataJson).RootElement).ToList();
+        var audits = world.AuditEvents.Where(e => e.EventAction == AuditActions.FormDefinitionTranslationsUpdated).Select(e => JsonDocument.Parse(e.EventMetadataJson).RootElement).ToList();
         Assert.Equal(3, audits.Count);
         Assert.Equal("fr,ar", audits[0].GetProperty("languagesAdded").GetString());
         Assert.Equal(("de", "fr", "ar"), (audits[1].GetProperty("languagesAdded").GetString(), audits[1].GetProperty("languagesChanged").GetString(), audits[1].GetProperty("languagesRemoved").GetString()));

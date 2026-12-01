@@ -1,5 +1,6 @@
 import type { LayoutChangeResponse, LayoutComparisonResponse } from "@enterpriseforms/api-client";
 import { Badge } from "@enterpriseforms/ui";
+import { translationDetail } from "../translations/translationAspects";
 import { useText } from "../i18n";
 import { changeGroup, comparisonSummary, describeDetail, groupExplanation, groupHeading, targetName, type ChangeGroup } from "./comparisonText";
 
@@ -80,7 +81,7 @@ function ChangeItem({ change }: { change: LayoutChangeResponse }) {
       {change.details.length > 0 ? (
         <ul className="mb-0 mt-2 flex list-disc flex-col gap-1 pl-5 text-sm">
           {change.details.map((detail, index) => (
-            <li key={`${detail.aspect}:${detail.subject ?? ""}:${index}`}>{describeDetail(detail, t)}</li>
+            <li key={`${detail.aspect}:${detail.subject ?? ""}:${detail.languageCode ?? ""}:${index}`}>{translationDetail(detail) ?? describeDetail(detail, t)}</li>
           ))}
         </ul>
       ) : null}

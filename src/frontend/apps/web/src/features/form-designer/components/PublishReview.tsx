@@ -7,6 +7,7 @@ import { has, t as textNow, useText, type DesignerPageText } from "../i18n";
 import type { PlainTextKey } from "./AddFieldDialog";
 import { LayoutComparisonView } from "./LayoutComparisonView";
 import { noticeText } from "./comparisonText";
+import { TranslationCompletenessSummary } from "../translations/translationAspects";
 
 /**
  * Phase C9 M2 (WP-4, PG-038): before publishing, what the new version would change — the semantic comparison with the
@@ -127,6 +128,7 @@ export function PublishReview({ impact, onRetry }: { impact: ReturnType<typeof u
       <Card title={data.currentVersionNumber === null || data.currentVersionNumber === undefined ? t("designer.publish.firstVersion") : t("designer.publish.changesFrom", { from: String(data.currentVersionNumber), to: String(data.nextVersionNumber) })}>
         <LayoutComparisonView comparison={data.comparison} headingLevel={4} />
       </Card>
+      <TranslationCompletenessSummary impact={data} />
       <div>
         <Button size="sm" variant="ghost" onClick={onRetry}>
           {t("designer.publish.refresh")}

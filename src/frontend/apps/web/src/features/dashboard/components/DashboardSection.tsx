@@ -3,6 +3,7 @@ import { ActionIcons, Button, Card, LoadingBlock, Pager } from "@enterpriseforms
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
 
 /** Server page shape shared by every dashboard list (PB-06 opaque cursors). */
 export interface ServerPage {
@@ -78,6 +79,7 @@ export function DashboardSection({
   onPage: (token: string | undefined) => void;
   children: ReactNode;
 }) {
+  const t = useText();
   const showError = Boolean(error) && !RESTART_CODES.has(presentError(error).code);
   return (
     <Card
@@ -92,23 +94,23 @@ export function DashboardSection({
       }
     >
       <p className="-mt-2 text-help text-muted">{description}</p>
-      <div role="search" aria-label={`Filter ${title}`} className="flex flex-col gap-2">
+      <div role="search" aria-label={t("dashboard.section.filter", { title })} className="flex flex-col gap-2">
         {filters}
         {filtered ? (
           <div>
             <Button variant="ghost" size="sm" icon={ActionIcons.reset} onClick={onClear}>
-              Clear filters
+              {t("dashboard.section.clearFilters")}
             </Button>
           </div>
         ) : null}
       </div>
       <div aria-busy={busy || undefined} className="flex min-w-0 flex-col gap-3">
-        {loading ? <LoadingBlock label={`Loading ${title.toLowerCase()}`} /> : null}
+        {loading ? <LoadingBlock label={t("dashboard.section.loading", { title })} /> : null}
         {showError ? <ErrorPanel error={error} onRetry={onRetry} /> : null}
         {children}
         {page && Number(page.totalCount) > 0 ? (
           <Pager
-            label={`${title} pages`}
+            label={t("dashboard.section.pages", { title })}
             noun={noun}
             pageStart={Number(page.pageStart)}
             itemCount={itemCount}

@@ -9257,6 +9257,21 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "formNameSourceLanguage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameTranslations": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormNameTranslationResponse"
+            }
           }
         }
       },
@@ -9708,6 +9723,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "sharedEdit": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -9734,6 +9755,12 @@
           },
           "actorType": {
             "type": "string"
+          },
+          "displayNameKind": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9837,6 +9864,21 @@
           },
           "evidence": {
             "type": "string"
+          },
+          "formNameSourceLanguage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameTranslations": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormNameTranslationResponse"
+            }
           }
         }
       },
@@ -9936,6 +9978,12 @@
           },
           "value": {
             "type": "string"
+          },
+          "booleanValue": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -12586,6 +12634,10 @@
           },
           "coverageStatement": {
             "type": "string"
+          },
+          "coverageStatementCode": {
+            "type": "string",
+            "default": "PROTECTION_ATTESTATION_COVERAGE"
           }
         }
       },
@@ -12865,6 +12917,10 @@
           },
           "basis": {
             "type": "string"
+          },
+          "basisCode": {
+            "type": "string",
+            "default": "PROTECTION_RECONCILIATION_BASIS"
           }
         }
       },
@@ -13044,6 +13100,10 @@
           },
           "basis": {
             "type": "string"
+          },
+          "basisCode": {
+            "type": "string",
+            "default": "PROTECTION_MIGRATION_VERIFICATION_BASIS"
           }
         }
       },
@@ -15018,6 +15078,24 @@
               "null",
               "string"
             ]
+          },
+          "valueKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "beforeValues": {
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "afterValues": {
+            "type": [
+              "null",
+              "object"
+            ]
           }
         }
       },
@@ -15059,6 +15137,10 @@
             "items": {
               "$ref": "#/components/schemas/LayoutChangeDetailResponse"
             }
+          },
+          "labelMissing": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -15446,6 +15528,21 @@
           },
           "expiringSoon": {
             "type": "boolean"
+          },
+          "formNameSourceLanguage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameTranslations": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormNameTranslationResponse"
+            }
           }
         }
       },
@@ -15573,6 +15670,21 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "formNameSourceLanguage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameTranslations": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormNameTranslationResponse"
+            }
           }
         }
       },
@@ -15894,6 +16006,24 @@
             "items": {
               "$ref": "#/components/schemas/MembershipRequestResponse"
             }
+          },
+          "sourceCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "coverageStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rolesUnavailableReasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -16690,7 +16820,7 @@
                 "string"
               ]
             },
-            "description": "Typed safe parameters of the reason, by camelCase name; never free text or protected values."
+            "description": "Typed safe parameters of the reason, by camelCase name (decimal numbers are invariant-culture strings); never free text or protected values."
           }
         }
       },
@@ -16723,6 +16853,36 @@
           }
         }
       },
+      "PublishImpactNoticeItemResponse": {
+        "required": [
+          "target",
+          "elementId",
+          "label",
+          "labelMissing",
+          "optionLabel"
+        ],
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "elementId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "labelMissing": {
+            "type": "boolean"
+          },
+          "optionLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PublishImpactNoticeResponse": {
         "required": [
           "code",
@@ -16741,6 +16901,15 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PublishImpactNoticeItemResponse"
             }
           }
         }
@@ -16836,6 +17005,20 @@
             "items": {
               "$ref": "#/components/schemas/TranslationCompletenessResponse"
             }
+          },
+          "dataStatementCode": {
+            "type": "string",
+            "default": "PUBLISH_PRESERVES_STORED_VALUES"
+          },
+          "blockedSubReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ErrorReasonResponse"
+              }
+            ]
           }
         }
       },
@@ -16896,6 +17079,10 @@
           },
           "scopeStatement": {
             "type": "string"
+          },
+          "scopeStatementCode": {
+            "type": "string",
+            "default": "COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE"
           }
         }
       },
@@ -17068,6 +17255,12 @@
           },
           "trustNote": {
             "type": "string"
+          },
+          "trustNoteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17288,6 +17481,21 @@
           },
           "formDefinitionName": {
             "type": "string"
+          },
+          "formNameSourceLanguage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameTranslations": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormNameTranslationResponse"
+            }
           }
         }
       },
@@ -17353,6 +17561,21 @@
           "canEdit": {
             "type": "boolean",
             "default": false
+          },
+          "formNameSourceLanguage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameTranslations": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormNameTranslationResponse"
+            }
           }
         }
       },
@@ -17665,6 +17888,21 @@
             "items": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          "formNameSourceLanguage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameTranslations": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormNameTranslationResponse"
             }
           }
         }
@@ -19371,6 +19609,21 @@
                 "$ref": "#/components/schemas/SecurityCoverageAttestationResponse"
               }
             ]
+          },
+          "formNameSourceLanguage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameTranslations": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormNameTranslationResponse"
+            }
           }
         }
       },
@@ -19451,6 +19704,24 @@
           },
           "formNameStatement": {
             "type": "string"
+          },
+          "coverageStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stalenessStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formNameStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -19576,6 +19847,12 @@
           },
           "evidenceStatement": {
             "type": "string"
+          },
+          "evidenceStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -19929,6 +20206,12 @@
           },
           "coverageStatement": {
             "type": "string"
+          },
+          "coverageStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -19947,6 +20230,12 @@
           },
           "archiveStatement": {
             "type": "string"
+          },
+          "archiveStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -20102,6 +20391,18 @@
           },
           "listStatement": {
             "type": "string"
+          },
+          "listStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "listStatementParameters": {
+            "type": [
+              "null",
+              "object"
+            ]
           }
         }
       },
@@ -22394,6 +22695,10 @@
           },
           "scopeStatement": {
             "type": "string"
+          },
+          "scopeStatementCode": {
+            "type": "string",
+            "default": "COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE"
           }
         }
       },

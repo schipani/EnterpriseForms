@@ -47,7 +47,30 @@ export type ProblemDetails = {
   unavailable_reason?: string;
   /** Phase C7 SEARCH_VERIFICATION_LIMIT: which ceiling was reached (records, bytes or time). */
   limit_kind?: string;
+  /** Phase C14 (OD-C14-12 B): a stable sub-code refining `title`; rendered by the client from its catalogs. */
+  reason?: string | null;
+  /** Phase C14: the reason's typed safe parameters (strings, integers, booleans), inserted as text. A malformed value is dropped by the server. */
+  reason_parameters?: Record<string, string | number | boolean> | null;
 };
+
+/**
+ * Phase C14: the stable codes the browser itself produces (never server text). Each has an `errors.code.<CODE>` catalog entry;
+ * `app-runtime` checks that coverage in its tests.
+ */
+export const CLIENT_ERROR_CODES = [
+  "CANCELLED",
+  "NETWORK_ERROR",
+  "OFFLINE",
+  "TIMEOUT",
+  "QUEUE_FULL",
+  "TENANT_SWITCH",
+  "SESSION_CLEARED",
+  "AUTHORIZATION_EPOCH_CHANGED",
+  "WORKER_CRASHED",
+  "UNREGISTERED_ENDPOINT",
+  "UNEXPECTED_RESPONSE",
+] as const;
+export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 
 export type OperationSuccess = { type: "succeeded"; operationId: string; status: number; result: unknown; etag?: string };
 /** `final` marks the last failure of an operation (no further automatic retry); `retryable` keeps saying whether the error is transient. */

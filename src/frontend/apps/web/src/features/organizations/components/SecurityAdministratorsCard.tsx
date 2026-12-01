@@ -1,9 +1,10 @@
 import type { SecurityAdministratorResponse } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, Dialog, LoadingBlock, Select, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, Dialog, LoadingBlock, Select, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
 
 const rosterKey = ["organization", "security-administrators"];
 
@@ -15,7 +16,8 @@ const rosterKey = ["organization", "security-administrators"];
  * Security Administrator of an organization comes from the independently authorized operator process.
  */
 export function SecurityAdministratorsCard() {
-  useFormatter();
+  const formatter = useFormatter();
+  const t = useText();
   const api = useApi();
   const session = useSession();
   const queryClient = useQueryClient();
@@ -52,7 +54,7 @@ export function SecurityAdministratorsCard() {
   });
 
   if (roster.isPending) {
-    return <LoadingBlock label="Reading Security Administrators from the Authorization Authority" />;
+    return <LoadingBlock label={t("organizations.securityAdministrators.loading")} />;
   }
   if (roster.isError) {
     return <ErrorPanel error={roster.error} onRetry={() => void roster.refetch()} />;
@@ -64,59 +66,57 @@ export function SecurityAdministratorsCard() {
   const stepUpReady = !data.appointmentOperational || stepUp;
   const stepUpField = data.appointmentOperational ? (
     <Checkbox
-      label="Confirm with the development-only step-up"
+      label={t("organizations.common.stepUp")}
       checked={stepUp}
       onCheckedChange={(checked) => setStepUp(checked === true)}
-      helpText="A synthetic stand-in for a passkey confirmation that exists only in local development and test. It proves nothing about the person and can never be enabled in staging or production."
+      helpText={t("organizations.common.stepUpHelp")}
     />
   ) : (
-    <StatusMessage tone="info" title="Not available in this environment">
-      Changing Security Administrators needs a fresh passkey confirmation (step-up), which is not available yet (PB-08). The Authorization Authority refuses every change here.
+    <StatusMessage tone="info" title={t("organizations.securityAdministrators.notAvailableTitle")}>
+      {t("organizations.securityAdministrators.notAvailableBody")}
     </StatusMessage>
   );
 
   return (
     <Card
-      title={`Security Administrators (${data.administrators.length})`}
+      title={t("organizations.securityAdministrators.title", { count: formatter.number(data.administrators.length) })}
       actions={
         data.canManage ? (
           <Button size="sm" icon={ActionIcons.add} onClick={() => setAdding(true)} disabled={data.candidates.length === 0}>
-            Add administrator
+            {t("organizations.securityAdministrators.add")}
           </Button>
         ) : null
       }
     >
-      <p className="m-0 text-sm text-muted">
-        Security Administrators approve which plaintext fields can be searched and who may search them. The role gives no access to records, no Form Designer rights and no control over the organization's encryption policy.
-      </p>
+      <p className="m-0 text-sm text-muted">{t("organizations.securityAdministrators.intro")}</p>
       {data.administrators.length === 0 ? (
-        <StatusMessage tone="warning" title="This organization has no Security Administrator">
-          Organization owners cannot appoint themselves or anyone else. The first Security Administrator is appointed through the independently authorized operator process; until then, search approvals cannot be administered.
+        <StatusMessage tone="warning" title={t("organizations.securityAdministrators.noneTitle")}>
+          {t("organizations.securityAdministrators.noneBody")}
         </StatusMessage>
       ) : (
         <DataTable
-          caption="Security Administrators"
+          caption={t("organizations.securityAdministrators.caption")}
           rowKey={(row) => row.userId}
           rows={[...data.administrators]}
           stickyActions
           columns={[
-            { key: "name", header: "Name", isRowHeader: true, render: (row) => (row.isCurrentUser ? `${row.displayName} (you)` : row.displayName) },
-            { key: "identity", header: "Verified identity", render: (row) => <span className="break-all text-sm">{`${row.identitySubject} · ${row.identityIssuer}`}</span> },
-            { key: "appointed", header: "Appointed", render: (row) => getActiveFormatter().date(row.appointedOn) },
-            { key: "status", header: "Status", render: () => <Badge tone="success">Active</Badge> },
+            { key: "name", header: t("organizations.securityAdministrators.column.name"), isRowHeader: true, render: (row) => (row.isCurrentUser ? t("organizations.securityAdministrators.you", { name: row.displayName }) : <bdi dir="auto">{row.displayName}</bdi>) },
+            { key: "identity", header: t("organizations.securityAdministrators.column.identity"), render: (row) => <span className="break-all text-sm">{`${row.identitySubject} · ${row.identityIssuer}`}</span> },
+            { key: "appointed", header: t("organizations.securityAdministrators.column.appointed"), render: (row) => formatter.date(row.appointedOn) },
+            { key: "status", header: t("organizations.securityAdministrators.column.status"), render: () => <Badge tone="success">{t("organizations.securityAdministrators.active")}</Badge> },
             ...(data.canManage
               ? [
                   {
                     key: "actions",
-                    header: "Actions",
+                    header: t("organizations.securityAdministrators.column.actions"),
                     isActions: true,
                     // D8-62a: nobody removes themself (the Authority refuses it too); another Security Administrator must.
                     render: (row: SecurityAdministratorResponse) =>
                       row.isCurrentUser ? (
-                        <span className="text-sm text-muted">Another Security Administrator must remove you</span>
+                        <span className="text-sm text-muted">{t("organizations.securityAdministrators.removeSelf")}</span>
                       ) : (
-                        <Button size="sm" variant="ghost" icon={ActionIcons.delete} aria-label={`Remove ${row.displayName} as Security Administrator`} disabled={last} onClick={() => setRemoving(row)}>
-                          Remove
+                        <Button size="sm" variant="ghost" icon={ActionIcons.delete} aria-label={t("organizations.securityAdministrators.removeNamed", { name: row.displayName })} disabled={last} onClick={() => setRemoving(row)}>
+                          {t("organizations.securityAdministrators.remove")}
                         </Button>
                       ),
                   },
@@ -125,28 +125,28 @@ export function SecurityAdministratorsCard() {
           ]}
         />
       )}
-      {data.canManage && last && data.administrators.length === 1 ? <p className="m-0 text-sm text-muted">The last Security Administrator cannot be removed. Appoint another one first.</p> : null}
-      {!data.canManage && data.administrators.length > 0 ? <p className="m-0 text-sm text-muted">Only Security Administrators can appoint or remove Security Administrators.</p> : null}
+      {data.canManage && last && data.administrators.length === 1 ? <p className="m-0 text-sm text-muted">{t("organizations.securityAdministrators.lastCannotBeRemoved")}</p> : null}
+      {!data.canManage && data.administrators.length > 0 ? <p className="m-0 text-sm text-muted">{t("organizations.securityAdministrators.onlyAdministrators")}</p> : null}
 
       <Dialog
         open={adding}
         onOpenChange={(open) => (open ? undefined : close())}
-        title="Add a Security Administrator"
-        description="Choose a verified member of this organization. The appointment is a recorded Authorization Authority command and takes effect immediately."
+        title={t("organizations.securityAdministrators.addTitle")}
+        description={t("organizations.securityAdministrators.addDescription")}
         locked={appoint.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={appoint.isPending}>
-              Cancel
+              {t("organizations.common.cancel")}
             </Button>
             <Button busy={appoint.isPending} disabled={!userId || !reasonValid || !stepUpReady || !data.appointmentOperational} onClick={() => appoint.mutate()}>
-              Appoint
+              {t("organizations.securityAdministrators.appoint")}
             </Button>
           </>
         }
       >
-        <Select label="Person" value={userId} placeholder="Choose a person" options={data.candidates.map((c) => ({ value: c.userId, label: `${c.displayName} — ${c.identitySubject}` }))} onValueChange={setUserId} />
-        <TextInput label="Reason" value={reason} required maxLength={500} helpText="Recorded with the appointment (3 to 500 characters)." onChange={(event) => setReason(event.target.value)} />
+        <Select label={t("organizations.securityAdministrators.person")} value={userId} placeholder={t("organizations.securityAdministrators.choosePerson")} options={data.candidates.map((c) => ({ value: c.userId, label: `${c.displayName} — ${c.identitySubject}` }))} onValueChange={setUserId} />
+        <TextInput label={t("organizations.securityAdministrators.reason")} value={reason} required maxLength={500} helpText={t("organizations.securityAdministrators.appointReasonHelp")} onChange={(event) => setReason(event.target.value)} />
         {stepUpField}
         {appoint.isError ? <ErrorPanel error={appoint.error} /> : null}
       </Dialog>
@@ -154,21 +154,21 @@ export function SecurityAdministratorsCard() {
       <Dialog
         open={removing !== null}
         onOpenChange={(open) => (open ? undefined : close())}
-        title={`Remove ${removing?.displayName ?? ""} as Security Administrator`}
-        description="They lose search-approval administration on their next request. Nothing else about their account changes."
+        title={t("organizations.securityAdministrators.removeTitle", { name: removing?.displayName ?? "" })}
+        description={t("organizations.securityAdministrators.removeDescription")}
         locked={remove.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={remove.isPending}>
-              Keep administrator
+              {t("organizations.securityAdministrators.keep")}
             </Button>
             <Button variant="danger" busy={remove.isPending} disabled={!reasonValid || !stepUpReady || !data.appointmentOperational} onClick={() => removing && remove.mutate(removing)}>
-              Remove administrator
+              {t("organizations.securityAdministrators.removeAdministrator")}
             </Button>
           </>
         }
       >
-        <TextInput label="Reason" value={reason} required maxLength={500} helpText="Recorded with the removal (3 to 500 characters)." onChange={(event) => setReason(event.target.value)} />
+        <TextInput label={t("organizations.securityAdministrators.reason")} value={reason} required maxLength={500} helpText={t("organizations.securityAdministrators.removeReasonHelp")} onChange={(event) => setReason(event.target.value)} />
         {stepUpField}
         {remove.isError ? <ErrorPanel error={remove.error} /> : null}
       </Dialog>

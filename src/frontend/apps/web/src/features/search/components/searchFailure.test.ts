@@ -66,7 +66,10 @@ describe("advanced search failure messages", () => {
     expect(presentSearchFailure(failure(422, "SEARCH_FIELD_NOT_ALLOWED")).message).toBe("One of the conditions uses a field you cannot search. Choose fields from the list for the selected form and try again.");
   });
 
-  it("shows the server's position-only validation detail", () => {
-    expect(presentSearchFailure(failure(422, "SEARCH_REQUEST_INVALID")).message).toBe("Condition 2: enter a value.");
+  it("explains an invalid request from the catalog and never shows the server's English diagnostic detail (C14 §3.3)", () => {
+    const presented = presentSearchFailure(failure(422, "SEARCH_REQUEST_INVALID"));
+    expect(presented.title).toBe("Check the search conditions");
+    expect(presented.message).toBe("A condition is incomplete or not valid. Check each condition and try again.");
+    expect(presented.message).not.toContain("enter a value");
   });
 });

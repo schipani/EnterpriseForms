@@ -1,3 +1,4 @@
+import { uiText } from "@enterpriseforms/i18n";
 import * as RadixDialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, type ReactNode } from "react";
 import { IconButton } from "./Button";
@@ -27,6 +28,7 @@ export interface DialogProps {
 /** Modal dialog with focus trap, Escape/overlay dismissal and a labelled title/description (Radix). */
 export function Dialog({ open, onOpenChange, title, description, children, footer, locked, size = "default", returnFocusTo }: DialogProps) {
   const large = size === "large";
+  const t = uiText.useText();
   // Focus returns to the control that opened the dialog (WCAG 2.4.3). Radix only knows a Trigger; our dialogs are
   // opened from state, so remember the opener ourselves and restore it even when the dialog is unmounted on close.
   const opener = useRef<HTMLElement | null>(null);
@@ -70,7 +72,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
                   {description ? <RadixDialog.Description className="mt-1 text-sm text-muted">{description}</RadixDialog.Description> : <RadixDialog.Description className="sr-only">{title}</RadixDialog.Description>}
                 </div>
                 <RadixDialog.Close asChild>
-                  <IconButton label="Close" disabled={locked}>
+                  <IconButton label={t("ui.dialog.close")} disabled={locked}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                       <path d="M18 6L6 18M6 6l12 12" />
                     </svg>

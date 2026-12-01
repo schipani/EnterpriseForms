@@ -11,7 +11,9 @@ import { ExecutionCounts, ImportRunStep } from "../components/ImportRunStep";
 import { useImportRunner, useImportRunnerEntry } from "../components/ImportRunnerProvider";
 import { importKeys } from "../model/importKeys";
 import { isExecutableImport, isTerminalImport, newerImport } from "../model/importRunner";
-import { IMPORT_FORM_LIST_EMPTY, IMPORT_FORM_LIST_HELP, IMPORT_PAUSE_STATEMENT, importCodeText, importErrorMessage, importFormatLabel, importStateLabel, importStep, importRetentionText, importStopText, importTitle, type ImportStep } from "../model/importText";
+import { FormName, formNameText } from "../i18n/formName";
+import { useText, type ImportsText } from "../i18n";
+import { importCodeText, importErrorMessage, importFormatLabel, importLimitParams, importPauseStatement, importStateLabel, importStep, importRetentionText, importStopText, importTitle, type ImportStep } from "../model/importText";
 import { targetCatalog } from "../model/mappingModel";
 import { formatBytesShort } from "../model/units";
 
@@ -25,13 +27,13 @@ function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-const STEPS: { step: ImportStep | "dry-run"; label: string }[] = [
-  { step: "source", label: "File and form" },
-  { step: "mapping", label: "Map" },
-  { step: "dry-run", label: "Dry run" },
-  { step: "review", label: "Review and approve" },
-  { step: "run", label: "Import" },
-];
+const STEPS = [
+  { step: "source", label: "imports.steps.source" },
+  { step: "mapping", label: "imports.steps.mapping" },
+  { step: "dry-run", label: "imports.steps.dryRun" },
+  { step: "review", label: "imports.steps.review" },
+  { step: "run", label: "imports.steps.run" },
+] as const satisfies readonly { step: ImportStep | "dry-run"; label: Parameters<ImportsText>[0] }[];
 
 /**
  * PG-076 Import Center (`/app/imports/new`; WP-0 §3.2, OD-C13-6 A; CLAUDE-DESIGN §25): one import per visit, at the step its server state is
@@ -42,14 +44,15 @@ const STEPS: { step: ImportStep | "dry-run"; label: string }[] = [
  */
 export function ImportCenterPage() {
   const search = useSearch({ from: "/app/imports/new" });
+  const t = useText();
   return (
     <>
       <PageHeader
-        title="Import records"
-        lead="Create new records from a CSV file, a JSON records file or an EnterpriseForms archive. Nothing is created until you approve the dry run."
+        title={t("imports.page.title")}
+        lead={t("imports.page.lead")}
         actions={
           <Link to="/app/jobs">
-            <Button variant="secondary">My jobs</Button>
+            <Button variant="secondary">{t("imports.page.myJobs")}</Button>
           </Link>
         }
       />
@@ -59,14 +62,15 @@ export function ImportCenterPage() {
 }
 
 function StepList({ current }: { current: ImportStep | "dry-run" }) {
+  const t = useText();
   const index = current === "done" ? STEPS.length : STEPS.findIndex((item) => item.step === current);
   return (
-    <nav aria-label="Import steps" className="mb-4">
+    <nav aria-label={t("imports.steps.navigation")} className="mb-4">
       <ol className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {STEPS.map((item, at) => (
           <li key={item.step} aria-current={at === index ? "step" : undefined} className={at === index ? "font-semibold underline underline-offset-4" : at < index ? "text-body" : "text-muted"}>
-            {at + 1}. {item.label}
-            {at < index ? <span className="sr-only"> (done)</span> : null}
+            {t("imports.steps.item", { number: at + 1, label: t(item.label) })}
+            {at < index ? <span className="sr-only"> {t("imports.steps.done")}</span> : null}
           </li>
         ))}
       </ol>
@@ -80,6 +84,7 @@ function StartImport({ preselectedForm }: { preselectedForm: string | undefined 
   const organizationId = session.session?.organizationId ?? null;
   const runner = useImportRunner();
   const navigate = useNavigate();
+  const t = useText();
   const forms = useQuery({ queryKey: [...importKeys.all(organizationId), "forms"], queryFn: ({ signal }) => api.forms.list(signal).then((r) => r.result) });
   const [formId, setFormId] = useState<string | undefined>(preselectedForm);
   const [file, setFile] = useState<File | null>(null);
@@ -113,41 +118,41 @@ function StartImport({ preselectedForm }: { preselectedForm: string | undefined 
     <>
       <StepList current="source" />
       <div className="flex flex-col gap-4">
-        <Card title="1. Choose the target form and the file">
+        <Card title={t("imports.start.cardTitle")}>
           <div className="flex flex-col gap-4">
-            {forms.isPending ? <LoadingBlock label="Loading forms" /> : null}
+            {forms.isPending ? <LoadingBlock label={t("imports.start.loadingForms")} /> : null}
             {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
             {forms.data ? (
               importable.length === 0 ? (
-                <StatusMessage tone="info" title="No form you can create records in">
-                  {IMPORT_FORM_LIST_EMPTY}
+                <StatusMessage tone="info" title={t("imports.start.noFormTitle")}>
+                  {t("imports.start.noFormText")}
                 </StatusMessage>
               ) : (
                 <Select
-                  label="Target form"
+                  label={t("imports.start.targetForm")}
                   value={formId}
-                  placeholder="Choose a form you can create records in"
-                  options={importable.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName || "Unnamed form" }))}
+                  placeholder={t("imports.start.targetFormPlaceholder")}
+                  options={importable.map((form) => ({ value: form.formDefinitionId, label: form.formDefinitionName ? formNameText(form.formDefinitionName, form.formNameSourceLanguage, form.formNameTranslations) : t("imports.start.unnamedForm") }))}
                   onValueChange={setFormId}
-                  helpText={IMPORT_FORM_LIST_HELP}
+                  helpText={t("imports.start.targetFormHelp")}
                 />
               )
             ) : null}
             <div className="flex flex-col gap-2">
-              <span className="text-label font-semibold">File</span>
+              <span className="text-label font-semibold">{t("imports.start.file")}</span>
               <div className="flex flex-wrap items-center gap-3">
                 <Button variant="secondary" onClick={() => input.current?.click()}>
-                  Choose a file
+                  {t("imports.start.chooseFile")}
                 </Button>
                 <span className="break-all text-sm" aria-live="polite">
-                  {file ? `${file.name} (${formatBytesShort(file.size)})` : "No file chosen"}
+                  {file ? t("imports.start.fileChosen", { name: file.name, size: formatBytesShort(file.size) }) : t("imports.start.noFile")}
                 </span>
               </div>
               <input
                 ref={input}
                 type="file"
                 className="sr-only"
-                aria-label="Choose the file to import"
+                aria-label={t("imports.start.chooseFileLabel")}
                 accept=".csv,.json,.zip,text/csv,application/json,application/zip"
                 onChange={(event) => {
                   const chosen = event.target.files?.[0];
@@ -155,19 +160,19 @@ function StartImport({ preselectedForm }: { preselectedForm: string | undefined 
                   if (chosen) setFile(chosen);
                 }}
               />
-              <p className="text-sm text-muted">CSV (a header row; top-level fields only), the EnterpriseForms JSON records format, or an EnterpriseForms archive exported from this organization. CSV and JSON up to 100 MiB, archives up to 2 GiB, at most 2,000 records.</p>
+              <p className="text-sm text-muted">{t("imports.start.fileHelp", importLimitParams())}</p>
             </div>
           </div>
         </Card>
-        <Card title="Before you start">
+        <Card title={t("imports.start.beforeTitle")}>
           <ul className="list-disc space-y-1 pl-5 text-sm">
-            <li>The file is sent in parts, encrypted as it arrives and scanned for malware. Moving around EnterpriseForms does not stop it; closing the tab does, and you choose the file again to continue.</li>
-            <li>Ownership, teams, shares and roles are never taken from the file: you choose the owner.</li>
-            <li>{IMPORT_PAUSE_STATEMENT}</li>
+            <li>{t("imports.start.beforeTransfer")}</li>
+            <li>{t("imports.start.beforeOwnership")}</li>
+            <li>{importPauseStatement()}</li>
           </ul>
           <div>
             <Button busy={create.isPending} disabled={!formId || !file || create.isPending} onClick={() => formId && create.mutate({ targetFormDefinitionId: formId })}>
-              Start the import
+              {t("imports.start.start")}
             </Button>
           </div>
           {create.isError ? (
@@ -189,6 +194,7 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
   const organizationId = session.session?.organizationId ?? null;
   const queryClient = useQueryClient();
   const runner = useImportRunner();
+  const t = useText();
   const entry = useImportRunnerEntry(importJobId);
   const runnerActive = entry !== undefined && ["queued", "waiting-for-other-tab", "advancing", "backing-off"].includes(entry.phase);
   const query = useQuery({
@@ -250,7 +256,7 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
   });
 
   if (query.isPending && !job) {
-    return <LoadingBlock label="Loading the import" />;
+    return <LoadingBlock label={t("imports.job.loading")} />;
   }
   if (!job) {
     return (
@@ -258,20 +264,23 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
         <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
         <div>
           <Link to="/app/imports/new">
-            <Button variant="secondary">Start a new import</Button>
+            <Button variant="secondary">{t("imports.job.startNew")}</Button>
           </Link>
         </div>
       </div>
     );
   }
 
-  const heading = { source: "1. Sending the file", mapping: "2. Map the source", "dry-run": "3. Run the dry run", review: "4. Review and approve", run: "5. Importing", done: "Import finished" }[shown];
+  const heading = t(
+    ({ source: "imports.job.headingSource", mapping: "imports.job.headingMapping", "dry-run": "imports.job.headingDryRun", review: "imports.job.headingReview", run: "imports.job.headingRun", done: "imports.job.headingDone" } as const)[shown],
+  );
+  const formName = form.data?.summary.formDefinitionName;
   const terminal = isTerminalImport(job);
   return (
     <>
       <StepList current={shown} />
       <p className="sr-only" role="status" aria-live="polite">
-        {`Import: ${importStateLabel(job.importJobState)}`}
+        {t("imports.job.status", { state: importStateLabel(job.importJobState) })}
       </p>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -279,23 +288,29 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
             {heading}
           </h2>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" aria-label="Refresh this import" busy={query.isFetching} onClick={() => void query.refetch()}>
-              Refresh
+            <Button size="sm" variant="secondary" aria-label={t("imports.job.refreshLabel")} busy={query.isFetching} onClick={() => void query.refetch()}>
+              {t("imports.job.refresh")}
             </Button>
             {!terminal ? (
               <Button size="sm" variant="secondary" onClick={() => setConfirmCancel(true)}>
-                Cancel import
+                {t("imports.job.cancel")}
               </Button>
             ) : null}
           </div>
         </div>
         <p className="text-sm text-muted">
-          {importFormatLabel(job.sourceFormat)} · {importStateLabel(job.importJobState)} · into {form.data?.summary.formDefinitionName ?? "the chosen form"}
+          {t("imports.job.meta", { format: importFormatLabel(job.sourceFormat), state: importStateLabel(job.importJobState) })}
+          {formName ? (
+            <>
+              {" · "}
+              {t("imports.job.targetForm")} <FormName name={formName} sourceLanguage={form.data?.summary.formNameSourceLanguage} translations={form.data?.summary.formNameTranslations} />
+            </>
+          ) : null}
         </p>
 
         {shown === "source" ? <SourceProgress job={job} headingRef={headingRef} /> : null}
         {(shown === "mapping" || shown === "dry-run") && form.isError ? <ErrorPanel error={form.error} onRetry={() => void form.refetch()} /> : null}
-        {(shown === "mapping" || shown === "dry-run") && form.isPending ? <LoadingBlock label="Loading the form's fields" /> : null}
+        {(shown === "mapping" || shown === "dry-run") && form.isPending ? <LoadingBlock label={t("imports.job.loadingFields")} /> : null}
         {shown === "mapping" && catalog ? (
           <ImportMappingStep
             job={job}
@@ -327,8 +342,8 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
       <Dialog
         open={confirmCancel}
         onOpenChange={(next) => !next && setConfirmCancel(false)}
-        title="Cancel this import?"
-        description="Its approval is withdrawn at once and processing stops at the next record. Records already imported stay; nothing is rolled back. The report lists what was imported."
+        title={t("imports.job.cancelTitle")}
+        description={t("imports.job.cancelDescription")}
         locked={cancel.isPending}
         returnFocusTo={() => {
           if (!focusHeadingOnClose.current) return null;
@@ -338,10 +353,10 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
         footer={
           <>
             <Button variant="secondary" disabled={cancel.isPending} onClick={() => setConfirmCancel(false)}>
-              Keep it
+              {t("imports.job.keep")}
             </Button>
             <Button variant="danger" busy={cancel.isPending} onClick={() => cancel.mutate()}>
-              Cancel import
+              {t("imports.job.cancel")}
             </Button>
           </>
         }
@@ -351,9 +366,7 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
             {importErrorMessage(cancel.error).detail}
           </StatusMessage>
         ) : (
-          <p className="text-sm">
-            {importTitle(job.sourceFormat)}, {importStateLabel(job.importJobState).toLowerCase()}.
-          </p>
+          <p className="text-sm">{t("imports.job.cancelSummary", { title: importTitle(job.sourceFormat), state: importStateLabel(job.importJobState).toLocaleLowerCase() })}</p>
         )}
       </Dialog>
     </>
@@ -367,28 +380,29 @@ function ImportJobView({ importJobId }: { importJobId: string }) {
  */
 function SourceProgress({ job, headingRef }: { job: ImportJobResponse; headingRef: RefObject<HTMLHeadingElement | null> }) {
   const runner = useImportRunner();
+  const t = useText();
   const entry = useImportRunnerEntry(job.importJobId);
   const transfer = entry?.transfer ?? null;
   const input = useRef<HTMLInputElement>(null);
   const [wrongFile, setWrongFile] = useState(false);
   if (!transfer) {
     return (
-      <Card title="The file is not being sent from this tab">
-        <p className="text-sm">The file stays in the tab that chose it. Choose exactly the same file again to continue; parts already received are not sent twice.</p>
+      <Card title={t("imports.source.notHereTitle")}>
+        <p className="text-sm">{t("imports.source.notHereText")}</p>
         {wrongFile ? (
-          <StatusMessage tone="danger" title="That is not the file being sent">
-            The file you chose is smaller than what has already been received for this import. Choose exactly the same file again.
+          <StatusMessage tone="danger" title={t("imports.source.wrongFileTitle")}>
+            {t("imports.source.wrongFileText")}
           </StatusMessage>
         ) : null}
         <div>
           <Button variant="secondary" onClick={() => input.current?.click()}>
-            Choose the file again
+            {t("imports.source.chooseAgain")}
           </Button>
           <input
             ref={input}
             type="file"
             className="sr-only"
-            aria-label="Choose the same file again"
+            aria-label={t("imports.source.chooseSameLabel")}
             onChange={(event) => {
               const chosen = event.target.files?.[0];
               event.target.value = "";
@@ -400,16 +414,15 @@ function SourceProgress({ job, headingRef }: { job: ImportJobResponse; headingRe
     );
   }
   return (
-    <Card title={`Sending ${transfer.localFileName}`}>
-      <ProgressBar label="File sent" value={transfer.sentBytes} max={transfer.totalBytes} />
+    <Card title={t("imports.source.sending", { name: transfer.localFileName })}>
+      <ProgressBar label={t("imports.source.progressLabel")} value={transfer.sentBytes} max={transfer.totalBytes} />
       <p className="text-sm text-muted">
-        {formatBytesShort(transfer.sentBytes)} of {formatBytesShort(transfer.totalBytes)}
-        {transfer.phase === "completing" ? " · checking the file" : ""}. You can move around EnterpriseForms meanwhile; closing this tab stops the transfer.
+        {t(transfer.phase === "completing" ? "imports.source.progressChecking" : "imports.source.progress", { sent: formatBytesShort(transfer.sentBytes), total: formatBytesShort(transfer.totalBytes) })}
       </p>
       {transfer.phase === "failed" ? (
         <StatusMessage
           tone="danger"
-          title="The file could not be sent"
+          title={t("imports.source.failedTitle")}
           actions={
             <Button
               size="sm"
@@ -419,7 +432,7 @@ function SourceProgress({ job, headingRef }: { job: ImportJobResponse; headingRe
                 headingRef.current?.focus();
               }}
             >
-              Try again
+              {t("imports.source.tryAgain")}
             </Button>
           }
         >
@@ -433,6 +446,7 @@ function SourceProgress({ job, headingRef }: { job: ImportJobResponse; headingRe
 /** Step 3 (WP-0 §3.5): the no-write dry run of the saved mapping. A scanner outage keeps the file and asks to run it again. */
 function DryRunCard({ job, onChanged, onError, onChangeMapping }: { job: ImportJobResponse; onChanged: (job: ImportJobResponse) => void; onError: () => void; onChangeMapping: () => void }) {
   const api = useApi();
+  const t = useText();
   const errorRef = useRef<HTMLDivElement>(null);
   const run = useMutation({ mutationFn: () => api.imports.dryRun(job.importJobId).then((r) => r.result), onSuccess: onChanged, onError });
   useEffect(() => {
@@ -442,25 +456,25 @@ function DryRunCard({ job, onChanged, onError, onChangeMapping }: { job: ImportJ
   const mappingRefused = failure !== null && ["MAPPING_INCOMPLETE", "IMPORT_MAPPING_INVALID", "IMPORT_OWNER_CLAIM_MAPPING_REFUSED", "IMPORT_CSV_SHAPE_UNSUPPORTED", "IMPORT_MAPPING_REQUIRED"].includes(failure.code);
   return (
     <Card
-      title="Run the dry run"
+      title={t("imports.dryRun.title")}
       actions={
         <Button size="sm" variant="secondary" onClick={onChangeMapping}>
-          Change the mapping
+          {t("imports.dryRun.changeMapping")}
         </Button>
       }
     >
-      <p className="text-sm">The dry run scans the file, applies the mapping and checks every record with the same rules as entering it by hand. It creates no record, document, owner or share.</p>
+      <p className="text-sm">{t("imports.dryRun.explanation")}</p>
       {job.importJobState === "ScanPending" ? (
-        <StatusMessage tone="warning" title="Waiting for the malware scanner">
-          The scanner was unavailable at the last attempt. The file is kept; run the dry run again.
+        <StatusMessage tone="warning" title={t("imports.dryRun.scanPendingTitle")}>
+          {t("imports.dryRun.scanPendingText")}
         </StatusMessage>
       ) : null}
       <div>
         <Button busy={run.isPending} disabled={run.isPending} onClick={() => run.mutate()}>
-          {job.importJobState === "ScanPending" ? "Run the dry run again" : "Run the dry run"}
+          {job.importJobState === "ScanPending" ? t("imports.dryRun.runAgain") : t("imports.dryRun.run")}
         </Button>
       </div>
-      {run.isPending ? <LoadingBlock label="Checking every record; this can take a while for a large file" /> : null}
+      {run.isPending ? <LoadingBlock label={t("imports.dryRun.running")} /> : null}
       {failure ? (
         <div ref={errorRef} tabIndex={-1}>
           <StatusMessage
@@ -469,13 +483,12 @@ function DryRunCard({ job, onChanged, onError, onChangeMapping }: { job: ImportJ
             actions={
               mappingRefused ? (
                 <Button size="sm" variant="secondary" onClick={onChangeMapping}>
-                  Change the mapping
+                  {t("imports.dryRun.changeMapping")}
                 </Button>
               ) : null
             }
           >
-            {failure.detail}
-            {presentError(run.error).kind === "unavailable" ? " Your file and mapping are kept." : ""}
+            {presentError(run.error).kind === "unavailable" ? `${failure.detail} ${t("imports.dryRun.kept")}` : failure.detail}
           </StatusMessage>
         </div>
       ) : null}
@@ -485,39 +498,40 @@ function DryRunCard({ job, onChanged, onError, onChangeMapping }: { job: ImportJ
 
 /** The end of an import (WP-0 §3.12): the outcome from Authority evidence, the reports and what to do next. */
 function ImportOutcome({ job }: { job: ImportJobResponse }) {
+  const t = useText();
   const state = job.importJobState;
   const reason = job.stateReasonCode ?? job.lastErrorCode;
   const message =
     state === "Completed"
-      ? { tone: "success" as const, title: "The import completed", text: "Every approved record was imported as a draft in the form's current version." }
+      ? { tone: "success" as const, title: t("imports.outcome.completedTitle"), text: t("imports.outcome.completedText") }
       : state === "PartiallyCompleted"
-        ? { tone: "warning" as const, title: "The import partially completed", text: "Some records or documents were not imported because of data errors or rejected documents. The report lists every row." }
+        ? { tone: "warning" as const, title: t("imports.outcome.partialTitle"), text: t("imports.outcome.partialText") }
         : state === "Cancelled"
-          ? { tone: "info" as const, title: "The import was cancelled", text: importStopText("CANCELLED") }
+          ? { tone: "info" as const, title: t("imports.outcome.cancelledTitle"), text: importStopText("CANCELLED") }
           : state === "Stale"
-            ? { tone: "warning" as const, title: "The form changed", text: importStopText("IMPORT_FORM_VERSION_CHANGED") }
+            ? { tone: "warning" as const, title: t("imports.outcome.staleTitle"), text: importStopText("IMPORT_FORM_VERSION_CHANGED") }
             : state === "Quarantined"
-              ? { tone: "danger" as const, title: "The import stopped for an integrity check", text: importStopText("INTEGRITY_VERIFICATION_FAILED") }
-              : { tone: "danger" as const, title: "The import failed", text: importStopText(reason) };
+              ? { tone: "danger" as const, title: t("imports.outcome.quarantinedTitle"), text: importStopText("INTEGRITY_VERIFICATION_FAILED") }
+              : { tone: "danger" as const, title: t("imports.outcome.failedTitle"), text: importStopText(reason) };
   const executed = job.approvedOn !== null;
   return (
     <div className="flex flex-col gap-4">
       <StatusMessage announce={false} tone={message.tone} title={message.title}>
         {message.text}
       </StatusMessage>
-      <Card title={executed ? "What was imported" : "Dry-run results"}>
+      <Card title={executed ? t("imports.outcome.whatWasImported") : t("imports.outcome.dryRunResults")}>
         {executed ? <ExecutionCounts job={job} /> : <DryRunSummary job={job} />}
-        {executed && !job.outcomesProvisional ? <p className="text-sm text-muted">Counts come from the authorization service&apos;s evidence. Imported records are drafts you can find in My Records.</p> : null}
+        {executed && !job.outcomesProvisional ? <p className="text-sm text-muted">{t("imports.outcome.evidence")}</p> : null}
         {job.rowIssues.length > 0 ? <RowIssuesTable issues={job.rowIssues} total={job.rowIssues.length} /> : null}
         <ImportReportLinks job={job} />
         {job.terminalOn ? <p className="text-sm text-muted">{importRetentionText(job)}</p> : null}
       </Card>
       <div className="flex flex-wrap gap-2">
         <Link to="/app/imports/new">
-          <Button>Start another import</Button>
+          <Button>{t("imports.outcome.startAnother")}</Button>
         </Link>
         <Link to="/app/records">
-          <Button variant="secondary">My Records</Button>
+          <Button variant="secondary">{t("imports.outcome.myRecords")}</Button>
         </Link>
       </div>
     </div>

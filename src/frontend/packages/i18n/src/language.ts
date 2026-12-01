@@ -85,3 +85,28 @@ export function readBrowserLanguages(): readonly string[] {
   }
   return navigator.language ? [navigator.language] : [];
 }
+
+/**
+ * Each supported language's own name (AC-C14-26): shown in language pickers in the catalog's sort order, never translated, and
+ * marked with its own `lang`/`dir`. These are the same native names as the regional catalog's `NativeLanguageName`.
+ */
+export const NATIVE_LANGUAGE_NAMES: Readonly<Record<SupportedLanguage, string>> = {
+  en: "English",
+  fr: "Français",
+  es: "Español",
+  it: "Italiano",
+  "zh-Hans": "中文（简体）",
+  de: "Deutsch",
+  pt: "Português",
+  ar: "العربية",
+  hi: "हिन्दी",
+  ru: "Русский",
+};
+
+export type LanguageChoice = { code: SupportedLanguage; nativeName: string; lang: string; dir: TextDirection };
+
+/** The supported languages (or the given subset) in catalog sort order, each with its native name and `lang`/`dir`. */
+export function languageChoices(codes?: readonly string[]): LanguageChoice[] {
+  const allowed = codes ? new Set(codes) : null;
+  return SUPPORTED_LANGUAGES.filter((code) => !allowed || allowed.has(code)).map((code) => ({ code, nativeName: NATIVE_LANGUAGE_NAMES[code], ...langAttributes(code) }));
+}

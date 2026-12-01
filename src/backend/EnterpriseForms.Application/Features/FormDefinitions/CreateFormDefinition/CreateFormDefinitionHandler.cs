@@ -24,13 +24,13 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
         ArgumentNullException.ThrowIfNull(request);
         if (FormDefinitionNameRules.Normalize(request.FormDefinitionName) is null)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, FormDefinitionNameRules.Requirement);
+            throw new BusinessException("INVALID_REQUEST", 422, FormDefinitionNameRules.Requirement) { Reason = ErrorReason.Of("FORM_NAME_INVALID").Number("maxLength", FormDefinitionNameRules.MaximumLength) };
         }
 
         if (request.Fields.Count is 0 or > 250 || request.Fields.Select(f => f.FieldKey).Distinct(StringComparer.Ordinal).Count() != request.Fields.Count
             || request.Fields.Any(f => !FieldKeyPattern().IsMatch(f.FieldKey) || string.IsNullOrWhiteSpace(f.FieldDisplayName) || f.FieldDisplayName.Length > 200))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "1..250 fields with unique snake_case keys and display names are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "1..250 fields with unique snake_case keys and display names are required") { Reason = ErrorReason.Of("FIELD_DEFINITIONS_INVALID").Number("maxCount", 250) };
         }
 
         var formDefinitionId = DeterministicId(idempotencyKey, "form");

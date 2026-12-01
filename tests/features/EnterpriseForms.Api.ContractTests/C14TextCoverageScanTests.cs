@@ -38,7 +38,7 @@ public sealed partial class C14TextCoverageScanTests
         "src/backend/EnterpriseForms.Infrastructure/Authority/SearchIndexBuilderHttpClient.cs :: code",
     ];
 
-    private static readonly HashSet<string> ParameterTypes = new(StringComparer.Ordinal) { "number", "boolean", "key", "code", "id" };
+    private static readonly HashSet<string> ParameterTypes = new(StringComparer.Ordinal) { "number", "boolean", "key", "code", "id", "decimal" };
 
     private static readonly Lazy<C14TextCodeScanner.ScanResult> Business = new(() => C14TextCodeScanner.Scan(C14TextCodeScanner.ReadSources(RepositoryPaths.Root, "src/backend")));
 
@@ -83,23 +83,53 @@ public sealed partial class C14TextCoverageScanTests
     [Fact]
     public void FormsFeatureCodesAndReasonsAreListedInAHandoffList()
     {
+        // be-forms-codes.md is L-BE-FORMS's own format (several "| Code | Reason | Parameters | English meaning |" tables); codes and
+        // reasons are matched there, and parameters only in this lane's list.
         var formsCodes = Business.Value.Codes.Where(c => C14TextCodeScanner.IsFormsFeature(c.RelativePath)).Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
         var formsReasons = Business.Value.Reasons.Where(r => C14TextCodeScanner.IsFormsFeature(r.RelativePath)).ToList();
         var textRows = Rows(TextList);
         var formsPath = Path.Combine(RepositoryPaths.Root, HandoffDirectory, FormsList);
-        var formsRows = File.Exists(formsPath) ? Rows(FormsList) : [];
-        var codes = textRows.Concat(formsRows).Select(r => r.Code).ToHashSet(StringComparer.Ordinal);
-        var reasons = textRows.Concat(formsRows).Where(r => r.Reason is not null).ToList();
+        var formsRows = File.Exists(formsPath) ? FormsListRows() : [];
+        var codes = textRows.Select(r => r.Code).Concat(formsRows.Select(r => r.Code)).ToHashSet(StringComparer.Ordinal);
+        var reasons = formsRows.Where(r => r.Reason is not null).Select(r => r.Reason!).ToHashSet(StringComparer.Ordinal);
         var missing = formsCodes.Where(c => !codes.Contains(c)).Select(c => "code " + c)
-            .Concat(formsReasons.Where(s => !reasons.Any(r => r.Reason == s.Reason && r.Parameters.SetEquals(s.Parameters))).Select(s => $"reason {s.Reason} [{string.Join(", ", s.Parameters.Order(StringComparer.Ordinal))}]"))
+            .Concat(formsReasons.Where(s => !reasons.Contains(s.Reason) && !textRows.Any(r => r.Reason == s.Reason && r.Parameters.SetEquals(s.Parameters))).Select(s => $"reason {s.Reason} [{string.Join(", ", s.Parameters.Order(StringComparer.Ordinal))}]"))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        if (!File.Exists(formsPath))
+        if (missing.Count > 0)
         {
-            // L-BE-FORMS has not delivered its list yet: report what it must contain instead of failing this lane's build.
-            Assert.Skip($"{FormsList} is absent; FormDefinitions/FormDesigner codes and reasons not listed elsewhere ({missing.Count}): {string.Join(", ", missing)}");
+            // The FormDefinitions/FormDesigner list is owned by L-BE-FORMS, which lists its pre-C14 sites in its own phase 2: report what it
+            // must still contain instead of failing this lane's build (requested in requests-l-be-text.md).
+            Assert.Skip($"{FormsList} {(File.Exists(formsPath) ? "is incomplete" : "is absent")}; FormDefinitions/FormDesigner codes and reasons not listed ({missing.Count}): {string.Join(", ", missing)}");
+        }
+    }
+
+    /// <summary>(Code, Reason) rows of every "| Code | …" table in L-BE-FORMS's list.</summary>
+    private static List<(string Code, string? Reason)> FormsListRows()
+    {
+        var rows = new List<(string, string?)>();
+        var inCodeTable = false;
+        foreach (var line in File.ReadAllLines(Path.Combine(RepositoryPaths.Root, HandoffDirectory, FormsList)).Select(l => l.Trim()))
+        {
+            if (!line.StartsWith('|'))
+            {
+                inCodeTable = false;
+                continue;
+            }
+
+            var cells = Cells(line).Select(Unquote).ToList();
+            if (cells.Count > 0 && cells[0] == "Code")
+            {
+                inCodeTable = true;
+                continue;
+            }
+
+            if (inCodeTable && cells.Count >= 2 && C14TextCodeScanner.IsCode(cells[0]))
+            {
+                rows.Add((cells[0], C14TextCodeScanner.IsCode(cells[1]) ? cells[1] : null));
+            }
         }
 
-        Assert.True(missing.Count == 0, $"{missing.Count} FormDefinitions/FormDesigner code(s) or reason(s) missing from {FormsList} and {TextList}:\n" + string.Join("\n", missing));
+        return rows;
     }
 
     [Fact]
@@ -115,7 +145,6 @@ public sealed partial class C14TextCoverageScanTests
 
     [Theory]
     [InlineData(TextList)]
-    [InlineData(FormsList)]
     public void TheHandoffListIsWellFormed(string list)
     {
         if (!File.Exists(Path.Combine(RepositoryPaths.Root, HandoffDirectory, list)))

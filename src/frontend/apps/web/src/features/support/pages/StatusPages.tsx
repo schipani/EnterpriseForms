@@ -1,37 +1,40 @@
 import { Button, EmptyState, PageHeader } from "@enterpriseforms/ui";
 import { Link } from "@tanstack/react-router";
+import { useText } from "../i18n";
 
 export function NotFoundPage() {
+  const t = useText();
   return (
     <>
-      <PageHeader title="Page not found" />
+      <PageHeader title={t("support.status.notFoundTitle")} />
       <EmptyState
-        title="There is nothing at this address"
+        title={t("support.status.notFoundHeading")}
         actions={
           <Link to="/app/dashboard">
-            <Button variant="secondary">Go to the dashboard</Button>
+            <Button variant="secondary">{t("support.status.goToDashboard")}</Button>
           </Link>
         }
       >
-        The link may be out of date, or the item may not be visible to you.
+        {t("support.status.notFoundBody")}
       </EmptyState>
     </>
   );
 }
 
 export function NoPermissionPage() {
+  const t = useText();
   return (
     <>
-      <PageHeader title="No permission" />
+      <PageHeader title={t("support.status.noPermissionTitle")} />
       <EmptyState
-        title="You are not authorized to view this"
+        title={t("support.status.noPermissionHeading")}
         actions={
           <Link to="/app/dashboard">
-            <Button variant="secondary">Go to the dashboard</Button>
+            <Button variant="secondary">{t("support.status.goToDashboard")}</Button>
           </Link>
         }
       >
-        Access is decided by the independent authorization authority. Ask the record owner or your organization owner for access.
+        {t("support.status.noPermissionBody")}
       </EmptyState>
     </>
   );

@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using System.Text.Json;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
@@ -24,6 +25,7 @@ public sealed class ChildRecordHandlers(IBusinessStore store, IAuthorizationAuth
         Domain.Features.RelatedForms.FormRelationshipDefinition relationship;
         List<Domain.Features.RelatedForms.FormRecordRelationship> links;
         string childName;
+        LocalizedFormName? childLocalized;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             relationship = await scope.FindRelationshipDefinitionAsync(context.OrganizationId, formRelationshipDefinitionId, cancellationToken).ConfigureAwait(false)
@@ -35,6 +37,7 @@ public sealed class ChildRecordHandlers(IBusinessStore store, IAuthorizationAuth
 
             links = await scope.GetActiveChildLinksAsync(parentFormRecordId, formRelationshipDefinitionId, cancellationToken).ConfigureAwait(false);
             childName = (await scope.FindFormDefinitionAsync(context.OrganizationId, relationship.ChildFormDefinitionId, cancellationToken).ConfigureAwait(false))?.FormDefinitionName ?? string.Empty;
+            childLocalized = (await FormNameLocalization.LoadAsync(scope, context.OrganizationId, [relationship.ChildFormDefinitionId], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(relationship.ChildFormDefinitionId);
         }
 
         var element = parent.Layout.Elements.FirstOrDefault(e => e.Kind == LayoutElementKinds.RelatedFormList && e.FormRelationshipDefinitionId == formRelationshipDefinitionId);
@@ -65,7 +68,7 @@ public sealed class ChildRecordHandlers(IBusinessStore store, IAuthorizationAuth
         }
 
         return new ChildRecordListResponse(
-            new RelationshipDefinitionResponse(relationship.FormRelationshipDefinitionId, relationship.ParentFormDefinitionId, relationship.ChildFormDefinitionId, childName, relationship.RelationshipDefinitionKey, relationship.RelationshipDisplayName, relationship.MinimumChildCount, relationship.MaximumChildCount, relationship.LifecycleStatus),
+            new RelationshipDefinitionResponse(relationship.FormRelationshipDefinitionId, relationship.ParentFormDefinitionId, relationship.ChildFormDefinitionId, childName, relationship.RelationshipDefinitionKey, relationship.RelationshipDisplayName, relationship.MinimumChildCount, relationship.MaximumChildCount, relationship.LifecycleStatus, childLocalized?.SourceLanguage, childLocalized?.Translations),
             items.OrderBy(i => i.ListSortOrder).ToList(),
             parent.Verification.AuthorizationRevision);
     }

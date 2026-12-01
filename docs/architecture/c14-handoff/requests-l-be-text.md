@@ -61,3 +61,32 @@ Lane L-BE-TEXT cannot edit these files; the orchestrator routes each request to 
    `RestorePreviewResponse.blockedSubReason`, `RestoreValidationResponse.reason`, `AuditWithheldMetadataResponse.key`/`policyCode`,
    `AuditEventDetailResponse.descriptionSource`, statement codes on the audit page/detail/timeline responses,
    `AuditAccessEvidenceResponse.statementCode`, `RecordVersionItemResponse.actorNameKind`).
+
+## Phase 3 (L-BE-TEXT phase 3 commits)
+
+10. **To L-BE-FORMS:** `be-forms-codes.md` lists only the new C14 reasons; 28 pre-C14 FormDefinitions/FormDesigner codes are still not
+    listed in any handoff list (`C14TextCoverageScanTests.FormsFeatureCodesAndReasonsAreListedInAHandoffList` reports them and is
+    skipped until they are, because the file is yours). Its tables are read in your format (any `| Code | Reason | … |` table).
+11. **To the orchestrator:** R-BF-2, R-BF-3 and R-BF-4 are done on this branch (see the handoff list's "Form-name translations on read
+    surfaces" section). Regenerate the contract and client again (phase 3: statement codes, `booleanValue`, `displayNameKind`,
+    `formNameSourceLanguage`/`formNameTranslations` on eight responses; `decimal` reason parameters are JSON strings).
+12. **To L-I18N / web lanes:** render the new statement and member-directory codes, `booleanValue`, `actor.displayNameKind`, the
+    `decimal` parameter type (parse the invariant string, format in the rendered language), and form names through
+    `formNameTranslations` with the §4F chain on the surfaces listed in the handoff file.
+
+## Phase 4 (L-BE-TEXT phase 4 commit)
+
+13. **To L-CONSOLE (R-CONSOLE-2 answered):** render `consequenceItems`, `warningItems`, `keyCustody.detailCode`, `approvalAssuranceMode` /
+    `evidenceAssuranceMode`, `authenticationModeCode` and `environmentNoticeCode` from the Console catalog (codes in the handoff file's
+    "Authority and Platform Console text codes" section); the English fields remain as deprecated fallbacks.
+14. **To L-BE-FORMS / L-WEB-1:** `FieldProtectionAttestationResponse.coverageStatementCode` (`PROTECTION_ATTESTATION_COVERAGE`) is added with a
+    default; `incompleteReason` is already a code (six values listed in the handoff file).
+15. **To the orchestrator:** regenerate all three OpenAPI documents (the private Authority contract, the Platform Console contract and the
+    business contract) and the generated clients.
+
+## Phase 5 (L-BE-TEXT phase 5 commit)
+
+16. **To L-WEB-2:** R-L-WEB-2-1 `AuditEventResponse.sharedEdit` (record activity, dashboard activity, incident trail); R-L-WEB-2-2
+    `RecordActivityResponse.trustNoteCode` (`RECORD_ACTIVITY_LOCAL_PROJECTION`); R-L-WEB-2-3 timeline codes listed in the handoff
+    section "Security-command timeline and record activity codes"; R-L-WEB-2-4 the audit event detail already carries the translations on
+    `event`; the search approvals `formTitle` stays untranslated (justified exception, see the handoff file). Regenerate the client.

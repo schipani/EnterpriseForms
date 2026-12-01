@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Metadata-driven four-column responsive renderer for published layout JSON (schema v2). Pure presentation: no transport, no persistence rules.",
+  "description": "Metadata-driven four-column responsive renderer for published layout JSON (schemas v1–v3, multilingual form content). Pure presentation: no transport, no persistence rules.",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@enterpriseforms/i18n": "0.0.0",
     "@enterpriseforms/ui": "0.0.0",
     "react": "19.3.1",
     "zod": "4.6.7"

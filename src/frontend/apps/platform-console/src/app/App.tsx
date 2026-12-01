@@ -1,6 +1,9 @@
+import { useDocumentLanguage } from "@enterpriseforms/i18n";
 import { Button, LoadingBlock } from "@enterpriseforms/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useText } from "../i18n";
+import { bindConsoleLanguage, useConsoleLanguageSync } from "../i18n/language";
 import { ApprovalsPage } from "../pages/ApprovalsPage";
 import { OnboardingDetailPage } from "../pages/OnboardingDetailPage";
 import { OnboardingNewPage } from "../pages/OnboardingNewPage";
@@ -12,23 +15,27 @@ import { OrganizationDetailPage, OrganizationsPage } from "../pages/Organization
 import { ReviewPage } from "../pages/ReviewPage";
 import { SignInPage } from "../pages/SignInPage";
 import { formatTime } from "./format";
-import { navigate, useRoute } from "./router";
+import { LanguageSwitcher } from "./LanguageSwitcher";
+import { navigate, useRoute, type Route } from "./router";
 import { SessionProvider, useConsoleSession } from "./session";
 
-export const DEVELOPMENT_BANNER = "Development/Test operator — synthetic approval evidence";
+// Phase C14 §3.1: the Console's one language state is its Console language choice (else the browser language).
+bindConsoleLanguage();
 
-const pageTitles: Record<string, string> = {
-  review: "Review request",
-  "sign-in": "Sign in",
-  organizations: "Organizations",
-  organization: "Organization",
-  onboarding: "Organization onboarding",
-  "onboarding-new": "New organization",
-  "onboarding-detail": "Onboarding request",
-  recovery: "Owner recovery",
-  "recovery-new": "New recovery case",
-  "recovery-detail": "Recovery case",
-};
+const PAGE_TITLE_KEYS = {
+  approvals: "console.shell.pageTitle.approvals",
+  review: "console.shell.pageTitle.review",
+  "sign-in": "console.shell.pageTitle.signIn",
+  organizations: "console.shell.pageTitle.organizations",
+  organization: "console.shell.pageTitle.organization",
+  onboarding: "console.shell.pageTitle.onboarding",
+  "onboarding-new": "console.shell.pageTitle.onboardingNew",
+  "onboarding-detail": "console.shell.pageTitle.onboardingDetail",
+  recovery: "console.shell.pageTitle.recovery",
+  "recovery-new": "console.shell.pageTitle.recoveryNew",
+  "recovery-detail": "console.shell.pageTitle.recoveryDetail",
+  "not-found": "console.shell.pageTitle.notFound",
+} as const satisfies Record<Route["name"], string>;
 
 const navLinkClass = "flex min-h-11 items-center rounded-control px-3 text-control font-medium underline-offset-4 hover:underline aria-[current=page]:underline";
 
@@ -46,9 +53,12 @@ export function App() {
 }
 
 function Shell() {
+  const t = useText();
+  const language = useDocumentLanguage();
+  useConsoleLanguageSync();
   const { state, signOut } = useConsoleSession();
   const route = useRoute();
-  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [signOutFailed, setSignOutFailed] = useState(false);
 
   useEffect(() => {
     if (state.status === "signed-out" && route.name !== "sign-in") {
@@ -59,31 +69,31 @@ function Shell() {
   }, [state.status, route.name]);
 
   useEffect(() => {
-    document.title = `${pageTitles[route.name] ?? "Operator approvals"} — Platform Console`;
-  }, [route.name]);
+    document.title = t("console.shell.documentTitle", { page: t(PAGE_TITLE_KEYS[route.name]) });
+  }, [route.name, t, language]);
 
   const signedIn = state.status === "signed-in" ? state : null;
   return (
     <div className="min-h-screen bg-page text-body">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">
-        Skip to main content
+        {t("console.shell.skipToContent")}
       </a>
       <header>
         <div className="bg-primary text-primary-foreground">
           <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
             <a href="/platform/approvals" onClick={(event) => { event.preventDefault(); navigate(signedIn ? "/platform/approvals" : "/platform/sign-in"); }} className="flex min-h-11 items-center gap-3 rounded-control">
               <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-control bg-primary-foreground font-bold text-primary">
-                PC
+                {t("console.shell.logoInitials")}
               </span>
-              <span className="text-lg font-semibold">Platform Console</span>
+              <span className="text-lg font-semibold">{t("console.shell.productName")}</span>
             </a>
             {signedIn ? (
-              <nav aria-label="Platform administration" className="flex flex-wrap items-center">
+              <nav aria-label={t("console.shell.navigation")} className="flex flex-wrap items-center">
                 {[
-                  { href: "/platform/organizations", label: "Organizations", current: route.name === "organizations" || route.name === "organization" },
-                  { href: "/platform/onboarding", label: "Onboarding", current: route.name === "onboarding" || route.name === "onboarding-new" || route.name === "onboarding-detail" },
-                  { href: "/platform/recovery", label: "Owner recovery", current: route.name === "recovery" || route.name === "recovery-new" || route.name === "recovery-detail" },
-                  { href: "/platform/approvals", label: "Operator approvals", current: route.name === "approvals" || route.name === "review" },
+                  { href: "/platform/organizations", label: t("console.shell.nav.organizations"), current: route.name === "organizations" || route.name === "organization" },
+                  { href: "/platform/onboarding", label: t("console.shell.nav.onboarding"), current: route.name === "onboarding" || route.name === "onboarding-new" || route.name === "onboarding-detail" },
+                  { href: "/platform/recovery", label: t("console.shell.nav.recovery"), current: route.name === "recovery" || route.name === "recovery-new" || route.name === "recovery-detail" },
+                  { href: "/platform/approvals", label: t("console.shell.nav.approvals"), current: route.name === "approvals" || route.name === "review" },
                 ].map((link) => (
                   <a
                     key={link.href}
@@ -97,39 +107,42 @@ function Shell() {
                 ))}
               </nav>
             ) : null}
-            {signedIn ? (
-              <div className="ml-auto flex flex-wrap items-center gap-3">
-                <div className="min-w-0 text-right text-help" data-testid="operator-session">
-                  <p className="truncate text-control font-medium">{signedIn.session.displayName}</p>
-                  <p>
-                    Session idle expiry {formatTime(new Date(signedIn.idleDeadline).toISOString())} · ends by {formatTime(signedIn.session.absoluteExpiresOn)}
-                  </p>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setSignOutError(null);
-                    void signOut().catch(() => setSignOutError("Sign-out could not be confirmed. You are still signed in; try again."));
-                  }}
-                >
-                  Sign out
-                </Button>
-              </div>
-            ) : null}
+            <div className="ml-auto flex flex-wrap items-center gap-3">
+              <LanguageSwitcher />
+              {signedIn ? (
+                <>
+                  <div className="min-w-0 text-right text-help" data-testid="operator-session">
+                    <p className="truncate text-control font-medium">{signedIn.session.displayName}</p>
+                    <p>
+                      {t("console.shell.sessionExpiry", { idle: formatTime(new Date(signedIn.idleDeadline).toISOString()), absolute: formatTime(signedIn.session.absoluteExpiresOn) })}
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSignOutFailed(false);
+                      void signOut().catch(() => setSignOutFailed(true));
+                    }}
+                  >
+                    {t("console.shell.signOut")}
+                  </Button>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
         <div role="note" className="border-b border-[#92400e] bg-[#fffbeb] text-[#78350f]">
-          <p className="mx-auto w-full max-w-7xl px-4 py-1.5 text-help font-medium">{DEVELOPMENT_BANNER}. Approvals made here do not prove independent human approval.</p>
+          <p className="mx-auto w-full max-w-7xl px-4 py-1.5 text-help font-medium">{t("console.shell.developmentBanner")}</p>
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 py-6">
-        {signOutError ? (
+        {signOutFailed ? (
           <p role="alert" className="mb-4 rounded-control border-l-4 border-[#991b1b] bg-[#fef2f2] px-4 py-3 text-sm text-[#7f1d1d]">
-            {signOutError}
+            {t("console.shell.signOutFailed")}
           </p>
         ) : null}
-        {state.status === "loading" ? <LoadingBlock label="Checking your session" /> : null}
+        {state.status === "loading" ? <LoadingBlock label={t("console.shell.checkingSession")} /> : null}
         {state.status === "signed-out" ? <SignInPage notice={state.notice} /> : null}
         {signedIn && (route.name === "approvals" || route.name === "sign-in") ? <ApprovalsPage /> : null}
         {signedIn && route.name === "review" ? <ReviewPage key={route.requestId} organizationId={route.organizationId} requestId={route.requestId} /> : null}
@@ -143,8 +156,8 @@ function Shell() {
         {signedIn && route.name === "recovery-detail" ? <RecoveryDetailPage key={route.caseId} caseId={route.caseId} /> : null}
         {signedIn && route.name === "not-found" ? (
           <div className="flex flex-col items-start gap-3">
-            <h1 className="text-2xl font-semibold">Page not found</h1>
-            <Button onClick={() => navigate("/platform/approvals")}>Go to operator approvals</Button>
+            <h1 className="text-2xl font-semibold">{t("console.shell.notFound.heading")}</h1>
+            <Button onClick={() => navigate("/platform/approvals")}>{t("console.shell.notFound.action")}</Button>
           </div>
         ) : null}
       </main>

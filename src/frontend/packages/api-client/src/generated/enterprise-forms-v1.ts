@@ -3107,6 +3107,10 @@ export interface components {
             requesterDisplayName: null | string;
             /** Format: uuid */
             fulfillingRecordShareId: null | string;
+            formNameSourceLanguage?: null | string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         AddFieldDefinitionRequest: {
             fieldKey: string;
@@ -3220,12 +3224,14 @@ export interface components {
             fileAttachmentId: null | string;
             /** Format: uuid */
             targetEntityId: null | string;
+            sharedEdit?: null | boolean;
         };
         AuditExplorerActorResponse: {
             /** Format: uuid */
             userId: null | string;
             displayName: null | string;
             actorType: string;
+            displayNameKind?: null | string;
         };
         AuditExplorerEventResponse: {
             /** Format: uuid */
@@ -3253,6 +3259,10 @@ export interface components {
             /** Format: int32 */
             schemaVersion: number | string;
             evidence: string;
+            formNameSourceLanguage?: null | string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         AuditExplorerPageResponse: {
             items: components["schemas"]["AuditExplorerEventResponse"][];
@@ -3275,6 +3285,7 @@ export interface components {
             label: string;
             kind: string;
             value: string;
+            booleanValue?: null | boolean;
         };
         AuditReceiptResponse: {
             state: string;
@@ -3931,6 +3942,8 @@ export interface components {
             /** Format: int32 */
             activeSearchApprovalCount: number | string;
             coverageStatement: string;
+            /** @default PROTECTION_ATTESTATION_COVERAGE */
+            coverageStatementCode: string;
         };
         FieldProtectionMigrationResponse: {
             /** Format: uuid */
@@ -3998,6 +4011,8 @@ export interface components {
             retainedOldFormRowCount: null | number | string;
             attestation: null | components["schemas"]["FieldProtectionAttestationResponse"];
             basis: string;
+            /** @default PROTECTION_RECONCILIATION_BASIS */
+            basisCode: string;
         };
         FieldProtectionResponse: {
             /** Format: uuid */
@@ -4047,6 +4062,8 @@ export interface components {
             /** Format: int32 */
             unverifiedRecordCount: number | string;
             basis: string;
+            /** @default PROTECTION_MIGRATION_VERIFICATION_BASIS */
+            basisCode: string;
         };
         FieldResponse: {
             /** Format: uuid */
@@ -4533,6 +4550,9 @@ export interface components {
             subject: null | string;
             tightened: boolean;
             languageCode?: null | string;
+            valueKind?: null | string;
+            beforeValues?: null | Record<string, never>;
+            afterValues?: null | Record<string, never>;
         };
         LayoutChangeResponse: {
             target: string;
@@ -4542,6 +4562,8 @@ export interface components {
             label: string;
             sectionTitle: null | string;
             details: components["schemas"]["LayoutChangeDetailResponse"][];
+            /** @default false */
+            labelMissing: boolean;
         };
         LayoutComparisonResponse: {
             /** Format: int32 */
@@ -4643,6 +4665,10 @@ export interface components {
             /** Format: date-time */
             effectiveExpiresOn: null | string;
             expiringSoon: boolean;
+            formNameSourceLanguage?: null | string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         MyAccessResponse: {
             entries: components["schemas"]["MyAccessEntryResponse"][];
@@ -4674,6 +4700,10 @@ export interface components {
             exportJobId?: null | string;
             /** Format: uuid */
             importJobId?: null | string;
+            formNameSourceLanguage?: null | string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         NotificationUnreadCountResponse: {
             /** Format: int32 */
@@ -4765,6 +4795,9 @@ export interface components {
             organizationIdentityIssuer?: null | string;
             ownerProposals?: null | components["schemas"]["OwnerProposalResponse"][];
             membershipRequests?: null | components["schemas"]["MembershipRequestResponse"][];
+            sourceCode?: null | string;
+            coverageStatementCode?: null | string;
+            rolesUnavailableReasonCode?: null | string;
         };
         OrganizationMemberResponse: {
             /** Format: uuid */
@@ -4963,7 +4996,7 @@ export interface components {
             instance?: null | string;
             /** @description Stable reason sub-code (upper snake case) of the error code in title; rendered by the client catalogs. */
             reason?: null | string;
-            /** @description Typed safe parameters of the reason, by camelCase name; never free text or protected values. */
+            /** @description Typed safe parameters of the reason, by camelCase name (decimal numbers are invariant-culture strings); never free text or protected values. */
             reason_parameters?: null | {
                 [key: string]: boolean | number | string;
             };
@@ -4975,10 +5008,18 @@ export interface components {
             expectedCurrentVersionNumber: number | string;
             changeReason: string;
         };
+        PublishImpactNoticeItemResponse: {
+            target: string;
+            elementId: string;
+            label: string;
+            labelMissing: boolean;
+            optionLabel: null | string;
+        };
         PublishImpactNoticeResponse: {
             code: string;
             severity: string;
             elementLabels: string[];
+            items?: null | components["schemas"]["PublishImpactNoticeItemResponse"][];
         };
         PublishImpactResponse: {
             /** Format: uuid */
@@ -5000,6 +5041,9 @@ export interface components {
             /** @default en */
             sourceLanguage: string;
             translationCompleteness?: null | components["schemas"]["TranslationCompletenessResponse"][];
+            /** @default PUBLISH_PRESERVES_STORED_VALUES */
+            dataStatementCode: string;
+            blockedSubReason?: null | components["schemas"]["ErrorReasonResponse"];
         };
         PublishRecordImpactResponse: {
             /** Format: int32 */
@@ -5014,6 +5058,8 @@ export interface components {
             authorizationRevision: number | string;
             countsAreApproximate: boolean;
             scopeStatement: string;
+            /** @default COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE */
+            scopeStatementCode: string;
         };
         ReassignedRecordResponse: {
             /** Format: uuid */
@@ -5059,6 +5105,7 @@ export interface components {
             formRecordId: string;
             events: components["schemas"]["AuditEventResponse"][];
             trustNote: string;
+            trustNoteCode?: null | string;
         };
         RecordExportersResponse: {
             /** Format: uuid */
@@ -5114,6 +5161,10 @@ export interface components {
             /** Format: uuid */
             formDefinitionId: string;
             formDefinitionName: string;
+            formNameSourceLanguage?: null | string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         RecordListItemResponse: {
             /** Format: uuid */
@@ -5136,6 +5187,10 @@ export interface components {
             createdByCurrentUser: boolean;
             /** @default false */
             canEdit: boolean;
+            formNameSourceLanguage?: null | string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         RecordListResponse: {
             items: components["schemas"]["RecordListItemResponse"][];
@@ -5221,6 +5276,10 @@ export interface components {
             /** Format: int32 */
             editLayoutVersionNumber?: null | number | string;
             replaceableDocumentIds?: null | string[];
+            formNameSourceLanguage?: null | string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         RecordProjectionSummaryResponse: {
             recordReference: string;
@@ -5624,6 +5683,10 @@ export interface components {
             formRegisteredActive: boolean;
             attestationState: string;
             attestation: null | components["schemas"]["SecurityCoverageAttestationResponse"];
+            formNameSourceLanguage?: null | string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         SecurityCoverageResponse: {
             /** Format: int32 */
@@ -5642,6 +5705,9 @@ export interface components {
             coverageStatement: string;
             stalenessStatement: string;
             formNameStatement: string;
+            coverageStatementCode?: null | string;
+            stalenessStatementCode?: null | string;
+            formNameStatementCode?: null | string;
         };
         SecurityIncidentBucketResponse: {
             bucketStartDate: string;
@@ -5669,6 +5735,7 @@ export interface components {
             auditTrail: components["schemas"]["AuditEventResponse"][];
             assignableInvestigators: components["schemas"]["SecurityIncidentInvestigatorResponse"][];
             evidenceStatement: string;
+            evidenceStatementCode?: null | string;
         };
         SecurityIncidentInvestigatorResponse: {
             /** Format: uuid */
@@ -5756,10 +5823,12 @@ export interface components {
             timeZoneId: string;
             detections: components["schemas"]["SecurityIncidentBucketResponse"][];
             coverageStatement: string;
+            coverageStatementCode?: null | string;
         };
         SecurityOverviewArchiveResponse: {
             streams: components["schemas"]["SecurityOverviewArchiveStreamResponse"][];
             archiveStatement: string;
+            archiveStatementCode?: null | string;
         };
         SecurityOverviewArchiveStreamResponse: {
             streamName: string;
@@ -5796,6 +5865,8 @@ export interface components {
             /** Format: int32 */
             listLimit: number | string;
             listStatement: string;
+            listStatementCode?: null | string;
+            listStatementParameters?: null | Record<string, never>;
         };
         SecurityOverviewGateResponse: {
             /** Format: int64 */
@@ -6323,6 +6394,8 @@ export interface components {
             authorizationRevision: number | string;
             countsAreApproximate: boolean;
             scopeStatement: string;
+            /** @default COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE */
+            scopeStatementCode: string;
         };
         VersionComparisonResponse: {
             /** Format: uuid */

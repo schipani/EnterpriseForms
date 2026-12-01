@@ -1,4 +1,12 @@
-# C14 requests from lane L-BE-FORMS (phase 1)
+# C14 requests from lane L-BE-FORMS
+
+Phase 2 status (merged `c14/integration` 0e667064): R-BF-1 is done by L-BE-TEXT and the feature-local constants are removed (the
+handlers use `AuditActions.FormTranslationsPublished` / `.FormDefinitionTranslationsUpdated`); R-BF-2/3/4 are routed to L-BE-TEXT;
+R-BF-6 (no business-DB RLS) is accepted as recorded (G08 open). R-BF-5: the migration is **not** added to
+`BusinessSchemaRequirements.RequiredMigrationIds` — the list holds only the E3 envelope migration and no later phase (C10–C13) added its
+own, so adding one is not the established pattern. Phase 2 adds no new requests.
+
+# Phase 1 requests
 
 Branch `c14/lane-be-forms`. Requests for files this lane does not own, routed by the orchestrator. Helpers named below are public and on
 this branch.

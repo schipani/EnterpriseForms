@@ -5,12 +5,14 @@ import { useState } from "react";
 import { ErrorPanel } from "../../support";
 import { UserLayout } from "../../user-preferences";
 import { ProfileForm } from "../components/ProfileForm";
+import { useText } from "../i18n";
 
 /**
  * My profile: the signed-in person edits their own display name, preferred name and job title. The name changes everywhere in the
  * application (header, people lists, pickers) once saved. Identity, roles and membership are shown read-only.
  */
 export function MyProfilePage() {
+  const text = useText();
   const api = useApi();
   const session = useSession();
   const queryClient = useQueryClient();
@@ -28,11 +30,11 @@ export function MyProfilePage() {
   });
   const conflict = save.isError && presentError(save.error).code === "PROFILE_REVISION_CONFLICT";
   return (
-    <UserLayout title="My profile" lead="How your name appears to people in this organization.">
+    <UserLayout title={text("identity.profile.myTitle")} lead={text("identity.profile.myLead")}>
       <Card>
-        {profile.isPending ? <LoadingBlock label="Loading your profile" /> : null}
+        {profile.isPending ? <LoadingBlock label={text("identity.profile.loadingMine")} /> : null}
         {profile.isError ? <ErrorPanel error={profile.error} onRetry={() => void profile.refetch()} /> : null}
-        {saved ? <StatusMessage tone="success" title="Profile saved" /> : null}
+        {saved ? <StatusMessage tone="success" title={text("identity.profile.saved")} /> : null}
         {profile.data ? (
           <ProfileForm
             key={`${profile.data.userId}-${profile.data.profileRevision}`}
@@ -44,8 +46,8 @@ export function MyProfilePage() {
             }}
             error={
               conflict ? (
-                <StatusMessage tone="warning" title="Your profile changed">
-                  Your profile was changed elsewhere (for example by an organization owner). Your edits were not saved; the latest version is shown after you reload.
+                <StatusMessage tone="warning" title={text("identity.profile.myConflictTitle")}>
+                  {text("identity.profile.myConflictBody")}
                 </StatusMessage>
               ) : save.isError ? (
                 <ErrorPanel error={save.error} />

@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using EnterpriseForms.Application.Common;
@@ -27,6 +28,10 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
 
     public const string CoverageStatement =
         "Incidents are recorded when the application observes a verification problem while serving a request. They are not a scan: no incidents does not mean every record was verified or that the system is secure. The independent evidence of a confirmed mismatch is the Authorization Authority's journal and record quarantine; this list is a triage copy held in the application database.";
+
+    // C14: stable codes of the two statements (the English statements stay as deprecated fallbacks).
+    public const string CoverageStatementCode = "SECURITY_INCIDENTS_NOT_A_SCAN";
+    public const string EvidenceStatementCode = "SECURITY_INCIDENT_TECHNICAL_EVIDENCE_ONLY";
 
     public const string EvidenceStatement =
         "Technical evidence only: codes, identifiers, revisions and times. Record content that failed verification is never shown. Resolving an incident does not lift the Authority's quarantine or restore access to the record.";
@@ -152,7 +157,8 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             plan.PeriodDays,
             plan.TimeZoneId,
             Enumerable.Range(0, plan.BucketCount).Select(i => new SecurityIncidentBucketResponse(plan.BucketStartDate(i), plan.BucketDayCount, integrity[i], operational[i])).ToList(),
-            CoverageStatement);
+            CoverageStatement,
+            CoverageStatementCode);
     }
 
     public async Task<SecurityIncidentDetailResponse> GetAsync(RequestContext context, Guid securityIncidentId, CancellationToken cancellationToken)
@@ -191,9 +197,10 @@ public sealed partial class SecurityIncidentHandlers(IBusinessStore store, IAuth
             incident.IncidentRevision,
             occurrences.Select(o => new SecurityIncidentOccurrenceResponse(o.SecurityIncidentOccurrenceId, o.OccurrenceDetectedOn, o.ObservedIncidentTypeName, o.DetectionSourceName, o.VerificationErrorCode, Name(o.ObservedByUserId), o.RequestCorrelationIdentifier, o.CommittedContentRevision)).ToList(),
             notes.Select(n => new SecurityIncidentNoteResponse(n.SecurityIncidentNoteId, n.NoteCreatedOn, Name(n.NoteAuthorUserId)!, n.InvestigationNoteText)).ToList(),
-            trail.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, Name(e.ActorUserId), e.EventDescription, e.CorrelationIdentifier, null, e.TargetEntityId)).ToList(),
+            trail.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, Name(e.ActorUserId), e.EventDescription, e.CorrelationIdentifier, null, e.TargetEntityId, SharedEditClassifier.Of(e))).ToList(),
             investigators,
-            EvidenceStatement);
+            EvidenceStatement,
+            EvidenceStatementCode);
     }
 
     public async Task<SecurityIncidentDetailResponse> UpdateAsync(RequestContext context, Guid securityIncidentId, UpdateSecurityIncidentRequest request, CancellationToken cancellationToken)

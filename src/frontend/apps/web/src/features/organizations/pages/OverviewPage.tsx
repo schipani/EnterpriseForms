@@ -5,6 +5,7 @@ import { ErrorPanel } from "../../support";
 import { OrganizationLayout } from "../components/OrganizationLayout";
 import { OwnerRecoveryNotice } from "../components/OwnerRecoveryNotice";
 import { DataProtectionOverviewCard, OverviewAggregateCards, SecurityAdministratorsOverviewCard } from "../components/OverviewCards";
+import { useText } from "../i18n";
 
 export const overviewKey = ["organization", "overview"];
 
@@ -16,16 +17,17 @@ export const overviewKey = ["organization", "overview"];
 export function OverviewPage() {
   const api = useApi();
   const session = useSession();
+  const t = useText();
   const allowed = session.hasCapability("organization.manage") || session.hasCapability("security.administer");
   const overview = useQuery({ queryKey: overviewKey, queryFn: ({ signal }) => api.organization.overview(signal).then((r) => r.result), enabled: allowed });
   const policy = useQuery({ queryKey: ["organization", "security-policy"], queryFn: ({ signal }) => api.organization.securityPolicy(signal).then((r) => r.result), enabled: allowed });
   const roster = useQuery({ queryKey: ["organization", "security-administrators"], queryFn: ({ signal }) => api.organization.securityAdministrators(signal).then((r) => r.result), enabled: allowed });
-  const unavailable = (query: { isError: boolean }) => (query.isError ? "This card could not be read" : null);
+  const unavailable = (query: { isError: boolean }) => (query.isError ? t("organizations.pages.overview.cardUnreadable") : null);
 
   return (
-    <OrganizationLayout title="Organization overview" lead="What this organization is, who administers it and how its data is protected. Every number is decided or projected server-side; nothing here opens a record.">
+    <OrganizationLayout title={t("organizations.pages.overview.title")} lead={t("organizations.pages.overview.lead")}>
       {allowed ? <OwnerRecoveryNotice /> : null}
-      {overview.isPending ? <LoadingBlock label="Loading the organization overview" /> : null}
+      {overview.isPending ? <LoadingBlock label={t("organizations.pages.overview.loading")} /> : null}
       {overview.isError ? <ErrorPanel error={overview.error} onRetry={() => void overview.refetch()} /> : null}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {overview.data ? <OverviewAggregateCards overview={overview.data} /> : null}

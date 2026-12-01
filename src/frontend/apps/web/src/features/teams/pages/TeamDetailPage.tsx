@@ -6,8 +6,9 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { OrganizationLayout } from "../../organizations";
 import { ErrorPanel } from "../../support";
-import { classifyError, classifyOperation, classifyReadError, classifyResponse, loadPending, MAXIMUM_AUTOMATIC_ATTEMPTS, nextDelayMs, savePending, type MembershipOutcome, type PendingMembershipOperation } from "../components/membershipOutcome";
+import { classifyError, classifyOperation, classifyReadError, classifyResponse, loadPending, MAXIMUM_AUTOMATIC_ATTEMPTS, nextDelayMs, outcomeDetailText, savePending, type MembershipOutcome, type PendingMembershipOperation } from "../components/membershipOutcome";
 import { TeamRoster } from "../components/TeamRoster";
+import { useText, type TeamsText } from "../i18n";
 import { teamDirectoryKey } from "./TeamsPage";
 
 /**
@@ -21,6 +22,7 @@ import { teamDirectoryKey } from "./TeamsPage";
  */
 export function TeamDetailPage() {
   useFormatter();
+  const t = useText();
   const { teamId } = useParams({ strict: false }) as { teamId: string };
   const api = useApi();
   const session = useSession();
@@ -41,7 +43,7 @@ export function TeamDetailPage() {
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const [name, setName] = useState("");
   const [operations, setOperations] = useState<PendingMembershipOperation[]>(() => loadPending(teamId));
-  const [notices, setNotices] = useState<{ id: string; outcome: MembershipOutcome; text: string }[]>([]);
+  const [notices, setNotices] = useState<{ id: string; outcome: MembershipOutcome; op: Pick<PendingMembershipOperation, "operation" | "displayName"> }[]>([]);
   const [exhausted, setExhausted] = useState(false);
   const checking = useRef(false);
   const operationsRef = useRef(operations);
@@ -57,7 +59,7 @@ export function TeamDetailPage() {
     await queryClient.invalidateQueries({ queryKey: teamDirectoryKey });
     await queryClient.invalidateQueries({ queryKey: ["organization", "members"] });
   };
-  const describe = (op: Pick<PendingMembershipOperation, "operation" | "displayName">) => `${op.operation === "add" ? "adding" : "removing"} ${op.displayName} ${op.operation === "add" ? "to" : "from"} the team`;
+  const describe = (op: Pick<PendingMembershipOperation, "operation" | "displayName">) => describeOperation(op, t);
   const store = (next: PendingMembershipOperation[]) => {
     setOperations(next);
     savePending(teamId, next);
@@ -67,13 +69,7 @@ export function TeamDetailPage() {
       return;
     }
     store(operationsRef.current.filter((o) => o.idempotencyKey !== op.idempotencyKey));
-    const text =
-      outcome.kind === "effective"
-        ? `The Authorization Authority confirmed ${describe(op)}; the roster below is read from the server.`
-        : outcome.kind === "attention"
-          ? `${outcome.detail} (${describe(op)}). An administrator can check it again below.`
-          : `${outcome.detail} (${describe(op)}). Nothing was changed.`;
-    setNotices((current) => [{ id: op.idempotencyKey, outcome, text }, ...current.filter((n) => n.id !== op.idempotencyKey)].slice(0, 3));
+    setNotices((current) => [{ id: op.idempotencyKey, outcome, op: { operation: op.operation, displayName: op.displayName } }, ...current.filter((n) => n.id !== op.idempotencyKey)].slice(0, 3));
     await refresh();
   };
   const remember = (op: PendingMembershipOperation, operation?: TeamMembershipOperationResponse) => {
@@ -125,7 +121,7 @@ export function TeamDetailPage() {
     await refresh();
   };
   const add = useMutation({
-    mutationFn: () => start("add", userId!, team.data?.availableMembers.find((u) => u.userId === userId)?.displayName ?? "the member"),
+    mutationFn: () => start("add", userId!, team.data?.availableMembers.find((u) => u.userId === userId)?.displayName ?? t("teams.operation.fallbackName")),
   });
   const remove = useMutation({
     mutationFn: (member: TeamMemberResponse) => start("remove", member.userId, member.displayName),
@@ -177,19 +173,19 @@ export function TeamDetailPage() {
   const localIds = new Set(operations.map((o) => o.operationId).filter(Boolean));
   const serverOpen = (team.data?.membershipOperations ?? []).filter((o) => !o.completed && o.operationState !== "ReconciliationError" && !localIds.has(o.operationId));
   const attention = (team.data?.membershipOperations ?? []).filter((o) => o.canMarkReviewed);
-  const title = team.data?.teamName ?? "Team";
+  const title = team.data?.teamName ?? t("teams.detail.fallbackTitle");
   return (
     <OrganizationLayout
       title={title}
       lead={
         <Link to="/app/organization/teams" className="underline underline-offset-4">
-          All teams
+          {t("teams.detail.allTeams")}
         </Link>
       }
       actions={
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="ghost" icon={ActionIcons.refresh} busy={team.isFetching} aria-label="Refresh team" onClick={() => void team.refetch()}>
-            Refresh
+          <Button size="sm" variant="ghost" icon={ActionIcons.refresh} busy={team.isFetching} aria-label={t("teams.detail.refresh")} onClick={() => void team.refetch()}>
+            {t("teams.common.refresh")}
           </Button>
           {team.data?.canManage ? (
             <>
@@ -202,26 +198,26 @@ export function TeamDetailPage() {
                   setRenaming(true);
                 }}
               >
-                Rename
+                {t("teams.detail.rename")}
               </Button>
               <Button size="sm" icon={ActionIcons.add} onClick={() => setAdding(true)} disabled={(team.data?.availableMembers.length ?? 0) === 0}>
-                Add member
+                {t("teams.detail.addMember")}
               </Button>
             </>
           ) : null}
         </div>
       }
     >
-      {team.isPending ? <LoadingBlock label="Loading the team" /> : null}
+      {team.isPending ? <LoadingBlock label={t("teams.detail.loading")} /> : null}
       {team.isError ? <ErrorPanel error={team.error} onRetry={() => void team.refetch()} /> : null}
       {operations.length > 0 || serverOpen.length > 0 ? (
         <StatusMessage
           tone="warning"
-          title="Pending"
+          title={t("teams.common.pending")}
           actions={
             exhausted ? (
               <Button size="sm" variant="secondary" onClick={() => void recheckAll()}>
-                Check now
+                {t("teams.pending.checkNow")}
               </Button>
             ) : undefined
           }
@@ -229,38 +225,37 @@ export function TeamDetailPage() {
           <ul className="m-0 list-none p-0">
             {operations.map((op) => (
               <li key={op.idempotencyKey}>
-                The Authorization Authority has not yet confirmed {describe(op)}. {exhausted ? "Automatic status checks stopped; use Check now." : "This page checks the status automatically."} The roster changes only after the Authority reports it effective, and the server completes the change even if you close this page.
+                {t("teams.pending.local", { action: describe(op) })} {exhausted ? t("teams.pending.checksStopped") : t("teams.pending.checksAutomatic")} {t("teams.pending.localTail")}
               </li>
             ))}
             {serverOpen.map((op) => (
               <li key={op.operationId}>
-                The Authorization Authority has not yet confirmed {describe({ operation: op.direction === "add" ? "add" : "remove", displayName: op.memberDisplayName })}
-                {op.needsAttention ? " (taking longer than expected)" : ""}. The server completes it without anyone repeating it.
+                {t(op.needsAttention ? "teams.pending.serverSlow" : "teams.pending.server", { action: describe({ operation: op.direction === "add" ? "add" : "remove", displayName: op.memberDisplayName }) })}
               </li>
             ))}
           </ul>
         </StatusMessage>
       ) : null}
       {notices.map((n) => (
-        <StatusMessage key={n.id} tone={n.outcome.kind === "effective" ? "success" : "danger"} title={n.outcome.kind === "effective" ? "Effective" : n.outcome.kind === "rejected" ? "Rejected" : n.outcome.kind === "attention" ? "Needs attention" : "Failed"}>
-          {n.text}
+        <StatusMessage key={n.id} tone={n.outcome.kind === "effective" ? "success" : "danger"} title={n.outcome.kind === "effective" ? t("teams.outcome.effective") : n.outcome.kind === "rejected" ? t("teams.outcome.rejected") : n.outcome.kind === "attention" ? t("teams.outcome.attention") : t("teams.outcome.failed")}>
+          {noticeText(n.outcome, n.op, t)}
         </StatusMessage>
       ))}
       {team.data?.canManage && attention.length > 0 ? (
-        <StatusMessage tone="danger" title="Needs attention">
+        <StatusMessage tone="danger" title={t("teams.outcome.attention")}>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {attention.map((op) => (
               <li key={op.operationId} className="flex flex-wrap items-center gap-2">
                 <span>
-                  {describe({ operation: op.direction === "add" ? "add" : "remove", displayName: op.memberDisplayName })}: {attentionText(op)}
+                  {t("teams.attention.item", { action: describe({ operation: op.direction === "add" ? "add" : "remove", displayName: op.memberDisplayName }), reason: attentionText(op, t) })}
                 </span>
                 {op.canRecheck ? (
                   <Button size="sm" variant="secondary" busy={recheck.isPending && recheck.variables === op.operationId} onClick={() => recheck.mutate(op.operationId)}>
-                    Check again
+                    {t("teams.attention.checkAgain")}
                   </Button>
                 ) : null}
                 <Button size="sm" variant="ghost" busy={review.isPending && review.variables === op.operationId} onClick={() => review.mutate(op.operationId)}>
-                  Mark reviewed
+                  {t("teams.attention.markReviewed")}
                 </Button>
               </li>
             ))}
@@ -271,21 +266,21 @@ export function TeamDetailPage() {
       ) : null}
       {team.data ? (
         <div className="flex flex-col gap-4">
-          <Card title="Team">
-            <div className="flex flex-wrap gap-2">{team.data.isActive ? <Badge tone="success">Active</Badge> : <Badge tone="neutral">Inactive</Badge>}</div>
+          <Card title={t("teams.detail.cardTeam")}>
+            <div className="flex flex-wrap gap-2">{team.data.isActive ? <Badge tone="success">{t("teams.common.active")}</Badge> : <Badge tone="neutral">{t("teams.common.inactive")}</Badge>}</div>
             <DescriptionList
               items={[
-                { term: "Members", detail: String(team.data.members.length) },
-                { term: "Created", detail: getActiveFormatter().date(team.data.createdOn) },
-                { term: "Source", detail: team.data.source },
+                { term: t("teams.common.members"), detail: getActiveFormatter().number(team.data.members.length) },
+                { term: t("teams.common.created"), detail: getActiveFormatter().date(team.data.createdOn) },
+                { term: t("teams.common.source"), detail: t("teams.common.sourceStatement") },
               ]}
             />
-            <p className="m-0 text-sm text-muted">Members of a team-owned record's owning team hold the record's owner permissions. Adding someone here is an Authority security command; it never grants form design rights.</p>
+            <p className="m-0 text-sm text-muted">{t("teams.detail.ownerNote")}</p>
           </Card>
-          <Card title={`Members (${team.data.members.length})`}>
+          <Card title={t("teams.detail.cardMembers", { count: team.data.members.length })}>
             <TeamRoster presence={presence} members={team.data.members} canManage={team.data.canManage} onRemove={(member) => setRemoving(member)} removingUserId={remove.isPending ? remove.variables?.userId : null} />
-            <p className="m-0 text-sm text-muted">This roster is the organization's display copy. Access is always decided by the Authorization Authority, and a change made elsewhere can take a moment to appear here.</p>
-            {!team.data.canManage ? <p className="m-0 text-sm text-muted">Only an organization owner or Security Administrator can add or remove members.</p> : null}
+            <p className="m-0 text-sm text-muted">{t("teams.detail.rosterNote")}</p>
+            {!team.data.canManage ? <p className="m-0 text-sm text-muted">{t("teams.detail.manageNote")}</p> : null}
           </Card>
         </div>
       ) : null}
@@ -293,36 +288,36 @@ export function TeamDetailPage() {
       <Dialog
         open={adding}
         onOpenChange={(open) => (open ? undefined : close())}
-        title="Add a member"
-        description="Choose a person seen in this organization. The membership is a recorded Authorization Authority command and takes effect once the Authority reports it effective."
+        title={t("teams.add.title")}
+        description={t("teams.add.description")}
         locked={add.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={add.isPending}>
-              Cancel
+              {t("teams.common.cancel")}
             </Button>
             <Button busy={add.isPending} disabled={!userId} onClick={() => add.mutate()}>
-              Add member
+              {t("teams.detail.addMember")}
             </Button>
           </>
         }
       >
-        <Select label="Person" value={userId} placeholder="Choose a person" options={(team.data?.availableMembers ?? []).map((u) => ({ value: u.userId, label: u.displayName, trailing: <PresenceIndicator state={presence[u.userId] ?? "Unknown"} /> }))} onValueChange={setUserId} />
+        <Select label={t("teams.add.person")} value={userId} placeholder={t("teams.add.choose")} options={(team.data?.availableMembers ?? []).map((u) => ({ value: u.userId, label: u.displayName, trailing: <PresenceIndicator state={presence[u.userId] ?? "Unknown"} /> }))} onValueChange={setUserId} />
       </Dialog>
 
       <Dialog
         open={removing !== null}
         onOpenChange={(open) => (open ? undefined : close())}
-        title={`Remove ${removing?.displayName ?? ""} from ${title}`}
-        description="They lose every permission this team conveys on their next request. Their own grants and ownership are unchanged."
+        title={t("teams.remove.title", { name: removing?.displayName ?? "", team: title })}
+        description={t("teams.remove.description")}
         locked={remove.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={remove.isPending}>
-              Keep member
+              {t("teams.remove.keep")}
             </Button>
             <Button variant="danger" busy={remove.isPending} onClick={() => removing && remove.mutate(removing)}>
-              Remove member
+              {t("teams.remove.confirm")}
             </Button>
           </>
         }
@@ -333,37 +328,56 @@ export function TeamDetailPage() {
       <Dialog
         open={renaming}
         onOpenChange={(open) => (open ? undefined : close())}
-        title="Rename team"
-        description="Changes the team's display name only. Membership and permissions in the Authorization Authority are unchanged. The change is audited."
+        title={t("teams.rename.title")}
+        description={t("teams.rename.description")}
         locked={rename.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={rename.isPending}>
-              Cancel
+              {t("teams.common.cancel")}
             </Button>
             <Button busy={rename.isPending} disabled={name.trim().length === 0 || name.trim() === team.data?.teamName} onClick={() => rename.mutate()}>
-              Save name
+              {t("teams.rename.save")}
             </Button>
           </>
         }
       >
-        <TextInput label="Team name" value={name} required maxLength={200} onChange={(event) => setName(event.target.value)} />
+        <TextInput label={t("teams.common.teamName")} value={name} required maxLength={200} onChange={(event) => setName(event.target.value)} />
         {rename.isError ? <ErrorPanel error={rename.error} /> : null}
       </Dialog>
     </OrganizationLayout>
   );
 }
 
-function attentionText(op: TeamMembershipOperationResponse): string {
+/** "adding Casey to the team" in the interface language (running text inside the pending, outcome and attention messages). */
+function describeOperation(op: Pick<PendingMembershipOperation, "operation" | "displayName">, t: TeamsText): string {
+  return op.operation === "add" ? t("teams.operation.adding", { name: op.displayName }) : t("teams.operation.removing", { name: op.displayName });
+}
+
+/** A finished operation's notice, rendered from its outcome codes at display time (so it follows a language change). */
+function noticeText(outcome: MembershipOutcome, op: Pick<PendingMembershipOperation, "operation" | "displayName">, t: TeamsText): string {
+  const action = describeOperation(op, t);
+  if (outcome.kind === "effective") {
+    return t("teams.outcome.effectiveText", { action });
+  }
+  if (outcome.kind === "pending") {
+    return "";
+  }
+  const detail = outcomeDetailText(outcome.detail, t);
+  return outcome.kind === "attention" ? t("teams.outcome.attentionText", { detail, action }) : t("teams.outcome.failedText", { detail, action });
+}
+
+/** Why a server operation needs attention; the state and error are codes, the wording comes from the catalog. */
+function attentionText(op: TeamMembershipOperationResponse, t: TeamsText): string {
   if (op.lateCommitDetected) {
-    return "the Authority accepted it after it was declared not received; the roster may differ from the Authority until the next change of this person.";
+    return t("teams.attention.lateCommit");
   }
   switch (op.operationState) {
     case "AuthorityFailed":
-      return "the Authority could not complete it; an operator must investigate.";
+      return t("teams.attention.authorityFailed");
     case "NotCommitted":
-      return "the Authority never received it; it is not sent again.";
+      return t("teams.attention.notCommitted");
     default:
-      return `the server could not confirm it (${op.errorCode ?? "check failed"}); the roster was not changed.`;
+      return t("teams.attention.unconfirmed", { code: op.errorCode ?? t("teams.outcome.checkFailed") });
   }
 }

@@ -27,10 +27,10 @@ const comparison: LayoutComparisonResponse = {
   presentationChangeCount: 1,
   hasChanges: true,
   changes: [
-    { target: "Field", elementId: "f-alias", changeType: "Added", significance: "Structure", label: "Alias", sectionTitle: "Main", details: [detail("Required", { after: "yes", tightened: true })] },
-    { target: "Field", elementId: "f-given", changeType: "Modified", significance: "Behaviour", label: "First name", sectionTitle: "Main", details: [detail("Label", { significance: "Presentation", before: "Full name", after: "First name" }), detail("MaxLength", { before: "100", after: "50", tightened: true })] },
-    { target: "Field", elementId: "f-notes", changeType: "Moved", significance: "Presentation", label: "Notes", sectionTitle: "Main", details: [detail("Position", { significance: "Presentation" })] },
-    { target: "Field", elementId: "f-phone", changeType: "Removed", significance: "Structure", label: "Phone number", sectionTitle: "Main", details: [] },
+    { target: "Field", elementId: "f-alias", changeType: "Added", significance: "Structure", label: "Alias", sectionTitle: "Main", labelMissing: false, details: [detail("Required", { after: "yes", tightened: true })] },
+    { target: "Field", elementId: "f-given", changeType: "Modified", significance: "Behaviour", label: "First name", sectionTitle: "Main", labelMissing: false, details: [detail("Label", { significance: "Presentation", before: "Full name", after: "First name" }), detail("MaxLength", { before: "100", after: "50", tightened: true })] },
+    { target: "Field", elementId: "f-notes", changeType: "Moved", significance: "Presentation", label: "Notes", sectionTitle: "Main", labelMissing: false, details: [detail("Position", { significance: "Presentation" })] },
+    { target: "Field", elementId: "f-phone", changeType: "Removed", significance: "Structure", label: "Phone number", sectionTitle: "Main", labelMissing: false, details: [] },
   ],
 };
 
@@ -98,8 +98,9 @@ describe("PublishReview", () => {
       { code: "NEW_REQUIRED_FIELDS", severity: "Attention", elementLabels: ["Alias"] },
       { code: "ELEMENTS_REMOVED", severity: "Information", elementLabels: ["Phone number"] },
     ],
-    records: { visibleRecordCount: 3, shownWithNewVersionCount: 3, editedWithNewVersionCount: 3, unavailableRecordCount: 0, authorizationRevision: 9, countsAreApproximate: true, scopeStatement: "Counts cover only records you can discover." },
+    records: { visibleRecordCount: 3, shownWithNewVersionCount: 3, editedWithNewVersionCount: 3, unavailableRecordCount: 0, authorizationRevision: 9, countsAreApproximate: true, scopeStatement: "Counts cover only records you can discover.", scopeStatementCode: "COUNTS_DISCOVERABLE_RECORDS_APPROXIMATE" },
     dataStatement: "Publishing creates a new immutable version. It never deletes or changes stored values.",
+    dataStatementCode: "PUBLISH_PRESERVES_STORED_VALUES",
   };
   const query = (data: PublishImpactResponse | undefined) => ({ data, isError: false, error: null }) as unknown as Parameters<typeof PublishReview>[0]["impact"];
 

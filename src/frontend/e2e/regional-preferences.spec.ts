@@ -72,7 +72,7 @@ test.describe("browser in America/Toronto", () => {
     await expect(page).toHaveURL(/\/app\/user\/language$/);
     await expect(nav.getByRole("link", { name: "Language" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("group", { name: "Language" })).toBeVisible();
-    await expect(page.getByText(/planned but not available yet/)).toBeVisible();
+    await expect(page.getByText(/English and French/).first()).toBeVisible();
     await expect(page.getByRole("group", { name: "Time zone" })).toHaveCount(0);
     await nav.getByRole("link", { name: "Text size" }).click();
     await expect(page).toHaveURL(/\/app\/user\/text-size$/);
@@ -93,7 +93,7 @@ test.describe("browser in America/Toronto", () => {
     await nav.getByRole("link", { name: "Language" }).click();
     await expect(page).toHaveURL(/\/app\/organization\/language$/);
     await expect(nav.getByRole("link", { name: "Language" })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByText(/planned but not available yet/)).toBeVisible();
+    await expect(page.getByText(/English and French/).first()).toBeVisible();
     await page.getByRole("combobox", { name: /Default language/ }).click();
     await page.getByRole("option", { name: /French/ }).click();
     await page.getByRole("button", { name: "Save default language" }).click();

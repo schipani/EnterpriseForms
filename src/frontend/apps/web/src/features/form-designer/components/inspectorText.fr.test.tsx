@@ -116,8 +116,8 @@ describe("form designer inspector in French", () => {
     presentationChangeCount: 0,
     hasChanges: true,
     changes: [
-      { target: "Field", elementId: "f-alias", changeType: "Added", significance: "Structure", label: "Alias", sectionTitle: "Principal", details: [] },
-      { target: "Field", elementId: "f-phone", changeType: "Removed", significance: "Structure", label: "Téléphone", sectionTitle: "Principal", details: [] },
+      { target: "Field", elementId: "f-alias", changeType: "Added", significance: "Structure", label: "Alias", sectionTitle: "Principal", details: [], labelMissing: false },
+      { target: "Field", elementId: "f-phone", changeType: "Removed", significance: "Structure", label: "Téléphone", sectionTitle: "Principal", details: [], labelMissing: false },
     ],
   };
 

@@ -3,8 +3,10 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { consoleApi, type RecoveryMemberItem } from "../api/client";
 import { describeError } from "../app/errors";
-import { formatDateTime, identitySummary } from "../app/format";
+import { ErrorText } from "../app/ErrorText";
+import { formatDateTime, formatNumber, identitySummary } from "../app/format";
 import { useConsoleSession } from "../app/session";
+import { useText } from "../i18n";
 
 const PAGE_SIZE = 10;
 
@@ -28,6 +30,7 @@ export interface RecoveryMemberPickerProps {
 
 /** Searchable list of the organization's enabled non-owner members (the Authority filters and pages it); the user id is used internally and never typed. */
 export function RecoveryMemberPicker({ organizationId, selectedUserIds, proposedIdentities, full, onPick, onCapacity, onListed }: RecoveryMemberPickerProps) {
+  const t = useText();
   const { touch, handleError } = useConsoleSession();
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search.trim(), 350);
@@ -66,41 +69,44 @@ export function RecoveryMemberPicker({ organizationId, selectedUserIds, proposed
   const total = Number(query.data?.pages[0]?.totalCount ?? 0);
   const failure = query.isError ? describeError(query.error) : null;
   const settled = query.isSuccess && !query.isFetching;
-  const summary = settled ? (items.length === 0 ? "No members found." : `Showing ${items.length} of ${total} active ${total === 1 ? "member" : "members"}.`) : "Searching members.";
+  const summary = settled
+    ? items.length === 0
+      ? t("console.recoveryMembers.noneFound")
+      : t("console.recoveryMembers.showing", { count: total, shown: formatNumber(items.length) })
+    : t("console.recoveryMembers.searching");
 
   return (
     <div className="flex flex-col gap-3 rounded-control border border-line p-4">
-      <h3 className="text-sm font-semibold">Add an existing member</h3>
+      <h3 className="text-sm font-semibold">{t("console.recoveryMembers.heading")}</h3>
       <TextInput
-        label="Search members"
+        label={t("console.recoveryMembers.search")}
         type="search"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        placeholder="Name or subject identifier"
+        placeholder={t("console.recoveryMembers.searchPlaceholder")}
         maxLength={200}
         autoComplete="off"
-        helpText="Only active members who are not owners or Platform Operators are listed."
+        helpText={t("console.recoveryMembers.searchHelp")}
       />
       <p aria-live="polite" className="text-help text-muted">
         {failure ? "" : summary}
       </p>
-      {full ? <p className="text-sm font-medium">Maximum of three replacement owners reached</p> : null}
+      {full ? <p className="text-sm font-medium">{t("console.recoveryMembers.full")}</p> : null}
       {failure ? (
         <StatusMessage tone={failure.tone} title={failure.title}>
-          {failure.message}
-          {failure.reference ? ` Reference ${failure.reference}.` : ""}
+          <ErrorText error={failure} />
           <span className="mt-2 block">
             <Button type="button" variant="secondary" size="sm" onClick={() => void query.refetch()}>
-              Try again
+              {t("console.common.tryAgain")}
             </Button>
           </span>
         </StatusMessage>
       ) : null}
       {settled && items.length === 0 ? (
-        <p className="text-sm text-muted">{q ? "No active member matches this search." : "This organization has no other active members who can become owners."}</p>
+        <p className="text-sm text-muted">{q ? t("console.recoveryMembers.noMatch") : t("console.recoveryMembers.noCandidates")}</p>
       ) : null}
       {items.length > 0 ? (
-        <ul aria-label="Members" className="flex list-none flex-col gap-2 p-0">
+        <ul aria-label={t("console.recoveryMembers.listLabel")} className="flex list-none flex-col gap-2 p-0">
           {items.map((member) => {
             const identity = identitySummary(member);
             const chosen = selectedUserIds.includes(member.authorityUserId);
@@ -112,17 +118,17 @@ export function RecoveryMemberPicker({ organizationId, selectedUserIds, proposed
                   <p className="break-words text-help text-muted">
                     {identity.subject} · {identity.issuer}
                   </p>
-                  <p className="text-help">Active member since {formatDateTime(member.memberSince)}</p>
+                  <p className="text-help">{t("console.recoveryMembers.memberSince", { date: formatDateTime(member.memberSince) })}</p>
                 </div>
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
                   disabled={chosen || duplicate || full}
-                  aria-label={chosen || duplicate ? `${member.displayName} already added` : `Add ${member.displayName}`}
+                  aria-label={chosen || duplicate ? t("console.recoveryMembers.alreadyAddedName", { name: member.displayName }) : t("console.recoveryMembers.addName", { name: member.displayName })}
                   onClick={() => onPick(member)}
                 >
-                  {chosen || duplicate ? "Added" : "Add"}
+                  {chosen || duplicate ? t("console.recoveryMembers.added") : t("console.recoveryMembers.add")}
                 </Button>
               </li>
             );
@@ -131,7 +137,7 @@ export function RecoveryMemberPicker({ organizationId, selectedUserIds, proposed
       ) : null}
       {query.hasNextPage ? (
         <Button type="button" variant="secondary" size="sm" className="self-start" busy={query.isFetchingNextPage} disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-          Load more
+          {t("console.recoveryMembers.loadMore")}
         </Button>
       ) : null}
     </div>
