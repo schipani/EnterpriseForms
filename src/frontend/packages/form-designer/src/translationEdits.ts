@@ -130,18 +130,18 @@ export function setTranslation(layout: FormLayout, target: TranslationTarget, la
         if (target.kind === "option") {
           const field = element as FieldElement;
           const optionId = target.fieldOptionId!;
-          if (field.options?.some((option) => option.fieldOptionId === optionId)) {
-            // A published snapshot (never edited by the designer, but kept consistent if a caller passes one).
-            return { ...field, options: field.options.map((option) => (option.fieldOptionId === optionId ? withOptional(option, "translations", updateMap(option.translations, language, entry)) : option)) };
-          }
+          // A draft keeps option translations only in `optionTranslations` (one source per text; the server refuses translations on
+          // a draft's option snapshot entries, which a draft may carry). A snapshot entry's translations are moved there first.
+          const snapshot = field.options?.find((option) => option.fieldOptionId === optionId);
           const map = { ...(field.optionTranslations ?? {}) };
-          const updated = updateMap(map[optionId], language, entry);
+          const updated = updateMap(map[optionId] ?? snapshot?.translations, language, entry);
           if (updated) {
             map[optionId] = updated;
           } else {
             delete map[optionId];
           }
-          return withOptional(field, "optionTranslations", Object.keys(map).length === 0 ? undefined : map);
+          const options = snapshot?.translations ? field.options!.map((option) => (option.fieldOptionId === optionId ? withOptional(option, "translations", undefined) : option)) : field.options;
+          return withOptional({ ...field, ...(options ? { options } : {}) }, "optionTranslations", Object.keys(map).length === 0 ? undefined : map);
         }
         const name = target.kind === "label" ? "label" : target.kind === "helpText" ? "helpText" : "placeholder";
         return withOptional(element, "translations", updatePerLanguage(element.translations as Partial<Record<FormLanguage, Partial<Record<string, LayoutText | undefined>>>> | undefined, language, name, entry));

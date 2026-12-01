@@ -58,7 +58,7 @@ export function Select({ label, value, onValueChange, options, placeholder, help
             <RadixSelect.Content position="popper" sideOffset={4} className="z-50 max-h-96 min-w-[var(--radix-select-trigger-width)] overflow-auto rounded-control border border-input bg-surface p-1 shadow-lg">
               <RadixSelect.Viewport>
                 {options.map((option) => (
-                  <RadixSelect.Item key={option.value} value={option.value} {...(option.disabled !== undefined ? { disabled: option.disabled } : {})} {...(option.textValue !== undefined ? { textValue: option.textValue } : {})} className="flex min-h-10 cursor-default select-none items-center rounded-control px-3 py-2 text-control text-body outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground">
+                  <RadixSelect.Item key={option.value} value={option.value} {...(option.disabled !== undefined ? { disabled: option.disabled } : {})} {...(option.textValue !== undefined ? { textValue: option.textValue } : {})} {...(option.lang ? { lang: option.lang } : {})} {...(option.dir ? { dir: option.dir } : {})} className="flex min-h-10 cursor-default select-none items-center rounded-control px-3 py-2 text-control text-body outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground">
                     <RadixSelect.ItemText {...(option.lang ? { lang: option.lang } : {})} {...(option.dir ? { dir: option.dir } : {})}>
                       {option.label}
                     </RadixSelect.ItemText>

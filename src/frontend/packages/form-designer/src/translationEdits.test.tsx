@@ -44,6 +44,19 @@ describe("designer round trip of translations", () => {
     expect(status.optionTranslations?.[OPEN]?.fr?.text).toBe("Ouvert");
   });
 
+  it("writes option translations of a draft carrying option snapshot entries to optionTranslations, never onto the entries", () => {
+    const layout = draft();
+    const status = layout.sections[0]!.elements[1] as FieldElement;
+    status.options = [{ fieldOptionId: OPEN, label: "Open", sortOrder: 1, translations: { ar: { text: "مفتوح" } } }] as FieldElement["options"];
+    delete status.optionTranslations;
+    const edited = setTranslation(layout, textOf(layout, `option|${STATUS}|${OPEN}`), "fr", "Ouvert");
+    const field = edited.sections[0]!.elements[1] as FieldElement;
+    expect(field.options?.[0]?.translations).toBeUndefined();
+    expect(field.optionTranslations?.[OPEN]?.fr?.text).toBe("Ouvert");
+    expect(field.optionTranslations?.[OPEN]?.ar?.text).toBe("مفتوح");
+    expect(textOf(edited, `option|${STATUS}|${OPEN}`).translations.fr?.text).toBe("Ouvert");
+  });
+
   it("prunes translations whose source text was removed (help text deleted) and keeps the others", () => {
     const layout = draft();
     const field = layout.sections[0]!.elements[0] as FieldElement;
