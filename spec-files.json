@@ -453,6 +453,16 @@
       "bytes": 4728
     },
     {
+      "path": "docs/architecture/c14-handoff/requests-l-pg036.md",
+      "sha256": "e99b3ec87860533554b25aabaf01921df753a0a0e5d78110fd80e1ca7ec488d3",
+      "bytes": 6513
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-pw.md",
+      "sha256": "6a3b7ca8f1b8b5859c08785c04148ec5bb914fcb9b80c6119e73fb7c5aa54c35",
+      "bytes": 5674
+    },
+    {
       "path": "docs/architecture/c14-handoff/requests-l-web-2.md",
       "sha256": "18e50ae821913dc97d79c7819360b9dd49553f0dff05dca0ab8475a8fd92927e",
       "bytes": 5560
