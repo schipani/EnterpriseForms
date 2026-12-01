@@ -238,9 +238,10 @@ test.describe("C14 interface language preference", () => {
       await expect
         .poll(
           async () => {
+            // TanStack Query v5's focusManager listens for `visibilitychange` on window (not document, not `focus`); a real tab
+            // switch fires it on document and it bubbles to window. Dispatch it bubbling, as the browser does.
             await device.page.evaluate(() => {
-              document.dispatchEvent(new Event("visibilitychange"));
-              window.dispatchEvent(new Event("focus"));
+              document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
             });
             return device.page.locator("html").getAttribute("lang");
           },

@@ -290,7 +290,8 @@ test.describe("C14 form display language", () => {
       await expect(region).toHaveAttribute("lang", "ar");
       // The interface stays left-to-right.
       await expectInterfaceLanguage(page, "en");
-      await expectTextLanguage(inRegion(page, "الاسم الأول"), "ar", "rtl");
+      // On the edit page a required label also holds the required marker, so match the label text as a substring.
+      await expectTextLanguage(formRegion(page).getByText("الاسم الأول").first(), "ar", "rtl");
       // The French-less label is translated into Arabic; the Arabic section title is shown.
       await expect(inRegion(page, "ملاحظات القضية")).toBeVisible();
       await expect(inRegion(page, "الهوية")).toBeVisible();
