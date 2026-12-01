@@ -449,8 +449,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-i18n.md",
-      "sha256": "bcfc3fdb7d2c81bb7870a4995380633a3b32fd16be687f83dfdceb0c7e1443dd",
-      "bytes": 4728
+      "sha256": "06660304f02692c0e941eacb7325c7b7ffea686c407fa6942e781ba166d36543",
+      "bytes": 7901
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-pg036.md",
