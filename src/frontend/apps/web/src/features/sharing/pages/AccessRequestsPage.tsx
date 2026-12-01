@@ -6,23 +6,26 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
 import { ApproveAccessRequestDialog, reasonDescription } from "../components/AccessRequestDialogs";
+import { codeText, t as text, useText } from "../i18n";
+import { FormName } from "../i18n/formName";
 
 const STATUS_TONE: Record<string, "success" | "neutral" | "warning"> = { Submitted: "warning", Fulfilled: "success" };
 
 function statusText(row: AccessRequestResponse): string {
   if (row.approvalPending) {
-    return "Approval pending";
+    return text("sharing.requests.approvalPending");
   }
-  return row.requestStatusName === "Submitted" ? "Waiting for a decision" : row.requestStatusName;
+  return row.requestStatusName === "Submitted" ? text("sharing.requests.waiting") : codeText("sharing.requestStatus", row.requestStatusName);
 }
 
 function RecordCell({ row }: { row: AccessRequestResponse }) {
+  const t = useText();
   if (!row.targetAvailable || !row.formRecordId) {
-    return <span className="text-muted">Unavailable item</span>;
+    return <span className="text-muted">{t("sharing.common.unavailableItem")}</span>;
   }
   return (
     <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }}>
-      {row.formDefinitionName ?? "Record"}
+      {row.formDefinitionName ? <FormName name={row.formDefinitionName} sourceLanguage={row.formNameSourceLanguage} translations={row.formNameTranslations} /> : t("sharing.common.record")}
     </Link>
   );
 }
@@ -34,6 +37,7 @@ function RecordCell({ row }: { row: AccessRequestResponse }) {
  */
 export function AccessRequestsPage() {
   useFormatter();
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const formatter = getActiveFormatter();
@@ -50,30 +54,30 @@ export function AccessRequestsPage() {
 
   return (
     <>
-      <PageHeader title="Access requests" lead="Ask for more access to records you can see, and decide requests for records you manage" />
+      <PageHeader title={t("sharing.requests.title")} lead={t("sharing.requests.lead")} />
       <div className="flex flex-col gap-4">
-        <Card title="My pending requests" actions={<Button size="sm" variant="secondary" busy={mine.isFetching} onClick={() => void mine.refetch()}>Refresh</Button>}>
-          {mine.isPending ? <LoadingBlock label="Loading your requests" /> : null}
+        <Card title={t("sharing.requests.mineTitle")} actions={<Button size="sm" variant="secondary" busy={mine.isFetching} onClick={() => void mine.refetch()}>{t("sharing.common.refresh")}</Button>}>
+          {mine.isPending ? <LoadingBlock label={t("sharing.requests.loadingMine")} /> : null}
           {mine.isError ? <ErrorPanel error={mine.error} onRetry={() => void mine.refetch()} /> : null}
           {mine.data ? (
             pending.length === 0 ? (
-              <EmptyState title="No pending requests">Use Request more access on a record to ask its owner for more.</EmptyState>
+              <EmptyState title={t("sharing.requests.mineEmptyTitle")}>{t("sharing.requests.mineEmptyBody")}</EmptyState>
             ) : (
               <DataTable<AccessRequestResponse>
-                caption="Your pending access requests"
+                caption={t("sharing.requests.mineCaption")}
                 rowKey={(row) => row.recordAccessRequestId}
                 rows={pending}
                 columns={[
-                  { key: "record", header: "Record", isRowHeader: true, render: (row) => <RecordCell row={row} /> },
-                  { key: "role", header: "Requested access", render: (row) => row.requestedAccessRole },
-                  { key: "reason", header: "Reason", render: (row) => reasonDescription(row.requestReasonCode) },
-                  { key: "submitted", header: "Submitted", render: submitted },
-                  { key: "status", header: "Status", render: (row) => <Badge tone="warning">{statusText(row)}</Badge> },
+                  { key: "record", header: t("sharing.requests.columnRecord"), isRowHeader: true, render: (row) => <RecordCell row={row} /> },
+                  { key: "role", header: t("sharing.requests.columnRequestedAccess"), render: (row) => codeText("sharing.role", row.requestedAccessRole) },
+                  { key: "reason", header: t("sharing.requests.columnReason"), render: (row) => reasonDescription(row.requestReasonCode) },
+                  { key: "submitted", header: t("sharing.requests.columnSubmitted"), render: submitted },
+                  { key: "status", header: t("sharing.requests.columnStatus"), render: (row) => <Badge tone="warning">{statusText(row)}</Badge> },
                   {
                     key: "actions",
-                    header: "Actions",
+                    header: t("sharing.requests.columnActions"),
                     isActions: true,
-                    render: (row) => (row.approvalPending ? null : <Button size="sm" variant="ghost" busy={cancel.isPending} onClick={() => cancel.mutate(row)}>Cancel request</Button>),
+                    render: (row) => (row.approvalPending ? null : <Button size="sm" variant="ghost" busy={cancel.isPending} onClick={() => cancel.mutate(row)}>{t("sharing.requests.cancelRequest")}</Button>),
                   },
                 ]}
               />
@@ -82,37 +86,37 @@ export function AccessRequestsPage() {
           {cancel.isError ? <ErrorPanel error={cancel.error} /> : null}
         </Card>
 
-        <Card title="Requests I may approve" actions={<Button size="sm" variant="secondary" busy={approvable.isFetching} onClick={() => void approvable.refetch()}>Refresh</Button>}>
-          {approvable.isPending ? <LoadingBlock label="Loading requests to review" /> : null}
+        <Card title={t("sharing.requests.approvableTitle")} actions={<Button size="sm" variant="secondary" busy={approvable.isFetching} onClick={() => void approvable.refetch()}>{t("sharing.common.refresh")}</Button>}>
+          {approvable.isPending ? <LoadingBlock label={t("sharing.requests.loadingApprovable")} /> : null}
           {approvable.isError ? <ErrorPanel error={approvable.error} onRetry={() => void approvable.refetch()} /> : null}
           {approvable.data ? (
             approvable.data.items.length === 0 ? (
-              <EmptyState title="Nothing to review">Requests for records you own or manage appear here.</EmptyState>
+              <EmptyState title={t("sharing.requests.approvableEmptyTitle")}>{t("sharing.requests.approvableEmptyBody")}</EmptyState>
             ) : (
               <DataTable<AccessRequestResponse>
-                caption="Access requests waiting for your decision"
+                caption={t("sharing.requests.approvableCaption")}
                 rowKey={(row) => row.recordAccessRequestId}
                 rows={approvable.data.items}
                 columns={[
-                  { key: "requester", header: "Person", isRowHeader: true, render: (row) => row.requesterDisplayName ?? "Unknown person" },
-                  { key: "record", header: "Record", render: (row) => <RecordCell row={row} /> },
-                  { key: "role", header: "Requested access", render: (row) => row.requestedAccessRole },
-                  { key: "reason", header: "Reason", render: (row) => reasonDescription(row.requestReasonCode) },
-                  { key: "submitted", header: "Submitted", render: submitted },
+                  { key: "requester", header: t("sharing.requests.columnPerson"), isRowHeader: true, render: (row) => row.requesterDisplayName ?? t("sharing.common.unknownPerson") },
+                  { key: "record", header: t("sharing.requests.columnRecord"), render: (row) => <RecordCell row={row} /> },
+                  { key: "role", header: t("sharing.requests.columnRequestedAccess"), render: (row) => codeText("sharing.role", row.requestedAccessRole) },
+                  { key: "reason", header: t("sharing.requests.columnReason"), render: (row) => reasonDescription(row.requestReasonCode) },
+                  { key: "submitted", header: t("sharing.requests.columnSubmitted"), render: submitted },
                   {
                     key: "actions",
-                    header: "Actions",
+                    header: t("sharing.requests.columnActions"),
                     isActions: true,
                     render: (row) =>
                       row.approvalPending ? (
-                        <Badge tone="neutral">Approval pending</Badge>
+                        <Badge tone="neutral">{t("sharing.requests.approvalPending")}</Badge>
                       ) : (
                         <div className="flex gap-1">
-                          <Button size="sm" onClick={() => setApproving(row)} aria-label={`Approve the request from ${row.requesterDisplayName ?? "this person"}`}>
-                            Approve
+                          <Button size="sm" onClick={() => setApproving(row)} aria-label={row.requesterDisplayName ? t("sharing.requests.approveFrom", { name: row.requesterDisplayName }) : t("sharing.requests.approveFromUnnamed")}>
+                            {t("sharing.requests.approve")}
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setDeclining(row)} aria-label={`Decline the request from ${row.requesterDisplayName ?? "this person"}`}>
-                            Decline
+                          <Button size="sm" variant="ghost" onClick={() => setDeclining(row)} aria-label={row.requesterDisplayName ? t("sharing.requests.declineFrom", { name: row.requesterDisplayName }) : t("sharing.requests.declineFromUnnamed")}>
+                            {t("sharing.requests.decline")}
                           </Button>
                         </div>
                       ),
@@ -121,40 +125,40 @@ export function AccessRequestsPage() {
               />
             )
           ) : null}
-          {approvable.data?.incomplete ? <p className="mt-2 text-sm text-muted">This list may be incomplete: you have access to more records than could be checked at once.</p> : null}
+          {approvable.data?.incomplete ? <p className="mt-2 text-sm text-muted">{t("sharing.requests.incomplete")}</p> : null}
         </Card>
 
-        <Card title="Request history" actions={<Button size="sm" variant="secondary" busy={mine.isFetching} onClick={() => void mine.refetch()}>Refresh</Button>}>
+        <Card title={t("sharing.requests.historyTitle")} actions={<Button size="sm" variant="secondary" busy={mine.isFetching} onClick={() => void mine.refetch()}>{t("sharing.common.refresh")}</Button>}>
           {mine.data ? (
             history.length === 0 ? (
-              <p className="text-sm text-muted">No earlier requests in the last year.</p>
+              <p className="text-sm text-muted">{t("sharing.requests.historyEmpty")}</p>
             ) : (
               <DataTable<AccessRequestResponse>
-                caption="Your earlier access requests"
+                caption={t("sharing.requests.historyCaption")}
                 rowKey={(row) => row.recordAccessRequestId}
                 rows={history}
                 columns={[
-                  { key: "record", header: "Record", isRowHeader: true, render: (row) => <RecordCell row={row} /> },
-                  { key: "role", header: "Requested access", render: (row) => row.requestedAccessRole },
-                  { key: "submitted", header: "Submitted", render: submitted },
-                  { key: "status", header: "Outcome", render: (row) => <Badge tone={STATUS_TONE[row.requestStatusName] ?? "neutral"}>{statusText(row)}</Badge> },
+                  { key: "record", header: t("sharing.requests.columnRecord"), isRowHeader: true, render: (row) => <RecordCell row={row} /> },
+                  { key: "role", header: t("sharing.requests.columnRequestedAccess"), render: (row) => codeText("sharing.role", row.requestedAccessRole) },
+                  { key: "submitted", header: t("sharing.requests.columnSubmitted"), render: submitted },
+                  { key: "status", header: t("sharing.requests.columnOutcome"), render: (row) => <Badge tone={STATUS_TONE[row.requestStatusName] ?? "neutral"}>{statusText(row)}</Badge> },
                 ]}
               />
             )
-          ) : mine.isPending ? <LoadingBlock label="Loading your request history" /> : null}
+          ) : mine.isPending ? <LoadingBlock label={t("sharing.requests.loadingHistory")} /> : null}
         </Card>
       </div>
       {approving ? <ApproveAccessRequestDialog request={approving} onClose={() => { setApproving(null); void invalidate(); }} /> : null}
       <Dialog
         open={declining !== null}
         onOpenChange={(next) => (next ? undefined : setDeclining(null))}
-        title="Decline this request?"
-        description="No access changes. The person sees that the request was declined, but not who declined it."
+        title={t("sharing.requests.declineTitle")}
+        description={t("sharing.requests.declineDescription")}
         locked={decline.isPending}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setDeclining(null)} disabled={decline.isPending}>Keep</Button>
-            <Button variant="danger" busy={decline.isPending} onClick={() => declining && decline.mutate(declining)}>Decline request</Button>
+            <Button variant="secondary" onClick={() => setDeclining(null)} disabled={decline.isPending}>{t("sharing.common.keep")}</Button>
+            <Button variant="danger" busy={decline.isPending} onClick={() => declining && decline.mutate(declining)}>{t("sharing.requests.declineConfirm")}</Button>
           </>
         }
       >

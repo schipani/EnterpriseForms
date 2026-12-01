@@ -1,10 +1,12 @@
 import { useApi, useRuntime } from "@enterpriseforms/app-runtime";
 import type { UploadItem } from "@enterpriseforms/upload-manager";
-import { Badge, Button, Card, DataTable, LoadingBlock, PageHeader, ProgressBar, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, Card, DataTable, LoadingBlock, PageHeader, ProgressBar, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
+import { uploadFailureText, uploadPhaseText, uploadSessionStateText } from "../model/uploadText";
 
 export function useUploadItems(): readonly UploadItem[] {
   const { uploads } = useRuntime();
@@ -33,7 +35,8 @@ export function phaseTone(phase: UploadItem["phase"]): "info" | "success" | "war
 
 /** PG-010 Upload Center: in-tab uploads (durable across SPA navigation) plus server sessions that need a re-selected file. */
 export function UploadCenterPage() {
-  useFormatter();
+  const formatter = useFormatter();
+  const t = useText();
   const { uploads } = useRuntime();
   const api = useApi();
   const items = useUploadItems();
@@ -44,9 +47,9 @@ export function UploadCenterPage() {
 
   return (
     <>
-      <PageHeader title="Upload Center" lead="Uploads continue while you move around the application. Closing every tab stops a transfer; it can be resumed by re-selecting the same file." />
-      <Card title="Uploads in this tab">
-        {items.length === 0 ? <p className="text-muted">No uploads started in this tab.</p> : null}
+      <PageHeader title={t("jobs.uploadCenter.title")} lead={t("jobs.uploadCenter.lead")} />
+      <Card title={t("jobs.uploadCenter.tabTitle")}>
+        {items.length === 0 ? <p className="text-muted">{t("jobs.uploadCenter.tabEmpty")}</p> : null}
         <ul className="flex flex-col gap-3">
           {items.map((item) => (
             <li key={item.clientUploadId} className="rounded-control border border-line p-3">
@@ -56,39 +59,36 @@ export function UploadCenterPage() {
                     {item.fileName}
                   </Link>
                 </p>
-                <Badge tone={phaseTone(item.phase)}>{item.phase === "Processing" ? `Processing (${item.processingStage ?? "queued"})` : item.phase}</Badge>
+                <Badge tone={phaseTone(item.phase)}>{uploadPhaseText(item.phase, item.processingStage)}</Badge>
               </div>
-              <ProgressBar label={`${item.fileName} transfer`} value={item.transferredBytes} max={item.sizeBytes} />
+              <ProgressBar label={t("jobs.uploadCenter.transferLabel", { fileName: item.fileName })} value={item.transferredBytes} max={item.sizeBytes} />
               {item.errorCode ? (
-                <p className="mt-1 text-sm text-danger">
-                  {item.errorCode}
-                  {item.errorDetail ? `: ${item.errorDetail}` : ""}
-                </p>
+                <p className="mt-1 text-sm text-danger">{uploadFailureText(item.errorCode)}</p>
               ) : null}
               <div className="mt-2 flex gap-2">
                 {item.phase === "Failed" && item.hasBytes ? (
                   <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>
-                    Retry
+                    {t("jobs.uploadCenter.retry")}
                   </Button>
                 ) : null}
                 {item.phase === "Paused" && item.hasBytes ? (
                   <Button size="sm" variant="secondary" onClick={() => uploads.retry(item.clientUploadId)}>
-                    Resume
+                    {t("jobs.uploadCenter.resume")}
                   </Button>
                 ) : null}
                 {item.phase === "Queued" || item.phase === "Starting" || item.phase === "Transferring" ? (
                   <Button size="sm" variant="secondary" onClick={() => uploads.pause(item.clientUploadId)}>
-                    Pause
+                    {t("jobs.uploadCenter.pause")}
                   </Button>
                 ) : null}
                 {item.phase === "Queued" || item.phase === "Starting" || item.phase === "Transferring" || item.phase === "Paused" ? (
                   <Button size="sm" variant="secondary" onClick={() => uploads.cancel(item.clientUploadId)}>
-                    Cancel
+                    {t("jobs.uploadCenter.cancel")}
                   </Button>
                 ) : null}
                 {item.phase === "Ready" || item.phase === "Rejected" || item.phase === "Failed" || item.phase === "Cancelled" ? (
                   <Button size="sm" variant="ghost" onClick={() => uploads.dismiss(item.clientUploadId)}>
-                    Dismiss
+                    {t("jobs.uploadCenter.dismiss")}
                   </Button>
                 ) : null}
               </div>
@@ -97,23 +97,23 @@ export function UploadCenterPage() {
         </ul>
       </Card>
       <div className="mt-6">
-        <Card title="Open upload sessions on the server" actions={<Button size="sm" variant="secondary" busy={serverSessions.isFetching} onClick={() => void serverSessions.refetch()}>Refresh</Button>}>
-          {serverSessions.isPending ? <LoadingBlock label="Loading sessions" /> : null}
+        <Card title={t("jobs.uploadCenter.serverTitle")} actions={<Button size="sm" variant="secondary" busy={serverSessions.isFetching} onClick={() => void serverSessions.refetch()}>{t("jobs.uploadCenter.refresh")}</Button>}>
+          {serverSessions.isPending ? <LoadingBlock label={t("jobs.uploadCenter.loadingSessions")} /> : null}
           {serverSessions.isError ? <ErrorPanel error={serverSessions.error} onRetry={() => void serverSessions.refetch()} /> : null}
           {serverSessions.data ? (
             <DataTable
-              caption="Server upload sessions"
+              caption={t("jobs.uploadCenter.serverCaption")}
               rowKey={(row) => row.uploadSessionId}
               rows={serverSessions.data.filter((session) => !knownSessions.has(session.uploadSessionId))}
-              emptyMessage="No other sessions."
+              emptyMessage={t("jobs.uploadCenter.serverEmpty")}
               columns={[
-                { key: "file", header: "File", isRowHeader: true, render: (row) => row.originalFileName },
-                { key: "state", header: "State", render: (row) => <Badge tone="neutral">{row.sessionState}</Badge> },
-                { key: "progress", header: "Received", render: (row) => `${row.receivedChunkIndexes.length} / ${row.expectedChunkCount} chunks` },
-                { key: "expires", header: "Expires", render: (row) => getActiveFormatter().instant(row.sessionExpiresOn) },
+                { key: "file", header: t("jobs.uploadCenter.columnFile"), isRowHeader: true, render: (row) => row.originalFileName },
+                { key: "state", header: t("jobs.uploadCenter.columnState"), render: (row) => <Badge tone="neutral">{uploadSessionStateText(row.sessionState)}</Badge> },
+                { key: "progress", header: t("jobs.uploadCenter.columnReceived"), render: (row) => t("jobs.uploadCenter.chunks", { received: formatter.number(row.receivedChunkIndexes.length), count: Number(row.expectedChunkCount) }) },
+                { key: "expires", header: t("jobs.uploadCenter.columnExpires"), render: (row) => formatter.instant(row.sessionExpiresOn) },
                 {
                   key: "actions",
-                  header: "Actions",
+                  header: t("jobs.uploadCenter.columnActions"),
                   isActions: true,
                   render: (row) =>
                     row.sessionState === "Open" ? (
@@ -125,7 +125,7 @@ export function UploadCenterPage() {
                           fileInput.current?.click();
                         }}
                       >
-                        Re-select file to resume
+                        {t("jobs.uploadCenter.reselect")}
                       </Button>
                     ) : null,
                 },
@@ -136,7 +136,7 @@ export function UploadCenterPage() {
             ref={fileInput}
             type="file"
             className="sr-only"
-            aria-label="Re-select the file to resume"
+            aria-label={t("jobs.uploadCenter.reselectLabel")}
             onChange={(event) => {
               const file = event.target.files?.[0];
               const session = serverSessions.data?.find((candidate) => candidate.uploadSessionId === resumeTarget);
@@ -146,12 +146,12 @@ export function UploadCenterPage() {
               }
               const id = uploads.resume(session, file);
               if (!id) {
-                window.alert("The selected file does not match the original name and size.");
+                window.alert(t("jobs.uploadCenter.mismatch"));
               }
             }}
           />
-          <StatusMessage tone="info" title="About resumption">
-            Browsers cannot continue an upload after every tab is closed; file bytes are never persisted in the browser. Re-selecting the same file resumes from the chunks the server already holds.
+          <StatusMessage tone="info" title={t("jobs.uploadCenter.aboutTitle")}>
+            {t("jobs.uploadCenter.aboutBody")}
           </StatusMessage>
         </Card>
       </div>

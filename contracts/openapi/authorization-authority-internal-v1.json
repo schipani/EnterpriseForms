@@ -4866,6 +4866,21 @@
           }
         }
       },
+      "CodedText": {
+        "required": [
+          "code",
+          "parameters"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object"
+          }
+        }
+      },
       "CommandStatus": {
         "enum": [
           "Pending",
@@ -7749,6 +7764,21 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "consequence_items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodedText"
+            }
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -8149,6 +8179,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -8747,6 +8783,15 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "warning_items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodedText"
+            }
           }
         }
       },
@@ -8895,6 +8940,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9089,6 +9140,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9162,6 +9219,12 @@
             "type": "string"
           },
           "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detail_code": {
             "type": [
               "null",
               "string"
@@ -9377,6 +9440,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9875,6 +9944,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9988,6 +10063,15 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "warning_items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodedText"
+            }
           }
         }
       },
@@ -10136,6 +10220,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -10739,6 +10829,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11445,6 +11541,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidence_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11503,6 +11605,21 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "consequence_items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodedText"
+            }
+          },
+          "evidence_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11636,6 +11753,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidence_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11803,6 +11926,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11966,6 +12095,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidence_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -12021,6 +12156,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidence_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -12065,6 +12206,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidence_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -12686,6 +12833,12 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "coverage_statement_code": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14378,6 +14531,21 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "consequence_items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodedText"
+            }
+          },
+          "approval_assurance_mode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

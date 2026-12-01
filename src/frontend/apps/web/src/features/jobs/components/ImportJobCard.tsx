@@ -8,10 +8,10 @@ import {
   ACTIVE_IMPORT_PHASES,
   DryRunSummary,
   ExecutionCounts,
-  IMPORT_PAUSE_STATEMENT,
   ImportReportLinks,
   importErrorMessage,
   importKeys,
+  importPauseStatement,
   importRunnerStopText,
   importStateLabel,
   importStateTone,
@@ -23,6 +23,7 @@ import {
   useImportRunner,
   useImportRunnerEntry,
 } from "../../imports";
+import { useText } from "../i18n";
 
 /**
  * One import on PG-026 (WP-0 §3.2, §3.12; AC-C13-19): its own query and refresh button (ADR-PB-007), the state announced politely, the
@@ -31,6 +32,7 @@ import {
  * keyed by the organization, so a tenant switch never shows another organization's import.
  */
 export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
+  const t = useText();
   const formatter = useFormatter();
   const api = useApi();
   const session = useSession();
@@ -112,36 +114,36 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
   return (
     <Card
       as="article"
-      aria-label={`${title}, created ${created}`}
+      aria-label={t("jobs.card.label", { title, created })}
       title={
         <span ref={headingRef} tabIndex={-1} className="rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
           {title}
         </span>
       }
       actions={
-        <Button size="sm" variant="secondary" aria-label={`Refresh ${title} created ${created}`} busy={query.isFetching} onClick={() => void query.refetch()}>
-          Refresh
+        <Button size="sm" variant="secondary" aria-label={t("jobs.card.refreshLabel", { title, created })} busy={query.isFetching} onClick={() => void query.refetch()}>
+          {t("jobs.card.refresh")}
         </Button>
       }
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge tone={importStateTone(job.importJobState)}>{importStateLabel(job.importJobState)}</Badge>
-        <span className="text-muted">Created {created}</span>
-        <span className="text-muted">· {String(job.itemCount)} {Number(job.itemCount) === 1 ? "record" : "records"} in the file</span>
+        <span className="text-muted">{t("jobs.card.created", { created })}</span>
+        <span className="text-muted">· {t("jobs.importCard.itemsInFile", { count: Number(job.itemCount) })}</span>
       </div>
       <p className="sr-only" role="status" aria-live="polite">
-        {`${title}: ${importStateLabel(job.importJobState)}${stoppedHere ? ", stopped in this tab" : pausedHere ? ", paused in this tab" : paused ? ", paused" : ""}`}
+        {t(stoppedHere ? "jobs.card.statusStoppedHere" : pausedHere ? "jobs.card.statusPausedHere" : paused ? "jobs.card.statusPaused" : "jobs.card.status", { title, state: importStateLabel(job.importJobState) })}
       </p>
 
-      {!terminal ? <p className="text-sm">{IMPORT_PAUSE_STATEMENT}</p> : null}
+      {!terminal ? <p className="text-sm">{importPauseStatement()}</p> : null}
 
       {preApproval ? (
         <div className="flex flex-col gap-2">
           {job.dryRunCompletedOn ? <DryRunSummary job={job} /> : null}
-          <p className="text-sm">{job.importJobState === "ReviewRequired" ? "Possible duplicates need your choice before you can approve." : "Nothing has been imported yet. Continue in the Import Center to map, run the dry run and approve."}</p>
+          <p className="text-sm">{job.importJobState === "ReviewRequired" ? t("jobs.importCard.reviewRequired") : t("jobs.importCard.notApproved")}</p>
           <div>
             <Link to="/app/imports/new" search={{ job: id }} className="inline-flex min-h-11 items-center underline underline-offset-4">
-              Continue in the Import Center
+              {t("jobs.importCard.continueInCenter")}
             </Link>
           </div>
         </div>
@@ -149,20 +151,20 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
 
       {executable ? (
         <div className="flex flex-col gap-2">
-          <ProgressBar label="Records imported" value={Number(job.committedItemCount)} max={Number(job.validItemCount)} />
+          <ProgressBar label={t("jobs.importCard.progressLabel")} value={Number(job.committedItemCount)} max={Number(job.validItemCount)} />
           <ExecutionCounts job={job} />
-          {job.expiresOn ? <p className="text-sm text-muted">The approval expires {formatter.instant(job.expiresOn)}.</p> : null}
-          {entry?.phase === "waiting-for-other-tab" ? <p className="text-sm">Being imported in another tab of this browser.</p> : null}
+          {job.expiresOn ? <p className="text-sm text-muted">{t("jobs.importCard.approvalExpires", { time: formatter.instant(job.expiresOn) })}</p> : null}
+          {entry?.phase === "waiting-for-other-tab" ? <p className="text-sm">{t("jobs.importCard.otherTab")}</p> : null}
           {entry?.phase === "backing-off" && entry.consecutiveFailures > 0 && entry.nextAttemptAt ? (
-            <p className="text-sm">A service was unavailable, so the import paused. Trying again at {formatter.instant(entry.nextAttemptAt, "time", { seconds: true })}.</p>
+            <p className="text-sm">{t("jobs.importCard.backingOff", { time: formatter.instant(entry.nextAttemptAt, "time", { seconds: true }) })}</p>
           ) : null}
           {stoppedHere ? (
             <StatusMessage
               tone="warning"
-              title="Stopped in this tab"
+              title={t("jobs.card.stoppedHereTitle")}
               actions={
                 <Button size="sm" onClick={continueHere}>
-                  Continue here
+                  {t("jobs.card.continueHere")}
                 </Button>
               }
             >
@@ -172,35 +174,35 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
           {pausedHere ? (
             <StatusMessage
               tone="info"
-              title="Paused in this tab"
+              title={t("jobs.card.pausedHereTitle")}
               actions={
                 <Button size="sm" onClick={continueHere}>
-                  Continue here
+                  {t("jobs.card.continueHere")}
                 </Button>
               }
             >
-              Nothing is cancelled. The approval keeps expiring while the import is paused.
+              {t("jobs.importCard.pausedHereBody")}
             </StatusMessage>
           ) : null}
           {paused ? (
             <StatusMessage
               tone="warning"
-              title="Paused — open EnterpriseForms to continue"
+              title={t("jobs.card.pausedTitle")}
               actions={
                 resumeRequired ? (
                   <Button size="sm" onClick={() => setResumeOpen(true)}>
-                    Resume here
+                    {t("jobs.card.resumeHere")}
                   </Button>
                 ) : null
               }
             >
-              {resumeRequired ? "This import was approved in another session (another browser, device or sign-in). Resume it here to continue; it needs a fresh confirmation." : "Nothing in this browser is importing it right now. It resumes from the last committed record."}
+              {resumeRequired ? t("jobs.importCard.resumeRequiredBody") : t("jobs.importCard.pausedBody")}
             </StatusMessage>
           ) : null}
           {runnerActive ? (
             <div>
               <Button size="sm" variant="secondary" onClick={pauseHere}>
-                Pause
+                {t("jobs.card.pause")}
               </Button>
             </div>
           ) : null}
@@ -210,12 +212,12 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
       {terminal ? (
         <div className="flex flex-col gap-2">
           {job.approvedOn ? <ExecutionCounts job={job} /> : null}
-          {job.importJobState === "Completed" ? <StatusMessage announce={false} tone="success" title="The import completed">Every approved record was imported as a draft.</StatusMessage> : null}
-          {job.importJobState === "PartiallyCompleted" ? <StatusMessage announce={false} tone="warning" title="The import partially completed">Some records or documents were not imported. The report lists every row.</StatusMessage> : null}
-          {job.importJobState === "Failed" ? <StatusMessage announce={false} tone="danger" title="The import failed">{importStopText(reason)}</StatusMessage> : null}
-          {job.importJobState === "Cancelled" ? <StatusMessage announce={false} tone="info" title="The import was cancelled">{importStopText("CANCELLED")}</StatusMessage> : null}
-          {job.importJobState === "Stale" ? <StatusMessage announce={false} tone="warning" title="The form changed">{importStopText("IMPORT_FORM_VERSION_CHANGED")}</StatusMessage> : null}
-          {job.importJobState === "Quarantined" ? <StatusMessage announce={false} tone="danger" title="Stopped for an integrity check">{importStopText("INTEGRITY_VERIFICATION_FAILED")}</StatusMessage> : null}
+          {job.importJobState === "Completed" ? <StatusMessage announce={false} tone="success" title={t("jobs.importCard.completedTitle")}>{t("jobs.importCard.completedBody")}</StatusMessage> : null}
+          {job.importJobState === "PartiallyCompleted" ? <StatusMessage announce={false} tone="warning" title={t("jobs.importCard.partialTitle")}>{t("jobs.importCard.partialBody")}</StatusMessage> : null}
+          {job.importJobState === "Failed" ? <StatusMessage announce={false} tone="danger" title={t("jobs.importCard.failedTitle")}>{importStopText(reason)}</StatusMessage> : null}
+          {job.importJobState === "Cancelled" ? <StatusMessage announce={false} tone="info" title={t("jobs.importCard.cancelledTitle")}>{importStopText("CANCELLED")}</StatusMessage> : null}
+          {job.importJobState === "Stale" ? <StatusMessage announce={false} tone="warning" title={t("jobs.importCard.staleTitle")}>{importStopText("IMPORT_FORM_VERSION_CHANGED")}</StatusMessage> : null}
+          {job.importJobState === "Quarantined" ? <StatusMessage announce={false} tone="danger" title={t("jobs.importCard.quarantinedTitle")}>{importStopText("INTEGRITY_VERIFICATION_FAILED")}</StatusMessage> : null}
         </div>
       ) : null}
 
@@ -224,7 +226,7 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
       {!terminal ? (
         <div>
           <Button size="sm" variant="secondary" onClick={() => setConfirmCancel(true)}>
-            Cancel import
+            {t("jobs.importCard.cancel")}
           </Button>
         </div>
       ) : null}
@@ -232,17 +234,17 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
       <Dialog
         open={confirmCancel}
         onOpenChange={(next) => !next && setConfirmCancel(false)}
-        title="Cancel this import?"
+        title={t("jobs.importCard.cancelTitle")}
         returnFocusTo={returnFocusTo}
-        description="Its approval is withdrawn at once and processing stops at the next record. Records already imported stay; nothing is rolled back."
+        description={t("jobs.importCard.cancelDescription")}
         locked={cancel.isPending}
         footer={
           <>
             <Button variant="secondary" disabled={cancel.isPending} onClick={() => setConfirmCancel(false)}>
-              Keep it
+              {t("jobs.card.keepIt")}
             </Button>
             <Button variant="danger" busy={cancel.isPending} onClick={() => cancel.mutate()}>
-              Cancel import
+              {t("jobs.importCard.cancel")}
             </Button>
           </>
         }
@@ -252,9 +254,7 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
             {importErrorMessage(cancel.error).detail}
           </StatusMessage>
         ) : (
-          <p className="text-sm">
-            {title}, created {created}.
-          </p>
+          <p className="text-sm">{t("jobs.card.dialogSubject", { title, created })}</p>
         )}
       </Dialog>
 
@@ -266,26 +266,26 @@ export function ImportJobCard({ initial }: { initial: ImportJobResponse }) {
             setResumeStepUp(false);
           }
         }}
-        title="Resume this import here?"
+        title={t("jobs.importCard.resumeTitle")}
         returnFocusTo={returnFocusTo}
-        description="The approval moves to this session; the session that approved it can no longer continue it. The records, the mapping and the dry run stay exactly as approved."
+        description={t("jobs.importCard.resumeDescription")}
         locked={resume.isPending}
         footer={
           <>
             <Button variant="secondary" disabled={resume.isPending} onClick={() => setResumeOpen(false)}>
-              Not now
+              {t("jobs.card.notNow")}
             </Button>
             <Button busy={resume.isPending} disabled={!resumeStepUp} onClick={() => resume.mutate()}>
-              Resume here
+              {t("jobs.card.resumeHere")}
             </Button>
           </>
         }
       >
         <Checkbox
-          label="Confirm with the development-only step-up"
+          label={t("jobs.card.stepUpLabel")}
           checked={resumeStepUp}
           onCheckedChange={setResumeStepUp}
-          helpText="Resuming an import needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses until passkey step-up is available."
+          helpText={t("jobs.importCard.stepUpHelp")}
         />
         {resume.isError ? (
           <StatusMessage tone="danger" title={importErrorMessage(resume.error).title}>

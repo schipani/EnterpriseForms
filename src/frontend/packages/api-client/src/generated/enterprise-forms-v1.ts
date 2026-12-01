@@ -3941,6 +3941,8 @@ export interface components {
             /** Format: int32 */
             activeSearchApprovalCount: number | string;
             coverageStatement: string;
+            /** @default PROTECTION_ATTESTATION_COVERAGE */
+            coverageStatementCode: string;
         };
         FieldProtectionMigrationResponse: {
             /** Format: uuid */

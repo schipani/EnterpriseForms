@@ -1,5 +1,6 @@
 import type { FormDefinitionDetailResponse, ImportColumnMapping, ImportParsingPresets, ImportSavedMappingResponse, UpdateImportMappingRequest } from "@enterpriseforms/api-client";
 import { topLevelFieldElements, tryParseLayout } from "@enterpriseforms/form-renderer";
+import { t } from "../i18n";
 
 /**
  * Phase C13 mapping model (WP-0 §3.2 step 3, OD-C13-8): the target fields of the form's current published version, each with its type,
@@ -72,18 +73,27 @@ export function targetCatalog(detail: FormDefinitionDetailResponse): TargetCatal
 /** One CSV column's explicit choice: unset until the importer chooses. */
 export type ColumnChoice = { kind: "unset" } | { kind: "field"; fieldKey: string } | { kind: "do-not-import" } | { kind: "source-record-key" };
 
+/** CSV date presets: the stored value is the pattern the server parses; the sample shows the pattern, never a localized date. */
 export const DATE_PRESETS = [
-  { value: "yyyy-MM-dd", label: "2026-11-29 (year-month-day)" },
-  { value: "dd/MM/yyyy", label: "29/11/2026 (day/month/year)" },
-  { value: "MM/dd/yyyy", label: "11/29/2026 (month/day/year)" },
+  { value: "yyyy-MM-dd", key: "imports.datePreset.ymd", sample: "2026-11-29" },
+  { value: "dd/MM/yyyy", key: "imports.datePreset.dmy", sample: "29/11/2026" },
+  { value: "MM/dd/yyyy", key: "imports.datePreset.mdy", sample: "11/29/2026" },
 ] as const;
 
+/** CSV number presets: the stored value is the parsing culture; the sample shows how a number is written in the file. */
 export const NUMBER_PRESETS = [
-  { value: "Invariant", label: "1234.56 (decimal point, no grouping)" },
-  { value: "en-CA", label: "1,234.56 (English, Canada)" },
-  { value: "fr-CA", label: "1 234,56 (French, Canada)" },
-  { value: "de-DE", label: "1.234,56 (German)" },
+  { value: "Invariant", key: "imports.numberPreset.Invariant", sample: "1234.56" },
+  { value: "en-CA", key: "imports.numberPreset.en-CA", sample: "1,234.56" },
+  { value: "fr-CA", key: "imports.numberPreset.fr-CA", sample: "1 234,56" },
+  { value: "de-DE", key: "imports.numberPreset.de-DE", sample: "1.234,56" },
 ] as const;
+
+/** The select options of the CSV presets, labelled in the rendered language. */
+type ParsingPreset = { readonly value: string; readonly key: (typeof DATE_PRESETS)[number]["key"] | (typeof NUMBER_PRESETS)[number]["key"]; readonly sample: string };
+
+export function presetOptions(presets: readonly ParsingPreset[]): { value: string; label: string }[] {
+  return presets.map((preset) => ({ value: preset.value, label: t(preset.key, { sample: preset.sample }) }));
+}
 
 export interface MappingDraft {
   format: string;
@@ -112,13 +122,10 @@ export function mappingProblems(draft: MappingDraft, unconfirmedKeys: number): M
   return problems;
 }
 
-export const MAPPING_PROBLEM_TEXT: Record<MappingProblem, string> = {
-  "column-unset": "Choose a field, Do not import or the source record key for every column.",
-  "field-twice": "Each field can receive one column only.",
-  "key-twice": "Choose at most one source record key column.",
-  "team-missing": "Choose the team that will own the imported records.",
-  "keys-unconfirmed": "Mark every source key that is not a field of the form as Do not import.",
-};
+/** The sentence for a mapping problem, in the rendered language. */
+export function mappingProblemText(problem: MappingProblem): string {
+  return t(`imports.mappingProblem.${problem}`);
+}
 
 export function mappingRequest(draft: MappingDraft): UpdateImportMappingRequest {
   const csv = draft.format === "Csv";

@@ -8,7 +8,9 @@ namespace EnterpriseForms.PlatformConsole.Features.Session;
 
 public sealed record DevelopmentOperatorOption(string SubjectIdentifier, string DisplayName, string IssuerUri);
 
-public sealed record DevelopmentOperatorList(IReadOnlyList<DevelopmentOperatorOption> Operators, string AuthenticationMode, string EnvironmentNotice);
+/// <summary>C14 (R-CONSOLE-2): <c>AuthenticationModeCode</c> and <c>EnvironmentNoticeCode</c> are rendered by the Console; the sentences are deprecated English fallbacks.</summary>
+public sealed record DevelopmentOperatorList(IReadOnlyList<DevelopmentOperatorOption> Operators, string AuthenticationMode, string EnvironmentNotice,
+    string AuthenticationModeCode = SessionEndpoints.AuthenticationModeCode, string EnvironmentNoticeCode = SessionEndpoints.EnvironmentNoticeCode);
 
 public sealed record DevelopmentLoginRequest(string SubjectIdentifier);
 
@@ -26,7 +28,13 @@ public sealed record ConsoleSessionView(
     string EnvironmentNotice,
     string CsrfToken,
     DateTimeOffset IdleExpiresOn,
-    DateTimeOffset AbsoluteExpiresOn);
+    DateTimeOffset AbsoluteExpiresOn,
+    string AuthenticationModeCode = SessionEndpoints.AuthenticationModeCode,
+    string EnvironmentNoticeCode = SessionEndpoints.EnvironmentNoticeCode)
+{
+    /// <summary>C14: the stable evidence assurance mode (SyntheticDevelopment or None); <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
+    public string? EvidenceAssuranceMode => AuthorizationAuthority.Contracts.V1.AssuranceModes.Of(EvidenceAssurance);
+}
 
 /// <summary>
 /// Development authentication (Development/Testing only; the host refuses other environments). The browser names ONE configured
@@ -38,6 +46,12 @@ public static class SessionEndpoints
 {
     public const string AuthenticationMode = "SyntheticDevelopment (development operator selection; not production authentication)";
     public const string EnvironmentNotice = "Development operators: approvals made here are synthetic and are not two-person evidence.";
+
+    /// <summary>C14: the authentication mode code (the Console renders it; <see cref="AuthenticationMode"/> is a deprecated fallback).</summary>
+    public const string AuthenticationModeCode = "SyntheticDevelopment";
+
+    /// <summary>C14: the environment notice code (the Console renders it; <see cref="EnvironmentNotice"/> is a deprecated fallback).</summary>
+    public const string EnvironmentNoticeCode = "DEVELOPMENT_OPERATORS_SYNTHETIC";
 
     public static IEndpointRouteBuilder MapSessionEndpoints(this IEndpointRouteBuilder endpoints)
     {

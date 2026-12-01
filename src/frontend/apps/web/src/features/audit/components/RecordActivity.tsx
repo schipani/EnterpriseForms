@@ -2,13 +2,16 @@ import { presentError, useApi } from "@enterpriseforms/app-runtime";
 import { Button, LoadingBlock, StatusMessage } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
+import { AuditStatement } from "../i18n/auditCodes";
 import { ActivityTimeline } from "./ActivityTimeline";
 
 export function RecordActivity({ formRecordId }: { formRecordId: string }) {
   const api = useApi();
+  const t = useText();
   const activity = useQuery({ queryKey: ["audit", "record", formRecordId], queryFn: () => api.audit.record(formRecordId).then((r) => r.result) });
   if (activity.isPending) {
-    return <LoadingBlock label="Loading activity" />;
+    return <LoadingBlock label={t("audit.activity.loading")} />;
   }
   if (activity.isError) {
     // Expected refusal (the person can't read the whole record, e.g. a field-share recipient who opened the address directly,
@@ -16,8 +19,8 @@ export function RecordActivity({ formRecordId }: { formRecordId: string }) {
     const refusal = presentError(activity.error);
     if (refusal.status === 404 || refusal.status === 403) {
       return (
-        <StatusMessage tone="info" title="Activity isn't available for this record">
-          The activity log is shown to people who can see the whole record. Your access to this record is limited to what was shared with you.
+        <StatusMessage tone="info" title={t("audit.activity.unavailableTitle")}>
+          {t("audit.activity.unavailableBody")}
         </StatusMessage>
       );
     }
@@ -26,11 +29,11 @@ export function RecordActivity({ formRecordId }: { formRecordId: string }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <StatusMessage tone="info" title="Trust note">
-          {activity.data.trustNote}
+        <StatusMessage tone="info" title={t("audit.activity.trustNoteTitle")}>
+          <AuditStatement text={activity.data.trustNote} />
         </StatusMessage>
         <Button size="sm" variant="secondary" busy={activity.isFetching} onClick={() => void activity.refetch()}>
-          Refresh
+          {t("audit.common.refresh")}
         </Button>
       </div>
       <ActivityTimeline events={activity.data.events} />

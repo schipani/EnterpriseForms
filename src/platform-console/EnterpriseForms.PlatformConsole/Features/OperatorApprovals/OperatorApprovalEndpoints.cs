@@ -18,7 +18,11 @@ public sealed record ApprovalStatusView(
     string? RefusalDetail,
     string StatementSha256,
     string EvidenceAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    /// <summary>C14: the stable evidence assurance mode (SyntheticDevelopment or None); <c>EvidenceAssurance</c> is its deprecated English explanation.</summary>
+    public string? EvidenceAssuranceMode => AuthorizationAuthority.Contracts.V1.AssuranceModes.Of(EvidenceAssurance);
+}
 
 /// <summary>
 /// PG-070 "Operator approvals" API (feature owner: Platform administration / Security). Every endpoint needs a live console session
