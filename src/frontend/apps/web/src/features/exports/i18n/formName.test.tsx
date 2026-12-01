@@ -1,7 +1,7 @@
 import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
 import { render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { FormName, formNameText, selectFormName } from "./formName";
+import { FormName, formNameOption, formNameText, selectFormName } from "./formName";
 
 /** C14 §3.5/§3.6 (AC-C14-05, AC-C14-19): form names by the §4F chain, marked with the language actually shown. */
 
@@ -44,6 +44,8 @@ describe("exports form names", () => {
     expect(english!.getAttribute("lang")).toBe("en");
     expect(formNameText("Accused", "en", translations)).toBe("Prévenu");
     expect(formNameText("Accused")).toBe("Accused");
+    expect(formNameOption("المتهم", "ar", {})).toEqual({ label: "المتهم", textValue: "المتهم", lang: "ar", dir: "rtl" });
+    expect(formNameOption("Accused")).toEqual({ label: "Accused", textValue: "Accused" });
   });
 
   it("starts from the language preference, not the interface language: a Spanish preference shows the Spanish name", () => {

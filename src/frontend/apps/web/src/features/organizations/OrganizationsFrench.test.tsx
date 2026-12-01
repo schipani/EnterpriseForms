@@ -22,7 +22,8 @@ const { OrganizationLayout, organizationNavigation } = await import("./component
 const { OverviewAggregateCards, SecurityAdministratorsOverviewCard } = await import("./components/OverviewCards");
 const { OwnerRecoveryNotice } = await import("./components/OwnerRecoveryNotice");
 const { OrganizationTextSizeCard } = await import("./components/OrganizationTextSizeCard");
-const { BrandingPage } = await import("./pages/BrandingPage");
+const { BrandingPage, SaveFailure } = await import("./pages/BrandingPage");
+const { OperationError } = await import("@enterpriseforms/app-runtime");
 
 const branding = {
   organizationDisplayName: "Northwind",
@@ -65,6 +66,17 @@ beforeEach(() => {
 afterEach(() => resetLanguageSource());
 
 describe("organizations in French", () => {
+  it("renders the server contrast refusal by its reason and server pair key, with a plural count", () => {
+    const refusal = (pairKey: string, failedPairCount: number) => new OperationError({ type: "failed", operationId: "op", status: 422, errorCode: "THEME_CONTRAST_FAILED", retryable: false, problem: { title: "THEME_CONTRAST_FAILED", detail: "English detail", reason: "CONTRAST_PAIR_BELOW_MINIMUM", reason_parameters: { pairKey, ratio: 2.5, required: 4.5, failedPairCount } } as never });
+    const { container, rerender } = render(<SaveFailure error={refusal("secondaryButtonBorderSurface", 2)} />);
+    expect(container).toHaveTextContent(/bordure du bouton secondaire par rapport à la surface/);
+    expect(container).toHaveTextContent(/(2 paires échouent)/);
+    expect(container).not.toHaveTextContent("English detail");
+    rerender(<SaveFailure error={refusal("somethingNew", 1)} />);
+    expect(container).toHaveTextContent(/somethingNew/);
+    expect(container).toHaveTextContent(/(1 paire échoue)/);
+  });
+
   it("labels the administration navigation in French with stable, language-independent ids", () => {
     render(
       <OrganizationLayout title="Vue d'ensemble">

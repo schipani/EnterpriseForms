@@ -268,4 +268,11 @@ export const fr = {
   "organizations.overview.code.AUTHORITY_ROSTER_UNAVAILABLE": "La liste de l'autorité d'autorisation n'est pas disponible",
   "organizations.overview.code.BUSINESS_PROJECTION_AND_AUTHORITY_ROSTER_UNAVAILABLE": "La projection métier n'a pas pu être lue ; la liste de l'autorité d'autorisation n'est pas disponible",
   "organizations.overview.code.PASSWORDLESS_FEDERATED_FIDO2_NOT_ENFORCED": "La connexion est déléguée au fournisseur d'identité de l'organisation ; aucun mot de passe d'application n'existe. L'application exclusive de FIDO2 n'est pas configurée et ne pourra pas être activée avant la livraison de PB-08 (politique de fournisseur vérifiée et authentification renforcée).",
+  "organizations.branding.serverContrastFailure": {"one":"Le contraste « {pair} » est de {ratio}:1 ; au moins {required}:1 est requis ({count} paire échoue).","other":"Le contraste « {pair} » est de {ratio}:1 ; au moins {required}:1 est requis ({count} paires échouent)."},
+  "organizations.branding.serverPair.primaryButtonText": "texte du bouton principal",
+  "organizations.branding.serverPair.primaryButtonBoundarySurface": "bord du bouton principal par rapport à la surface",
+  "organizations.branding.serverPair.primaryButtonBoundaryPage": "bord du bouton principal par rapport à la page",
+  "organizations.branding.serverPair.secondaryButtonText": "texte du bouton secondaire",
+  "organizations.branding.serverPair.secondaryButtonBorderSurface": "bordure du bouton secondaire par rapport à la surface",
+  "organizations.branding.serverPair.secondaryButtonBorderBackground": "bordure du bouton secondaire par rapport à son arrière-plan",
 } as const satisfies Translation<typeof en>;
