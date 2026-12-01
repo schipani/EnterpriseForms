@@ -229,6 +229,12 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
     /// RevokeImport (cancel, failure, expiry, abandonment): the requester (user assertion) or the business workload alone (the sweeper).
     /// Revoke-only and final: an already revoked authorization keeps its first reason; nothing is granted or restored. Journal
     /// <c>ImportAuthorizationRevoked</c>.
+    /// <para>
+    /// C-226 (C13 R10): the reason must be one of the closed <see cref="ImportRevocationReasons"/> permitted for the revoker (the requester:
+    /// cancelled, completed, approval not bound, stopped; the workload: expired, stopped); any other is refused before anything is read. The
+    /// Authority records it only when its own facts support it (<see cref="ImportRevocationReasons.Recorded"/>), so a hostile BusinessDb cannot
+    /// choose the reason in the journal. The journal also records the Authority-held approved, registered and first-committed counts.
+    /// </para>
     /// </summary>
     public async Task<ImportAuthorizationRevocation> RevokeAsync(VerifiedActor? actor, RevokeImportRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
@@ -236,6 +242,11 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         if ((request.ImportAuthorizationId is null) == (request.ImportJobId is null) || !ReasonCodePattern().IsMatch(request.ReasonCode ?? string.Empty))
         {
             throw AuthorityException.Invalid("exactly one of import_authorization_id and import_job_id, and an upper-case reason_code, are required");
+        }
+
+        if (!ImportRevocationReasons.IsPermitted(actor is null ? ImportRevokers.BusinessWorkload : ImportRevokers.Requester, request.ReasonCode))
+        {
+            throw AuthorityException.Invalid("reason_code is not a revocation reason permitted for this revoker");
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -267,13 +278,16 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
         }
 
         var now = clock.GetUtcNow();
+        var registered = await scope.ImportAuthorizations.CountRegisteredItemsAsync(authorization.ImportAuthorizationId, cancellationToken).ConfigureAwait(false);
+        var firstContent = await scope.ImportAuthorizations.CountFirstContentItemsAsync(authorization.ImportAuthorizationId, cancellationToken).ConfigureAwait(false);
+        var reason = ImportRevocationReasons.Recorded(request.ReasonCode!, now, authorization.AuthorizationExpiresOn, registered);
         authorization.AuthorizationRevokedOn = now;
-        authorization.AuthorizationRevocationReasonCode = request.ReasonCode;
+        authorization.AuthorizationRevocationReasonCode = reason;
         authorization.AuthorizationRevokedByName = revoker;
         AuditJournal.Append(scope, locked, ImportJournalKinds.Revoked, new RevokedBody(authorization.ImportAuthorizationId, authorization.ImportJobId, authorization.RequestedByAuthorityUserId,
-            request.ReasonCode!, revoker, correlationId), clock);
+            reason, revoker, correlationId, authorization.ApprovedItemCount, registered, firstContent), clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new ImportAuthorizationRevocation(authorization.ImportAuthorizationId, authorization.ImportJobId, now, request.ReasonCode!, false, correlationId);
+        return new ImportAuthorizationRevocation(authorization.ImportAuthorizationId, authorization.ImportJobId, now, reason, false, correlationId);
     }
 
     /// <summary>
@@ -588,7 +602,8 @@ public sealed partial class ImportAuthorizationService(IAuthorityStore store, Ti
 
     private sealed record ReboundBody(Guid ImportAuthorizationId, Guid ImportJobId, Guid AuthorityUserId, int SessionRebindCount, bool ExpiryExtended, DateTimeOffset ExpiresOn, long AuthorizationRevision, Guid CorrelationId);
 
-    private sealed record RevokedBody(Guid ImportAuthorizationId, Guid ImportJobId, Guid AuthorityUserId, string RevocationReason, string RevokedBy, Guid CorrelationId);
+    private sealed record RevokedBody(Guid ImportAuthorizationId, Guid ImportJobId, Guid AuthorityUserId, string RevocationReason, string RevokedBy, Guid CorrelationId,
+        int ApprovedItemCount, int RegisteredItemCount, int FirstContentCommittedItemCount);
 
     private sealed record RefusedBody(Guid? ImportAuthorizationId, Guid ImportJobId, Guid AuthorityUserId, string ImportOperation, string RefusalReason, int? ItemCount, int? FormCount, long AuthorizationRevision, Guid CorrelationId);
 }

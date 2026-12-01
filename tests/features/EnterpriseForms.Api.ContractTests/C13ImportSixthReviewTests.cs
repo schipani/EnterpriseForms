@@ -26,7 +26,7 @@ namespace EnterpriseForms.Api.ContractTests;
 /// <item>m1: a completion whose revocation committed at the Authority but whose answer was lost completes the job (from the Authority-held
 /// COMPLETED reason) instead of failing it.</item>
 /// <item>m2: a job whose reconciliation stops on an integrity failure leaves the queue only once its own authorization is revoked.</item>
-/// <item>m3: the sweeper revokes with the job's own (sanitized) reason. m4: an authorization the evidence already shows revoked is not revoked
+/// <item>m3 (superseded by C-226, C13 R10): the sweeper revokes with the fixed reason STOPPED, never the job's own BusinessDb reason. m4: an authorization the evidence already shows revoked is not revoked
 /// again. m5: a refused create path that committed is corrected before its children are planned. m6: an unconfirmable revocation is
 /// escalated per job.</item>
 /// </list>
@@ -195,7 +195,7 @@ public sealed class C13ImportSixthReviewTests
     public void M1TheRevocationRulesNameTheJobAndRequireTheBoundAuthorization()
     {
         var job = new ImportJob { ImportJobId = Guid.CreateVersion7(), AuthorityImportAuthorizationId = Guid.CreateVersion7() };
-        var request = ImportRevocations.ForJob(C13ImportWorld.Organization, job, "IMPORT_EXPIRED");
+        var request = ImportRevocations.ForJob(C13ImportWorld.Organization, job, ImportRevocations.Expired);
         Assert.Null(request.ImportAuthorizationId);
         Assert.Equal(job.ImportJobId, request.ImportJobId);
 
@@ -250,7 +250,7 @@ public sealed class C13ImportSixthReviewTests
     {
         var world = new C13ImportWorld();
         var jobId = await ApprovedAsync(world, Rows(("a", "K1"), ("b", "K2")), "import-key-0001");
-        await world.Authority.RevokeAsWorkloadAsync(new AuthorityRevokeImportRequest(C13ImportWorld.Organization, null, jobId, "WITHDRAWN"), Ct);
+        await world.Authority.RevokeAsWorkloadAsync(new AuthorityRevokeImportRequest(C13ImportWorld.Organization, null, jobId, ImportRevocations.Stopped), Ct); // C-226: a permitted reason other than COMPLETED
         var failed = await Assert.ThrowsAsync<BusinessException>(() => AdvanceAsync(world, jobId));
         Assert.Equal(AuthorityImportErrorCodes.AuthorizationRevoked, failed.ErrorCode);
         Assert.Equal(ImportJobStates.Failed, Job(world, jobId).ImportJobState);
@@ -316,20 +316,16 @@ public sealed class C13ImportSixthReviewTests
         Assert.NotNull(Job(world, jobId).EvidenceReconciliationStoppedOn);
     }
 
-    // ------------------------------------------------------------------ m3: the job's own reason; m4: no revocation when already revoked
+    // ------------------------------------------------------------------ m3 (C-226): the fixed reason; m4: no revocation when already revoked
 
     [Fact]
-    public async Task M3TheSweeperRevokesWithTheJobsOwnSanitizedReason()
+    public async Task M3TheSweeperRevokesWithTheFixedStoppedReason()
     {
         var world = new C13ImportWorld();
         var jobId = await StoppedUnrevokedAsync(world);
         await world.Sweeper.SweepAsync(Ct);
-        Assert.Equal(AuthorityImportErrorCodes.FormVersionChanged, AuthorizationOf(world, jobId).RevocationReason);
-
-        Assert.Equal("STOPPED", ImportRevocations.Reason(null));
-        Assert.Equal("STOPPED", ImportRevocations.Reason("not a code"));
-        Assert.Equal("STOPPED", ImportRevocations.Reason(ImportRevocations.Completed));
-        Assert.Equal(ImportErrorCodes.Expired, ImportRevocations.Reason(ImportErrorCodes.Expired));
+        Assert.Equal(ImportRevocations.Stopped, AuthorizationOf(world, jobId).RevocationReason);
+        Assert.Contains((ImportRevocations.Stopped, true), world.Authority.RevocationRequests);
     }
 
     [Fact]

@@ -141,3 +141,47 @@ public static class ImportRevokers
     public const string Requester = "Requester";
     public const string BusinessWorkload = "BusinessWorkload";
 }
+
+/// <summary>
+/// C-226 (C13 R10): the closed set of import revocation reasons the Authority records. A reason names the trusted business code path that
+/// revoked (never a value read from BusinessDb); each revoker may send only its own paths' reasons; and the Authority records a reason only
+/// when its own facts support it, otherwise the neutral <see cref="Stopped"/>. The recorded reason is not a security decision input except
+/// <see cref="Completed"/>, which only the completion path sends.
+/// </summary>
+public static class ImportRevocationReasons
+{
+    /// <summary>The requester's own cancel request.</summary>
+    public const string Cancelled = "CANCELLED";
+
+    /// <summary>The import's completion step (the requester's run reached its end).</summary>
+    public const string Completed = "COMPLETED";
+
+    /// <summary>The business refused to bind an approval the Authority had just issued (recorded only while nothing is registered).</summary>
+    public const string ApprovalNotBound = "APPROVAL_NOT_BOUND";
+
+    /// <summary>The business ended the import before completion. Neutral: Authority evidence does not establish the business cause.</summary>
+    public const string Stopped = "STOPPED";
+
+    /// <summary>The workload's expiry path (recorded only when the Authority-held expiry has passed).</summary>
+    public const string Expired = "EXPIRED";
+
+    /// <summary>Whether <paramref name="revoker"/> may send <paramref name="reasonCode"/>.</summary>
+    public static bool IsPermitted(string revoker, string? reasonCode) => revoker switch
+    {
+        ImportRevokers.Requester => reasonCode is Cancelled or Completed or ApprovalNotBound or Stopped,
+        ImportRevokers.BusinessWorkload => reasonCode is Expired or Stopped,
+        _ => false,
+    };
+
+    /// <summary>
+    /// The reason the Authority records for a permitted <paramref name="reasonCode"/>: <see cref="Expired"/> only when
+    /// <paramref name="now"/> is at or after the Authority-held <paramref name="expiresOn"/>; <see cref="ApprovalNotBound"/> only while no
+    /// item is registered; otherwise <see cref="Stopped"/>. Every other permitted reason is recorded as sent.
+    /// </summary>
+    public static string Recorded(string reasonCode, DateTimeOffset now, DateTimeOffset expiresOn, int registeredItemCount) => reasonCode switch
+    {
+        Expired => now >= expiresOn ? Expired : Stopped,
+        ApprovalNotBound => registeredItemCount == 0 ? ApprovalNotBound : Stopped,
+        _ => reasonCode,
+    };
+}

@@ -259,7 +259,7 @@ public sealed class ImportExecutionService(
             try
             {
                 // Sixth AI review M1: by job, and the answer must be of the authorization the Authority just approved for this job.
-                await RevokeApprovalAsync(context, job, authorization, approvalIntegrity.ReasonCode).ConfigureAwait(false);
+                await RevokeApprovalAsync(context, job, authorization).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException or ImportIntegrityException)
             {
@@ -275,7 +275,7 @@ public sealed class ImportExecutionService(
         {
             try
             {
-                await RevokeApprovalAsync(context, job, authorization, "DRY_RUN_STALE").ConfigureAwait(false);
+                await RevokeApprovalAsync(context, job, authorization).ConfigureAwait(false);
             }
             catch (ImportIntegrityException ex)
             {
@@ -359,7 +359,7 @@ public sealed class ImportExecutionService(
             AuthorityImportRevocation revocation;
             try
             {
-                revocation = await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, "CANCELLED"), CancellationToken.None).ConfigureAwait(false);
+                revocation = await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, ImportRevocations.Cancelled), CancellationToken.None).ConfigureAwait(false);
             }
             catch (AuthorityClientException ex) when (!ex.Retryable && (ex.HttpStatusCode == 403 || (ex.HttpStatusCode == 404 && ex.ErrorCode == AuthorityImportErrorCodes.AuthorizationNotAvailable)))
             {
@@ -2111,7 +2111,7 @@ public sealed class ImportExecutionService(
         var revokedByCompletion = false;
         try
         {
-            (revoked, revokedByCompletion) = await RevokeQuietlyAsync(context, job, code, CancellationToken.None).ConfigureAwait(false);
+            (revoked, revokedByCompletion) = await RevokeQuietlyAsync(context, job, CancellationToken.None).ConfigureAwait(false);
         }
         catch (ImportIntegrityException ex)
         {
@@ -2254,10 +2254,11 @@ public sealed class ImportExecutionService(
 
     /// <summary>
     /// Sixth AI review M1: the revocation of an approval the Authority has just answered for this job but that the business did not bind (an
-    /// integrity failure at approval or a stale dry run): by job, and the answer must be of that authorization.
+    /// integrity failure at approval or a stale dry run): by job, and the answer must be of that authorization. C-226: with the fixed reason
+    /// <see cref="ImportRevocations.ApprovalNotBound"/> (the integrity reason stays in the job's own business-side state).
     /// </summary>
-    private async Task RevokeApprovalAsync(RequestContext context, ImportJob job, AuthorityImportAuthorization authorization, string reasonCode) =>
-        ImportRevocations.RequireOwn(job, await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, reasonCode), CancellationToken.None).ConfigureAwait(false),
+    private async Task RevokeApprovalAsync(RequestContext context, ImportJob job, AuthorityImportAuthorization authorization) =>
+        ImportRevocations.RequireOwn(job, await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, ImportRevocations.ApprovalNotBound), CancellationToken.None).ConfigureAwait(false),
             authorization.ImportAuthorizationId);
 
     /// <summary>
@@ -2269,9 +2270,9 @@ public sealed class ImportExecutionService(
     /// Seventh AI review F1: every refusal of this user's call — <c>IMPORT_AUTHORIZATION_NOT_AVAILABLE</c>, 403 <c>ACTOR_NOT_BOUND</c> when the
     /// importer's identity binding is disabled, an unbodied 403/404 — means nothing was revoked: not confirmed, never an integrity failure (the
     /// sweeper's workload revocation, which needs no identity binding, decides). <c>RevokedByCompletion</c> (F5): the answer says the job's own
-    /// completing step had already revoked it.
+    /// completing step had already revoked it. C-226: with the fixed reason <see cref="ImportRevocations.Stopped"/>, never the stop's own code.
     /// </summary>
-    private async Task<(bool Confirmed, bool RevokedByCompletion)> RevokeQuietlyAsync(RequestContext context, ImportJob job, string reasonCode, CancellationToken cancellationToken)
+    private async Task<(bool Confirmed, bool RevokedByCompletion)> RevokeQuietlyAsync(RequestContext context, ImportJob job, CancellationToken cancellationToken)
     {
         if (!ImportRevocations.MayHoldAuthorization(job))
         {
@@ -2281,7 +2282,7 @@ public sealed class ImportExecutionService(
         AuthorityImportRevocation revocation;
         try
         {
-            revocation = await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, reasonCode), cancellationToken).ConfigureAwait(false);
+            revocation = await imports.RevokeAsync(context.ToDelegatedUser(), ImportRevocations.ForJob(context.OrganizationId, job, ImportRevocations.Stopped), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is AuthorityClientException or HttpRequestException)
         {
