@@ -10,7 +10,7 @@ const translations = { fr: { formDefinitionName: "Prévenu" }, ar: { formDefinit
 afterEach(() => resetLanguageSource());
 
 describe("audit form names", () => {
-  it("selects the interface language, then a base/regional match, then en, then the source", () => {
+  it("selects the language preference, then a base/regional match, then en, then the source", () => {
     expect(selectFormName({ name: "Accused", sourceLanguage: "en", translations }, "fr")).toEqual({ text: "Prévenu", language: "fr" });
     expect(selectFormName({ name: "Accused", sourceLanguage: "en", translations }, "en")).toEqual({ text: "Accused", language: "en" });
     expect(selectFormName({ name: "Acusado", sourceLanguage: "es", translations: { en: { formDefinitionName: "Accused" } } }, "fr")).toEqual({ text: "Accused", language: "en" });
@@ -44,6 +44,17 @@ describe("audit form names", () => {
     expect(english!.getAttribute("lang")).toBe("en");
     expect(formNameText("Accused", "en", translations)).toBe("Prévenu");
     expect(formNameText("Accused")).toBe("Accused");
+  });
+
+  it("starts from the language preference, not the interface language: a Spanish preference shows the Spanish name", () => {
+    setLanguageSource({ getLanguage: () => "es", subscribe: () => () => undefined });
+    const { container } = render(<FormName name="Accused" sourceLanguage="en" translations={{ es: { formDefinitionName: "Acusado" }, fr: { formDefinitionName: "Prévenu" } }} />);
+    const bdi = container.querySelector("bdi")!;
+    expect(bdi.textContent).toBe("Acusado");
+    expect(bdi.getAttribute("lang")).toBe("es");
+    expect(formNameText("Accused", "en", { es: { formDefinitionName: "Acusado" } })).toBe("Acusado");
+    expect(selectFormName({ name: "Accused", sourceLanguage: "en", translations: { en: { formDefinitionName: "Other" }, fr: { formDefinitionName: "Prévenu" } } }, "es")).toEqual({ text: "Accused", language: "en" });
+    expect(selectFormName({ name: "Accused", sourceLanguage: "en", translations: { "pt": { formDefinitionName: "Acusado" } } }, "pt-BR")).toEqual({ text: "Acusado", language: "pt" });
   });
 
   it("marks an Arabic name shown as the source with dir=rtl", () => {

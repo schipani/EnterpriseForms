@@ -139,16 +139,10 @@ export const fr = {
   "audit.statement.COMMAND_TIMELINE_EVENT_TIME_ORDER": "Du plus récent au plus ancien selon l'heure de l'événement ; à heure égale, les lignes de commande précèdent les entrées du flux d'audit. Les heures sont celles de l'autorité d'autorisation, en UTC.",
   "audit.statement.COMMAND_TIMELINE_AUTHORITY_ROWS_UNVERIFIED": "Lu dans la propre base de données de l'autorité d'autorisation. Le type, l'état, la révision et les détails d'une commande sont lus dans la ligne de commande de l'autorité, qui n'est pas vérifiée cryptographiquement. « Appuyé par le journal » signifie qu'une entrée de journal nommant la commande a été trouvée (son flux, sa révision, son condensé et l'état de son archive sont affichés ; portée locale) : les champs de la ligne de commande ne sont pas comparés à cette entrée, et cette page ne revérifie pas la chaîne de hachage du journal. Les éléments « Ligne de commande seulement », comme la plupart des commandes refusées, n'ont pas d'entrée de ce genre : c'est normal et ce n'est pas un signe de falsification.",
   "audit.statement.COMMAND_TIMELINE_ACCESS_AUTHORITY_RECORDED": "Lu et servi par l'autorité d'autorisation après la consignation de cet accès ; la réception par votre navigateur n'est pas attestée.",
+  "audit.statement.RECORD_ACTIVITY_LOCAL_PROJECTION": "Projection locale de l'audit (ADR-SEC-2026-10-16-01). Le journal indépendant de l'autorité d'autorisation constitue la preuve de sécurité fiable ; les identifiants de commande des métadonnées des événements y renvoient.",
 
-  "audit.withheldPolicy.FREE_TEXT": "Texte libre — retenu en vertu de la politique (D8-67)",
-  "audit.withheldPolicy.DESIGN_LABEL": "Clé, libellé de champ ou de groupe, ou texte d'option — retenu en vertu de la politique (D8-67a)",
-  "audit.withheldPolicy.DESIGN_DIFF": "Détail d'une modification de conception ou de contenu — retenu en vertu de la politique (D8-67a)",
-  "audit.withheldPolicy.RECORD_SCOPE": "Portée du contenu de la fiche — retenue en vertu de la politique (D8-67)",
-  "audit.withheldPolicy.UNEXPECTED_SHAPE": "Valeur dont la forme n'est pas celle attendue — retenue",
 
   "audit.event.storedEvidenceLabel": "Description d'origine enregistrée (preuve, affichée sans modification dans sa langue d'origine) :",
-  "audit.metadata.booleanTrue": "Oui",
-  "audit.metadata.booleanFalse": "Non",
   "audit.actorName.FormerMember": "Ancien membre",
 
   "audit.receipt.None": "Aucun",

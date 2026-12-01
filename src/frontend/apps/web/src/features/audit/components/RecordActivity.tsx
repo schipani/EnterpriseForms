@@ -30,7 +30,7 @@ export function RecordActivity({ formRecordId }: { formRecordId: string }) {
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <StatusMessage tone="info" title={t("audit.activity.trustNoteTitle")}>
-          <AuditStatement text={activity.data.trustNote} />
+          <AuditStatement code={activity.data.trustNoteCode} text={activity.data.trustNote} />
         </StatusMessage>
         <Button size="sm" variant="secondary" busy={activity.isFetching} onClick={() => void activity.refetch()}>
           {t("audit.common.refresh")}

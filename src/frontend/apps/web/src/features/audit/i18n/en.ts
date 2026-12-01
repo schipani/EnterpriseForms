@@ -144,16 +144,10 @@ export const en = {
   "audit.statement.COMMAND_TIMELINE_EVENT_TIME_ORDER": "Newest first by event time; at an equal time, command rows come before audit-stream entries. Times are the Authorization Authority's, in UTC.",
   "audit.statement.COMMAND_TIMELINE_AUTHORITY_ROWS_UNVERIFIED": "Read from the Authorization Authority's own database. A command item's kind, state, revision and details are read from the Authority's command row, which is not cryptographically verified. \"Journal-backed\" means a journal entry naming the command was found (its stream, revision, digest and archive state are shown; local meaning): the command row's fields are not checked against that entry, and this page does not re-verify the journal's hash chain. \"Command row only\" items, such as most rejected commands, have no such entry: this is expected and is not a sign of tampering.",
   "audit.statement.COMMAND_TIMELINE_ACCESS_AUTHORITY_RECORDED": "Read and served by the Authorization Authority after it recorded this access; receipt by your browser is not attested.",
+  "audit.statement.RECORD_ACTIVITY_LOCAL_PROJECTION": "Local audit projection (ADR-SEC-2026-10-16-01). The independent Authorization Authority journal is the trusted security evidence; command ids in event metadata reference it.",
 
-  "audit.withheldPolicy.FREE_TEXT": "Free text — withheld by policy (D8-67)",
-  "audit.withheldPolicy.DESIGN_LABEL": "Field or group key, label or option text — withheld by policy (D8-67a)",
-  "audit.withheldPolicy.DESIGN_DIFF": "Design or content change detail — withheld by policy (D8-67a)",
-  "audit.withheldPolicy.RECORD_SCOPE": "Record content scope — withheld by policy (D8-67)",
-  "audit.withheldPolicy.UNEXPECTED_SHAPE": "Value not in the expected form — withheld",
 
   "audit.event.storedEvidenceLabel": "Original stored description (evidence, shown unaltered in its original language):",
-  "audit.metadata.booleanTrue": "Yes",
-  "audit.metadata.booleanFalse": "No",
   "audit.actorName.FormerMember": "Former member",
 
   "audit.receipt.None": "None",
