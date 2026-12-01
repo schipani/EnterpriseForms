@@ -55,6 +55,9 @@ export function errorReasonText(code: string, reason: string, parameters: Reason
     } else if (typeof value === "string" && type === "decimal" && /^-?\d+(\.\d+)?$/.test(value)) {
       // An invariant-culture decimal string: formatted in the rendered language (C14 phase 3).
       params[name] = formatCount(Number(value));
+    } else if (typeof value === "string" && type === "code") {
+      // A code parameter with a catalogued display (e.g. a contrast pair key) is shown by its name; other codes as given.
+      params[name] = errorText.lookup(`errors.parameter.${name}.${value}`, undefined, language) ?? value;
     } else {
       params[name] = value;
     }
