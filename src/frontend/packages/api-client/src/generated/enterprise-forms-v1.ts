@@ -433,6 +433,24 @@ export interface paths {
         patch: operations["RenameFormDefinition"];
         trace?: never;
     };
+    "/api/v1/form-definitions/{formDefinitionId}/name-translations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phase C14: the form-name translation map (name source language, source name and description, active per-language translations with source-changed flags). ETag "{nameTranslationsRevision}". Requires the Authority design permission on the form (404 otherwise). */
+        get: operations["GetFormNameTranslations"];
+        /** Phase C14: replaces the whole active form-name translation map in one transaction (inserts, updates, soft removal of unlisted languages) and may change the name source language (rows are kept). If-Match with the map ETag is required: 428 PRECONDITION_REQUIRED when missing, 412 PRECONDITION_FAILED when stale or when a concurrent write won. Requires the Authority design permission on the form (404 otherwise); 422 for an unsupported, repeated or source-language entry or an invalid text; audited (FORM_DEFINITION_TRANSLATIONS_UPDATED, language codes only). */
+        put: operations["ReplaceFormNameTranslations"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/form-definitions/{formDefinitionId}/version-behavior": {
         parameters: {
             query?: never;
@@ -3163,6 +3181,7 @@ export interface components {
             /** Format: int64 */
             authorityJournalRevision: number | string;
             statement: string;
+            statementCode?: null | string;
         };
         AuditEventDetailResponse: {
             event: components["schemas"]["AuditExplorerEventResponse"];
@@ -3174,6 +3193,9 @@ export interface components {
             orderingStatement: string;
             evidenceStatement: string;
             accessEvidence: components["schemas"]["AuditAccessEvidenceResponse"];
+            descriptionSource?: null | string;
+            orderingStatementCode?: null | string;
+            evidenceStatementCode?: null | string;
         };
         AuditEventLinkResponse: {
             relation: string;
@@ -3240,6 +3262,8 @@ export interface components {
             orderingStatement: string;
             evidenceStatement: string;
             accessEvidence: components["schemas"]["AuditAccessEvidenceResponse"];
+            orderingStatementCode?: null | string;
+            evidenceStatementCode?: null | string;
         };
         AuditExplorerTargetResponse: {
             entityType: null | string;
@@ -3259,6 +3283,8 @@ export interface components {
         AuditWithheldMetadataResponse: {
             label: string;
             policy: string;
+            key?: null | string;
+            policyCode?: null | string;
         };
         BeginUploadRequest: {
             /** Format: uuid */
@@ -3413,6 +3439,7 @@ export interface components {
             formDefinitionDescription: string;
             formUserUserIds: string[];
             formUserTeamIds: string[];
+            sourceLanguage?: null | string;
         };
         CreateFormRecordRequest: {
             values: {
@@ -3662,6 +3689,10 @@ export interface components {
             changeReason: string;
             /** Format: int64 */
             expectedProtectionRevision: number | string;
+        };
+        ErrorReasonResponse: {
+            reason: string;
+            parameters: Record<string, never>;
         };
         ExportDownloadAuthorizationResponse: {
             /** Format: uuid */
@@ -4256,6 +4287,11 @@ export interface components {
             formDefinitionRevision: number | string;
             /** @default Latest */
             versionBehavior: string;
+            /** @default en */
+            formNameSourceLanguage: string;
+            formNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         FormDraftResponse: {
             /** Format: uuid */
@@ -4269,6 +4305,40 @@ export interface components {
             draftRevision: number | string;
             /** Format: date-time */
             updatedOn: string;
+        };
+        FormNameTranslationEntryRequest: {
+            languageCode: string;
+            formDefinitionName: string;
+            formDefinitionDescription: null | string;
+            /** @default false */
+            refreshSourceDigest: boolean;
+        };
+        FormNameTranslationEntryResponse: {
+            languageCode: string;
+            formDefinitionName: string;
+            formDefinitionDescription: null | string;
+            translationSourceDigest: string;
+            sourceChanged: boolean;
+            sameAsSource: boolean;
+            /** Format: date-time */
+            modifiedOn: string;
+            /** Format: uuid */
+            modifiedByUserId: string;
+        };
+        FormNameTranslationResponse: {
+            formDefinitionName: string;
+            formDefinitionDescription: null | string;
+        };
+        FormNameTranslationsResponse: {
+            /** Format: uuid */
+            formDefinitionId: string;
+            nameSourceLanguage: string;
+            formDefinitionName: string;
+            formDefinitionDescription: string;
+            sourceDigest: string;
+            /** Format: int64 */
+            nameTranslationsRevision: number | string;
+            translations: components["schemas"]["FormNameTranslationEntryResponse"][];
         };
         FormRecordResponse: {
             /** Format: uuid */
@@ -4462,6 +4532,7 @@ export interface components {
             after: null | string;
             subject: null | string;
             tightened: boolean;
+            languageCode?: null | string;
         };
         LayoutChangeResponse: {
             target: string;
@@ -4926,6 +4997,9 @@ export interface components {
             notices: components["schemas"]["PublishImpactNoticeResponse"][];
             records: components["schemas"]["PublishRecordImpactResponse"];
             dataStatement: string;
+            /** @default en */
+            sourceLanguage: string;
+            translationCompleteness?: null | components["schemas"]["TranslationCompletenessResponse"][];
         };
         PublishRecordImpactResponse: {
             /** Format: int32 */
@@ -5264,6 +5338,7 @@ export interface components {
             changeKind?: null | string;
             /** Format: int64 */
             restoredFromVersion?: null | number | string;
+            actorNameKind?: null | string;
         };
         RecordVersionListResponse: {
             /** Format: uuid */
@@ -5297,6 +5372,10 @@ export interface components {
             /** Format: int32 */
             maximumChildCount: number | string;
             lifecycleStatus: string;
+            childFormNameSourceLanguage?: null | string;
+            childFormNameTranslations?: null | {
+                [key: string]: components["schemas"]["FormNameTranslationResponse"];
+            };
         };
         RemoveDocumentRequest: {
             /** Format: int64 */
@@ -5323,6 +5402,10 @@ export interface components {
             teamName: string;
             /** Format: date-time */
             expectedModifiedOn: string;
+        };
+        ReplaceFormNameTranslationsRequest: {
+            nameSourceLanguage: string;
+            translations: components["schemas"]["FormNameTranslationEntryRequest"][];
         };
         ReplaceMembershipRequestRequest: {
             expectedRequestDigest: string;
@@ -5374,6 +5457,7 @@ export interface components {
             layoutVersionId?: null | string;
             /** Format: int32 */
             layoutVersionNumber?: null | number | string;
+            blockedSubReason?: null | components["schemas"]["ErrorReasonResponse"];
         };
         RestoreSectionChangeResponse: {
             groupKey: string;
@@ -5392,6 +5476,7 @@ export interface components {
             code: string;
             message: string;
             fieldKeys: string[];
+            reason?: null | components["schemas"]["ErrorReasonResponse"];
         };
         RestoreVersionRequest: {
             /** Format: uuid */
@@ -5494,6 +5579,8 @@ export interface components {
             orderingStatement: string;
             evidenceStatement: string;
             accessEvidence: components["schemas"]["AuditAccessEvidenceResponse"];
+            orderingStatementCode?: null | string;
+            evidenceStatementCode?: null | string;
         };
         SecurityCoverageAttestationResponse: {
             /** Format: uuid */
@@ -5953,6 +6040,13 @@ export interface components {
             newOwnerTeamId: null | string;
             transferReason: string;
             useDevelopmentStepUp?: null | boolean;
+        };
+        TranslationCompletenessResponse: {
+            languageCode: string;
+            /** Format: int32 */
+            translatedTextCount: number | string;
+            /** Format: int32 */
+            translatableTextCount: number | string;
         };
         UiPreferenceResponse: {
             textScalePreferenceMode: string;
@@ -7028,6 +7122,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormDefinitionDetailResponse"];
+                };
+            };
+        };
+    };
+    GetFormNameTranslations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormNameTranslationsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReplaceFormNameTranslations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formDefinitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceFormNameTranslationsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormNameTranslationsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

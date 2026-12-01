@@ -26,7 +26,12 @@ public sealed record DirectoryUserResponse(Guid UserId, string DisplayName);
 // ---- Form definitions / designer (B-03) ----
 
 /// <summary><c>VersionBehavior</c> (Phase C9): Historical, Latest or Hybrid — which published layout records are viewed and edited with.</summary>
-public sealed record FormDefinitionSummaryResponse(Guid FormDefinitionId, string FormDefinitionName, string FormDefinitionDescription, string LifecycleStatus, int? CurrentVersionNumber, Guid? CurrentFormVersionId, bool HasDraft, bool CanDesign, bool CanCreateRecord, DateTimeOffset ModifiedOn, long FormDefinitionRevision, string VersionBehavior = "Latest");
+/// <summary>
+/// A form of the catalog. Phase C14 (WP-0 §3.5): <c>FormNameSourceLanguage</c> is the language of <c>FormDefinitionName</c> and
+/// <c>FormDefinitionDescription</c>; <c>FormNameTranslations</c> maps language codes to translated texts (empty when none). Both are
+/// returned only with an authorized form name.
+/// </summary>
+public sealed record FormDefinitionSummaryResponse(Guid FormDefinitionId, string FormDefinitionName, string FormDefinitionDescription, string LifecycleStatus, int? CurrentVersionNumber, Guid? CurrentFormVersionId, bool HasDraft, bool CanDesign, bool CanCreateRecord, DateTimeOffset ModifiedOn, long FormDefinitionRevision, string VersionBehavior = "Latest", string FormNameSourceLanguage = "en", IReadOnlyDictionary<string, FormNameTranslationResponse>? FormNameTranslations = null);
 
 /// <summary>Phase C9: change of a form's version behaviour (no record, value or version changes). Reason 3-500 characters; ExpectedFormDefinitionRevision is the revision the editor saw.</summary>
 public sealed record ChangeVersionBehaviorRequest(string VersionBehavior, long ExpectedFormDefinitionRevision, string ChangeReason);
@@ -88,7 +93,8 @@ public sealed record FormAuthorityRegistrationResponse(Guid FormDefinitionId, in
 
 public sealed record FormDraftResponse(Guid FormDraftId, Guid? BasedOnFormVersionId, int LayoutSchemaVersion, string LayoutJson, long DraftRevision, DateTimeOffset UpdatedOn);
 
-public sealed record RelationshipDefinitionResponse(Guid FormRelationshipDefinitionId, Guid ParentFormDefinitionId, Guid ChildFormDefinitionId, string ChildFormDefinitionName, string RelationshipDefinitionKey, string RelationshipDisplayName, int MinimumChildCount, int MaximumChildCount, string LifecycleStatus);
+/// <summary>Phase C14: <c>ChildFormNameSourceLanguage</c> / <c>ChildFormNameTranslations</c> describe the child form's name like <see cref="FormDefinitionSummaryResponse"/> (null where not provided).</summary>
+public sealed record RelationshipDefinitionResponse(Guid FormRelationshipDefinitionId, Guid ParentFormDefinitionId, Guid ChildFormDefinitionId, string ChildFormDefinitionName, string RelationshipDefinitionKey, string RelationshipDisplayName, int MinimumChildCount, int MaximumChildCount, string LifecycleStatus, string? ChildFormNameSourceLanguage = null, IReadOnlyDictionary<string, FormNameTranslationResponse>? ChildFormNameTranslations = null);
 
 public sealed record FormDefinitionDetailResponse(
     FormDefinitionSummaryResponse Summary,
@@ -98,7 +104,8 @@ public sealed record FormDefinitionDetailResponse(
     IReadOnlyList<RelationshipDefinitionResponse> Relationships,
     IReadOnlyList<GroupDefinitionResponse>? Groups = null);
 
-public sealed record CreateFormDefinitionV2Request(string FormDefinitionName, string FormDefinitionDescription, IReadOnlyList<Guid> FormUserUserIds, IReadOnlyList<Guid> FormUserTeamIds);
+/// <summary>Phase C14: <c>SourceLanguage</c> (one of the ten form languages; default <c>en</c>) is the first draft's layout source language and the form name's source language.</summary>
+public sealed record CreateFormDefinitionV2Request(string FormDefinitionName, string FormDefinitionDescription, IReadOnlyList<Guid> FormUserUserIds, IReadOnlyList<Guid> FormUserTeamIds, string? SourceLanguage = null);
 
 /// <summary>
 /// Edits the catalog metadata of an existing field. <c>FieldKey</c> and <c>FieldDataType</c> are accepted only so a client can
