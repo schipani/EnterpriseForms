@@ -54,7 +54,6 @@ export const fr = {
   "organizations.overview.members.open": "Ouvrir Personnes",
   "organizations.overview.members.peopleSeen": "Personnes vues dans cette organisation",
   "organizations.overview.members.securityAdministrators": "Administrateurs de la sécurité",
-  "organizations.overview.members.source": "Source du nombre de membres : projection métier (identités qui se sont connectées à cette organisation). Les administrateurs de la sécurité proviennent de l'autorité d'autorisation. Les rôles de propriétaire et de concepteur ne sont pas encore affichés (M2).",
   "organizations.overview.teams.title": "Équipes",
   "organizations.overview.teams.open": "Ouvrir Équipes",
   "organizations.overview.teams.active": "Équipes actives",
@@ -263,4 +262,10 @@ export const fr = {
   "organizations.language.help": "Les membres qui utilisent la valeur par défaut de l'organisation voient l'application dans cette langue : l'anglais et le français sont offerts, et avec toute autre langue l'application s'affiche en anglais. Les formulaires s'affichent dans cette langue lorsqu'ils la proposent. Les valeurs saisies et les documents téléversés ne sont jamais traduits.",
   "organizations.language.saved": "Langue par défaut enregistrée",
   "organizations.language.save": "Enregistrer la langue par défaut",
+  "organizations.overview.members.sourceFrame": "Source du nombre de membres : {source}. Les administrateurs de la sécurité proviennent de l'autorité d'autorisation. Les rôles de propriétaire et de concepteur ne sont pas encore affichés (M2).",
+  "organizations.overview.code.MEMBER_COUNT_SIGNED_IN_PROJECTION": "projection métier (identités qui se sont connectées à cette organisation)",
+  "organizations.overview.code.BUSINESS_PROJECTION_UNREADABLE": "La projection métier n'a pas pu être lue",
+  "organizations.overview.code.AUTHORITY_ROSTER_UNAVAILABLE": "La liste de l'autorité d'autorisation n'est pas disponible",
+  "organizations.overview.code.BUSINESS_PROJECTION_AND_AUTHORITY_ROSTER_UNAVAILABLE": "La projection métier n'a pas pu être lue ; la liste de l'autorité d'autorisation n'est pas disponible",
+  "organizations.overview.code.PASSWORDLESS_FEDERATED_FIDO2_NOT_ENFORCED": "La connexion est déléguée au fournisseur d'identité de l'organisation ; aucun mot de passe d'application n'existe. L'application exclusive de FIDO2 n'est pas configurée et ne pourra pas être activée avant la livraison de PB-08 (politique de fournisseur vérifiée et authentification renforcée).",
 } as const satisfies Translation<typeof en>;

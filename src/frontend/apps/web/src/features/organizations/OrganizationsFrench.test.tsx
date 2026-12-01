@@ -43,7 +43,7 @@ const overview: OrganizationOverviewResponse = {
   canManageConfiguration: true,
   canAdministerSecurity: false,
   organization: { status: available, organizationDisplayName: "Northwind Légal", hasLogo: true, brandingRevision: 3 },
-  members: { status: available, projectedMemberCount: 5, memberCountSource: "business projection: identities that have signed in to this organization", securityAdministratorCount: 1, securityAdministratorsCanManage: false },
+  members: { status: available, projectedMemberCount: 5, memberCountSourceCode: "MEMBER_COUNT_SIGNED_IN_PROJECTION", memberCountSource: "business projection: identities that have signed in to this organization", securityAdministratorCount: 1, securityAdministratorsCanManage: false },
   teams: { status: { available: false, unavailableReason: "the business projection could not be read" }, teamCount: null },
   dataProtection: { status: available, minimumFieldClassification: "Internal", plaintextInternalFieldsPermitted: true, isUnreviewedDefault: true, securityPolicyRevision: 1 },
   authentication: { authenticationRequirementName: "PasswordlessFederated", authenticationRolloutStatus: "NotEnforced", statusExplanation: "Sign-in is delegated; FIDO2 enforcement awaits PB-08." },
@@ -110,6 +110,23 @@ describe("organizations in French", () => {
     expect(within(teams).getByText("Non disponible")).toBeInTheDocument();
     expect(within(teams).getByText("the business projection could not be read")).toHaveAttribute("lang", "en");
     expect(within(teams).getByRole("link", { name: "Ouvrir Équipes" })).toBeInTheDocument();
+  });
+
+  it("renders an unavailable part and the authentication explanation by their codes (phase 6), ignoring the English text", () => {
+    render(
+      <OverviewAggregateCards
+        overview={{
+          ...overview,
+          teams: { status: { available: false, unavailableReason: "English reason", unavailableReasonCode: "BUSINESS_PROJECTION_UNREADABLE" }, teamCount: null },
+          authentication: { ...overview.authentication, authenticationRolloutStatus: "SomethingNew", statusExplanation: "English explanation", statusExplanationCode: "PASSWORDLESS_FEDERATED_FIDO2_NOT_ENFORCED" },
+        }}
+      />,
+    );
+    const teams = screen.getByRole("region", { name: "Équipes" });
+    expect(within(teams).getByText(/^La projection métier n'a pas pu être lue/)).toBeInTheDocument();
+    expect(within(teams).queryByText("English reason")).not.toBeInTheDocument();
+    expect(screen.getByText(/^La connexion est déléguée au fournisseur d'identité/)).toBeInTheDocument();
+    expect(screen.queryByText("English explanation")).not.toBeInTheDocument();
   });
 
   it("shows an unknown rollout status as its code, and the server explanation marked English", () => {

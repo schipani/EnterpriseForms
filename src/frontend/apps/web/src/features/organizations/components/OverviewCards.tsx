@@ -45,7 +45,20 @@ export function OverviewCard({ id, title, to, openLabel, unavailableReason, chil
   );
 }
 
-const serverReason = (status: { available: boolean; unavailableReason?: string | null | undefined }): UnavailableReason => (status.available ? null : { text: status.unavailableReason ?? "", source: "server" });
+/** An unavailable part by its `unavailableReasonCode` (catalog sentence); a missing or unknown code keeps the server's English reason, marked. */
+const serverReason = (status: { available: boolean; unavailableReason?: string | null | undefined; unavailableReasonCode?: string | null | undefined }): UnavailableReason => {
+  if (status.available) {
+    return null;
+  }
+  const known = status.unavailableReasonCode ? overviewCodeText(status.unavailableReasonCode) : undefined;
+  return known !== undefined ? { text: known, source: "client" } : { text: status.unavailableReason ?? "", source: "server" };
+};
+
+/** Organization overview statement codes (`organizations.overview.code.<CODE>`); undefined for a code the client does not know. */
+function overviewCodeText(code: string): string | undefined {
+  const key = `organizations.overview.code.${code}`;
+  return has(key) ? lookup(key) : undefined;
+}
 
 /** A server code rendered from the catalog; an unknown code is shown as the code itself (never a key path). */
 function codeText(prefix: string, code: string): string {
@@ -90,8 +103,8 @@ export function OverviewAggregateCards({ overview }: { overview: OrganizationOve
             { term: t("organizations.overview.members.securityAdministrators"), detail: countOrUnavailable(t, number, m.securityAdministratorCount) },
           ]}
         />
-        {/* The member-count source is a fixed server statement (one source today); its wording comes from the catalog. */}
-        <p className="m-0 text-sm text-muted">{t("organizations.overview.members.source")}</p>
+        {/* The member-count source by its code (`memberCountSourceCode`); a missing or unknown code shows the server's English sentence, marked. */}
+        <p className="m-0 text-sm text-muted">{m.memberCountSourceCode && overviewCodeText(m.memberCountSourceCode) !== undefined ? t("organizations.overview.members.sourceFrame", { source: overviewCodeText(m.memberCountSourceCode)! }) : <span lang="en">{m.memberCountSource}</span>}</p>
       </OverviewCard>
       <OverviewCard id="teams" title={t("organizations.overview.teams.title")} to="/app/organization/teams" openLabel={t("organizations.overview.teams.open")} unavailableReason={serverReason(teams.status)}>
         <DescriptionList items={[{ term: t("organizations.overview.teams.active"), detail: countOrUnavailable(t, number, teams.teamCount) }]} />
@@ -101,8 +114,10 @@ export function OverviewAggregateCards({ overview }: { overview: OrganizationOve
           <Badge tone="neutral">{codeText("organizations.overview.authentication.requirement", a.authenticationRequirementName)}</Badge>
           <Badge tone="warning">{codeText("organizations.overview.authentication.status", a.authenticationRolloutStatus)}</Badge>
         </div>
-        {/* The explanation is chosen by the requirement and rollout codes; an unknown combination shows the server's English sentence, marked as such. */}
-        {has(explanationKey) ? (
+        {/* The explanation by its code (`statusExplanationCode`), else by the requirement and rollout codes; otherwise the server's English sentence, marked. */}
+        {a.statusExplanationCode && overviewCodeText(a.statusExplanationCode) !== undefined ? (
+          <p className="m-0 text-sm text-muted">{overviewCodeText(a.statusExplanationCode)}</p>
+        ) : has(explanationKey) ? (
           <p className="m-0 text-sm text-muted">{lookup(explanationKey)}</p>
         ) : (
           <p className="m-0 text-sm text-muted" lang="en" dir="ltr">
