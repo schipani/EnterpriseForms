@@ -1,7 +1,8 @@
 # Phase C14 focused Stage B coverage (localization and multilingual forms)
 
 Design: `docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md` (§6 acceptance criteria, §11 required targeted verification).
-Group: `localization` in `stage-b-groups.json` (11 classes, 23 tests). Every class runs alone (`-Class`); release-testing only (C-131),
+Group: `localization` in `stage-b-groups.json` (14 classes, 28 tests; three added at the C14 closure, see below). Every class runs alone
+(`-Class`); release-testing only (C-131),
 on a fresh isolated security-test stack. Authored by verification lane L-SB; the tests were **not run by the lane** (no Docker in the
 lane brief). The orchestrator ran all 11 classes with 28 regression classes (39 classes, 191/191 tests passed at `97ae42cd`; backend
 unchanged to the PR head); results are recorded in WP-0 §17. Nothing here is a production or certification claim.
@@ -31,6 +32,23 @@ unchanged to the PR head); results are recorded in WP-0 §17. Nothing here is a 
 | 9 | Manifest records `labelLanguage` = the form's source language (OD-C14-8 A) | `C14ExportLabelTests.TheExportManifestRecordsTheLabelLanguage…` | The request filed in `docs/architecture/c14-handoff/requests-l-sb.md` was implemented (`ExportGenerationService` writes `labelLanguage`); the test passed in the orchestrator's run |
 | 10 | Sharing regression on a v3 form (field scope, revocation, other organization) | `C14RegressionTests.SharingAndRevocation…` | |
 | 10 | Search regression on a v3 form (stored values only, a label is not a search term, refusals unchanged) | `C14RegressionTests.FieldSearchOnAMultilingualForm…` | Same transient-code tolerance as row 3 |
+
+## Added at the C14 closure (owner assignment of 2026-12-01; lane L-AC-BE; run by the orchestrator)
+
+| # | Requirement | Class → test | Notes |
+|---|---|---|---|
+| 11 | AC-C14-09: the search builder's capabilities, version comparison, publish impact, a manager's projection, share list, share details and effective scope carry no translation, language or digest of an unauthorized field, option or section | `C14ProjectionLeakTests` (3 tests) | Searcher, user without search permission, designer, owner, share reader, administrator |
+| 12 | AC-C14-13: values, an uploaded document (SHA-256, original file name) and audit evidence (stored description, user-entered reason as UTF-8 bytes) read back unaltered under `en`/`fr`/`ar` preferences, `Accept-Language` and `formLang`/`lang` queries | `C14UnalteredContentTests` | |
+| 13 | AC-C14-25 (API level): interleaved reads in two organizations resolve only the active organization's defaults (`no-store`, per-organization ETag); another organization's revision is refused (412) | `C14OrganizationPreferenceIsolationTests` | The browser two-organization case needs organization switching (MO-2; design §12) |
+
+**Closure runs (focused classes; isolated security-test stack; images rebuilt for each batch):** the four R-BF-10-affected classes
+(`C14FormTranslationTests`, `C14LocalizationUpgradeTests`, `C14LayoutIntegrityTests`, `C14NameTranslationTests`) 9/9 at `c021b153` and 9/9
+again at `2761278d` (after AI-review fixes m-1/m-2); the three new classes with `C11AccessRequestTests` (typed `CommandRejected` fix),
+`C14VersionComparisonTests`, `FormVersionComparisonTests` (comparison `LabelMissing` fix) and `C14LanguagePreferenceTests` 16/16 at
+`54c176da`. The other classes were not re-run (the closure assignment forbids repeating all 39): the closure's backend changes (R-BF-10
+title codec, PX-C14-1 scope disposal, `CommandRejected`, `LabelMissing`) touch paths those classes use, and are covered instead by the
+classes above, the .NET contract and Authority suites and the browser regression cycle (WP-0 §18.6). Their last run is the 191/191 of WP-0
+§17.
 
 ## Playwright-only parts (orchestrator, `src/frontend/e2e/**`)
 

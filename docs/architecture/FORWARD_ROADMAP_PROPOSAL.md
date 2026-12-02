@@ -130,7 +130,8 @@ router). "Class" uses §2.
 a **mandatory design and disposition item of Phase C16**. No `FieldConcept` code exists, and ADR-PB-004 limits V1 search to
 approved Public/Internal fields. The assignment does not authorize a search architecture that conflicts with ADR-PB-004;
 any conflict between the original requirement and the approved security architecture needs an explicit owner decision. Business-table RLS
-(§11 #36; G08) sits in PRD-5 as part of G08.
+(§11 #36; G08) sits in PRD-5 as part of G08; that obligation includes the tables added by later milestones (for example the C11 tables) and
+C14's `form_definition_translations` (R-BF-6, C-230: AC-C14-22's RLS wording stays not met until PRD-5).
 
 Items that do not fit cleanly and are placed by recommendation, not by a natural fit: G21 (security design, RM-3), D9-3
 (platform convention, RM-4), the persistent-activation gates (§5), Dependabot and tracker hygiene (C9-CO), the designer

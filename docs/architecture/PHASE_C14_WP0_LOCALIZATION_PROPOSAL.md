@@ -689,7 +689,7 @@ cross-device propagation; export `labelLanguage`; the G21 design document (desig
 `enterpriseforms/no-literal-interface-text` is an **error** for every in-scope directory, with 0 violations. C14b was not started.
 
 **Interpretations made during implementation (recorded here; the owner may overrule).**
-- **R-BF-10, option (a):** a title derived from the form name (new draft root and first section title) and a v1/v2 root title lifted to v3
+- **R-BF-10, option (a)** (*superseded at the closure: option (a) withdrawn, titles keep `<`/`>`; see §18.4*): a title derived from the form name (new draft root and first section title) and a v1/v2 root title lifted to v3
   have `<` and `>` removed (`FormLayoutCodec.DerivedTitle`); an empty result falls back to the section key or the first section's title.
   Without this, a form whose name contains `<` could never save a draft under v3.
 - **Rule cycle path:** the designer shows a rule cycle with an arrow separator (`A → B → A`) instead of `Intl.ListFormat`, because a cycle
@@ -795,3 +795,190 @@ review loop.
 
 **Not done / open.** C14 formal acceptance; C19 manual review (French language, NVDA/VoiceOver); G21 (read-time verification, signed
 translation rows); G08 business-database RLS; PX-C14-1; PX-C14-2 (four regression specs create shares without the development step-up, stale since C10); PX-C14-3 (security navigation links overlap the notifications link at 1440 px, axe `target-size`, also on `main`); the Partial acceptance criteria above; C14b (approved, not started); C15 not begun.
+
+## 18. Final closure record (C-229, C-230; owner assignment of 2026-12-01; Development/Test; AI-reviewed only; not accepted)
+
+**Starting state verified (2026-12-01 21:36 EST).** `main` `d67626f0` (C14 design, PR #103); the C13 R10 correction was integrated
+before C14 implementation: PR #104 squash-merged as `198bdefa` (pinned head `a139663a`, decision C-226, focused Stage B 8 classes 35/35,
+.NET gate 4404/0), post-merge CI green. PR #105 head `f13be046`: hosted CI and CodeQL green, 0 open code-scanning alerts. All fifteen
+OD-C14 decisions are as approved in C-227 (§9). An orphaned Playwright loop from the previous session (its run script reset the spec index
+inside a helper and never terminated, restarting the test API every ~20 minutes) was stopped with the owner's approval before any new
+measurement. The four untracked Stage B files of the main worktree were left untouched.
+
+### 18.1 Canadian language standard (C-229, permanent owner decision)
+
+Canadian English (`en-CA`) and Canadian French (`fr-CA`) are the product language standards for every human-readable text and user-facing
+document, for C14, C14b and every later milestone: `docs/governance/CANADIAN_LANGUAGE_STANDARD.md`, the bilingual glossary
+`src/frontend/packages/i18n/GLOSSARY.md`, a binding note at the top of `CLAUDE.md` (agent instructions), and short requirements in
+`README.md`, `docs/ui/UI_CONSISTENCY_STANDARD.md` §6 and `docs/testing/FAST_FEEDBACK_TESTING.md`.
+- **English corrections (values only):** 36 strings in 10 catalogues — catalog→catalogue 19, Center→Centre 6 (Import/Upload Centre,
+  dashboard and shell), behavior→behaviour 5, dialog→dialogue (prose only) 6 — plus one British form corrected (recognise→recognize). The
+  Platform Console English catalogue had none. No catalogue key, route, code, ARIA role, serialized name or other stable identifier
+  changed (checked by the AI delta review). Server-side English fallback sentences, OpenAPI summaries, stored audit reasons and the
+  developer-only gallery were left unchanged (technical or immutable text, recorded).
+- **French terminology pass:** about 194 value edits for consistency (Autorité d'autorisation as a proper name ~103, identifiant for
+  ID 51, mise en correspondance for import mapping 23, métier for business 8, récupération for owner recovery 6, and single fixes); keys
+  and parameter sets unchanged. French remains Claude-drafted Development/Test text until the mandatory C19 human Canadian French review.
+- **Enforcement:** `scripts/ci/check_canadian_spelling.py` (Python standard library; no new dependency) with
+  `scripts/ci/canadian-spelling.json` (119 American and British variants, an explicit phrase allowlist and the list of user-facing
+  documents) scans the string values of every English catalogue (keys, comments, imports and placeholders skipped) and the listed
+  documents; it reports file, line and the Canadian form and never rewrites. 11 self-tests. It runs in the `ci.yml` specifications job and
+  in `scripts/dev/test.ps1` (Levels 1 and 3). Result: pass (34 files).
+
+### 18.2 PX-C14-1 — database connection exhaustion (root cause found; product defect; fixed in PR #106)
+
+- **Measurements (read-only `pg_stat_activity`, sectest stack, before the fix):** business API: 25 idle runtime connections 10 minutes
+  after start (oldest idle 10:38, none in a transaction, last statement `ROLLBACK`), 49 four minutes later (24 idle more than six
+  minutes). Authority: 74 idle runtime connections after ~45 minutes, 96 eight minutes later (`max_connections` 100). Npgsql defaults
+  (idle lifetime 300 s, pruning every 10 s) would have closed pooled idle connections, so these were checked out and never returned. One
+  business connection string (no pool fragmentation); worker and secondary API healthy.
+- **Root cause:** `BusinessStore.BeginScopeAsync` created the EF context and called `BeginTransactionAsync`; EF opens the connection
+  first, and Npgsql checks the cancellation token only after renting a pooled connection. A request whose token was already cancelled
+  (client abort, PB-07 cancellation on navigation, a page closed with requests in flight) threw after the connection was open, before any
+  caller owned the context, so it was never disposed. `AuthorityStore.BeginScopeAsync` and `BeginReadOnlySnapshotScopeAsync` had the same
+  defect, and the snapshot scope could also leave an open transaction if `SET TRANSACTION READ ONLY` failed. Both scope `DisposeAsync`
+  methods skipped disposal when the rollback threw.
+- **Fix (PR #106, `fix/px-c14-1-db-connections` `22ae1768`, from `main`):** dispose the context when beginning a scope fails; dispose
+  transaction and context in nested `finally` blocks. Pool sizes, `max_connections`, isolation, read-only, write-fence, transaction,
+  authorization, concurrency and integrity semantics unchanged. Tests: `BusinessStoreConnectionLifetimeTests` (4) and
+  `AuthorityStoreConnectionLifetimeTests` (5) — EF interceptors reproduce the open-then-fail path without a database; without the fix
+  3/4 and 4/5 fail, with it all pass. Hosted CI and CodeQL green on PR #106.
+- **Live verification:** during the English regression cycle R2 (rebuilt stack at `2761278d`, 53 minutes, 299 browser tests, no API
+  restarts), 53 read-only samples (one per minute): business-database client connections 3–12, Authority 5–9, **none idle for more than
+  330 s** in either database; one Authority connection momentarily inside a transaction in 7 samples (ordinary work in progress). Before the
+  fix, runs of the same size reached 49 business and 96 Authority connections. Isolated Testing stack only; not a capacity or production
+  claim.
+
+### 18.3 PX-C14-2 and PX-C14-3
+
+- **PX-C14-2:** `activity-field-scoped`, `record-history`, `record-lifecycle` and `record-restore` now create their shares with the
+  legitimate development step-up (`useDevelopmentStepUp: true`, as the C10–C12 specs do). No bypass and no assertion removed. AI-review
+  item m-4: each share keeps one idempotency key across retries after an outcome that may have committed (5xx, network, 202 pending) and
+  takes a new key only after a refusal, so a retry can neither duplicate a share nor replay a stored refusal; success is the 201.
+- **PX-C14-3:** root cause `AppShellLayout.tsx` `CompactBar`: from 1280 px every primary link sat on one non-wrapping row, which for a
+  Security Administrator (three extra links) overflowed onto the Notifications link. The compact bar now measures whether its links fit
+  (`compactLinksFit`, ResizeObserver on the next frame) and otherwise offers the same destinations through its Menu button (nothing
+  removed; the hidden list exposes no landmark). Found while testing: at 400% zoom the full header collapsed while it held keyboard focus;
+  it now stays expanded while focus is inside it, and (AI-review item M-1) while a menu opened from it is open, so closing the account
+  menu returns focus to a live trigger. Vitest 27/27 for the app shell; new `e2e/px-c14-3-navigation-targets.spec.ts` (English and French;
+  320/768/1440 px, 200%/400% zoom; bounding-box overlap, 24×24 targets, axe including `target-size`, tab order with visible focus, menu
+  focus return). Browser results: the first run of the new spec on the integrated stack (R2, `2761278d`) failed 10/10 — focus did not
+  return to the account menu trigger. Root cause: Radix returns the focus a moment after the trigger's `aria-expanded` flips, and the
+  header's next animation frame could run in between with the focus on `<body>`, collapse the header and make the trigger inert. Fixed in
+  `416c0082`: after a header menu closes the header is held until the next `focusin`, with a 300 ms fallback; a new unit test reproduces the
+  gap and fails without the fix (app shell vitest 16/16). Targeted rerun at `416c0082`: **10/10 passed** (English and French; 320/768/1440
+  px; 200%/400% zoom).
+
+### 18.4 Interpretation dispositions (owner assignment of 2026-12-01)
+
+| Item | Disposition |
+|---|---|
+| R-BF-6 (RLS) | **Assigned to PRD-5 by the approved roadmap; not satisfied.** No business table has RLS (verified: RLS exists only in Authority schemas). The owner-approved roadmap (C-193) places business-table RLS (CLAUDE.md §11 #36, G08) in **PRD-5**, the same assignment C11 and C12 used for their new tables; that is an approved later-milestone assignment, so RLS on `form_definition_translations` is not a precondition of C14 integration. AC-C14-22's RLS wording stays **not met**; the table is added to the PRD-5 RLS list. Tenant isolation independent of RLS is verified: tenant-safe composite FK, tenant-scoped store queries, insert-only runtime grants with column-scoped UPDATE and no DELETE, schema-owned guard trigger (Stage B `C14LocalizationSchemaTests`), and the name map returned only where the form name is authorized (contract `C14FormsNameTranslationTests`, Stage B `C14NameTranslationTests`). No business-database RLS was implemented in this assignment |
+| G21 | **Design only; open.** Translations inside v3 layouts are covered by the registered layout digest but are not verified at read time, and `form_definition_translations` rows (and the two new `form_definitions` columns) are unsigned, like `form_definitions`. C14 does not weaken an existing integrity guarantee: no previously verified read path stopped verifying, the layout digest still covers the translations, and no translation is used for authorization, approvals or matching (AI delta review item 6). The implementation and verification obligation stays explicit (G21; PRD-7 independent review) |
+| R-BF-10 (`<`/`>` in titles) | **Option (a) withdrawn; preserve and escape.** No binding requirement mandates removing characters; the removal existed only because the v3 reader extended the "no markup" convention of labels to the root title. Now the layout root title and section titles (every schema version) and their v3 translations, and form-name and description translations, may contain `<`/`>` exactly as the source name may; every other layout text still refuses markup. `FormLayoutCodec.DerivedTitle` is deleted; stored names and titles are never altered; the Stage A create route writes the pre-C14 bytes again (AI-review m-1, m-2). Every sink was reviewed (React text only, no `dangerouslySetInnerHTML`/`innerHTML` in any app or package, JSON escaping of `<` in stored layouts, titles never in CSV cells or HTML output); contract, vitest and Stage B tests assert verbatim storage and literal-text rendering of `A<B> & <script>alert(1)</script> "q"` |
+| Rule-cycle arrow path | **Approved with the owner's conditions, now met.** The arrow is visual only (`aria-hidden`); assistive technology reads a localized connector (`designer.rules.cyclePathConnector`: "leads to" / « mène à »), field names carry their source-language marking, and the path is shown only in the designer under design authority (no unauthorized field names) |
+| PG-036 route | **Approved:** `/app/forms/$formDefinitionId/translations`, next to the designer route, under the same design authority; direct links and navigation consistent |
+| Console spec location | **Approved with the owner's condition, now met.** `e2e-console/c14-console-language.spec.ts` is discovered by `playwright.console.config.ts` (63 tests in 5 files listed). The hosted browser workflow `stage-b-integration.yml` had never run the Console configuration (pre-existing gap for every Console spec); it now runs it against the isolated sectest console (release-only workflow, C-131; added, not executed here) |
+
+### 18.5 Acceptance-criteria reconciliation (final)
+
+Final classification after the closure work (Development/Test; "Covered" means automated tests exist and passed in §18.6; none is an
+acceptance).
+
+| AC | Final status | Added at the closure / remaining gap and its classification |
+|---|---|---|
+| 01 | Covered | unchanged; the three-mode Playwright spec passed in the closure run |
+| 02 | Covered | unchanged; cross-tab and next-focus Playwright passed; Console cross-tab in the Console run (63/63) |
+| 03 | Covered | unchanged |
+| 04 | **Partial** | added: architecture `C14DisplayTextClassificationTests` (backend, Authority, Console, shared) and vitest `noDisplayTextClassification.test.ts` (frontend, 0 hits); two findings fixed (typed `CommandRejected`; comparison `LabelMissing`). **Gap (pre-existing code found by the new scan; deferred to C16 with justification):** three paths still classify by text — `FieldSearchIndexedEngine` parses the Authority's problem detail (fails safe), the Authority `ContentService` `AwaitingArchive` message, the operator-only `SealThroughputCommand` "429" text. Each needs a structured field in the Authority contract. They are in the scan's exact allowlist as open findings, so any new instance fails CI |
+| 05 | Covered | unchanged |
+| 06 | **Partial** | the same scan and the same three open findings as AC-04 |
+| 07 | Covered | unchanged |
+| 08 | Covered | unchanged; read-time verification of translations is the G21 gap (§18.4), not claimed |
+| 09 | Covered | added: contract `C14ProjectionLeakContractTests`; Stage B `C14ProjectionLeakTests` (search builder, comparison, publish impact, a manager's projection, share list, details and effective scope); vitest `AdvancedFieldSearch.c14`, `shareScope.c14`, `versionComparison.c14`, `sourceDigestBoundary` |
+| 10 | Covered | added: vitest `RecordPage.c14` (related-form list labels, historical versions, Spanish source with only English shown as `en`); Playwright related-form list labels |
+| 11 | Covered | unchanged |
+| 12 | Covered | unchanged |
+| 13 | Covered | added: Stage B `C14UnalteredContentTests` (values, document SHA-256 and original file name, audit evidence bytes unaltered under `en`/`fr`/`ar`) |
+| 14 | Covered | unchanged; R-BF-10 keeps v1/v2 titles with `<` readable (contract and Stage B) |
+| 15 | Covered | added: the English counterpart of the full page matrix (43 pages, five sizes, axe, overflow, clipping), the English Console matrix, English keyboard operation of PG-036 and the form-language selector, the PX-C14-3 navigation spec |
+| 16 | Owner action | the G21 design is delivered; acceptance for independent review (RM-3) is the owner's decision; G21 stays open |
+| 17 | Not done (C19) | manual by design: human Canadian French review, NVDA/VoiceOver on French pages and an Arabic right-to-left form |
+| 18 | Covered | added: vitest `logicalSpacing.test.ts`; Playwright computed inline spacing of the Arabic form |
+| 19 | Covered | unchanged; R-BF-10 aligns name-translation rules with the source name |
+| 20 | Covered | unchanged |
+| 21 | Covered | unchanged; Console run 63/63 |
+| 22 | **Partial** | RLS wording not met; **assigned to PRD-5 by the approved roadmap** (R-BF-6, §18.4); tenant isolation verified without RLS |
+| 23 | Covered | unchanged |
+| 24 | Covered | unchanged |
+| 25 | **Partial** | added: Stage B `C14OrganizationPreferenceIsolationTests`; Playwright organization-scoped cross-tab messages and a person switch in one document. **Gap (deferred with binding justification):** the browser case of one person in two organizations needs in-session organization switching, which does not exist; design §12 makes it an MO-2 criterion. The spec runs when `E2E_C14_TWO_ORGANIZATION_PERSONAS` names such a fixture, and is skipped (saying so) otherwise |
+| 26 | Covered | unchanged |
+
+Summary: 20 Covered; 4 Partial — 04 and 06 (three pre-existing findings, C16), 22 (RLS, PRD-5), 25 (browser two-organization case,
+MO-2); 16 owner action; 17 manual (C19). No mandatory Development/Test automation is missing: every remaining gap is a recorded deferral to
+a named milestone or a manual review.
+
+### 18.6 Verification (Development/Test; isolated sectest stack; no production or Azure change)
+
+- **Stage B (focused classes only; C-131; images rebuilt for each batch; the 39-class run was not repeated):** `C14FormTranslationTests`,
+  `C14LocalizationUpgradeTests`, `C14LayoutIntegrityTests`, `C14NameTranslationTests` 9/9 at `c021b153` and 9/9 at `2761278d`;
+  `C14ProjectionLeakTests`, `C14UnalteredContentTests`, `C14OrganizationPreferenceIsolationTests`, `C11AccessRequestTests`,
+  `C14VersionComparisonTests`, `FormVersionComparisonTests`, `C14LanguagePreferenceTests` 16/16 at `54c176da`; `PlatformConsoleStackTests`
+  7/7 at `416c0082` (it registers the Console's synthetic operators after a rebuild). Every first run passed.
+- **English regression cycle R2** (one controlled cycle at `2761278d`). Each of the 56 non-C14 spec files ran exactly once, in six chunks
+  of ten, with `retries: 0`, a lock against duplicate runs, no API restarts, and a pause on infrastructure signatures, which never
+  triggered. Result: 273 passed, 15 failed, 4 skipped, 7 did not run (serial suites behind a failure), 53 minutes. Every failure is
+  classified:
+  - 10 `px-c14-3-navigation-targets`: **product defect** introduced by the closure's own M-1 fix (the focus-return race, §18.3), fixed in
+    `416c0082`.
+  - `accused-workflow` (`MALWARE_DETECTED`), `activity-field-scoped` ("record created"), `people-administration` ("owns N active
+    record"): **stale test expectations** of pre-C14 raw codes and server sentences, which C14 replaces by catalogue text (OD-C14-12 B).
+    The second was hidden behind PX-C14-2 until now. The people spec now also asserts that the server sentence is absent. Product note:
+    the number of owned records lived only in the server sentence and is no longer shown; a structured count is a recorded C16 item.
+  - `owner-recovery-objection`: **environment** — the Console's synthetic operators are registered by `PlatformConsoleStackTests`, which
+    had not run on the rebuilt stack.
+  - `people-recovery-restrictions` (one test): **environment** — one `ERR_CONNECTION_FAILED` to the local Vite test server; the next test
+    of the same file passed.
+- **Targeted reruns at `416c0082`** (the seven affected files, each once): 28 passed, 2 failed, 1 skipped (the gated two-organization
+  case), 1 did not run. Both failures were first runs of steps that earlier failures had masked:
+  - `accused-workflow` reached a further stale label ("record updated"; C14's label is "Record edited"), fixed in `cb71eb8c`.
+  - `people-administration` "an owner change is only a proposal…" did not show the just-recorded proposal within 20 s. One diagnostic
+    rerun of both files at `cb71eb8c` passed 5/5. However, the proposal test then only checked the proposal the first run had recorded,
+    so it does **not** prove the first case. Recorded as an open, not reproduced observation on a path C14 did not change (the dialog's
+    mutation, its invalidation and the proposals query are as on `main`). No further reruns (bounded).
+- **C14 browser specs (`2761278d`):** 112 passed, 1 failed, 1 skipped (two-organization gate). The failure (`c14-organization-language`)
+  was a test synchronization defect: its English baseline was indistinguishable from the browser fallback, so the server-side change could
+  race the tab's first preference read. The baseline is now French, which only a completed read can produce. Passed (1 skipped) at
+  `416c0082`. The client's validation of foreign and malformed messages was checked and is strict (exact shape, organization id, revision
+  pattern).
+- **Platform Console (`playwright.console.config.ts`):** the run at `2761278d` refused to start (operators not registered; see above);
+  **63/63 passed** at `416c0082`, including the new English/French Console matrix.
+- **PX-C14-1 live check:** §18.2.
+- **Frontend, .NET and specification gates:** .NET at `cb71eb8c` (first run): Release build with warnings as errors, 0 warnings; 4714 passed, 0 failed, 223 authorized skips (architecture 279, Authority 2356, contract 1971, integrity 85, Console 23), CI script self-tests 48/48. Frontend at `cb71eb8c` (first run): ESLint, workspace type check, C14 e2e type check, vitest 1237/1237 in 164 files, production build; Canadian spelling check (11 self-tests; 34 files, 119 variants) passed. After the second AI review fixes (`85652f8f`, frontend and workflow only): ESLint, workspace type check, vitest 1237/1237 and the build passed again; app shell vitest 16/16 with the narrowed header lock; the six edited browser specs compile (`playwright test --list`). Strict specification validation after regenerating the manifest: passed.
+
+### 18.7 AI delta review (one fresh-context Claude Code subagent; not an independent human review)
+
+Scope `f13be046..54c176da`: 0 blocking, 1 material, 6 minor. **M-1** (header collapsed under an open account menu, focus lost) fixed;
+**m-1/m-2** (v1 section titles with `<` unreadable; Stage A heading divergence) fixed; **m-3** (this record still described option (a))
+fixed by §18.4; **m-4** (retry duplicates) fixed as described in §18.3; **m-5** (the architecture scan reads one line at a time, so a
+check split over two lines or a property pattern would be missed; no current instance) recorded; **m-6** (client schema comment) fixed.
+The review confirmed the PX-C14-1 disposal logic, values-only spelling changes, R-BF-10 sink safety and that nothing in the delta widens a
+restricted reader's projection. **Second AI delta review** (one further fresh-context Claude Code subagent; scope `54c176da..cb71eb8c`, i.e. every fix after the first
+review, including the focus-return fix): 0 blocking, 0 material, 4 minor. Fixed: the share-retry helpers keep their key on
+`IDEMPOTENCY_CONFLICT`, so a command already existing under the key can never lead to a second share; the hosted workflow also collects the
+`platform-console` logs; the header lock is narrowed to menu triggers (`[aria-haspopup="menu"][aria-expanded="true"]`) so a future
+disclosure cannot hold the header open. Not changed, with reason: the AC-25 spec's English end state can only come from a successful
+re-read, because a failed refetch keeps the last French data (`FormattingSync` reads `preferences.data`). The review checked and found
+correct the hook's timer, listener and observer cleanup, the localized cycle connector, the R-BF-10 v1/v2 title rules and sinks, and the
+console configuration's isolation; it accepted the two loosened assertions (the owned-record count, the Stage A title string) as
+justified. The fixes after this second review were checked by unit tests and the gates; they were not reviewed again. Display-text classification findings of the new architecture scan: two fixed (access-request
+rejection now a typed `CommandRejected` flag; comparison `LabelMissing` from the element), three recorded open with justification
+(`FieldSearchIndexedEngine` parses the Authority problem detail, fail-safe; Authority `ContentService` `AwaitingArchive` message code;
+operator-only `SealThroughputCommand` "429" text) — each needs a structured contract field (→ C16 hygiene).
+
+### 18.8 Open after closure
+
+C14 formal acceptance; C19 (human Canadian French review, the other eight languages' validation messages, NVDA/VoiceOver on French pages
+and an Arabic RTL form); G21 implementation and PRD-7 independent review; PRD-5 RLS for `form_definition_translations`; MO-2 for the
+browser two-organization case of AC-C14-25; the three open display-text findings; staging (PB-12) and production evidence; independent
+third-party assessment. Not production-ready.

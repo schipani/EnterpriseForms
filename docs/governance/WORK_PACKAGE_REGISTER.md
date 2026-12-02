@@ -415,3 +415,21 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** merge, C14 formal acceptance, C14b, C15, independent human review, production or Azure change.
 
 **Next permitted step:** owner review of the C14 PR; C14b only after the owner's decision on C14.
+
+## Direct development checkpoint 34 — 2026-12-02 (C14 final closure and the Canadian language standard; C-229, C-230)
+
+- **Done:** Canadian English/French language standard recorded and enforced (C-229: governance standard, glossary, `CLAUDE.md` note,
+  spelling check in CI); PX-C14-1 root cause found and fixed in a separate PR (#106; connection disposal when a unit of work fails to
+  begin), live check without connection growth; PX-C14-2 and PX-C14-3 fixed (including a focus-return race found by the closure run);
+  R-BF-10 changed to preserve and escape; interpretations dispositioned (C-230); acceptance-criteria tests added (three Stage B classes,
+  contract, architecture, vitest and Playwright); one controlled English regression cycle with every failure classified and corrected or
+  explained; two AI delta reviews (not independent human reviews); requirements register rows #43, #44, #47–#55, #64, #82 updated.
+- **Verification:** focused Stage B 41/41 over four batches (12 distinct classes); .NET gate 4714/0; frontend gate 1237/1237; Platform Console
+  Playwright 63/63; C14 web and targeted Playwright as recorded in C14 WP-0 §18.6 (no single-run regression pass claimed).
+- **Open:** C14 formal acceptance; AC-04/06 three display-text findings (C16); AC-22 RLS (PRD-5); AC-25 browser two-organization case
+  (MO-2); AC-16 owner decision on the G21 design; C19 human French review and NVDA/VoiceOver; G21 implementation and PRD-7; one
+  not-reproduced proposal-list refresh observation; staging and production evidence.
+- **Not done:** formal C10–C14 acceptance, C14b implementation, C15, independent human review, production or Azure change.
+
+**Next permitted step:** conditional integration of PR #106 and PR #105 (owner assignment of 2026-12-01 §10); then the C14b WP-0 design
+(signed design PR, not merged).
