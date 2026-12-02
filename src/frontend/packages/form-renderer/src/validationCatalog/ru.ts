@@ -1,6 +1,6 @@
 import type { ValidationTranslation } from "./types";
 
-/** Russian (plural forms `one`/`few`/`many`/`other` from `Intl.PluralRules("ru")`). Status: Claude-drafted Development/Test text pending human review (C19). */
+/** Russian (plural forms `one`/`few`/`many`/`other` from `Intl.PluralRules("ru")`). Status: Claude-drafted Development/Test text; its human review before production stays with C19 (C-233 covers French only). */
 export const ru: ValidationTranslation = {
   required: "Поле «{label}» обязательно для заполнения",
   maxLength: { one: "Поле «{label}» должно содержать не более {count} символа", few: "Поле «{label}» должно содержать не более {count} символов", many: "Поле «{label}» должно содержать не более {count} символов", other: "Поле «{label}» должно содержать не более {count} символа" },

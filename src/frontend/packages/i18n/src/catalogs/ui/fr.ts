@@ -1,7 +1,7 @@
 import type { Translation } from "../../catalog";
 import type { en } from "./en";
 
-/** Canadian French text of the shared controls. Claude-drafted Development/Test text (GLOSSARY.md); human review required (C19). */
+/** Canadian French text of the shared controls. Claude-drafted Development/Test text (GLOSSARY.md); AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "ui.field.required": "(obligatoire)",
   "ui.dialog.close": "Fermer",

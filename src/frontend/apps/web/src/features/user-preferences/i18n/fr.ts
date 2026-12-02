@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French text of the user-preferences feature. Claude-drafted Development/Test text following
- * `packages/i18n/GLOSSARY.md`; a human Canadian French language review is required before production use (C19).
+ * `packages/i18n/GLOSSARY.md`; it is AI-reviewed with automated checks (C-233), not human-certified.
  * U+00A0 precedes « : » and « % » and sits inside « », U+202F precedes « ; ? ! ».
  */
 export const fr = {
