@@ -1,7 +1,7 @@
 import { usePreferenceLanguage } from "@enterpriseforms/form-renderer";
 import type { CreateExportRequest, ExportFormat, FormDefinitionSummaryResponse, ExportPreviewField, ExportPreviewResponse, ExportScopeRequest } from "@enterpriseforms/api-client";
 import { OperationError, useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Card, Checkbox, LoadingBlock, PageHeader, RadioGroup, SearchableSelect, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, Card, Checkbox, LoadingBlock, PageHeader, RadioGroup, CatalogOptionPicker, Select, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -11,6 +11,7 @@ import { FormName, formNameOption } from "../i18n/formName";
 import { useExportRunner } from "../components/ExportRunnerProvider";
 import { MAXIMUM_EXPORT_RECORD_IDS, acceptExportScope } from "../model/exportScope";
 import { classificationLabel, classificationTone, dataTypeLabel, exportErrorMessage, formatBytes } from "../model/exportText";
+import { pickerOptions, storedKeyStatus, useCatalog } from "../../user-preferences";
 
 type Scope = { scopeKind: "Form"; formDefinitionId: string } | { scopeKind: "RecordList"; formRecordIds: string[]; source: "search" | "record" };
 
@@ -95,7 +96,9 @@ export function NewExportPage() {
   const csv = format === "Csv";
 
   const forms = useQuery({ queryKey: [...exportKeys.all(organizationId), "forms"], queryFn: ({ signal }) => api.forms.list(signal).then((r) => r.result) });
-  const zones = useQuery({ queryKey: ["catalog", "time-zones", "organization"], queryFn: ({ signal }) => api.regional.timeZones(true, signal).then((r) => r.result), staleTime: Infinity });
+  // Phase C14b (m5): the presentation zone is chosen from the organization's enabled zones, in the server's order; the export API
+  // refuses a disabled zone server-side as well.
+  const zones = useCatalog("timeZones");
 
   const scopeRequest: ExportScopeRequest | null = scope
     ? {
@@ -174,10 +177,8 @@ export function NewExportPage() {
     create.mutate({ ...scopeRequest, selectedFieldDefinitionIds: fieldMode === "all" ? null : chosenIds, useDevelopmentStepUp: stepUp });
   };
 
-  const zoneOptions = (() => {
-    const entries = (zones.data?.timeZones ?? []).map((zone) => ({ value: zone.ianaTimeZoneId, label: t("exports.options.timeZoneOption", { zoneName: zone.timeZoneDisplayName, zoneId: zone.ianaTimeZoneId }) }));
-    return entries.some((option) => option.value === timeZone) ? entries : [{ value: timeZone, label: timeZone }, ...entries];
-  })();
+  const zoneOptions = pickerOptions(zones.data, (zones.data?.timeZones ?? []).map((zone) => ({ key: zone.ianaTimeZoneId, serverLabel: zone.timeZoneDisplayName, contextPriority: zone.contextPriority })), (key, name) => t("exports.options.timeZoneOption", { zoneName: name, zoneId: key }));
+  const zoneStatus = zones.data && !zoneOptions.some((option) => option.value === timeZone) ? (storedKeyStatus(zones.data, timeZone) ?? "DisabledByOrganization") : undefined;
   const recordCount = scope?.scopeKind === "RecordList" ? scope.formRecordIds.length : null;
 
   return (
@@ -229,13 +230,14 @@ export function NewExportPage() {
             />
             <Checkbox label={t("exports.options.includeDocuments")} checked={!csv && documentsIncluded} disabled={csv} onCheckedChange={setDocumentsIncluded} helpText={csv ? t("exports.options.includeDocumentsCsvHelp") : t("exports.options.includeDocumentsHelp")} />
             <Checkbox label={t("exports.options.includeRelated")} checked={!csv && relatedIncluded} disabled={csv} onCheckedChange={setRelatedIncluded} helpText={csv ? t("exports.options.includeRelatedCsvHelp") : t("exports.options.includeRelatedHelp")} />
-            <SearchableSelect
+            <CatalogOptionPicker
               label={t("exports.options.timeZone")}
               filterLabel={t("exports.options.timeZoneFilter")}
               value={timeZone}
               options={zoneOptions}
               onValueChange={setZoneChoice}
               helpText={t("exports.options.timeZoneHelp")}
+              historical={zoneStatus ? { label: timeZone, status: zoneStatus } : undefined}
             />
           </div>
         </Card>
