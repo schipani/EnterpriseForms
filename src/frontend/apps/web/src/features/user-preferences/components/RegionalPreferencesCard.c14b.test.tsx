@@ -120,12 +120,12 @@ describe("personal settings under organization availability (§4G)", () => {
   it("maps a PREFERENCE_VALUE_DISABLED refusal to its setting, and offers a retry while a policy change is pending", async () => {
     const user = userEvent.setup();
     regional.preferences.mockResolvedValue({ result: preferences({ timeZonePreferenceMode: "Explicit", ianaTimeZoneId: "America/Toronto" }) });
-    regional.updatePreferences.mockRejectedValueOnce(new OperationError({ status: 422, errorCode: "ORGANIZATION_OPTION_DISABLED", retryable: false, problem: { title: "ORGANIZATION_OPTION_DISABLED", reason: "PREFERENCE_VALUE_DISABLED", unavailable_options: [{ field_key: "ianaTimeZoneId", field_option_id: "", reason: "ORGANIZATION_OPTION_DISABLED" }] } as never, correlationId: undefined }));
+    regional.updatePreferences.mockRejectedValueOnce(new OperationError({ type: "failed", operationId: "op-1", status: 422, errorCode: "ORGANIZATION_OPTION_DISABLED", retryable: false, problem: { title: "ORGANIZATION_OPTION_DISABLED", reason: "PREFERENCE_VALUE_DISABLED", unavailable_options: [{ field_key: "ianaTimeZoneId", field_option_id: "", reason: "ORGANIZATION_OPTION_DISABLED" }] } as never }));
     renderCard();
     await screen.findByRole("combobox", { name: "My time zone" });
     await user.click(screen.getByRole("button", { name: "Save preferences" }));
     expect(await screen.findByText("Choose an available option: your organization has disabled the saved one.")).toBeInTheDocument();
-    regional.updatePreferences.mockRejectedValueOnce(new OperationError({ status: 409, errorCode: "CATALOG_POLICY_PENDING", retryable: true, problem: { title: "CATALOG_POLICY_PENDING" } as never, correlationId: undefined }));
+    regional.updatePreferences.mockRejectedValueOnce(new OperationError({ type: "failed", operationId: "op-2", status: 409, errorCode: "CATALOG_POLICY_PENDING", retryable: true, problem: { title: "CATALOG_POLICY_PENDING" } as never }));
     await user.click(screen.getByRole("button", { name: "Save preferences" }));
     const retry = await screen.findByRole("button", { name: "Try again" });
     regional.updatePreferences.mockResolvedValue({ result: preferences({ preferenceRevision: 5 }) });

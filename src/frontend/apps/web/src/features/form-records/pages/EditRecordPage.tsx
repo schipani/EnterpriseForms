@@ -1,6 +1,6 @@
-import { presentError, useApi } from "@enterpriseforms/app-runtime";
+import { OperationError, presentError, useApi } from "@enterpriseforms/app-runtime";
 import type { RecordProjectionResponse } from "@enterpriseforms/api-client";
-import { FormLanguageSelector, FormRenderer, UserValue, displayValue, groupPayload, SelectionText, sentinel, sourceLanguageOf, useFormDisplayLanguage, validateAll, withFragment, type ErrorMap, type FormLayout, type GroupValueMap, type RecordGroupPayload, type RendererField, type ValueMap } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, UserValue, unavailableOptionErrors, displayValue, groupPayload, SelectionText, sentinel, sourceLanguageOf, useFormDisplayLanguage, validateAll, withFragment, type ErrorMap, type FormLayout, type GroupValueMap, type RecordGroupPayload, type RendererField, type ValueMap } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
 import { ActionIcons, Button, Dialog, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import { editableTargets, layoutValues, parseProjectionLayout, toGroupInfos, toG
 import { EditLayoutNotice } from "../components/VersionLayoutNotice";
 import { invalidateRecordReadsAfterNewerRevision, recordEditQueryKey, recordSideReads } from "../components/recordCache";
 import { RegionMessage } from "../components/RegionMessage";
+import { useRecordCatalog } from "../components/useRecordCatalog";
 import { lookup, t as text, useText } from "../i18n";
 
 /** The version of the record this editing session is based on: layout, fields and values all come from it (C-31). */
@@ -70,7 +71,9 @@ export function EditRecordPage() {
   const leaving = useRef(false);
   const baseLayout = useMemo(() => (base ? parseProjectionLayout(base.projection).layout : null), [base]);
   const baseFields = useMemo(() => (base ? toRendererFields(base.projection.fields) : undefined), [base]);
-  const display = useFormDisplayLanguage(baseLayout, { fields: baseFields, requested: search.formLang });
+  // Phase C14b: organization availability, dependent choices and stored-value statuses of this edit (presentation; enforced server-side).
+  const { catalog, enabledLanguages } = useRecordCatalog(baseLayout, baseFields, values, groups, base?.projection.record);
+  const display = useFormDisplayLanguage(baseLayout, { fields: baseFields, requested: search.formLang, enabledLanguages });
   const chooseLanguage = (code: string) => void navigate({ to: "/app/records/$formRecordId/edit", params: { formRecordId }, search: { ...(code === display.defaultLanguage ? {} : { formLang: code }) } as never, replace: true });
 
   useEffect(() => {
@@ -293,8 +296,10 @@ export function EditRecordPage() {
   const shownErrors: ErrorMap = { ...clientErrors };
   // Server messages are interface-language text (the error code's title): the renderer marks them with the interface language.
   const interfaceErrorKeys = new Set<string>();
-  for (const key of update.isError ? serverFieldKeys : []) {
-    shownErrors[key] = t("formRecords.edit.fieldProblem", { label: labelForKey(layout, fields, key), problem: presented?.title ?? t("formRecords.edit.notAccepted") });
+  // Phase C14b (AC-C14b-05, m2): a refusal's unavailable_options name each held value by cause; the stored value is never cleared.
+  const unavailable = update.isError && update.error instanceof OperationError ? unavailableOptionErrors(update.error.problem) : {};
+  for (const key of update.isError ? [...new Set([...serverFieldKeys, ...Object.keys(unavailable)])] : []) {
+    shownErrors[key] = t("formRecords.edit.fieldProblem", { label: labelForKey(layout, fields, key), problem: unavailable[key] ?? presented?.title ?? t("formRecords.edit.notAccepted") });
     interfaceErrorKeys.add(key);
   }
   const errorEntries = Object.entries(shownErrors).filter(([, message]) => Boolean(message));
@@ -427,6 +432,7 @@ export function EditRecordPage() {
           ) : null}
         </div>
         <FormRenderer
+          catalog={catalog}
           layout={layout}
           fields={fields}
           values={values}
