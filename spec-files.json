@@ -144,8 +144,8 @@
     },
     {
       "path": "docs/architecture/FEATURE_OWNERSHIP_MATRIX.md",
-      "sha256": "ec6a7dfdc106f6295d1546fa27d0aed1266b75d23c27c4b13a71b8083f37a7c7",
-      "bytes": 24868
+      "sha256": "4a5420f527114ecf55472746daa477656da9178945de5e1e48b0cf7c3efb79bb",
+      "bytes": 27558
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
@@ -424,13 +424,13 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-forms-codes.md",
-      "sha256": "16eb31fa67cdd62c5c7a1f5dabe502b114fe3a9f608888a6b823ea9cabaa2d48",
-      "bytes": 38191
+      "sha256": "89c3a124e400e3df090d86493df30bbeb22fc731cb83cb3df0d315ab77bd2aed",
+      "bytes": 38848
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "c6bc3cc11487f5dd8e41d0c87127cbb2bdf512346e5bd25e79818362bc2e854d",
-      "bytes": 162801
+      "sha256": "f997612fa9c18738fbe927bac7567e53fa8e7f6ce3603cd8f6b9d642705bd63d",
+      "bytes": 177857
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -636,6 +636,11 @@
       "path": "docs/dynamic-forms/layout-schema-v3.md",
       "sha256": "b26cd5c6c5ac7fff90446c10aa939ae8e91a12f24ee115821cdf4b54b45b9b8e",
       "bytes": 9210
+    },
+    {
+      "path": "docs/dynamic-forms/reference-catalog-format.md",
+      "sha256": "0d97b6f0238cca38d1c70094dd10b42c3d35bfc2ebf28a3983e63a13c8557626",
+      "bytes": 6087
     },
     {
       "path": "docs/dynamic-forms/row-integrity-format.md",
@@ -1438,6 +1443,16 @@
       "bytes": 6458
     },
     {
+      "path": "scripts/integrity/generate_organization_catalog_vectors.py",
+      "sha256": "229e32e8d6134e70855c574024e9e8b778211d2158d8458239a09b07ee2cd871",
+      "bytes": 9462
+    },
+    {
+      "path": "scripts/integrity/generate_reference_catalog_vectors.py",
+      "sha256": "994d6a31327e58b2aabfbfcb21bb9a04a947d5868804d269aed71b2ec8166b17",
+      "bytes": 5661
+    },
+    {
       "path": "scripts/integrity/generate_vault_vectors.py",
       "sha256": "d93a892f67493b53b61509289609e713de04023f52138b72a797e3cc59f626de",
       "bytes": 4915
@@ -1453,6 +1468,16 @@
       "bytes": 5182
     },
     {
+      "path": "scripts/integrity/organization_catalog_v1.py",
+      "sha256": "f698daa70061c59f9572fb6eb9a05fb33436606c914db6b63b5979d93e807eaa",
+      "bytes": 9977
+    },
+    {
+      "path": "scripts/integrity/reference_catalog_v1.py",
+      "sha256": "5e559892c18ff11aad988379124a5537ef2f2c3082f584f5a474e38acccf6333",
+      "bytes": 4233
+    },
+    {
       "path": "scripts/integrity/row_integrity_v1.py",
       "sha256": "8fe3d13823ca42f60ae5265610199227c83754bbab4f2c88cacad81507b0353c",
       "bytes": 9958
@@ -1461,6 +1486,11 @@
       "path": "scripts/integrity/verify-vectors.mjs",
       "sha256": "7c70afcd045d34769a2d204569783583c9be2bf4e8591883bc1e5101a9bddc3a",
       "bytes": 18039
+    },
+    {
+      "path": "scripts/integrity/verify_organization_catalog_vectors.py",
+      "sha256": "ce255d93c7c8ae1f79cab06ef40a167ea9fa65920c3f653da77b34a497301a59",
+      "bytes": 2032
     },
     {
       "path": "scripts/integrity/verify_vectors.py",
@@ -1506,6 +1536,21 @@
       "path": "scripts/measurement/ix5/summarize_wait_samples.py",
       "sha256": "25df2745b9636372cb82e40ea3a78db1a15465524ac8cfaf8c023fb4fb657baf",
       "bytes": 1776
+    },
+    {
+      "path": "scripts/reference-data/generate_reference_catalog_seed.py",
+      "sha256": "b54b8c562b58ec46d42e20971b85496cf58a5341e9a65b4e38bd4db37cd0e9ca",
+      "bytes": 29645
+    },
+    {
+      "path": "scripts/reference-data/generate_reference_data.py",
+      "sha256": "aca0a60a103e4a7fe12f7790c0aa225313371f59f46be5c3f95684d9ac4ff7f6",
+      "bytes": 19793
+    },
+    {
+      "path": "scripts/reference-data/validate_reference_data.py",
+      "sha256": "d54f60d97469109a860d0ae0680b654c642105a0a2bdf81430ac7fde8282f407",
+      "bytes": 9625
     },
     {
       "path": "scripts/validate-specifications.py",
@@ -1678,6 +1723,11 @@
       "bytes": 29172
     },
     {
+      "path": "trust_authority/organization-catalog-v1.test-vectors.json",
+      "sha256": "31db149f5806e7628f850c86e636f7d7c9b575e4139c887c24718d69260022c5",
+      "bytes": 24323
+    },
+    {
       "path": "trust_authority/postgres-privilege-inventory.sql",
       "sha256": "99337d5efa4c4f39ad3d628e829ebb4b583e60329b6fe68beba33038f4984869",
       "bytes": 8411
@@ -1691,6 +1741,11 @@
       "path": "trust_authority/recovery-control-plane.reference.sql",
       "sha256": "e1ed495e552a9ee72ea112a57317c4ac72e57472ddcb8a9d65072767bd80071b",
       "bytes": 8063
+    },
+    {
+      "path": "trust_authority/reference-catalog-v1.test-vectors.json",
+      "sha256": "2b1f2be9f4b8724ac8d782ddab96eaf1c1e152a45af9eaf38c7871ccbe1a1ebd",
+      "bytes": 11273
     },
     {
       "path": "trust_authority/row-integrity-v1-envelope-schema2.test-vectors.json",
@@ -1709,8 +1764,8 @@
     },
     {
       "path": "trust_authority/spicedb.schema.zed",
-      "sha256": "a41a9bc5369a4d16a2a7f5dc89572ec334ff12116cf894d4d1a145d1b5162446",
-      "bytes": 3592
+      "sha256": "82440d96f696f6f3d4b8019690f68a74d9b5384a58dfbc9b39c8db8a91c06b8f",
+      "bytes": 4456
     },
     {
       "path": "trust_authority/trust-authority.openapi.yaml",
