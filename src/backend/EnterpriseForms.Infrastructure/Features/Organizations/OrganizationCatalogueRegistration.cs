@@ -44,6 +44,10 @@ public static class OrganizationCatalogueRegistration
         services.AddSingleton<IUpdateCatalogOptionPoliciesHandler>(sp => sp.GetRequiredService<CataloguePolicyHandlers>());
         services.AddSingleton<IBulkUpdateCatalogOptionPoliciesHandler>(sp => sp.GetRequiredService<CataloguePolicyHandlers>());
 
+        services.AddSingleton<ListConfigurationHandlers>();
+        services.AddSingleton<IGetCatalogListsHandler>(sp => sp.GetRequiredService<ListConfigurationHandlers>());
+        services.AddSingleton<IUpdateListConfigurationHandler>(sp => sp.GetRequiredService<ListConfigurationHandlers>());
+
         services.AddSingleton<ListDependencyAndAffinityHandlers>();
         services.AddSingleton<IGetListDependenciesHandler>(sp => sp.GetRequiredService<ListDependencyAndAffinityHandlers>());
         services.AddSingleton<IUpdateListDependenciesHandler>(sp => sp.GetRequiredService<ListDependencyAndAffinityHandlers>());

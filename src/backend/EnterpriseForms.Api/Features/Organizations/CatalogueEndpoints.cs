@@ -86,7 +86,7 @@ public static class CatalogueEndpoints
                 return TypedResults.Ok(response);
             })
             .WithName("GetCatalogOptionPolicies")
-            .WithSummary("The organization's availability policy of one catalogue type (REGION, COUNTRY, ADMINISTRATIVE_DIVISION, TIME_ZONE, LANGUAGE, DATE_FORMAT, NUMBER_FORMAT, LIST_OPTION with optionListId, FIELD_OPTION). OrganizationOwner only (Authority manage_organization_catalog; LANGUAGE: manage_organization_localization); FIELD_OPTION covers only forms the caller may already read and adds the count of restrictions on unreadable forms. Impact counts follow D9-4. ETag = head revision.")
+            .WithSummary("The organization's availability policy of one catalogue type (REGION, COUNTRY, ADMINISTRATIVE_DIVISION, TIME_ZONE, LANGUAGE, DATE_FORMAT, NUMBER_FORMAT, LIST_OPTION with optionListId, FIELD_OPTION). OrganizationOwner only (Authority manage_organization_catalog; LANGUAGE: manage_organization_localization); FIELD_OPTION covers only forms the caller may already read and adds the count of restrictions on unreadable forms. Impact counts follow D9-4. ETag = head revision. Filters: search (key or label, case-insensitive), parentKey (region code for COUNTRY, country code for ADMINISTRATIVE_DIVISION), optionListId (required for LIST_OPTION), formDefinitionId (FIELD_OPTION; an unreadable form is 404 like a nonexistent one), status = Enabled | Disabled (omitted: all; any other value is 422 INVALID_REQUEST reason CATALOG_STATUS_FILTER_INVALID), languageCode (label language), cursor/pageSize (1..1000, default 500). FIELD_OPTION lists only options of the current published version (draft-only options cannot be restricted).")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
@@ -113,6 +113,34 @@ public static class CatalogueEndpoints
             .WithName("BulkUpdateCatalogOptionPolicies")
             .WithSummary("One atomic command over several catalogue types and defaults: a list of {catalogTypeKey, entryId, isOptionEnabled}, a reason, the expected revision of every moved or validated head (expectedHeadRevisions; a stale head is 412) and optional default replacements. Idempotency-Key required. All or nothing; same refusals as the single-type update.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        var catalogLists = endpoints.MapGroup(ApiVersions.V1Prefix + "/organization").WithTags(owner).WithFeatureOwner(owner).RequireAuthorization(BusinessAuthentication.Policy);
+        catalogLists.MapGet("/catalog-lists", static async Task<Ok<CatalogListsResponse>> (HttpContext http, IGetCatalogListsHandler handler, CancellationToken cancellationToken) =>
+            {
+                var response = await handler.HandleAsync(BusinessAuthentication.RequireContext(http), cancellationToken).ConfigureAwait(false);
+                http.Response.Headers.ETag = RevisionEtag(response.PolicyRevision);
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(response);
+            })
+            .WithName("GetCatalogLists")
+            .WithSummary("The lists the OrganizationOwner governs: global (seeded) lists and the organization's own lists, each with its organization configuration (list enablement, default item; no configuration = enabled, no default) and counts. OrganizationOwner only (manage_organization_catalog). ETag = ORGANIZATION_DEFAULTS head revision (the If-Match of PUT /organization/list-configurations); listOptionPolicyRevision = LIST_OPTION head.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        catalogLists.MapPut("/list-configurations", static async Task<Ok<CatalogListsResponse>> (UpdateListConfigurationRequest request, HttpContext http, IUpdateListConfigurationHandler handler, CancellationToken cancellationToken) =>
+            {
+                var response = await handler.HandleAsync(BusinessAuthentication.RequireContext(http), request, RequireIfMatch(http), FormDefinitionEndpoints.RequireIdempotencyKey(http), cancellationToken).ConfigureAwait(false);
+                http.Response.Headers.ETag = RevisionEtag(response.PolicyRevision);
+                return TypedResults.Ok(response);
+            })
+            .WithName("UpdateListConfiguration")
+            .WithSummary("Sets one list's organization configuration: enablement and default item (an available item of an enabled list, or none). Disabling never erases item policies or changes bound fields; new bindings of a disabled list are refused. If-Match with the ORGANIZATION_DEFAULTS head revision (428/412); Idempotency-Key required; optional reason; LIST_OPTION in expectedHeadRevisions. Authority-anchored, audited (ORGANIZATION_LIST_DEFAULT_CHANGED).")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
