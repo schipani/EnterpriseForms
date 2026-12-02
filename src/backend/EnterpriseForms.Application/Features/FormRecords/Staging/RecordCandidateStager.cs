@@ -127,6 +127,11 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
         {
             throw new BusinessException(CatalogPolicyCodes.PolicyChanged, 409, "your organization changed its available options while this was being saved; review and try again");
         }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.PolicyPending)
+        {
+            // A fenced head is Committed but not yet Finalized: nothing was committed; retryable once the change is finalized.
+            throw new BusinessException(CatalogPolicyCodes.PolicyPending, 409, "another change to these available options is still being applied; try again shortly");
+        }
         catch (AuthorityClientException ex) when (ex.ErrorCode is OrganizationCatalogErrorCodes.RecoveryBlocked or OrganizationCatalogErrorCodes.HeadMissing)
         {
             throw new BusinessException(CatalogPolicyCodes.IntegrityUnverified, 503, "an organization catalogue this change depends on could not be verified; nothing was changed");

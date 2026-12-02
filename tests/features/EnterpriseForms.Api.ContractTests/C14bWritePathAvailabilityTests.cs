@@ -306,6 +306,7 @@ public sealed class C14bWritePathAvailabilityTests
     public void TheStagerMapsTheAuthorityFenceRefusalsToARetryableConflictOrAFailClosedUnavailableCatalogue()
     {
         Assert.Equal(("CATALOG_POLICY_CHANGED", 409), Codes(Assert.Throws<BusinessException>(() => InProcessCompletion.Completed(RecordCandidateStager.CatalogFenced<int>(() => throw new AuthorityClientException("CATALOG_POLICY_CHANGED", 409, true))))));
+        Assert.Equal(("CATALOG_POLICY_PENDING", 409), Codes(Assert.Throws<BusinessException>(() => InProcessCompletion.Completed(RecordCandidateStager.CatalogFenced<int>(() => throw new AuthorityClientException("CATALOG_POLICY_PENDING", 409, true))))));
         Assert.Equal(("CATALOG_INTEGRITY_UNVERIFIED", 503), Codes(Assert.Throws<BusinessException>(() => InProcessCompletion.Completed(RecordCandidateStager.CatalogFenced<int>(() => throw new AuthorityClientException("CATALOG_RECOVERY_BLOCKED", 409, false))))));
         Assert.Equal(("CATALOG_INTEGRITY_UNVERIFIED", 503), Codes(Assert.Throws<BusinessException>(() => InProcessCompletion.Completed(RecordCandidateStager.CatalogFenced<int>(() => throw new AuthorityClientException("CATALOG_HEAD_MISSING", 409, false))))));
         // The commit of an earlier attempt's operation that the fence refused is abandoned, so the request continues with its own operation.
