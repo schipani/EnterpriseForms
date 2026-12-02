@@ -166,8 +166,9 @@ export async function writeSettings(api: RawApi, values: Omit<OrganizationSettin
 }
 
 export function withoutRevision(settings: OrganizationSettings): Omit<OrganizationSettings, "revision"> {
-  const { revision: _revision, ...rest } = settings;
-  return rest;
+  const rest: Partial<OrganizationSettings> = { ...settings };
+  delete rest.revision;
+  return rest as Omit<OrganizationSettings, "revision">;
 }
 
 /** A policy snapshot, the organization defaults and the personas' language, to restore in one call. */
