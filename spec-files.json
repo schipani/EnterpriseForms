@@ -1544,8 +1544,8 @@
     },
     {
       "path": "scripts/reference-data/generate_reference_data.py",
-      "sha256": "aca0a60a103e4a7fe12f7790c0aa225313371f59f46be5c3f95684d9ac4ff7f6",
-      "bytes": 19793
+      "sha256": "09f06caddf294d428b4b89e09d564a4930d858832e0d3bd399b6247459469bb0",
+      "bytes": 23926
     },
     {
       "path": "scripts/reference-data/validate_reference_data.py",
