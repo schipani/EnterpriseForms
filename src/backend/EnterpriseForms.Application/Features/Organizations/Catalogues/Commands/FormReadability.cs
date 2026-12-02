@@ -55,6 +55,25 @@ public sealed class FormReadability(IAuthorizationAuthorityClient authority)
         return result;
     }
 
+    /// <summary>Field id → the current published version's source-language label (empty when the layout cannot be read).</summary>
+    public static Dictionary<Guid, string> PublishedFieldLabels(PublishedOptionForm? form)
+    {
+        if (form is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return FormLayoutCodec.Parse(form.LayoutJson).Sections.SelectMany(s => s.Elements).Where(e => e.FieldDefinitionId is not null)
+                .GroupBy(e => e.FieldDefinitionId!.Value).ToDictionary(g => g.Key, g => g.First().Label);
+        }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or BusinessException or ArgumentException or InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>The option ids of a form's current published version snapshot (what a create_record-only caller may see and restrict).</summary>
     public static HashSet<Guid> PublishedOptionIds(PublishedOptionForm? form)
     {

@@ -67,7 +67,8 @@ public sealed class CataloguePolicyHandlers(
                     var (label, _) = i.CountryId is { } c ? reference.Label(CatalogTypeKeys.Country, c, language, i.OptionDisplayText)
                         : i.AdministrativeDivisionId is { } d ? reference.Label(CatalogTypeKeys.AdministrativeDivision, d, language, i.OptionDisplayText) : (i.OptionDisplayText, null);
                     entries.Add(new CatalogOptionPolicyResponse(i.OptionListItemId, i.OptionKey, label, i.OptionSortOrder, active, enabled, defaultItem == i.OptionListItemId,
-                        Status(active, enabled), OptionListId: list.OptionListId, FormBindingCount: bindings[i.OptionListItemId].Count(), PolicyModifiedOn: Modified(state, catalogTypeKey, i.OptionListItemId)));
+                        Status(active, enabled), OptionListId: list.OptionListId, FormBindingCount: bindings[i.OptionListItemId].Count(), PolicyModifiedOn: Modified(state, catalogTypeKey, i.OptionListItemId),
+                        OptionListName: list.OptionListName));
                 }
 
                 break;
@@ -84,6 +85,7 @@ public sealed class CataloguePolicyHandlers(
                 foreach (var form in candidateForms.Where(f => access[f.FormDefinitionId] != FormReadAccess.None))
                 {
                     var published = FormReadability.PublishedOptionIds(form);
+                    var labels = FormReadability.PublishedFieldLabels(form);
                     // Only options of the registered published version can be restricted (draft-only options are not policy targets; the
                     // Authority refuses them). A create_record-only caller also sees nothing else (M1).
                     foreach (var o in form.LiveOptions.Where(o => published.Contains(o.FieldOptionId)))
@@ -91,7 +93,8 @@ public sealed class CataloguePolicyHandlers(
                         var enabled = !state.IsDisabled(catalogTypeKey, o.FieldOptionId);
                         entries.Add(new CatalogOptionPolicyResponse(o.FieldOptionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, o.IsActive, enabled, false,
                             !o.IsActive ? OptionAvailabilityStatuses.DeactivatedByDesigner : Status(true, enabled), FormDefinitionId: form.FormDefinitionId, FieldDefinitionId: o.FieldDefinitionId,
-                            PolicyModifiedOn: Modified(state, catalogTypeKey, o.FieldOptionId)));
+                            PolicyModifiedOn: Modified(state, catalogTypeKey, o.FieldOptionId), FormName: form.FormDefinitionName,
+                            FieldKey: form.FieldKeys.GetValueOrDefault(o.FieldDefinitionId), FieldLabel: labels.GetValueOrDefault(o.FieldDefinitionId)));
                     }
                 }
 
