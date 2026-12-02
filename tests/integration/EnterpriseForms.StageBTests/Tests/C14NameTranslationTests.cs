@@ -67,7 +67,7 @@ public sealed class C14NameTranslationTests(StageBFixture fixture)
         var inSource = AssertProblem(await h.PutNameTranslationsAsync(form, s.Designer, "\"1\"", "en", ("en", "Intake twice", null)), HttpStatusCode.UnprocessableEntity, "INVALID_REQUEST", "TRANSLATION_IN_SOURCE_LANGUAGE");
         Assert.Equal("en", ReasonParameter(inSource, "languageCode").GetString());
         AssertProblem(await h.PutNameTranslationsAsync(form, s.Designer, "\"1\"", "en", ("ar", ArabicTitle + "‮", null)), HttpStatusCode.UnprocessableEntity, "INVALID_REQUEST", "TRANSLATED_NAME_INVALID");
-        AssertProblem(await h.PutNameTranslationsAsync(form, s.Designer, "\"1\"", "en", ("fr", "<b>Accueil</b>", null)), HttpStatusCode.UnprocessableEntity, "INVALID_REQUEST", "TRANSLATED_NAME_INVALID");
+        AssertProblem(await h.PutNameTranslationsAsync(form, s.Designer, "\"1\"", "en", ("fr", "Accueil\tbis", null)), HttpStatusCode.UnprocessableEntity, "INVALID_REQUEST", "TRANSLATED_NAME_INVALID"); // R-BF-10: "<" is allowed, as in the source name; a tab is not
         AssertProblem(await h.PutNameTranslationsAsync(form, s.Designer, "\"1\"", "fr-CA"), HttpStatusCode.UnprocessableEntity, "INVALID_REQUEST", "NAME_SOURCE_LANGUAGE_UNSUPPORTED");
         Assert.Equal(0, h.BusinessCount($"SELECT count(*) FROM form_definition_translations WHERE {where};"));
         Assert.Equal(0, Audits());

@@ -136,12 +136,14 @@ public sealed class C14FormsNameTranslationTests
     [InlineData("FR", "Name", null)]
     [InlineData("fr", "", null)]
     [InlineData("fr", "   ", null)]
-    [InlineData("fr", "a<b", null)]
     [InlineData("fr", "Line\nbreak", null)]
+    [InlineData("fr", "Tab\tinside", null)]
     [InlineData("fr", "Bidi\u202Eoverride", null)]
     [InlineData("fr", "Mark\u200Fhere", null)]
+    [InlineData("fr", "a<b\u202E", null)]
     [InlineData("fr", "Name", "Desc\u2066isolate")]
-    [InlineData("fr", "Name", "Desc <b>")]
+    [InlineData("fr", "Name", "Desc <b>\u200E")]
+    [InlineData("fr", "Name", "Bell\u0007")]
     public async Task InvalidEntriesAreRefusedBeforeAnythingIsWritten(string language, string name, string? description)
     {
         var world = new C14FormsWorld();
@@ -150,6 +152,26 @@ public sealed class C14FormsNameTranslationTests
         Assert.Equal((422, "INVALID_REQUEST"), (refused.HttpStatusCode, refused.ErrorCode));
         Assert.Equal(0, world.ScopesOpened);
         Assert.Empty(world.NameTranslations);
+    }
+
+    /// <summary>
+    /// R-BF-10 (owner disposition 2026-12-01: preserve and escape): a source form name and description may contain <c>&lt;</c> and
+    /// <c>&gt;</c>, so their translations may too. They are stored and returned verbatim (the web renders them as text); every other rule
+    /// (length, NFC, control and format characters except ZWNJ/ZWJ) is unchanged.
+    /// </summary>
+    [Fact]
+    public async Task TranslatedNamesAndDescriptionsMayContainAngleBracketsLikeTheirSources()
+    {
+        const string name = "A<B> & <script>alert(1)</script> \"q\"";
+        const string description = "<b>Formulaire</b> & suite\n<i>ligne 2</i>";
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        Assert.NotNull(FormDefinitionNameRules.Normalize(name)); // the source name rule accepts it
+        var accepted = await PutAsync(world, handlers, Map("en", ("fr", name, description), ("ar", "استمارة <ب>", null)));
+        var french = accepted.Translations.Single(t => t.LanguageCode == "fr");
+        Assert.Equal((name, description), (french.FormDefinitionName, french.FormDefinitionDescription));
+        Assert.Equal("استمارة <ب>", accepted.Translations.Single(t => t.LanguageCode == "ar").FormDefinitionName);
+        Assert.Contains(world.NameTranslations, t => t.LanguageCode == "fr" && t.TranslatedFormDefinitionName == name);
     }
 
     [Fact]

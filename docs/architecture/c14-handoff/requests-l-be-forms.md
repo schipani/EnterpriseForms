@@ -141,6 +141,12 @@ names and legitimate display text are never silently altered.
 - **Catalogue:** `LAYOUT_INVALID.TEXT_INVALID` now reads "The text {property} can have at most {maxLength} characters and, except in a
   title, no markup" (fr: « Le texte {property} peut compter au plus {maxLength} caractères et, sauf dans un titre, aucun balisage »); the
   reason code is unchanged.
+- **Form-name and description translations** (orchestrator follow-up): the relational name-translation rules now match the source form name
+  and description, which may contain `<`/`>`: `TRANSLATED_NAME_INVALID` / `TRANSLATED_DESCRIPTION_INVALID` no longer refuse them
+  (`FormDesignerHandlers.NameTranslations.PlainText`). NFC, length (200 / 2 000), the name rule (no control characters), line breaks only
+  in a description, and the refusal of format characters except ZWNJ/ZWJ are unchanged. The PG-036 name editor mirrors this
+  (`nameTranslationProblems`). Both catalogue texts (en, fr) no longer mention markup. The Stage B case `C14NameTranslationTests` now
+  refuses a tab instead of `<b>…</b>` (authored, not run).
 - **Digests and vectors:** no Authority-registered layout digest depends on the removed behaviour (a stored v3 version could never hold `<`
   in a title; stored stripped titles re-serialize identically); no test vector contains a stripped title.
 - **Tests:** `C14FormsDesignerTranslationTests` (form named `A<B> & <script>alert(1)</script> "q"` saves and publishes with both titles
