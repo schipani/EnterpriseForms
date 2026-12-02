@@ -1,0 +1,105 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "language_code": "en",
+      "native_language_name": "English",
+      "display_sort_order": 1,
+      "is_interface_language": true,
+      "names": {
+        "en": "English",
+        "fr": "Anglais"
+      }
+    },
+    {
+      "language_code": "fr",
+      "native_language_name": "Français",
+      "display_sort_order": 2,
+      "is_interface_language": true,
+      "names": {
+        "en": "French",
+        "fr": "Français"
+      }
+    },
+    {
+      "language_code": "es",
+      "native_language_name": "Español",
+      "display_sort_order": 3,
+      "is_interface_language": false,
+      "names": {
+        "en": "Spanish",
+        "fr": "Espagnol"
+      }
+    },
+    {
+      "language_code": "it",
+      "native_language_name": "Italiano",
+      "display_sort_order": 4,
+      "is_interface_language": false,
+      "names": {
+        "en": "Italian",
+        "fr": "Italien"
+      }
+    },
+    {
+      "language_code": "zh-Hans",
+      "native_language_name": "简体中文",
+      "display_sort_order": 5,
+      "is_interface_language": false,
+      "names": {
+        "en": "Simplified Chinese",
+        "fr": "Chinois simplifié"
+      }
+    },
+    {
+      "language_code": "de",
+      "native_language_name": "Deutsch",
+      "display_sort_order": 6,
+      "is_interface_language": false,
+      "names": {
+        "en": "German",
+        "fr": "Allemand"
+      }
+    },
+    {
+      "language_code": "pt",
+      "native_language_name": "Português",
+      "display_sort_order": 7,
+      "is_interface_language": false,
+      "names": {
+        "en": "Portuguese",
+        "fr": "Portugais"
+      }
+    },
+    {
+      "language_code": "ar",
+      "native_language_name": "العربية",
+      "display_sort_order": 8,
+      "is_interface_language": false,
+      "names": {
+        "en": "Arabic",
+        "fr": "Arabe"
+      }
+    },
+    {
+      "language_code": "hi",
+      "native_language_name": "हिन्दी",
+      "display_sort_order": 9,
+      "is_interface_language": false,
+      "names": {
+        "en": "Hindi",
+        "fr": "Hindi"
+      }
+    },
+    {
+      "language_code": "ru",
+      "native_language_name": "Русский",
+      "display_sort_order": 10,
+      "is_interface_language": false,
+      "names": {
+        "en": "Russian",
+        "fr": "Russe"
+      }
+    }
+  ]
+}

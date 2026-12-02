@@ -29,11 +29,30 @@ public static class ModelNamingValidator
             foreach (var property in entity.GetProperties())
             {
                 var columnName = property.GetColumnName(storeObject) ?? property.Name;
-                var isKey = property.IsPrimaryKey() || property.IsForeignKey();
+                var foreignKeys = property.GetContainingForeignKeys().ToList();
+
+                // Phase C14b (WP-0 §3.1): a column that only references natural (alternate) keys - for example
+                // organization_settings.default_country_code -> countries.country_code - keeps its descriptive natural-key name; it must end
+                // with the referenced natural-key column name and follow the ordinary multiword rule. Surrogate references stay <entity>_id.
+                var naturalKeyReference = !property.IsPrimaryKey() && foreignKeys.Count > 0 && foreignKeys.All(f => !f.PrincipalKey.IsPrimaryKey());
+                var isKey = !naturalKeyReference && (property.IsPrimaryKey() || property.IsForeignKey());
                 var violation = DatabaseColumnNamingRules.EvaluateColumn(tableName, columnName, isKey);
                 if (violation is not null)
                 {
                     violations.Add(violation);
+                }
+
+                if (naturalKeyReference)
+                {
+                    foreach (var foreignKey in foreignKeys)
+                    {
+                        var principal = foreignKey.PrincipalKey.Properties[foreignKey.Properties.ToList().IndexOf(property)];
+                        var principalColumn = principal.GetColumnName(StoreObjectIdentifier.Table(foreignKey.PrincipalEntityType.GetTableName()!, foreignKey.PrincipalEntityType.GetSchema())) ?? principal.Name;
+                        if (!columnName.EndsWith(principalColumn, StringComparison.Ordinal))
+                        {
+                            violations.Add(new NamingViolation($"{tableName}.{columnName}", "NATURAL-KEY-NAME", $"a natural-key reference must end with the referenced column {principalColumn}"));
+                        }
+                    }
                 }
             }
 
