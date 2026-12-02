@@ -8,7 +8,7 @@ import type { Catalog } from "../../catalog";
  */
 export const en = {
   "audit.unrecognized.label": "Unrecognized action",
-  "audit.unrecognized.description": "This action is not in the redaction catalog, so only the event envelope is shown. It may be forged or written by a newer version.",
+  "audit.unrecognized.description": "This action is not in the redaction catalogue, so only the event envelope is shown. It may be forged or written by a newer version.",
   "audit.policy.FREE_TEXT": "Free text — withheld by policy (D8-67)",
   "audit.policy.DESIGN_LABEL": "Field or group key, label or option text — withheld by policy (D8-67a)",
   "audit.policy.DESIGN_DIFF": "Design or content change detail — withheld by policy (D8-67a)",
@@ -16,7 +16,7 @@ export const en = {
   "audit.policy.UNEXPECTED_SHAPE": "Value not in the expected form — withheld",
   "audit.value.yes": "Yes",
   "audit.value.no": "No",
-  "audit.descriptionSource.Catalog": "The description is the action's catalog sentence",
+  "audit.descriptionSource.Catalog": "The description is the action's catalogue sentence",
   "audit.descriptionSource.StoredEvidence": "Original stored description (evidence, shown unaltered, in its source language)",
   "audit.statement.AUDIT_EVENT_TIME_ORDER": "Newest first by event time, with the sequence number as tie-break. This is event-time order, not commit order. Times are the application server's clock when the event was recorded, in UTC.",
   "audit.statement.AUDIT_BUSINESS_PROJECTION_UNVERIFIED": "Business projection — not independently verified (AUD-C7-01/G24 open). These rows are held in the application database, where a database administrator could add, change or delete them; they have no archive receipt.",
@@ -83,7 +83,7 @@ export const en = {
   "audit.action.EXPORT_REQUESTED.label": "Export requested",
   "audit.action.EXPORT_REQUESTED.description": "An export of the caller's authorized projection was authorized by the Authority and queued.",
   "audit.action.FIELD_CONFIGURATION_CHANGED.label": "Field settings changed",
-  "audit.action.FIELD_CONFIGURATION_CHANGED.description": "A field's catalog settings changed; its identity, key and type are unchanged.",
+  "audit.action.FIELD_CONFIGURATION_CHANGED.description": "A field's catalogue settings changed; its identity, key and type are unchanged.",
   "audit.action.FIELD_DECLASSIFIED.label": "Field declassified",
   "audit.action.FIELD_DECLASSIFIED.description": "A field was declassified by an organization administrator; it stays encrypted until a distinct administrator releases it.",
   "audit.action.FIELD_OPTIONS_CHANGED.label": "Field options changed",

@@ -103,7 +103,7 @@ describe("PG-026 import card", () => {
     expect(within(card).getByText("Review required")).toBeInTheDocument();
     expect(within(card).getByText(PAUSE)).toBeInTheDocument();
     expect(within(card).getByText(/Possible duplicates need your choice/)).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Continue in the Import Center" })).toHaveAttribute("href", `/app/imports/new?job=${JOB}`);
+    expect(within(card).getByRole("link", { name: "Continue in the Import Centre" })).toHaveAttribute("href", `/app/imports/new?job=${JOB}`);
     expect(within(card).getByRole("link", { name: /dry-run report/ })).toHaveAttribute("href", `/api/v1/imports/${JOB}/reports/DryRun`);
   });
 

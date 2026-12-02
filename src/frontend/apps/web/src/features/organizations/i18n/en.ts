@@ -93,7 +93,7 @@ export const en = {
   "organizations.recovery.objectionRecorded": "Objection recorded",
   "organizations.recovery.objectionRecordedBody": "Your objection was recorded. The recovery is blocked.",
   "organizations.recovery.objectionRecordedWithCase": "Your objection was recorded. The recovery is blocked. (Case {reference}.)",
-  "organizations.recovery.intro": "Platform Operators opened a case to restore owners to this organization. If you do not recognise it, object: an objection blocks the recovery, and operators must investigate before any new case.",
+  "organizations.recovery.intro": "Platform Operators opened a case to restore owners to this organization. If you do not recognize it, object: an objection blocks the recovery, and operators must investigate before any new case.",
   "organizations.recovery.reference": "Reference",
   "organizations.recovery.justification": "Justification",
   "organizations.recovery.waitingPeriodEnds": "Waiting period ends",

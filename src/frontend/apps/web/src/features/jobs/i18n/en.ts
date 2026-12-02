@@ -28,7 +28,7 @@ export const en = {
   "jobs.uploads.heading": "Uploads",
   "jobs.uploads.refresh": "Refresh",
   "jobs.uploads.refreshLabel": "Refresh uploads",
-  "jobs.uploads.uploadCenter": "Upload Center",
+  "jobs.uploads.uploadCenter": "Upload Centre",
   "jobs.uploads.loading": "Loading uploads",
   "jobs.uploads.empty": "No uploads in progress.",
   "jobs.uploads.list": "Your uploads",
@@ -62,7 +62,7 @@ export const en = {
   "jobs.uploadFailure.unknown": "The upload could not be completed. Upload the file again.",
 
   // ---- PG-010 Upload Center ----
-  "jobs.uploadCenter.title": "Upload Center",
+  "jobs.uploadCenter.title": "Upload Centre",
   "jobs.uploadCenter.lead": "Uploads continue while you move around the application. Closing every tab stops a transfer; it can be resumed by re-selecting the same file.",
   "jobs.uploadCenter.tabTitle": "Uploads in this tab",
   "jobs.uploadCenter.tabEmpty": "No uploads started in this tab.",
@@ -138,8 +138,8 @@ export const en = {
   // ---- PG-026 import card ----
   "jobs.importCard.itemsInFile": { one: "{count} record in the file", other: "{count} records in the file" },
   "jobs.importCard.reviewRequired": "Possible duplicates need your choice before you can approve.",
-  "jobs.importCard.notApproved": "Nothing has been imported yet. Continue in the Import Center to map, run the dry run and approve.",
-  "jobs.importCard.continueInCenter": "Continue in the Import Center",
+  "jobs.importCard.notApproved": "Nothing has been imported yet. Continue in the Import Centre to map, run the dry run and approve.",
+  "jobs.importCard.continueInCenter": "Continue in the Import Centre",
   "jobs.importCard.progressLabel": "Records imported",
   "jobs.importCard.approvalExpires": "The approval expires {time}.",
   "jobs.importCard.otherTab": "Being imported in another tab of this browser.",

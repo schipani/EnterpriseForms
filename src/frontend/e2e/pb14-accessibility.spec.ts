@@ -171,7 +171,7 @@ test.describe("PB-14 automated accessibility and responsive validation", () => {
       await expect(page.getByText("Your permissions on this record")).toBeVisible();
       await scan(page, `${viewport.id} record access @${viewport.name}`);
       await page.goto("/app/uploads");
-      await expect(page.getByRole("heading", { level: 1, name: "Upload Center" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Upload Centre" })).toBeVisible();
       await scan(page, `${viewport.id} uploads @${viewport.name}`);
     }
     // C12-VF1 F1 corrected: this signs out at the last width scanned, the 320x256 (400% zoom) viewport.

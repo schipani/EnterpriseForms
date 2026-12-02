@@ -188,7 +188,7 @@ test.describe.serial("Stage B Accused workflow", () => {
       { name: "statement.txt", mimeType: "text/plain", buffer: Buffer.from(`synthetic statement ${run}`.repeat(2000)) },
     ]);
     await page.getByRole("link", { name: "Uploads" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Upload Center" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Upload Centre" })).toBeVisible();
     await expect(page.getByText("warrant.txt").first()).toBeVisible();
     // SPA navigation back (a full reload would discard the in-memory files by design; server sessions stay resumable).
     await page.getByRole("link", { name: "warrant.txt" }).click();
