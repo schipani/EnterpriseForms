@@ -1,0 +1,309 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "iana_time_zone_id": "America/Toronto",
+      "time_zone_sort_order": 1,
+      "names": {
+        "en": "Eastern Time (Toronto)",
+        "fr": "Heure de l'Est (Toronto)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Winnipeg",
+      "time_zone_sort_order": 2,
+      "names": {
+        "en": "Central Time (Winnipeg)",
+        "fr": "Heure du Centre (Winnipeg)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Edmonton",
+      "time_zone_sort_order": 3,
+      "names": {
+        "en": "Mountain Time (Edmonton)",
+        "fr": "Heure des Rocheuses (Edmonton)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Vancouver",
+      "time_zone_sort_order": 4,
+      "names": {
+        "en": "Pacific Time (Vancouver)",
+        "fr": "Heure du Pacifique (Vancouver)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Halifax",
+      "time_zone_sort_order": 5,
+      "names": {
+        "en": "Atlantic Time (Halifax)",
+        "fr": "Heure de l'Atlantique (Halifax)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/St_Johns",
+      "time_zone_sort_order": 6,
+      "names": {
+        "en": "Newfoundland Time (St. John's)",
+        "fr": "Heure de Terre-Neuve (St. John's)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Regina",
+      "time_zone_sort_order": 7,
+      "names": {
+        "en": "Central Standard Time (Regina)",
+        "fr": "Heure normale du Centre (Regina)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Whitehorse",
+      "time_zone_sort_order": 8,
+      "names": {
+        "en": "Yukon Time (Whitehorse)",
+        "fr": "Heure du Yukon (Whitehorse)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Iqaluit",
+      "time_zone_sort_order": 9,
+      "names": {
+        "en": "Eastern Time (Iqaluit)",
+        "fr": "Heure de l'Est (Iqaluit)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/New_York",
+      "time_zone_sort_order": 10,
+      "names": {
+        "en": "Eastern Time (New York)",
+        "fr": "Heure de l'Est (New York)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Chicago",
+      "time_zone_sort_order": 11,
+      "names": {
+        "en": "Central Time (Chicago)",
+        "fr": "Heure du Centre (Chicago)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Denver",
+      "time_zone_sort_order": 12,
+      "names": {
+        "en": "Mountain Time (Denver)",
+        "fr": "Heure des Rocheuses (Denver)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Phoenix",
+      "time_zone_sort_order": 13,
+      "names": {
+        "en": "Mountain Standard Time (Phoenix)",
+        "fr": "Heure normale des Rocheuses (Phoenix)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Los_Angeles",
+      "time_zone_sort_order": 14,
+      "names": {
+        "en": "Pacific Time (Los Angeles)",
+        "fr": "Heure du Pacifique (Los Angeles)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Anchorage",
+      "time_zone_sort_order": 15,
+      "names": {
+        "en": "Alaska Time (Anchorage)",
+        "fr": "Heure de l'Alaska (Anchorage)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Honolulu",
+      "time_zone_sort_order": 16,
+      "names": {
+        "en": "Hawaii Time (Honolulu)",
+        "fr": "Heure d'Hawaï (Honolulu)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Mexico_City",
+      "time_zone_sort_order": 17,
+      "names": {
+        "en": "Central Time (Mexico City)",
+        "fr": "Heure du Centre (Mexico)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Monterrey",
+      "time_zone_sort_order": 18,
+      "names": {
+        "en": "Central Time (Monterrey)",
+        "fr": "Heure du Centre (Monterrey)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Cancun",
+      "time_zone_sort_order": 19,
+      "names": {
+        "en": "Eastern Standard Time (Cancún)",
+        "fr": "Heure normale de l'Est (Cancún)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Chihuahua",
+      "time_zone_sort_order": 20,
+      "names": {
+        "en": "Mountain Time (Chihuahua)",
+        "fr": "Heure des Rocheuses (Chihuahua)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Tijuana",
+      "time_zone_sort_order": 21,
+      "names": {
+        "en": "Pacific Time (Tijuana)",
+        "fr": "Heure du Pacifique (Tijuana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/London",
+      "time_zone_sort_order": 22,
+      "names": {
+        "en": "UK Time (London)",
+        "fr": "Heure du Royaume-Uni (Londres)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Dublin",
+      "time_zone_sort_order": 23,
+      "names": {
+        "en": "Irish Time (Dublin)",
+        "fr": "Heure d'Irlande (Dublin)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Lisbon",
+      "time_zone_sort_order": 24,
+      "names": {
+        "en": "Western European Time (Lisbon)",
+        "fr": "Heure de l'Europe de l'Ouest (Lisbonne)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Paris",
+      "time_zone_sort_order": 25,
+      "names": {
+        "en": "Central European Time (Paris)",
+        "fr": "Heure de l'Europe centrale (Paris)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Berlin",
+      "time_zone_sort_order": 26,
+      "names": {
+        "en": "Central European Time (Berlin)",
+        "fr": "Heure de l'Europe centrale (Berlin)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Rome",
+      "time_zone_sort_order": 27,
+      "names": {
+        "en": "Central European Time (Rome)",
+        "fr": "Heure de l'Europe centrale (Rome)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Madrid",
+      "time_zone_sort_order": 28,
+      "names": {
+        "en": "Central European Time (Madrid)",
+        "fr": "Heure de l'Europe centrale (Madrid)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Amsterdam",
+      "time_zone_sort_order": 29,
+      "names": {
+        "en": "Central European Time (Amsterdam)",
+        "fr": "Heure de l'Europe centrale (Amsterdam)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Brussels",
+      "time_zone_sort_order": 30,
+      "names": {
+        "en": "Central European Time (Brussels)",
+        "fr": "Heure de l'Europe centrale (Bruxelles)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Zurich",
+      "time_zone_sort_order": 31,
+      "names": {
+        "en": "Central European Time (Zurich)",
+        "fr": "Heure de l'Europe centrale (Zurich)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Vienna",
+      "time_zone_sort_order": 32,
+      "names": {
+        "en": "Central European Time (Vienna)",
+        "fr": "Heure de l'Europe centrale (Vienne)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Stockholm",
+      "time_zone_sort_order": 33,
+      "names": {
+        "en": "Central European Time (Stockholm)",
+        "fr": "Heure de l'Europe centrale (Stockholm)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Oslo",
+      "time_zone_sort_order": 34,
+      "names": {
+        "en": "Central European Time (Oslo)",
+        "fr": "Heure de l'Europe centrale (Oslo)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Copenhagen",
+      "time_zone_sort_order": 35,
+      "names": {
+        "en": "Central European Time (Copenhagen)",
+        "fr": "Heure de l'Europe centrale (Copenhague)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Warsaw",
+      "time_zone_sort_order": 36,
+      "names": {
+        "en": "Central European Time (Warsaw)",
+        "fr": "Heure de l'Europe centrale (Varsovie)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Helsinki",
+      "time_zone_sort_order": 37,
+      "names": {
+        "en": "Eastern European Time (Helsinki)",
+        "fr": "Heure de l'Europe de l'Est (Helsinki)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Etc/UTC",
+      "time_zone_sort_order": 99,
+      "names": {
+        "en": "Coordinated Universal Time (UTC)",
+        "fr": "Temps universel coordonné (UTC)"
+      }
+    }
+  ]
+}

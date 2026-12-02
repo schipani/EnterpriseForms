@@ -1,0 +1,306 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "iana_time_zone_id": "America/Toronto",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Winnipeg",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Edmonton",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Vancouver",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Halifax",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/St_Johns",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Regina",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Whitehorse",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Iqaluit",
+      "country_code": "CA",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/New_York",
+      "country_code": "US",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Chicago",
+      "country_code": "US",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Denver",
+      "country_code": "US",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Phoenix",
+      "country_code": "US",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Phoenix",
+      "country_code": "CA",
+      "mapping_sort_order": 2,
+      "source_name": "zone1970.tab",
+      "is_regional_catalog_country": false
+    },
+    {
+      "iana_time_zone_id": "America/Los_Angeles",
+      "country_code": "US",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Anchorage",
+      "country_code": "US",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Pacific/Honolulu",
+      "country_code": "US",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Mexico_City",
+      "country_code": "MX",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Monterrey",
+      "country_code": "MX",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Cancun",
+      "country_code": "MX",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Chihuahua",
+      "country_code": "MX",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "America/Tijuana",
+      "country_code": "MX",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/London",
+      "country_code": "GB",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Dublin",
+      "country_code": "IE",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Lisbon",
+      "country_code": "PT",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Paris",
+      "country_code": "FR",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Berlin",
+      "country_code": "DE",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Berlin",
+      "country_code": "DK",
+      "mapping_sort_order": 2,
+      "source_name": "zone1970.tab",
+      "is_regional_catalog_country": false
+    },
+    {
+      "iana_time_zone_id": "Europe/Berlin",
+      "country_code": "NO",
+      "mapping_sort_order": 3,
+      "source_name": "zone1970.tab",
+      "is_regional_catalog_country": false
+    },
+    {
+      "iana_time_zone_id": "Europe/Berlin",
+      "country_code": "SE",
+      "mapping_sort_order": 4,
+      "source_name": "zone1970.tab",
+      "is_regional_catalog_country": false
+    },
+    {
+      "iana_time_zone_id": "Europe/Rome",
+      "country_code": "IT",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Madrid",
+      "country_code": "ES",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Amsterdam",
+      "country_code": "NL",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Brussels",
+      "country_code": "BE",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Brussels",
+      "country_code": "NL",
+      "mapping_sort_order": 2,
+      "source_name": "zone1970.tab",
+      "is_regional_catalog_country": false
+    },
+    {
+      "iana_time_zone_id": "Europe/Zurich",
+      "country_code": "CH",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Zurich",
+      "country_code": "DE",
+      "mapping_sort_order": 2,
+      "source_name": "zone1970.tab",
+      "is_regional_catalog_country": false
+    },
+    {
+      "iana_time_zone_id": "Europe/Vienna",
+      "country_code": "AT",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Stockholm",
+      "country_code": "SE",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Oslo",
+      "country_code": "NO",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Copenhagen",
+      "country_code": "DK",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Warsaw",
+      "country_code": "PL",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    },
+    {
+      "iana_time_zone_id": "Europe/Helsinki",
+      "country_code": "FI",
+      "mapping_sort_order": 1,
+      "source_name": "zone.tab+zone1970.tab",
+      "is_regional_catalog_country": true
+    }
+  ]
+}

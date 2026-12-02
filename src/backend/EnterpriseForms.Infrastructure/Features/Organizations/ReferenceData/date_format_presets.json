@@ -1,0 +1,83 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "date_format_preset_key": "iso-24h",
+      "intl_locale_tag": "en-CA",
+      "preset_format_options": {
+        "month_style": "2-digit",
+        "hour_cycle": "h23"
+      },
+      "display_sort_order": 1,
+      "names": {
+        "en": "2026-11-03, 24-hour clock",
+        "fr": "2026-11-03, format 24 heures"
+      }
+    },
+    {
+      "date_format_preset_key": "iso-12h",
+      "intl_locale_tag": "en-CA",
+      "preset_format_options": {
+        "month_style": "2-digit",
+        "hour_cycle": "h12"
+      },
+      "display_sort_order": 2,
+      "names": {
+        "en": "2026-11-03, 12-hour clock",
+        "fr": "2026-11-03, format 12 heures"
+      }
+    },
+    {
+      "date_format_preset_key": "dmy-24h",
+      "intl_locale_tag": "en-GB",
+      "preset_format_options": {
+        "month_style": "2-digit",
+        "hour_cycle": "h23"
+      },
+      "display_sort_order": 3,
+      "names": {
+        "en": "03/11/2026, 24-hour clock",
+        "fr": "03/11/2026, format 24 heures"
+      }
+    },
+    {
+      "date_format_preset_key": "mdy-12h",
+      "intl_locale_tag": "en-US",
+      "preset_format_options": {
+        "month_style": "2-digit",
+        "hour_cycle": "h12"
+      },
+      "display_sort_order": 4,
+      "names": {
+        "en": "11/03/2026, 12-hour clock",
+        "fr": "11/03/2026, format 12 heures"
+      }
+    },
+    {
+      "date_format_preset_key": "dmy-text-24h",
+      "intl_locale_tag": "en-GB",
+      "preset_format_options": {
+        "month_style": "short",
+        "hour_cycle": "h23"
+      },
+      "display_sort_order": 5,
+      "names": {
+        "en": "03 Nov 2026, 24-hour clock",
+        "fr": "03 nov. 2026, format 24 heures"
+      }
+    },
+    {
+      "date_format_preset_key": "mdy-text-12h",
+      "intl_locale_tag": "en-US",
+      "preset_format_options": {
+        "month_style": "short",
+        "hour_cycle": "h12"
+      },
+      "display_sort_order": 6,
+      "names": {
+        "en": "Nov 3, 2026, 12-hour clock",
+        "fr": "3 nov. 2026, format 12 heures"
+      }
+    }
+  ]
+}
