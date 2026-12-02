@@ -121,7 +121,6 @@ public sealed class Program
             sp.GetRequiredService<EnterpriseForms.Application.Features.Search.FieldSearch.IFieldSearchEngineObserver>()));
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchIndexedEngine>(); // IX-4 (inactive unless Engine=Indexed)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchHandler>();
-        builder.Services.AddHostedService<EnterpriseForms.Api.Features.Organizations.CatalogueRecoveryHostedService>(); // Phase C14b catalogue bootstrap and recovery (handlers: AddOrganizationCatalogues)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Search.Verification.TrustedScopeVerifier>();
         builder.Services.Configure<DocumentProcessingHostOptions>(builder.Configuration.GetSection(DocumentProcessingHostOptions.SectionName));
         builder.Services.AddHostedService<DocumentProviderStartupGuard>();

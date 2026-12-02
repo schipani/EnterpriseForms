@@ -1,25 +1,21 @@
-using EnterpriseForms.Api.Composition;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Recovery;
 
-namespace EnterpriseForms.Api.Features.Organizations;
+namespace EnterpriseForms.Worker.Features.Organizations;
 
 /// <summary>
-/// Phase C14b (WP-0 §3.7.4, §3.7.6): runs the catalogue reconciler at startup (bootstrap of existing organizations before any catalogue
-/// validation succeeds for them — until then every catalogue use fails closed) and then periodically (finalize committed-but-unfinalized
-/// commands, abandon stale uncommitted ones, materialize new organizations' settings rows). Business workload identity; idempotent.
+/// Phase C14b (WP-0 §3.7.4, §3.7.6; re-review CM-2): the catalogue reconciler runs in the Worker only, under the business worker's Authority
+/// workload identity — at startup (bootstrap of existing organizations before any catalogue validation succeeds for them; until then every
+/// catalogue use fails closed) and then periodically (finalize committed-but-unfinalized commands, abandon stale uncommitted ones,
+/// materialize new organizations' settings rows). The Business API hosts no catalogue recovery. Idempotent; several Worker instances may run
+/// it (every step is an idempotent Authority command decided from the Authority journal).
 /// </summary>
-public sealed partial class CatalogueRecoveryHostedService(CatalogueRecoveryService recovery, ILogger<CatalogueRecoveryHostedService> logger) : BackgroundService
+public sealed partial class CatalogueRecoveryWorker(CatalogueRecoveryService recovery, ILogger<CatalogueRecoveryWorker> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(60);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (HostExecutionMode.IsOpenApiDocumentGeneration)
-        {
-            return;
-        }
-
         while (!stoppingToken.IsCancellationRequested)
         {
             try

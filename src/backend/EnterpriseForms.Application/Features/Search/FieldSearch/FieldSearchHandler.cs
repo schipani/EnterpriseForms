@@ -29,7 +29,8 @@ namespace EnterpriseForms.Application.Features.Search.FieldSearch;
 /// </summary>
 public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPolicyAuthority policy, TrustedScopeVerifier verifier, FieldSearchAdmission admission,
     IAuthorizationAuthorityClient authority, IOpaqueCursorProtector cursors, IRecordDisplayDirectory directory, TimeProvider clock, FieldSearchShadowComparer? shadow = null,
-    FieldSearchIndexedEngine? indexedEngine = null, IFieldSearchEngineObserver? engineObserver = null, FieldSearchRetryPolicy? retryPolicy = null)
+    FieldSearchIndexedEngine? indexedEngine = null, IFieldSearchEngineObserver? engineObserver = null, FieldSearchRetryPolicy? retryPolicy = null,
+    IFieldOptionAvailabilityReader? optionAvailability = null)
 {
     private readonly FieldSearchRetryPolicy retry = retryPolicy ?? new FieldSearchRetryPolicy(limits, clock, engineObserver);
 
@@ -54,7 +55,9 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
     /// callers who may see the form's search configuration (designers, security administrators). A form the caller may not
     /// know about yields exactly the answer of a form that does not exist.
     /// </summary>
-    public async Task<FieldSearchCapabilitiesResponse> CapabilitiesAsync(RequestContext context, Guid formDefinitionId, CancellationToken cancellationToken)
+    /// <param name="includeUnavailable">Phase C14b (OD-C14b-5 A): true (default) lists every option with its availability status, so the search
+    /// builder can show the "No longer available" group; false lists only available options.</param>
+    public async Task<FieldSearchCapabilitiesResponse> CapabilitiesAsync(RequestContext context, Guid formDefinitionId, CancellationToken cancellationToken, bool includeUnavailable = true)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (formDefinitionId == Guid.Empty)
@@ -70,8 +73,14 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
             return field.Operators.OrderBy(o => vocabulary.Contains(o) ? vocabulary.ToList().IndexOf(o) : int.MaxValue).ThenBy(o => o, StringComparer.Ordinal).ToList();
         }
 
+        // Phase C14b (OD-C14b-5 A): the current availability of the options of the fields the caller may search (and of no other option).
+        var statuses = optionAvailability is null ? null
+            : await optionAvailability.StatusesAsync(context, formDefinitionId, capabilities.Fields.SelectMany(f => f.Options.Select(o => o.FieldOptionId)).Distinct().ToList(), cancellationToken).ConfigureAwait(false);
+        string? StatusOf(Guid optionId) => statuses?.GetValueOrDefault(optionId);
+        var excludeUnavailable = !includeUnavailable && statuses is not null;
         var fields = capabilities.Fields.Select(f => new FieldSearchCapabilityField(f.FieldDefinitionId, f.FieldLabel, f.FieldDataType, Ordered(f),
-            f.Options.Select(o => new FieldSearchOptionChoice(o.FieldOptionId, o.OptionLabel)).ToList(),
+            f.Options.Where(o => !excludeUnavailable || StatusOf(o.FieldOptionId) is null or OptionAvailabilityStatuses.Available)
+                .Select(o => new FieldSearchOptionChoice(o.FieldOptionId, o.OptionLabel, StatusOf(o.FieldOptionId))).ToList(),
             f.FieldDataType == FieldSearchValueTypes.StringType ? limits.MinimumPartialTextLength : null,
             f.FieldDataType == FieldSearchValueTypes.StringType ? limits.MaximumTextValueLength : null, f.InCurrentVersion)).ToList();
         // C-188: the not-searchable hint lists fields of the current version only; removed fields appear only when approved (above).
@@ -82,7 +91,7 @@ public sealed class FieldSearchHandler(FieldSearchLimits limits, IFieldSearchPol
         // C-188 BF-1: while a publication of the form awaits registration the Authority returns no searchable field; say why.
         var unavailable = !limits.ExecutionEnabled ? SearchUnavailableReasons.TrustedSearchNotEnabled : capabilities.PublicationPending ? SearchUnavailableReasons.FormPublicationPending : null;
         return new FieldSearchCapabilitiesResponse(formDefinitionId, limits.ExecutionEnabled && !capabilities.PublicationPending, unavailable,
-            limits.MaximumConditions, ConditionJoinAnd, fields, capabilities.PublicationPending ? [] : notSearchable, capabilities.SearchPolicyRevision);
+            limits.MaximumConditions, ConditionJoinAnd, fields, capabilities.PublicationPending ? [] : notSearchable, capabilities.SearchPolicyRevision, !excludeUnavailable);
     }
 
     /// <summary>Authorizes every condition against the Authority's capabilities, then (gate on) runs the verified search.</summary>
