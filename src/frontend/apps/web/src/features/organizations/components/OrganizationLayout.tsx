@@ -7,7 +7,7 @@ import { t as currentText, useText, type OrganizationsText, type OrganizationsTe
 export type OrganizationNavItem = { to: string; label: string; icon: NavigationIconComponent; exact?: boolean };
 export type OrganizationNavGroup = { id: string; title: string; icon: NavigationIconComponent; items: OrganizationNavItem[] };
 
-type Capabilities = { manage: boolean; security: boolean; administrator: boolean };
+type Capabilities = { manage: boolean; security: boolean; administrator: boolean; catalog: boolean };
 
 /** One item of the declarative configuration: where it goes, how it is labelled and which capability shows it. */
 /** Labels are catalog keys, resolved in the rendered interface language when the navigation is built (never frozen at load). */
@@ -40,6 +40,10 @@ const CONFIGURATION: ConfiguredGroup[] = [
       { to: "/app/organization/regional", labelKey: "organizations.layout.item.regional", icon: NavigationIcons.globe, visible: (c) => c.manage },
       { to: "/app/organization/language", labelKey: "organizations.layout.item.language", icon: NavigationIcons.languages, visible: (c) => c.manage },
       { to: "/app/organization/text-size", labelKey: "organizations.layout.item.textSize", icon: NavigationIcons.accessibility, visible: (c) => c.manage },
+      // Phase C14b (PG-044/PG-045): organization catalogues and their dependencies (OrganizationOwner: manage_organization_catalog /
+      // manage_organization_localization, projected as organization.manage or the finer catalogue capabilities when present).
+      { to: "/app/organization/catalogs", labelKey: "organizations.layout.item.catalogs", icon: NavigationIcons.clipboardCheck, exact: true, visible: (c) => c.catalog },
+      { to: "/app/organization/catalogs/dependencies", labelKey: "organizations.layout.item.catalogDependencies", icon: NavigationIcons.globe, visible: (c) => c.catalog },
     ],
   },
   {
@@ -58,7 +62,8 @@ const CONFIGURATION: ConfiguredGroup[] = [
 export function organizationNavigation(hasCapability: (capability: string) => boolean, text: OrganizationsText = currentText): OrganizationNavGroup[] {
   const manage = hasCapability("organization.manage");
   const security = hasCapability("security.administer");
-  const capabilities: Capabilities = { manage, security, administrator: manage || security };
+  const catalog = manage || hasCapability("organization.catalog.manage") || hasCapability("organization.localization.manage");
+  const capabilities: Capabilities = { manage, security, administrator: manage || security, catalog };
   return CONFIGURATION.map((group) => ({
     id: group.id,
     title: text(group.titleKey),
