@@ -1,6 +1,6 @@
 import { DOWNLOAD_PATH, presentError, resolvePath, useApi } from "@enterpriseforms/app-runtime";
 import type { RecordRestoreResponse, RecordVersionViewResponse } from "@enterpriseforms/api-client";
-import { FormLanguageSelector, FormRenderer, UserValue, contentNode, useFormDisplayLanguageState, type FormLayout } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, UserValue, contentNode, useFormDisplayLanguageState, valueStatusesOf, type FormLayout, type RendererCatalog } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Card, DescriptionList, LoadingBlock, PageHeader, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -13,6 +13,7 @@ import { formatDateTime, recordStatusLabel } from "../components/recordList";
 import { RegionMessage } from "../components/RegionMessage";
 import { parseProjectionLayout, toGroupInfos, toGroups, toRendererFields, toValueMap } from "../components/recordModel";
 import { useText } from "../i18n";
+import { enabledKeysOf, useCatalog } from "../../user-preferences";
 
 /**
  * Phase C6 M2 — one earlier version of a record, read-only. The server shows it only after the Authorization Authority has
@@ -38,7 +39,15 @@ export function RecordVersionPage() {
   const parsedVersion = useMemo(() => (version.data ? parseProjectionLayout(version.data.projection) : { layout: null, error: null }), [version.data]);
   const versionFields = useMemo(() => (version.data ? toRendererFields(version.data.projection.fields) : undefined), [version.data]);
   // Phase C14 (OD-C14-15 B): the form display language of this view, from the version's authorized projection.
-  const display = useFormDisplayLanguageState(parsedVersion.layout, versionFields);
+  // OD-C14b-6: a language the organization disabled is not offered as a new form display language.
+  const languages = useCatalog("languages");
+  const display = useFormDisplayLanguageState(parsedVersion.layout, versionFields, enabledKeysOf(languages.data));
+  // Phase C14b (§4G, m3): the server's CURRENT availability statuses of this version's stored values (historical labels are kept;
+  // statuses describe today's organization policy), and the catalogue types it could not verify.
+  const catalog = useMemo<RendererCatalog | undefined>(() => {
+    const record = version.data?.projection.record;
+    return record ? { valueStatuses: valueStatusesOf(record.values), integrityUnverifiedTypes: record.catalogIntegrityUnverifiedTypes ?? [] } : undefined;
+  }, [version.data]);
   const back = (
     <Link to="/app/records/$formRecordId" params={{ formRecordId }} search={{ tab: "history" }}>
       <Button variant="secondary">{t("formRecords.version.backToHistory")}</Button>
@@ -144,6 +153,7 @@ export function RecordVersionPage() {
         <Card title={t("formRecords.version.details", { version: String(revision) })} aria-label={t("formRecords.version.details", { version: String(revision) })} className="mb-4">
           <FormLanguageSelector className="mb-4" offered={display.offered} value={display.language} onChange={display.choose} />
           <FormRenderer
+            catalog={catalog}
             displayLanguage={display.language}
             layout={layout as FormLayout}
             fields={toRendererFields(projection.fields)}
