@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French interface text of the `imports` feature. Claude-drafted Development/Test text following
- * packages/i18n/GLOSSARY.md; a human Canadian French review is required before production use (C19). « Dry run » is rendered
+ * packages/i18n/GLOSSARY.md; it is AI-reviewed with automated checks (C-233), not human-certified. « Dry run » is rendered
  * « simulation » (glossary).
  */
 export const fr = {

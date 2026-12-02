@@ -169,7 +169,7 @@ def exemplars(name):
     for z in ET.parse(os.path.join(RAW, name)).getroot().iter("zone"):
         e = z.find("exemplarCity")
         if e is not None and e.get("alt") is None and e.text:
-            out[z.get("type")] = e.text
+            out[z.get("type")] = e.text  # may be the CLDR inheritance marker; resolved below
     return out
 
 
@@ -183,18 +183,26 @@ for ccs, z in Z1970 + Z:  # zone1970 first listing wins, zone.tab only fills zon
 extra = {z for _, z in Z1970} | {z for ccs, z in Z if any(c in catcc for c in ccs)}
 extra = sorted(z for z in extra if z not in zids)
 extra.sort(key=lambda z: ((cat_index[first_cc[z]], z) if first_cc.get(z) in cat_index else (100 + ord(first_cc[z][0]) * 100 + ord(first_cc[z][1]), z)))
-fallback_en, fallback_fr = [], []
+MARKERS = ("↑↑↑", "∅∅∅")  # CLDR inheritance (up arrows) and "not present" markers
+fallback_en, fallback_fr, inherited_en, inherited_fr = [], [], [], []
 EXTRA_ZONES = []
 for i, z in enumerate(extra):
     seg = z.split("/")[-1].replace("_", " ")
+    # CLDR inheritance: the marker (or an absent entry) means "inherit from the parent locale chain"; for exemplarCity the root
+    # value is the IANA city segment with underscores replaced by spaces.
     en = EX_EN.get(z)
-    if not en:
+    if en in MARKERS:
+        inherited_en.append(z)
+    if not en or en in MARKERS:
         en = seg
         fallback_en.append(z)
     fr = EX_FR.get(z)
-    if not fr:
-        fr = en
+    if fr in MARKERS:
+        inherited_fr.append(z)
+    if not fr or fr in MARKERS:
+        fr = seg
         fallback_fr.append(z)
+    assert en not in MARKERS and fr not in MARKERS
     EXTRA_ZONES.append((z, nfc(en), nfc(fr), [], 100 + i))
 ALL_ZONES = ZONES + EXTRA_ZONES
 all_zids = {z[0] for z in ALL_ZONES}
@@ -303,4 +311,5 @@ print("notes:", notes)
 print("gaps zone.tab:", {c: len(v) for c, v in gaps.items()})
 print("gaps zone1970:", {c: len(v) for c, v in gaps1970.items()})
 print("CLDR en fallbacks (%d):" % len(fallback_en), ", ".join(fallback_en))
-print("CLDR fr fallbacks to en name (%d):" % len(fallback_fr), ", ".join(fallback_fr))
+print("marker-inherited en/fr: %d / %d" % (len(inherited_en), len(inherited_fr)))
+print("CLDR fr fallbacks to root segment (%d):" % len(fallback_fr), ", ".join(fallback_fr))
