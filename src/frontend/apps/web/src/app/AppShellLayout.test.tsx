@@ -31,7 +31,7 @@ vi.mock("@tanstack/react-router", () => ({
   useRouterState: () => false,
 }));
 
-const { AppShellLayout, NotificationsLink } = await import("./AppShellLayout");
+const { AppShellLayout, NotificationsLink, compactLinksFit } = await import("./AppShellLayout");
 
 const frames: FrameRequestCallback[] = [];
 
@@ -210,6 +210,115 @@ describe("AppShellLayout header", () => {
     const menu = await screen.findByRole("menu");
     expect(menu.className).toContain("max-h-[var(--radix-dropdown-menu-content-available-height)]");
     expect(menu.className).toContain("overflow-y-auto");
+  });
+});
+
+describe("PX-C14-3: the compact bar's primary links never run under the Notifications link", () => {
+  it("fits the links only into the room the navigation has, counting back the Menu button's room while it is shown", () => {
+    expect(compactLinksFit({ linksWidth: 640, slotWidth: 700, menuWidth: 90, gap: 8, menuShown: false })).toBe(true);
+    expect(compactLinksFit({ linksWidth: 700.4, slotWidth: 700, menuWidth: 90, gap: 8, menuShown: false })).toBe(true); // sub-pixel rounding
+    expect(compactLinksFit({ linksWidth: 1040, slotWidth: 700, menuWidth: 90, gap: 8, menuShown: false })).toBe(false); // the security roles' links at 1440 px
+    // With the Menu button shown the links would get its room (and the gap) back, so the decision is stable in both states.
+    expect(compactLinksFit({ linksWidth: 700, slotWidth: 602, menuWidth: 90, gap: 8, menuShown: true })).toBe(true);
+    expect(compactLinksFit({ linksWidth: 701, slotWidth: 602, menuWidth: 90, gap: 8, menuShown: true })).toBe(false);
+    expect(compactLinksFit({ linksWidth: 0, slotWidth: 0, menuWidth: 0, gap: 0, menuShown: false })).toBe(true); // no layout (below xl, jsdom)
+  });
+
+  it("moves the links into the Menu button when they do not fit and brings them back when there is room, re-measuring on resize", () => {
+    capabilities = ["records.discover", "organization.manage", "security.administer", "audit.view"];
+    const observers: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    // The observer applies a new measurement in the next animation frame.
+    const resized = () =>
+      act(() => {
+        observers.forEach((callback) => callback());
+        for (const frame of frames.splice(0)) {
+          frame(0);
+        }
+      });
+    const widths = { links: 1040, slot: 700, menu: 90 };
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const inBar = this.closest('[data-testid="compact-header"]') !== null;
+      const width = !inBar ? 0 : this.dataset["testid"] === "compact-menu" ? widths.menu : this.tagName === "NAV" ? widths.slot : this.tagName === "UL" && this.parentElement?.tagName === "NAV" ? widths.links : 0;
+      return { width, height: 44, top: 0, left: 0, right: width, bottom: 44, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      render(
+        <AppShellLayout>
+          <p>page</p>
+        </AppShellLayout>,
+      );
+      scrollTo(200);
+      const nav = within(compactBar()).getByRole("navigation", { name: "Primary", hidden: true });
+      const menu = screen.getByTestId("compact-menu");
+      // Too wide: the navigation is hidden (empty landmarks are not exposed) and the Menu button is offered at every width.
+      expect(nav).toHaveAttribute("data-links-fit", "false");
+      expect(nav.className).toContain("invisible");
+      expect(menu.className).not.toContain("xl:hidden");
+      expect(within(compactBar()).getByRole("button", { name: "Main menu" })).toBeInTheDocument();
+      // Every destination is still in the navigation's markup (nothing removed), in the same order as the Menu offers them.
+      expect(within(nav).getAllByRole("link", { hidden: true }).map((a) => a.textContent)).toEqual(["Dashboard", "My Records", "Forms", "Uploads", "My activity", "Organization", "Security home", "Security incidents", "Audit"]);
+
+      // A wider window: the slot plus the Menu button's room now holds the links, so they return and the Menu button hides from xl.
+      widths.slot = 960;
+      resized();
+      expect(nav).toHaveAttribute("data-links-fit", "true");
+      expect(nav.className).not.toContain("invisible");
+      expect(menu.className).toContain("xl:hidden");
+
+      // Longer labels (French) or a larger text size make the links wider than their room again.
+      widths.links = 1100;
+      widths.slot = 1052;
+      resized();
+      expect(nav).toHaveAttribute("data-links-fit", "false");
+      expect(menu.className).not.toContain("xl:hidden");
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("keeps the full header expanded while keyboard focus is inside it, and collapses once focus leaves it", () => {
+    render(
+      <AppShellLayout>
+        <button type="button">in the page</button>
+      </AppShellLayout>,
+    );
+    // On a short screen (400% zoom) tabbing to a lower header link scrolls the page past the threshold: the header must stay.
+    within(fullHeaderEl()).getByRole("link", { name: "Organization" }).focus();
+    scrollTo(200);
+    expect(compactBar()).toHaveAttribute("data-active", "false");
+    expect(fullHeaderEl()).not.toHaveAttribute("inert");
+    // Focus moves on into the page: the header collapses in the next frame without waiting for another scroll.
+    act(() => screen.getByRole("button", { name: "in the page" }).focus());
+    act(() => {
+      for (const frame of frames.splice(0)) {
+        frame(0);
+      }
+    });
+    expect(compactBar()).toHaveAttribute("data-active", "true");
+    expect(fullHeaderEl()).toHaveAttribute("inert");
+  });
+
+  it("keeps the links inline when they fit (the default without layout)", () => {
+    render(
+      <AppShellLayout>
+        <p>page</p>
+      </AppShellLayout>,
+    );
+    scrollTo(200);
+    const nav = within(compactBar()).getByRole("navigation", { name: "Primary", hidden: true });
+    expect(nav).toHaveAttribute("data-links-fit", "true");
+    expect(nav.className).not.toContain("invisible");
+    expect(screen.getByTestId("compact-menu").className).toContain("xl:hidden");
   });
 });
 

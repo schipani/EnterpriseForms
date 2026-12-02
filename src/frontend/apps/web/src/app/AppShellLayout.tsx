@@ -4,7 +4,7 @@ import { Button, LoadingBlock, menuContentClass, menuItemClass, NavigationIcons,
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type PropsWithChildren } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PropsWithChildren, type RefObject } from "react";
 
 /** The page has scrolled this far (px) before the header collapses to its compact bar; it expands again near the top. */
 export const COMPACT_AFTER_PX = 72;
@@ -13,8 +13,12 @@ const EXPAND_BELOW_PX = 40;
 /**
  * Whether the header is compact. One passive scroll listener, throttled with requestAnimationFrame; state changes only when a
  * threshold is crossed (with a small hysteresis so it cannot flicker), never on every scroll event.
+ *
+ * PX-C14-3: while keyboard focus is inside the full header it stays expanded. On a short viewport (400% zoom) the full header is taller
+ * than the screen, so tabbing to its lower links scrolls the page; collapsing then would make the focused link inert and invisible and
+ * lose the keyboard position. Once focus leaves the header the next scroll (or the focus change itself) applies the threshold again.
  */
-function useCompactHeader(): boolean {
+function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
   const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.scrollY > COMPACT_AFTER_PX);
   const current = useRef(compact);
   useEffect(() => {
@@ -22,7 +26,8 @@ function useCompactHeader(): boolean {
     const evaluate = () => {
       frame = 0;
       const y = window.scrollY;
-      const next = current.current ? y > EXPAND_BELOW_PX : y > COMPACT_AFTER_PX;
+      const focusInHeader = header.current?.contains(document.activeElement) ?? false;
+      const next = focusInHeader ? false : current.current ? y > EXPAND_BELOW_PX : y > COMPACT_AFTER_PX;
       if (next !== current.current) {
         current.current = next;
         setCompact(next);
@@ -35,13 +40,17 @@ function useCompactHeader(): boolean {
     };
     evaluate();
     window.addEventListener("scroll", onScroll, { passive: true });
+    // Re-evaluated in the next frame, when the newly focused element is known.
+    const element = header.current;
+    element?.addEventListener("focusout", onScroll);
     return () => {
       window.removeEventListener("scroll", onScroll);
+      element?.removeEventListener("focusout", onScroll);
       if (frame !== 0) {
         window.cancelAnimationFrame(frame);
       }
     };
-  }, []);
+  }, [header]);
   return compact;
 }
 
@@ -53,7 +62,8 @@ export function AppShellLayout({ children }: PropsWithChildren) {
   // The form designer is a three-pane workspace (C1 designer rebuild): it uses the full viewport width below the same
   // global header instead of the reading-width container every other page keeps.
   const wide = useRouterState({ select: (state) => /^\/app\/forms\/[^/]+\/(design|translations)$/.test(state.location.pathname) });
-  const compact = useCompactHeader() && authenticated;
+  const headerRef = useRef<HTMLElement>(null);
+  const compact = useCompactHeader(headerRef) && authenticated;
   const width = wide ? "max-w-[100rem]" : "max-w-7xl";
   const t = shellText.useText();
   return (
@@ -63,7 +73,7 @@ export function AppShellLayout({ children }: PropsWithChildren) {
       </a>
       {/* The full header stays in the page flow, so collapsing never moves the content. While the compact bar is pinned over the top
           the full header is made invisible (visibility, which a Radix dialog cannot undo the way it restores aria-hidden) and inert, so there is always exactly one set of controls. */}
-      <header className={`border-b border-line bg-surface ${compact ? "invisible" : ""}`} inert={compact}>
+      <header ref={headerRef} data-testid="app-header" className={`border-b border-line bg-surface ${compact ? "invisible" : ""}`} inert={compact}>
         <div className={`mx-auto flex w-full ${width} flex-wrap items-center gap-3 px-4 py-2`}>
           <Link to={authenticated ? "/app/dashboard" : "/"} className="flex min-h-11 items-center gap-3 rounded-control">
             <Brand branding={branding} size="full" />
@@ -201,9 +211,70 @@ function PrimaryNav({ width }: { width: string }) {
   );
 }
 
+/** The room the compact bar's primary links need and have, in CSS px (PX-C14-3). */
+export type CompactLinksMeasure = { linksWidth: number; slotWidth: number; menuWidth: number; gap: number; menuShown: boolean };
+
 /**
- * The compact, pinned header (after about 72px of scrolling): small logo, the primary links on one row from `xl` (a Menu button
- * below that, so nothing overlaps or overflows at tablet and phone widths), account access and a visible Sign out. It is pinned
+ * PX-C14-3: whether the compact bar's primary links fit on its one row beside the logo and the account controls. `linksWidth` is the
+ * links' natural width and `slotWidth` the room the navigation has now. While the Menu button is shown it takes room that the links
+ * would get back, so that room is counted too and the bar cannot flip back and forth between the two states.
+ */
+export function compactLinksFit({ linksWidth, slotWidth, menuWidth, gap, menuShown }: CompactLinksMeasure): boolean {
+  const room = slotWidth + (menuShown ? menuWidth + gap : 0);
+  return linksWidth <= room + 0.5; // sub-pixel rounding
+}
+
+/**
+ * PX-C14-3: measures (rather than assumes from the viewport width) whether the primary links fit in the compact bar. Longer labels
+ * (French), more destinations (the security roles have three more), a larger organization text size or a long account name otherwise
+ * ran the links under the Notifications link at 1440 px (overlapping targets, WCAG 2.2 SC 2.5.8). When they do not fit, the links
+ * move into the Menu button, as they already do below `xl`. Without layout (jsdom) or ResizeObserver every width reads 0, so they fit.
+ */
+function useCompactLinksFit(slot: RefObject<HTMLElement | null>, links: RefObject<HTMLElement | null>, menu: RefObject<HTMLElement | null>, account: RefObject<HTMLElement | null>): boolean {
+  const [fits, setFits] = useState(true);
+  const current = useRef(fits);
+  useLayoutEffect(() => {
+    const evaluate = () => {
+      const width = (element: HTMLElement | null) => element?.getBoundingClientRect().width ?? 0;
+      const gap = account.current ? Number.parseFloat(getComputedStyle(account.current).columnGap) : 0;
+      const next = compactLinksFit({ linksWidth: width(links.current), slotWidth: width(slot.current), menuWidth: width(menu.current), gap: Number.isFinite(gap) ? gap : 0, menuShown: !current.current });
+      if (next !== current.current) {
+        current.current = next;
+        setFits(next);
+      }
+    };
+    evaluate();
+    if (typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    // Applied in the next frame: changing the layout inside the observer's own callback would be reported as a ResizeObserver loop.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (frame === 0) {
+        frame = window.requestAnimationFrame(() => {
+          frame = 0;
+          evaluate();
+        });
+      }
+    });
+    for (const element of [slot.current, links.current, account.current]) {
+      if (element) {
+        observer.observe(element);
+      }
+    }
+    return () => {
+      observer.disconnect();
+      if (frame !== 0) {
+        window.cancelAnimationFrame(frame);
+      }
+    };
+  }, [slot, links, menu, account]);
+  return fits;
+}
+
+/**
+ * The compact, pinned header (after about 72px of scrolling): small logo, the primary links on one row from `xl` when they fit (a Menu
+ * button below `xl`, or when they do not fit, so nothing overlaps or overflows), account access and a visible Sign out. It is pinned
  * over the page with `fixed`, below menus and dialogs (z-40 against their z-50) and above the content. Until the page has scrolled
  * it is slid away and `visibility: hidden`, which removes it from the accessibility tree and the tab order.
  */
@@ -211,6 +282,11 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
   const items = usePrimaryNavItems();
   const signOut = useSignOut();
   const t = shellText.useText();
+  const slot = useRef<HTMLElement>(null);
+  const links = useRef<HTMLUListElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const account = useRef<HTMLDivElement>(null);
+  const fits = useCompactLinksFit(slot, links, menu, account);
   return (
     <div
       data-testid="compact-header"
@@ -221,8 +297,10 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
         <Link to="/app/dashboard" className="flex min-h-11 shrink-0 items-center gap-2 rounded-control">
           <Brand branding={branding} size="small" />
         </Link>
-        <nav aria-label={t("shell.nav.primary")} className="hidden min-w-0 flex-1 xl:block">
-          <ul className="flex flex-nowrap items-center gap-1">
+        {/* The navigation keeps its place (and so its measured room) when the links do not fit; `invisible` then removes it, empty,
+            from the accessibility tree and the tab order, and the same links are offered by the Menu button. */}
+        <nav ref={slot} aria-label={t("shell.nav.primary")} data-links-fit={fits ? "true" : "false"} className={`hidden min-w-0 flex-1 xl:block ${fits ? "" : "invisible overflow-hidden"}`}>
+          <ul ref={links} className="flex w-max flex-nowrap items-center gap-1">
             {items.map((item) => (
               <li key={item.to} className="shrink-0">
                 <PrimaryLink to={item.to} label={item.label} exact={item.exact} />
@@ -230,8 +308,8 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
             ))}
           </ul>
         </nav>
-        <div className="ml-auto flex min-w-0 items-center gap-2 xl:ml-0">
-          <MobileMenu items={items} />
+        <div ref={account} className="ml-auto flex min-w-0 items-center gap-2 xl:ml-0">
+          <MobileMenu ref={menu} items={items} visibleOnWideScreens={!fits} />
           <NotificationsLink />
           <div className="hidden md:block">
             <UserMenu />
@@ -245,12 +323,15 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
   );
 }
 
-/** Below `xl` the primary links, and below `md` also the account actions, live in one accessible menu. Choosing a destination closes it. */
-function MobileMenu({ items }: { items: Array<{ to: string; label: string }> }) {
+/**
+ * Below `xl` (and from `xl` when the links do not fit, PX-C14-3) the primary links, and below `md` also the account actions, live in one
+ * accessible menu. Choosing a destination closes it.
+ */
+function MobileMenu({ items, visibleOnWideScreens, ref }: { items: Array<{ to: string; label: string }>; visibleOnWideScreens: boolean; ref: RefObject<HTMLDivElement | null> }) {
   const navigate = useNavigate();
   const t = shellText.useText();
   return (
-    <div className="xl:hidden">
+    <div ref={ref} data-testid="compact-menu" className={visibleOnWideScreens ? "" : "xl:hidden"}>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
           <Button variant="secondary" size="sm" className="min-h-11!" aria-label={t("shell.menu.main")} icon={NavigationIcons.menu}>

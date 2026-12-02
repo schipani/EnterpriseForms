@@ -78,7 +78,11 @@ test.describe("Phase C6 M2 record history", () => {
     // Wait until the edited version is readable (its checkpoint archived) before the next change, as the UI does.
     await expect.poll(() => revisionOf(owner, recordId), { timeout: 60_000 }).toBe(2);
     await owner.post(`/api/v1/form-records/${recordId}/submit`, { expectedContentRevision: 2, expectedStatus: "Draft" });
-    await owner.post(`/api/v1/form-records/${recordId}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["case_title"] });
+    // Phase C10 made a share a human share command that needs the step-up (the development-only stand-in here, as the share dialog sends).
+    // The record's content commit may still be settling, so the share is retried until the Authority accepts it.
+    await expect(async () => {
+      await owner.post(`/api/v1/form-records/${recordId}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["case_title"], useDevelopmentStepUp: true });
+    }).toPass({ timeout: 60_000 });
     await publish([field(title, "Case title", true)], 1); // Legacy code leaves the form
     await signOut(page);
   });
