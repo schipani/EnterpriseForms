@@ -200,6 +200,9 @@ public sealed class AuthorityClientException(string errorCode, int httpStatusCod
 
     /// <summary>C-235: the Authority's structured <c>owned_record_count</c> (<c>OWNS_RECORDS</c>): a count, never record identifiers.</summary>
     public int? OwnedRecordCount { get; init; }
+
+    /// <summary>C-235: the Authority's structured <c>not_ready_reason</c> (<c>AUTHORITY_NOT_READY</c>: AwaitingProjection or AwaitingArchive).</summary>
+    public string? NotReadyReason { get; init; }
 }
 
 /// <summary>The verified end-user context forwarded to the authority: the raw assertion is forwarded unchanged; no claims are re-asserted by the business API.</summary>

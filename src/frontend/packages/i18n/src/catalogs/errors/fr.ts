@@ -651,6 +651,8 @@ export const fr = {
   "errors.reason.LAYOUT_INVALID.VALIDATION_BOUNDS_INCONSISTENT": "Les limites de validation sont incohérentes (un minimum supérieur à son maximum, ou une valeur hors plage)",
   "errors.reason.LIMIT_EXCEEDED.FIELD_LIMIT_REACHED": "Un formulaire peut avoir au plus {maxCount} champs",
   "errors.reason.LIMIT_EXCEEDED.GROUP_LIMIT_REACHED": "Un formulaire peut avoir au plus {maxCount} groupes répétitifs",
+  "errors.reason.AUTHORITY_NOT_READY.AWAITING_ARCHIVE": "Les modifications récentes sont encore en cours d'archivage ; réessayez sous peu",
+  "errors.reason.AUTHORITY_NOT_READY.AWAITING_PROJECTION": "Les modifications d'accès récentes sont encore en cours d'application ; réessayez sous peu",
   "errors.reason.LIMIT_EXCEEDED.OPTION_LIMIT_REACHED": "Une liste peut avoir au plus {maxCount} options",
   "errors.reason.OWNS_RECORDS.OWNS_ACTIVE_RECORDS": {
     one: "La personne est directement propriétaire de {count} fiche active ; transférez-en la propriété avant de désactiver l'adhésion",

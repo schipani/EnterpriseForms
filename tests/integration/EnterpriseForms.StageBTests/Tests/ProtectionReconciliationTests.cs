@@ -709,7 +709,9 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             TestContext.Current.TestOutputHelper?.WriteLine("during the archive outage: " + (int)refused.Status + " " + refused.Body);
             Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.Status);
             Assert.Equal("AUTHORITY_NOT_READY", refused.Root.GetProperty("title").GetString());
-            Assert.Equal("AwaitingArchive", refused.Root.GetProperty("detail").GetString());
+            // C14 (OD-C14-12 B) made the 5xx detail a fixed diagnostic; C-235: the archive cause is the typed reason, never the text.
+            Assert.Equal("AWAITING_ARCHIVE", refused.Root.GetProperty("reason").GetString());
+            Assert.True(refused.Root.GetProperty("retryable").GetBoolean());
             Assert.Equal(reconciliationsBefore, ReconciliationCount(w)); // no reconciliation was started
             Assert.Equal(attestationsBefore, AttestationCount(w)); // and nothing was attested
         }

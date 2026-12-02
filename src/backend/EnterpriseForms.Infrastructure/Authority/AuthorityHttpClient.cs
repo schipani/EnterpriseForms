@@ -282,6 +282,7 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
                 ConditionNumber = error?.ConditionNumber,
                 LimitKind = error?.LimitKind,
                 OwnedRecordCount = error?.OwnedRecordCount,
+                NotReadyReason = error?.NotReadyReason,
             };
         }
     }
@@ -315,5 +316,5 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
 
     private sealed record IndexedSearchPageBody(Guid OrganizationId, string SessionDigestBase64, string QueryNonceBase64, AuthorityIndexedSearchQuery Query, int Offset);
 
-    private sealed record ErrorBody(string? ErrorCode, Guid? CorrelationId, bool? Retryable, string? Detail, int? ConditionNumber = null, string? LimitKind = null, int? OwnedRecordCount = null);
+    private sealed record ErrorBody(string? ErrorCode, Guid? CorrelationId, bool? Retryable, string? Detail, int? ConditionNumber = null, string? LimitKind = null, int? OwnedRecordCount = null, string? NotReadyReason = null);
 }

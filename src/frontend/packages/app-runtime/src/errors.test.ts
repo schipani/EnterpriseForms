@@ -82,6 +82,13 @@ describe("presentError (Phase C14 §3.3)", () => {
     expect(errorReasonText("OWNS_RECORDS", "OWNS_ACTIVE_RECORDS", { count: 2500 })).toBe("The person directly owns 2,500 active records; transfer their ownership before disabling the membership");
   });
 
+  it("explains a closed gate by its reason (AUTHORITY_NOT_READY, C-235) and never shows the server's detail", () => {
+    setLanguageSource(fixed("fr-CA"));
+    const archive = presentError(failure(503, "AUTHORITY_NOT_READY", { title: "AUTHORITY_NOT_READY", detail: "the authorization authority is unavailable; try again shortly", reason: "AWAITING_ARCHIVE" }));
+    expect(archive).toMatchObject({ kind: "unavailable", title: errorText.textIn("fr")("errors.code.AUTHORITY_NOT_READY"), reasonText: errorText.textIn("fr")("errors.reason.AUTHORITY_NOT_READY.AWAITING_ARCHIVE") });
+    expect(archive.detail).not.toContain("authorization authority");
+  });
+
   it("names a list filter by its display name (FILTER_VALUE_INVALID)", () => {
     setLanguageSource(fixed("fr"));
     const filter = presentError(failure(400, "INVALID_REQUEST", { title: "INVALID_REQUEST", reason: "FILTER_VALUE_INVALID", reason_parameters: { filter: "recordStatus" } }));

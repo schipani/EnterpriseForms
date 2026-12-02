@@ -262,7 +262,8 @@ public static class RecipientRoles
 /// (<c>SEARCH_FIELD_NOT_ALLOWED</c>, <c>SEARCH_OPERATOR_NOT_SUPPORTED</c>); <c>LimitKind</c> — which caller-owned quantity hit its
 /// limit (<c>SEARCH_VERIFICATION_LIMIT</c>: discoverable, items, results or time); <c>OwnedRecordCount</c> — how many active records
 /// the person directly owns (<c>OWNS_RECORDS</c>, returned only to an organization owner allowed to administer that member; a count,
-/// never record identifiers).
+/// never record identifiers); <c>NotReadyReason</c> — why the Authority is not ready (<c>AUTHORITY_NOT_READY</c> from a closed organization
+/// gate or an undelivered content checkpoint: <c>AwaitingProjection</c> or <c>AwaitingArchive</c>).
 /// </summary>
 public sealed record ErrorResponse(
     string ErrorCode,
@@ -271,4 +272,5 @@ public sealed record ErrorResponse(
     string? Detail = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ConditionNumber = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LimitKind = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? OwnedRecordCount = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? OwnedRecordCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NotReadyReason = null);

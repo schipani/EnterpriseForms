@@ -30,7 +30,7 @@ public sealed class AuthorityExceptionHandler : IExceptionHandler
         {
             case AuthorityException ex:
                 status = ex.HttpStatusCode;
-                body = new ErrorResponse(ex.ErrorCode, correlation, ex.Retryable, ex.Detail, ex.ConditionNumber, ex.LimitKind, ex.OwnedRecordCount);
+                body = new ErrorResponse(ex.ErrorCode, correlation, ex.Retryable, ex.Detail, ex.ConditionNumber, ex.LimitKind, ex.OwnedRecordCount, ex.NotReadyReason);
                 break;
             case Application.Common.Ports.SpiceDbUnavailableException:
                 status = 503;

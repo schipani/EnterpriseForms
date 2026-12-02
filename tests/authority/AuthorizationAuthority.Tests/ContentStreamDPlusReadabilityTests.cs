@@ -104,6 +104,18 @@ public sealed class ContentStreamDPlusReadabilityTests : IDisposable
         Assert.Null(released.FailureReasonCode);
     }
 
+    /// <summary>C-235: a closed organization gate carries its state as the typed not-ready reason; the detail stays the state's name.</summary>
+    [Theory]
+    [InlineData(ProjectionGateState.AwaitingArchive)]
+    [InlineData(ProjectionGateState.AwaitingProjection)]
+    public void AClosedGateRefusalCarriesItsTypedReason(ProjectionGateState gate)
+    {
+        var refused = Assert.Throws<AuthorityException>(() => OrganizationGate.RequireOpen(gate));
+        Assert.Equal((AuthorityErrorCodes.AuthorityNotReady, 503, true, gate.ToString(), gate.ToString()), (refused.ErrorCode, refused.HttpStatusCode, refused.Retryable, refused.NotReadyReason, refused.Detail));
+        Assert.Null(Record.Exception(() => OrganizationGate.RequireOpen(ProjectionGateState.Ready)));
+        Assert.Equal(AuthorityErrorCodes.IntegrityQuarantine, Assert.Throws<AuthorityException>(() => OrganizationGate.RequireOpen(ProjectionGateState.Quarantined)).ErrorCode);
+    }
+
     /// <summary>RD-5, RD-7: normal access, restart, forged row reset and archive outage never release a revision whose checkpoint D+ refused.</summary>
     [Fact]
     public async Task AStoppedContentRevisionIsNeverReleasedByRestartForgedResetOrOutage()

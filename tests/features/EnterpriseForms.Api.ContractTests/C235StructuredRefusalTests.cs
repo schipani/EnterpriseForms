@@ -178,6 +178,41 @@ public sealed class C235StructuredRefusalTests
         Assert.Null(AuthorityRefusalReasons.For(replay));
     }
 
+    // ---- the not-ready reason of a closed organization gate ----
+
+    /// <summary>
+    /// C-235 (Stage B finding on ProtectionReconciliationTests): C14 made the business 5xx detail a fixed diagnostic, so the archive cause
+    /// of a closed gate travels as the Authority's typed <c>not_ready_reason</c> and the business reason <c>AWAITING_ARCHIVE</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("AwaitingArchive", "AWAITING_ARCHIVE")]
+    [InlineData("AwaitingProjection", "AWAITING_PROJECTION")]
+    public async Task AClosedGateCarriesItsTypedReasonThroughTheWire(string gateState, string reason)
+    {
+        var refusal = await RefusedThroughTheWireAsync(AuthorityException.GateClosed(gateState));
+        Assert.Equal(("AUTHORITY_NOT_READY", 503, true, gateState), (refusal.ErrorCode, refusal.HttpStatusCode, refusal.Retryable, refusal.NotReadyReason));
+
+        var problem = await BusinessProblemAsync(refusal);
+        Assert.Equal(503, problem.GetProperty("status").GetInt32());
+        Assert.Equal("AUTHORITY_NOT_READY", problem.GetProperty("title").GetString());
+        Assert.Equal("the authorization authority is unavailable; try again shortly", problem.GetProperty("detail").GetString()); // C14: fixed
+        Assert.Equal(reason, problem.GetProperty("reason").GetString());
+        Assert.False(problem.TryGetProperty("reason_parameters", out _));
+        Assert.True(problem.GetProperty("retryable").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ANotReadyDetailWithoutTheTypedReasonOrAnUnknownReasonGivesNoReason()
+    {
+        // The Authority's detail text alone never produces a reason (an older Authority, or another not-ready cause).
+        var untyped = await BusinessProblemAsync(new AuthorityClientException("AUTHORITY_NOT_READY", 503, true, "AwaitingArchive"));
+        Assert.False(untyped.TryGetProperty("reason", out _));
+        var unknown = await BusinessProblemAsync(new AuthorityClientException("AUTHORITY_NOT_READY", 503, true, "x") { NotReadyReason = "SomethingElse" });
+        Assert.False(unknown.TryGetProperty("reason", out _));
+        var elsewhere = await BusinessProblemAsync(new AuthorityClientException("SIGNING_UNAVAILABLE", 503, true) { NotReadyReason = "AwaitingArchive" });
+        Assert.False(elsewhere.TryGetProperty("reason", out _));
+    }
+
     private static long ReasonNumber(BusinessException exception, string name) =>
         Convert.ToInt64(exception.Reason!.Parameters.Single(p => p.Name == name).Value, System.Globalization.CultureInfo.InvariantCulture);
 }

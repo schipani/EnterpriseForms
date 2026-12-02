@@ -314,8 +314,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
-      "sha256": "65969139dc6e346465e88eb5ee3db5cd4575f908765d2f9b2b32b2bc80e0b463",
-      "bytes": 122065
+      "sha256": "73eb2c7d8465a8461c62cfe6d036179e5e0135b13e9e3654d7362e806fa980b7",
+      "bytes": 123427
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -429,8 +429,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "92e186cf7526c28348dd8a52c7c49cbd499ceb0ba71e7051f998d306c8c7b90c",
-      "bytes": 163164
+      "sha256": "a53ed740dadce46f2758680ad80d6510cd48d2802a6d5a8ec8f62f8563c6b2cd",
+      "bytes": 163633
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",

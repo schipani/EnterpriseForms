@@ -1029,6 +1029,18 @@ as the record of the closure state.
   obtain a false "never committed" attestation for a committed publication still pending in the Authority. The impact is bounded to
   the BF-1 search-approval barrier (no grant, no decryption, no head rollback, no new capability); it is subsumed by OD-3 / G21 and
   closes with G21.
+- **Focused Stage B findings at `67fbc16f` (orchestrator run).**
+  - `ProtectionReconciliationTests.AnArchiveOutageNeverYieldsACompletionWithoutAuthorityEvidence` asserted the Problem Details `detail`
+    "AwaitingArchive". The business API has replaced the 5xx detail by a fixed diagnostic since C14 (`efd8b32e`, OD-C14-12 B), so this
+    is a stale test expectation from C14, not a regression of C-235 (the Authority still answers `AUTHORITY_NOT_READY` with detail
+    `AwaitingArchive`). The archive cause is now structured: a closed organization gate sets the Authority's typed `not_ready_reason`
+    (`AwaitingArchive` / `AwaitingProjection`, wire detail unchanged), and the business API emits reason `AWAITING_ARCHIVE` /
+    `AWAITING_PROJECTION` on the 503, rendered from the `en`/`fr` catalogues. The Stage B assertion reads that reason (and
+    `retryable`) instead of the text; its strength is unchanged.
+  - `TeamMembershipReconciliationTests.RC05AnOperationLeasedByACrashedWorkerIsTakenOverOnlyAfterTheLeaseExpires` (lease owner null
+    4 s after the workers restart): unrelated to C-235 (no team-membership, lease or worker code changed); assessed as timing — the
+    12-second injected lease runs while the worker container is restarted, so a slow restart lets it expire before the 4-second check.
+    Not changed; to be confirmed by one rerun.
 - **Rollout note (review m-3):** deploy the Authority before the business API. A new business API against an older Authority is
   fail-safe, but it reports condition 1 for every indexed field or operator refusal and limit kind `records`.
 - **Robustness note (review m-6):** an ill-typed optional field in an Authority error body makes the business adapter fail to parse the

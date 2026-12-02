@@ -74,6 +74,8 @@ meanings are the web app's current English titles where it has one, else the ser
 | `AUTHORITY_ERROR` | — | — | Authority error | L-BE-TEXT (Common) |
 | `AUTHORITY_GATE_CLOSED` | — | — | The authorization authority is not ready for this organization; audit is unavailable | L-BE-TEXT (Audit) |
 | `AUTHORITY_NOT_READY` | — | — | Access is being updated | L-BE-TEXT (Exports, Imports); Authority pass-through (AuthorityErrorCodes) |
+| `AUTHORITY_NOT_READY` | `AWAITING_ARCHIVE` | — | Recent changes are still being archived; try again shortly (C-235: from the Authority's structured `not_ready_reason`) | L-BE-TEXT (Common/Authority, AuthorityRefusalReasons) |
+| `AUTHORITY_NOT_READY` | `AWAITING_PROJECTION` | — | Recent access changes are still being applied; try again shortly (C-235: from the Authority's structured `not_ready_reason`) | L-BE-TEXT (Common/Authority, AuthorityRefusalReasons) |
 | `AUTHORITY_RESPONSE_INVALID` | — | — | The Authority's export authorization did not match the request | L-BE-TEXT (Exports, Imports, Search) |
 | `AUTHORITY_UNAVAILABLE` | — | — | The authorization authority is unavailable | L-BE-TEXT (Audit, Common, Exports, FormDesigner, FormRecords, Imports, Search) |
 | `AUTHORIZATION_STATE_CHANGED` | — | — | Access changed while this was loading | L-BE-TEXT (Common, Exports, FormRecords) |

@@ -654,6 +654,8 @@ export const en = {
   "errors.reason.LAYOUT_INVALID.VALIDATION_BOUNDS_INCONSISTENT": "The validation limits are inconsistent (a minimum above its maximum, or out of range)",
   "errors.reason.LIMIT_EXCEEDED.FIELD_LIMIT_REACHED": "A form can have at most {maxCount} fields",
   "errors.reason.LIMIT_EXCEEDED.GROUP_LIMIT_REACHED": "A form can have at most {maxCount} repeating groups",
+  "errors.reason.AUTHORITY_NOT_READY.AWAITING_ARCHIVE": "Recent changes are still being archived; try again shortly",
+  "errors.reason.AUTHORITY_NOT_READY.AWAITING_PROJECTION": "Recent access changes are still being applied; try again shortly",
   "errors.reason.LIMIT_EXCEEDED.OPTION_LIMIT_REACHED": "A list can have at most {maxCount} options",
   "errors.reason.OWNS_RECORDS.OWNS_ACTIVE_RECORDS": {
     one: "The person directly owns {count} active record; transfer its ownership before disabling the membership",

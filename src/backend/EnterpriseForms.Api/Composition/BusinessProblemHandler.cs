@@ -73,12 +73,9 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 // fixed detail, because the client's own message may carry transport exception text (C14 §3.3).
                 problem = Build(ex.HttpStatusCode, ex.ErrorCode, ex.HttpStatusCode >= 500 ? "the authorization authority is unavailable; try again shortly" : ex.Message);
                 problem.Extensions["retryable"] = ex.Retryable;
-                if (ex.HttpStatusCode < 500)
-                {
-                    // C-235: a refusal's structured fields (e.g. the owned-record count of OWNS_RECORDS) as its C14 reason.
-                    AddReason(problem, AuthorityRefusalReasons.For(ex));
-                }
-
+                // C-235: the refusal's typed fields as its C14 reason (the owned-record count of OWNS_RECORDS; the not-ready reason of
+                // AUTHORITY_NOT_READY). Never from the detail text; the 5xx detail above stays fixed.
+                AddReason(problem, AuthorityRefusalReasons.For(ex));
                 break;
             case PendingCommandException ex:
                 problem = Build(StatusCodes.Status202Accepted, "COMMAND_PENDING", "security command committed but not yet effective; poll the command");

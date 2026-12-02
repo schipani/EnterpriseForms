@@ -5289,6 +5289,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "not_ready_reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

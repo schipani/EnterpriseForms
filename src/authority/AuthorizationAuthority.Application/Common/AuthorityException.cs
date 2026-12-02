@@ -275,14 +275,21 @@ public sealed class AuthorityException(string errorCode, int httpStatusCode, boo
     public int? OwnedRecordCount { get; init; }
 
     /// <summary>
-    /// C-235: the typed sub-reason of an <see cref="AuthorityErrorCodes.AuthorityNotReady"/> refusal that callers inside the Authority
-    /// decide on (<see cref="AuthorityNotReadyReasons"/>); never serialized. Callers test this, never <see cref="Exception.Message"/>.
+    /// C-235: the typed sub-reason of an <see cref="AuthorityErrorCodes.AuthorityNotReady"/> refusal (<see cref="AuthorityNotReadyReasons"/>),
+    /// serialized as <c>not_ready_reason</c>. Callers test this, never <see cref="Exception.Message"/> or the detail.
     /// </summary>
     public string? NotReadyReason { get; init; }
 
     public static AuthorityException Forbidden(string? detail = null) => new(AuthorityErrorCodes.Forbidden, 403, false, detail);
 
     public static AuthorityException NotReady(string detail) => new(AuthorityErrorCodes.AuthorityNotReady, 503, true, detail);
+
+    /// <summary>
+    /// C-235: the organization gate is closed (<see cref="OrganizationGate.RequireOpen"/>). The detail stays the gate state's name
+    /// (wire-compatible); the typed <see cref="NotReadyReason"/> carries it for callers.
+    /// </summary>
+    public static AuthorityException GateClosed(string gateState) =>
+        new(AuthorityErrorCodes.AuthorityNotReady, 503, true, gateState) { NotReadyReason = gateState };
 
     /// <summary>
     /// SEC-P12 / E-7: the record's content checkpoint has no trusted archive receipt yet, so its protected bytes are not released.
@@ -303,4 +310,7 @@ public static class AuthorityNotReadyReasons
 {
     /// <summary>A record's accepted content checkpoint awaits its trusted archive receipt (SEC-P12): nothing of it is released yet.</summary>
     public const string AwaitingArchive = "AwaitingArchive";
+
+    /// <summary>The organization's committed authorization revision is not yet applied to its relationship projection.</summary>
+    public const string AwaitingProjection = "AwaitingProjection";
 }
