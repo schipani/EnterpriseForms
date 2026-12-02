@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French text of the `documents` feature. Claude-drafted Development/Test text following `packages/i18n/GLOSSARY.md`;
- * a human Canadian French language review is required before production use (C19).
+ * it is AI-reviewed with automated checks (C-233), not human-certified.
  */
 export const fr = {
   "documents.size.bytes": "{value} o",

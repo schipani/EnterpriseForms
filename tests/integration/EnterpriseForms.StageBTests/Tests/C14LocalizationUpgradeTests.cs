@@ -95,8 +95,9 @@ public sealed class C14LocalizationUpgradeTests(StageBFixture fixture)
             // 3. The branch image upgrades it: exactly the C14 migration is added, last.
             Migrate("enterpriseforms/api:local");
             var after = History(Scratch);
-            Assert.Equal([C14Migration], after.Except(before).ToList());
-            Assert.Equal(C14Migration, after[^1]);
+            // C14b (WP-A2): the branch may also add the later C14b catalogue migration; C14's is the first one added.
+            Assert.Equal(C14Migration, after.Except(before).First());
+            Assert.All(after.Except(before).Skip(1), id => Assert.Contains("C14b", id, StringComparison.Ordinal));
 
             // 4. Existing rows: the form's name is in English, its map at revision 1, no translations; the published v2 layout is untouched.
             Assert.Equal("en|1", Scratch($"SELECT name_source_language_code || '|' || name_translations_revision FROM public.form_definitions WHERE form_definition_id = '{form:D}';"));

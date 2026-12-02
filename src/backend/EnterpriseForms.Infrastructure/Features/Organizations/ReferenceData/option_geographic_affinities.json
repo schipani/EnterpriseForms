@@ -1,0 +1,89 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "catalog_type_key": "date_format_preset",
+      "catalog_option_key": "dmy-24h",
+      "country_code": "GB",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag en-GB"
+    },
+    {
+      "catalog_type_key": "date_format_preset",
+      "catalog_option_key": "dmy-text-24h",
+      "country_code": "GB",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag en-GB"
+    },
+    {
+      "catalog_type_key": "date_format_preset",
+      "catalog_option_key": "iso-12h",
+      "country_code": "CA",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag en-CA"
+    },
+    {
+      "catalog_type_key": "date_format_preset",
+      "catalog_option_key": "iso-24h",
+      "country_code": "CA",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag en-CA"
+    },
+    {
+      "catalog_type_key": "date_format_preset",
+      "catalog_option_key": "mdy-12h",
+      "country_code": "US",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag en-US"
+    },
+    {
+      "catalog_type_key": "date_format_preset",
+      "catalog_option_key": "mdy-text-12h",
+      "country_code": "US",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag en-US"
+    },
+    {
+      "catalog_type_key": "number_format_preset",
+      "catalog_option_key": "de-de",
+      "country_code": "DE",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag de-DE"
+    },
+    {
+      "catalog_type_key": "number_format_preset",
+      "catalog_option_key": "en-ca",
+      "country_code": "CA",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag en-CA"
+    },
+    {
+      "catalog_type_key": "number_format_preset",
+      "catalog_option_key": "en-us",
+      "country_code": "US",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag en-US"
+    },
+    {
+      "catalog_type_key": "number_format_preset",
+      "catalog_option_key": "es-mx",
+      "country_code": "MX",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag es-MX"
+    },
+    {
+      "catalog_type_key": "number_format_preset",
+      "catalog_option_key": "fr-ca",
+      "country_code": "CA",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag fr-CA (Canadian French)"
+    },
+    {
+      "catalog_type_key": "number_format_preset",
+      "catalog_option_key": "fr-fr",
+      "country_code": "FR",
+      "affinity_priority": 1,
+      "basis_text": "intl_locale_tag fr-FR"
+    }
+  ]
+}

@@ -1,0 +1,1025 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "country_code": "CA",
+      "division_code": "CA-AB",
+      "division_type_name": "Province",
+      "names": {
+        "en": "Alberta",
+        "fr": "Alberta"
+      },
+      "display_sort_order": 1
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-BC",
+      "division_type_name": "Province",
+      "names": {
+        "en": "British Columbia",
+        "fr": "Colombie-Britannique"
+      },
+      "display_sort_order": 2
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-MB",
+      "division_type_name": "Province",
+      "names": {
+        "en": "Manitoba",
+        "fr": "Manitoba"
+      },
+      "display_sort_order": 3
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-NB",
+      "division_type_name": "Province",
+      "names": {
+        "en": "New Brunswick",
+        "fr": "Nouveau-Brunswick"
+      },
+      "display_sort_order": 4
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-NL",
+      "division_type_name": "Province",
+      "names": {
+        "en": "Newfoundland and Labrador",
+        "fr": "Terre-Neuve-et-Labrador"
+      },
+      "display_sort_order": 5
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-NT",
+      "division_type_name": "Territory",
+      "names": {
+        "en": "Northwest Territories",
+        "fr": "Territoires du Nord-Ouest"
+      },
+      "display_sort_order": 6
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-NS",
+      "division_type_name": "Province",
+      "names": {
+        "en": "Nova Scotia",
+        "fr": "Nouvelle-Écosse"
+      },
+      "display_sort_order": 7
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-NU",
+      "division_type_name": "Territory",
+      "names": {
+        "en": "Nunavut",
+        "fr": "Nunavut"
+      },
+      "display_sort_order": 8
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-ON",
+      "division_type_name": "Province",
+      "names": {
+        "en": "Ontario",
+        "fr": "Ontario"
+      },
+      "display_sort_order": 9
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-PE",
+      "division_type_name": "Province",
+      "names": {
+        "en": "Prince Edward Island",
+        "fr": "Île-du-Prince-Édouard"
+      },
+      "display_sort_order": 10
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-QC",
+      "division_type_name": "Province",
+      "names": {
+        "en": "Quebec",
+        "fr": "Québec"
+      },
+      "display_sort_order": 11
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-SK",
+      "division_type_name": "Province",
+      "names": {
+        "en": "Saskatchewan",
+        "fr": "Saskatchewan"
+      },
+      "display_sort_order": 12
+    },
+    {
+      "country_code": "CA",
+      "division_code": "CA-YT",
+      "division_type_name": "Territory",
+      "names": {
+        "en": "Yukon",
+        "fr": "Yukon"
+      },
+      "display_sort_order": 13
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-AL",
+      "division_type_name": "State",
+      "names": {
+        "en": "Alabama",
+        "fr": "Alabama"
+      },
+      "display_sort_order": 1
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-AK",
+      "division_type_name": "State",
+      "names": {
+        "en": "Alaska",
+        "fr": "Alaska"
+      },
+      "display_sort_order": 2
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-AS",
+      "division_type_name": "Territory",
+      "names": {
+        "en": "American Samoa",
+        "fr": "Samoa américaines"
+      },
+      "display_sort_order": 3
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-AZ",
+      "division_type_name": "State",
+      "names": {
+        "en": "Arizona",
+        "fr": "Arizona"
+      },
+      "display_sort_order": 4
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-AR",
+      "division_type_name": "State",
+      "names": {
+        "en": "Arkansas",
+        "fr": "Arkansas"
+      },
+      "display_sort_order": 5
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-CA",
+      "division_type_name": "State",
+      "names": {
+        "en": "California",
+        "fr": "Californie"
+      },
+      "display_sort_order": 6
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-CO",
+      "division_type_name": "State",
+      "names": {
+        "en": "Colorado",
+        "fr": "Colorado"
+      },
+      "display_sort_order": 7
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-CT",
+      "division_type_name": "State",
+      "names": {
+        "en": "Connecticut",
+        "fr": "Connecticut"
+      },
+      "display_sort_order": 8
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-DE",
+      "division_type_name": "State",
+      "names": {
+        "en": "Delaware",
+        "fr": "Delaware"
+      },
+      "display_sort_order": 9
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-DC",
+      "division_type_name": "FederalDistrict",
+      "names": {
+        "en": "District of Columbia",
+        "fr": "District de Columbia"
+      },
+      "display_sort_order": 10
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-FL",
+      "division_type_name": "State",
+      "names": {
+        "en": "Florida",
+        "fr": "Floride"
+      },
+      "display_sort_order": 11
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-GA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Georgia",
+        "fr": "Géorgie"
+      },
+      "display_sort_order": 12
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-GU",
+      "division_type_name": "Territory",
+      "names": {
+        "en": "Guam",
+        "fr": "Guam"
+      },
+      "display_sort_order": 13
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-HI",
+      "division_type_name": "State",
+      "names": {
+        "en": "Hawaii",
+        "fr": "Hawaï"
+      },
+      "display_sort_order": 14
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-ID",
+      "division_type_name": "State",
+      "names": {
+        "en": "Idaho",
+        "fr": "Idaho"
+      },
+      "display_sort_order": 15
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-IL",
+      "division_type_name": "State",
+      "names": {
+        "en": "Illinois",
+        "fr": "Illinois"
+      },
+      "display_sort_order": 16
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-IN",
+      "division_type_name": "State",
+      "names": {
+        "en": "Indiana",
+        "fr": "Indiana"
+      },
+      "display_sort_order": 17
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-IA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Iowa",
+        "fr": "Iowa"
+      },
+      "display_sort_order": 18
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-KS",
+      "division_type_name": "State",
+      "names": {
+        "en": "Kansas",
+        "fr": "Kansas"
+      },
+      "display_sort_order": 19
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-KY",
+      "division_type_name": "State",
+      "names": {
+        "en": "Kentucky",
+        "fr": "Kentucky"
+      },
+      "display_sort_order": 20
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-LA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Louisiana",
+        "fr": "Louisiane"
+      },
+      "display_sort_order": 21
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-ME",
+      "division_type_name": "State",
+      "names": {
+        "en": "Maine",
+        "fr": "Maine"
+      },
+      "display_sort_order": 22
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-MD",
+      "division_type_name": "State",
+      "names": {
+        "en": "Maryland",
+        "fr": "Maryland"
+      },
+      "display_sort_order": 23
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-MA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Massachusetts",
+        "fr": "Massachusetts"
+      },
+      "display_sort_order": 24
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-MI",
+      "division_type_name": "State",
+      "names": {
+        "en": "Michigan",
+        "fr": "Michigan"
+      },
+      "display_sort_order": 25
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-MN",
+      "division_type_name": "State",
+      "names": {
+        "en": "Minnesota",
+        "fr": "Minnesota"
+      },
+      "display_sort_order": 26
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-MS",
+      "division_type_name": "State",
+      "names": {
+        "en": "Mississippi",
+        "fr": "Mississippi"
+      },
+      "display_sort_order": 27
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-MO",
+      "division_type_name": "State",
+      "names": {
+        "en": "Missouri",
+        "fr": "Missouri"
+      },
+      "display_sort_order": 28
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-MT",
+      "division_type_name": "State",
+      "names": {
+        "en": "Montana",
+        "fr": "Montana"
+      },
+      "display_sort_order": 29
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-NE",
+      "division_type_name": "State",
+      "names": {
+        "en": "Nebraska",
+        "fr": "Nebraska"
+      },
+      "display_sort_order": 30
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-NV",
+      "division_type_name": "State",
+      "names": {
+        "en": "Nevada",
+        "fr": "Nevada"
+      },
+      "display_sort_order": 31
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-NH",
+      "division_type_name": "State",
+      "names": {
+        "en": "New Hampshire",
+        "fr": "New Hampshire"
+      },
+      "display_sort_order": 32
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-NJ",
+      "division_type_name": "State",
+      "names": {
+        "en": "New Jersey",
+        "fr": "New Jersey"
+      },
+      "display_sort_order": 33
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-NM",
+      "division_type_name": "State",
+      "names": {
+        "en": "New Mexico",
+        "fr": "Nouveau-Mexique"
+      },
+      "display_sort_order": 34
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-NY",
+      "division_type_name": "State",
+      "names": {
+        "en": "New York",
+        "fr": "New York"
+      },
+      "display_sort_order": 35
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-NC",
+      "division_type_name": "State",
+      "names": {
+        "en": "North Carolina",
+        "fr": "Caroline du Nord"
+      },
+      "display_sort_order": 36
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-ND",
+      "division_type_name": "State",
+      "names": {
+        "en": "North Dakota",
+        "fr": "Dakota du Nord"
+      },
+      "display_sort_order": 37
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-MP",
+      "division_type_name": "Territory",
+      "names": {
+        "en": "Northern Mariana Islands",
+        "fr": "Îles Mariannes du Nord"
+      },
+      "display_sort_order": 38
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-OH",
+      "division_type_name": "State",
+      "names": {
+        "en": "Ohio",
+        "fr": "Ohio"
+      },
+      "display_sort_order": 39
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-OK",
+      "division_type_name": "State",
+      "names": {
+        "en": "Oklahoma",
+        "fr": "Oklahoma"
+      },
+      "display_sort_order": 40
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-OR",
+      "division_type_name": "State",
+      "names": {
+        "en": "Oregon",
+        "fr": "Oregon"
+      },
+      "display_sort_order": 41
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-PA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Pennsylvania",
+        "fr": "Pennsylvanie"
+      },
+      "display_sort_order": 42
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-PR",
+      "division_type_name": "Territory",
+      "names": {
+        "en": "Puerto Rico",
+        "fr": "Porto Rico"
+      },
+      "display_sort_order": 43
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-RI",
+      "division_type_name": "State",
+      "names": {
+        "en": "Rhode Island",
+        "fr": "Rhode Island"
+      },
+      "display_sort_order": 44
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-SC",
+      "division_type_name": "State",
+      "names": {
+        "en": "South Carolina",
+        "fr": "Caroline du Sud"
+      },
+      "display_sort_order": 45
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-SD",
+      "division_type_name": "State",
+      "names": {
+        "en": "South Dakota",
+        "fr": "Dakota du Sud"
+      },
+      "display_sort_order": 46
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-TN",
+      "division_type_name": "State",
+      "names": {
+        "en": "Tennessee",
+        "fr": "Tennessee"
+      },
+      "display_sort_order": 47
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-TX",
+      "division_type_name": "State",
+      "names": {
+        "en": "Texas",
+        "fr": "Texas"
+      },
+      "display_sort_order": 48
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-VI",
+      "division_type_name": "Territory",
+      "names": {
+        "en": "U.S. Virgin Islands",
+        "fr": "Îles Vierges des États-Unis"
+      },
+      "display_sort_order": 49
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-UM",
+      "division_type_name": "OutlyingArea",
+      "names": {
+        "en": "United States Minor Outlying Islands",
+        "fr": "Îles mineures éloignées des États-Unis"
+      },
+      "display_sort_order": 50
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-UT",
+      "division_type_name": "State",
+      "names": {
+        "en": "Utah",
+        "fr": "Utah"
+      },
+      "display_sort_order": 51
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-VT",
+      "division_type_name": "State",
+      "names": {
+        "en": "Vermont",
+        "fr": "Vermont"
+      },
+      "display_sort_order": 52
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-VA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Virginia",
+        "fr": "Virginie"
+      },
+      "display_sort_order": 53
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-WA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Washington",
+        "fr": "État de Washington"
+      },
+      "display_sort_order": 54
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-WV",
+      "division_type_name": "State",
+      "names": {
+        "en": "West Virginia",
+        "fr": "Virginie-Occidentale"
+      },
+      "display_sort_order": 55
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-WI",
+      "division_type_name": "State",
+      "names": {
+        "en": "Wisconsin",
+        "fr": "Wisconsin"
+      },
+      "display_sort_order": 56
+    },
+    {
+      "country_code": "US",
+      "division_code": "US-WY",
+      "division_type_name": "State",
+      "names": {
+        "en": "Wyoming",
+        "fr": "Wyoming"
+      },
+      "display_sort_order": 57
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-AGU",
+      "division_type_name": "State",
+      "names": {
+        "en": "Aguascalientes",
+        "fr": "Aguascalientes"
+      },
+      "display_sort_order": 1
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-BCN",
+      "division_type_name": "State",
+      "names": {
+        "en": "Baja California",
+        "fr": "Basse-Californie"
+      },
+      "display_sort_order": 2
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-BCS",
+      "division_type_name": "State",
+      "names": {
+        "en": "Baja California Sur",
+        "fr": "Basse-Californie du Sud"
+      },
+      "display_sort_order": 3
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-CAM",
+      "division_type_name": "State",
+      "names": {
+        "en": "Campeche",
+        "fr": "Campeche"
+      },
+      "display_sort_order": 4
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-CHP",
+      "division_type_name": "State",
+      "names": {
+        "en": "Chiapas",
+        "fr": "Chiapas"
+      },
+      "display_sort_order": 5
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-CHH",
+      "division_type_name": "State",
+      "names": {
+        "en": "Chihuahua",
+        "fr": "Chihuahua"
+      },
+      "display_sort_order": 6
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-COA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Coahuila",
+        "fr": "Coahuila"
+      },
+      "display_sort_order": 7
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-COL",
+      "division_type_name": "State",
+      "names": {
+        "en": "Colima",
+        "fr": "Colima"
+      },
+      "display_sort_order": 8
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-DUR",
+      "division_type_name": "State",
+      "names": {
+        "en": "Durango",
+        "fr": "Durango"
+      },
+      "display_sort_order": 9
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-GUA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Guanajuato",
+        "fr": "Guanajuato"
+      },
+      "display_sort_order": 10
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-GRO",
+      "division_type_name": "State",
+      "names": {
+        "en": "Guerrero",
+        "fr": "Guerrero"
+      },
+      "display_sort_order": 11
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-HID",
+      "division_type_name": "State",
+      "names": {
+        "en": "Hidalgo",
+        "fr": "Hidalgo"
+      },
+      "display_sort_order": 12
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-JAL",
+      "division_type_name": "State",
+      "names": {
+        "en": "Jalisco",
+        "fr": "Jalisco"
+      },
+      "display_sort_order": 13
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-CMX",
+      "division_type_name": "FederalEntity",
+      "names": {
+        "en": "Mexico City",
+        "fr": "Ville de Mexico"
+      },
+      "display_sort_order": 14
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-MIC",
+      "division_type_name": "State",
+      "names": {
+        "en": "Michoacán",
+        "fr": "Michoacán"
+      },
+      "display_sort_order": 15
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-MOR",
+      "division_type_name": "State",
+      "names": {
+        "en": "Morelos",
+        "fr": "Morelos"
+      },
+      "display_sort_order": 16
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-NAY",
+      "division_type_name": "State",
+      "names": {
+        "en": "Nayarit",
+        "fr": "Nayarit"
+      },
+      "display_sort_order": 17
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-NLE",
+      "division_type_name": "State",
+      "names": {
+        "en": "Nuevo León",
+        "fr": "Nuevo León"
+      },
+      "display_sort_order": 18
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-OAX",
+      "division_type_name": "State",
+      "names": {
+        "en": "Oaxaca",
+        "fr": "Oaxaca"
+      },
+      "display_sort_order": 19
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-PUE",
+      "division_type_name": "State",
+      "names": {
+        "en": "Puebla",
+        "fr": "Puebla"
+      },
+      "display_sort_order": 20
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-QUE",
+      "division_type_name": "State",
+      "names": {
+        "en": "Querétaro",
+        "fr": "Querétaro"
+      },
+      "display_sort_order": 21
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-ROO",
+      "division_type_name": "State",
+      "names": {
+        "en": "Quintana Roo",
+        "fr": "Quintana Roo"
+      },
+      "display_sort_order": 22
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-SLP",
+      "division_type_name": "State",
+      "names": {
+        "en": "San Luis Potosí",
+        "fr": "San Luis Potosí"
+      },
+      "display_sort_order": 23
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-SIN",
+      "division_type_name": "State",
+      "names": {
+        "en": "Sinaloa",
+        "fr": "Sinaloa"
+      },
+      "display_sort_order": 24
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-SON",
+      "division_type_name": "State",
+      "names": {
+        "en": "Sonora",
+        "fr": "Sonora"
+      },
+      "display_sort_order": 25
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-MEX",
+      "division_type_name": "State",
+      "names": {
+        "en": "State of Mexico",
+        "fr": "État de Mexico"
+      },
+      "display_sort_order": 26
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-TAB",
+      "division_type_name": "State",
+      "names": {
+        "en": "Tabasco",
+        "fr": "Tabasco"
+      },
+      "display_sort_order": 27
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-TAM",
+      "division_type_name": "State",
+      "names": {
+        "en": "Tamaulipas",
+        "fr": "Tamaulipas"
+      },
+      "display_sort_order": 28
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-TLA",
+      "division_type_name": "State",
+      "names": {
+        "en": "Tlaxcala",
+        "fr": "Tlaxcala"
+      },
+      "display_sort_order": 29
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-VER",
+      "division_type_name": "State",
+      "names": {
+        "en": "Veracruz",
+        "fr": "Veracruz"
+      },
+      "display_sort_order": 30
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-YUC",
+      "division_type_name": "State",
+      "names": {
+        "en": "Yucatán",
+        "fr": "Yucatán"
+      },
+      "display_sort_order": 31
+    },
+    {
+      "country_code": "MX",
+      "division_code": "MX-ZAC",
+      "division_type_name": "State",
+      "names": {
+        "en": "Zacatecas",
+        "fr": "Zacatecas"
+      },
+      "display_sort_order": 32
+    }
+  ]
+}

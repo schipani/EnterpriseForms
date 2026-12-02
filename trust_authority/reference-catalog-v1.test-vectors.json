@@ -1,0 +1,307 @@
+{
+  "scheme": "reference-catalog/v1",
+  "domain": "EnterpriseForms/ReferenceCatalog/v1",
+  "format": "docs/dynamic-forms/reference-catalog-format.md",
+  "valueKinds": {
+    "bool": "0x01 Boolean",
+    "int32": "0x02 Int32",
+    "int64": "0x03 Int64",
+    "uuid": "0x07 Uuid",
+    "text": "0x08 Text",
+    "null": "0x00 (value null)"
+  },
+  "cases": [
+    {
+      "caseId": "RCV1-EMPTY-TABLE",
+      "description": "Empty table: domain, table name and a zero row count only.",
+      "tableName": "countries",
+      "rows": [],
+      "expected": {
+        "canonicalBytesHex": "0023456e7465727072697365466f726d732f5265666572656e6365436174616c6f672f76310009636f756e747269657300000000",
+        "digestHex": "c8bb3eee56c2b27158fceaa3ba6fe8aabd6e724e017690fd3b1b0aac70953d28"
+      }
+    },
+    {
+      "caseId": "RCV1-ALL-TYPES",
+      "description": "One row with every value kind, NULL distinct from the empty text.",
+      "tableName": "date_format_presets",
+      "rows": [
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000001",
+          "columns": {
+            "flag_true": {
+              "kind": "bool",
+              "value": true
+            },
+            "flag_false": {
+              "kind": "bool",
+              "value": false
+            },
+            "small_number": {
+              "kind": "int32",
+              "value": -7
+            },
+            "large_number": {
+              "kind": "int64",
+              "value": 9007199254740993
+            },
+            "reference_id": {
+              "kind": "uuid",
+              "value": "01a2340d-0c00-7fff-bfff-ffffffffffff"
+            },
+            "empty_text": {
+              "kind": "text",
+              "value": ""
+            },
+            "null_text": {
+              "kind": "text",
+              "value": null
+            },
+            "null_number": {
+              "kind": "int32",
+              "value": null
+            }
+          }
+        }
+      ],
+      "expected": {
+        "canonicalBytesHex": "0023456e7465727072697365466f726d732f5265666572656e6365436174616c6f672f76310013646174655f666f726d61745f707265736574730000000101a2340d0c007000800000000000000100000008000a656d7074795f746578740800000000000a666c61675f66616c736501000009666c61675f747275650101000c6c617267655f6e756d626572030020000000000001000b6e756c6c5f6e756d6265720000096e756c6c5f7465787400000c7265666572656e63655f69640701a2340d0c007fffbfffffffffffffff000c736d616c6c5f6e756d62657202fffffff9",
+        "digestHex": "679286cc5dd2d8cbb511860a05d2dc735b59cf9c1853b0b97a7e77773e5a27a0"
+      }
+    },
+    {
+      "caseId": "RCV1-PRIMARY-KEY-ORDER",
+      "description": "Rows submitted in reverse primary-key order; output is ordered by UUID16.",
+      "tableName": "countries",
+      "rows": [
+        {
+          "pk": "01a2340d-0c00-7fff-bfff-ffffffffffff",
+          "columns": {
+            "country_code": {
+              "kind": "text",
+              "value": "US"
+            },
+            "display_sort_order": {
+              "kind": "int32",
+              "value": 2
+            }
+          }
+        },
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000002",
+          "columns": {
+            "country_code": {
+              "kind": "text",
+              "value": "MX"
+            },
+            "display_sort_order": {
+              "kind": "int32",
+              "value": 3
+            }
+          }
+        },
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000001",
+          "columns": {
+            "country_code": {
+              "kind": "text",
+              "value": "CA"
+            },
+            "display_sort_order": {
+              "kind": "int32",
+              "value": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "canonicalBytesHex": "0023456e7465727072697365466f726d732f5265666572656e6365436174616c6f672f76310009636f756e74726965730000000301a2340d0c007000800000000000000100000002000c636f756e7472795f636f6465080000000243410012646973706c61795f736f72745f6f72646572020000000101a2340d0c007000800000000000000200000002000c636f756e7472795f636f646508000000024d580012646973706c61795f736f72745f6f72646572020000000301a2340d0c007fffbfffffffffffffff00000002000c636f756e7472795f636f6465080000000255530012646973706c61795f736f72745f6f726465720200000002",
+        "digestHex": "35434df3aade4be5b880d6718bc1bf6060d856ee7eb739164d2d04ebdb991002"
+      }
+    },
+    {
+      "caseId": "RCV1-COLUMN-ORDER",
+      "description": "Columns submitted out of order; output orders them by ordinal name.",
+      "tableName": "countries",
+      "rows": [
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000001",
+          "columns": {
+            "top_level_choice_sort_order": {
+              "kind": "int32",
+              "value": 1
+            },
+            "country_code": {
+              "kind": "text",
+              "value": "CA"
+            },
+            "display_sort_order": {
+              "kind": "int32",
+              "value": 1
+            },
+            "geographic_region_id": {
+              "kind": "uuid",
+              "value": "01a2340d-0c00-7000-8000-000000000002"
+            },
+            "is_country_active": {
+              "kind": "bool",
+              "value": true
+            }
+          }
+        }
+      ],
+      "expected": {
+        "canonicalBytesHex": "0023456e7465727072697365466f726d732f5265666572656e6365436174616c6f672f76310009636f756e74726965730000000101a2340d0c007000800000000000000100000005000c636f756e7472795f636f6465080000000243410012646973706c61795f736f72745f6f726465720200000001001467656f677261706869635f726567696f6e5f69640701a2340d0c0070008000000000000002001169735f636f756e7472795f6163746976650101001b746f705f6c6576656c5f63686f6963655f736f72745f6f726465720200000001",
+        "digestHex": "a6e70b995502859a59fba9d4e105695cb428e2568120bec1087127d078716811"
+      }
+    },
+    {
+      "caseId": "RCV1-MULTILINGUAL-NAMES",
+      "description": "NFC names in French (accents), Arabic, Devanagari (virama) and Han.",
+      "tableName": "reference_catalog_names",
+      "rows": [
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000001",
+          "columns": {
+            "language_code": {
+              "kind": "text",
+              "value": "fr"
+            },
+            "localized_display_name": {
+              "kind": "text",
+              "value": "Terre-Neuve-et-Labrador"
+            }
+          }
+        },
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000002",
+          "columns": {
+            "language_code": {
+              "kind": "text",
+              "value": "fr"
+            },
+            "localized_display_name": {
+              "kind": "text",
+              "value": "Qu\u00e9bec"
+            }
+          }
+        },
+        {
+          "pk": "01a2340d-0c00-7fff-bfff-ffffffffffff",
+          "columns": {
+            "language_code": {
+              "kind": "text",
+              "value": "ar"
+            },
+            "localized_display_name": {
+              "kind": "text",
+              "value": "\u0627\u0644\u0639\u0631\u0628\u064a\u0629"
+            }
+          }
+        },
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000003",
+          "columns": {
+            "language_code": {
+              "kind": "text",
+              "value": "hi"
+            },
+            "localized_display_name": {
+              "kind": "text",
+              "value": "\u0939\u093f\u0928\u094d\u0926\u0940"
+            }
+          }
+        },
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000004",
+          "columns": {
+            "language_code": {
+              "kind": "text",
+              "value": "zh-Hans"
+            },
+            "localized_display_name": {
+              "kind": "text",
+              "value": "\u7b80\u4f53\u4e2d\u6587"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "canonicalBytesHex": "0023456e7465727072697365466f726d732f5265666572656e6365436174616c6f672f763100177265666572656e63655f636174616c6f675f6e616d65730000000501a2340d0c007000800000000000000100000002000d6c616e67756167655f636f64650800000002667200166c6f63616c697a65645f646973706c61795f6e616d65080000001754657272652d4e657576652d65742d4c61627261646f7201a2340d0c007000800000000000000200000002000d6c616e67756167655f636f64650800000002667200166c6f63616c697a65645f646973706c61795f6e616d6508000000075175c3a962656301a2340d0c007000800000000000000300000002000d6c616e67756167655f636f64650800000002686900166c6f63616c697a65645f646973706c61795f6e616d650800000012e0a4b9e0a4bfe0a4a8e0a58de0a4a6e0a58001a2340d0c007000800000000000000400000002000d6c616e67756167655f636f646508000000077a682d48616e7300166c6f63616c697a65645f646973706c61795f6e616d65080000000ce7ae80e4bd93e4b8ade6968701a2340d0c007fffbfffffffffffffff00000002000d6c616e67756167655f636f64650800000002617200166c6f63616c697a65645f646973706c61795f6e616d65080000000ed8a7d984d8b9d8b1d8a8d98ad8a9",
+        "digestHex": "4713f25d03980c73c388686db7c030889bd387f8ba277fd275adf0b0373df64e"
+      }
+    }
+  ],
+  "negativeCases": [
+    {
+      "caseId": "RCV1-REFUSE-NON-NFC",
+      "description": "A decomposed text is refused, never normalized.",
+      "tableName": "reference_catalog_names",
+      "rows": [
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000001",
+          "columns": {
+            "localized_display_name": {
+              "kind": "text",
+              "value": "Que\u0301bec"
+            }
+          }
+        }
+      ],
+      "expectedRefusal": "TEXT_NOT_NFC"
+    },
+    {
+      "caseId": "RCV1-REFUSE-DUPLICATE-KEY",
+      "description": "Two rows with the same primary key.",
+      "tableName": "countries",
+      "rows": [
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000001",
+          "columns": {
+            "country_code": {
+              "kind": "text",
+              "value": "CA"
+            }
+          }
+        },
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000001",
+          "columns": {
+            "country_code": {
+              "kind": "text",
+              "value": "US"
+            }
+          }
+        }
+      ],
+      "expectedRefusal": "DUPLICATE_PRIMARY_KEY"
+    },
+    {
+      "caseId": "RCV1-REFUSE-INT32-RANGE",
+      "description": "An Int32 value out of range.",
+      "tableName": "countries",
+      "rows": [
+        {
+          "pk": "01a2340d-0c00-7000-8000-000000000001",
+          "columns": {
+            "display_sort_order": {
+              "kind": "int32",
+              "value": 2147483648
+            }
+          }
+        }
+      ],
+      "expectedRefusal": "VALUE_OUT_OF_RANGE"
+    }
+  ],
+  "combined": {
+    "tableDigestsHex": {
+      "countries#RCV1-COLUMN-ORDER": "a6e70b995502859a59fba9d4e105695cb428e2568120bec1087127d078716811",
+      "countries#RCV1-EMPTY-TABLE": "c8bb3eee56c2b27158fceaa3ba6fe8aabd6e724e017690fd3b1b0aac70953d28",
+      "countries#RCV1-PRIMARY-KEY-ORDER": "35434df3aade4be5b880d6718bc1bf6060d856ee7eb739164d2d04ebdb991002",
+      "date_format_presets#RCV1-ALL-TYPES": "679286cc5dd2d8cbb511860a05d2dc735b59cf9c1853b0b97a7e77773e5a27a0",
+      "reference_catalog_names#RCV1-MULTILINGUAL-NAMES": "4713f25d03980c73c388686db7c030889bd387f8ba277fd275adf0b0373df64e"
+    },
+    "expectedCombinedDigestHex": "22d264bb598f2e059a8538317738d4c24eae2132b641fc8da40346bbbaa2cf4f"
+  }
+}

@@ -3,7 +3,7 @@ import type { ValidationTranslation } from "./types";
 /**
  * Arabic (rendered right-to-left by the form region's `dir="rtl"`; no embedded direction controls). Counted nouns are avoided
  * ("the maximum number … is {count}") so one message reads correctly for every number. Status: Claude-drafted Development/Test
- * text pending human review (C19).
+ * text; its human review before production stays with C19 (C-233 covers French only).
  */
 export const ar: ValidationTranslation = {
   required: "الحقل «{label}» مطلوب",

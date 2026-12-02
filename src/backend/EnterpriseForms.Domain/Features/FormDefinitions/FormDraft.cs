@@ -68,7 +68,17 @@ public sealed class OptionList
 {
     public Guid OptionListId { get; set; }
 
-    public Guid TenantId { get; set; }
+    /// <summary>The owning organization; null only for a global list (Phase C14b, OD-C14b-2 A: <see cref="ListScopeName"/> <c>Global</c>).</summary>
+    public Guid? TenantId { get; set; }
+
+    /// <summary>
+    /// Phase C14b (§4F <c>ListDefinitions</c>): <c>Organization</c> for a designer-edited tenant list (C2), <c>Global</c> for a seeded,
+    /// build-verified list generated from the reference catalogues (organizations set only its availability, defaults and dependencies).
+    /// </summary>
+    public string ListScopeName { get; set; } = OptionListScopes.Organization;
+
+    /// <summary>Stable key of a global list (for example <c>countries</c>); null for organization lists.</summary>
+    public string? GlobalListKey { get; set; }
 
     public string OptionListName { get; set; } = string.Empty;
 
@@ -103,6 +113,12 @@ public sealed class OptionListItem
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Phase C14b: the country a global-list item stands for (at most one of this and <see cref="AdministrativeDivisionId"/>).</summary>
+    public Guid? CountryId { get; set; }
+
+    /// <summary>Phase C14b: the administrative division a global-list item stands for.</summary>
+    public Guid? AdministrativeDivisionId { get; set; }
+
     public DateTimeOffset CreatedOn { get; set; }
 
     public Guid CreatedByUserId { get; set; }
@@ -110,4 +126,13 @@ public sealed class OptionListItem
     public DateTimeOffset ModifiedOn { get; set; }
 
     public Guid ModifiedByUserId { get; set; }
+}
+
+/// <summary>Phase C14b: the scope of an option list (§4F list definitions with a nullable tenant).</summary>
+public static class OptionListScopes
+{
+    public const string Organization = "Organization";
+    public const string Global = "Global";
+
+    public static readonly IReadOnlyList<string> All = [Organization, Global];
 }
