@@ -129,7 +129,7 @@ public sealed class CatalogueCommandExecutor(
         // 2. Prepare.
         var expectedRevisions = validated.Select(k => new CatalogPolicyFenceEntry(k, state.HeadRevision(k))).ToList();
         var prepareRequest = new PrepareOrganizationCatalogCommandRequest(context.OrganizationId, changeId, plan.CommandKindName, expectedRevisions,
-            [.. plan.CandidateBodies.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Value)], plan.ReasonText);
+            [.. plan.CandidateBodies.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Value)], plan.ReasonText, ReferenceDependencies(plan, state.Reference!));
         AuthorityCatalogCommand prepared;
         try
         {
@@ -222,7 +222,7 @@ public sealed class CatalogueCommandExecutor(
         // 6. Finalize (left to recovery on failure; the change is committed and switched).
         try
         {
-            await authority.FinalizeCommandAsync(null, changeId, new FinalizeOrganizationCatalogCommandRequest(context.OrganizationId, observed), cancellationToken).ConfigureAwait(false);
+            await authority.FinalizeCommandAsync(changeId, new FinalizeOrganizationCatalogCommandRequest(context.OrganizationId, observed, changeId), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {
@@ -276,7 +276,7 @@ public sealed class CatalogueCommandExecutor(
         // Neither the staged candidate nor the switched rows reproduce the committed digest: RecoveryBlocked (CM-1), never repaired.
         try
         {
-            await authority.BlockCommandAsync(null, changeId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCH_UNVERIFIED"), cancellationToken).ConfigureAwait(false);
+            await authority.BlockCommandAsync(changeId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCH_UNVERIFIED", observed), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {
@@ -292,6 +292,28 @@ public sealed class CatalogueCommandExecutor(
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Review m-12: the global (verified reference) dependency edges touching the list items of a LIST_DEPENDENCY candidate, so the
+    /// Authority's cycle check spans organization and global edges. Null for commands that do not move LIST_DEPENDENCY.
+    /// </summary>
+    public static IReadOnlyList<ReferenceListDependency>? ReferenceDependencies(CatalogueCommandPlan plan, ReferenceCatalogSnapshot reference)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(reference);
+        if (!plan.CandidateBodies.TryGetValue(CatalogHeadKeys.ListDependency, out var body))
+        {
+            return null;
+        }
+
+        var items = (body.ListDependencies ?? []).SelectMany(d => new[] { d.ParentOptionListItemId, d.ChildOptionListItemId }).ToHashSet();
+        var lists = items.Select(i => reference.GlobalListItemsById.TryGetValue(i, out var g) ? g.OptionListId : (Guid?)null).OfType<Guid>().ToHashSet();
+        return [.. reference.GlobalDependencies
+            .Where(d => items.Contains(d.ParentOptionListItemId) || items.Contains(d.ChildOptionListItemId)
+                || (reference.GlobalListItemsById.TryGetValue(d.ParentOptionListItemId, out var p) && lists.Contains(p.OptionListId))
+                || (reference.GlobalListItemsById.TryGetValue(d.ChildOptionListItemId, out var c) && lists.Contains(c.OptionListId)))
+            .Select(d => new ReferenceListDependency(d.ParentOptionListItemId, d.ChildOptionListItemId))];
     }
 
     /// <summary>The rows that would be current if the change were switched (Effective rows it does not retire, plus its staged rows).</summary>
@@ -390,7 +412,7 @@ public sealed class CatalogueCommandExecutor(
     {
         try
         {
-            await authority.AbandonCommandAsync(null, commandId, new AbandonOrganizationCatalogCommandRequest(organizationId, reasonCode), cancellationToken).ConfigureAwait(false);
+            await authority.AbandonCommandAsync(commandId, new AbandonOrganizationCatalogCommandRequest(organizationId, reasonCode), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {

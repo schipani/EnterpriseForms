@@ -59,11 +59,6 @@ public static class OrganizationCatalogErrorCodes
     /// <summary>422: the request changes nothing (every entry already has the requested state).</summary>
     public const string CatalogNoChange = "CATALOG_NO_CHANGE";
 
-    /// <summary>
-    /// 422 (WP-0 §3.6): a personal preference holds an Explicit value the organization disabled; the save is refused until it is replaced
-    /// (per-setting field path in <c>field_keys</c>), even when only another setting changed.
-    /// </summary>
-    public const string PreferenceValueDisabled = "PREFERENCE_VALUE_DISABLED";
 
     /// <summary>The HTTP status of each code.</summary>
     public static IReadOnlyDictionary<string, int> HttpStatusByCode { get; } = new Dictionary<string, int>(StringComparer.Ordinal)
@@ -83,6 +78,5 @@ public static class OrganizationCatalogErrorCodes
         [PolicyReferenceInvalid] = 422,
         [CatalogEntryUnavailable] = 422,
         [CatalogNoChange] = 422,
-        [PreferenceValueDisabled] = 422,
     };
 }

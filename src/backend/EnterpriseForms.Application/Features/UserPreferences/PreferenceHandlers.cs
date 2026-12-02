@@ -152,9 +152,11 @@ public sealed class PreferenceHandlers(IBusinessStore store, OrganizationCatalog
 
         if (disabled.Count > 0)
         {
-            throw new BusinessException(OrganizationCatalogErrorCodes.PreferenceValueDisabled, 422, "a preference holds a value the organization disabled; choose another value")
+            // WP-A1 contract: ORGANIZATION_OPTION_DISABLED with reason PREFERENCE_VALUE_DISABLED; the settings are named in field_keys.
+            throw new BusinessException("ORGANIZATION_OPTION_DISABLED", 422, "a preference holds a value the organization disabled; choose another value")
             {
                 FieldKeys = disabled,
+                Reason = ErrorReason.Of("PREFERENCE_VALUE_DISABLED"),
             };
         }
     }

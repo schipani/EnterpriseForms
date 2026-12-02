@@ -114,7 +114,7 @@ public sealed class CatalogueRecoveryService(
                     report = report with { Abandoned = report.Abandoned + 1 };
                     break;
                 case OrganizationCatalogCommandStates.Prepared when clock.GetUtcNow() - command.PreparedOn > PreparedStaleAfter:
-                    await authority.AbandonCommandAsync(null, change.OrganizationCatalogChangeId, new AbandonOrganizationCatalogCommandRequest(organizationId, "RECOVERY_ABANDONED_STALE"), cancellationToken).ConfigureAwait(false);
+                    await authority.AbandonCommandAsync(change.OrganizationCatalogChangeId, new AbandonOrganizationCatalogCommandRequest(organizationId, "RECOVERY_ABANDONED_STALE"), cancellationToken).ConfigureAwait(false);
                     await AbandonLocallyAsync(organizationId, change.OrganizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
                     report = report with { Abandoned = report.Abandoned + 1 };
                     break;
@@ -144,11 +144,11 @@ public sealed class CatalogueRecoveryService(
             var observed = command.MovedHeads.Select(h => new CatalogPolicyDigestEntry(h.CatalogTypeKey, OrganizationCatalogBodyBuilder.TryDigestHex(h.CatalogTypeKey, rows, reference) ?? string.Empty)).ToList();
             if (command.MovedHeads.All(h => string.Equals(observed.First(o => o.CatalogTypeKey == h.CatalogTypeKey).PolicyDigestHex, h.CandidatePolicyDigestHex, StringComparison.OrdinalIgnoreCase)))
             {
-                await authority.FinalizeCommandAsync(null, commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, observed), cancellationToken).ConfigureAwait(false);
+                await authority.FinalizeCommandAsync(commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, observed, commandId), cancellationToken).ConfigureAwait(false);
                 return report with { Finalized = report.Finalized + 1 };
             }
 
-            await authority.BlockCommandAsync(null, commandId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCHED_ROWS_UNVERIFIED"), cancellationToken).ConfigureAwait(false);
+            await authority.BlockCommandAsync(commandId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCHED_ROWS_UNVERIFIED", observed), cancellationToken).ConfigureAwait(false);
             return report with { Blocked = report.Blocked + 1 };
         }
 
@@ -160,7 +160,7 @@ public sealed class CatalogueRecoveryService(
             return report with { Blocked = report.Blocked + 1 };
         }
 
-        await authority.FinalizeCommandAsync(null, commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, switched), cancellationToken).ConfigureAwait(false);
+        await authority.FinalizeCommandAsync(commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, switched, commandId), cancellationToken).ConfigureAwait(false);
         return report with { Switched = report.Switched + 1, Finalized = report.Finalized + 1 };
     }
 
@@ -176,7 +176,12 @@ public sealed class CatalogueRecoveryService(
             await authority.BootstrapHeadsAsync(request, cancellationToken).ConfigureAwait(false);
             return report with { Bootstrapped = report.Bootstrapped + 1 };
         }
-        catch (AuthorityClientException ex) when (ex.ErrorCode is OrganizationCatalogErrorCodes.BootstrapNotPermitted or OrganizationCatalogErrorCodes.AlreadyBootstrapped || ex.HttpStatusCode is 403 or 409)
+        catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.AlreadyBootstrapped)
+        {
+            // Another replica bootstrapped it first: success (idempotent).
+            return report with { Bootstrapped = report.Bootstrapped + 1 };
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.BootstrapNotPermitted || ex.HttpStatusCode is 403 or 409)
         {
             // Production (or an unregistered organization): stays unbootstrapped, every catalogue use fails closed.
             return report with { BootstrapRefused = report.BootstrapRefused + 1 };

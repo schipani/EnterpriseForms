@@ -12,10 +12,10 @@ namespace EnterpriseForms.Application.Features.Organizations.Catalogues;
 public static class CatalogueErrors
 {
     public static BusinessException IntegrityUnverified(string headKey) =>
-        new(Codes.CatalogIntegrityUnverified, 503, "the catalogue could not be verified; nothing that depends on it is served or changed") { Reason = ErrorReason.Of("CATALOG_TYPE").Code("catalogTypeKey", headKey) };
+        new(Codes.CatalogIntegrityUnverified, 503, "the catalogue could not be verified; nothing that depends on it is served or changed");
 
     public static BusinessException PolicyPending(string headKey) =>
-        new(Codes.CatalogPolicyPending, 409, "another change to this catalogue is still being applied; retry shortly") { Reason = ErrorReason.Of("CATALOG_TYPE").Code("catalogTypeKey", headKey) };
+        new(Codes.CatalogPolicyPending, 409, "another change to this catalogue is still being applied; retry shortly");
 
     public static BusinessException PolicyChanged() =>
         new(Codes.CatalogPolicyChanged, 409, "a catalogue the change validated against changed; revalidate and retry");
@@ -42,7 +42,7 @@ public static class CatalogueErrors
             AuthorityCodes.CommandPending or AuthorityCodes.PolicyPending => PolicyPending(headKey ?? "UNKNOWN"),
             AuthorityCodes.HeadRevisionStale => HeadRevisionStale(),
             AuthorityCodes.PolicyChanged => PolicyChanged(),
-            AuthorityCodes.RecoveryBlocked or AuthorityCodes.HeadMissing or AuthorityCodes.IntegrityUnverified => IntegrityUnverified(headKey ?? "UNKNOWN"),
+            AuthorityCodes.RecoveryBlocked or AuthorityCodes.HeadMissing or AuthorityCodes.IntegrityUnverified or AuthorityCodes.JournalBodyMismatch or AuthorityCodes.InitialDefaultsRequired => IntegrityUnverified(headKey ?? "UNKNOWN"),
             AuthorityCodes.PermissionRequired => Forbidden(),
             AuthorityCodes.EntryUnavailable => EntryUnavailable(),
             AuthorityCodes.DefaultDisabled => new(Codes.OrganizationDefaultDisabled, 422, "an organization default would be disabled without a replacement"),

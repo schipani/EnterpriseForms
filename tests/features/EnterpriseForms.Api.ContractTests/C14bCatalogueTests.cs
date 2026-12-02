@@ -307,7 +307,8 @@ public sealed class C14bCatalogueTests
 
         var save = new UpdateUserPreferencesRequest("Explicit", "America/Halifax", "OrganizationDefault", null, "Explicit", "fr-ca", "OrganizationDefault", null);
         var refused = await Assert.ThrowsAsync<BusinessException>(() => world.Preferences.UpdateAsync(MemberContext, save, null, None));
-        Assert.Equal("PREFERENCE_VALUE_DISABLED", refused.ErrorCode);
+        Assert.Equal("ORGANIZATION_OPTION_DISABLED", refused.ErrorCode);
+        Assert.Equal("PREFERENCE_VALUE_DISABLED", refused.Reason!.ReasonCode);
         Assert.Equal(["ianaTimeZoneId"], refused.FieldKeys);
         Assert.Equal("America/Halifax", world.Preference.IanaTimeZoneId);
 

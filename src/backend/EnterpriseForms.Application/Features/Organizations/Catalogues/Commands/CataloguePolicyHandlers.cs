@@ -10,6 +10,7 @@ using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Organizations;
 using EnterpriseForms.Integrity.Catalogs;
 using AuthorityKinds = EnterpriseForms.Application.Common.Authority.OrganizationCatalogCommandKinds;
+using Codes = EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions.OrganizationCatalogErrorCodes;
 
 namespace EnterpriseForms.Application.Features.Organizations.Catalogues.Commands;
 
@@ -177,7 +178,7 @@ public sealed class CataloguePolicyHandlers(
             (state, changeId) => BuildPlanAsync(context, state, changeId, changes, replacements, reason, expected, cancellationToken), cancellationToken).ConfigureAwait(false);
         if (outcome.NoChange)
         {
-            throw new BusinessException(Abstractions.OrganizationCatalogErrorCodes.CatalogNoChange, 422, "the change does not change anything");
+            throw new BusinessException(Codes.CatalogNoChange, 422, "the change does not change anything");
         }
 
         // The response describes the committed state (a fresh verified read; never the request's own claims).
