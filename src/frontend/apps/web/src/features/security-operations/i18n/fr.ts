@@ -72,7 +72,7 @@ export const fr = {
   "securityOperations.commandState.Pending": "En attente",
   "securityOperations.commandState.CommittedAwaitingProjection": "Validée, en attente de projection",
   "securityOperations.commandState.FailedReconciliation": "Rapprochement échoué",
-  "securityOperations.commandState.Effective": "Effective",
+  "securityOperations.commandState.Effective": "En vigueur",
   "securityOperations.commandState.Rejected": "Refusée",
   "securityOperations.commandKind.RegisterTeam": "Inscrire une équipe",
   "securityOperations.commandKind.AddTeamMember": "Ajouter un membre d'équipe",

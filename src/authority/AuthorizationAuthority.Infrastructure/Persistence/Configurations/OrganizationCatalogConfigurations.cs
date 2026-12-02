@@ -48,6 +48,7 @@ public sealed class OrganizationCatalogCommandConfiguration : IEntityTypeConfigu
         builder.Property(e => e.CommandIdempotencyKey).HasMaxLength(128);
         builder.Property(e => e.CommandStateName).HasMaxLength(40);
         builder.Property(e => e.ValidatedHeadRevisionsJson).HasColumnType("jsonb");
+        builder.Property(e => e.ReferenceListDependenciesJson).HasColumnType("jsonb");
         builder.Property(e => e.CommandReasonText).HasMaxLength(500);
         builder.Property(e => e.ResolutionReasonCode).HasMaxLength(64);
         builder.HasIndex(e => new { e.OrganizationId, e.CommandIdempotencyKey }).IsUnique().HasFilter("command_idempotency_key IS NOT NULL").HasDatabaseName("uq_organization_catalog_command_idempotency");

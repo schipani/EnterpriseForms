@@ -40,6 +40,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     command_state_name = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                     validated_head_revisions_json = table.Column<string>(type: "jsonb", nullable: false),
                     command_reason_text = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    reference_list_dependencies_json = table.Column<string>(type: "jsonb", nullable: true),
                     correlation_identifier = table.Column<Guid>(type: "uuid", nullable: false),
                     command_prepared_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     command_expires_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
@@ -318,6 +319,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                        OR NEW.command_request_digest IS DISTINCT FROM OLD.command_request_digest
                        OR NEW.validated_head_revisions_json IS DISTINCT FROM OLD.validated_head_revisions_json
                        OR NEW.command_reason_text IS DISTINCT FROM OLD.command_reason_text
+                       OR NEW.reference_list_dependencies_json IS DISTINCT FROM OLD.reference_list_dependencies_json
                        OR NEW.command_prepared_on IS DISTINCT FROM OLD.command_prepared_on
                        OR NEW.command_expires_on IS DISTINCT FROM OLD.command_expires_on
                        OR (OLD.command_committed_on IS NOT NULL AND NEW.command_committed_on IS DISTINCT FROM OLD.command_committed_on) THEN
