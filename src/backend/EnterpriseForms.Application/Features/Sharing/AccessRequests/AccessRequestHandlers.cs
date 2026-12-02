@@ -746,9 +746,12 @@ public sealed class AccessRequestHandlers(
         return await FormNameLocalization.ForRecordsAsync(scope, context.OrganizationId, formRecordIds, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The awaiter's Rejected outcome (AuthorityCommandAwaiter): the command under this key was rejected, so nothing was granted under it.</summary>
+    /// <summary>
+    /// The awaiter's Rejected outcome (AuthorityCommandAwaiter): the command under this key was rejected, so nothing was granted under it.
+    /// C14 (AC-C14-04/-06): recognized by its typed flag, never by the exception's message text.
+    /// </summary>
     private static bool IsCommandRejected(AuthorityClientException ex) =>
-        ex is { HttpStatusCode: 422, Retryable: false } && ex.Message.StartsWith("security command rejected", StringComparison.Ordinal);
+        ex is { CommandRejected: true, HttpStatusCode: 422, Retryable: false };
 
     /// <summary>The approval's identity: request, approver, client key, If-Match revision and body (expiry normalized to UTC; review C11-R4 #4, #6).</summary>
     internal static string ApprovalDigest(Guid recordAccessRequestId, Guid approverUserId, string idempotencyKey, ApproveAccessRequestRequest request, long? expectedShareRevision) =>

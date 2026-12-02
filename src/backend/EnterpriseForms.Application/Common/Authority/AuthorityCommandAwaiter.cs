@@ -50,7 +50,7 @@ public sealed class AuthorityCommandAwaiter(IAuthorizationAuthorityClient author
                 case SecurityCommandStatus.Effective:
                     return result;
                 case SecurityCommandStatus.Rejected:
-                    throw new AuthorityClientException(result.RejectionReasonCode ?? "COMMAND_REJECTED", 422, false, "security command rejected: " + result.RejectionReasonCode);
+                    throw new AuthorityClientException(result.RejectionReasonCode ?? "COMMAND_REJECTED", 422, false, "security command rejected: " + result.RejectionReasonCode) { CommandRejected = true };
                 case SecurityCommandStatus.FailedReconciliation:
                     throw new AuthorityClientException("PROJECTION_DIVERGENCE", 503, false, "security command failed reconciliation; operator intervention required");
             }

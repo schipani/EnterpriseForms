@@ -349,7 +349,7 @@ public sealed class C11AccessRequestContractTests
         Assert.True((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
 
         // The awaiter's Rejected outcome for this key's command clears the link, also on a retry.
-        world.CommandRefusal = new AuthorityClientException("STEP_UP_REQUIRED", 422, false, "security command rejected: STEP_UP_REQUIRED");
+        world.CommandRefusal = new AuthorityClientException("STEP_UP_REQUIRED", 422, false, "security command rejected: STEP_UP_REQUIRED") { CommandRejected = true };
         await Assert.ThrowsAsync<AuthorityClientException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
         Assert.False((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
     }

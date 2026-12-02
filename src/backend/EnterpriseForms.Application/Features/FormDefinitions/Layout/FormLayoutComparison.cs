@@ -129,10 +129,14 @@ public static class LayoutChangeValueKinds
 }
 
 /// <summary>One changed element (identified by its stable id, never by its label or position).</summary>
-/// <remarks>Phase C14: <see cref="LabelMissing"/> is true when the element has no label (<see cref="Label"/> then holds a deprecated English placeholder).</remarks>
+/// <remarks>
+/// Phase C14: <see cref="LabelMissing"/> is true when the element has no label (<see cref="Label"/> then holds a deprecated English placeholder).
+/// It is set from the element itself, never by comparing <see cref="Label"/> with the placeholder text (AC-C14-04/-06): a designer label that
+/// happens to read like the placeholder is still a label.
+/// </remarks>
 public sealed record LayoutChange(string Target, string ElementId, string ChangeType, string Significance, string Label, string? SectionTitle, IReadOnlyList<LayoutChangeDetail> Details)
 {
-    public bool LabelMissing => Label == FormLayoutComparison.MissingLabel;
+    public bool LabelMissing { get; init; }
 }
 
 public sealed record LayoutComparisonResult(IReadOnlyList<LayoutChange> Changes)
@@ -259,7 +263,7 @@ public static class FormLayoutComparison
         {
             if (!fromIndex.TryGetValue(placed.Key, out var before))
             {
-                changes.Add(new LayoutChange(Target(placed.Element), placed.Key, LayoutChangeTypes.Added, LayoutChangeSignificance.Structure, Label(placed.Element), placed.Section.Title, AddedDetails(placed.Element)));
+                changes.Add(new LayoutChange(Target(placed.Element), placed.Key, LayoutChangeTypes.Added, LayoutChangeSignificance.Structure, Label(placed.Element), placed.Section.Title, AddedDetails(placed.Element)) { LabelMissing = LabelIsMissing(placed.Element) });
                 continue;
             }
 
@@ -276,13 +280,13 @@ public static class FormLayoutComparison
             CompareElement(before.Element, placed.Element, details);
             if (details.Count > 0)
             {
-                changes.Add(Change(Target(placed.Element), placed.Key, Label(placed.Element), placed.Section.Title, details));
+                changes.Add(Change(Target(placed.Element), placed.Key, Label(placed.Element), placed.Section.Title, details) with { LabelMissing = LabelIsMissing(placed.Element) });
             }
         }
 
         foreach (var placed in fromPlaced.Where(p => !toIndex.ContainsKey(p.Key)))
         {
-            changes.Add(new LayoutChange(Target(placed.Element), placed.Key, LayoutChangeTypes.Removed, LayoutChangeSignificance.Structure, Label(placed.Element), placed.Section.Title, []));
+            changes.Add(new LayoutChange(Target(placed.Element), placed.Key, LayoutChangeTypes.Removed, LayoutChangeSignificance.Structure, Label(placed.Element), placed.Section.Title, []) { LabelMissing = LabelIsMissing(placed.Element) });
         }
     }
 
@@ -498,7 +502,9 @@ public static class FormLayoutComparison
     /// <summary>Deprecated English placeholder for an element without a label (clients use <see cref="LayoutChange.LabelMissing"/>).</summary>
     public const string MissingLabel = "(no label)";
 
-    private static string Label(LayoutElement element) => string.IsNullOrWhiteSpace(element.Label) ? MissingLabel : element.Label;
+    private static bool LabelIsMissing(LayoutElement element) => string.IsNullOrWhiteSpace(element.Label);
+
+    private static string Label(LayoutElement element) => LabelIsMissing(element) ? MissingLabel : element.Label;
 
     private static Dictionary<string, T> Distinct<T>(IEnumerable<T> items, Func<T, string> key)
     {
