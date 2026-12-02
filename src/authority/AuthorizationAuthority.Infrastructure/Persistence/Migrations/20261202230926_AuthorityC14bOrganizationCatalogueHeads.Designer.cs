@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AuthorityDbContext))]
-    [Migration("20261202131505_AuthorityC14bOrganizationCatalogueHeads")]
+    [Migration("20261202230926_AuthorityC14bOrganizationCatalogueHeads")]
     partial class AuthorityC14bOrganizationCatalogueHeads
     {
         /// <inheritdoc />
@@ -2100,6 +2100,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
+
+                    b.Property<string>("ReferenceListDependenciesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("reference_list_dependencies_json");
 
                     b.Property<string>("ResolutionReasonCode")
                         .HasMaxLength(64)
