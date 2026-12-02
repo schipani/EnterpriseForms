@@ -201,13 +201,15 @@ public sealed class FakeAuthority : HttpMessageHandler
 
         if (path == "/internal/v1/platform/operator/me")
         {
-            return Json(new PlatformOperatorProfile(Summary(me), PlatformOperatorPolicy.SyntheticMode, PlatformOperatorPolicy.SyntheticAssurance, PlatformPermissions.All, Registry.Values.Count(o => o.OperatorStatusName == PlatformOperatorStates.Active), Journal(), Guid.CreateVersion7()));
+            return Json(new PlatformOperatorProfile(Summary(me), PlatformOperatorPolicy.SyntheticMode, PlatformOperatorPolicy.SyntheticAssurance, PlatformPermissions.All, Registry.Values.Count(o => o.OperatorStatusName == PlatformOperatorStates.Active), Journal(), Guid.CreateVersion7(),
+                EvidenceAssuranceMode: PlatformOperatorPolicy.SyntheticAssuranceMode));
         }
 
         if (path == "/internal/v1/platform/membership-requests/search")
         {
             var items = Requests.Select(r => Item(r.Key, r.Value, me)).ToList();
-            return Json(new PlatformMembershipRequestPage(items, items.Count, null, 15, "needs_decision", Journal(), PlatformOperatorPolicy.SyntheticAssurance, Guid.CreateVersion7()));
+            return Json(new PlatformMembershipRequestPage(items, items.Count, null, 15, "needs_decision", Journal(), PlatformOperatorPolicy.SyntheticAssurance, Guid.CreateVersion7(),
+                EvidenceAssuranceMode: PlatformOperatorPolicy.SyntheticAssuranceMode));
         }
 
         var parts = path["/internal/v1/platform/organizations/".Length..].Split('/');
@@ -220,7 +222,8 @@ public sealed class FakeAuthority : HttpMessageHandler
         if (request.Method == HttpMethod.Get && action.Length == 0)
         {
             return Json(new PlatformMembershipRequestDetail(Item(requestId, target, me), "joins the intake team", null, "{\"statement_version\":2}", target.StatementSha256, ["Creates one membership"], [],
-                new PlatformEligibility(!target.Approvals.Contains(me.PlatformOperatorId), true, target.Approvals.Contains(me.PlatformOperatorId), null, null), PlatformOperatorPolicy.SyntheticAssurance, Guid.CreateVersion7()));
+                new PlatformEligibility(!target.Approvals.Contains(me.PlatformOperatorId), true, target.Approvals.Contains(me.PlatformOperatorId), null, null), PlatformOperatorPolicy.SyntheticAssurance, Guid.CreateVersion7(),
+                EvidenceAssuranceMode: PlatformOperatorPolicy.SyntheticAssuranceMode));
         }
 
         var decision = action switch { "approvals" => "approve", "approvals/withdraw" => "withdraw", "reject" => "reject", _ => null };
@@ -288,7 +291,8 @@ public sealed class FakeAuthority : HttpMessageHandler
 
     private static PlatformMembershipDecisionResponse Decision(bool dryRun, Guid requestId, FakeRequest target, string decision, string outcome, Guid? approvalId) =>
         new(dryRun, true, null, null, requestId, target.OrganizationId, decision, "{\"statement_version\":2}", target.StatementSha256, outcome, target.Approvals.Count, 2, approvalId, outcome == "Approved" ? Guid.CreateVersion7() : null,
-            outcome == "Approved" ? "Effective" : null, 41, 7, "Anchored", PlatformOperatorPolicy.SyntheticAssurance, Guid.CreateVersion7());
+            outcome == "Approved" ? "Effective" : null, 41, 7, "Anchored", PlatformOperatorPolicy.SyntheticAssurance, Guid.CreateVersion7(),
+            EvidenceAssuranceMode: PlatformOperatorPolicy.SyntheticAssuranceMode);
 
     private static PlatformMembershipRequestItem Item(Guid requestId, FakeRequest r, PlatformOperator me) =>
         new(requestId, r.OrganizationId, "Northwind Crown Office (synthetic)", "Nia Newcomer", new PlatformIdentity("https://test-idp.enterpriseforms.invalid", "po-person-1"), "Designer", Guid.CreateVersion7(),

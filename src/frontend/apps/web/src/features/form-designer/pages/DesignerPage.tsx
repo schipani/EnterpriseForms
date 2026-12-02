@@ -1,28 +1,49 @@
-import type { FieldDefinitionResponse, StrengthenFieldProtectionRequest } from "@enterpriseforms/api-client";
+import type { FieldDefinitionResponse, StrengthenFieldProtectionRequest, VersionBehavior } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
 import { DesignerCanvas, GRID_OPERATION_LABEL, addEmptyRow, appendRow, carryEmptyRows, columnSlotFor, droppedPositions, duplicateSection, elementKey, emptyCells, emptyRowsSignature, findElement, findOptionFilterCycle, findRuleCycle, insertSection, locateField, moveSection, newSectionKey, nextEmptyCell, placeAtCell, placedIds, planGridOperation, refusalMessage, removeFromGrid, sectionGrid, selectionAfter, setSectionRepeat, updateElement, type DesignerSelection, type GridOperation, type GridOperationPlan } from "@enterpriseforms/form-designer";
-import { FormRenderer, describeCondition, emptyLayout, initialValues, serializeLayout, tryParseLayout, type Breakpoint, type FieldElement, type FormLayout, type RendererField } from "@enterpriseforms/form-renderer";
+import { ConditionSummary, FormRenderer, emptyLayout, sourceLanguageOf, initialValues, serializeLayout, tryParseLayout, type Breakpoint, type FieldElement, type FormLayout, type RendererField } from "@enterpriseforms/form-renderer";
+import { langAttributes } from "@enterpriseforms/i18n";
 import { ActionIcons, Badge, Button, Card, DataTable, Dialog, FieldLayoutProvider, LoadingBlock, menuContentClass, menuItemClass, RowActions, Select, SideNavTabs, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { FORM_NAME_SLOT, FormName, childFormNameSource, formNameText } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
-import { AddFieldDialog, toKey } from "../components/AddFieldDialog";
+import { AddFieldDialog, codeLabel, fieldTypeLabel, toKey, type PlainTextKey } from "../components/AddFieldDialog";
 import { AuthorityRegistrationNotice, authorityRegistrationKey } from "../components/AuthorityRegistrationNotice";
 import { DesignerInspector, newElementFor, type DesignerInspectorProps, type PlacementTarget } from "../components/DesignerInspector";
-import { EditFieldDialog, type FieldEditSubmission } from "../components/EditFieldDialog";
+import { EditFieldDialog, fieldLifecycleLabel, type FieldEditSubmission } from "../components/EditFieldDialog";
 import { FieldConfigModal } from "../components/FieldConfigModal";
 import { OptionListsDialog } from "../components/OptionListsDialog";
 import { FormAccessPanel } from "../components/FormAccessPanel";
 import { GridOperationDialog } from "../components/GridOperationDialog";
 import { RemoveSectionDialog } from "../components/RemoveSectionDialog";
 import { RenameFormDialog, type RenameFormTarget } from "../components/RenameFormDialog";
-import { VERSION_BEHAVIOR_COPY, VersionBehaviorDialog, isVersionBehavior, type VersionBehaviorTarget } from "../components/VersionBehaviorDialog";
+import { VersionBehaviorDialog, isVersionBehavior, versionBehaviorCopy, type VersionBehaviorTarget } from "../components/VersionBehaviorDialog";
 import { PublishGateNote, PublishReview, publishGate, usePublishImpact } from "../components/PublishReview";
 import { VersionComparePanel } from "../components/VersionComparePanel";
+import { useText, type DesignerPageText } from "../i18n";
 
 type View = "design" | "fields" | "rules" | "preview" | "versions" | "settings" | "access" | "relationships";
+
+/** Most sections a layout may hold (the server enforces the same limit). */
+const MAX_SECTIONS = 50;
+
+/** Catalog keys of field classification codes; an unknown code is shown as is. */
+const CLASSIFICATION_KEY: Readonly<Record<string, PlainTextKey>> = {
+  Public: "designer.fields.classification.Public",
+  Internal: "designer.fields.classification.Internal",
+  Confidential: "designer.fields.classification.Confidential",
+  Restricted: "designer.fields.classification.Restricted",
+};
+
+/** Catalog keys of relationship lifecycle codes; an unknown code is shown as is. */
+const RELATIONSHIP_LIFECYCLE_KEY: Readonly<Record<string, PlainTextKey>> = {
+  Active: "designer.relationships.lifecycle.Active",
+  Archived: "designer.relationships.lifecycle.Archived",
+  Retired: "designer.relationships.lifecycle.Retired",
+};
 
 /**
  * PG-029 Form Designer (C1 designer rebuild, docs/ui/c1-designer-rebuild): a left designer navigation, a centre
@@ -36,6 +57,7 @@ type View = "design" | "fields" | "rules" | "preview" | "versions" | "settings" 
  */
 export function DesignerPage() {
   useFormatter();
+  const t = useText();
   const { formDefinitionId } = useParams({ from: "/app/forms/$formDefinitionId/design" });
   const api = useApi();
   const queryClient = useQueryClient();
@@ -76,7 +98,7 @@ export function DesignerPage() {
     redoStack.current = [...redoStack.current, layout];
     setLayout(previous);
     setHistoryTick((tick) => tick + 1);
-    announce("Undone");
+    announce(t("designer.notice.undone"));
   };
   const redo = () => {
     const next = redoStack.current.at(-1);
@@ -87,7 +109,7 @@ export function DesignerPage() {
     undoStack.current = [...undoStack.current, layout];
     setLayout(next);
     setHistoryTick((tick) => tick + 1);
-    announce("Redone");
+    announce(t("designer.notice.redone"));
   };
 
   const [view, setView] = useState<View>("design");
@@ -113,12 +135,14 @@ export function DesignerPage() {
   const [announcement, setAnnouncement] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   // FD-01: set when a save did not keep explicit column positions (cleared by the next complete save).
-  const [positionsWarning, setPositionsWarning] = useState<string | null>(null);
+  // The number of fields whose column positions the server dropped; the sentence is rendered at display time (follows the language).
+  const [positionsWarning, setPositionsWarning] = useState<number | null>(null);
   const [renameTarget, setRenameTarget] = useState<RenameFormTarget | null>(null);
   const [renamedNotice, setRenamedNotice] = useState<string | null>(null);
   // Phase C9: the form's version behaviour (which published layout records are shown and edited with).
   const [behaviorTarget, setBehaviorTarget] = useState<VersionBehaviorTarget | null>(null);
-  const [behaviorNotice, setBehaviorNotice] = useState<string | null>(null);
+  // The behaviour code is kept (not its text) so the notice follows the interface language.
+  const [behaviorNotice, setBehaviorNotice] = useState<VersionBehavior | null>(null);
   const announce = useCallback((message: string) => setAnnouncement((current) => (current === message ? `${message} ` : message)), []);
 
   const resetHistory = () => {
@@ -178,12 +202,12 @@ export function DesignerPage() {
           if (placed.ok) {
             return placed.layout;
           }
-          setNotice(`${refusalMessage(placed.reason)} The new field was placed on a new row at the end of the section.`);
+          setNotice(t("designer.notice.placedOnNewRow", { refusal: refusalMessage(placed.reason) }));
           return placeAtCell(current, sectionIndex, element, appendRow(sectionGrid(current.sections[sectionIndex]!)), 1).layout;
         });
         setSelection({ kind: "element", key: elementKey(element) });
         setView("design");
-        announce(`${field.fieldDisplayName} created and placed`);
+        announce(t("designer.notice.fieldCreated", { name: field.fieldDisplayName }));
       }
       await invalidate();
     },
@@ -195,18 +219,20 @@ export function DesignerPage() {
         return { sectionIndex, groupDefinitionId: existingGroupDefinitionId };
       }
       const section = layout!.sections[sectionIndex]!;
-      const title = section.title?.trim() || "Entries";
+      // An untitled section's group gets a default display name in the designer's language; its stable key stays "entries".
+      const title = section.title?.trim() || t("designer.page.defaultGroupName");
       const existingKeys = new Set((detail.data?.groups ?? []).map((group) => group.groupKey));
-      let groupKey = toKey(title) || "entries";
+      const baseKey = toKey(section.title?.trim() ?? "") || "entries";
+      let groupKey = baseKey;
       for (let n = 2; existingKeys.has(groupKey); n += 1) {
-        groupKey = `${toKey(title) || "entries"}_${n}`.slice(0, 64);
+        groupKey = `${baseKey}_${n}`.slice(0, 64);
       }
       const group = await api.forms.createGroup(formDefinitionId, { groupKey, groupDisplayName: title.slice(0, 200) }).then((r) => r.result);
       return { sectionIndex, groupDefinitionId: group.groupDefinitionId };
     },
     onSuccess: async ({ sectionIndex, groupDefinitionId }) => {
       setLayoutTracked((current) => (current ? setSectionRepeat(current, sectionIndex, { groupDefinitionId, minOccurrences: 0, maxOccurrences: 10, allowAdd: true, allowRemove: true, allowReorder: true }) : current));
-      announce("The section now allows multiple entries. Create its fields with the Add Field cell.");
+      announce(t("designer.notice.repeatEnabled"));
       await invalidate();
     },
   });
@@ -225,8 +251,8 @@ export function DesignerPage() {
     if (dropped.length > 0) {
       setLayout(sent);
       setBaseJson(serializeLayout(parsed.layout));
-      setPositionsWarning(`The server did not keep the column positions of ${dropped.length === 1 ? "1 field" : `${dropped.length} fields`}. This server version does not support explicit column placement, so the saved draft would not match the design. Do not publish; your arrangement is still shown here and marked unsaved.`);
-      announce("Draft saved without column positions; the layout is not saved as designed");
+      setPositionsWarning(dropped.length);
+      announce(t("designer.notice.savedWithoutPositions"));
       return false;
     }
     setPositionsWarning(null);
@@ -269,7 +295,7 @@ export function DesignerPage() {
     mutationFn: (current: FormLayout) => api.forms.saveDraft(formDefinitionId, { expectedDraftRevision: Number(detail.data?.draft?.draftRevision ?? 0), layoutJson: serializeLayout(current) }).then((r) => r.result),
     onSuccess: async (draft, sent) => {
       if (adoptSavedDraft(sent, draft.layoutJson)) {
-        announce(`Draft saved (revision ${draft.draftRevision})`);
+        announce(t("designer.notice.draftSaved", { revision: String(draft.draftRevision) }));
       }
       await invalidate();
     },
@@ -323,7 +349,7 @@ export function DesignerPage() {
     }
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && target?.closest('[aria-label="Form canvas"]') && !target?.closest('[role="dialog"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper]')) {
+      if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && target?.closest("[data-designer-canvas]") && !target?.closest('[role="dialog"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper]')) {
         const parent = shortcuts.current.parentOfSelection();
         if (parent) {
           event.preventDefault();
@@ -366,17 +392,20 @@ export function DesignerPage() {
   }, [pinnedNode]);
 
   if (detail.isPending) {
-    return <LoadingBlock label="Loading form" />;
+    return <LoadingBlock label={t("designer.page.loading")} />;
   }
   if (detail.isError) {
     return <ErrorPanel error={detail.error} onRetry={() => void detail.refetch()} />;
   }
   const form = detail.data;
   const canDesign = form.summary.canDesign;
-  const openRename = () => setRenameTarget({ formDefinitionId, formDefinitionName: form.summary.formDefinitionName, formDefinitionRevision: form.summary.formDefinitionRevision });
-  const currentBehavior = isVersionBehavior(form.summary.versionBehavior) ? form.summary.versionBehavior : "Latest";
+  const openRename = () => setRenameTarget({ formDefinitionId, formDefinitionName: form.summary.formDefinitionName, formDefinitionRevision: form.summary.formDefinitionRevision, formNameSourceLanguage: form.summary.formNameSourceLanguage });
+  // The source name (what Rename edits) is shown with its own language; elsewhere the name follows the §4F chain (FormName).
+  const sourceNameAttributes = form.summary.formNameSourceLanguage ? langAttributes(form.summary.formNameSourceLanguage) : { dir: "auto" as const };
+  const currentBehavior: VersionBehavior = isVersionBehavior(form.summary.versionBehavior) ? form.summary.versionBehavior : "Latest";
+  const behaviorCopy = versionBehaviorCopy(t, currentBehavior);
   const rendererFields: RendererField[] = form.fields.map((field) => ({ fieldDefinitionId: field.fieldDefinitionId, fieldKey: field.fieldKey, fieldDisplayName: field.fieldDisplayName, fieldDataType: field.fieldDataType, optionSelectionMode: field.optionSelectionMode, options: field.options.map((option) => ({ ...option, optionSortOrder: Number(option.optionSortOrder) })), applicationEncrypted: field.fieldProtectionMode === "ApplicationEncrypted", groupDefinitionId: field.groupDefinitionId ?? null }));
-  const relationships = form.relationships.map((relationship) => ({ formRelationshipDefinitionId: relationship.formRelationshipDefinitionId, relationshipDisplayName: relationship.relationshipDisplayName, childFormDefinitionName: relationship.childFormDefinitionName }));
+  const relationships = form.relationships.map((relationship) => ({ formRelationshipDefinitionId: relationship.formRelationshipDefinitionId, relationshipDisplayName: relationship.relationshipDisplayName, childFormDefinitionName: formNameText(childFormNameSource(relationship)) }));
   const dirty = layout !== null && serializeLayout(layout) !== baseJson;
   dirtyRef.current = dirty;
   const canPublish = form.draft !== null && !dirty;
@@ -408,18 +437,18 @@ export function DesignerPage() {
     if (!layout) {
       return;
     }
-    if (layout.sections.length >= 50) {
-      setNotice("A form can have at most 50 sections.");
+    if (layout.sections.length >= MAX_SECTIONS) {
+      setNotice(t("designer.notice.maxSections", { maximum: MAX_SECTIONS }));
       return;
     }
     const key = newSectionKey(layout);
-    setLayoutTracked(insertSection(layout, sectionOfSelection(), key, "New section"));
+    setLayoutTracked(insertSection(layout, sectionOfSelection(), key, t("designer.page.newSectionTitle")));
     setView("design");
     setPane("canvas");
     setSelection({ kind: "section", sectionKey: key });
     setRenamingSectionKey(key);
     setNotice(null);
-    announce("New section added. Type its title and press Enter.");
+    announce(t("designer.notice.sectionAdded"));
   };
   // Add Row adds exactly one empty row of four independent cells at the end of the selected section (disabled with no
   // section target). Each cell is an exact desktop position; a field placed or dragged into it fills that row (FD-01).
@@ -437,7 +466,7 @@ export function DesignerPage() {
     setLayoutTracked(added.layout);
     setSelection({ kind: "slot", sectionKey: section.sectionKey, slotId: `cell-${added.row}-1`, row: added.row, column: 1 });
     setNotice(null);
-    announce(`Row ${added.row} of 4 empty columns added in ${section.title ?? section.sectionKey}`);
+    announce(t("designer.notice.rowAdded", { row: added.row, section: section.title ?? section.sectionKey }));
   };
   // FD-01 row management: Clear/Delete row or column. An operation that removes fields is confirmed first (and blocked
   // while other fields' rules depend on them); one that removes nothing is applied at once. Both are undoable.
@@ -465,7 +494,7 @@ export function DesignerPage() {
     const plan = planGridOperation(layout, operation);
     setGridOperation(null);
     if (!plan.ok || plan.dependencies.length > 0) {
-      const message = plan.ok ? "Other fields still depend on these fields; nothing was changed." : plan.message;
+      const message = plan.ok ? t("designer.notice.dependenciesUnchanged") : plan.message;
       setNotice(message);
       announce(message);
       return;
@@ -474,8 +503,8 @@ export function DesignerPage() {
     setLayoutTracked(plan.layout);
     setSelection(selectionAfter(plan.layout, operation));
     setNotice(null);
-    const removed = plan.removed.length === 0 ? "" : ` ${plan.removed.length === 1 ? "1 field was" : `${plan.removed.length} fields were`} removed from the layout.`;
-    announce(`${GRID_OPERATION_LABEL[operation.kind]}: ${plan.affected}.${removed} Undo is available.`);
+    const label = GRID_OPERATION_LABEL[operation.kind];
+    announce(plan.removed.length === 0 ? t("designer.notice.gridApplied", { label, affected: plan.affected }) : t("designer.notice.gridAppliedRemoved", { label, affected: plan.affected, count: plan.removed.length }));
   };
   // Add Column selects the next empty cell after the selection in reading order (the grid always has four columns, so
   // empty cells already exist wherever a row is not full); when every row is full it adds an empty row.
@@ -496,15 +525,15 @@ export function DesignerPage() {
     setView("design");
     if (next) {
       setSelection({ kind: "slot", sectionKey: section.sectionKey, slotId: `cell-${next.row}-${next.column}`, row: next.row, column: next.column });
-      setNotice(`Empty cell selected in “${section.title ?? section.sectionKey}”: row ${next.row}, column ${next.column}.`);
-      announce(`Empty cell, row ${next.row}, column ${next.column}`);
+      setNotice(t("designer.notice.emptyCellSelected", { section: section.title ?? section.sectionKey, row: next.row, column: next.column }));
+      announce(t("designer.notice.emptyCellAnnounce", { row: next.row, column: next.column }));
       return;
     }
     const added = addEmptyRow(layout, layout.sections.indexOf(section));
     setLayoutTracked(added.layout);
     setSelection({ kind: "slot", sectionKey: section.sectionKey, slotId: `cell-${added.row}-1`, row: added.row, column: 1 });
-    setNotice(`Every row of “${section.title ?? section.sectionKey}” is full; an empty row was added. Sections keep the four-column grid.`);
-    announce("Empty cell added");
+    setNotice(t("designer.notice.rowsFull", { section: section.title ?? section.sectionKey }));
+    announce(t("designer.notice.emptyCellAdded"));
   };
   // Place an existing field: selects the first empty cell of the section (adding one empty row when every row is full).
   const placeExisting = () => {
@@ -591,21 +620,21 @@ export function DesignerPage() {
   const sectionTargetIndex = sectionOfSelection();
 
   const toolbar = (
-    <div role="group" aria-label="Designer actions" className="flex flex-wrap items-center gap-2 rounded-panel border border-line bg-surface p-2">
+    <div role="group" aria-label={t("designer.toolbar.label")} className="flex flex-wrap items-center gap-2 rounded-panel border border-line bg-surface p-2">
       {canDesign ? (
         <>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <Button variant="secondary" icon={ActionIcons.add}>
-                Add Field <Caret />
+                {t("designer.toolbar.addField")} <Caret />
               </Button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content align="start" sideOffset={6} className={`${menuContentClass} min-w-56`}>
                 {[
-                  { key: "new", label: "New field…", run: () => setCreateAt({ kind: "field", target: layout ? columnSlotFor(layout, selection) : null }) },
-                  { key: "documents", label: "New document collection…", run: () => setCreateAt({ kind: "documents", target: layout ? columnSlotFor(layout, selection) : null }) },
-                  { key: "existing", label: "Place an existing field…", run: placeExisting },
+                  { key: "new", label: t("designer.toolbar.newField"), run: () => setCreateAt({ kind: "field", target: layout ? columnSlotFor(layout, selection) : null }) },
+                  { key: "documents", label: t("designer.toolbar.newDocuments"), run: () => setCreateAt({ kind: "documents", target: layout ? columnSlotFor(layout, selection) : null }) },
+                  { key: "existing", label: t("designer.toolbar.placeExisting"), run: placeExisting },
                 ].map((item) => (
                   <DropdownMenu.Item key={item.key} onSelect={item.run} className={menuItemClass}>
                     {item.label}
@@ -615,34 +644,34 @@ export function DesignerPage() {
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
           <Button variant="secondary" icon={ActionIcons.add} onClick={addSection} disabled={!layout}>
-            Add Section
+            {t("designer.toolbar.addSection")}
           </Button>
-          <Button variant="secondary" icon={ActionIcons.add} onClick={addRow} disabled={!layout || sectionTargetIndex === null} title={!layout || sectionTargetIndex !== null ? undefined : "Select a section, a field or a cell first"}>
-            Add Row
+          <Button variant="secondary" icon={ActionIcons.add} onClick={addRow} disabled={!layout || sectionTargetIndex === null} title={!layout || sectionTargetIndex !== null ? undefined : t("designer.toolbar.addRowHint")}>
+            {t("designer.toolbar.addRow")}
           </Button>
           <Button variant="secondary" icon={ActionIcons.add} onClick={addColumn} disabled={!layout || !columnSlotFor(layout, selection)}>
-            Add Column
+            {t("designer.toolbar.addColumn")}
           </Button>
           <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-line sm:inline-block" />
-          <Button variant="ghost" disabled={undoStack.current.length === 0} onClick={undo} aria-label="Undo last layout change" title="Undo (Ctrl+Z)">
-            <UndoIcon /> Undo
+          <Button variant="ghost" disabled={undoStack.current.length === 0} onClick={undo} aria-label={t("designer.toolbar.undoAria")} title={t("designer.toolbar.undoTitle")}>
+            <UndoIcon /> {t("designer.toolbar.undo")}
           </Button>
-          <Button variant="ghost" disabled={redoStack.current.length === 0} onClick={redo} aria-label="Redo last undone layout change" title="Redo (Ctrl+Shift+Z)">
-            <UndoIcon flip /> Redo
+          <Button variant="ghost" disabled={redoStack.current.length === 0} onClick={redo} aria-label={t("designer.toolbar.redoAria")} title={t("designer.toolbar.redoTitle")}>
+            <UndoIcon flip /> {t("designer.toolbar.redo")}
           </Button>
         </>
       ) : null}
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <Button variant="secondary" aria-pressed={view === "preview"} onClick={() => setView(view === "preview" ? "design" : "preview")}>
-          <EyeIcon /> Preview
+          <EyeIcon /> {t("designer.toolbar.preview")}
         </Button>
         {canDesign ? (
           <>
             <Button busy={saveDraft.isPending} disabled={!layout || !dirty} onClick={() => layout && saveDraft.mutate(layout)}>
-              <SaveIcon /> Save draft
+              <SaveIcon /> {t("designer.toolbar.saveDraft")}
             </Button>
-            <Button variant="secondary" disabled={!canPublish} onClick={() => setPublishOpen(true)} title={dirty ? "Save the draft before publishing" : undefined}>
-              Publish…
+            <Button variant="secondary" disabled={!canPublish} onClick={() => setPublishOpen(true)} title={dirty ? t("designer.toolbar.saveBeforePublish") : undefined}>
+              {t("designer.toolbar.publish")}
             </Button>
           </>
         ) : null}
@@ -652,10 +681,10 @@ export function DesignerPage() {
 
   const designView = layout ? (
     <div className="flex flex-col gap-3">
-      <div role="group" aria-label="Designer panes" className="flex gap-2 lg:hidden">
+      <div role="group" aria-label={t("designer.views.panesLabel")} className="flex gap-2 lg:hidden">
         {(["canvas", "properties"] as const).map((option) => (
           <Button key={option} variant={pane === option ? "primary" : "secondary"} aria-pressed={pane === option} onClick={() => setPane(option)} className="flex-1">
-            {option === "canvas" ? "Canvas" : "Properties"}
+            {option === "canvas" ? t("designer.views.paneCanvas") : t("designer.views.paneProperties")}
           </Button>
         ))}
       </div>
@@ -665,7 +694,7 @@ export function DesignerPage() {
           this; this was the one grid missing it, which is why the inspector (and nothing else) failed to stay pinned
           on a tall canvas. */}
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:items-start lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className={`min-w-0 ${pane === "canvas" ? "" : "hidden lg:block"}`} aria-label="Form canvas" role="region">
+        <div className={`min-w-0 ${pane === "canvas" ? "" : "hidden lg:block"}`} aria-label={t("designer.views.canvasLabel")} role="region" data-designer-canvas="">
           <DesignerCanvas
             layout={layout}
             onChange={setLayoutTracked}
@@ -704,47 +733,54 @@ export function DesignerPage() {
 
   const fieldsView = (
     <Card
-      title="Field catalog"
+      title={t("designer.fields.catalogTitle")}
       actions={
         canDesign ? (
           <>
             <Button size="sm" variant="secondary" onClick={() => setOptionListsOpen(true)}>
-              Option lists
+              {t("designer.fields.optionLists")}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => setCreateAt({ kind: "documents", target: null })}>
-              Add document collection
+              {t("designer.addField.titleDocuments")}
             </Button>
             <Button size="sm" onClick={() => setCreateAt({ kind: "field", target: null })}>
-              Add field
+              {t("designer.addField.titleField")}
             </Button>
           </>
         ) : null
       }
     >
-      <p className="text-sm text-muted">Fields are permanent identities with an immutable storage type. Placing, moving or removing one on the canvas never changes its id or stored values.</p>
+      <p className="text-sm text-muted">{t("designer.fields.intro")}</p>
       <DataTable
-        caption="Fields"
+        caption={t("designer.fields.caption")}
         rowKey={(row) => row.fieldDefinitionId}
         rows={form.fields}
-        emptyMessage="No fields yet. Add the first field, then place it on the canvas."
+        emptyMessage={t("designer.fields.empty")}
         columns={[
-          { key: "name", header: "Field", isRowHeader: true, render: (row) => row.fieldDisplayName },
-          { key: "key", header: "Key", render: (row) => <code>{row.fieldKey}</code> },
-          { key: "type", header: "Type", render: (row) => (row.fieldDataType === "Option" ? (row.optionSelectionMode === "Multiple" ? "Dropdown (Multi Select)" : "Dropdown (Single Select)") : row.fieldDataType) },
-          { key: "placement", header: "Section", render: (row) => sectionNameOf(row.fieldDefinitionId) ?? <span className="text-muted">Not placed</span> },
-          { key: "protection", header: "Protection", render: (row) => (row.fieldProtectionMode === "ApplicationEncrypted" ? <Badge tone="success">{row.fieldClassification} · Encrypted</Badge> : <Badge tone="warning">{row.fieldClassification} · Plaintext</Badge>) },
-          { key: "options", header: "Options", render: (row) => (row.options.length === 0 ? "" : row.options.map((option) => `${option.optionDisplayText}${option.isActive ? "" : " (inactive)"}`).join(", ")) },
-          { key: "status", header: "Status", render: (row) => <Badge tone="neutral">{row.lifecycleStatus}</Badge> },
+          { key: "name", header: t("designer.fields.colField"), isRowHeader: true, render: (row) => row.fieldDisplayName },
+          { key: "key", header: t("designer.fields.colKey"), render: (row) => <code>{row.fieldKey}</code> },
+          { key: "type", header: t("designer.fields.colType"), render: (row) => fieldTypeLabel(t, row.fieldDataType, row.optionSelectionMode) },
+          { key: "placement", header: t("designer.fields.colSection"), render: (row) => sectionNameOf(row.fieldDefinitionId) ?? <span className="text-muted">{t("designer.fields.notPlaced")}</span> },
+          {
+            key: "protection",
+            header: t("designer.fields.colProtection"),
+            render: (row) => {
+              const classification = codeLabel(t, CLASSIFICATION_KEY, row.fieldClassification);
+              return row.fieldProtectionMode === "ApplicationEncrypted" ? <Badge tone="success">{t("designer.fields.encrypted", { classification })}</Badge> : <Badge tone="warning">{t("designer.fields.plaintext", { classification })}</Badge>;
+            },
+          },
+          { key: "options", header: t("designer.fields.colOptions"), render: (row) => (row.options.length === 0 ? "" : row.options.map((option) => (option.isActive ? option.optionDisplayText : t("designer.fields.inactiveOption", { option: option.optionDisplayText }))).join(", ")) },
+          { key: "status", header: t("designer.fields.colStatus"), render: (row) => <Badge tone="neutral">{fieldLifecycleLabel(t, row.lifecycleStatus)}</Badge> },
           {
             key: "actions",
-            header: "Actions",
+            header: t("designer.fields.colActions"),
             isActions: true,
             render: (row) => (
               <RowActions
-                overflowLabel={`More actions for ${row.fieldDisplayName}`}
+                overflowLabel={t("designer.fields.moreActions", { name: row.fieldDisplayName })}
                 primary={
-                  <Button size="sm" variant="secondary" aria-label={`${canDesign ? "Edit" : "View"} ${row.fieldDisplayName}`} onClick={() => { editField.reset(); setEditFieldId(row.fieldDefinitionId); }}>
-                    {canDesign ? "Edit" : "View"}
+                  <Button size="sm" variant="secondary" aria-label={canDesign ? t("designer.fields.editAria", { name: row.fieldDisplayName }) : t("designer.fields.viewAria", { name: row.fieldDisplayName })} onClick={() => { editField.reset(); setEditFieldId(row.fieldDefinitionId); }}>
+                    {canDesign ? t("designer.fields.edit") : t("designer.fields.view")}
                   </Button>
                 }
                 overflow={fieldOverflow(row)}
@@ -763,20 +799,20 @@ export function DesignerPage() {
     const placed = placement.fieldIds.has(row.fieldDefinitionId);
     const key = elementKey(newElementFor(row, 1));
     const items: Array<{ key: string; label: string; run: () => void }> = placed
-      ? [{ key: "show", label: "Show on canvas", run: () => { setSelection({ kind: "element", key }); setView("design"); } }]
+      ? [{ key: "show", label: t("designer.fields.showOnCanvas"), run: () => { setSelection({ kind: "element", key }); setView("design"); } }]
       : canDesign
-        ? [{ key: "place", label: "Place on canvas…", run: placeExisting }]
+        ? [{ key: "place", label: t("designer.fields.placeOnCanvas"), run: placeExisting }]
         : [];
     if (placed && canDesign) {
       items.push({
         key: "unplace",
-        label: "Remove from layout",
+        label: t("designer.fields.removeFromLayout"),
         run: () => {
           const found = findElement(layout, key);
           if (found) {
             // FD-01: every other field keeps its position (the section is pinned first).
             setLayoutTracked(removeFromGrid(layout, key));
-            announce(`${row.fieldDisplayName} removed from the layout; the field and its values are kept`);
+            announce(t("designer.notice.fieldUnplaced", { name: row.fieldDisplayName }));
           }
         },
       });
@@ -785,40 +821,40 @@ export function DesignerPage() {
   }
 
   const views: Array<{ value: View; label: ReactNode; icon: ReactNode; content: ReactNode }> = [
-    { value: "design", label: "Design", icon: <NavIcon d="M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" />, content: designView },
-    { value: "fields", label: <>Fields <Count n={form.fields.length} /></>, icon: <NavIcon d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" />, content: fieldsView },
-    { value: "rules", label: "Rules", icon: <NavIcon d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9" />, content: layout ? <RulesView layout={layout} fields={form.fields} onEdit={(key) => { setSelection({ kind: "element", key }); setPane("properties"); setView("design"); setConfigTarget({ key, tab: "rules" }); }} /> : <LoadingBlock /> },
+    { value: "design", label: t("designer.views.design"), icon: <NavIcon d="M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" />, content: designView },
+    { value: "fields", label: <>{t("designer.views.fields")} <Count n={form.fields.length} /></>, icon: <NavIcon d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" />, content: fieldsView },
+    { value: "rules", label: t("designer.views.rules"), icon: <NavIcon d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9" />, content: layout ? <RulesView layout={layout} fields={form.fields} onEdit={(key) => { setSelection({ kind: "element", key }); setPane("properties"); setView("design"); setConfigTarget({ key, tab: "rules" }); }} /> : <LoadingBlock /> },
     {
       value: "preview",
-      label: "Preview",
+      label: t("designer.views.preview"),
       icon: <NavIcon d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />,
       content: layout ? <PreviewView layout={layout} fields={rendererFields} /> : <LoadingBlock />,
     },
     {
       value: "versions",
-      label: "Versions",
+      label: t("designer.views.versions"),
       icon: <NavIcon d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3" />,
       content: (
-        <Card title="Published versions">
-          <p className="text-sm text-muted">Published versions are immutable. Restoring copies a version into the draft; publishing it creates a new version.</p>
-          {versions.isPending ? <LoadingBlock label="Loading versions" /> : null}
+        <Card title={t("designer.versions.title")}>
+          <p className="text-sm text-muted">{t("designer.versions.intro")}</p>
+          {versions.isPending ? <LoadingBlock label={t("designer.versions.loading")} /> : null}
           {versions.isError ? <ErrorPanel error={versions.error} onRetry={() => void versions.refetch()} /> : null}
           {versions.data ? (
             <DataTable
-              caption="Versions"
+              caption={t("designer.versions.caption")}
               rowKey={(row) => row.formVersionId}
               rows={versions.data}
-              emptyMessage="Nothing published yet."
+              emptyMessage={t("designer.versions.empty")}
               columns={[
-                { key: "v", header: "Version", isRowHeader: true, render: (row) => `v${row.versionNumber}` },
-                { key: "reason", header: "Change reason", render: (row) => row.changeReason },
-                { key: "published", header: "Published", render: (row) => getActiveFormatter().instant(row.publishedOn) },
-                { key: "restored", header: "Restored from", render: (row) => (row.restoredFromFormVersionId ? restoredFromLabel(versions.data ?? [], row.restoredFromFormVersionId) : "") },
+                { key: "v", header: t("designer.versions.colVersion"), isRowHeader: true, render: (row) => t("designer.versions.number", { version: String(row.versionNumber) }) },
+                { key: "reason", header: t("designer.versions.colReason"), render: (row) => row.changeReason },
+                { key: "published", header: t("designer.versions.colPublished"), render: (row) => getActiveFormatter().instant(row.publishedOn) },
+                { key: "restored", header: t("designer.versions.colRestored"), render: (row) => (row.restoredFromFormVersionId ? restoredFromLabel(t, versions.data ?? [], row.restoredFromFormVersionId) : "") },
                 {
                   key: "actions",
-                  header: "Actions",
+                  header: t("designer.fields.colActions"),
                   isActions: true,
-                  render: (row) => <RowActions overflowLabel={`More actions for version ${row.versionNumber}`} primary={canDesign ? <Button size="sm" variant="secondary" busy={restore.isPending} onClick={() => restore.mutate(row.formVersionId)}>Restore to draft</Button> : null} />,
+                  render: (row) => <RowActions overflowLabel={t("designer.versions.moreActions", { version: String(row.versionNumber) })} primary={canDesign ? <Button size="sm" variant="secondary" busy={restore.isPending} onClick={() => restore.mutate(row.formVersionId)}>{t("designer.versions.restore")}</Button> : null} />,
                 },
               ]}
             />
@@ -829,95 +865,104 @@ export function DesignerPage() {
     },
     {
       value: "settings",
-      label: "Settings",
+      label: t("designer.views.settings"),
       icon: <NavIcon d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15l1.6 1-2 3.5-1.8-.7a7 7 0 0 1-2.2 1.3L14.7 22h-4l-.3-1.9a7 7 0 0 1-2.2-1.3l-1.8.7-2-3.5 1.6-1a7 7 0 0 1 0-2.6L4.4 11l2-3.5 1.8.7a7 7 0 0 1 2.2-1.3L10.7 3h4l.3 1.9a7 7 0 0 1 2.2 1.3l1.8-.7 2 3.5-1.6 1a7 7 0 0 1 0 2.6z" />,
       content: (
-        <Card title="Form settings">
+        <Card title={t("designer.settings.title")}>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[12rem_1fr]">
-            <dt className="font-medium">Form name</dt>
+            <dt className="font-medium">{t("designer.settings.formName")}</dt>
             <dd className="flex flex-wrap items-center gap-2">
-              <span className="break-words">{form.summary.formDefinitionName}</span>
+              {/* The source name (the text Rename edits), bidi-isolated in its own language. */}
+              <bdi className="break-words" {...sourceNameAttributes}>
+                {form.summary.formDefinitionName}
+              </bdi>
               {canDesign ? (
                 <Button size="sm" variant="secondary" icon={ActionIcons.edit} onClick={openRename}>
-                  Edit name
+                  {t("designer.settings.editName")}
                 </Button>
               ) : null}
             </dd>
-            <dt className="font-medium">Record layout</dt>
+            <dt className="font-medium">{t("designer.settings.recordLayout")}</dt>
             <dd className="flex flex-wrap items-center gap-2">
-              <span>{VERSION_BEHAVIOR_COPY[currentBehavior].label}</span>
+              <span>{behaviorCopy.label}</span>
               {canDesign ? (
                 <Button
                   size="sm"
                   variant="secondary"
                   icon={ActionIcons.edit}
-                  aria-label="Change record layout"
+                  aria-label={t("designer.behavior.submit")}
                   onClick={() => setBehaviorTarget({ formDefinitionId, formDefinitionName: form.summary.formDefinitionName, formDefinitionRevision: form.summary.formDefinitionRevision, versionBehavior: currentBehavior })}
                 >
-                  Change
+                  {t("designer.settings.change")}
                 </Button>
               ) : null}
-              <span className="basis-full text-muted">{VERSION_BEHAVIOR_COPY[currentBehavior].summary}</span>
+              <span className="basis-full text-muted">{behaviorCopy.summary}</span>
             </dd>
-            <dt className="font-medium">Description</dt>
-            <dd>{form.summary.formDefinitionDescription || <span className="text-muted">None</span>}</dd>
-            <dt className="font-medium">Current version</dt>
-            <dd>{form.summary.currentVersionNumber === null ? "Not published" : `v${form.summary.currentVersionNumber}`}</dd>
-            <dt className="font-medium">Draft</dt>
-            <dd>{form.draft ? `Revision ${form.draft.draftRevision}` : "No draft"}</dd>
-            <dt className="font-medium">Form identity</dt>
+            <dt className="font-medium">{t("designer.settings.description")}</dt>
+            <dd>
+              {form.summary.formDefinitionDescription ? (
+                <bdi {...sourceNameAttributes}>{form.summary.formDefinitionDescription}</bdi>
+              ) : (
+                <span className="text-muted">{t("designer.settings.none")}</span>
+              )}
+            </dd>
+            <dt className="font-medium">{t("designer.settings.currentVersion")}</dt>
+            <dd>{form.summary.currentVersionNumber === null ? t("designer.page.notPublished") : t("designer.versions.number", { version: String(form.summary.currentVersionNumber) })}</dd>
+            <dt className="font-medium">{t("designer.settings.draft")}</dt>
+            <dd>{form.draft ? t("designer.settings.revision", { revision: String(form.draft.draftRevision) }) : t("designer.page.noDraft")}</dd>
+            <dt className="font-medium">{t("designer.settings.identity")}</dt>
             <dd>
               <code className="break-all">{formDefinitionId}</code>
             </dd>
           </dl>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={() => setView("access")}>
-              Form permissions
+              {t("designer.views.access")}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => setView("relationships")}>
-              Related forms
+              {t("designer.views.relationships")}
             </Button>
           </div>
         </Card>
       ),
     },
-    { value: "access", label: "Form permissions", icon: <NavIcon d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" />, content: <FormAccessPanel formDefinitionId={formDefinitionId} canManage={canDesign} /> },
+    { value: "access", label: t("designer.views.access"), icon: <NavIcon d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" />, content: <FormAccessPanel formDefinitionId={formDefinitionId} canManage={canDesign} /> },
     {
       value: "relationships",
-      label: <>Related forms <Count n={form.relationships.length} /></>,
+      label: <>{t("designer.views.relationships")} <Count n={form.relationships.length} /></>,
       icon: <NavIcon d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />,
       content: (
-        <Card title="Child record lists" actions={canDesign ? <Button size="sm" onClick={() => setRelationshipOpen(true)}>Add relationship</Button> : null}>
-          <p className="text-sm text-muted">A relationship hosts a reusable child form (for example AccusedAddress) as a list of independent child records. Place it in any section from the canvas.</p>
+        <Card title={t("designer.relationships.title")} actions={canDesign ? <Button size="sm" onClick={() => setRelationshipOpen(true)}>{t("designer.relationships.add")}</Button> : null}>
+          <p className="text-sm text-muted">{t("designer.relationships.intro")}</p>
           <DataTable
-            caption="Relationships"
+            caption={t("designer.relationships.caption")}
             rowKey={(row) => row.formRelationshipDefinitionId}
             rows={form.relationships}
-            emptyMessage="No relationships yet."
+            emptyMessage={t("designer.relationships.empty")}
             columns={[
-              { key: "name", header: "List", isRowHeader: true, render: (row) => row.relationshipDisplayName },
-              { key: "child", header: "Child form", render: (row) => row.childFormDefinitionName },
-              { key: "bounds", header: "Bounds", render: (row) => `${row.minimumChildCount}–${row.maximumChildCount}` },
-              { key: "placement", header: "Placed", render: (row) => (placement.relationshipIds.has(row.formRelationshipDefinitionId) ? "On canvas" : <span className="text-muted">Not placed</span>) },
-              { key: "status", header: "Status", render: (row) => <Badge tone="neutral">{row.lifecycleStatus}</Badge> },
+              { key: "name", header: t("designer.relationships.colList"), isRowHeader: true, render: (row) => row.relationshipDisplayName },
+              { key: "child", header: t("designer.relationships.colChild"), render: (row) => <FormName form={childFormNameSource(row)} /> },
+              { key: "bounds", header: t("designer.relationships.colBounds"), render: (row) => t("designer.relationships.bounds", { minimum: String(row.minimumChildCount), maximum: String(row.maximumChildCount) }) },
+              { key: "placement", header: t("designer.relationships.colPlaced"), render: (row) => (placement.relationshipIds.has(row.formRelationshipDefinitionId) ? t("designer.relationships.onCanvas") : <span className="text-muted">{t("designer.relationships.notPlaced")}</span>) },
+              { key: "status", header: t("designer.fields.colStatus"), render: (row) => <Badge tone="neutral">{codeLabel(t, RELATIONSHIP_LIFECYCLE_KEY, row.lifecycleStatus)}</Badge> },
               {
                 key: "actions",
-                header: "Actions",
+                header: t("designer.fields.colActions"),
                 isActions: true,
                 render: (row) => {
                   const key = `rel:${row.formRelationshipDefinitionId}`;
                   const placed = placement.relationshipIds.has(row.formRelationshipDefinitionId);
                   return (
                     <RowActions
-                      overflowLabel={`More actions for ${row.relationshipDisplayName}`}
+                      overflowLabel={t("designer.fields.moreActions", { name: row.relationshipDisplayName })}
                       primary={
                         placed ? (
-                          <Button size="sm" variant="secondary" aria-label={`Show ${row.relationshipDisplayName} on canvas`} onClick={() => { setSelection({ kind: "element", key }); setView("design"); }}>
-                            View
+                          <Button size="sm" variant="secondary" aria-label={t("designer.relationships.showAria", { name: row.relationshipDisplayName })} onClick={() => { setSelection({ kind: "element", key }); setView("design"); }}>
+                            {t("designer.fields.view")}
                           </Button>
                         ) : canDesign ? (
-                          <Button size="sm" variant="secondary" aria-label={`Place ${row.relationshipDisplayName} on canvas`} onClick={placeExisting}>
-                            Place
+                          <Button size="sm" variant="secondary" aria-label={t("designer.relationships.placeAria", { name: row.relationshipDisplayName })} onClick={placeExisting}>
+                            {t("designer.relationships.place")}
                           </Button>
                         ) : null
                       }
@@ -935,27 +980,35 @@ export function DesignerPage() {
   const header = (
     <div className="flex flex-col gap-2">
       <Link to="/app/forms" className="inline-flex min-h-9 items-center gap-1 self-start rounded-control text-sm font-medium text-muted underline-offset-4 hover:text-body hover:underline">
-        <span aria-hidden="true">←</span> All forms
+        <span aria-hidden="true">←</span> {t("designer.page.allForms")}
       </Link>
-      <p className="text-xl font-bold leading-tight">Form Designer</p>
+      <p className="text-xl font-bold leading-tight">{t("designer.page.title")}</p>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h1 className="break-words text-base font-semibold leading-snug">{form.summary.formDefinitionName}</h1>
+        <h1 className="break-words text-base font-semibold leading-snug">
+          <FormName form={form.summary} />
+        </h1>
         {canDesign ? (
-          <Button size="sm" variant="ghost" icon={ActionIcons.edit} aria-label={`Edit name of ${form.summary.formDefinitionName}`} onClick={openRename}>
-            Edit name
+          <Button size="sm" variant="ghost" icon={ActionIcons.edit} aria-label={t("designer.page.editNameAria", { name: formNameText(form.summary) })} onClick={openRename}>
+            {t("designer.settings.editName")}
           </Button>
+        ) : null}
+        {canDesign ? (
+          // Phase C14 (R-PG036-5): PG-036 form translations, under the same design authority as the designer.
+          <Link to="/app/forms/$formDefinitionId/translations" params={{ formDefinitionId }} className="inline-flex min-h-9 items-center rounded-control px-2 text-sm font-medium underline underline-offset-4" data-designer-translations-link>
+            {t("designer.page.translations")}
+          </Link>
         ) : null}
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <Badge tone={form.draft ? "success" : "neutral"}>{form.draft ? `Draft revision ${form.draft.draftRevision}` : "No draft"}</Badge>
-        <Badge tone={form.summary.currentVersionNumber === null ? "neutral" : "info"}>{form.summary.currentVersionNumber === null ? "Not published" : `Published v${form.summary.currentVersionNumber}`}</Badge>
-        {!canDesign ? <Badge tone="danger">Read-only</Badge> : null}
+        <Badge tone={form.draft ? "success" : "neutral"}>{form.draft ? t("designer.page.draftRevision", { revision: String(form.draft.draftRevision) }) : t("designer.page.noDraft")}</Badge>
+        <Badge tone={form.summary.currentVersionNumber === null ? "neutral" : "info"}>{form.summary.currentVersionNumber === null ? t("designer.page.notPublished") : t("designer.page.publishedVersion", { version: String(form.summary.currentVersionNumber) })}</Badge>
+        {!canDesign ? <Badge tone="danger">{t("designer.page.readOnly")}</Badge> : null}
       </div>
       <div role="status" aria-live="polite" className="min-h-0">
         {dirty ? (
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-body">
             <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#b45309]" />
-            Unsaved changes
+            {t("designer.page.unsaved")}
           </span>
         ) : null}
       </div>
@@ -971,31 +1024,36 @@ export function DesignerPage() {
       <div className="sr-only" role="status" aria-live="polite">
         {announcement}
       </div>
-      {parseError ? <StatusMessage tone="danger" title="The stored layout could not be parsed">{parseError}</StatusMessage> : null}
+      {parseError ? (
+        <StatusMessage tone="danger" title={t("designer.page.parseErrorTitle")}>
+          {/* Technical parser detail (English, no code), shown as is. */}
+          <span lang="en">{parseError}</span>
+        </StatusMessage>
+      ) : null}
       {behaviorNotice !== null ? (
         <StatusMessage
           tone="success"
-          title="Record layout changed"
+          title={t("designer.page.behaviorChangedTitle")}
           actions={
             <Button size="sm" variant="ghost" onClick={() => setBehaviorNotice(null)}>
-              Dismiss
+              {t("designer.page.dismiss")}
             </Button>
           }
         >
-          {behaviorNotice} Record values, published versions and permissions are unchanged.
+          {t("designer.page.behaviorChanged", { summary: versionBehaviorCopy(t, behaviorNotice).summary })}
         </StatusMessage>
       ) : null}
       {renamedNotice !== null ? (
         <StatusMessage
           tone="success"
-          title="Form renamed"
+          title={t("designer.page.renamedTitle")}
           actions={
             <Button size="sm" variant="ghost" onClick={() => setRenamedNotice(null)}>
-              Dismiss
+              {t("designer.page.dismiss")}
             </Button>
           }
         >
-          The form is now called “{renamedNotice}”. Published versions and your unsaved draft changes are unaffected.
+          {t("designer.page.renamedBody", { name: renamedNotice })}
         </StatusMessage>
       ) : null}
       <AuthorityRegistrationNotice formDefinitionId={formDefinitionId} />
@@ -1011,7 +1069,7 @@ export function DesignerPage() {
         {toolbar}
       </div>
       <SideNavTabs
-        label="Form designer"
+        label={t("designer.views.navLabel")}
         value={view}
         onValueChange={(next) => setView(next as View)}
         stickyTop={pinnedHeight + 16}
@@ -1022,13 +1080,13 @@ export function DesignerPage() {
           content: (
             <div className="flex min-w-0 flex-col gap-3 pt-3">
               {notice && item.value === "design" ? (
-                <StatusMessage tone="info" title="Layout grid">
+                <StatusMessage tone="info" title={t("designer.page.layoutGridTitle")}>
                   {notice}
                 </StatusMessage>
               ) : null}
-              {positionsWarning ? (
-                <StatusMessage tone="warning" title="Column positions were not saved">
-                  {positionsWarning}
+              {positionsWarning !== null ? (
+                <StatusMessage tone="warning" title={t("designer.page.positionsTitle")}>
+                  {t("designer.notice.positionsDropped", { count: positionsWarning })}
                 </StatusMessage>
               ) : null}
               {saveDraft.isError ? <ErrorPanel error={saveDraft.error} /> : null}
@@ -1039,7 +1097,7 @@ export function DesignerPage() {
         }))}
       />
       <RenameFormDialog target={renameTarget} onClose={() => setRenameTarget(null)} onRenamed={setRenamedNotice} />
-      <VersionBehaviorDialog target={behaviorTarget} onClose={() => setBehaviorTarget(null)} onChanged={(behavior) => setBehaviorNotice(VERSION_BEHAVIOR_COPY[behavior].summary)} />
+      <VersionBehaviorDialog target={behaviorTarget} onClose={() => setBehaviorTarget(null)} onChanged={setBehaviorNotice} />
       {configTarget && inspectorProps ? <FieldConfigModal {...inspectorProps} open configKey={configTarget.key} initialTab={configTarget.tab} onClose={() => setConfigTarget(null)} /> : null}
 
       {removeSectionIndex !== null && layout ? (
@@ -1059,7 +1117,7 @@ export function DesignerPage() {
         <GridOperationDialog
           plan={gridOperation}
           sectionTitle={layout.sections.find((candidate) => candidate.sectionKey === gridOperation.operation.sectionKey)?.title?.trim() || gridOperation.operation.sectionKey}
-          fieldName={(fieldDefinitionId) => form.fields.find((candidate) => candidate.fieldDefinitionId === fieldDefinitionId)?.fieldDisplayName ?? "Unknown field"}
+          fieldName={(fieldDefinitionId) => form.fields.find((candidate) => candidate.fieldDefinitionId === fieldDefinitionId)?.fieldDisplayName ?? t("designer.page.unknownField")}
           onConfirm={() => applyGridOperation(gridOperation.operation)}
           onClose={() => setGridOperation(null)}
         />
@@ -1098,23 +1156,23 @@ export function DesignerPage() {
       <Dialog
         open={publishOpen}
         onOpenChange={setPublishOpen}
-        title="Publish a new version"
-        description={`Review what draft revision ${form.draft?.draftRevision ?? 0} changes before publishing it as version ${Number(form.summary.currentVersionNumber ?? 0) + 1}. Published versions are immutable; existing records keep their values.`}
+        title={t("designer.versions.publishTitle")}
+        description={t("designer.versions.publishDescription", { revision: String(form.draft?.draftRevision ?? 0), version: String(Number(form.summary.currentVersionNumber ?? 0) + 1) })}
         size="large"
         locked={publish.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={() => setPublishOpen(false)} disabled={publish.isPending}>
-              Cancel
+              {t("designer.page.cancel")}
             </Button>
             <Button busy={publish.isPending} disabled={changeReason.trim().length < 3 || !gate.allowed} onClick={() => (gate.allowed ? publish.mutate() : undefined)}>
-              Publish
+              {t("designer.versions.publishConfirm")}
             </Button>
           </>
         }
       >
         <PublishReview impact={publishImpact} onRetry={() => void publishImpact.refetch()} />
-        <TextInput label="Change reason" value={changeReason} required maxLength={500} onChange={(event) => setChangeReason(event.target.value)} />
+        <TextInput label={t("designer.versions.colReason")} value={changeReason} required maxLength={500} onChange={(event) => setChangeReason(event.target.value)} />
         <PublishGateNote gate={gate} />
         {publish.isError ? <ErrorPanel error={publish.error} /> : null}
       </Dialog>
@@ -1122,43 +1180,50 @@ export function DesignerPage() {
       <Dialog
         open={relationshipOpen}
         onOpenChange={setRelationshipOpen}
-        title="Add a related form list"
-        description="Choose a published child form. Each list item becomes an independent child record owned through this parent."
+        title={t("designer.relationships.dialogTitle")}
+        description={t("designer.relationships.dialogDescription")}
         locked={createRelationship.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={() => setRelationshipOpen(false)} disabled={createRelationship.isPending}>
-              Cancel
+              {t("designer.page.cancel")}
             </Button>
             <Button busy={createRelationship.isPending} disabled={!childFormId || relationshipName.trim().length === 0} onClick={() => createRelationship.mutate()}>
-              Add relationship
+              {t("designer.relationships.add")}
             </Button>
           </>
         }
       >
-        <Select label="Child form" value={childFormId} required options={childCandidates.map((candidate) => ({ value: candidate.formDefinitionId, label: `${candidate.formDefinitionName} (v${candidate.currentVersionNumber})` }))} placeholder={childCandidates.length === 0 ? "Publish another form first" : "Choose a child form"} onValueChange={setChildFormId} />
-        <TextInput label="List name" value={relationshipName} required maxLength={200} helpText={`Key: ${toKey(relationshipName) || "(derived)"}`} onChange={(event) => setRelationshipName(event.target.value)} />
-        <TextInput label="Maximum items" value={maxChildren} inputMode="numeric" onChange={(event) => setMaxChildren(event.target.value)} />
+        <Select
+          label={t("designer.relationships.colChild")}
+          value={childFormId}
+          required
+          options={childCandidates.map((candidate) => ({ value: candidate.formDefinitionId, label: t("designer.relationships.childOption", { name: formNameText(candidate), version: String(candidate.currentVersionNumber) }) }))}
+          placeholder={childCandidates.length === 0 ? t("designer.relationships.publishOtherFirst") : t("designer.relationships.chooseChild")}
+          onValueChange={setChildFormId}
+        />
+        <TextInput label={t("designer.relationships.listName")} value={relationshipName} required maxLength={200} helpText={t("designer.relationships.keyHelp", { key: toKey(relationshipName) || t("designer.relationships.keyDerived") })} onChange={(event) => setRelationshipName(event.target.value)} />
+        <TextInput label={t("designer.relationships.maxItems")} value={maxChildren} inputMode="numeric" onChange={(event) => setMaxChildren(event.target.value)} />
         {createRelationship.isError ? <ErrorPanel error={createRelationship.error} /> : null}
       </Dialog>
 
       <Dialog
         open={blocker.status === "blocked"}
         onOpenChange={(open) => (open ? undefined : blocker.reset?.())}
-        title="Discard unsaved layout changes?"
-        description="This draft layout has changes that have not been saved. Leaving now discards them; the last saved draft (or published version) is unaffected."
+        title={t("designer.page.discardTitle")}
+        description={t("designer.page.discardDescription")}
         footer={
           <>
             <Button variant="secondary" onClick={() => blocker.reset?.()}>
-              Stay and keep editing
+              {t("designer.page.stay")}
             </Button>
             <Button variant="danger" onClick={() => blocker.proceed?.()}>
-              Discard changes and leave
+              {t("designer.page.leave")}
             </Button>
           </>
         }
       >
-        <p className="text-sm text-muted">Use Save draft first if you want to keep this layout.</p>
+        <p className="text-sm text-muted">{t("designer.page.saveFirst")}</p>
       </Dialog>
     </FieldLayoutProvider>
   );
@@ -1175,24 +1240,25 @@ function readCollapsed(formDefinitionId: string): Set<string> {
 }
 
 function PreviewView({ layout, fields }: { layout: FormLayout; fields: RendererField[] }) {
+  const t = useText();
   const [breakpoint, setBreakpoint] = useState<Breakpoint>("desktop");
   // A new record starts with each dropdown's default selection; everything else is synthetic input.
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(layout, fields));
   const width = breakpoint === "phone" ? "max-w-[320px]" : breakpoint === "tablet" ? "max-w-[768px]" : "max-w-full";
   return (
     <Card
-      title="Preview"
+      title={t("designer.views.preview")}
       actions={
-        <div role="group" aria-label="Preview width" className="flex flex-wrap gap-1">
+        <div role="group" aria-label={t("designer.views.previewWidth")} className="flex flex-wrap gap-1">
           {(["phone", "tablet", "desktop"] as const).map((option) => (
             <Button key={option} size="sm" variant={breakpoint === option ? "primary" : "secondary"} aria-pressed={breakpoint === option} onClick={() => setBreakpoint(option)}>
-              {option === "phone" ? "Phone 320" : option === "tablet" ? "Tablet 768" : "Desktop"}
+              {option === "phone" ? t("designer.views.previewPhone") : option === "tablet" ? t("designer.views.previewTablet") : t("designer.views.previewDesktop")}
             </Button>
           ))}
         </div>
       }
     >
-      <p className="text-sm text-muted">The draft as people will see it in the data-entry form, with the same renderer the record page uses. Fields marked Not in form are left out. Type synthetic values to try the visibility and required-if rules; nothing typed here is saved.</p>
+      <p className="text-sm text-muted">{t("designer.views.previewIntro")}</p>
       <div className={`w-full ${width} rounded-control border border-dashed border-input bg-page p-3`}>
         <FormRenderer
           layout={layout}
@@ -1200,8 +1266,8 @@ function PreviewView({ layout, fields }: { layout: FormLayout; fields: RendererF
           values={values}
           breakpoint={breakpoint}
           onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
-          renderRelatedList={(element) => <PreviewSlot label={element.label || "Related records"} detail="Child records list (rendered on the record page)" />}
-          renderDocumentCollection={(element) => <PreviewSlot label={element.label || "Documents"} detail={`Up to ${element.upload?.maxFiles ?? 20} files`} />}
+          renderRelatedList={(element) => <PreviewSlot label={element.label || t("designer.views.previewRelated")} detail={t("designer.views.previewRelatedDetail")} />}
+          renderDocumentCollection={(element) => <PreviewSlot label={element.label || t("designer.views.previewDocuments")} detail={t("designer.views.previewMaxFiles", { count: element.upload?.maxFiles ?? 20 })} />}
         />
       </div>
     </Card>
@@ -1218,37 +1284,53 @@ function PreviewSlot({ label, detail }: { label: string; detail: string }) {
 }
 
 function RulesView({ layout, fields, onEdit }: { layout: FormLayout; fields: readonly FieldDefinitionResponse[]; onEdit: (elementKey: string) => void }) {
+  const t = useText();
   const sources = new Map(fields.map((field) => [field.fieldDefinitionId, { fieldDefinitionId: field.fieldDefinitionId, fieldKey: field.fieldKey, fieldDataType: field.fieldDataType, optionSelectionMode: field.optionSelectionMode, fieldDisplayName: field.fieldDisplayName }]));
   const optionLabel = (fieldId: string, key: string) => fields.find((field) => field.fieldDefinitionId === fieldId)?.options.find((option) => option.optionKey === key)?.optionDisplayText ?? key;
+  // Catalog field names and option texts are designer texts in the form's source language (R-PG036-7).
+  const contentLanguage = sourceLanguageOf(layout);
   const rows = layout.sections
     .flatMap((section) => section.elements.map((element) => ({ section, element })))
     .filter((entry): entry is { section: FormLayout["sections"][number]; element: FieldElement } => entry.element.kind === "field" && (entry.element.visibleWhen !== undefined || entry.element.requiredWhen !== undefined || entry.element.readOnly === true || entry.element.showInForm === false || entry.element.optionFilter !== undefined));
   const cycle = findRuleCycle(layout);
   const filterCycle = findOptionFilterCycle(layout);
   return (
-    <Card title="Rules and field behavior">
-      <p className="text-sm text-muted">Every field with a condition, Read-only or Not-in-form setting in the draft. Select a row to edit it in the Rules tab of the field properties; there is no separate rules editor.</p>
+    <Card title={t("designer.views.rulesTitle")}>
+      <p className="text-sm text-muted">{t("designer.views.rulesIntro")}</p>
       {cycle ? (
-        <StatusMessage tone="danger" title="Circular rule dependency">
-          {cycle.map((id) => fields.find((field) => field.fieldDefinitionId === id)?.fieldDisplayName ?? id).join(" → ")}. The draft cannot be saved until the loop is removed.
+        <StatusMessage tone="danger" title={t("designer.views.ruleCycleTitle")}>
+          {t("designer.views.ruleCycleBody", { path: cycle.map((id) => fields.find((field) => field.fieldDefinitionId === id)?.fieldDisplayName ?? id).join(" → ") })}
         </StatusMessage>
       ) : null}
       {filterCycle ? (
-        <StatusMessage tone="danger" title="Circular dropdown dependency">
-          {filterCycle.map((id) => fields.find((field) => field.fieldDefinitionId === id)?.fieldDisplayName ?? id).join(" → ")}. Dropdowns cannot filter each other in a loop; the draft cannot be saved until it is removed.
+        <StatusMessage tone="danger" title={t("designer.views.filterCycleTitle")}>
+          {t("designer.views.filterCycleBody", { path: filterCycle.map((id) => fields.find((field) => field.fieldDefinitionId === id)?.fieldDisplayName ?? id).join(" → ") })}
         </StatusMessage>
       ) : null}
       <DataTable
-        caption="Fields with rules or behavior settings"
+        caption={t("designer.views.rulesCaption")}
         rowKey={(row) => row.element.fieldDefinitionId}
         rows={rows}
-        emptyMessage="No field has a rule yet. Select a field on the Design canvas and open its Rules tab."
+        emptyMessage={t("designer.views.rulesEmpty")}
         columns={[
-          { key: "field", header: "Field", isRowHeader: true, render: (row) => row.element.label || (fields.find((field) => field.fieldDefinitionId === row.element.fieldDefinitionId)?.fieldDisplayName ?? "Unknown field") },
-          { key: "visible", header: "Shown when", render: (row) => (row.element.visibleWhen ? describeCondition(row.element.visibleWhen, sources, optionLabel) : <span className="text-muted">Always</span>) },
-          { key: "required", header: "Required", render: (row) => (row.element.required ? "Always" : row.element.requiredWhen ? `When ${describeCondition(row.element.requiredWhen, sources, optionLabel)}` : <span className="text-muted">No</span>) },
-          { key: "flags", header: "Behavior", render: (row) => [row.element.readOnly ? "Read-only" : null, row.element.showInForm === false ? "Not in form" : null, row.element.clearWhenHidden ? "Clears when hidden" : null, row.element.optionFilter ? `Choices depend on ${fields.find((field) => field.fieldDefinitionId === row.element.optionFilter!.parentFieldDefinitionId)?.fieldDisplayName ?? "another dropdown"}` : null, row.section.repeat ? "Per entry" : null].filter(Boolean).join(", ") || <span className="text-muted">Standard</span> },
-          { key: "actions", header: "Actions", isActions: true, render: (row) => <Button size="sm" variant="secondary" aria-label={`Edit rules of ${row.element.label || "field"}`} onClick={() => onEdit(elementKey(row.element))}>Edit rules</Button> },
+          { key: "field", header: t("designer.fields.colField"), isRowHeader: true, render: (row) => row.element.label || (fields.find((field) => field.fieldDefinitionId === row.element.fieldDefinitionId)?.fieldDisplayName ?? t("designer.page.unknownField")) },
+          { key: "visible", header: t("designer.views.colShownWhen"), render: (row) => (row.element.visibleWhen ? <ConditionSummary condition={row.element.visibleWhen} fieldsById={sources} optionLabel={optionLabel} contentLanguage={contentLanguage} /> : <span className="text-muted">{t("designer.views.always")}</span>) },
+          { key: "required", header: t("designer.views.colRequired"), render: (row) => (row.element.required ? t("designer.views.always") : row.element.requiredWhen ? <RequiredWhen message={t("designer.views.requiredWhen", { condition: FORM_NAME_SLOT })} summary={<ConditionSummary condition={row.element.requiredWhen} fieldsById={sources} optionLabel={optionLabel} contentLanguage={contentLanguage} />} /> : <span className="text-muted">{t("designer.views.no")}</span>) },
+          {
+            key: "flags",
+            header: t("designer.views.colBehavior"),
+            render: (row) =>
+              [
+                row.element.readOnly ? t("designer.page.readOnly") : null,
+                row.element.showInForm === false ? t("designer.views.flagNotInForm") : null,
+                row.element.clearWhenHidden ? t("designer.views.flagClearsWhenHidden") : null,
+                row.element.optionFilter ? t("designer.views.flagChoicesDependOn", { name: fields.find((field) => field.fieldDefinitionId === row.element.optionFilter!.parentFieldDefinitionId)?.fieldDisplayName ?? t("designer.views.flagAnotherDropdown") }) : null,
+                row.section.repeat ? t("designer.views.flagPerEntry") : null,
+              ]
+                .filter(Boolean)
+                .join(", ") || <span className="text-muted">{t("designer.views.standard")}</span>,
+          },
+          { key: "actions", header: t("designer.fields.colActions"), isActions: true, render: (row) => <Button size="sm" variant="secondary" aria-label={t("designer.views.editRulesAria", { name: row.element.label || t("designer.views.fieldFallback") })} onClick={() => onEdit(elementKey(row.element))}>{t("designer.views.editRules")}</Button> },
         ]}
       />
     </Card>
@@ -1303,7 +1385,19 @@ function SaveIcon() {
 }
 
 /** Phase C9 M2: "Restored from" names the source version when it is known. */
-function restoredFromLabel(versions: ReadonlyArray<{ formVersionId: string; versionNumber: number | string }>, formVersionId: string): string {
+function restoredFromLabel(t: DesignerPageText, versions: ReadonlyArray<{ formVersionId: string; versionNumber: number | string }>, formVersionId: string): string {
   const source = versions.find((version) => version.formVersionId === formVersionId);
-  return source ? `v${String(source.versionNumber)}` : "earlier version";
+  return source ? t("designer.versions.number", { version: String(source.versionNumber) }) : t("designer.versions.earlier");
+}
+
+/** "When {condition}" with the condition summary element (its own language marks) in place of the slot. */
+function RequiredWhen({ message, summary }: { message: string; summary: ReactNode }) {
+  const [before = "", ...rest] = message.split(FORM_NAME_SLOT);
+  return (
+    <>
+      {before}
+      {rest.length > 0 ? summary : null}
+      {rest.join("")}
+    </>
+  );
 }

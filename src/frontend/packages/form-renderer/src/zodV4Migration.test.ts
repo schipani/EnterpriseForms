@@ -112,15 +112,16 @@ describe("required values, defaults and text safety", () => {
   });
   it("refuses missing required properties and unknown versions", () => {
     expect(ok({ title: "t", sections: [{ sectionKey: "m", elements: [] }] })).toBe(false);
-    expect(ok({ layoutSchemaVersion: 3, sections: [{ sectionKey: "m", elements: [] }] })).toBe(false);
+    expect(ok({ layoutSchemaVersion: 4, sections: [{ sectionKey: "m", elements: [] }] })).toBe(false); // v3 is current from C14
     expect(ok(layoutWith({ kind: "field" }))).toBe(false);
     expect(ok(layoutWith(field({ layout: { columnSpan: 4 } })))).toBe(false);
     expect(ruleConditionSchema.safeParse({ op: "equals", fieldDefinitionId: id(1) }).success).toBe(false); // operand required
     expect(ruleConditionSchema.safeParse({ op: "isEmpty", fieldDefinitionId: id(1), value: "x" }).success).toBe(false); // operand forbidden
   });
-  it("refuses angle brackets in layout text and rule values", () => {
+  it("refuses angle brackets in layout text and rule values (titles excepted: R-BF-10, preserve and escape)", () => {
     expect(ok(layoutWith(field({ label: "<script>" })))).toBe(false);
-    expect(ok({ ...layoutWith(field()), title: "a>b" })).toBe(false);
+    expect(ok(layoutWith(field({ helpText: "a>b" })))).toBe(false);
+    expect(ok({ ...layoutWith(field()), title: "a>b" })).toBe(true);
     expect(ruleConditionSchema.safeParse({ op: "equals", fieldDefinitionId: id(1), value: "<b>" }).success).toBe(false);
   });
 });

@@ -1,7 +1,12 @@
+import { renderedInterfaceLanguage } from "@enterpriseforms/i18n";
 import { describe, expect, it } from "vitest";
 import {
   FALLBACK_SETTINGS,
+  browserFallbackSettings,
   createFormatter,
+  formattingLanguageSource,
+  setActiveFormatting,
+  timeZoneGenericName,
   instantToLocalDateTime,
   isValidTimeZone,
   localDateTimeToInstant,
@@ -171,5 +176,61 @@ describe("formatter", () => {
   it("invalid instants render as a dash instead of throwing", () => {
     expect(createFormatter(FALLBACK_SETTINGS).instant("not a date")).toBe("—");
     expect(createFormatter(FALLBACK_SETTINGS).instant(null)).toBe("—");
+  });
+});
+
+describe("interface language (Phase C14 §3.1)", () => {
+  const instant = "2026-11-30T15:00:00Z";
+
+  it("longDate uses the rendered interface language, not the preference language", () => {
+    expect(createFormatter({ ...FALLBACK_SETTINGS, language: "fr" }).longDate(instant)).toBe("lundi 30 novembre 2026");
+    expect(createFormatter({ ...FALLBACK_SETTINGS, language: "fr-CA" }).longDate(instant)).toBe("lundi 30 novembre 2026");
+    expect(createFormatter({ ...FALLBACK_SETTINGS, language: "en" }).longDate(instant)).toBe("Monday, November 30, 2026");
+    // Spanish and Arabic preferences render the English interface, so headings are English too (no mixed-language heading).
+    expect(createFormatter({ ...FALLBACK_SETTINGS, language: "es" }).longDate(instant)).toBe("Monday, November 30, 2026");
+    expect(createFormatter({ ...FALLBACK_SETTINGS, language: "ar" }).longDate(instant)).toBe("Monday, November 30, 2026");
+  });
+
+  it("before preferences are known, settings follow the browser's first supported language, else English (AC-C14-24)", () => {
+    expect(browserFallbackSettings({ timeZone: "UTC", languages: ["fr-CA", "en"] })).toEqual({ ...FALLBACK_SETTINGS, language: "fr" });
+    expect(browserFallbackSettings({ timeZone: "UTC", languages: ["ja"] })).toEqual({ ...FALLBACK_SETTINGS, language: "en" });
+    expect(browserFallbackSettings({ timeZone: "UTC", languages: [] })).toEqual({ ...FALLBACK_SETTINGS, language: "en" });
+  });
+
+  it("resolves the rendered language across the three preference modes", () => {
+    const frOrg: OrganizationRegionalDefaults = { ...org, defaultLanguageCode: "fr" };
+    const enOrg: OrganizationRegionalDefaults = { ...org, defaultLanguageCode: "en" };
+    const rendered = (preferences: RegionalPreferenceInput | null, organization: OrganizationRegionalDefaults, languages: string[]) => renderedInterfaceLanguage(resolveFormatting({ preferences, organization, catalogs, browser: { timeZone: "UTC", languages } }).language);
+    // Explicit fr wins over an English organization and an English browser.
+    expect(rendered({ ...allOrg, languagePreferenceMode: "Explicit", languageCode: "fr" }, enOrg, ["en-CA"])).toBe("fr");
+    // BrowserDefault with a fr-CA browser.
+    expect(rendered({ ...allOrg, languagePreferenceMode: "BrowserDefault" }, enOrg, ["fr-CA"])).toBe("fr");
+    // OrganizationDefault with a French organization (and a missing preference row).
+    expect(rendered({ ...allOrg }, frOrg, ["en-CA"])).toBe("fr");
+    expect(rendered(null, frOrg, ["en-CA"])).toBe("fr");
+    // Any other interface language renders English.
+    expect(rendered({ ...allOrg, languagePreferenceMode: "Explicit", languageCode: "de" }, frOrg, ["fr"])).toBe("en");
+    expect(rendered({ ...allOrg, languagePreferenceMode: "BrowserDefault" }, frOrg, ["ja"])).toBe("en");
+  });
+
+  it("the formatting store is the language source: no second language state", () => {
+    setActiveFormatting({ ...FALLBACK_SETTINGS, language: "fr" });
+    expect(formattingLanguageSource.getLanguage()).toBe("fr");
+    let notified = 0;
+    const unsubscribe = formattingLanguageSource.subscribe(() => (notified += 1));
+    setActiveFormatting({ ...FALLBACK_SETTINGS, language: "en", numberLocale: "fr-CA" });
+    expect(notified).toBe(1);
+    expect(formattingLanguageSource.getLanguage()).toBe("en");
+    expect(formattingLanguageSource.formatNumber?.(1234)).toBe(createFormatter({ ...FALLBACK_SETTINGS, numberLocale: "fr-CA" }).number(1234));
+    unsubscribe();
+    setActiveFormatting(FALLBACK_SETTINGS);
+  });
+});
+
+describe("timeZoneGenericName (C14 §3.3)", () => {
+  it("names a zone in the requested language from the runtime's data; an invalid id has no name", () => {
+    expect(timeZoneGenericName("America/Toronto", "en")).toMatch(/Eastern/);
+    expect(timeZoneGenericName("America/Toronto", "fr")).toMatch(/Est/);
+    expect(timeZoneGenericName("Not/AZone", "en")).toBeUndefined();
   });
 });

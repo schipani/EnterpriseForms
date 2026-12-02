@@ -28,6 +28,8 @@ type S = components["schemas"];
 export type SessionResponse = S["SessionResponse"];
 export type BootstrapResponse = S["BootstrapResponse"];
 export type BrandingResponse = S["BrandingResponse"];
+export type FormNameTranslationsResponse = S["FormNameTranslationsResponse"];
+export type ReplaceFormNameTranslationsRequest = S["ReplaceFormNameTranslationsRequest"];
 export type UpdateBrandingRequest = S["UpdateBrandingRequest"];
 export type UiPreferenceResponse = S["UiPreferenceResponse"];
 export type UpdateUiPreferenceRequest = S["UpdateUiPreferenceRequest"];
@@ -335,14 +337,17 @@ export type NotificationPageResponse = S["NotificationPageResponse"];
 export type NotificationUnreadCountResponse = S["NotificationUnreadCountResponse"];
 export type WelcomeStateResponse = S["WelcomeStateResponse"];
 
-/** C11 (C-204, WP-0 Section 3.1.1): the closed allowlist of access-request reasons and their fixed descriptions. The API carries only the code. */
+/**
+ * C11 (C-204, WP-0 Section 3.1.1): the closed allowlist of access-request reason codes. The API carries only the code; the sharing
+ * feature renders each reason from its catalog (C14: no English display text here).
+ */
 export const ACCESS_REQUEST_REASONS = [
-  { code: "AdditionalFieldsOrDocuments", description: "I need additional fields or documents of this record" },
-  { code: "EditingRequired", description: "I need to edit this record" },
-  { code: "SharingRequired", description: "I need to share this record with others" },
-  { code: "AccessExpiring", description: "My access is expiring and I still need it" },
-  { code: "DirectAccessRequired", description: "I need direct access rather than access through a team" },
-  { code: "OtherBusinessNeed", description: "Other business need" },
+  { code: "AdditionalFieldsOrDocuments" },
+  { code: "EditingRequired" },
+  { code: "SharingRequired" },
+  { code: "AccessExpiring" },
+  { code: "DirectAccessRequired" },
+  { code: "OtherBusinessNeed" },
 ] as const;
 
 function idempotencyKey(): string {
@@ -443,6 +448,10 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       versions: (formDefinitionId: string, signal?: AbortSignal) => read<FormVersionResponse[]>("forms.versions", { formDefinitionId }, undefined, "interactive-read", signal),
       /** Phase C9 M2: what publishing the draft at this revision would change (read-only). */
       publishImpact: (formDefinitionId: string, expectedDraftRevision: number, signal?: AbortSignal) => read<PublishImpactResponse>("forms.publishImpact", { formDefinitionId }, { expectedDraftRevision }, "interactive-read", signal),
+      /** C14 WP4b (OD-C14-11 B): the form name/description translations (design authority). */
+      nameTranslations: (formDefinitionId: string, signal?: AbortSignal) => read<FormNameTranslationsResponse>("forms.nameTranslations", { formDefinitionId }, undefined, "interactive-read", signal),
+      /** Replaces the whole map; `expectedRevision` is the aggregate `nameTranslationsRevision` (If-Match; 412 stale, 428 missing). */
+      replaceNameTranslations: (formDefinitionId: string, request: ReplaceFormNameTranslationsRequest, expectedRevision: string) => write<FormNameTranslationsResponse>("PUT", "forms.replaceNameTranslations", { formDefinitionId }, request, { resourceKey: `form-name-translations:${formDefinitionId}`, expectedRevision }),
       /** C-188 BF-1: whether the current published version is registered with the Authority (designers only). */
       authorityRegistration: (formDefinitionId: string, signal?: AbortSignal) => read<FormAuthorityRegistrationResponse>("forms.authorityRegistration", { formDefinitionId }, undefined, "interactive-read", signal),
       /** C-188 BF-1: completes or withdraws a pending registration without publishing again (idempotent, audited). */

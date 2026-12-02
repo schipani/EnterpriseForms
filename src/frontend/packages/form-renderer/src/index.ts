@@ -1,29 +1,60 @@
 export {
   CONTROLS_BY_TYPE,
   FIELD_DATA_TYPES,
+  FORM_LANGUAGES,
   REPEAT_CEILING,
+  canonicalDraft,
   emptyLayout,
   formLayoutSchema,
   layoutElementSchema,
   parseLayout,
   serializeLayout,
+  translationTextProblem,
   tryParseLayout,
   type DocumentElement,
   type FieldDataType,
   type FieldElement,
+  type FormLanguage,
   type FormLayout,
   type LayoutElement,
   type LayoutOptionFilter,
   type LayoutRepeat,
   type LayoutPlacement,
   type LayoutSection,
+  type LayoutText,
+  type LayoutTextMap,
   type LayoutUploadPolicy,
   type LayoutValidation,
   type RelatedElement,
+  type TranslationTextProblem,
 } from "./layout";
 export { breakpointForWidth, effectiveSpan, explicitColumn, packElements, packVisibleElements, visibleColumns, type Breakpoint, type PackablePlacement, type PackedCell } from "./packer";
-export { ruleFieldsOf, ruleStatesFor, validateElement, validateValues, valuesById, type ErrorMap, type RendererField, type RuleContext, type ValueMap } from "./validation";
-export { allowedByParent, cascadeDependentClears, choicesFor, defaultSelection, dependentChoicesFor, dependentViolation, describeSelection, initialValues, type ChoiceOption } from "./options";
+export { messageTextFor, ruleFieldsOf, ruleStatesFor, validateElement, validateValues, valuesById, type ErrorMap, type RendererField, type RuleContext, type ValueMap } from "./validation";
+export { allowedByParent, cascadeDependentClears, choicesFor, defaultSelection, dependentChoicesFor, dependentViolation, describeSelection, initialValues, selectionParts, type ChoiceOption, type OptionSource, type SelectionPart } from "./options";
+export {
+  NATIVE_LANGUAGE_NAMES,
+  completeness,
+  createFormText,
+  currentPreferenceLanguage,
+  defaultDisplayLanguageFor,
+  defaultFormDisplayLanguage,
+  fallbackChain,
+  isFormLanguage,
+  offeredFormLanguages,
+  optionTranslationsOf,
+  pickText,
+  resolveFormDisplayLanguage,
+  sourceLanguageOf,
+  translatableTexts,
+  type FormTextResolver,
+  type ShownText,
+  type TranslatableText,
+  type TranslatableTextKind,
+} from "./translations";
+export { sha256Hex, sourceDigest } from "./sha256";
+export { VALIDATION_CATALOGS, validationText, type ValidationMessageKey, type ValidationText } from "./validationCatalog";
+export { FormLanguageSelector, useFormDisplayLanguage, useFormDisplayLanguageState, usePreferenceLanguage, type FormDisplayLanguage } from "./FormLanguageSelector";
+export { InterfaceLabel, RegionLanguageContext, USER_TEXT_ATTRIBUTES, UserValue, contentNode, interfaceAttributes, interfaceNode, listNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
 export {
   changeInOccurrence,
   changeTopLevel,
@@ -37,6 +68,7 @@ export {
   repeatingSections,
   toGroupValueMap,
   topLevelFieldElements,
+  validateAll,
   validateGroups,
   type GroupInfo,
   type GroupValueMap,
@@ -56,6 +88,7 @@ export {
   allowedOperators,
   comparisonsOf,
   describeCondition,
+  describeConditionParts,
   evaluateCondition,
   evaluateRuleStates,
   parseCondition,
@@ -63,6 +96,7 @@ export {
   ruleShapeProblem,
   splitSelection,
   type ComparisonOperator,
+  type ConditionPart,
   type FieldRuleState,
   type RuleComparisonCondition,
   type RuleCondition,
@@ -71,3 +105,5 @@ export {
   type RuleField,
 } from "./rules";
 export { FieldControl, FormRenderer, ReadOnlyValue, displayValue, useContainerBreakpoint, type FormRendererProps } from "./FormRenderer";
+export { ConditionSummary } from "./ConditionSummary";
+export { SelectionText } from "./SelectionText";

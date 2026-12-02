@@ -6,9 +6,9 @@ Three levels. Levels 1–2 exist for quick feedback. Level 3 is the full develop
 
 | Level | Command | Typical time | Docker | Scope |
 |---|---|---|---|---|
-| 1 | `scripts/dev/test.ps1 -Level 1` | ~1.5 min (measured 84 s warm; vitest on changed files only) | none | .NET build + unit/architecture/contract tests, ESLint, typecheck, changed vitest files |
+| 1 | `scripts/dev/test.ps1 -Level 1` | ~1.5 min (measured 84 s warm; vitest on changed files only) | none | .NET build + unit/architecture/contract tests, Canadian spelling check (C-229), ESLint, typecheck, changed vitest files |
 | 2 | `scripts/dev/test.ps1 -Level 2 -Class X` or `-Spec y` `[-NoRebuild]` | seconds to a few min | security-test stack, **kept running** | Real stack (two PostgreSQL, SpiceDB, Vault, ClamAV, authority, API, worker): the impacted integration class and/or Playwright spec. Without `-Class`/`-Spec`, or with `-Browser`, Level 2 is a Stage B run and requires `-StageBReleaseAuthorization` |
-| 3 | `scripts/dev/test.ps1 -Level 3 [-StageBReleaseAuthorization ref]` | full | clean volumes | Specs, vectors, .NET + floor, frontend, SEC-P01..P12 (Stage A gate); the Stage B integration and full Playwright steps only with a release authorization (C-131) |
+| 3 | `scripts/dev/test.ps1 -Level 3 [-StageBReleaseAuthorization ref]` | full | clean volumes | Specs, Canadian spelling check and its self-tests (C-229), vectors, .NET + floor, frontend, SEC-P01..P12 (Stage A gate); the Stage B integration and full Playwright steps only with a release authorization (C-131) |
 
 Level 3 has no test filter parameters: every `--minimum-expected-tests` floor still applies, and a non-zero exit from any step fails the run. Its Stage B steps are skipped only by the release-only policy, and the skip is printed as "not run".
 

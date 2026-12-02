@@ -1,5 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { text } from "./c14-catalogs";
+import { apiAs, setOrganizationLanguage } from "./c14-support";
 import { signIn } from "./support";
 
 /**
@@ -72,7 +74,7 @@ test.describe("browser in America/Toronto", () => {
     await expect(page).toHaveURL(/\/app\/user\/language$/);
     await expect(nav.getByRole("link", { name: "Language" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("group", { name: "Language" })).toBeVisible();
-    await expect(page.getByText(/planned but not available yet/)).toBeVisible();
+    await expect(page.getByText(/English and French/).first()).toBeVisible();
     await expect(page.getByRole("group", { name: "Time zone" })).toHaveCount(0);
     await nav.getByRole("link", { name: "Text size" }).click();
     await expect(page).toHaveURL(/\/app\/user\/text-size$/);
@@ -93,15 +95,19 @@ test.describe("browser in America/Toronto", () => {
     await nav.getByRole("link", { name: "Language" }).click();
     await expect(page).toHaveURL(/\/app\/organization\/language$/);
     await expect(nav.getByRole("link", { name: "Language" })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByText(/planned but not available yet/)).toBeVisible();
-    await page.getByRole("combobox", { name: /Default language/ }).click();
-    await page.getByRole("option", { name: /French/ }).click();
+    await expect(page.getByText(/English and French/).first()).toBeVisible();
+    // C14: the organization default applies at once, so the owner (OrganizationDefault mode) sees the French interface after saving.
+    await page.getByRole("group", { name: "Default language" }).getByRole("radio", { name: /French/ }).check();
     await page.getByRole("button", { name: "Save default language" }).click();
-    await expect(page.getByText("Default language saved")).toBeVisible();
-    await page.getByRole("combobox", { name: /Default language/ }).click();
-    await page.getByRole("option", { name: /^English/ }).click();
-    await page.getByRole("button", { name: "Save default language" }).click();
-    await expect(page.getByText("Default language saved")).toBeVisible();
+    try {
+      await expect(page.getByText(text("fr", "organizations.language.saved"))).toBeVisible();
+      await page.getByRole("group", { name: text("fr", "organizations.language.legend") }).getByRole("radio", { name: /^English/ }).check();
+      await page.getByRole("button", { name: text("fr", "organizations.language.save") }).click();
+      await expect(page.getByText("Default language saved")).toBeVisible();
+    } finally {
+      // Never leave the shared test organization in French for the specs that follow.
+      await setOrganizationLanguage(await apiAs(page), "en");
+    }
 
     // Text size tab: stored with the branding; restores 100% afterwards.
     await nav.getByRole("link", { name: "Text size" }).click();

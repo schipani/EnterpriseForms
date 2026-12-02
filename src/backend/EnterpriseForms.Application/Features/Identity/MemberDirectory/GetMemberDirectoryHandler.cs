@@ -48,6 +48,13 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
 
     public static readonly IReadOnlyList<string> MembershipStates = ["Enabled", "Disabled"];
 
+    // C14: stable codes of the source, coverage and roles-unavailable sentences (the English sentences stay as deprecated fallbacks).
+    public const string SourceCode = "MEMBER_DIRECTORY_AUTHORITY_ROSTER";
+    public const string FallbackSourceCode = "MEMBER_DIRECTORY_BUSINESS_DIRECTORY_ONLY";
+    public const string CompleteCoverageCode = "MEMBER_DIRECTORY_COMPLETE";
+    public const string FallbackCoverageCode = "MEMBER_DIRECTORY_ROSTER_UNAVAILABLE";
+    public const string RolesUnavailableCode = "MEMBER_DIRECTORY_ROLES_UNAVAILABLE";
+
     public const string CompleteCoverage = "Lists every identity the Authorization Authority has bound to this organization, enabled or disabled, with its organization roles.";
 
     public const string FallbackCoverage = "The Authorization Authority roster is unavailable: only people known to this application are listed, without roles or membership state, and no change can be made.";
@@ -65,9 +72,9 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(query);
         var text = Normalize(query.Search);
-        var role = Allowed(query.Role, RoleFilters, "role filter");
-        var signIn = Allowed(query.SignInStatus, SignInStatuses, "sign-in status filter");
-        var membership = Allowed(query.MembershipState, MembershipStates, "membership filter");
+        var role = Allowed(query.Role, RoleFilters, "role", "role filter");
+        var signIn = Allowed(query.SignInStatus, SignInStatuses, "signInStatus", "sign-in status filter");
+        var membership = Allowed(query.MembershipState, MembershipStates, "membershipState", "membership filter");
         var size = OffsetPageCursor.ClampPageSize(query.PageSize);
         var digest = OffsetPageCursor.Digest("organization-members", text, role, signIn, membership, size);
         await AdministrationAccess.RequireAdministratorAsync(authority, context, cancellationToken).ConfigureAwait(false);
@@ -138,7 +145,8 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
             available, available ? CompleteCoverage : FallbackCoverage,
             canAdministerSecurity && authorityRoster!.CommandsOperational, canAdministerSecurity && !authorityRoster!.CommandsOperational ? authorityRoster.CommandsUnavailableReason : null,
             authorityRoster?.CanManageMembers == true, authorityRoster?.CommandsOperational == true, authorityRoster is { CommandsOperational: false } ? authorityRoster.CommandsUnavailableReason : null,
-            authorityRoster?.OperatorApprovalOperational == true, authorityRoster?.OrganizationIdentityIssuer, proposals, requests);
+            authorityRoster?.OperatorApprovalOperational == true, authorityRoster?.OrganizationIdentityIssuer, proposals, requests,
+            available ? SourceCode : FallbackSourceCode, available ? CompleteCoverageCode : FallbackCoverageCode, rolesUnavailableReason is null ? null : RolesUnavailableCode);
     }
 
     /// <summary>
@@ -225,9 +233,9 @@ public sealed class GetMemberDirectoryHandler(IBusinessStore store, IAuthorizati
         }
 
         var trimmed = text.Trim();
-        return trimmed.Length <= 120 ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long");
+        return trimmed.Length <= 120 ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long") { Reason = ErrorReason.Of("SEARCH_TEXT_TOO_LONG").Number("maxLength", 120) };
     }
 
-    private static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
-        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name);
+    private static string? Allowed(string? value, IReadOnlyList<string> allowed, string filter, string name) =>
+        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", filter) };
 }

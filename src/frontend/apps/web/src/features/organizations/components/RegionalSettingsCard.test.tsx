@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const regional = {
   settings: vi.fn(),
@@ -42,7 +43,67 @@ beforeEach(() => {
   regional.numberFormats.mockResolvedValue({ result: { catalogVersion: "t", presets: [{ numberFormatPresetKey: "en-ca", presetDisplayName: "1,234.56 (Canada, English)", intlLocaleTag: "en-CA", exampleText: "1,234.56", displaySortOrder: 1 }] } });
 });
 
+const TEN = [
+  { languageCode: "ru", languageDisplayName: "Russian", nativeLanguageName: "Русский", displaySortOrder: 10 },
+  { languageCode: "en", languageDisplayName: "English", nativeLanguageName: "English", displaySortOrder: 1 },
+  { languageCode: "ar", languageDisplayName: "Arabic", nativeLanguageName: "العربية", displaySortOrder: 8 },
+  { languageCode: "fr", languageDisplayName: "French", nativeLanguageName: "Français", displaySortOrder: 2 },
+  { languageCode: "es", languageDisplayName: "Spanish", nativeLanguageName: "Español", displaySortOrder: 3 },
+  { languageCode: "hi", languageDisplayName: "Hindi", nativeLanguageName: "हिन्दी", displaySortOrder: 9 },
+  { languageCode: "it", languageDisplayName: "Italian", nativeLanguageName: "Italiano", displaySortOrder: 4 },
+  { languageCode: "zh-Hans", languageDisplayName: "Simplified Chinese", nativeLanguageName: "简体中文", displaySortOrder: 5 },
+  { languageCode: "pt", languageDisplayName: "Portuguese", nativeLanguageName: "Português", displaySortOrder: 7 },
+  { languageCode: "de", languageDisplayName: "German", nativeLanguageName: "Deutsch", displaySortOrder: 6 },
+];
+const ORDER = ["en", "fr", "es", "it", "zh-Hans", "de", "pt", "ar", "hi", "ru"];
+
+afterEach(() => resetLanguageSource());
+
 describe("RegionalSettingsCard", () => {
+  it("lists the ten languages for the organization default in catalog order by native name with their own lang and dir (AC-C14-26)", async () => {
+    const user = userEvent.setup();
+    regional.languages.mockResolvedValue({ result: { catalogVersion: "t", languages: TEN } });
+    renderCard("language");
+    const group = await screen.findByRole("group", { name: "Default language" });
+    expect(within(group).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(ORDER);
+    expect(within(group).getByRole("radio", { checked: true })).toHaveAttribute("value", "en");
+    const native = [...group.querySelectorAll("label span[lang]")];
+    expect(native.map((n) => [n.textContent, n.getAttribute("lang"), n.getAttribute("dir")])).toEqual(TEN.slice().sort((a, b) => a.displaySortOrder - b.displaySortOrder).map((l) => [l.nativeLanguageName, l.languageCode, l.languageCode === "ar" ? "rtl" : "ltr"]));
+    await user.click(within(group).getByRole("radio", { name: /^Français/ }));
+    await user.click(screen.getByRole("button", { name: "Save default language" }));
+    await waitFor(() => expect(regional.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultLanguageCode: "fr" }), 0));
+  });
+
+  it("is read only for the language too: every language choice is disabled without the owner capability", async () => {
+    capabilities = ["security.administer"];
+    regional.languages.mockResolvedValue({ result: { catalogVersion: "t", languages: TEN } });
+    renderCard("language");
+    const group = await screen.findByRole("group", { name: "Default language" });
+    expect(within(group).getAllByRole("radio").every((r) => (r as HTMLInputElement).disabled)).toBe(true);
+    expect(screen.getByText("Only an organization owner can change the default language.")).toBeInTheDocument();
+  });
+
+  it("renders in French: countries through Intl.DisplayNames, presets from the catalog, zones by localized name and IANA id, language names native", async () => {
+    setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
+    renderCard();
+    expect(await screen.findByRole("region", { name: "Valeurs régionales par défaut" })).toBeInTheDocument();
+    expect(screen.getByText("Pas encore enregistré — valeurs canadiennes par défaut affichées")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /Pays par défaut/ })).toHaveTextContent("Canada");
+    expect(screen.getByRole("combobox", { name: /Fuseau horaire par défaut/ })).toHaveTextContent("Heure de l’Est nord-américain · America/Toronto");
+    expect(screen.getByRole("combobox", { name: /Format de date par défaut/ })).toHaveTextContent("2026-11-03, horloge de 24 heures");
+    expect(screen.getByRole("combobox", { name: /Format des nombres par défaut/ })).toHaveTextContent("1,234.56 (Canada, anglais)");
+    expect(screen.getByRole("button", { name: "Enregistrer les valeurs régionales par défaut" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Aperçu" })).toBeInTheDocument();
+  });
+
+  it("names a European country in French with its region", async () => {
+    setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
+    regional.settings.mockResolvedValue({ result: { defaultCountryCode: "IT", defaultIanaTimeZoneId: "Europe/Rome", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 1200, isSystemDefault: false, catalogVersion: "t" } });
+    renderCard();
+    expect(await screen.findByRole("combobox", { name: /Pays par défaut/ })).toHaveTextContent("Italie (Europe)");
+    expect(screen.getByText(/^Révision 1.200$/)).toBeInTheDocument();
+  });
+
   it("starts from the Canadian default, says it is not yet saved, and previews it", async () => {
     renderCard();
     expect(await screen.findByText("Not yet saved — showing the Canadian default")).toBeInTheDocument();
@@ -59,7 +120,7 @@ describe("RegionalSettingsCard", () => {
     expect(grid.className).toContain("xl:grid-cols-[minmax(0,1fr)_28rem]");
     expect(grid.className).toContain("items-start");
     expect(screen.getByRole("region", { name: "Preview" }).parentElement).toBe(grid);
-    expect(screen.queryByRole("combobox", { name: /Default language/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /Default language/ })).not.toBeInTheDocument();
   });
 
   it("shows the default language on its own tab with the honest note, and saves only the language", async () => {
@@ -68,11 +129,11 @@ describe("RegionalSettingsCard", () => {
     regional.updateSettings.mockResolvedValue({ result: { defaultCountryCode: "IT", defaultIanaTimeZoneId: "Europe/Rome", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 5, isSystemDefault: false, catalogVersion: "t" } });
     renderCard("language");
     expect(await screen.findByRole("region", { name: "Default language" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: /Default language/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Default language" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /Default country/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Preview" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Translation of the application is planned but not available yet/)).toBeInTheDocument();
-    expect(screen.getByText(/never translated automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/English and French are available, and any other language shows the application in English/)).toBeInTheDocument();
+    expect(screen.getByText(/never translated\./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save default language" }));
     await waitFor(() => expect(regional.updateSettings).toHaveBeenCalled());
     // The regional values are sent exactly as last saved, with the revision that was read.

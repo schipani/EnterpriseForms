@@ -1,10 +1,39 @@
-import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { validateThemePairs, defaultTheme, type OpaqueHex } from "@enterpriseforms/design-tokens";
-import { Button, Card, LoadingBlock, Select, StatusMessage, TextInput } from "@enterpriseforms/ui";
+import { presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
+import { validateThemePairs, defaultTheme, type ContrastPairKey, type OpaqueHex } from "@enterpriseforms/design-tokens";
+import { Button, Card, LoadingBlock, Select, StatusMessage, TextInput, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { OrganizationLayout } from "../components/OrganizationLayout";
+import { has, lookup, useText, type OrganizationsText } from "../i18n";
+
+/** The client-side pair keys of `validateThemePairs` (`CONTRAST_PAIR_KEYS`) are the catalog keys `organizations.branding.pair.<pairKey>`. */
+const pairText = (t: OrganizationsText, pairKey: ContrastPairKey): string => t(`organizations.branding.pair.${pairKey}`);
+
+/**
+ * The server's refusal of a theme (`THEME_CONTRAST_FAILED`, reason `CONTRAST_PAIR_BELOW_MINIMUM` with `pairKey`, `ratio`,
+ * `required`, `failedPairCount`) rendered from this feature's catalog by the server pair key; any other failure goes through the
+ * shared error panel. Nothing is decided by display text.
+ */
+export function SaveFailure({ error }: { error: unknown }) {
+  const t = useText();
+  const formatter = useFormatter();
+  const presented = presentError(error);
+  if (presented.code !== "THEME_CONTRAST_FAILED" || presented.reason !== "CONTRAST_PAIR_BELOW_MINIMUM") {
+    return <ErrorPanel error={error} />;
+  }
+  const p = presented.reasonParameters;
+  const serverPair = typeof p["pairKey"] === "string" ? p["pairKey"] : "";
+  const pairKey = `organizations.branding.serverPair.${serverPair}`;
+  const pair = has(pairKey) ? (lookup(pairKey) ?? serverPair) : serverPair;
+  const number = (value: unknown, digits?: number) => (typeof value === "number" || typeof value === "string" ? formatter.number(value, digits === undefined ? undefined : { minimumFractionDigits: digits, maximumFractionDigits: digits }) : "—");
+  const count = typeof p["failedPairCount"] === "number" ? p["failedPairCount"] : Number(p["failedPairCount"] ?? 1);
+  return (
+    <StatusMessage tone="warning" title={presented.title}>
+      <p>{t("organizations.branding.serverContrastFailure", { pair, ratio: number(p["ratio"], 2), required: number(p["required"]), count: Number.isFinite(count) ? count : 1 })}</p>
+    </StatusMessage>
+  );
+}
 
 type Draft = { organizationDisplayName: string; logoAlternativeText: string; primary: string; primaryText: string; secondary: string; secondaryText: string; secondaryBorder: string; textScale: string; colorMode: string };
 
@@ -12,6 +41,8 @@ type Draft = { organizationDisplayName: string; logoAlternativeText: string; pri
 export function BrandingPage() {
   const api = useApi();
   const session = useSession();
+  const t = useText();
+  const formatter = useFormatter();
   const queryClient = useQueryClient();
   const branding = useQuery({ queryKey: ["organization", "branding"], queryFn: () => api.organization.branding().then((r) => r.result) });
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -43,76 +74,75 @@ export function BrandingPage() {
     // Phase C8 M1: a Security Administrator who is not an owner has the overview, people, teams, data protection and
     // Security Administrators pages; branding itself is owner-only.
     return (
-      <OrganizationLayout title="Organization branding">
-        <StatusMessage tone="info" title="Organization owners only">
-          Only an organization owner can change branding.
+      <OrganizationLayout title={t("organizations.branding.title")}>
+        <StatusMessage tone="info" title={t("organizations.branding.ownersOnlyTitle")}>
+          {t("organizations.branding.ownersOnlyBody")}
         </StatusMessage>
       </OrganizationLayout>
     );
   }
   const current = branding.data;
   if (!current || !draft) {
-    return <OrganizationLayout title="Organization branding">{branding.isError ? <ErrorPanel error={branding.error} onRetry={() => void branding.refetch()} /> : <LoadingBlock label="Loading branding" />}</OrganizationLayout>;
+    return <OrganizationLayout title={t("organizations.branding.title")}>{branding.isError ? <ErrorPanel error={branding.error} onRetry={() => void branding.refetch()} /> : <LoadingBlock label={t("organizations.branding.loading")} />}</OrganizationLayout>;
   }
   const hex = (value: string): OpaqueHex => (/^#[0-9a-fA-F]{6}$/.test(value) ? (value.toLowerCase() as OpaqueHex) : "#000000");
   const failures = validateThemePairs({ ...defaultTheme, primaryBackground: hex(draft.primary), primaryForeground: hex(draft.primaryText), secondaryBackground: hex(draft.secondary), secondaryForeground: hex(draft.secondaryText), secondaryBorder: hex(draft.secondaryBorder) });
-  const colorField = (label: string, key: keyof Draft) => <TextInput label={label} value={draft[key]} pattern="#[0-9a-fA-F]{6}" helpText="Opaque #RRGGBB" onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} />;
+  const colorField = (label: string, key: keyof Draft) => <TextInput label={label} value={draft[key]} pattern="#[0-9a-fA-F]{6}" helpText={t("organizations.branding.hexHelp")} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} />;
 
   return (
-    <OrganizationLayout title="Organization branding" lead="Branding can only override validated colour pairs; anything below the accessibility floor is refused by the server and never applied.">
+    <OrganizationLayout title={t("organizations.branding.title")} lead={t("organizations.branding.lead")}>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <Card title="Identity">
-          <TextInput label="Organization display name" value={draft.organizationDisplayName} maxLength={200} onChange={(event) => setDraft({ ...draft, organizationDisplayName: event.target.value })} />
-          <TextInput label="Logo alternative text" value={draft.logoAlternativeText} maxLength={200} onChange={(event) => setDraft({ ...draft, logoAlternativeText: event.target.value })} />
+        <Card title={t("organizations.branding.identity")}>
+          <TextInput label={t("organizations.branding.displayName")} value={draft.organizationDisplayName} maxLength={200} onChange={(event) => setDraft({ ...draft, organizationDisplayName: event.target.value })} />
+          <TextInput label={t("organizations.branding.logoAlternativeText")} value={draft.logoAlternativeText} maxLength={200} onChange={(event) => setDraft({ ...draft, logoAlternativeText: event.target.value })} />
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="secondary" busy={uploadLogo.isPending} onClick={() => logoInput.current?.click()}>
-              {current.hasLogo ? "Replace logo (PNG)" : "Upload logo (PNG)"}
+              {current.hasLogo ? t("organizations.branding.replaceLogo") : t("organizations.branding.uploadLogo")}
             </Button>
-            <input ref={logoInput} type="file" accept="image/png" className="sr-only" aria-label="Choose a PNG logo" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) { uploadLogo.mutate(file); } }} />
-            <span className="text-sm text-muted">{current.hasLogo ? "A logo is set (shown top-left)." : "No logo yet; the organization initials are shown instead."}</span>
+            <input ref={logoInput} type="file" accept="image/png" className="sr-only" aria-label={t("organizations.branding.chooseLogo")} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) { uploadLogo.mutate(file); } }} />
+            <span className="text-sm text-muted">{current.hasLogo ? t("organizations.branding.logoSet") : t("organizations.branding.noLogo")}</span>
           </div>
           {uploadLogo.isError ? <ErrorPanel error={uploadLogo.error} /> : null}
-          <Select label="Colour mode" value={draft.colorMode} options={[{ value: "Light", label: "Light (white/neutral)" }]} onValueChange={(value) => setDraft({ ...draft, colorMode: value })} />
+          <Select label={t("organizations.branding.colorMode")} value={draft.colorMode} options={[{ value: "Light", label: t("organizations.branding.colorMode.Light") }]} onValueChange={(value) => setDraft({ ...draft, colorMode: value })} />
         </Card>
-        <Card title="Button colours">
+        <Card title={t("organizations.branding.buttonColours")}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {colorField("Primary button background", "primary")}
-            {colorField("Primary button text", "primaryText")}
-            {colorField("Secondary button background", "secondary")}
-            {colorField("Secondary button text", "secondaryText")}
-            {colorField("Secondary button border", "secondaryBorder")}
+            {colorField(t("organizations.branding.primaryBackground"), "primary")}
+            {colorField(t("organizations.branding.primaryText"), "primaryText")}
+            {colorField(t("organizations.branding.secondaryBackground"), "secondary")}
+            {colorField(t("organizations.branding.secondaryText"), "secondaryText")}
+            {colorField(t("organizations.branding.secondaryBorder"), "secondaryBorder")}
           </div>
           {failures.length > 0 ? (
-            <StatusMessage tone="warning" title="These colours fail the contrast floor">
+            <StatusMessage tone="warning" title={t("organizations.branding.contrastFailed")}>
               <ul className="list-disc pl-5">
-                {failures.map((failure) => (
-                  <li key={failure.pair}>
-                    {failure.pair}: {failure.ratio.toFixed(2)}:1 (needs {failure.required}:1)
-                  </li>
-                ))}
+                {failures.map((failure) => {
+                  const values = { ratio: formatter.number(failure.ratio, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), required: formatter.number(failure.required) };
+                  return <li key={failure.pairKey}>{t("organizations.branding.contrastFailure", { pair: pairText(t, failure.pairKey), ...values })}</li>;
+                })}
               </ul>
             </StatusMessage>
           ) : (
-            <StatusMessage tone="success" title="Contrast floor met" />
+            <StatusMessage tone="success" title={t("organizations.branding.contrastMet")} />
           )}
-          <div className="flex flex-wrap gap-2" aria-label="Preview">
+          <div className="flex flex-wrap gap-2" aria-label={t("organizations.branding.preview")}>
             <span className="inline-flex min-h-control items-center rounded-control border px-4 text-control font-medium" style={{ background: draft.primary, color: draft.primaryText, borderColor: draft.primary }}>
-              Primary preview
+              {t("organizations.branding.primaryPreview")}
             </span>
             <span className="inline-flex min-h-control items-center rounded-control border px-4 text-control font-medium" style={{ background: draft.secondary, color: draft.secondaryText, borderColor: draft.secondaryBorder }}>
-              Secondary preview
+              {t("organizations.branding.secondaryPreview")}
             </span>
           </div>
         </Card>
       </div>
-      {save.isError ? <div className="mt-4"><ErrorPanel error={save.error} /></div> : null}
-      {save.isSuccess ? <div className="mt-4"><StatusMessage tone="success" title="Branding saved" /></div> : null}
+      {save.isError ? <div className="mt-4"><SaveFailure error={save.error} /></div> : null}
+      {save.isSuccess ? <div className="mt-4"><StatusMessage tone="success" title={t("organizations.branding.saved")} /></div> : null}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button busy={save.isPending} disabled={failures.length > 0} onClick={() => save.mutate(draft)}>
-          Save branding
+          {t("organizations.branding.save")}
         </Button>
         <Button variant="secondary" onClick={() => setDraft(null)}>
-          Discard changes
+          {t("organizations.branding.discard")}
         </Button>
       </div>
     </OrganizationLayout>

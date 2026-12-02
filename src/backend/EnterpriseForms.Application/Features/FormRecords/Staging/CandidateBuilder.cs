@@ -186,19 +186,19 @@ public static class CandidateBuilder
 
         if (values.Values.Any(v => v is null || v.Length > 4000))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "values must reference known field keys (max 4000 chars each)");
+            throw new BusinessException("INVALID_REQUEST", 422, "values must reference known field keys (max 4000 chars each)") { Reason = ErrorReason.Of("VALUES_TOO_LONG").Number("maxLength", 4000) };
         }
 
         foreach (var key in values.Keys)
         {
             if (!fieldByKey.TryGetValue(key, out var field))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "values must reference known field keys (max 4000 chars each)");
+                throw new BusinessException("INVALID_REQUEST", 422, "values must reference known field keys (max 4000 chars each)") { Reason = ErrorReason.Of("UNKNOWN_FIELD").Key("fieldKey", key) };
             }
 
             if (field.GroupDefinitionId is not null)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, $"field '{key}' belongs to a repeating section; send its values per entry in 'groups'");
+                throw new BusinessException("INVALID_REQUEST", 422, $"field '{key}' belongs to a repeating section; send its values per entry in 'groups'") { Reason = ErrorReason.Of("FIELD_IN_REPEATING_SECTION").Key("fieldKey", key) };
             }
         }
 
@@ -225,12 +225,12 @@ public static class CandidateBuilder
         {
             if (write is null || write.Occurrences is null || !definitionByKey.TryGetValue(write.GroupKey ?? string.Empty, out var definition) || !repeatByGroup.ContainsKey(definition.GroupDefinitionId))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, $"'{write?.GroupKey}' is not a repeating section of this form version");
+                throw new BusinessException("INVALID_REQUEST", 422, $"'{write?.GroupKey}' is not a repeating section of this form version") { Reason = ErrorReason.Of("NOT_A_REPEATING_SECTION").Key("groupKey", write?.GroupKey) };
             }
 
             if (!writeByGroup.TryAdd(definition.GroupDefinitionId, write))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, $"repeating section '{write.GroupKey}' is listed more than once");
+                throw new BusinessException("INVALID_REQUEST", 422, $"repeating section '{write.GroupKey}' is listed more than once") { Reason = ErrorReason.Of("REPEATING_SECTION_LISTED_TWICE").Key("groupKey", write.GroupKey) };
             }
         }
 
@@ -279,7 +279,7 @@ public static class CandidateBuilder
             {
                 if (write.Occurrences.Count > LayoutRepeat.CeilingOccurrences)
                 {
-                    throw new BusinessException("GROUP_OCCURRENCE_COUNT", 422, $"'{section.Title}' allows at most {repeat.MaxOccurrences} entries");
+                    throw new BusinessException("GROUP_OCCURRENCE_COUNT", 422, $"'{section.Title}' allows at most {repeat.MaxOccurrences} entries") { Reason = ErrorReason.Of("TOO_MANY_ENTRIES").Key("groupKey", write.GroupKey).Number("maxEntries", repeat.MaxOccurrences) };
                 }
 
                 var seen = new HashSet<Guid>();
@@ -287,7 +287,7 @@ public static class CandidateBuilder
                 {
                     if (occurrence is null || occurrence.Values is null)
                     {
-                        throw new BusinessException("INVALID_REQUEST", 422, $"every entry of '{section.Title}' needs a values object");
+                        throw new BusinessException("INVALID_REQUEST", 422, $"every entry of '{section.Title}' needs a values object") { Reason = ErrorReason.Of("ENTRY_VALUES_MISSING").Key("groupKey", write.GroupKey) };
                     }
 
                     if (occurrence.FormRecordGroupId is { } id)
@@ -300,7 +300,7 @@ public static class CandidateBuilder
 
                         if (!seen.Add(id))
                         {
-                            throw new BusinessException("INVALID_REQUEST", 422, $"an entry of '{section.Title}' is listed more than once");
+                            throw new BusinessException("INVALID_REQUEST", 422, $"an entry of '{section.Title}' is listed more than once") { Reason = ErrorReason.Of("ENTRY_LISTED_TWICE").Key("groupKey", write.GroupKey) };
                         }
 
                         planned.Add((id, false, occurrence.Values));
@@ -338,13 +338,13 @@ public static class CandidateBuilder
 
             if (creating && !repeat.AllowAdd && origin == RecordWriteOrigin.User && planned.Count != repeat.MinOccurrences)
             {
-                throw new BusinessException("GROUP_OCCURRENCE_COUNT", 422, $"'{section.Title}' has exactly {repeat.MinOccurrences} entries");
+                throw new BusinessException("GROUP_OCCURRENCE_COUNT", 422, $"'{section.Title}' has exactly {repeat.MinOccurrences} entries") { Reason = ErrorReason.Of("FIXED_ENTRY_COUNT").Key("groupKey", write?.GroupKey).Number("entries", repeat.MinOccurrences) };
             }
 
             // Bounds are checked whenever the entry list is created or changed (a bound tightened by a later version is enforced when the entries are next changed).
             if ((creating || structureChanged) && (planned.Count < repeat.MinOccurrences || planned.Count > repeat.MaxOccurrences))
             {
-                throw new BusinessException("GROUP_OCCURRENCE_COUNT", 422, $"'{section.Title}' needs between {repeat.MinOccurrences} and {repeat.MaxOccurrences} entries; {planned.Count} were given");
+                throw new BusinessException("GROUP_OCCURRENCE_COUNT", 422, $"'{section.Title}' needs between {repeat.MinOccurrences} and {repeat.MaxOccurrences} entries; {planned.Count} were given") { Reason = ErrorReason.Of("ENTRY_COUNT_OUT_OF_RANGE").Key("groupKey", write?.GroupKey).Number("minEntries", repeat.MinOccurrences).Number("maxEntries", repeat.MaxOccurrences).Number("givenEntries", planned.Count) };
             }
 
             for (var index = 0; index < planned.Count; index++)
@@ -354,13 +354,13 @@ public static class CandidateBuilder
                 {
                     if (!fieldByKey.TryGetValue(key, out var field) || field.GroupDefinitionId != groupId)
                     {
-                        throw new BusinessException("INVALID_REQUEST", 422, $"'{key}' is not a field of the repeating section '{section.Title}'");
+                        throw new BusinessException("INVALID_REQUEST", 422, $"'{key}' is not a field of the repeating section '{section.Title}'") { Reason = ErrorReason.Of("NOT_A_FIELD_OF_SECTION").Key("fieldKey", key).Key("groupKey", write?.GroupKey) };
                     }
                 }
 
                 if (occurrenceValues.Values.Any(v => v is null || v.Length > 4000))
                 {
-                    throw new BusinessException("INVALID_REQUEST", 422, "values must reference known field keys (max 4000 chars each)");
+                    throw new BusinessException("INVALID_REQUEST", 422, "values must reference known field keys (max 4000 chars each)") { Reason = ErrorReason.Of("VALUES_TOO_LONG").Number("maxLength", 4000) };
                 }
 
                 var source = existing.FirstOrDefault(o => o.FormRecordGroupId == id);
@@ -377,7 +377,7 @@ public static class CandidateBuilder
                 catch (BusinessException ex) when (ex.FieldKeys.Count > 0 && ex.FieldKeys.Any(k => !k.Contains('[', StringComparison.Ordinal)))
                 {
                     // Value validation names the bare field key; inside an entry the client addresses it as group[n].field.
-                    throw new BusinessException(ex.ErrorCode, ex.HttpStatusCode, ex.Message) { FieldKeys = ex.FieldKeys.Select(k => k.Contains('[', StringComparison.Ordinal) ? k : path + k).ToList() };
+                    throw new BusinessException(ex.ErrorCode, ex.HttpStatusCode, ex.Message) { FieldKeys = ex.FieldKeys.Select(k => k.Contains('[', StringComparison.Ordinal) ? k : path + k).ToList(), Reason = ex.Reason };
                 }
 
                 scopes.Add((applied, occurrence, path));
@@ -462,7 +462,7 @@ public static class CandidateBuilder
 
             if (missing.Count > 0)
             {
-                throw new BusinessException("VALIDATION_FAILED", 422, "required fields missing: " + string.Join(", ", missing)) { FieldKeys = missing };
+                throw new BusinessException("VALIDATION_FAILED", 422, "required fields missing: " + string.Join(", ", missing)) { Reason = ErrorReason.Of("REQUIRED_VALUE_MISSING"), FieldKeys = missing };
             }
         }
         else

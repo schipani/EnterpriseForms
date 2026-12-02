@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { uiText } from "@enterpriseforms/i18n";
+import { useId, type ReactNode } from "react";
 
 export interface DataTableColumn<T> {
   key: string;
-  header: string;
+  /** Column heading; a node keeps a form name's own lang/dir mark (C14). */
+  header: ReactNode;
   render: (row: T) => ReactNode;
   /** Column carrying the row's primary name/link; rendered as a row header. */
   isRowHeader?: boolean;
@@ -27,14 +29,18 @@ function orderColumns<T>(columns: DataTableColumn<T>[]): DataTableColumn<T>[] {
 }
 
 /** Semantic table that scrolls inside its own container on narrow viewports; the page never scrolls horizontally. */
-export function DataTable<T>({ caption, columns, rows, rowKey, emptyMessage = "Nothing to show.", stickyActions = false }: { caption: string; columns: DataTableColumn<T>[]; rows: T[]; rowKey: (row: T) => string; emptyMessage?: string; stickyActions?: boolean }) {
+export function DataTable<T>({ caption, columns, rows, rowKey, emptyMessage, stickyActions = false }: { caption: ReactNode; columns: DataTableColumn<T>[]; rows: T[]; rowKey: (row: T) => string; emptyMessage?: string; stickyActions?: boolean }) {
   const ordered = orderColumns(columns);
+  // The region is named by the caption element (C14: the caption may be a node carrying a lang/dir mark).
+  const captionId = useId();
   const cellClass = (column: DataTableColumn<T>) => `${column.isActions ? `text-right${stickyActions ? " sticky right-0 bg-surface" : ""}` : ""} ${column.className ?? ""}`;
   return (
     // A horizontally scrollable region must be reachable by keyboard (WCAG 2.1.1 / axe scrollable-region-focusable).
-    <div role="region" aria-label={caption} tabIndex={0} className="w-full overflow-x-auto rounded-control border border-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+    <div role="region" aria-labelledby={captionId} tabIndex={0} className="w-full overflow-x-auto rounded-control border border-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
       <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
-        <caption className="sr-only">{caption}</caption>
+        <caption id={captionId} className="sr-only">
+          {caption}
+        </caption>
         <thead className="bg-page">
           <tr>
             {ordered.map((column) => (
@@ -48,7 +54,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, emptyMessage = "N
           {rows.length === 0 ? (
             <tr>
               <td colSpan={ordered.length} className="px-3 py-4 text-muted">
-                {emptyMessage}
+                {emptyMessage ?? <EmptyText />}
               </td>
             </tr>
           ) : (
@@ -72,4 +78,8 @@ export function DataTable<T>({ caption, columns, rows, rowKey, emptyMessage = "N
       </table>
     </div>
   );
+}
+
+function EmptyText() {
+  return <>{uiText.useText()("ui.table.empty")}</>;
 }

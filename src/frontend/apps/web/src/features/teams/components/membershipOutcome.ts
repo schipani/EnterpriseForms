@@ -1,18 +1,50 @@
 import type { TeamMembershipOperationResponse } from "@enterpriseforms/api-client";
-import { OperationError } from "@enterpriseforms/app-runtime";
+import { OperationError, presentError } from "@enterpriseforms/app-runtime";
+import type { TeamsText } from "../i18n";
 
 /**
  * C8-M1-01 (Design R, R-4): what a team membership change means to the administrator. The server records each change as a
  * durable operation and its Worker completes it from the Authority's confirmed state, whether or not this page stays open.
  * The page only reads that operation: it never re-sends the command. Only a projected operation is "effective"; an ambiguous
  * failure (network, gate closed, 5xx) is never read as success or failure.
+ *
+ * The outcome carries codes, never wording (Phase C14): `outcomeDetailText` renders it in the interface language at display time,
+ * and a server error is presented through the shared error rendering (`presentError`), never by its English detail.
  */
+export type OutcomeDetail =
+  | { reason: "authorityRefused"; code: string | null }
+  | { reason: "authorityFailed" }
+  | { reason: "notCommitted" }
+  | { reason: "unconfirmed"; code: string | null }
+  | { reason: "neverReached" }
+  | { reason: "serverError"; error: unknown };
+
 export type MembershipOutcome =
   | { kind: "effective" }
-  | { kind: "pending"; detail?: string }
-  | { kind: "attention"; detail: string }
-  | { kind: "rejected"; detail: string }
-  | { kind: "failed"; detail: string };
+  | { kind: "pending"; detail?: OutcomeDetail }
+  | { kind: "attention"; detail: OutcomeDetail }
+  | { kind: "rejected"; detail: OutcomeDetail }
+  | { kind: "failed"; detail: OutcomeDetail };
+
+/** The outcome's explanation in the interface language of `t`. */
+export function outcomeDetailText(detail: OutcomeDetail, t: TeamsText): string {
+  switch (detail.reason) {
+    case "authorityRefused":
+      return t("teams.outcome.authorityRefused", { code: detail.code ?? t("teams.outcome.authorityRefusedNoCode") });
+    case "authorityFailed":
+      return t("teams.outcome.authorityFailed");
+    case "notCommitted":
+      return t("teams.outcome.notCommitted");
+    case "unconfirmed":
+      return t("teams.outcome.unconfirmed", { code: detail.code ?? t("teams.outcome.checkFailed") });
+    case "neverReached":
+      return t("teams.outcome.neverReached");
+    case "serverError": {
+      const presented = presentError(detail.error);
+      return t("teams.outcome.serverError", { title: presented.title, code: presented.code });
+    }
+  }
+}
 
 export interface PendingMembershipOperation {
   readonly teamId: string;
@@ -32,13 +64,13 @@ export function classifyOperation(operation: Pick<TeamMembershipOperationRespons
     case "Projected":
       return { kind: "effective" };
     case "Rejected":
-      return { kind: "rejected", detail: `The Authorization Authority refused the change (${operation.rejectionReasonCode ?? "rejected"})` };
+      return { kind: "rejected", detail: { reason: "authorityRefused", code: operation.rejectionReasonCode ?? null } };
     case "AuthorityFailed":
-      return { kind: "failed", detail: "The Authorization Authority could not complete the change; an operator must investigate" };
+      return { kind: "failed", detail: { reason: "authorityFailed" } };
     case "NotCommitted":
-      return { kind: "failed", detail: "The Authorization Authority never received the change; it is not sent again — start a new change if it is still wanted" };
+      return { kind: "failed", detail: { reason: "notCommitted" } };
     case "ReconciliationError":
-      return { kind: "attention", detail: `The server could not confirm the change (${operation.errorCode ?? "check failed"}); nothing was changed on the roster` };
+      return { kind: "attention", detail: { reason: "unconfirmed", code: operation.errorCode ?? null } };
     default:
       return { kind: "pending" };
   }
@@ -50,7 +82,7 @@ export function classifyResponse(response: { status: number; result?: { operatio
 
 export function classifyError(error: unknown): MembershipOutcome {
   if (error instanceof OperationError) {
-    const detail = error.problem?.detail ?? error.message;
+    const detail: OutcomeDetail = { reason: "serverError", error };
     if (error.errorCode === "PROJECTION_DIVERGENCE" || error.errorCode === "OPERATION_NOT_COMMITTED") {
       return { kind: "failed", detail };
     }
@@ -69,7 +101,7 @@ export function classifyError(error: unknown): MembershipOutcome {
  */
 export function classifyReadError(error: unknown, byKey: boolean): MembershipOutcome {
   if (byKey && error instanceof OperationError && error.status === 404) {
-    return { kind: "failed", detail: "The request never reached the server; nothing was sent or changed" };
+    return { kind: "failed", detail: { reason: "neverReached" } };
   }
   return { kind: "pending" };
 }

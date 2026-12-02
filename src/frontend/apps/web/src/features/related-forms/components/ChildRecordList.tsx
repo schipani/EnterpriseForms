@@ -4,13 +4,20 @@ import { ActionIcons, Badge, Button, Card, DataTable, Dialog, LoadingBlock, RowA
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { FORM_NAME_SLOT, FormName, FormNameMessage, childFormNameSource, useFormNameText } from "../../form-catalog";
+import { recordStatusLabel } from "../../form-records";
 import { ErrorPanel } from "../../support";
+import { lookup, useText } from "../i18n";
+
+/** `lang`/`dir` of the list label when it is form content in a known language (the form display language). */
+export type ListLabelAttributes = { lang?: string | undefined; dir?: "ltr" | "rtl" | "auto" | undefined };
 
 /**
  * Reusable child-record list (PG-018): each item is an independent FormRecord linked through the relationship.
  * Add navigates to the child editor; view/edit open the child record; unlink keeps the child's data and history.
  */
-export function ChildRecordList({ parentFormRecordId, relationship, label, canEdit, summaryFieldKeys }: { parentFormRecordId: string; relationship: RelationshipDefinitionResponse; label: string; canEdit: boolean; summaryFieldKeys: readonly string[] }) {
+export function ChildRecordList({ parentFormRecordId, relationship, label, labelAttributes, canEdit, summaryFieldKeys }: { parentFormRecordId: string; relationship: RelationshipDefinitionResponse; label: string; labelAttributes?: ListLabelAttributes | undefined; canEdit: boolean; summaryFieldKeys: readonly string[] }) {
+  const t = useText();
   const api = useApi();
   const queryClient = useQueryClient();
   const list = useQuery({ queryKey: ["related", parentFormRecordId, relationship.formRelationshipDefinitionId], queryFn: () => api.related.list(parentFormRecordId, relationship.formRelationshipDefinitionId).then((r) => r.result) });
@@ -24,68 +31,89 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, canEd
       await queryClient.invalidateQueries({ queryKey: ["related", parentFormRecordId] });
     },
   });
+  const childForm = childFormNameSource(relationship);
+  // Plain text of the child form name for string-only places (table header, empty message, dialog title, aria labels).
+  const childName = useFormNameText(childForm).text;
+  // The list label (form content, already in the form display language) falls back to the relationship's catalog name.
   const title = label || relationship.relationshipDisplayName;
+  const titleAttributes = label ? labelAttributes : undefined;
   const keys = summaryFieldKeys.length > 0 ? summaryFieldKeys : undefined;
+  const [titleBefore, titleAfter] = t("relatedForms.list.title", { label: FORM_NAME_SLOT, count: list.data?.items.length ?? 0 }).split(FORM_NAME_SLOT) as [string, string | undefined];
   return (
     <Card
-      title={`${title} (${list.data?.items.length ?? 0})`}
+      title={
+        <>
+          {titleBefore}
+          <bdi {...(titleAttributes?.lang ? { lang: titleAttributes.lang } : {})} dir={titleAttributes?.dir ?? "auto"}>
+            {title}
+          </bdi>
+          {titleAfter ?? ""}
+        </>
+      }
       actions={
         <>
           <Button size="sm" variant="secondary" busy={list.isFetching} onClick={() => void list.refetch()}>
-            Refresh
+            {t("relatedForms.list.refresh")}
           </Button>
           {canEdit && (list.data?.items.length ?? 0) < Number(relationship.maximumChildCount) ? (
             <Link to="/app/records/$formRecordId/related/$formRelationshipDefinitionId/new" params={{ formRecordId: parentFormRecordId, formRelationshipDefinitionId: relationship.formRelationshipDefinitionId }}>
-              <Button size="sm">Add {relationship.childFormDefinitionName}</Button>
+              <Button size="sm">
+                <FormNameMessage message={t("relatedForms.list.add", { name: FORM_NAME_SLOT })} form={childForm} />
+              </Button>
             </Link>
           ) : null}
         </>
       }
     >
-      {list.isPending ? <LoadingBlock label={`Loading ${title}`} /> : null}
+      {list.isPending ? <LoadingBlock label={t("relatedForms.list.loading", { label: title })} /> : null}
       {list.isError ? <ErrorPanel error={list.error} onRetry={() => void list.refetch()} /> : null}
       {list.data ? (
         <DataTable
-          caption={title}
+          caption={
+            <bdi {...(titleAttributes?.lang ? { lang: titleAttributes.lang } : {})} dir={titleAttributes?.dir ?? "auto"}>
+              {title}
+            </bdi>
+          }
           rowKey={(row) => row.formRecordId}
           rows={list.data.items}
-          emptyMessage={`No ${relationship.childFormDefinitionName} records yet.`}
+          emptyMessage={t("relatedForms.list.empty", { name: childName })}
           columns={[
-            { key: "order", header: "#", render: (row) => String(row.listSortOrder) },
+            { key: "order", header: t("relatedForms.column.position"), render: (row) => String(row.listSortOrder) },
             {
               key: "summary",
-              header: relationship.childFormDefinitionName,
+              header: <FormName form={childForm} />,
               isRowHeader: true,
               render: (row) => {
                 const shown = row.summaryValues.filter((value) => !keys || keys.includes(value.fieldKey));
                 const text = (shown.length > 0 ? shown : row.summaryValues).map((value) => value.stringValue).filter(Boolean).join(", ");
                 return (
                   <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }} className="underline-offset-4 hover:underline">
-                    {text || `(${relationship.childFormDefinitionName} ${String(row.listSortOrder)})`}
+                    {/* Summary values are user data: shown as stored, isolated so their direction never reorders the cell. */}
+                    {text ? <bdi dir="auto">{text}</bdi> : <FormNameMessage message={t("relatedForms.list.unnamedItem", { name: FORM_NAME_SLOT, position: String(row.listSortOrder) })} form={childForm} />}
                   </Link>
                 );
               },
             },
-            { key: "status", header: "Status", render: (row) => <Badge tone="neutral">{row.recordStatus}</Badge> },
-            { key: "integrity", header: "Integrity", render: (row) => <Badge tone={row.integrityStatus === "Verified" ? "success" : "danger"}>{row.integrityStatus}</Badge> },
+            { key: "status", header: t("relatedForms.column.status"), render: (row) => <Badge tone="neutral">{recordStatusLabel(row.recordStatus)}</Badge> },
+            { key: "integrity", header: t("relatedForms.column.integrity"), render: (row) => <Badge tone={row.integrityStatus === "Verified" ? "success" : "danger"}>{lookup(`relatedForms.integrity.${row.integrityStatus}`) ?? row.integrityStatus}</Badge> },
             {
               key: "actions",
-              header: "Actions",
+              header: t("relatedForms.column.actions"),
               isActions: true,
               render: (row) => (
                 <RowActions
-                  overflowLabel={`More actions for record ${row.listSortOrder}`}
+                  overflowLabel={t("relatedForms.actions.more", { position: String(row.listSortOrder) })}
                   primary={
                     canEdit ? (
                       <Link to="/app/records/$formRecordId/edit" params={{ formRecordId: row.formRecordId }}>
                         <Button size="sm" variant="secondary">
-                          Edit
+                          {t("relatedForms.actions.edit")}
                         </Button>
                       </Link>
                     ) : (
                       <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }}>
                         <Button size="sm" variant="secondary">
-                          View
+                          {t("relatedForms.actions.view")}
                         </Button>
                       </Link>
                     )
@@ -97,11 +125,11 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, canEd
                             key: "view",
                             content: (
                               <Link to="/app/records/$formRecordId" params={{ formRecordId: row.formRecordId }}>
-                                View
+                                {t("relatedForms.actions.view")}
                               </Link>
                             ),
                           },
-                          { key: "remove", content: <button type="button" className="w-full text-left" onClick={() => setUnlinkTarget(row.formRecordId)}>Remove from list</button> },
+                          { key: "remove", content: <button type="button" className="w-full text-left" onClick={() => setUnlinkTarget(row.formRecordId)}>{t("relatedForms.actions.remove")}</button> },
                         ]
                       : []
                   }
@@ -114,21 +142,21 @@ export function ChildRecordList({ parentFormRecordId, relationship, label, canEd
       <Dialog
         open={unlinkTarget !== null}
         onOpenChange={(open) => (open ? undefined : setUnlinkTarget(null))}
-        title={`Remove this ${relationship.childFormDefinitionName} from the list`}
-        description="The child record and its history are kept; only the link to this parent is ended through the authority."
+        title={<FormNameMessage message={t("relatedForms.unlink.title", { name: FORM_NAME_SLOT })} form={childForm} />}
+        description={t("relatedForms.unlink.description")}
         locked={unlink.isPending}
         footer={
           <>
             <Button variant="secondary" onClick={() => setUnlinkTarget(null)} disabled={unlink.isPending}>
-              Cancel
+              {t("relatedForms.unlink.cancel")}
             </Button>
             <Button variant="danger" icon={ActionIcons.delete} busy={unlink.isPending} disabled={reason.trim().length < 3} onClick={() => unlinkTarget && unlink.mutate(unlinkTarget)}>
-              Remove from list
+              {t("relatedForms.unlink.confirm")}
             </Button>
           </>
         }
       >
-        <TextInput label="Reason" value={reason} required maxLength={500} onChange={(event) => setReason(event.target.value)} />
+        <TextInput label={t("relatedForms.unlink.reason")} value={reason} required maxLength={500} onChange={(event) => setReason(event.target.value)} />
         {unlink.isError ? <ErrorPanel error={unlink.error} /> : null}
       </Dialog>
     </Card>

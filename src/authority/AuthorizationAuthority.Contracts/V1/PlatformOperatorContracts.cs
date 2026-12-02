@@ -171,6 +171,7 @@ public sealed record PlatformOperatorBootstrapResponse(
     string ApprovalStatementSha256,
     string ApprovalMode,
     string ApprovalAssurance,
+    string ApprovalAssuranceMode,
     int RequiredApprovals,
     IReadOnlyList<PlatformOperatorSummary> RegisteredOperators,
     PlatformJournalStatus Journal,
@@ -181,6 +182,7 @@ public sealed record PlatformOperatorPlaneStatus(
     string Mode,
     bool Operational,
     string EvidenceAssurance,
+    string EvidenceAssuranceMode,
     int ActiveOperatorCount,
     bool RecoveryCeremonyAllowed,
     IReadOnlyList<PlatformOperatorSummary> Operators,
@@ -192,7 +194,9 @@ public sealed record PlatformJournalReplayResponse(long RevisionBefore, long Rev
 
 // ---- platform plane: operator registry ----
 
-public sealed record PlatformOperatorProfile(PlatformOperatorSummary Operator, string Mode, string EvidenceAssurance, IReadOnlyList<string> Permissions, int ActiveOperatorCount, PlatformJournalStatus Journal, Guid CorrelationId);
+// C14: EvidenceAssuranceMode is the stable mode stated by the platform operator policy (never derived from EvidenceAssurance). It is
+// optional here only because the Platform Console test host builds this record positionally; the Authority always sets it.
+public sealed record PlatformOperatorProfile(PlatformOperatorSummary Operator, string Mode, string EvidenceAssurance, IReadOnlyList<string> Permissions, int ActiveOperatorCount, PlatformJournalStatus Journal, Guid CorrelationId, string? EvidenceAssuranceMode = null);
 
 public sealed record PlatformOperatorProposalView(
     Guid ProposalId,
@@ -247,6 +251,7 @@ public sealed record PlatformOperatorDecisionResponse(
     long JournalRevision,
     string JournalArchiveState,
     string EvidenceAssurance,
+    string EvidenceAssuranceMode,
     Guid CorrelationId);
 
 // ---- platform plane: membership requests ----
@@ -271,6 +276,8 @@ public sealed record PlatformMembershipRequestItem(
     PlatformApprovalStatus ApprovalStatus,
     IReadOnlyList<string> AvailableActions);
 
+// C14: EvidenceAssuranceMode is the stable mode stated by the platform operator policy (never derived from EvidenceAssurance). It is
+// optional here only because the Platform Console test host builds this record positionally; the Authority always sets it.
 public sealed record PlatformMembershipRequestPage(
     IReadOnlyList<PlatformMembershipRequestItem> Items,
     int TotalCount,
@@ -279,7 +286,7 @@ public sealed record PlatformMembershipRequestPage(
     string Status,
     PlatformJournalStatus Journal,
     string EvidenceAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId, string? EvidenceAssuranceMode = null);
 
 public sealed record PlatformApprovalView(
     Guid ApprovalId,
@@ -295,6 +302,8 @@ public sealed record PlatformApprovalView(
 
 public sealed record PlatformEligibility(bool CanApprove, bool CanReject, bool CanWithdraw, string? RefusalCode, string? RefusalDetail);
 
+// C14: EvidenceAssuranceMode is the stable mode stated by the platform operator policy (never derived from EvidenceAssurance). It is
+// optional here only because the Platform Console test host builds this record positionally; the Authority always sets it.
 public sealed record PlatformMembershipRequestDetail(
     PlatformMembershipRequestItem Request,
     string RequestReason,
@@ -305,11 +314,13 @@ public sealed record PlatformMembershipRequestDetail(
     IReadOnlyList<PlatformApprovalView> Approvals,
     PlatformEligibility MyEligibility,
     string EvidenceAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId, IReadOnlyList<CodedText>? ConsequenceItems = null, string? EvidenceAssuranceMode = null);
 
 /// <summary>Approve, reject or withdraw. Dry run returns the statement and eligibility without evidence and changes nothing.</summary>
 public sealed record PlatformMembershipDecisionRequest(string ExpectedStatementSha256, string Justification, bool DryRun, string? EvidenceKind = null, string? Evidence = null);
 
+// C14: EvidenceAssuranceMode is the stable mode stated by the platform operator policy (never derived from EvidenceAssurance). It is
+// optional here only because the Platform Console test host builds this record positionally; the Authority always sets it.
 public sealed record PlatformMembershipDecisionResponse(
     bool DryRun,
     bool Eligible,
@@ -330,4 +341,5 @@ public sealed record PlatformMembershipDecisionResponse(
     long JournalRevision,
     string JournalArchiveState,
     string EvidenceAssurance,
-    Guid CorrelationId);
+    Guid CorrelationId,
+    string? EvidenceAssuranceMode = null);

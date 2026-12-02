@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -65,6 +66,11 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
 
     public const string AccessStatement = "Access authorized and recorded by the Authorization Authority; delivery is business-reported.";
 
+    // C14: stable codes of the statements above (the English constants stay as deprecated fallbacks).
+    public const string OrderingStatementCode = "AUDIT_EVENT_TIME_ORDER";
+    public const string EvidenceStatementCode = "AUDIT_BUSINESS_PROJECTION_UNVERIFIED";
+    public const string AccessStatementCode = "AUDIT_ACCESS_AUTHORITY_RECORDED";
+
     private static readonly string[] AuditAccessActions = [AuditActions.AuditEventsViewed, AuditActions.AuditEventViewed];
 
     [GeneratedRegex("^[A-Z][A-Z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
@@ -79,7 +85,7 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
     public static AuditExplorerQuery Normalize(DateTimeOffset? from, DateTimeOffset? to, Guid? actorUserId, string? action, string? category, string? outcome, string? entityType, Guid? entityId, Guid? formRecordId, Guid? correlationId,
         bool? excludeAuditAccess, int? pageSize)
     {
-        static string? Checked(string? value, Regex pattern, string name)
+        static string? Checked(string? value, Regex pattern, string filter, string name)
         {
             if (string.IsNullOrWhiteSpace(value))
             {
@@ -87,23 +93,23 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
             }
 
             var trimmed = value.Trim();
-            return pattern.IsMatch(trimmed) ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "invalid " + name);
+            return pattern.IsMatch(trimmed) ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "invalid " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", filter) };
         }
 
         if (from is { } f && to is { } t && t <= f)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "the end of the period must be after its start");
+            throw new BusinessException("INVALID_REQUEST", 422, "the end of the period must be after its start") { Reason = ErrorReason.Of("PERIOD_END_BEFORE_START") };
         }
 
         if (pageSize is < 1 or > AuditExplorerQuery.MaximumPageSize)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "pageSize must be 1..50");
+            throw new BusinessException("INVALID_REQUEST", 422, "pageSize must be 1..50") { Reason = ErrorReason.Of("PAGE_SIZE_OUT_OF_RANGE").Number("minimum", 1).Number("maximum", 50) };
         }
 
-        static Guid? NonEmpty(Guid? id) => id == Guid.Empty ? throw new BusinessException("INVALID_REQUEST", 422, "an identifier filter must not be empty") : id;
+        static Guid? NonEmpty(Guid? id) => id == Guid.Empty ? throw new BusinessException("INVALID_REQUEST", 422, "an identifier filter must not be empty") { Reason = ErrorReason.Of("IDENTIFIER_FILTER_EMPTY") } : id;
 
-        return new AuditExplorerQuery(from?.ToUniversalTime(), to?.ToUniversalTime(), NonEmpty(actorUserId), Checked(action, ActionPattern(), "action"), Checked(category, WordPattern(), "category"), Checked(outcome, WordPattern(), "outcome"),
-            Checked(entityType, EntityTypePattern(), "entity type"), NonEmpty(entityId), NonEmpty(formRecordId), NonEmpty(correlationId), excludeAuditAccess ?? false, pageSize ?? AuditExplorerQuery.DefaultPageSize);
+        return new AuditExplorerQuery(from?.ToUniversalTime(), to?.ToUniversalTime(), NonEmpty(actorUserId), Checked(action, ActionPattern(), "action", "action"), Checked(category, WordPattern(), "category", "category"), Checked(outcome, WordPattern(), "outcome", "outcome"),
+            Checked(entityType, EntityTypePattern(), "entityType", "entity type"), NonEmpty(entityId), NonEmpty(formRecordId), NonEmpty(correlationId), excludeAuditAccess ?? false, pageSize ?? AuditExplorerQuery.DefaultPageSize);
     }
 
     public async Task<AuditExplorerPageResponse> SearchAsync(RequestContext context, AuditExplorerQuery query, string? cursor, CancellationToken cancellationToken)
@@ -121,12 +127,13 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
             await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
             var rows = await scope.QueryOrganizationAuditEventsAsync(context.OrganizationId, filter, position, query.PageSize + 1, cancellationToken).ConfigureAwait(false);
             var page = rows.Take(query.PageSize).ToList();
-            var directory = await DirectoryAsync(scope, context, cancellationToken).ConfigureAwait(false);
+            var directory = await DirectoryAsync(scope, context, page.Select(e => e.FormDefinitionId).OfType<Guid>(), cancellationToken).ConfigureAwait(false);
             var items = page.Select(e => Envelope(e, directory)).ToList();
             var next = rows.Count > query.PageSize ? AuditExplorerCursor.Encode(cursors, context, digest, new AuditEventPosition(page[^1].EventOccurredOn, page[^1].AuditSequence)) : null;
             RecordDelivery(scope, context, AuditActions.AuditEventsViewed, "audit explorer page served", "Delivered", decision, "ExplorerPage", digest, null);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return new AuditExplorerPageResponse(items, next, query.PageSize, OrderingStatement, EvidenceStatement, new AuditAccessEvidenceResponse(decision.AuditJournalRevision, AccessStatement));
+            return new AuditExplorerPageResponse(items, next, query.PageSize, OrderingStatement, EvidenceStatement, new AuditAccessEvidenceResponse(decision.AuditJournalRevision, AccessStatement, AccessStatementCode),
+                OrderingStatementCode, EvidenceStatementCode);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
         {
@@ -147,18 +154,21 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
             var row = await scope.FindOrganizationAuditEventAsync(context.OrganizationId, auditEventId, cancellationToken).ConfigureAwait(false);
             if (row is not null)
             {
-                var directory = await DirectoryAsync(scope, context, cancellationToken).ConfigureAwait(false);
+                var directory = await DirectoryAsync(scope, context, row.FormDefinitionId is { } formId ? [formId] : [], cancellationToken).ConfigureAwait(false);
                 var rendered = AuditEventCatalog.Render(row);
                 response = new AuditEventDetailResponse(
                     Envelope(row, directory),
                     rendered.Description,
-                    rendered.Metadata.Select(m => new AuditMetadataItemResponse(m.Key, m.Label, m.Kind.ToString(), m.Value)).ToList(),
-                    rendered.Withheld.Select(w => new AuditWithheldMetadataResponse(w.Label, w.Policy)).ToList(),
+                    rendered.Metadata.Select(m => new AuditMetadataItemResponse(m.Key, m.Label, m.Kind.ToString(), m.Value, m.BooleanValue)).ToList(),
+                    rendered.Withheld.Select(w => new AuditWithheldMetadataResponse(w.Label, w.Policy, w.Key, w.PolicyCode)).ToList(),
                     Links(row),
                     new AuditReceiptResponse("None", "AUD-C7-01/G24"),
                     OrderingStatement,
                     EvidenceStatement,
-                    new AuditAccessEvidenceResponse(decision.AuditJournalRevision, AccessStatement));
+                    new AuditAccessEvidenceResponse(decision.AuditJournalRevision, AccessStatement, AccessStatementCode),
+                    rendered.DescriptionSource,
+                    OrderingStatementCode,
+                    EvidenceStatementCode);
             }
 
             // Another organization's id and an unknown id are the same 404; the authorized access is still reported.
@@ -225,21 +235,32 @@ public sealed partial class AuditExplorerHandlers(IBusinessStore store, IAuditAc
         }
     }
 
-    private static async Task<(Dictionary<Guid, string> Users, Dictionary<Guid, string> Forms)> DirectoryAsync(IBusinessScope scope, RequestContext context, CancellationToken cancellationToken)
+    /// <summary>C14: whether an actor's display name is a directory name or the "former member" placeholder (rendered by the client).</summary>
+    public const string DirectoryActorName = "Directory";
+    public const string FormerMemberActorName = "FormerMember";
+
+    private sealed record Directory(Dictionary<Guid, string> Users, Dictionary<Guid, string> Forms, IReadOnlyDictionary<Guid, LocalizedFormName> LocalizedForms);
+
+    private static async Task<Directory> DirectoryAsync(IBusinessScope scope, RequestContext context, IEnumerable<Guid> shownFormIds, CancellationToken cancellationToken)
     {
         var users = (await scope.GetUsersAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.UserId, u => u.DisplayName);
-        var forms = (await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(f => f.FormDefinitionId, f => f.FormDefinitionName);
-        return (users, forms);
+        var definitions = await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        var forms = definitions.ToDictionary(f => f.FormDefinitionId, f => f.FormDefinitionName);
+        // C14: translations only for the forms named in the authorized page or detail.
+        var localized = await FormNameLocalization.LoadAsync(scope, context.OrganizationId, definitions, shownFormIds, cancellationToken).ConfigureAwait(false);
+        return new Directory(users, forms, localized);
     }
 
-    private static AuditExplorerEventResponse Envelope(AuditEvent e, (Dictionary<Guid, string> Users, Dictionary<Guid, string> Forms) directory)
+    private static AuditExplorerEventResponse Envelope(AuditEvent e, Directory directory)
     {
         var recognized = AuditEventCatalog.Find(e.EventAction) is not null;
+        var known = e.ActorUserId is { } member && directory.Users.ContainsKey(member);
         string? actorName = e.ActorUserId is { } actor ? directory.Users.GetValueOrDefault(actor) ?? "Former member" : null;
         string? formName = e.FormDefinitionId is { } form ? directory.Forms.GetValueOrDefault(form) : null;
+        var localized = formName is not null && e.FormDefinitionId is { } shown ? directory.LocalizedForms.GetValueOrDefault(shown) : null;
         return new AuditExplorerEventResponse(e.AuditEventId, e.EventOccurredOn, e.AuditSequence, e.EventCategory, e.EventAction, AuditEventCatalog.LabelFor(e.EventAction), recognized, e.EventOutcome,
-            new AuditExplorerActorResponse(e.ActorUserId, actorName, e.ActorType), new AuditExplorerTargetResponse(e.TargetEntityType, e.TargetEntityId),
-            e.FormDefinitionId, formName, e.FormRecordId, e.FieldDefinitionId, e.CorrelationIdentifier, e.EventSchemaVersion, "BusinessProjection");
+            new AuditExplorerActorResponse(e.ActorUserId, actorName, e.ActorType, e.ActorUserId is null ? null : known ? DirectoryActorName : FormerMemberActorName), new AuditExplorerTargetResponse(e.TargetEntityType, e.TargetEntityId),
+            e.FormDefinitionId, formName, e.FormRecordId, e.FieldDefinitionId, e.CorrelationIdentifier, e.EventSchemaVersion, "BusinessProjection", localized?.SourceLanguage, localized?.Translations);
     }
 
     /// <summary>Links to normal routes, which authorize on their own (R-4); and explorer filters by actor and correlation.</summary>

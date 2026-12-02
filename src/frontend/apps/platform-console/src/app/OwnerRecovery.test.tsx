@@ -99,6 +99,7 @@ const listPage = (items: RecoveryItem[], over: Record<string, unknown> = {}) => 
   status: "all",
   waitingPeriodSeconds: 20,
   approvalAssurance: "SyntheticDevelopment",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
   ...over,
 });
@@ -164,6 +165,7 @@ const detailOf = (over: Partial<RecoveryDetail> = {}): RecoveryDetail => ({
   myEligibility: { canApprove: true, canWithdraw: false, canCancel: true, canExecute: false, approveRefusalCode: null, approveRefusalDetail: null, executeRefusalCode: "OWNER_RECOVERY_APPROVALS_INCOMPLETE", executeRefusalDetail: null },
   rowRevision: 1,
   approvalAssurance: "SyntheticDevelopment (development-only operator keys)",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
   ...over,
 });
@@ -187,6 +189,7 @@ const decision = (over: Partial<RecoveryDecisionResponse>): RecoveryDecisionResp
   archiveState: null,
   replayed: false,
   approvalAssurance: "x",
+  approvalAssuranceMode: "SyntheticDevelopment",
   correlationId: "x",
   ...over,
 });
@@ -605,7 +608,8 @@ describe("PG-075 Recovery case details and decisions", () => {
     expect(screen.getByText("New identity")).toBeInTheDocument();
     expect(screen.getByText("HR confirmed departure.")).toBeInTheDocument();
     expect(screen.getByText("No owner has objected.")).toBeInTheDocument();
-    expect(screen.getByText(/SyntheticDevelopment \(development-only operator keys\)/)).toBeInTheDocument();
+    // The assurance mode is a code: rendered from the catalog, not as the Authority's English text (C14).
+    expect(screen.getByText(/^Synthetic development evidence: development-only operator keys/)).toBeInTheDocument();
     expect(screen.getByTestId("fingerprint")).toHaveTextContent(SHA.slice(0, 16));
   });
 

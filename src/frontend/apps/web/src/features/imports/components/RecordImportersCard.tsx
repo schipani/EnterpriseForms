@@ -1,11 +1,11 @@
 import type { DirectoryUserResponse } from "@enterpriseforms/api-client";
-import { presentError, useApi, useSession } from "@enterpriseforms/app-runtime";
+import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Button, Card, Checkbox, DataTable, LoadingBlock, Select, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
-
-const SELF_GRANT_TEXT = "You cannot grant import permission to yourself. Another security administrator must grant it.";
+import { useText } from "../i18n";
+import { importErrorMessage } from "../model/importText";
 
 export const recordImportersKey = (organizationId: string | null, formDefinitionId: string) => ["forms", organizationId ?? "none", formDefinitionId, "record-importers"] as const;
 
@@ -21,6 +21,7 @@ export function RecordImportersCard({ formDefinitionId, people }: { formDefiniti
   const session = useSession();
   const organizationId = session.session?.organizationId ?? null;
   const queryClient = useQueryClient();
+  const t = useText();
   const administrator = session.hasCapability("security.administer");
   const importers = useQuery({
     queryKey: recordImportersKey(organizationId, formDefinitionId),
@@ -29,13 +30,13 @@ export function RecordImportersCard({ formDefinitionId, people }: { formDefiniti
   });
   const [personId, setPersonId] = useState<string | undefined>(undefined);
   const [stepUp, setStepUp] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ grant: boolean; displayName: string } | null>(null);
   const update = useMutation({
     mutationFn: (change: { grant: boolean; userId: string; displayName: string }) =>
       api.forms.updateRecordImporters(formDefinitionId, { grantUserIds: change.grant ? [change.userId] : [], revokeUserIds: change.grant ? [] : [change.userId], useDevelopmentStepUp: stepUp }).then(() => change),
     onMutate: () => setDone(null),
     onSuccess: async (change) => {
-      setDone(change.grant ? `${change.displayName} can now import records into this form (they also need permission to create its records).` : `${change.displayName} can no longer import records into this form.`);
+      setDone({ grant: change.grant, displayName: change.displayName });
       setPersonId(undefined);
       setStepUp(false);
       await queryClient.invalidateQueries({ queryKey: recordImportersKey(organizationId, formDefinitionId) });
@@ -44,77 +45,81 @@ export function RecordImportersCard({ formDefinitionId, people }: { formDefiniti
 
   if (!administrator) {
     return (
-      <Card title="Who can import records">
-        <p className="text-sm text-muted">Only security administrators can see or change who may import records into this form.</p>
+      <Card title={t("imports.importers.title")}>
+        <p className="text-sm text-muted">{t("imports.importers.notAdministrator")}</p>
       </Card>
     );
   }
   if (importers.isPending) {
-    return <LoadingBlock label="Reading import permission from the Authorization Authority" />;
+    return <LoadingBlock label={t("imports.importers.loading")} />;
   }
-  const failure = update.isError ? presentError(update.error) : null;
+  const failure = update.isError ? importErrorMessage(update.error) : null;
   const current = importers.data?.importers ?? [];
   const holders = new Set(current.map((importer) => importer.subjectId));
-  const nameOf = (userId: string) => people.find((person) => person.userId === userId)?.displayName ?? "The person";
+  const nameOf = (userId: string) => people.find((person) => person.userId === userId)?.displayName ?? t("imports.importers.unknownPerson");
   return (
     <Card
-      title={importers.isError ? "Who can import records" : `Who can import records (${current.length})`}
+      title={importers.isError ? t("imports.importers.title") : t("imports.importers.titleCount", { count: current.length })}
       actions={
-        <Button size="sm" variant="secondary" aria-label="Refresh who can import records" busy={importers.isFetching} onClick={() => void importers.refetch()}>
-          Refresh
+        <Button size="sm" variant="secondary" aria-label={t("imports.importers.refreshLabel")} busy={importers.isFetching} onClick={() => void importers.refetch()}>
+          {t("imports.importers.refresh")}
         </Button>
       }
     >
-      <p className="text-sm">Importing needs this permission on the form and on every form of imported related records, in addition to permission to create their records. Creating, owning or designing records never allows importing them.</p>
+      <p className="text-sm">{t("imports.importers.explanation")}</p>
       {importers.isError ? (
         <ErrorPanel error={importers.error} onRetry={() => void importers.refetch()} />
       ) : (
         <DataTable
-          caption="People who can import records into this form"
+          caption={t("imports.importers.caption")}
           rowKey={(row) => row.subjectId}
           rows={current}
-          emptyMessage="Nobody can import records into this form yet."
+          emptyMessage={t("imports.importers.empty")}
           columns={[
-            { key: "name", header: "Name", isRowHeader: true, render: (row) => row.displayName },
+            { key: "name", header: t("imports.importers.name"), isRowHeader: true, render: (row) => row.displayName },
             {
               key: "actions",
-              header: "Actions",
+              header: t("imports.importers.actions"),
               isActions: true,
               render: (row) => (
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={`Remove import permission for ${row.displayName}`}
+                  aria-label={t("imports.importers.removeLabel", { name: row.displayName })}
                   disabled={!stepUp || update.isPending}
                   onClick={() => update.mutate({ grant: false, userId: row.subjectId, displayName: row.displayName })}
                 >
-                  Remove
+                  {t("imports.importers.remove")}
                 </Button>
               ),
             },
           ]}
         />
       )}
-      <Select label="Person" value={personId} placeholder="Choose a person" options={people.filter((user) => !holders.has(user.userId)).map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setPersonId} />
+      <Select label={t("imports.importers.person")} value={personId} placeholder={t("imports.importers.personPlaceholder")} options={people.filter((user) => !holders.has(user.userId)).map((user) => ({ value: user.userId, label: user.displayName }))} onValueChange={setPersonId} />
       <Checkbox
-        label="Confirm with the development-only step-up"
+        label={t("imports.approve.stepUp")}
         checked={stepUp}
         onCheckedChange={setStepUp}
-        helpText="Changing import permission needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses the change until passkey step-up is available."
+        helpText={t("imports.importers.stepUpHelp")}
       />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" busy={update.isPending && update.variables?.grant === true} disabled={personId === undefined || !stepUp || update.isPending} onClick={() => personId && update.mutate({ grant: true, userId: personId, displayName: nameOf(personId) })}>
-          Grant import permission
+          {t("imports.importers.grant")}
         </Button>
       </div>
       {failure ? (
-        <StatusMessage tone="danger" title={failure.code === "IMPORT_SELF_GRANT_REFUSED" ? "You cannot grant import permission to yourself" : failure.title}>
-          {failure.code === "IMPORT_SELF_GRANT_REFUSED" ? SELF_GRANT_TEXT : failure.detail}
+        <StatusMessage tone="danger" title={failure.code === "IMPORT_SELF_GRANT_REFUSED" ? t("imports.importers.selfGrantTitle") : failure.title}>
+          {failure.detail}
         </StatusMessage>
       ) : null}
-      {done ? <StatusMessage tone="success" title="Import permission changed">{done}</StatusMessage> : null}
-      <StatusMessage tone="info" title="About this list">
-        Removing someone also needs the step-up confirmation above, and stops their imports before the next record. Teams cannot be given import permission, so changing team membership never changes who can import.
+      {done ? (
+        <StatusMessage tone="success" title={t("imports.importers.changedTitle")}>
+          {done.grant ? t("imports.importers.granted", { name: done.displayName }) : t("imports.importers.revoked", { name: done.displayName })}
+        </StatusMessage>
+      ) : null}
+      <StatusMessage tone="info" title={t("imports.importers.aboutTitle")}>
+        {t("imports.importers.aboutText")}
       </StatusMessage>
     </Card>
   );

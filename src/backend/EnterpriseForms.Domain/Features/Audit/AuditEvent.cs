@@ -7,6 +7,12 @@ public static class AuditActions
     public const string FormVersionPublished = "FORM_VERSION_PUBLISHED";
     public const string FormRenamed = "FORM_RENAMED";
     public const string FormVersionBehaviorChanged = "FORM_VERSION_BEHAVIOR_CHANGED";
+
+    /// <summary>C14 (WP-0 §3.4): a published version's translations or source language changed (codes and counts only, never text).</summary>
+    public const string FormTranslationsPublished = "FORM_TRANSLATIONS_PUBLISHED";
+
+    /// <summary>C14 (WP-0 §3.5): the form-name translation map changed (language codes and revision only, never text).</summary>
+    public const string FormDefinitionTranslationsUpdated = "FORM_DEFINITION_TRANSLATIONS_UPDATED";
     public const string FieldConfigurationChanged = "FIELD_CONFIGURATION_CHANGED";
     public const string FieldOptionsChanged = "FIELD_OPTIONS_CHANGED";
     public const string OptionListChanged = "OPTION_LIST_CHANGED";

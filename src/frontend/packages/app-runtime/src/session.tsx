@@ -7,12 +7,25 @@ import { useRuntime } from "./runtime";
 
 export type SessionStatus = "loading" | "anonymous" | "authenticated" | "expired" | "unavailable";
 
+/**
+ * A session-level problem (C14): structured, never pre-rendered text, so the shell renders it in the current interface language.
+ * `sign-out-unconfirmed`: the server could not confirm the session was revoked; `failed`: the session probe failed.
+ */
+export interface SessionProblem {
+  kind: "sign-out-unconfirmed" | "failed";
+  /**
+   * The failure itself (an OperationError with its code, reason and parameters), never rendered text: the shell renders it with
+   * `presentError` at display time, so a language change re-renders it (C14).
+   */
+  error: unknown;
+}
+
 export interface SessionState {
   status: SessionStatus;
   session: SessionResponse | null;
   bootstrap: BootstrapResponse | null;
   identityProviderKind: string;
-  error: string | null;
+  error: SessionProblem | null;
 }
 
 export interface SessionApi extends SessionState {
@@ -62,7 +75,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // cleared the security context) is not a failure; the settled state stands.
         return;
       }
-      setState((current) => ({ ...current, status: presented.kind === "session-expired" ? "expired" : "unavailable", error: `${presented.title}: ${presented.detail}` }));
+      setState((current) => ({ ...current, status: presented.kind === "session-expired" ? "expired" : "unavailable", error: { kind: "failed", error } }));
     }
   }, [api, coordinator, queryClient, uploads]);
 
@@ -96,7 +109,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (presented.code === "SESSION_STATE_UNAVAILABLE") {
         // G23: the server could not confirm that the session was revoked, so it may still be valid. Stay signed in and
         // say so, rather than showing a sign-out that did not happen; the user can retry.
-        setState((current) => ({ ...current, error: `Sign-out could not be confirmed. ${presented.detail}` }));
+        setState((current) => ({ ...current, error: { kind: "sign-out-unconfirmed", error } }));
         throw error;
       }
     }

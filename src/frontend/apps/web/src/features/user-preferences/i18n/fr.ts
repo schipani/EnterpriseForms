@@ -1,0 +1,83 @@
+import type { Translation } from "@enterpriseforms/i18n";
+import type { en } from "./en";
+
+/**
+ * Canadian French text of the user-preferences feature. Claude-drafted Development/Test text following
+ * `packages/i18n/GLOSSARY.md`; a human Canadian French language review is required before production use (C19).
+ * U+00A0 precedes « : » and « % » and sits inside « », U+202F precedes « ; ? ! ».
+ */
+export const fr = {
+  "userPreferences.nav.label": "Utilisateur",
+  "userPreferences.nav.user": "Utilisateur",
+  "userPreferences.nav.myProfile": "Mon profil",
+  "userPreferences.nav.experience": "Expérience et préférences",
+  "userPreferences.nav.regional": "Paramètres régionaux",
+  "userPreferences.nav.language": "Langue",
+  "userPreferences.nav.textSize": "Taille du texte",
+
+  "userPreferences.pages.regional.title": "Paramètres régionaux",
+  "userPreferences.pages.regional.lead": "La façon dont vous voyez les dates, les heures et les nombres. Ces choix ne s'appliquent qu'à vous.",
+  "userPreferences.pages.language.title": "Langue",
+  "userPreferences.pages.language.lead": "La langue que vous utilisez. Ce choix ne s'applique qu'à vous.",
+  "userPreferences.pages.textSize.title": "Taille du texte",
+  "userPreferences.pages.textSize.lead": "La taille de base du texte que vous voyez. Ce choix ne s'applique qu'à vous.",
+
+  "userPreferences.textSize.loading": "Chargement des préférences",
+  "userPreferences.textSize.title": "Taille du texte",
+  "userPreferences.textSize.intro": "Choisissez une taille de texte de base plus grande pour toute l'application. Les dispositions s'adaptent ; rien n'est tronqué à un zoom de 200 % ou de 400 %.",
+  "userPreferences.textSize.select": "Préférence de taille du texte",
+  "userPreferences.textSize.useOrganizationDefault": "Utiliser la valeur par défaut de l'organisation ({value})",
+  "userPreferences.textSize.organizationSetting": "paramètre de l'organisation",
+  "userPreferences.textSize.chooseOwn": "Faire mon propre choix",
+  "userPreferences.textSize.mine": "Ma taille de texte",
+  "userPreferences.textSize.percent": "{percent} %",
+  "userPreferences.textSize.effective": "Valeur en vigueur : {percent} %",
+  "userPreferences.textSize.saved": "Préférence enregistrée et appliquée",
+  "userPreferences.textSize.save": "Enregistrer la préférence",
+
+  "userPreferences.regional.loading": "Chargement des préférences régionales",
+  "userPreferences.regional.title": "Paramètres régionaux",
+  "userPreferences.regional.intro": "Ces choix changent seulement la façon dont les dates, les heures et les nombres vous sont présentés. Les valeurs stockées, les autorisations et l'historique d'audit ne sont jamais modifiés. Chaque paramètre est indépendant.",
+  "userPreferences.regional.mode.organization": "Utiliser la valeur par défaut de l'organisation ({value})",
+  "userPreferences.regional.mode.browser": "Utiliser les paramètres du navigateur ({value})",
+  "userPreferences.regional.mode.browserPlain": "Utiliser les paramètres du navigateur",
+  "userPreferences.regional.mode.explicit": "Faire mon propre choix",
+  "userPreferences.regional.notAvailable": "non disponible",
+  "userPreferences.regional.timeZone.legend": "Fuseau horaire",
+  "userPreferences.regional.timeZone.mine": "Mon fuseau horaire",
+  "userPreferences.regional.timeZone.filter": "Filtrer les fuseaux horaires",
+  "userPreferences.regional.timeZone.noMatch": "Aucun résultat. Videz le filtre pour voir toutes les options.",
+  "userPreferences.regional.date.legend": "Format de la date et de l'heure",
+  "userPreferences.regional.date.mine": "Mon format de date et d'heure",
+  "userPreferences.regional.number.legend": "Format des nombres",
+  "userPreferences.regional.number.mine": "Mon format de nombres",
+  "userPreferences.regional.saved": "Préférences enregistrées et appliquées",
+  "userPreferences.regional.save": "Enregistrer les préférences",
+  "userPreferences.regional.reset": "Rétablir les valeurs par défaut de l'organisation",
+  "userPreferences.regional.preview.title": "Aperçu",
+  "userPreferences.regional.preview.intro": "L'apparence d'un exemple fixe, juste après le passage à l'heure avancée de mars, avec les choix ci-dessus.",
+  "userPreferences.language.title": "Langue",
+  "userPreferences.language.intro": "Votre choix de langue est enregistré avec vos autres préférences et s'applique dès l'enregistrement. Il ne modifie rien de ce qui est stocké.",
+  "userPreferences.language.legend": "Langue",
+  "userPreferences.language.help": "L'application est offerte en anglais et en français ; avec toute autre langue, elle s'affiche en anglais. Les formulaires s'affichent dans votre langue lorsqu'ils la proposent, sinon en anglais ou dans leur langue d'origine. Ce que les personnes saisissent et les documents téléversés ne sont jamais traduits. L'anglais demeure la langue de repli.",
+  "userPreferences.language.mine": "Ma langue",
+
+  "userPreferences.regionalNames.europeanCountry": "{country} (Europe)",
+  "userPreferences.regionalNames.zoneWithId": "{zone} · {id}",
+  "userPreferences.regionalNames.zoneWithOffset": "{id} ({offset})",
+  "userPreferences.regionalNames.languageInInterface": "({name})",
+
+  "userPreferences.preset.date.iso-24h": "2026-11-03, horloge de 24 heures",
+  "userPreferences.preset.date.iso-12h": "2026-11-03, horloge de 12 heures",
+  "userPreferences.preset.date.dmy-24h": "03/11/2026, horloge de 24 heures",
+  "userPreferences.preset.date.mdy-12h": "11/03/2026, horloge de 12 heures",
+  "userPreferences.preset.date.dmy-text-24h": "03 Nov 2026, horloge de 24 heures",
+  "userPreferences.preset.date.mdy-text-12h": "Nov 3, 2026, horloge de 12 heures",
+  "userPreferences.preset.number.en-ca": "1,234.56 (Canada, anglais)",
+  "userPreferences.preset.number.fr-ca": "1 234,56 (Canada, français)",
+  "userPreferences.preset.number.en-us": "1,234.56 (États-Unis)",
+  "userPreferences.preset.number.es-mx": "1,234.56 (Mexique)",
+  "userPreferences.preset.number.de-de": "1.234,56 (Allemagne)",
+  "userPreferences.preset.number.fr-fr": "1 234,56 (France)",
+  "userPreferences.preset.number.en-in": "1,23,456.78 (groupement indien)",
+} as const satisfies Translation<typeof en>;

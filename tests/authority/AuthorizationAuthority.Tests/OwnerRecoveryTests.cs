@@ -220,6 +220,7 @@ public sealed class OwnerRecoveryTests : IDisposable
         Assert.Contains(alerts.Raised, a => a.AlertKind == "OwnerRecoveryOpened");
         Assert.Contains("INC-2026-0007", recoveryCase.StatementJson, StringComparison.Ordinal);
         Assert.Equal(PlatformOperatorPolicy.SyntheticAssurance, recoveryCase.ApprovalAssurance);
+        Assert.Equal(PlatformOperatorPolicy.SyntheticAssuranceMode, recoveryCase.ApprovalAssuranceMode); // C14: stated by the policy, not parsed
 
         // Two eligible owners after recovery is allowed but warned about.
         store.RecoveryCases.Clear();

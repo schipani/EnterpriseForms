@@ -188,7 +188,7 @@ test.describe.serial("Stage B Accused workflow", () => {
       { name: "statement.txt", mimeType: "text/plain", buffer: Buffer.from(`synthetic statement ${run}`.repeat(2000)) },
     ]);
     await page.getByRole("link", { name: "Uploads" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Upload Center" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Upload Centre" })).toBeVisible();
     await expect(page.getByText("warrant.txt").first()).toBeVisible();
     // SPA navigation back (a full reload would discard the in-memory files by design; server sessions stay resumable).
     await page.getByRole("link", { name: "warrant.txt" }).click();
@@ -207,13 +207,14 @@ test.describe.serial("Stage B Accused workflow", () => {
 
     // EICAR is rejected by the real scanner and never becomes a document.
     await input.setInputFiles([{ name: "eicar.txt", mimeType: "text/plain", buffer: Buffer.from("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*") }]);
-    await expect(page.getByText("MALWARE_DETECTED").first()).toBeVisible({ timeout: 120_000 });
+    // C14 (OD-C14-12 B): the failure is shown as its catalogue sentence, never as the raw code.
+    await expect(page.getByText("The malware scanner rejected the file. It was not added to the record.").first()).toBeVisible({ timeout: 120_000 });
     await expect(page.getByRole("rowheader", { name: "eicar.txt" })).toHaveCount(0);
 
     // Activity tab lists the audit projection.
     await page.getByRole("tab", { name: "Activity" }).click();
     await expect(page.getByText(/record created/i).first()).toBeVisible();
-    await expect(page.getByText(/record updated/i).first()).toBeVisible();
+    await expect(page.getByText("Record edited").first()).toBeVisible(); // C14: the catalogue label of RECORD_UPDATED
     await signOut(page);
 
     // A reader without grants cannot discover or open the record.

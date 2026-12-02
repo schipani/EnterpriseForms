@@ -24,13 +24,13 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
         ArgumentNullException.ThrowIfNull(request);
         if (FormDefinitionNameRules.Normalize(request.FormDefinitionName) is null)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, FormDefinitionNameRules.Requirement);
+            throw new BusinessException("INVALID_REQUEST", 422, FormDefinitionNameRules.Requirement) { Reason = ErrorReason.Of("FORM_NAME_INVALID").Number("maxLength", FormDefinitionNameRules.MaximumLength) };
         }
 
         if (request.Fields.Count is 0 or > 250 || request.Fields.Select(f => f.FieldKey).Distinct(StringComparer.Ordinal).Count() != request.Fields.Count
             || request.Fields.Any(f => !FieldKeyPattern().IsMatch(f.FieldKey) || string.IsNullOrWhiteSpace(f.FieldDisplayName) || f.FieldDisplayName.Length > 200))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "1..250 fields with unique snake_case keys and display names are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "1..250 fields with unique snake_case keys and display names are required") { Reason = ErrorReason.Of("FIELD_DEFINITIONS_INVALID").Number("maxCount", 250) };
         }
 
         var formDefinitionId = DeterministicId(idempotencyKey, "form");
@@ -80,22 +80,6 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
             CreatedByUserId = context.LocalUserId,
         }).ToList();
 
-        var layout = new
-        {
-            layoutSchemaVersion = 1,
-            title = request.FormDefinitionName,
-            sections = new[]
-            {
-                new
-                {
-                    sectionKey = "main",
-                    title = request.FormDefinitionName,
-                    gridColumns = 4,
-                    elements = fields.Select(f => new { kind = "field", fieldDefinitionId = f.FieldDefinitionId, control = "text", label = f.FieldDisplayName, layout = new { columnSpan = 4, startOnNewRow = false } }).ToArray(),
-                },
-            },
-        };
-
         var definition = new FormDefinition
         {
             FormDefinitionId = formDefinitionId,
@@ -117,7 +101,7 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
             FormDefinitionId = formDefinitionId,
             VersionNumber = 1,
             LayoutSchemaVersion = 1,
-            LayoutJson = JsonSerializer.Serialize(layout),
+            LayoutJson = StageALayoutJson(request.FormDefinitionName, fields),
             CreatedOn = now,
             CreatedByUserId = context.LocalUserId,
             ChangeReason = "Stage A initial publication",
@@ -144,6 +128,33 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
         }
 
         return decision.AuthorizationRevision;
+    }
+
+    /// <summary>
+    /// The Stage A published v1 layout: one section of text fields. The root title is the form name verbatim (R-BF-10, owner disposition
+    /// 2026-12-01: preserve and escape; the v1 reader has always accepted any root title), and so is the section title: every reader
+    /// accepts <c>&lt;</c> and <c>&gt;</c> in section titles, so the stored version reads back for every valid name. The bytes are those of
+    /// the pre-C14 Stage A layout for every name.
+    /// </summary>
+    internal static string StageALayoutJson(string formDefinitionName, IEnumerable<FieldDefinition> fields)
+    {
+        ArgumentNullException.ThrowIfNull(formDefinitionName);
+        var layout = new
+        {
+            layoutSchemaVersion = 1,
+            title = formDefinitionName,
+            sections = new[]
+            {
+                new
+                {
+                    sectionKey = "main",
+                    title = formDefinitionName,
+                    gridColumns = 4,
+                    elements = fields.Select(f => new { kind = "field", fieldDefinitionId = f.FieldDefinitionId, control = "text", label = f.FieldDisplayName, layout = new { columnSpan = 4, startOnNewRow = false } }).ToArray(),
+                },
+            },
+        };
+        return JsonSerializer.Serialize(layout);
     }
 
     /// <summary>Deterministic UUID derived from the idempotency key so a retried create registers the same resource id.</summary>

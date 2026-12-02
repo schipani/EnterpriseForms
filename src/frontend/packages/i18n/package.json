@@ -1,0 +1,16 @@
+{
+  "name": "@enterpriseforms/i18n",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Minimal typed interface-text catalogs (Phase C14, OD-C14-2 A): typed keys and parameters, EN/FR parity, interpolation, plurals, explicit fallback, lang/dir helpers and organization-scoped cross-tab preference propagation. Platform package: no business, API-client or UI dependencies.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "react": "19.3.1"
+  }
+}

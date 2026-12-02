@@ -432,7 +432,9 @@ public sealed class ExportGenerationService(
             }
 
             var ordered = records.OrderBy(r => r.RecordSequenceNumber).Select(r => index[r.FormRecordId]).ToList();
-            var fields = ManifestFields(ordered, resolution.Fields, ExportJobLifecycle.Selection(job));
+            // C14 (OD-C14-8 A): labels stay in the source language of each exported version; the manifest records it (schema 2).
+            var labelLanguages = await LabelLanguagesAsync(ordered, cancellationToken).ConfigureAwait(false);
+            var fields = ManifestFields(ordered, resolution.Fields, ExportJobLifecycle.Selection(job), labelLanguages);
             var entries = ordered.SelectMany(r => r.Entries).ToList();
             if (!csv)
             {
@@ -452,7 +454,7 @@ public sealed class ExportGenerationService(
             }
 
             var now = clock.GetUtcNow();
-            var manifest = new ExportManifestV1(ExportManifestJsonV1.SchemaVersion, job.ExportJobId, job.TenantId, job.ExportIntentName, job.ExportFormatName,
+            var manifest = new ExportManifestV1(ExportManifestJsonV1.CurrentSchemaVersion, job.ExportJobId, job.TenantId, job.ExportIntentName, job.ExportFormatName,
                 new DateTimeOffset(now.UtcTicks - (now.UtcTicks % TimeSpan.TicksPerMillisecond), TimeSpan.Zero), context.LocalUserId, job.AuthorityExportAuthorizationId!.Value,
                 job.RecordSetDigestHex!, check.AuthorizationRevision,
                 new ExportManifestValueConventionsV1(ExportManifestJsonV1.InvariantValueFormat, job.PresentationIanaTimeZoneId),
@@ -461,7 +463,9 @@ public sealed class ExportGenerationService(
                 ordered.Select(r => new ExportManifestRecordV1(r.FormRecordId, r.FormDefinitionId, r.FormVersionId, r.ContentRevision, r.CommittedOperationId, r.MerkleRoot, r.LeafCount,
                     r.Items, r.Documents.Select(d => new ExportManifestDocumentReferenceV1(d.FileAttachmentId, d.VersionNumber)).ToList(), r.ChildFormRecordIds)).ToList(),
                 ordered.SelectMany(r => r.Documents).ToList(),
-                entries, csv, contentSha256);
+                entries, csv, contentSha256,
+                ordered.Select(r => (r.FormDefinitionId, r.FormVersionId)).Distinct().OrderBy(v => v.FormVersionId)
+                    .Select(v => new ExportManifestFormVersionV1(v.FormDefinitionId, v.FormVersionId, labelLanguages[v.FormVersionId])).ToList());
             manifestBytes = ExportManifestJsonV1.Serialize(manifest);
 
             // The manifest is the last part (final-part flag in its AAD); committed with its digest before the Authority bind.
@@ -533,10 +537,16 @@ public sealed class ExportGenerationService(
     /// Authority-held data type and classification and the layout label. A field the Authority holds no classification for cannot be
     /// exported: the job fails closed rather than drop its values silently.
     /// </summary>
-    internal static List<ExportManifestFieldV1> ManifestFields(IReadOnlyList<ExportIndexRecordV1> records, IReadOnlyList<AuthorityExportFieldClassification> authorityFields, IReadOnlySet<Guid>? selection)
+    /// <param name="labelLanguages">C14: the source language of each exported form version (schema 2); null writes no field label language (schema 1).</param>
+    internal static List<ExportManifestFieldV1> ManifestFields(IReadOnlyList<ExportIndexRecordV1> records, IReadOnlyList<AuthorityExportFieldClassification> authorityFields, IReadOnlySet<Guid>? selection,
+        IReadOnlyDictionary<Guid, string>? labelLanguages = null)
     {
         var known = authorityFields.GroupBy(f => (f.FormDefinitionId, f.FieldDefinitionId)).ToDictionary(g => g.Key, g => g.First());
-        var labels = records.SelectMany(r => r.FieldLabels.Select(l => (r.FormDefinitionId, l.FieldDefinitionId, l.FieldLabel))).GroupBy(x => (x.FormDefinitionId, x.FieldDefinitionId)).ToDictionary(g => g.Key, g => g.Last().FieldLabel);
+        var labelled = records.SelectMany(r => r.FieldLabels.Select(l => (r.FormDefinitionId, l.FieldDefinitionId, l.FieldLabel, r.FormVersionId))).GroupBy(x => (x.FormDefinitionId, x.FieldDefinitionId)).ToDictionary(g => g.Key, g => g.Last());
+        var labels = labelled.ToDictionary(e => e.Key, e => e.Value.FieldLabel);
+        // The language of a field's label is the source language of the version it was taken from; a field without a layout label (its id is the
+        // label) gets the language of the form's first exported version.
+        var firstVersion = records.GroupBy(r => r.FormDefinitionId).ToDictionary(g => g.Key, g => g.First().FormVersionId);
         var used = records.SelectMany(r => r.Items.Select(i => (r.FormDefinitionId, i.FieldDefinitionId)))
             .Concat(records.SelectMany(r => r.DocumentFieldIds.Select(f => (r.FormDefinitionId, f)))).Distinct().ToList();
         var result = new List<ExportManifestFieldV1>();
@@ -552,10 +562,27 @@ public sealed class ExportGenerationService(
                 throw new ExportFieldNotExportableException();
             }
 
-            result.Add(new ExportManifestFieldV1(field, form, labels.GetValueOrDefault((form, field)) is { Length: > 0 } label ? label[..Math.Min(label.Length, 500)] : field.ToString("D"), classification.FieldDataType, classification.FieldClassification));
+            var labelLanguage = labelLanguages is null ? null
+                : labelLanguages.GetValueOrDefault(labelled.TryGetValue((form, field), out var source) ? source.FormVersionId : firstVersion.GetValueOrDefault(form)) ?? Domain.Features.FormDefinitions.FormLanguages.English;
+            result.Add(new ExportManifestFieldV1(field, form, labels.GetValueOrDefault((form, field)) is { Length: > 0 } label ? label[..Math.Min(label.Length, 500)] : field.ToString("D"), classification.FieldDataType, classification.FieldClassification,
+                labelLanguage));
         }
 
         return result.OrderBy(f => f.FormDefinitionId).ThenBy(f => f.FieldDefinitionId).ToList();
+    }
+
+    /// <summary>C14 (OD-C14-8 A): the source language of each exported form version's layout (<c>en</c> for layouts before schema 3).</summary>
+    private async Task<Dictionary<Guid, string>> LabelLanguagesAsync(IReadOnlyList<ExportIndexRecordV1> records, CancellationToken cancellationToken)
+    {
+        var languages = new Dictionary<Guid, string>();
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var versionId in records.Select(r => r.FormVersionId).Distinct())
+        {
+            var version = await scope.FindFormVersionAsync(versionId, cancellationToken).ConfigureAwait(false) ?? throw new ExportRecordException(ExportRecordFailures.Integrity, "LAYOUT_VERSION_MISSING");
+            languages[versionId] = FormLayoutCodec.Parse(version.LayoutJson).EffectiveSourceLanguage;
+        }
+
+        return languages;
     }
 
     private async Task<List<ExportManifestEntryV1>> WriteLayoutsAsync(RequestContext context, ExportJob job, IReadOnlyList<ExportIndexRecordV1> records, int sequence, ExportStepLease lease, CancellationToken cancellationToken)
@@ -579,7 +606,7 @@ public sealed class ExportGenerationService(
                 var projected = group.All(r => r.CompleteProjection)
                     ? selection is null ? layout : AuthorizedRecordLayout.ProjectToSelection(layout, selection, job.DocumentsIncluded ? selection : new HashSet<Guid>())
                     : AuthorizedRecordLayout.Project(layout, group.SelectMany(r => r.Items.Select(i => i.FieldDefinitionId)).ToHashSet(), group.SelectMany(r => r.DocumentFieldIds).ToHashSet());
-                entries.Add((ExportEntryNames.Layout(group.Key), System.Text.Encoding.UTF8.GetBytes(FormLayoutCodec.Serialize(projected))));
+                entries.Add((ExportEntryNames.Layout(group.Key), System.Text.Encoding.UTF8.GetBytes(FormLayoutCodec.SerializePresentation(projected))));
             }
         }
 

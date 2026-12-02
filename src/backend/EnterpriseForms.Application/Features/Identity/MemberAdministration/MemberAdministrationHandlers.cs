@@ -49,7 +49,7 @@ public sealed class MemberAdministrationHandlers(IBusinessStore store, IAuthoriz
         ArgumentNullException.ThrowIfNull(request);
         if (!ProposalChanges.Contains(request.Change ?? string.Empty))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "change must be GrantOwner, RevokeOwner, DisableOwner or EnableOwner");
+            throw new BusinessException("INVALID_REQUEST", 422, "change must be GrantOwner, RevokeOwner, DisableOwner or EnableOwner") { Reason = ErrorReason.Of("OWNER_CHANGE_KIND_INVALID") };
         }
 
         var outcome = await SubmitAsync(context, SecurityCommandKind.ProposeOrganizationOwnerChange, new { authority_user_id = userId, proposed_change = request.Change, reason = Reason(request.Reason), step_up_evidence = StepUp(request.UseDevelopmentStepUp) },
@@ -74,7 +74,7 @@ public sealed class MemberAdministrationHandlers(IBusinessStore store, IAuthoriz
             "RevokeOwner" => (SecurityCommandKind.RevokeOrganizationRole, new { authority_user_id = target, role_name = "organization_owner", reason, proposal_id = proposalId, step_up_evidence = stepUp }, AuditActions.OrganizationRoleRevoked, "Organization Owner role revoked (second owner)"),
             "DisableOwner" => (SecurityCommandKind.DisableIdentityBinding, new { authority_user_id = target, reason, proposal_id = proposalId, step_up_evidence = stepUp }, AuditActions.MembershipDisabled, "owner membership disabled (second owner)"),
             "EnableOwner" => (SecurityCommandKind.EnableIdentityBinding, new { authority_user_id = target, reason, proposal_id = proposalId, step_up_evidence = stepUp }, AuditActions.MembershipEnabled, "owner membership re-enabled (second owner)"),
-            _ => throw new BusinessException("INVALID_REQUEST", 422, "unknown proposal kind"),
+            _ => throw new BusinessException("INVALID_REQUEST", 422, "unknown proposal kind") { Reason = ErrorReason.Of("PROPOSAL_KIND_UNKNOWN") },
         };
         var outcome = await SubmitAsync(context, kind, payload, request.Reason, idempotencyKey, cancellationToken).ConfigureAwait(false);
         await AuditAsync(context, action, description, "user", target, outcome.CommandId, new { change = proposal.ProposedChange, proposalId, proposedBy = proposal.ProposedByAuthorityUserId, reason, commandId = outcome.CommandId }, cancellationToken).ConfigureAwait(false);
@@ -98,7 +98,7 @@ public sealed class MemberAdministrationHandlers(IBusinessStore store, IAuthoriz
         ArgumentNullException.ThrowIfNull(request);
         if (request.InitialRoleName is not (null or "Designer"))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a new member may start with no role or the Designer role");
+            throw new BusinessException("INVALID_REQUEST", 422, "a new member may start with no role or the Designer role") { Reason = ErrorReason.Of("INITIAL_ROLE_NOT_ALLOWED") };
         }
 
         var current = await RosterAsync(context, cancellationToken).ConfigureAwait(false);
@@ -129,7 +129,7 @@ public sealed class MemberAdministrationHandlers(IBusinessStore store, IAuthoriz
         ArgumentNullException.ThrowIfNull(request);
         if (request.InitialRoleName is not (null or "Designer"))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a new member may start with no role or the Designer role");
+            throw new BusinessException("INVALID_REQUEST", 422, "a new member may start with no role or the Designer role") { Reason = ErrorReason.Of("INITIAL_ROLE_NOT_ALLOWED") };
         }
 
         var outcome = await SubmitAsync(context, SecurityCommandKind.ReplaceOrganizationMembershipRequest,
@@ -185,7 +185,7 @@ public sealed class MemberAdministrationHandlers(IBusinessStore store, IAuthoriz
     private static string Reason(string? reason)
     {
         var trimmed = reason?.Trim() ?? string.Empty;
-        return trimmed.Length is < 3 or > 500 ? throw new BusinessException("INVALID_REQUEST", 422, "give a reason (3 to 500 characters)") : trimmed;
+        return trimmed.Length is < 3 or > 500 ? throw new BusinessException("INVALID_REQUEST", 422, "give a reason (3 to 500 characters)") { Reason = ErrorReason.Of("REASON_LENGTH_INVALID").Number("minLength", 3).Number("maxLength", 500) } : trimmed;
     }
 
     private static string? StepUp(bool requested) => requested ? SyntheticStepUpMarker : null;
@@ -194,7 +194,7 @@ public sealed class MemberAdministrationHandlers(IBusinessStore store, IAuthoriz
     {
         if (!string.Equals(roleName, "Designer", StringComparison.Ordinal))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "only the Designer role changes with one owner; the Organization Owner role changes through a proposal approved by another owner");
+            throw new BusinessException("INVALID_REQUEST", 422, "only the Designer role changes with one owner; the Organization Owner role changes through a proposal approved by another owner") { Reason = ErrorReason.Of("ROLE_CHANGE_NEEDS_PROPOSAL") };
         }
     }
 }

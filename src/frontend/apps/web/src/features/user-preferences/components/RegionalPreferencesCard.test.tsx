@@ -91,8 +91,11 @@ describe("RegionalPreferencesCard", () => {
     expect(screen.getByRole("region", { name: "Language" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Time zone" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Preview" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Translation of the application \(menus, buttons, messages and form text\) is planned but not available yet/)).toBeInTheDocument();
-    expect(screen.getByText(/English remains the fallback/)).toBeInTheDocument();
+    expect(screen.getByText(/The application is available in English and French; with any other language it is shown in English/)).toBeInTheDocument();
+    expect(screen.getByText(/never translated\. English remains the fallback/)).toBeInTheDocument();
+    // The organization's default language is named by its native name, marked with its own language (AC-C14-26).
+    const organizationDefault = within(group).getByRole("radio", { name: /^Use organization default \(\s?Français\s?\)$/, checked: true });
+    expect(document.querySelector(`label[for="${CSS.escape(organizationDefault.id)}"] span[lang="fr"]`)).toHaveTextContent("Français");
     await user.click(within(group).getByRole("radio", { name: /^Use browser settings/ }));
     await user.click(screen.getByRole("button", { name: "Save preferences" }));
     await waitFor(() => expect(regional.updatePreferences).toHaveBeenCalled());

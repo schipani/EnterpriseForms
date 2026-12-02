@@ -124,9 +124,10 @@ public sealed record OwnerRecoveryCaseDetail(
     OwnerRecoveryEligibility MyEligibility,
     long RowRevision,
     string ApprovalAssurance,
+    string ApprovalAssuranceMode,
     Guid CorrelationId);
 
-public sealed record OwnerRecoveryCreateResponse(bool DryRun, bool Eligible, string? RefusalCode, string? RefusalDetail, IReadOnlyList<string> Warnings, OwnerRecoveryCaseDetail? Case, bool Replayed, Guid CorrelationId);
+public sealed record OwnerRecoveryCreateResponse(bool DryRun, bool Eligible, string? RefusalCode, string? RefusalDetail, IReadOnlyList<string> Warnings, OwnerRecoveryCaseDetail? Case, bool Replayed, Guid CorrelationId, IReadOnlyList<CodedText>? WarningItems = null);
 
 public sealed record OwnerRecoveryDecisionResponse(
     bool DryRun,
@@ -147,12 +148,13 @@ public sealed record OwnerRecoveryDecisionResponse(
     string? ArchiveState,
     bool Replayed,
     string ApprovalAssurance,
+    string ApprovalAssuranceMode,
     Guid CorrelationId);
 
 public sealed record OwnerRecoveryListItem(Guid CaseId, Guid OrganizationId, string OrganizationDisplayName, string IncidentReference, string State, string DisplayState, DateTimeOffset OpenedOn, DateTimeOffset WaitingPeriodEndsOn,
     DateTimeOffset ExpiresOn, int ApprovalsRecorded, int ApprovalsRequired, bool ApprovedByMe, int ReplacementCount, string OpenedByOperatorDisplayName);
 
-public sealed record OwnerRecoveryPage(IReadOnlyList<OwnerRecoveryListItem> Items, int TotalCount, string? NextCursor, int Limit, string Status, long WaitingPeriodSeconds, string ApprovalAssurance, Guid CorrelationId);
+public sealed record OwnerRecoveryPage(IReadOnlyList<OwnerRecoveryListItem> Items, int TotalCount, string? NextCursor, int Limit, string Status, long WaitingPeriodSeconds, string ApprovalAssurance, string ApprovalAssuranceMode, Guid CorrelationId);
 
 // ---- platform plane: replacement-owner member picker (C-106) ----
 

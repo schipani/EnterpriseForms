@@ -6,6 +6,7 @@ using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.FormDefinitions.CreateFormDefinition;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
+using EnterpriseForms.Application.Features.FormDefinitions.NameTranslations;
 using EnterpriseForms.Application.Features.FormDefinitions.Protection;
 using EnterpriseForms.Application.Features.FormRecords.Values;
 using EnterpriseForms.Contracts.Features;
@@ -35,6 +36,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         List<FormDefinition> definitions;
         Dictionary<Guid, FormVersion> currentVersions;
         HashSet<Guid> drafts;
+        Dictionary<Guid, IReadOnlyDictionary<string, FormNameTranslationResponse>> nameTranslations;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             definitions = await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
@@ -42,6 +44,8 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             var versions = await scope.GetFormVersionSummariesAsync(expected.Keys.ToList(), cancellationToken).ConfigureAwait(false);
             currentVersions = versions.Where(v => expected.TryGetValue(v.FormVersionId, out var owner) && owner == v.FormDefinitionId).ToDictionary(v => v.FormDefinitionId);
             drafts = await scope.GetFormDefinitionIdsWithDraftAsync(definitions.Select(d => d.FormDefinitionId).ToList(), cancellationToken).ConfigureAwait(false);
+            // Phase C14: loaded for the organization's forms, attached below only to the forms the caller may see.
+            nameTranslations = await FormNameTranslationProjection.LoadAsync(scope, context.OrganizationId, definitions, cancellationToken).ConfigureAwait(false);
         }
 
         if (definitions.Count == 0)
@@ -69,7 +73,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
                 continue; // no existence disclosure of forms the caller may neither design nor use
             }
 
-            result.Add(Summary(definitions[i], currentVersions.GetValueOrDefault(definitions[i].FormDefinitionId), drafts.Contains(definitions[i].FormDefinitionId), canDesign, canCreate));
+            result.Add(Summary(definitions[i], currentVersions.GetValueOrDefault(definitions[i].FormDefinitionId), drafts.Contains(definitions[i].FormDefinitionId), canDesign, canCreate, nameTranslations.GetValueOrDefault(definitions[i].FormDefinitionId)));
         }
 
         return result;
@@ -96,14 +100,18 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         var version = definition.CurrentFormVersionId is { } vid ? await scope.FindFormVersionAsync(vid, cancellationToken).ConfigureAwait(false) : null;
         var draft = decisions[0].Allowed ? await scope.FindDraftAsync(formDefinitionId, cancellationToken).ConfigureAwait(false) : null;
         var relationships = await scope.GetRelationshipDefinitionsAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
-        var names = (await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(d => d.FormDefinitionId, d => d.FormDefinitionName);
+        var forms = (await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(d => d.FormDefinitionId);
         var groups = await scope.GetGroupDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false);
+        // Phase C14: the form's own name translations and those of the child forms whose names this response already shows.
+        var named = relationships.Select(r => forms.GetValueOrDefault(r.ChildFormDefinitionId)).OfType<FormDefinition>().Append(definition).ToList();
+        var nameTranslations = await FormNameTranslationProjection.LoadAsync(scope, context.OrganizationId, named, cancellationToken).ConfigureAwait(false);
         return new FormDefinitionDetailResponse(
-            Summary(definition, version, draft is not null, decisions[0].Allowed, decisions[1].Allowed),
+            Summary(definition, version, draft is not null, decisions[0].Allowed, decisions[1].Allowed, nameTranslations.GetValueOrDefault(definition.FormDefinitionId)),
             ToFieldResponses(fields, options),
-            version is null ? null : ToVersion(version),
+            // sourceDigest is designer metadata (WP-0 §3.6): a caller who may only use the form receives the version without it.
+            version is null ? null : decisions[0].Allowed ? ToVersion(version) : ToVersion(version) with { LayoutJson = FormLayoutCodec.SerializePresentation(FormLayoutCodec.Parse(version.LayoutJson)) },
             draft is null ? null : new FormDraftResponse(draft.FormDraftId, draft.BasedOnFormVersionId, draft.LayoutSchemaVersion, draft.LayoutJson, draft.DraftRevision, draft.UpdatedOn),
-            relationships.Select(r => ToRelationship(r, names.GetValueOrDefault(r.ChildFormDefinitionId, string.Empty))).ToList(),
+            relationships.Select(r => ToRelationship(r, forms.GetValueOrDefault(r.ChildFormDefinitionId), nameTranslations)).ToList(),
             groups.Select(ToGroup).ToList());
     }
 
@@ -120,7 +128,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
         if (!KeyPattern().IsMatch(request.GroupKey ?? string.Empty) || string.IsNullOrWhiteSpace(request.GroupDisplayName) || request.GroupDisplayName.Length > 200 || request.GroupDisplayName.Contains('<', StringComparison.Ordinal))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a snake_case group key and a display name (max 200) are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "a snake_case group key and a display name (max 200) are required") { Reason = ErrorReason.Of("GROUP_DEFINITION_INVALID").Number("maxLength", 200) };
         }
 
         var now = clock.GetUtcNow();
@@ -138,7 +146,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
 
         if (existing.Count >= 25)
         {
-            throw new BusinessException("LIMIT_EXCEEDED", 422, "a form may define at most 25 repeating groups");
+            throw new BusinessException("LIMIT_EXCEEDED", 422, "a form may define at most 25 repeating groups") { Reason = ErrorReason.Of("GROUP_LIMIT_REACHED").Number("maxCount", 25) };
         }
 
         var group = new GroupDefinition
@@ -163,7 +171,14 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         ArgumentNullException.ThrowIfNull(request);
         if (FormDefinitionNameRules.Normalize(request.FormDefinitionName) is null || (request.FormDefinitionDescription?.Length ?? 0) > 2000)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, FormDefinitionNameRules.Requirement);
+            throw new BusinessException("INVALID_REQUEST", 422, FormDefinitionNameRules.Requirement) { Reason = ErrorReason.Of("FORM_NAME_INVALID").Number("maxLength", FormDefinitionNameRules.MaximumLength) };
+        }
+
+        // Phase C14 (OD-C14-13 A): the first draft's source language, which is also the language of the form's name.
+        var sourceLanguage = string.IsNullOrEmpty(request.SourceLanguage) ? FormLanguages.English : request.SourceLanguage;
+        if (!FormLanguages.IsSupported(sourceLanguage))
+        {
+            throw new BusinessException("INVALID_REQUEST", 422, "sourceLanguage must be one of the ten form languages") { Reason = ErrorReason.Of("SOURCE_LANGUAGE_UNSUPPORTED"), FieldKeys = ["sourceLanguage"] };
         }
 
         var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.DesignForm), cancellationToken).ConfigureAwait(false);
@@ -199,6 +214,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
                     ModifiedOn = now,
                     ModifiedByUserId = context.LocalUserId,
                     AuthorityCommandId = command.CommandId,
+                    NameSourceLanguageCode = sourceLanguage,
                 };
                 scope.AddFormDefinition(definition, null, []);
                 scope.AddDraft(new FormDraft
@@ -206,7 +222,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
                     FormDraftId = Guid.CreateVersion7(),
                     FormDefinitionId = formDefinitionId,
                     LayoutSchemaVersion = FormLayout.CurrentSchemaVersion,
-                    LayoutJson = FormLayoutCodec.Serialize(new FormLayout(FormLayout.CurrentSchemaVersion, definition.FormDefinitionName, [new LayoutSection("main", definition.FormDefinitionName, 4, [])])),
+                    LayoutJson = FormLayoutCodec.Serialize(FormLayoutCodec.ToCurrentVersion(FirstDraftLayout(definition.FormDefinitionName), sourceLanguage)),
                     DraftRevision = 1,
                     CreatedOn = now,
                     CreatedByUserId = context.LocalUserId,
@@ -234,7 +250,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
         var name = FormDefinitionNameRules.Normalize(request.FormDefinitionName)
-                   ?? throw new BusinessException("INVALID_REQUEST", 422, FormDefinitionNameRules.Requirement);
+                   ?? throw new BusinessException("INVALID_REQUEST", 422, FormDefinitionNameRules.Requirement) { Reason = ErrorReason.Of("FORM_NAME_INVALID").Number("maxLength", FormDefinitionNameRules.MaximumLength) };
         await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -277,13 +293,13 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
 
         if (!KeyPattern().IsMatch(request.FieldKey ?? string.Empty) || string.IsNullOrWhiteSpace(request.FieldDisplayName) || request.FieldDisplayName.Length > 200 || !FieldDataTypes.StageB.Contains(request.FieldDataType ?? string.Empty))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "snake_case field key, display name (max 200) and a supported data type (String, Integer, Decimal, Date, Boolean, Option, File) are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "snake_case field key, display name (max 200) and a supported data type (String, Integer, Decimal, Date, Boolean, Option, File) are required") { Reason = ErrorReason.Of("FIELD_DEFINITION_INVALID").Number("maxLength", 200) };
         }
 
         var selectionMode = string.IsNullOrWhiteSpace(request.OptionSelectionMode) ? OptionSelectionModes.Single : request.OptionSelectionMode.Trim();
         if (selectionMode is not (OptionSelectionModes.Single or OptionSelectionModes.Multiple) || (request.FieldDataType != FieldDataTypes.Option && (selectionMode != OptionSelectionModes.Single || request.OptionListId is not null)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "option selection (Single or Multiple) and a shared option list apply to dropdown (Option) fields only");
+            throw new BusinessException("INVALID_REQUEST", 422, "option selection (Single or Multiple) and a shared option list apply to dropdown (Option) fields only") { Reason = ErrorReason.Of("OPTION_SETTINGS_NOT_DROPDOWN") };
         }
 
         string classification;
@@ -305,14 +321,14 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
 
             if (existing.Count >= 250)
             {
-                throw new BusinessException("LIMIT_EXCEEDED", 422, "a form may define at most 250 fields");
+                throw new BusinessException("LIMIT_EXCEEDED", 422, "a form may define at most 250 fields") { Reason = ErrorReason.Of("FIELD_LIMIT_REACHED").Number("maxCount", 250) };
             }
 
             if (request.GroupDefinitionId is { } groupId)
             {
                 if (request.FieldDataType == FieldDataTypes.File)
                 {
-                    throw new BusinessException("INVALID_REQUEST", 422, "document collections cannot be placed in a section that allows multiple entries");
+                    throw new BusinessException("INVALID_REQUEST", 422, "document collections cannot be placed in a section that allows multiple entries") { Reason = ErrorReason.Of("DOCUMENTS_IN_REPEATING_SECTION") };
                 }
 
                 if ((await check.GetGroupDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).All(g => g.GroupDefinitionId != groupId))
@@ -372,7 +388,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             var items = await scope.GetOptionListItemsAsync(optionListId, cancellationToken).ConfigureAwait(false);
             if (items.Count == 0)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "the option list has no items");
+                throw new BusinessException("INVALID_REQUEST", 422, "the option list has no items") { Reason = ErrorReason.Of("OPTION_LIST_EMPTY") };
             }
 
             field.OptionListId = optionListId;
@@ -394,7 +410,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             var requested = request.Options ?? [];
             if (requested.Count is 0 or > 500 || requested.Select(o => o.OptionKey).Distinct(StringComparer.Ordinal).Count() != requested.Count || requested.Any(o => !KeyPattern().IsMatch(o.OptionKey ?? string.Empty) || string.IsNullOrWhiteSpace(o.OptionDisplayText) || o.OptionDisplayText.Length > 200 || o.OptionDisplayText.Contains('<', StringComparison.Ordinal)))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "option fields need 1..500 options with unique snake_case keys and display text");
+                throw new BusinessException("INVALID_REQUEST", 422, "option fields need 1..500 options with unique snake_case keys and display text") { Reason = ErrorReason.Of("OPTIONS_INVALID").Number("maxCount", 500) };
             }
 
             var sort = 1;
@@ -428,7 +444,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         var description = request.FieldDescription?.Trim() ?? string.Empty;
         if (displayName.Length is 0 or > 200 || description.Length > 1000)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "display name (1..200) is required and the description may be at most 1000 characters");
+            throw new BusinessException("INVALID_REQUEST", 422, "display name (1..200) is required and the description may be at most 1000 characters") { Reason = ErrorReason.Of("FIELD_DISPLAY_INVALID").Number("maxLength", 200).Number("maxDescriptionLength", 1000) };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -588,13 +604,13 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         var approval = request.ApprovalReference?.Trim() ?? string.Empty;
         if (approval.Length is < 1 or > 200)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a governance approval reference (1..200 characters) is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "a governance approval reference (1..200 characters) is required") { Reason = ErrorReason.Of("APPROVAL_REFERENCE_REQUIRED").Number("maxLength", 200) };
         }
 
         var target = request.TargetClassification?.Trim() ?? string.Empty;
         if (target is not (FieldClassifications.Public or FieldClassifications.Internal))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a field can only be declassified to Public or Internal");
+            throw new BusinessException("INVALID_REQUEST", 422, "a field can only be declassified to Public or Internal") { Reason = ErrorReason.Of("DECLASSIFICATION_TARGET_INVALID") };
         }
 
         FieldDefinition field;
@@ -606,12 +622,12 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             policy = await Organizations.SecurityPolicyHandlers.EnsureAsync(scope, context.OrganizationId, cancellationToken).ConfigureAwait(false);
             if (field.FieldProtectionMode != FieldProtectionModes.ApplicationEncrypted || field.FieldDataType == FieldDataTypes.File)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "declassification applies to an application-encrypted field (documents are always encrypted)");
+                throw new BusinessException("INVALID_REQUEST", 422, "declassification applies to an application-encrypted field (documents are always encrypted)") { Reason = ErrorReason.Of("DECLASSIFICATION_NOT_ENCRYPTED") };
             }
 
             if (FieldProtectionPolicy.Rank(target) >= FieldProtectionPolicy.Rank(field.FieldClassification))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, $"the field is already {field.FieldClassification}; declassification lowers the classification");
+                throw new BusinessException("INVALID_REQUEST", 422, $"the field is already {field.FieldClassification}; declassification lowers the classification") { Reason = ErrorReason.Of("DECLASSIFICATION_NOT_LOWER").Code("classification", field.FieldClassification) };
             }
 
             if (!policy.PlaintextDowngradePermitted || FieldProtectionPolicy.Rank(target) < FieldProtectionPolicy.Rank(policy.MinimumFieldClassification))
@@ -676,7 +692,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             policy = await Organizations.SecurityPolicyHandlers.EnsureAsync(scope, context.OrganizationId, cancellationToken).ConfigureAwait(false);
             if (field.FieldProtectionMode != FieldProtectionModes.ApplicationEncrypted || field.FieldDataType == FieldDataTypes.File)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "the field is not application-encrypted (documents are always encrypted)");
+                throw new BusinessException("INVALID_REQUEST", 422, "the field is not application-encrypted (documents are always encrypted)") { Reason = ErrorReason.Of("FIELD_NOT_ENCRYPTED") };
             }
 
             if (field.FieldClassification is not (FieldClassifications.Public or FieldClassifications.Internal))
@@ -917,7 +933,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         var reason = text?.Trim() ?? string.Empty;
         if (reason.Length is < 3 or > 500)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a reason of 3..500 characters is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "a reason of 3..500 characters is required") { Reason = ErrorReason.Of("CHANGE_REASON_INVALID").Number("minLength", 3).Number("maxLength", 500) };
         }
 
         return reason;
@@ -1021,7 +1037,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             progress = new FieldProtectionMigrationResponse(migration.FieldProtectionMigrationId, migration.MigrationState, migration.TotalRecordCount, migration.TotalValueCount, migration.CompletedRecordCount, migration.FailedRecordCount, pending, migration.LastErrorCode, migration.MigrationCreatedOn, migration.MigrationCompletedOn, migration.MigrationVerifiedOn, migration.AuthorityCommandId, migration.MigrationDirection, migration.MigrationCancelledOn, migration.RollbackOfMigrationId);
             if (migration.VerificationCheckedOn is { } checkedOn)
             {
-                verification = new FieldProtectionVerificationResponse(checkedOn, migration.VerifiedRecordCount, migration.VerifiedRemainingRecordCount ?? 0, migration.VerifiedRemainingValueCount ?? 0, migration.UnverifiedRecordCount ?? 0, VerificationBasis);
+                verification = new FieldProtectionVerificationResponse(checkedOn, migration.VerifiedRecordCount, migration.VerifiedRemainingRecordCount ?? 0, migration.VerifiedRemainingValueCount ?? 0, migration.UnverifiedRecordCount ?? 0, VerificationBasis, VerificationBasisCode);
             }
         }
 
@@ -1039,6 +1055,11 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
     }
 
     /// <summary>What a reconciliation result does and does not establish (shown with it).</summary>
+    /// <summary>Phase C14: the codes of the basis statements (the client renders them; the English texts are deprecated fallbacks).</summary>
+    public const string ReconciliationBasisCode = "PROTECTION_RECONCILIATION_BASIS";
+
+    public const string VerificationBasisCode = "PROTECTION_MIGRATION_VERIFICATION_BASIS";
+
     public const string ReconciliationBasis = "Reconciled by the Worker's separate field-protection verifier against the Authorization Authority's complete record population for this form, including records no user can open. The Authority verified each accepted record's current version (every row and signature) and counted the field's rows itself; its attestation is journaled in the Authority audit trail. It covers current versions only: earlier versions kept as history, retired records, write-ahead logs, replicas and backups are not migrated and may still hold the old form. The copy shown here is stored in the business database.";
 
     private static FieldProtectionReconciliationResponse ToReconciliationResponse(FieldProtectionReconciliation r)
@@ -1057,7 +1078,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
 
         return new FieldProtectionReconciliationResponse(r.FieldProtectionReconciliationId, r.ReconciliationMode, r.ReconciliationState, r.LastErrorCode, r.ReconciliationRequestedOn, r.ReconciliationCompletedOn,
             r.ReconciliationRoundCount, r.CatalogueEntryCount, r.CensusNextOffset, r.CensusVerifiedRecordCount, r.CensusReusedRecordCount, r.CensusFailedRecordCount,
-            r.BusinessOnlyRecordCount, r.BusinessMissingRecordCount, r.DecryptCheckedValueCount, r.DecryptFailedValueCount, r.LogicalTypeMismatchCount, r.RetainedOldFormRowCount, attestation, ReconciliationBasis);
+            r.BusinessOnlyRecordCount, r.BusinessMissingRecordCount, r.DecryptCheckedValueCount, r.DecryptFailedValueCount, r.LogicalTypeMismatchCount, r.RetainedOldFormRowCount, attestation, ReconciliationBasis, ReconciliationBasisCode);
     }
 
     /// <summary>What the stored post-check result does and does not establish (shown with it).</summary>
@@ -1080,13 +1101,13 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
                     ?? throw new BusinessException("NOT_FOUND", 404, "field not found");
         if (field.FieldDataType != FieldDataTypes.Option)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "only option fields have options");
+            throw new BusinessException("INVALID_REQUEST", 422, "only option fields have options") { Reason = ErrorReason.Of("OPTIONS_NOT_DROPDOWN") };
         }
 
         var changes = request.Changes ?? [];
         if (changes.Count > 500 || changes.GroupBy(c => c.OptionKey, StringComparer.Ordinal).Any(g => g.Count() > 1))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "at most 500 changes, one per option key");
+            throw new BusinessException("INVALID_REQUEST", 422, "at most 500 changes, one per option key") { Reason = ErrorReason.Of("OPTION_CHANGES_INVALID").Number("maxCount", 500) };
         }
 
         var existing = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).Where(o => o.FieldDefinitionId == fieldDefinitionId).ToList();
@@ -1098,7 +1119,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         {
             if (!KeyPattern().IsMatch(change.OptionKey ?? string.Empty) || string.IsNullOrWhiteSpace(change.OptionDisplayText) || change.OptionDisplayText.Length > 200 || change.OptionDisplayText.Contains('<', StringComparison.Ordinal) || change.OptionSortOrder is < 0 or > 100_000)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "option key must be snake_case, display text 1..200 chars without markup and sort order 0..100000");
+                throw new BusinessException("INVALID_REQUEST", 422, "option key must be snake_case, display text 1..200 chars without markup and sort order 0..100000") { Reason = ErrorReason.Of("OPTION_INVALID").Number("maxLength", 200) };
             }
 
             var option = change.FieldOptionId is { } id ? existing.FirstOrDefault(o => o.FieldOptionId == id) : null;
@@ -1106,12 +1127,12 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             {
                 if (existing.Any(o => o.OptionKey == change.OptionKey))
                 {
-                    throw new BusinessException("INVALID_REQUEST", 422, $"option key '{change.OptionKey}' already exists (keys are immutable)");
+                    throw new BusinessException("INVALID_REQUEST", 422, $"option key '{change.OptionKey}' already exists (keys are immutable)") { Reason = ErrorReason.Of("OPTION_KEY_EXISTS").Key("optionKey", change.OptionKey) };
                 }
 
                 if (existing.Count >= 500)
                 {
-                    throw new BusinessException("LIMIT_EXCEEDED", 422, "a dropdown may have at most 500 options");
+                    throw new BusinessException("LIMIT_EXCEEDED", 422, "a dropdown may have at most 500 options") { Reason = ErrorReason.Of("OPTION_LIMIT_REACHED").Number("maxCount", 500) };
                 }
 
                 option = new FieldOption { FieldOptionId = Guid.CreateVersion7(), FieldDefinitionId = fieldDefinitionId, OptionKey = change.OptionKey!, CreatedOn = now, CreatedByUserId = context.LocalUserId };
@@ -1121,7 +1142,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             }
             else if (option.OptionKey != change.OptionKey)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "option keys are immutable; deactivate and add a new option instead");
+                throw new BusinessException("INVALID_REQUEST", 422, "option keys are immutable; deactivate and add a new option instead") { Reason = ErrorReason.Of("OPTION_KEY_IMMUTABLE") };
             }
             else
             {
@@ -1172,7 +1193,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         var field = await scope.FindFieldDefinitionAsync(formDefinitionId, fieldDefinitionId, cancellationToken).ConfigureAwait(false) ?? throw new BusinessException("NOT_FOUND", 404, "field not found");
         if (field.OptionListId is not { } listId)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "this field does not use a shared option list");
+            throw new BusinessException("INVALID_REQUEST", 422, "this field does not use a shared option list") { Reason = ErrorReason.Of("FIELD_NOT_LIST_BOUND") };
         }
 
         var list = await scope.FindOptionListAsync(context.OrganizationId, listId, cancellationToken).ConfigureAwait(false) ?? throw new BusinessException("NOT_FOUND", 404, "option list not found");
@@ -1226,9 +1247,11 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
         await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
-        var layout = FormLayoutCodec.Parse(request.LayoutJson);
+        // Phase C14: request input is read with NFC normalization of v3 texts; v1/v2 input is upgraded to v3 (normalized) before it is stored.
+        var layout = FormLayoutCodec.ToCurrentVersion(FormLayoutCodec.ParseInput(request.LayoutJson));
+        var canonical = CanonicalCurrent(layout);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        await ValidateLayoutReferencesAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
+        await ValidateLayoutReferencesAsync(scope, context, formDefinitionId, layout, cancellationToken, draftSave: true).ConfigureAwait(false);
         var draft = await scope.FindDraftAsync(formDefinitionId, cancellationToken).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         if (draft is null)
@@ -1243,7 +1266,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         }
 
         draft.LayoutSchemaVersion = FormLayout.CurrentSchemaVersion;
-        draft.LayoutJson = FormLayoutCodec.Serialize(layout with { LayoutSchemaVersion = FormLayout.CurrentSchemaVersion });
+        draft.LayoutJson = canonical;
         draft.DraftRevision++;
         draft.UpdatedOn = now;
         draft.UpdatedByUserId = context.LocalUserId;
@@ -1259,7 +1282,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(request.ChangeReason) || request.ChangeReason.Length > 1000)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a change reason (max 1000) is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "a change reason (max 1000) is required") { Reason = ErrorReason.Of("CHANGE_REASON_INVALID").Number("minLength", 1).Number("maxLength", 1000) };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -1286,7 +1309,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         await ValidateLayoutReferencesAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
         if (!layout.Elements.Any())
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, "a published version needs at least one element");
+            throw new BusinessException("LAYOUT_INVALID", 422, "a published version needs at least one element") { Reason = ErrorReason.Of("LAYOUT_EMPTY") };
         }
 
         // Snapshot: an element without its own label takes the catalog name as it is now, so the immutable version never
@@ -1296,7 +1319,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         var catalogFields = snapshot.CatalogFields;
         var canonical = snapshot.Canonical;
         var currentVersion = versions.FirstOrDefault(v => v.VersionNumber == currentNumber);
-        if (currentVersion is not null && FormLayoutCodec.Serialize(FormLayoutCodec.Parse(currentVersion.LayoutJson)) == canonical)
+        if (currentVersion is not null && SameAsPublished(currentVersion, canonical))
         {
             throw new BusinessException("NO_DRAFT_CHANGES", 409, "the draft is identical to the current published version; nothing to publish");
         }
@@ -1331,9 +1354,12 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         draft.UpdatedOn = now;
         draft.UpdatedByUserId = context.LocalUserId;
         // Phase C9 M2 (WP-4): the semantic change summary of this version against the previous one (counts only; never labels or values).
-        var published = FormLayoutComparison.Compare(currentVersion is null ? null : FormLayoutCodec.Parse(currentVersion.LayoutJson), FormLayoutCodec.Parse(canonical));
+        var previousLayout = currentVersion is null ? null : FormLayoutCodec.Parse(currentVersion.LayoutJson);
+        var publishedLayout = FormLayoutCodec.Parse(canonical);
+        var published = FormLayoutComparison.Compare(previousLayout, publishedLayout);
         AuditRecorder.Record(scope, context, clock, AuditCategories.Form, AuditActions.FormVersionPublished, "immutable form version published", formDefinitionId: formDefinitionId, targetEntityType: "form_version", targetEntityId: version.FormVersionId,
             metadata: new { versionNumber = version.VersionNumber, changeReason = version.ChangeReason, elements = layout.Elements.Count(), addedElements = published.AddedCount, removedElements = published.RemovedCount, behaviourChanges = published.BehaviourChangeCount, presentationChanges = published.PresentationChangeCount });
+        RecordTranslationsPublished(scope, context, formDefinitionId, version, previousLayout, publishedLayout);
         // A failed or ambiguous commit is not followed by a withdrawal here (the commit may have succeeded): the staged publication stays
         // pending - field search on the form stays closed - until recovery decides under the publication lock.
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -1362,7 +1388,9 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             scope.AddDraft(draft);
         }
 
-        draft.LayoutJson = FormLayoutCodec.Serialize(FormLayoutCodec.Parse(source.LayoutJson) with { LayoutSchemaVersion = FormLayout.CurrentSchemaVersion });
+        // Phase C14: the version's option-label translations move back into the draft's optionTranslations (WP-0 §3.4), so draft ->
+        // publish -> restore -> draft round-trips every translation; a v1/v2 version becomes a v3 draft (texts normalized to NFC).
+        draft.LayoutJson = CanonicalCurrent(FormLayoutCodec.ToCurrentVersion(RestoreOptionTranslations(FormLayoutCodec.Parse(source.LayoutJson))));
         draft.LayoutSchemaVersion = FormLayout.CurrentSchemaVersion;
         draft.BasedOnFormVersionId = source.FormVersionId;
         draft.DraftRevision++;
@@ -1390,7 +1418,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         if (!KeyPattern().IsMatch(request.RelationshipDefinitionKey ?? string.Empty) || string.IsNullOrWhiteSpace(request.RelationshipDisplayName) || request.RelationshipDisplayName.Length > 200
             || request.MinimumChildCount < 0 || request.MaximumChildCount is < 1 or > 250 || request.MinimumChildCount > request.MaximumChildCount || request.ChildFormDefinitionId == parentFormDefinitionId)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "snake_case key, display name, 0 <= min <= max <= 250 and a different child form are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "snake_case key, display name, 0 <= min <= max <= 250 and a different child form are required") { Reason = ErrorReason.Of("RELATIONSHIP_DEFINITION_INVALID").Number("maxCount", 250) };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -1429,7 +1457,8 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         scope.AddRelationshipDefinition(definition);
         AuditRecorder.Record(scope, context, clock, AuditCategories.Form, AuditActions.FormDraftUpdated, "related form list defined", formDefinitionId: parentFormDefinitionId, targetEntityType: "form_relationship_definition", targetEntityId: definition.FormRelationshipDefinitionId, metadata: new { key = definition.RelationshipDefinitionKey, childFormDefinitionId = child.FormDefinitionId });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return ToRelationship(definition, child.FormDefinitionName);
+        var childTranslations = await FormNameTranslationProjection.LoadAsync(scope, context.OrganizationId, [child], cancellationToken).ConfigureAwait(false);
+        return ToRelationship(definition, child, childTranslations);
     }
 
     private static bool Reaches(IReadOnlyList<FormRelationshipDefinition> all, Guid from, Guid target)
@@ -1467,7 +1496,9 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         }
     }
 
-    private static async Task ValidateLayoutReferencesAsync(IBusinessScope scope, RequestContext context, Guid formDefinitionId, FormLayout layout, CancellationToken cancellationToken)
+    /// <param name="draftSave">Phase C14: a draft save refuses option translations of options the field does not have and translations on
+    /// draft option snapshot entries; publishing (and its preview) tolerates translations of options that left the catalog and drops them.</param>
+    private static async Task ValidateLayoutReferencesAsync(IBusinessScope scope, RequestContext context, Guid formDefinitionId, FormLayout layout, CancellationToken cancellationToken, bool draftSave = false)
     {
         var fields = (await scope.GetFieldDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(f => f.FieldDefinitionId);
         var relationships = (await scope.GetRelationshipDefinitionsAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.FormRelationshipDefinitionId);
@@ -1478,12 +1509,12 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             {
                 if (!fields.TryGetValue(fieldId, out var field))
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, "layout references a field that does not belong to this form");
+                    throw new BusinessException("LAYOUT_INVALID", 422, "layout references a field that does not belong to this form") { Reason = ErrorReason.Of("FIELD_NOT_IN_FORM") };
                 }
 
                 if (element.Kind == LayoutElementKinds.DocumentCollection != (field.FieldDataType == FieldDataTypes.File))
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, $"field '{field.FieldKey}' control does not match its data type");
+                    throw new BusinessException("LAYOUT_INVALID", 422, $"field '{field.FieldKey}' control does not match its data type") { Reason = ErrorReason.Of("CONTROL_KIND_MISMATCH").Key("fieldKey", field.FieldKey) };
                 }
 
                 var expectedControls = field.FieldDataType switch
@@ -1500,16 +1531,17 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
                 };
                 if (!expectedControls.Contains(element.Control, StringComparer.Ordinal))
                 {
-                    throw new BusinessException("LAYOUT_INVALID", 422, $"control '{element.Control}' is incompatible with {field.FieldDataType} field '{field.FieldKey}'");
+                    throw new BusinessException("LAYOUT_INVALID", 422, $"control '{element.Control}' is incompatible with {field.FieldDataType} field '{field.FieldKey}'") { Reason = ErrorReason.Of("CONTROL_INCOMPATIBLE").Key("fieldKey", field.FieldKey).Code("control", element.Control).Code("dataType", field.FieldDataType) };
                 }
 
                 ValidateRuleCompatibility(element.Validation, field);
                 ValidateOptionSettings(element, field, optionsByField.GetValueOrDefault(field.FieldDefinitionId) ?? []);
+                ValidateOptionTranslations(element, field, optionsByField.GetValueOrDefault(field.FieldDefinitionId) ?? [], draftSave);
             }
 
             if (element.FormRelationshipDefinitionId is { } relId && !relationships.ContainsKey(relId))
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, "layout references a relationship that does not belong to this form");
+                throw new BusinessException("LAYOUT_INVALID", 422, "layout references a relationship that does not belong to this form") { Reason = ErrorReason.Of("RELATIONSHIP_NOT_IN_FORM") };
             }
         }
 
@@ -1524,7 +1556,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         {
             if (element.DefaultOptionKeys is { Count: > 0 } || element.Options is not null)
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': default selections and option snapshots apply to dropdown fields only");
+                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': default selections and option snapshots apply to dropdown fields only") { Reason = ErrorReason.Of("OPTION_SETTINGS_NOT_DROPDOWN").Key("fieldKey", field.FieldKey) };
             }
 
             return;
@@ -1533,7 +1565,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         var defaults = element.DefaultOptionKeys ?? [];
         if (defaults.Count > 1 && field.OptionSelectionMode != OptionSelectionModes.Multiple)
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}' is a single-select dropdown; it can have only one default selection");
+            throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}' is a single-select dropdown; it can have only one default selection") { Reason = ErrorReason.Of("DEFAULT_SELECTION_SINGLE").Key("fieldKey", field.FieldKey) };
         }
 
         foreach (var key in defaults)
@@ -1541,18 +1573,18 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             var option = options.FirstOrDefault(o => o.OptionKey == key);
             if (option is null)
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': the default '{key}' is not an option of this field");
+                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': the default '{key}' is not an option of this field") { Reason = ErrorReason.Of("DEFAULT_OPTION_UNKNOWN").Key("fieldKey", field.FieldKey).Key("optionKey", key) };
             }
 
             if (!option.IsActive)
             {
-                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': the default '{key}' is deactivated; choose an active option");
+                throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}': the default '{key}' is deactivated; choose an active option") { Reason = ErrorReason.Of("DEFAULT_OPTION_INACTIVE").Key("fieldKey", field.FieldKey).Key("optionKey", key) };
             }
         }
 
         if (element.Validation.Required && !options.Any(o => o.IsActive))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}' is required but has no active option to choose");
+            throw new BusinessException("LAYOUT_INVALID", 422, $"'{field.FieldKey}' is required but has no active option to choose") { Reason = ErrorReason.Of("REQUIRED_WITHOUT_ACTIVE_OPTION").Key("fieldKey", field.FieldKey) };
         }
     }
 
@@ -1568,17 +1600,17 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         var isDate = field.FieldDataType is FieldDataTypes.Date or FieldDataTypes.DateTime;
         if (!isText && (rules.MinLength is not null || rules.MaxLength is not null || rules.Pattern is not null))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, $"length and pattern rules apply only to String fields; '{field.FieldKey}' is {field.FieldDataType}");
+            throw new BusinessException("LAYOUT_INVALID", 422, $"length and pattern rules apply only to String fields; '{field.FieldKey}' is {field.FieldDataType}") { Reason = ErrorReason.Of("RULE_TYPE_MISMATCH").Key("fieldKey", field.FieldKey).Code("dataType", field.FieldDataType).Code("ruleKind", "length") };
         }
 
         if (!isNumber && (rules.Minimum is not null || rules.Maximum is not null))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, $"minimum and maximum rules apply only to Integer and Decimal fields; '{field.FieldKey}' is {field.FieldDataType}");
+            throw new BusinessException("LAYOUT_INVALID", 422, $"minimum and maximum rules apply only to Integer and Decimal fields; '{field.FieldKey}' is {field.FieldDataType}") { Reason = ErrorReason.Of("RULE_TYPE_MISMATCH").Key("fieldKey", field.FieldKey).Code("dataType", field.FieldDataType).Code("ruleKind", "range") };
         }
 
         if (!isDate && (rules.MinDate is not null || rules.MaxDate is not null))
         {
-            throw new BusinessException("LAYOUT_INVALID", 422, $"earliest and latest date rules apply only to Date and DateTime fields; '{field.FieldKey}' is {field.FieldDataType}");
+            throw new BusinessException("LAYOUT_INVALID", 422, $"earliest and latest date rules apply only to Date and DateTime fields; '{field.FieldKey}' is {field.FieldDataType}") { Reason = ErrorReason.Of("RULE_TYPE_MISMATCH").Key("fieldKey", field.FieldKey).Code("dataType", field.FieldDataType).Code("ruleKind", "date") };
         }
     }
 
@@ -1596,20 +1628,22 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
 
                     if (element.FieldDefinitionId is { } fieldId && fields.TryGetValue(fieldId, out var field))
                     {
-                        return element with { Label = field.FieldDisplayName };
+                        return element with { Label = FormLayoutCodec.Nfc(field.FieldDisplayName) };
                     }
 
-                    return element.FormRelationshipDefinitionId is { } relId && relationships.TryGetValue(relId, out var relationship) ? element with { Label = relationship.RelationshipDisplayName } : element;
+                    return element.FormRelationshipDefinitionId is { } relId && relationships.TryGetValue(relId, out var relationship) ? element with { Label = FormLayoutCodec.Nfc(relationship.RelationshipDisplayName) } : element;
                 }).Select(element =>
                 {
                     // The published version declares each field's classification/protection as of publish (ADR-PB-004).
                     if (element.FieldDefinitionId is { } fieldId && fields.TryGetValue(fieldId, out var field))
                     {
-                        var snapshot = element with { Protection = new LayoutProtection(field.FieldClassification, field.FieldProtectionMode) };
+                        // Phase C14: the draft's option translations are copied onto the snapshot entries (inactive options included) and
+                        // dropped for options no longer in the catalog; the published element carries no optionTranslations.
+                        var snapshot = element with { Protection = new LayoutProtection(field.FieldClassification, field.FieldProtectionMode), OptionTranslations = null };
                         // A dropdown's published version carries the options as they were at publish (ids, keys, labels, order,
                         // availability), so the version renders the same way after the catalog changes.
                         return field.FieldDataType == FieldDataTypes.Option
-                            ? snapshot with { Options = (options?.GetValueOrDefault(fieldId) ?? []).OrderBy(o => o.OptionSortOrder).ThenBy(o => o.OptionKey, StringComparer.Ordinal).Select(o => new LayoutOption(o.FieldOptionId, o.OptionKey, o.OptionDisplayText.Replace("<", string.Empty, StringComparison.Ordinal).Replace(">", string.Empty, StringComparison.Ordinal), o.OptionSortOrder, o.IsActive)).ToList() }
+                            ? snapshot with { Options = (options?.GetValueOrDefault(fieldId) ?? []).OrderBy(o => o.OptionSortOrder).ThenBy(o => o.OptionKey, StringComparer.Ordinal).Select(o => new LayoutOption(o.FieldOptionId, o.OptionKey, SnapshotOptionLabel(o.OptionDisplayText), o.OptionSortOrder, o.IsActive, element.OptionTranslations?.GetValueOrDefault(o.FieldOptionId) is { Count: > 0 } translated ? translated : null)).ToList() }
                             : snapshot;
                     }
 
@@ -1618,13 +1652,15 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             }).ToList(),
         };
 
-    private static FormDefinitionSummaryResponse Summary(FormDefinition d, FormVersion? current, bool hasDraft, bool canDesign, bool canCreate) =>
-        new(d.FormDefinitionId, d.FormDefinitionName, d.FormDefinitionDescription, d.LifecycleStatus, current?.VersionNumber, current?.FormVersionId, hasDraft, canDesign, canCreate, d.ModifiedOn, d.FormDefinitionRevision, d.VersionBehavior);
+    private static FormDefinitionSummaryResponse Summary(FormDefinition d, FormVersion? current, bool hasDraft, bool canDesign, bool canCreate, IReadOnlyDictionary<string, FormNameTranslationResponse>? nameTranslations) =>
+        new(d.FormDefinitionId, d.FormDefinitionName, d.FormDefinitionDescription, d.LifecycleStatus, current?.VersionNumber, current?.FormVersionId, hasDraft, canDesign, canCreate, d.ModifiedOn, d.FormDefinitionRevision, d.VersionBehavior,
+            d.NameSourceLanguageCode, nameTranslations ?? FormNameTranslationProjection.ToReadMap(d, []));
 
     private static FormVersionResponse ToVersion(FormVersion v) => new(v.FormVersionId, v.VersionNumber, v.LayoutSchemaVersion, v.LayoutJson, v.ChangeReason, v.RestoredFromFormVersionId, v.PublishedOn, v.PublishedByUserId);
 
-    private static RelationshipDefinitionResponse ToRelationship(FormRelationshipDefinition r, string childName) =>
-        new(r.FormRelationshipDefinitionId, r.ParentFormDefinitionId, r.ChildFormDefinitionId, childName, r.RelationshipDefinitionKey, r.RelationshipDisplayName, r.MinimumChildCount, r.MaximumChildCount, r.LifecycleStatus);
+    private static RelationshipDefinitionResponse ToRelationship(FormRelationshipDefinition r, FormDefinition? child, IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, FormNameTranslationResponse>> nameTranslations) =>
+        new(r.FormRelationshipDefinitionId, r.ParentFormDefinitionId, r.ChildFormDefinitionId, child?.FormDefinitionName ?? string.Empty, r.RelationshipDefinitionKey, r.RelationshipDisplayName, r.MinimumChildCount, r.MaximumChildCount, r.LifecycleStatus,
+            child?.NameSourceLanguageCode, child is null ? null : nameTranslations.GetValueOrDefault(child.FormDefinitionId));
 
     public static List<FieldDefinitionResponse> ToFieldResponses(IReadOnlyList<FieldDefinition> fields, IReadOnlyList<FieldOption> options)
     {

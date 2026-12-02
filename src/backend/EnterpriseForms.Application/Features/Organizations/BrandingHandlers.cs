@@ -39,18 +39,23 @@ public sealed class BrandingHandlers(IBusinessStore store, IAuthorizationAuthori
         await RequireOrganizationOwnerAsync(context, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(request.OrganizationDisplayName) || request.OrganizationDisplayName.Length > 200 || (request.LogoAlternativeText?.Length ?? 0) > 200)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "organization display name (max 200) is required");
+            throw new BusinessException("INVALID_REQUEST", 422, "organization display name (max 200) is required") { Reason = ErrorReason.Of("ORGANIZATION_NAME_INVALID").Number("maxLength", 200) };
         }
 
         if (!AllowedScales.Contains(request.OrganizationDefaultTextScalePercent) || request.OrganizationColorMode is not ("Light" or "Dark"))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "text scale must be one of 100, 112.5, 125, 150 and color mode Light or Dark");
+            throw new BusinessException("INVALID_REQUEST", 422, "text scale must be one of 100, 112.5, 125, 150 and color mode Light or Dark") { Reason = ErrorReason.Of("UI_PREFERENCE_INVALID") };
         }
 
         var failures = ThemeContrast.Validate(request.PrimaryButtonBackgroundColor, request.PrimaryButtonForegroundColor, request.SecondaryButtonBackgroundColor, request.SecondaryButtonForegroundColor, request.SecondaryButtonBorderColor, request.OrganizationColorMode);
         if (failures.Count > 0)
         {
-            throw new BusinessException("THEME_CONTRAST_FAILED", 422, "theme rejected: " + string.Join("; ", failures));
+            // C14: the first failing pair as a reason (stable pair key and the decimal ratios); the English list stays as the diagnostic detail.
+            var first = ThemeContrast.ValidatePairs(request.PrimaryButtonBackgroundColor, request.PrimaryButtonForegroundColor, request.SecondaryButtonBackgroundColor, request.SecondaryButtonForegroundColor, request.SecondaryButtonBorderColor, request.OrganizationColorMode)[0];
+            throw new BusinessException("THEME_CONTRAST_FAILED", 422, "theme rejected: " + string.Join("; ", failures))
+            {
+                Reason = ErrorReason.Of("CONTRAST_PAIR_BELOW_MINIMUM").Code("pairKey", first.PairKey).DecimalNumber("ratio", Math.Round((decimal)first.Ratio, 2)).DecimalNumber("required", (decimal)first.Required).Number("failedPairCount", failures.Count),
+            };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -93,7 +98,7 @@ public sealed class BrandingHandlers(IBusinessStore store, IAuthorizationAuthori
         await RequireOrganizationOwnerAsync(context, cancellationToken).ConfigureAwait(false);
         if (png.Length is < 8 or > 2 * 1024 * 1024 || !png.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "logo must be a PNG of at most 2 MiB");
+            throw new BusinessException("INVALID_REQUEST", 422, "logo must be a PNG of at most 2 MiB") { Reason = ErrorReason.Of("LOGO_INVALID").Number("maxMebibytes", 2) };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -134,7 +139,7 @@ public sealed class BrandingHandlers(IBusinessStore store, IAuthorizationAuthori
         if (request.TextScalePreferenceMode is not ("OrganizationDefault" or "BrowserDefault" or "Explicit") || (request.TextScalePreferenceMode == "Explicit") != request.ExplicitTextScalePercent.HasValue
             || (request.ExplicitTextScalePercent is { } s && !AllowedScales.Contains(s)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "mode must be OrganizationDefault, BrowserDefault or Explicit (with an allowed scale)");
+            throw new BusinessException("INVALID_REQUEST", 422, "mode must be OrganizationDefault, BrowserDefault or Explicit (with an allowed scale)") { Reason = ErrorReason.Of("TEXT_SCALE_MODE_INVALID") };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -226,6 +231,9 @@ public sealed class BrandingHandlers(IBusinessStore store, IAuthorizationAuthori
     }
 }
 
+/// <summary>C14: one failing contrast pair: its stable key, English description (deprecated as display text), ratio and required ratio.</summary>
+public sealed record ContrastPairFailure(string PairKey, string Description, double Ratio, double Required);
+
 /// <summary>WCAG 2.x contrast rules shared with the frontend design-tokens package (same algorithm, same thresholds).</summary>
 public static class ThemeContrast
 {
@@ -233,7 +241,7 @@ public static class ThemeContrast
     {
         if (string.IsNullOrWhiteSpace(hex) || !System.Text.RegularExpressions.Regex.IsMatch(hex, "^#[0-9a-fA-F]{6}$"))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "colours must be #RRGGBB");
+            throw new BusinessException("INVALID_REQUEST", 422, "colours must be #RRGGBB") { Reason = ErrorReason.Of("COLOUR_FORMAT_INVALID") };
         }
 
         return hex.ToUpperInvariant();
@@ -246,26 +254,36 @@ public static class ThemeContrast
         return (Math.Max(f, b) + 0.05) / (Math.Min(f, b) + 0.05);
     }
 
-    public static List<string> Validate(string primaryBg, string primaryFg, string secondaryBg, string secondaryFg, string secondaryBorder, string colorMode)
+    /// <summary>The failing pairs as English diagnostics (deprecated as display text; see <see cref="ValidatePairs"/>).</summary>
+    public static List<string> Validate(string primaryBg, string primaryFg, string secondaryBg, string secondaryFg, string secondaryBorder, string colorMode) =>
+        ValidatePairs(primaryBg, primaryFg, secondaryBg, secondaryFg, secondaryBorder, colorMode)
+            .Select(f => $"{f.Description} {f.Ratio.ToString("0.00", CultureInfo.InvariantCulture)}:1 < {f.Required.ToString("0.0", CultureInfo.InvariantCulture)}:1").ToList();
+
+    /// <summary>C14: the stable keys of the checked pairs, in check order (the client labels them from its catalog).</summary>
+    public static IReadOnlyList<string> PairKeys { get; } =
+        ["primaryButtonText", "primaryButtonBoundarySurface", "primaryButtonBoundaryPage", "secondaryButtonText", "secondaryButtonBorderSurface", "secondaryButtonBorderBackground"];
+
+    /// <summary>C14: the failing pairs with their stable pair key (one of <see cref="PairKeys"/>), ratio and required ratio, in check order.</summary>
+    public static List<ContrastPairFailure> ValidatePairs(string primaryBg, string primaryFg, string secondaryBg, string secondaryFg, string secondaryBorder, string colorMode)
     {
         var page = colorMode == "Dark" ? "#0F172A" : "#F8FAFC";
         var surface = colorMode == "Dark" ? "#1E293B" : "#FFFFFF";
-        var failures = new List<string>();
-        void Check(string name, string fg, string bg, double required)
+        var failures = new List<ContrastPairFailure>();
+        void Check(string pairKey, string name, string fg, string bg, double required)
         {
             var ratio = Ratio(Normalize(fg), Normalize(bg));
             if (ratio + 1e-9 < required)
             {
-                failures.Add($"{name} {ratio.ToString("0.00", CultureInfo.InvariantCulture)}:1 < {required.ToString("0.0", CultureInfo.InvariantCulture)}:1");
+                failures.Add(new ContrastPairFailure(pairKey, name, ratio, required));
             }
         }
 
-        Check("primary button text", primaryFg, primaryBg, 4.5);
-        Check("primary button boundary on surface", primaryBg, surface, 3.0);
-        Check("primary button boundary on page", primaryBg, page, 3.0);
-        Check("secondary button text", secondaryFg, secondaryBg, 4.5);
-        Check("secondary button border on surface", secondaryBorder, surface, 3.0);
-        Check("secondary button border on its background", secondaryBorder, secondaryBg, 3.0);
+        Check("primaryButtonText", "primary button text", primaryFg, primaryBg, 4.5);
+        Check("primaryButtonBoundarySurface", "primary button boundary on surface", primaryBg, surface, 3.0);
+        Check("primaryButtonBoundaryPage", "primary button boundary on page", primaryBg, page, 3.0);
+        Check("secondaryButtonText", "secondary button text", secondaryFg, secondaryBg, 4.5);
+        Check("secondaryButtonBorderSurface", "secondary button border on surface", secondaryBorder, surface, 3.0);
+        Check("secondaryButtonBorderBackground", "secondary button border on its background", secondaryBorder, secondaryBg, 3.0);
         return failures;
     }
 

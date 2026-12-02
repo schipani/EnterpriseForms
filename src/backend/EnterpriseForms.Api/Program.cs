@@ -40,7 +40,8 @@ public sealed class Program
         var builder = WebApplication.CreateBuilder(args);
         EnterpriseForms.Api.Features.Platform.TestStackIdentityEndpoints.RefuseOutsideTesting(builder.Configuration, builder.Environment);
 
-        builder.Services.AddProblemDetails();
+        // C14 (OD-C14-12 B): framework-produced problems (binding, 401/403/404/405/413/415/429, unhandled 500) get stable codes.
+        builder.Services.AddProblemDetails(FrameworkProblemDetails.Configure);
         builder.Services.AddExceptionHandler<BusinessProblemHandler>();
         builder.Services.AddOpenApi(ApiVersions.V1DocumentName, options =>
         {
@@ -53,6 +54,7 @@ public sealed class Program
                 document.Servers = [];
                 return Task.CompletedTask;
             });
+            options.AddReasonExtensions(); // C14: reason and reason_parameters in the ProblemDetails schema
         });
 
         builder.Services.AddTrustAuthorityReadinessProbe(builder.Configuration);

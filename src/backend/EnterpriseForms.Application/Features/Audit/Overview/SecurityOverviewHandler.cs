@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
@@ -22,6 +23,13 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
     public static readonly IReadOnlyList<string> Sections = [Gate, Commands, Archive, Coverage];
 
     public const string FormNameStatement = "Form names are the business directory's current names; fields are identified by id only.";
+
+    // C14: stable codes of the section statements (the Authority's and this handler's English statements stay as deprecated fallbacks).
+    public const string ListStatementCode = "SECURITY_COMMANDS_UNRESOLVED_LIST";
+    public const string ArchiveStatementCode = "SECURITY_ARCHIVE_LOCAL_RECEIPTS_ONLY";
+    public const string CoverageStatementCode = "SECURITY_COVERAGE_CURRENT_DECISIONS";
+    public const string StalenessStatementCode = "SECURITY_COVERAGE_STALENESS_ORGANIZATION_WIDE";
+    public const string FormNameStatementCode = "SECURITY_COVERAGE_FORM_NAMES_FROM_DIRECTORY";
 
     /// <summary>The section path value, or 404 for anything else (no section name is reflected).</summary>
     public static string Normalize(string? section) =>
@@ -63,7 +71,7 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
                 404 or 403 => section == Archive
                     ? new BusinessException("SECURITY_ADMINISTRATION_FORBIDDEN", 403, "archive health is available to Security Administrators and Security Auditors")
                     : new BusinessException("SECURITY_ADMINISTRATION_FORBIDDEN", 403, "this section is available to Security Administrators"),
-                422 => new BusinessException("INVALID_REQUEST", 422, "this section request is not valid"),
+                422 => new BusinessException("INVALID_REQUEST", 422, "this section request is not valid") { Reason = ErrorReason.Of("SECTION_REQUEST_INVALID") },
                 429 => new BusinessException("RATE_LIMITED", 429, "too many requests; wait a moment and try again"),
                 _ => new BusinessException("AUTHORITY_UNAVAILABLE", 503, "the authorization authority is unavailable; this section cannot be shown"),
             };
@@ -88,18 +96,25 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
         c.OldestUnresolvedAgeSeconds,
         [.. c.Commands.Select(x => new SecurityOverviewCommandResponse(x.CommandKind, x.CommandState, x.CommittedAuthorizationRevision, x.CreatedOn, x.AgeSeconds))],
         c.ListLimit,
-        c.ListStatement);
+        c.ListStatement,
+        ListStatementCode,
+        new Dictionary<string, object>(StringComparer.Ordinal) { ["listLimit"] = c.ListLimit });
 
     private static SecurityOverviewArchiveResponse ArchiveOf(AuthorityOverviewArchive a) => new(
         [.. a.Streams.Select(s => new SecurityOverviewArchiveStreamResponse(s.StreamName, s.PendingCount, s.AnchoredCount, s.VerificationFailedCount, s.OldestPendingCreatedOn, s.OldestPendingAgeSeconds, s.LastAnchoredOn))],
-        a.ArchiveStatement);
+        a.ArchiveStatement,
+        ArchiveStatementCode);
 
     private async Task<SecurityCoverageResponse> CoverageAsync(RequestContext context, AuthoritySecurityCoverage coverage, CancellationToken cancellationToken)
     {
         Dictionary<Guid, string> forms;
+        IReadOnlyDictionary<Guid, LocalizedFormName> localized;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            forms = (await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(f => f.FormDefinitionId, f => f.FormDefinitionName);
+            var definitions = await scope.GetFormDefinitionsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+            forms = definitions.ToDictionary(f => f.FormDefinitionId, f => f.FormDefinitionName);
+            // C14: translations only for the forms of the decisions the Authority returned to this caller.
+            localized = await FormNameLocalization.LoadAsync(scope, context.OrganizationId, definitions, coverage.Decisions.Select(d => d.FormDefinitionId), cancellationToken).ConfigureAwait(false);
         }
 
         var decisions = coverage.Decisions.Select(d => new SecurityCoverageDecisionResponse(
@@ -112,8 +127,10 @@ public sealed class SecurityOverviewHandler(IBusinessStore store, ISecurityOverv
             d.AttestationState,
             d.Attestation is not { } a ? null : new SecurityCoverageAttestationResponse(a.AttestationId, a.AttestationComplete, a.AttestationIncompleteReasonCode, a.ExpectedRecordCount, a.AcceptedRecordCount,
                 a.CompliantRecordCount, a.PendingCreationRecordCount, a.QuarantinedRecordCount, a.UnverifiedRecordCount, a.NotYetCensusedRecordCount, a.RetiredRecordCount, a.RetainedHistoryRevisionCount,
-                a.AuditJournalRevision, a.AttestedContentIntegrityRevision, a.AttestedOn))).ToList();
+                a.AuditJournalRevision, a.AttestedContentIntegrityRevision, a.AttestedOn),
+            localized.GetValueOrDefault(d.FormDefinitionId)?.SourceLanguage, localized.GetValueOrDefault(d.FormDefinitionId)?.Translations)).ToList();
         return new SecurityCoverageResponse(coverage.RegisteredFormCount, coverage.DecisionCount, coverage.AttestedCompleteDecisionCount, coverage.MissingDecisionCount, coverage.StaleDecisionCount,
-            coverage.OrganizationContentIntegrityRevision, decisions, coverage.CoverageStatement, coverage.StalenessStatement, FormNameStatement);
+            coverage.OrganizationContentIntegrityRevision, decisions, coverage.CoverageStatement, coverage.StalenessStatement, FormNameStatement,
+            CoverageStatementCode, StalenessStatementCode, FormNameStatementCode);
     }
 }

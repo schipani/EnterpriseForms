@@ -2,6 +2,7 @@ import { findElement } from "@enterpriseforms/form-designer";
 import { serializeLayout, type FormLayout } from "@enterpriseforms/form-renderer";
 import { Button, Dialog } from "@enterpriseforms/ui";
 import { useState } from "react";
+import { useText } from "../i18n";
 import { FieldProperties, RelatedListProperties, type DesignerInspectorProps } from "./DesignerInspector";
 
 export interface FieldConfigModalProps extends DesignerInspectorProps {
@@ -24,6 +25,7 @@ export interface FieldConfigModalProps extends DesignerInspectorProps {
  * since they were never part of the draft layout.
  */
 export function FieldConfigModal({ open, configKey, initialTab, onClose, ...rest }: FieldConfigModalProps) {
+  const t = useText();
   const [draftLayout, setDraftLayout] = useState<FormLayout>(rest.layout);
   const [tab, setTab] = useState(initialTab);
   const position = findElement(draftLayout, configKey);
@@ -33,7 +35,7 @@ export function FieldConfigModal({ open, configKey, initialTab, onClose, ...rest
   const apply = () => {
     if (dirty) {
       rest.onChange(draftLayout);
-      rest.announce("Field configuration applied");
+      rest.announce(t("designer.config.applied"));
     }
     onClose();
   };
@@ -41,15 +43,15 @@ export function FieldConfigModal({ open, configKey, initialTab, onClose, ...rest
   if (!position) {
     // The field left the layout while the modal was open (e.g. undo elsewhere, or removed from another tab/window).
     return (
-      <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())} title="Configure field" size="large" footer={<Button onClick={close}>Close</Button>}>
-        <p className="text-sm text-muted">This field is no longer on the layout.</p>
+      <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())} title={t("designer.config.titleGone")} size="large" footer={<Button onClick={close}>{t("designer.optionLists.close")}</Button>}>
+        <p className="text-sm text-muted">{t("designer.config.notOnLayout")}</p>
       </Dialog>
     );
   }
 
   const element = position.element;
   const field = element.kind === "relatedFormList" ? undefined : rest.fields.find((candidate) => candidate.fieldDefinitionId === element.fieldDefinitionId);
-  const label = element.kind === "relatedFormList" ? element.label || "related list" : field?.fieldDisplayName ?? "field";
+  const label = element.kind === "relatedFormList" ? element.label || t("designer.inspector.relatedListName") : (field?.fieldDisplayName ?? t("designer.config.fieldName"));
   const scoped: DesignerInspectorProps = { ...rest, layout: draftLayout, onChange: setDraftLayout };
 
   const body =
@@ -58,23 +60,23 @@ export function FieldConfigModal({ open, configKey, initialTab, onClose, ...rest
     ) : field ? (
       <FieldProperties {...scoped} element={element} field={field} sectionIndex={position.sectionIndex} index={position.index} tab={tab} setTab={setTab} />
     ) : (
-      <p className="text-sm text-muted">This placement refers to a field that is not in this form's catalog. Remove it from the layout.</p>
+      <p className="text-sm text-muted">{t("designer.inspector.unknownFieldBody")}</p>
     );
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => (next ? undefined : close())}
-      title={`Configure ${label}`}
-      description="Apply Changes saves your edits to the draft layout; Escape, the close button and Cancel discard them. Security & Encryption and catalog-name changes save immediately and are not affected by Cancel."
+      title={t("designer.config.title", { name: label })}
+      description={t("designer.config.description")}
       size="large"
       footer={
         <>
           <Button variant="secondary" onClick={close}>
-            Cancel
+            {t("designer.config.cancel")}
           </Button>
           <Button onClick={apply} disabled={!rest.canDesign}>
-            Apply Changes
+            {t("designer.config.apply")}
           </Button>
         </>
       }

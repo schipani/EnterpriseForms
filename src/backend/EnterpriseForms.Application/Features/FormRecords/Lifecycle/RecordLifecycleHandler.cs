@@ -30,7 +30,7 @@ public sealed class RecordLifecycleHandler(VerifiedRecordReader reader, IBusines
         ArgumentNullException.ThrowIfNull(request);
         if (!RecordLifecycle.Transitions.Contains(transition, StringComparer.Ordinal))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "unknown lifecycle transition");
+            throw new BusinessException("INVALID_REQUEST", 422, "unknown lifecycle transition") { Reason = ErrorReason.Of("LIFECYCLE_TRANSITION_UNKNOWN") };
         }
 
         // Verified read with the Edit action: the Authority's own read/edit decision and a complete-projection verification.
@@ -176,12 +176,12 @@ public sealed class RecordLifecycleHandler(VerifiedRecordReader reader, IBusines
         var text = reason?.Trim();
         if (transition == RecordLifecycle.Reopen && string.IsNullOrEmpty(text))
         {
-            throw new BusinessException("REASON_REQUIRED", 422, "a reason is required to reopen a submitted record");
+            throw new BusinessException("REASON_REQUIRED", 422, "a reason is required to reopen a submitted record") { Reason = ErrorReason.Of("REOPEN_REASON_REQUIRED") };
         }
 
         if (text is { Length: > RecordLifecycle.MaximumReasonLength })
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"the reason can be at most {RecordLifecycle.MaximumReasonLength} characters");
+            throw new BusinessException("INVALID_REQUEST", 422, $"the reason can be at most {RecordLifecycle.MaximumReasonLength} characters") { Reason = ErrorReason.Of("REASON_TOO_LONG").Number("maxLength", RecordLifecycle.MaximumReasonLength) };
         }
 
         return string.IsNullOrEmpty(text) ? null : text;

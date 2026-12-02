@@ -1,13 +1,14 @@
+import { langAttributes, uiText, useRenderedLanguage } from "@enterpriseforms/i18n";
 import * as RadixCheckbox from "@radix-ui/react-checkbox";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { errorTextClass, helpTextClass } from "./Field";
 
 export interface CheckboxProps {
-  label: string;
+  label: ReactNode;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
-  helpText?: string | undefined;
-  error?: string | undefined;
+  helpText?: ReactNode | undefined;
+  error?: ReactNode | undefined;
   disabled?: boolean | undefined;
   required?: boolean | undefined;
   name?: string | undefined;
@@ -18,6 +19,8 @@ export interface CheckboxProps {
 /** Obvious checked state (ADR-PB-014): black fill plus a white check mark inside a 44px row, never color alone. */
 export function Checkbox({ label, checked, onCheckedChange, helpText, error, disabled, required, name, describedBy: extraDescribedBy }: CheckboxProps) {
   const id = useId();
+  const t = uiText.useText();
+  const language = useRenderedLanguage();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const describedBy = [helpText ? helpId : null, error ? errorId : null, extraDescribedBy ?? null].filter(Boolean).join(" ") || undefined;
@@ -43,16 +46,21 @@ export function Checkbox({ label, checked, onCheckedChange, helpText, error, dis
         </RadixCheckbox.Root>
         <label htmlFor={id} className="text-label font-medium text-body">
           {label}
-          {required ? <span className="sr-only"> (required)</span> : null}
+          {required ? (
+            <span className="sr-only" {...langAttributes(language)}>
+              {" "}
+              {t("ui.field.required")}
+            </span>
+          ) : null}
         </label>
       </div>
       {helpText ? (
-        <p id={helpId} className={`pl-9 ${helpTextClass}`}>
+        <p id={helpId} className={`ps-9 ${helpTextClass}`}>
           {helpText}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} role="alert" className={`pl-9 ${errorTextClass}`}>
+        <p id={errorId} role="alert" className={`ps-9 ${errorTextClass}`}>
           {error}
         </p>
       ) : null}

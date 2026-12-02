@@ -1221,6 +1221,7 @@
           "refusalDetail",
           "statementSha256",
           "evidenceAssurance",
+          "evidenceAssuranceMode",
           "correlationId"
         ],
         "type": "object",
@@ -1270,9 +1271,31 @@
           "evidenceAssurance": {
             "type": "string"
           },
+          "evidenceAssuranceMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "correlationId": {
             "type": "string",
             "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodedText": {
+        "required": [
+          "code",
+          "parameters"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object"
           }
         },
         "additionalProperties": false
@@ -1288,6 +1311,7 @@
           "activeOperatorCount",
           "authenticationMode",
           "evidenceAssurance",
+          "evidenceAssuranceMode",
           "environmentNotice",
           "csrfToken",
           "idleExpiresOn",
@@ -1331,6 +1355,12 @@
           "evidenceAssurance": {
             "type": "string"
           },
+          "evidenceAssuranceMode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "environmentNotice": {
             "type": "string"
           },
@@ -1344,6 +1374,14 @@
           "absoluteExpiresOn": {
             "type": "string",
             "format": "date-time"
+          },
+          "authenticationModeCode": {
+            "type": "string",
+            "default": "SyntheticDevelopment"
+          },
+          "environmentNoticeCode": {
+            "type": "string",
+            "default": "DEVELOPMENT_OPERATORS_SYNTHETIC"
           }
         },
         "additionalProperties": false
@@ -1379,6 +1417,14 @@
           },
           "environmentNotice": {
             "type": "string"
+          },
+          "authenticationModeCode": {
+            "type": "string",
+            "default": "SyntheticDevelopment"
+          },
+          "environmentNoticeCode": {
+            "type": "string",
+            "default": "DEVELOPMENT_OPERATORS_SYNTHETIC"
           }
         },
         "additionalProperties": false
@@ -1809,6 +1855,15 @@
           "correlationId": {
             "type": "string",
             "format": "uuid"
+          },
+          "warningItems": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodedText"
+            }
           }
         },
         "additionalProperties": false
@@ -1833,6 +1888,7 @@
           "archiveState",
           "replayed",
           "approvalAssurance",
+          "approvalAssuranceMode",
           "correlationId"
         ],
         "type": "object",
@@ -1916,6 +1972,9 @@
           "approvalAssurance": {
             "type": "string"
           },
+          "approvalAssuranceMode": {
+            "type": "string"
+          },
           "correlationId": {
             "type": "string",
             "format": "uuid"
@@ -1955,6 +2014,7 @@
           "myEligibility",
           "rowRevision",
           "approvalAssurance",
+          "approvalAssuranceMode",
           "correlationId"
         ],
         "type": "object",
@@ -2111,6 +2171,9 @@
           "approvalAssurance": {
             "type": "string"
           },
+          "approvalAssuranceMode": {
+            "type": "string"
+          },
           "correlationId": {
             "type": "string",
             "format": "uuid"
@@ -2189,6 +2252,12 @@
             "type": "string"
           },
           "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detailCode": {
             "type": [
               "null",
               "string"
@@ -2318,6 +2387,7 @@
           "status",
           "approvedIdentityIssuers",
           "approvalAssurance",
+          "approvalAssuranceMode",
           "correlationId"
         ],
         "type": "object",
@@ -2360,6 +2430,9 @@
             }
           },
           "approvalAssurance": {
+            "type": "string"
+          },
+          "approvalAssuranceMode": {
             "type": "string"
           },
           "correlationId": {
@@ -2450,6 +2523,7 @@
           "myEligibility",
           "rowRevision",
           "approvalAssurance",
+          "approvalAssuranceMode",
           "correlationId"
         ],
         "type": "object",
@@ -2633,6 +2707,9 @@
           "approvalAssurance": {
             "type": "string"
           },
+          "approvalAssuranceMode": {
+            "type": "string"
+          },
           "correlationId": {
             "type": "string",
             "format": "uuid"
@@ -2693,6 +2770,15 @@
           "correlationId": {
             "type": "string",
             "format": "uuid"
+          },
+          "warningItems": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodedText"
+            }
           }
         },
         "additionalProperties": false
@@ -2717,6 +2803,7 @@
           "archiveState",
           "replayed",
           "approvalAssurance",
+          "approvalAssuranceMode",
           "correlationId"
         ],
         "type": "object",
@@ -2798,6 +2885,9 @@
             "type": "boolean"
           },
           "approvalAssurance": {
+            "type": "string"
+          },
+          "approvalAssuranceMode": {
             "type": "string"
           },
           "correlationId": {
@@ -3104,6 +3194,7 @@
           "status",
           "waitingPeriodSeconds",
           "approvalAssurance",
+          "approvalAssuranceMode",
           "correlationId"
         ],
         "type": "object",
@@ -3148,6 +3239,9 @@
             "format": "int64"
           },
           "approvalAssurance": {
+            "type": "string"
+          },
+          "approvalAssuranceMode": {
             "type": "string"
           },
           "correlationId": {
@@ -3533,6 +3627,12 @@
           "correlationId": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidenceAssuranceMode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
@@ -3592,6 +3692,21 @@
           "correlationId": {
             "type": "string",
             "format": "uuid"
+          },
+          "consequenceItems": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CodedText"
+            }
+          },
+          "evidenceAssuranceMode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
@@ -3727,6 +3842,12 @@
           "correlationId": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidenceAssuranceMode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
@@ -3772,6 +3893,12 @@
           "correlationId": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidenceAssuranceMode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false

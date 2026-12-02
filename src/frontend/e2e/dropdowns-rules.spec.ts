@@ -258,7 +258,7 @@ test.describe.serial("Phase C2: conditional rules, Show in form and Read-only", 
     await expect(canvas.locator('[data-flag="read-only"]')).toHaveCount(1);
     await expect(canvas.locator('[data-flag="not-in-form"]')).toHaveCount(1);
     await page.getByRole("tablist", { name: "Form designer" }).getByRole("tab", { name: /^Rules/ }).click();
-    const overview = page.getByRole("table", { name: "Fields with rules or behavior settings" });
+    const overview = page.getByRole("table", { name: "Fields with rules or behaviour settings" });
     await expect(overview.getByRole("row", { name: /Company name.*Applicant kind is Company/ })).toBeVisible();
     await expect(overview.getByRole("row", { name: /Guardian name.*When Applicant age is less than 18/ })).toBeVisible();
     await expect(overview.getByRole("row", { name: /Intake status.*Read-only/ })).toBeVisible();

@@ -1,0 +1,105 @@
+import { errorText, resetLanguageSource, setLanguageSource, type LanguageSource } from "@enterpriseforms/i18n";
+import { UPLOAD_ERROR_KINDS, uploadFailureText } from "@enterpriseforms/upload-manager";
+import { CLIENT_ERROR_CODES, OperationError, type ProblemDetails } from "@enterpriseforms/work-queue";
+import { afterEach, describe, expect, it } from "vitest";
+import { detailLangProps, errorReasonText, presentError } from "./errors";
+
+const fixed = (language: string): LanguageSource => ({ getLanguage: () => language, subscribe: () => () => undefined });
+
+function failure(status: number, errorCode: string, problem?: ProblemDetails): OperationError {
+  return new OperationError({ type: "failed", operationId: "op", status, errorCode, retryable: false, ...(problem ? { problem } : {}), correlationId: "corr-1" });
+}
+
+afterEach(() => resetLanguageSource());
+
+describe("presentError (Phase C14 §3.3)", () => {
+  it("renders the code's title from the catalog in the interface language, never the server's English title", () => {
+    setLanguageSource(fixed("en"));
+    expect(presentError(failure(403, "FORBIDDEN")).title).toBe("You do not have permission for this action");
+    setLanguageSource(fixed("fr-CA"));
+    const presented = presentError(failure(403, "FORBIDDEN", { title: "FORBIDDEN", detail: "The caller lacks records.read" }));
+    expect(presented.title).toBe(errorText.textIn("fr")("errors.code.FORBIDDEN"));
+    expect(presented).toMatchObject({ code: "FORBIDDEN", kind: "access-denied", correlationId: "corr-1", detail: "" });
+  });
+
+  it("never shows the server's English detail for a catalogued code; an uncatalogued code falls back to it, marked lang=en", () => {
+    setLanguageSource(fixed("fr"));
+    const catalogued = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", detail: "the label exceeds 200 characters", field_keys: ["name", 3 as unknown as string] }));
+    expect(catalogued).toMatchObject({ detail: "", detailLanguage: undefined, reasonText: undefined, fieldKeys: ["name"] });
+    const future = presentError(failure(422, "SOME_FUTURE_CODE", { title: "SOME_FUTURE_CODE", detail: "diagnostic text" }));
+    expect(future).toMatchObject({ detail: "diagnostic text", detailLanguage: "en" });
+    expect(future.title).toBe(errorText.textIn("fr")("errors.generic.unknownCode", { code: "SOME_FUTURE_CODE" }));
+    expect(detailLangProps(future)).toEqual({ lang: "en" });
+    expect(detailLangProps(catalogued)).toEqual({});
+    expect(presentError(failure(503, "SOME_FUTURE_CODE")).title).toBe(errorText.textIn("fr")("errors.generic.unavailable"));
+  });
+
+  it("renders a catalogued reason with typed parameters: numbers and decimals formatted, a dropped parameter as a dash", () => {
+    setLanguageSource({ ...fixed("fr"), formatNumber: (value) => String(value).replace(".", ",") });
+    const count = presentError(failure(422, "GROUP_OCCURRENCE_COUNT", { title: "GROUP_OCCURRENCE_COUNT", detail: "English", reason: "ENTRY_COUNT_OUT_OF_RANGE", reason_parameters: { groupKey: "addresses", minEntries: 1, maxEntries: 5, givenEntries: 7 } }));
+    expect(count.reasonText).toBe(errorText.textIn("fr")("errors.reason.GROUP_OCCURRENCE_COUNT.ENTRY_COUNT_OUT_OF_RANGE", { groupKey: "addresses", minEntries: 1, maxEntries: 5, givenEntries: 7 }));
+    expect(count).toMatchObject({ detail: count.reasonText, detailLanguage: undefined, reason: "ENTRY_COUNT_OUT_OF_RANGE" });
+    const range = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", reason: "NUMBER_OUT_OF_RANGE", reason_parameters: { fieldKey: "amount", minimum: "0.5" } }));
+    expect(range.reasonText).toContain("0,5");
+    expect(range.reasonText).toContain("—");
+    expect(range.reasonText).not.toContain("{maximum}");
+  });
+
+  it("shows a code parameter by its catalogued name (a contrast pair) and formats decimal ratios", () => {
+    setLanguageSource({ ...fixed("fr"), formatNumber: (value) => String(value).replace(".", ",") });
+    const contrast = presentError(failure(422, "THEME_CONTRAST_FAILED", { title: "THEME_CONTRAST_FAILED", reason: "CONTRAST_PAIR_BELOW_MINIMUM", reason_parameters: { pairKey: "primaryButtonText", ratio: "2.9", required: "4.5", failedPairCount: 2 } }));
+    expect(contrast.reasonText).toContain(errorText.textIn("fr")("errors.parameter.pairKey.primaryButtonText"));
+    expect(contrast.reasonText).toContain("2,9");
+    expect(contrast.reasonText).toContain("4,5");
+    const unknownPair = presentError(failure(422, "THEME_CONTRAST_FAILED", { title: "THEME_CONTRAST_FAILED", reason: "CONTRAST_PAIR_BELOW_MINIMUM", reason_parameters: { pairKey: "futurePair", ratio: "1", required: "3", failedPairCount: 1 } }));
+    expect(unknownPair.reasonText).toContain("futurePair");
+  });
+
+  it("names a list filter by its display name (FILTER_VALUE_INVALID)", () => {
+    setLanguageSource(fixed("fr"));
+    const filter = presentError(failure(400, "INVALID_REQUEST", { title: "INVALID_REQUEST", reason: "FILTER_VALUE_INVALID", reason_parameters: { filter: "recordStatus" } }));
+    expect(filter.reasonText).toContain(errorText.textIn("fr")("errors.parameter.filter.recordStatus"));
+    expect(filter.reasonText).not.toContain("recordStatus");
+  });
+
+  it("an unknown reason leaves the code's title alone; malformed reasons and parameters are dropped", () => {
+    setLanguageSource(fixed("en"));
+    const unknown = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", detail: "diagnostic", reason: "NOT_A_KNOWN_REASON", reason_parameters: { maxLength: 200 } }));
+    expect(unknown).toMatchObject({ reason: "NOT_A_KNOWN_REASON", reasonParameters: { maxLength: 200 }, detail: "", reasonText: undefined });
+    expect(errorReasonText("VALIDATION_FAILED", "NOT_A_KNOWN_REASON")).toBeUndefined();
+    expect(errorReasonText("not a code", "X")).toBeUndefined();
+    const malformed = presentError(failure(422, "VALIDATION_FAILED", { title: "VALIDATION_FAILED", reason: "<b>x</b>", reason_parameters: { "bad name": "x", ok: "y", nested: {} as unknown as string } }));
+    expect(malformed.reason).toBeUndefined();
+    expect(malformed.reasonParameters).toEqual({ ok: "y" });
+  });
+
+  it("client transport kinds render from the catalog only; a script error message is a marked fallback", () => {
+    setLanguageSource(fixed("fr"));
+    const network = presentError(failure(0, "NETWORK_ERROR", { detail: "Failed to fetch" }));
+    expect(network.title).toBe(errorText.textIn("fr")("errors.code.NETWORK_ERROR"));
+    expect(network).toMatchObject({ detail: "", detailLanguage: undefined });
+    const unknown = presentError(new Error("boom"));
+    expect(unknown).toMatchObject({ code: "UNKNOWN", title: errorText.textIn("fr")("errors.code.UNKNOWN"), detail: "boom", detailLanguage: "en" });
+  });
+});
+
+describe("client and upload error coverage", () => {
+  it("every code the browser produces has an en and fr catalog entry", () => {
+    for (const code of [...CLIENT_ERROR_CODES, "UNKNOWN"]) {
+      expect(errorText.has(`errors.code.${code}`), code).toBe(true);
+      expect(errorText.lookup(`errors.code.${code}`, undefined, "fr"), code).not.toBe(errorText.lookup(`errors.code.${code}`, undefined, "en"));
+    }
+  });
+
+  it("every upload failure kind has a catalog entry and server text is never used", () => {
+    for (const kind of UPLOAD_ERROR_KINDS) {
+      expect(errorText.has(`errors.upload.${kind}`), kind).toBe(true);
+    }
+    setLanguageSource(fixed("fr"));
+    expect(uploadFailureText("EDIT_LAYOUT_CHANGED")).toBe(errorText.textIn("fr")("errors.upload.FORM_CHANGED"));
+    expect(uploadFailureText("PROCESSING_ERROR:stack trace text")).toBe(errorText.textIn("fr")("errors.upload.PROCESSING_ERROR"));
+    expect(uploadFailureText("FILE_TOO_LARGE")).toBe(errorText.textIn("fr")("errors.code.FILE_TOO_LARGE"));
+    expect(uploadFailureText("SOMETHING_ELSE")).toBe(errorText.textIn("fr")("errors.upload.UPLOAD_FAILED"));
+    expect(uploadFailureText("MALWARE_DETECTED", "Infected")).toContain("Infected");
+  });
+});

@@ -88,7 +88,7 @@ internal static class ShareFieldItems
 
             if (!fieldByKey.TryGetValue(key, out var field))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, $"unknown field key '{key}'");
+                throw new BusinessException("INVALID_REQUEST", 422, $"unknown field key '{key}'") { Reason = ErrorReason.Of("UNKNOWN_FIELD").Key("fieldKey", key) };
             }
 
             // Repeating-section values are not field-shareable in V1 (C-17): a share would release values without the entry
@@ -102,7 +102,7 @@ internal static class ShareFieldItems
             var fieldRows = values.Where(v => v.FieldDefinitionId == field.FieldDefinitionId).ToList();
             if (fieldRows.Count == 0)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, $"field '{key}' has no persisted value to share");
+                throw new BusinessException("INVALID_REQUEST", 422, $"field '{key}' has no persisted value to share") { Reason = ErrorReason.Of("FIELD_HAS_NO_VALUE").Key("fieldKey", key) };
             }
 
             // A delegating caller names only the rows it can read itself (for example not a selection added after its own share was granted).

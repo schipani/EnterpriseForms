@@ -1,6 +1,7 @@
+import { usePreferenceLanguage } from "@enterpriseforms/form-renderer";
 import type { FieldSearchAdministrationFormResponse } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Card, DataTable, LoadingBlock, StatusMessage } from "@enterpriseforms/ui";
+import { Badge, Button, Card, DataTable, LoadingBlock, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { RecordImportersCard } from "../../imports";
@@ -8,7 +9,9 @@ import { OrganizationLayout } from "../../organizations";
 import { ErrorPanel } from "../../support";
 import { FieldSearchersCard } from "../components/FieldSearchersCard";
 import { RecordExportersCard } from "../components/RecordExportersCard";
-import { FieldSearchSection, NO_LONGER_IN_THE_FORM, fieldSearchKey } from "../components/FieldSearchSection";
+import { FieldSearchSection, fieldSearchKey } from "../components/FieldSearchSection";
+import { useText } from "../i18n";
+import { FormName, formNameText, withElement } from "../i18n/formName";
 
 export const searchApprovalsKey = ["organization", "search-approvals"];
 
@@ -18,8 +21,13 @@ export const searchApprovalsKey = ["organization", "search-approvals"];
  * registration, the approvals — so a security administrator can approve or withdraw field search and grant search access
  * without Designer permission and without any access to records. Ordinary designers inspect a field's status in
  * Configure Field → Search instead.
+ * C14: form titles and field labels are user content, shown as given and bidi-isolated (form names through `FormName`).
  */
 export function SearchApprovalsPage() {
+  // Phase C14: subscribes to the language preference so form names in accessible names follow a change.
+  const preference = usePreferenceLanguage();
+  const t = useText();
+  const formatter = useFormatter();
   const api = useApi();
   const session = useSession();
   const allowed = session.hasCapability("security.administer");
@@ -28,55 +36,53 @@ export function SearchApprovalsPage() {
 
   if (!allowed) {
     return (
-      <OrganizationLayout title="Search approvals">
-        <StatusMessage tone="info" title="Security administrators only">
-          Approving fields for Advanced Search is done by security administrators.
+      <OrganizationLayout title={t("search.approvals.title")}>
+        <StatusMessage tone="info" title={t("search.approvals.adminsOnlyTitle")}>
+          {t("search.approvals.adminsOnlyBody")}
         </StatusMessage>
       </OrganizationLayout>
     );
   }
 
+  const count = (value: number | string | null | undefined) => formatter.number(Number(value ?? 0));
   return (
-    <OrganizationLayout
-      title="Search approvals"
-      lead="Choose which plaintext Public or Internal fields of each published form can be used in Advanced Search, and who may search them. Approving a field never gives access to records: searches only ever cover records a person can already find."
-    >
-      {administration.isPending ? <LoadingBlock label="Reading search approvals from the Authorization Authority" /> : null}
+    <OrganizationLayout title={t("search.approvals.title")} lead={t("search.approvals.lead")}>
+      {administration.isPending ? <LoadingBlock label={t("search.approvals.loading")} /> : null}
       {administration.isError ? <ErrorPanel error={administration.error} onRetry={() => void administration.refetch()} /> : null}
       {administration.data ? (
         <div className="flex flex-col gap-4">
           {!administration.data.plaintextSearchPermitted ? (
-            <StatusMessage tone="warning" title="Search approvals are not permitted by the organization policy">
-              The organization owner can permit search approvals for plaintext Public/Internal fields under Organization settings. Until then no field can be approved.
+            <StatusMessage tone="warning" title={t("search.approvals.notPermittedTitle")}>
+              {t("search.approvals.notPermittedBody")}
             </StatusMessage>
           ) : null}
           {!administration.data.approvalOperational ? (
-            <StatusMessage tone="info" title="Approval is not available in this environment">
-              Approving a field needs a fresh passkey confirmation (step-up), which is not available yet (PB-08). You can review the forms and their fields, but every approval is refused.
+            <StatusMessage tone="info" title={t("search.approvals.unavailableTitle")}>
+              {t("search.approvals.unavailableBody")}
             </StatusMessage>
           ) : null}
-          <Card title={`Published forms (${administration.data.forms.length})`}>
+          <Card title={t("search.approvals.formsTitle", { count: count(administration.data.forms.length) })}>
             <DataTable
-              caption="Published forms registered with the Authorization Authority"
+              caption={t("search.approvals.formsCaption")}
               rowKey={(row) => row.formDefinitionId}
               rows={administration.data.forms}
-              emptyMessage="No published form is registered with the Authorization Authority yet. Forms are registered when they are published."
+              emptyMessage={t("search.approvals.formsEmpty")}
               stickyActions
               columns={[
-                { key: "form", header: "Form", isRowHeader: true, render: (row) => (row.formTitleRegistered ? row.formTitle : <span className="text-muted">{row.formTitle}</span>) },
-                { key: "version", header: "Published version", render: (row) => String(row.registeredFormVersionNumber) },
-                { key: "eligible", header: "Can be approved", render: (row) => `${row.eligibleFieldCount} of ${row.fieldCount}` },
-                { key: "approved", header: "Approved", render: (row) => (Number(row.activeApprovalCount) > 0 ? <Badge tone="success">{String(row.activeApprovalCount)}</Badge> : "0") },
-                { key: "invalidated", header: "No longer valid", render: (row) => (Number(row.invalidatedApprovalCount) > 0 ? <Badge tone="warning">{String(row.invalidatedApprovalCount)}</Badge> : "0") },
+                { key: "form", header: t("search.approvals.columnForm"), isRowHeader: true, render: (row) => (row.formTitleRegistered ? <FormName name={row.formTitle} /> : <span className="text-muted"><FormName name={row.formTitle} /></span>) },
+                { key: "version", header: t("search.approvals.columnVersion"), render: (row) => count(row.registeredFormVersionNumber) },
+                { key: "eligible", header: t("search.approvals.columnEligible"), render: (row) => t("search.approvals.eligibleOf", { eligible: count(row.eligibleFieldCount), total: count(row.fieldCount) }) },
+                { key: "approved", header: t("search.approvals.columnApproved"), render: (row) => (Number(row.activeApprovalCount) > 0 ? <Badge tone="success">{count(row.activeApprovalCount)}</Badge> : count(0)) },
+                { key: "invalidated", header: t("search.approvals.columnInvalidated"), render: (row) => (Number(row.invalidatedApprovalCount) > 0 ? <Badge tone="warning">{count(row.invalidatedApprovalCount)}</Badge> : count(0)) },
                 // C-188 (D-H8): active approvals of fields that are no longer in the form, for periodic review.
-                { key: "retained", header: "Removed fields searchable", render: (row) => (Number(row.retainedApprovalCount ?? 0) > 0 ? <Badge tone="info">{String(row.retainedApprovalCount)}</Badge> : "0") },
+                { key: "retained", header: t("search.approvals.columnRetained"), render: (row) => (Number(row.retainedApprovalCount ?? 0) > 0 ? <Badge tone="info">{count(row.retainedApprovalCount)}</Badge> : count(0)) },
                 {
                   key: "actions",
-                  header: "Actions",
+                  header: t("search.approvals.columnActions"),
                   isActions: true,
                   render: (row) => (
-                    <Button size="sm" variant="secondary" aria-label={`Review fields of ${row.formTitle}`} onClick={() => setSelected(row)}>
-                      Review fields
+                    <Button size="sm" variant="secondary" aria-label={t("search.approvals.reviewLabel", { form: formNameText(row.formTitle, undefined, undefined, preference) })} onClick={() => setSelected(row)}>
+                      {t("search.approvals.review")}
                     </Button>
                   ),
                 },
@@ -91,6 +97,8 @@ export function SearchApprovalsPage() {
 }
 
 function FormApprovals({ form, onClose }: { form: FieldSearchAdministrationFormResponse; onClose: () => void }) {
+  const t = useText();
+  const formatter = useFormatter();
   const api = useApi();
   const configuration = useQuery({ queryKey: fieldSearchKey(form.formDefinitionId), queryFn: ({ signal }) => api.forms.fieldSearch(form.formDefinitionId, signal).then((r) => r.result) });
   const users = useQuery({ queryKey: ["users"], queryFn: () => api.organization.users().then((r) => r.result) });
@@ -99,17 +107,21 @@ function FormApprovals({ form, onClose }: { form: FieldSearchAdministrationFormR
     <section aria-labelledby="search-approvals-form" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="search-approvals-form" className="m-0 text-lg font-semibold">
-          {`${form.formTitle} — published version ${form.registeredFormVersionNumber}`}
+          {withElement(t("search.approvals.formHeading", { form: "{form}", version: formatter.number(Number(form.registeredFormVersionNumber)) }), "form", <FormName name={form.formTitle} />)}
         </h2>
         <Button variant="secondary" size="sm" onClick={onClose}>
-          Close
+          {t("search.approvals.close")}
         </Button>
       </div>
-      {configuration.isPending ? <LoadingBlock label="Reading the form's fields from the Authorization Authority" /> : null}
+      {configuration.isPending ? <LoadingBlock label={t("search.approvals.loadingFields")} /> : null}
       {configuration.isError ? <ErrorPanel error={configuration.error} onRetry={() => void configuration.refetch()} /> : null}
       {configuration.data
         ? configuration.data.fields.map((field) => (
-            <Card key={field.fieldDefinitionId} title={field.inCurrentVersion === false ? `${field.fieldLabel} (${NO_LONGER_IN_THE_FORM.toLowerCase()})` : field.fieldLabel}>
+            // The field label is the Authority's registered snapshot label (form content), shown as given and bidi-isolated.
+            <Card
+              key={field.fieldDefinitionId}
+              title={field.inCurrentVersion === false ? withElement(t("search.field.titleNoLongerInForm", { field: "{field}" }), "field", <bdi dir="auto">{field.fieldLabel}</bdi>) : <bdi dir="auto">{field.fieldLabel}</bdi>}
+            >
               <FieldSearchSection formDefinitionId={form.formDefinitionId} fieldDefinitionId={field.fieldDefinitionId} />
             </Card>
           ))

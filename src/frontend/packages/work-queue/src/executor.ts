@@ -93,9 +93,15 @@ export class OperationExecutor {
     const controller = new AbortController();
     this.controllers.set(operation.operationId, controller);
     this.emit({ type: "state", operationId: operation.operationId, state: "Running" });
-    const timeout = setTimeout(() => controller.abort(), operation.timeoutMilliseconds ?? 60_000);
+    // C14: a timeout is reported as TIMEOUT, not as a cancellation (same retry behaviour as before: not retried).
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, operation.timeoutMilliseconds ?? 60_000);
     try {
-      const outcome = await this.execute(operation, controller.signal);
+      const executed = await this.execute(operation, controller.signal);
+      const outcome = executed.type === "failed" && executed.errorCode === "CANCELLED" && timedOut ? { ...executed, errorCode: "TIMEOUT" } : executed;
       const retrying = outcome.type === "failed" && outcome.retryable && this.canRetry(operation);
       // A failure that will not be retried (retries exhausted, or an unsafe write) is final, so the caller is settled
       // instead of waiting forever; `retryable` still tells the UI whether the error was transient.
@@ -161,7 +167,8 @@ export class OperationExecutor {
       response = await this.fetchImpl(buildUrl(key, operation.pathParams, operation.query), { method: operation.method, headers, body: body ?? null, credentials: "same-origin", signal, redirect: "error" });
     } catch (error) {
       const aborted = signal.aborted;
-      return { type: "failed", operationId: operation.operationId, status: 0, errorCode: aborted ? "CANCELLED" : "NETWORK_ERROR", retryable: !aborted, problem: { detail: (error as Error).message } };
+      const offline = !aborted && typeof navigator !== "undefined" && navigator.onLine === false;
+      return { type: "failed", operationId: operation.operationId, status: 0, errorCode: aborted ? "CANCELLED" : offline ? "OFFLINE" : "NETWORK_ERROR", retryable: !aborted, problem: { detail: (error as Error).message } };
     }
     if (response.ok) {
       const etag = response.headers.get("ETag") ?? undefined;
@@ -170,7 +177,9 @@ export class OperationExecutor {
       return etag !== undefined ? { type: "succeeded", operationId: operation.operationId, status: response.status, result, etag } : { type: "succeeded", operationId: operation.operationId, status: response.status, result };
     }
     const problem = (await safeJson(response)) as ProblemDetails | undefined;
-    const errorCode = problem?.title ?? `HTTP_${response.status}`;
+    // The Problem Details title is the stable code; a body that is not a Problem Details object (a proxy page, an empty body)
+    // is reported as UNEXPECTED_RESPONSE with its status, never as text taken from the response.
+    const errorCode = typeof problem?.title === "string" && /^[A-Z][A-Z0-9_]{1,80}$/.test(problem.title) ? problem.title : "UNEXPECTED_RESPONSE";
     const retryable = !NON_RETRYABLE_CODES.has(errorCode) && (RETRYABLE_STATUS.has(response.status) || problem?.retryable === true);
     const correlationId = response.headers.get("X-Correlation-Id") ?? problem?.correlation_id;
     return correlationId !== undefined && correlationId !== null

@@ -55,6 +55,7 @@ vi.mock("@tanstack/react-router", () => ({
   useBlocker: () => ({ status: "idle" }),
   useNavigate: () => vi.fn(),
   useParams: () => ({ formRecordId: RECORD }),
+  useSearch: () => ({}),
 }));
 
 const { EditRecordPage } = await import("./EditRecordPage");
@@ -128,7 +129,9 @@ describe("C12-VF1 F2: the overview after the editor learned a newer revision", (
     client.setQueryData(overviewKey, projectionAt(3, "Mine"));
     expect(client.getQueryState(overviewKey)?.isInvalidated).toBe(false);
     await user.click(screen.getByRole("button", { name: "Review and reapply my changes" }));
-    expect(await screen.findByText("Their saved value: Theirs")).toBeInTheDocument();
+    // C14: the stored value is its own element (language unknown, bidi-isolated) inside the sentence.
+    expect(await screen.findByText((_, element) => element?.tagName === "P" && element.textContent === "Their saved value: Theirs")).toBeInTheDocument();
+    expect(screen.getByText("Theirs", { selector: "bdi" })).toHaveAttribute("lang", "");
     expect(screen.getByLabelText(/^Subject/)).toHaveValue("Mine again"); // reapplied, not replaced, until the user chooses
     expect(client.getQueryState(overviewKey)?.isInvalidated).toBe(true);
     await user.click(screen.getByRole("button", { name: "Use their value" }));

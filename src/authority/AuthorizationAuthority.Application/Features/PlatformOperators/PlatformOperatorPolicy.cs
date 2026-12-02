@@ -1,4 +1,5 @@
 using AuthorizationAuthority.Application.Common;
+using AuthorizationAuthority.Contracts.V1;
 
 namespace AuthorizationAuthority.Application.Features.PlatformOperators;
 
@@ -32,6 +33,12 @@ public sealed class PlatformOperatorPolicy
     public const string SyntheticMode = "SyntheticDevelopment";
     public const string SyntheticAssurance = "SyntheticDevelopment (development-only operator keys; not two-human approval evidence)";
     public const string UnavailableAssurance = "None (platform operator decisions are not available in this environment)";
+
+    /// <summary>C14: the stable mode of <see cref="SyntheticAssurance"/> (rendered by the client; never derived from the English).</summary>
+    public const string SyntheticAssuranceMode = AssuranceModes.SyntheticDevelopment;
+
+    /// <summary>C14: the stable mode of <see cref="UnavailableAssurance"/>.</summary>
+    public const string UnavailableAssuranceMode = AssuranceModes.None;
     public const int RequiredMembershipApprovals = 2;
 
     private PlatformOperatorPolicy(string mode, TimeSpan pendingApproval, TimeSpan evidenceLifetime, TimeSpan proposal)
@@ -49,6 +56,9 @@ public sealed class PlatformOperatorPolicy
     public bool Operational => Mode == SyntheticMode;
 
     public string Assurance => Operational ? SyntheticAssurance : UnavailableAssurance;
+
+    /// <summary>C14: the stable mode of <see cref="Assurance"/>.</summary>
+    public string AssuranceMode => Operational ? SyntheticAssuranceMode : UnavailableAssuranceMode;
 
     public TimeSpan PendingApprovalWindow { get; }
 

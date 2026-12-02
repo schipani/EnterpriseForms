@@ -47,7 +47,7 @@ public sealed class IndexedSearchUnavailableException(string indexReason, bool r
 /// the caller's own result, which the Authority re-authorizes. The token travels in request bodies only, never in URLs or logs.
 /// </summary>
 public sealed record IndexedFieldSearchCursor(Guid OrganizationId, Guid UserId, string SessionDigestBase64, Guid FormDefinitionId, Guid SearchResultSnapshotId, string QueryNonceBase64,
-    AuthorityIndexedSearchQuery Query, int TotalCount, long AuthorizationRevision, DateTimeOffset ExpiresOn, string ScopeStatement)
+    AuthorityIndexedSearchQuery Query, int TotalCount, long AuthorizationRevision, DateTimeOffset ExpiresOn, string ScopeStatement, string? ScopeStatementCode = null, long? ScopeRecordCount = null, long? PendingCreationCount = null)
 {
     public const string TokenPrefix = "i.";
 
@@ -58,7 +58,7 @@ public sealed record IndexedFieldSearchCursor(Guid OrganizationId, Guid UserId, 
     public string Encode(IOpaqueCursorProtector protector, int offset, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(protector);
-        var payload = new Payload("field-search-indexed", Version, OrganizationId, UserId, SessionDigestBase64, FormDefinitionId, SearchResultSnapshotId, QueryNonceBase64, Query, TotalCount, AuthorizationRevision, ExpiresOn, ScopeStatement);
+        var payload = new Payload("field-search-indexed", Version, OrganizationId, UserId, SessionDigestBase64, FormDefinitionId, SearchResultSnapshotId, QueryNonceBase64, Query, TotalCount, AuthorizationRevision, ExpiresOn, ScopeStatement, ScopeStatementCode, ScopeRecordCount, PendingCreationCount);
         var lifetime = ExpiresOn - now;
         return TokenPrefix + offset.ToString(CultureInfo.InvariantCulture) + "." + protector.Protect(JsonSerializer.Serialize(payload), lifetime > TimeSpan.Zero ? lifetime : TimeSpan.FromSeconds(1));
     }
@@ -74,7 +74,7 @@ public sealed record IndexedFieldSearchCursor(Guid OrganizationId, Guid UserId, 
         var dot = body?.IndexOf('.', StringComparison.Ordinal) ?? -1;
         if (body is null || token!.Length > MaximumTokenLength || dot < 1 || !int.TryParse(body.AsSpan(0, dot), NumberStyles.None, CultureInfo.InvariantCulture, out var offset))
         {
-            throw SearchException.RequestInvalid("this result page is not valid; run the search again");
+            throw SearchException.RequestInvalid("this result page is not valid; run the search again", ErrorReason.Of("RESULT_PAGE_INVALID"));
         }
 
         Payload? payload = null;
@@ -99,14 +99,14 @@ public sealed record IndexedFieldSearchCursor(Guid OrganizationId, Guid UserId, 
 
         if (offset > payload.C)
         {
-            throw SearchException.RequestInvalid("this result page is not valid; run the search again");
+            throw SearchException.RequestInvalid("this result page is not valid; run the search again", ErrorReason.Of("RESULT_PAGE_INVALID"));
         }
 
-        return (new IndexedFieldSearchCursor(payload.O, payload.U, payload.D, payload.F, payload.S, payload.N, payload.Q, payload.C, payload.R, payload.X, payload.T), offset);
+        return (new IndexedFieldSearchCursor(payload.O, payload.U, payload.D, payload.F, payload.S, payload.N, payload.Q, payload.C, payload.R, payload.X, payload.T, payload.SC, payload.SN, payload.SP), offset);
     }
 
     /// <summary>K kind, V version, O organization, U user, D session digest, F form, S snapshot, N nonce, Q query, C total, R authorization revision, X expiry, T scope statement.</summary>
-    private sealed record Payload(string K, int V, Guid O, Guid U, string D, Guid F, Guid S, string N, AuthorityIndexedSearchQuery? Q, int C, long R, DateTimeOffset X, string T);
+    private sealed record Payload(string K, int V, Guid O, Guid U, string D, Guid F, Guid S, string N, AuthorityIndexedSearchQuery? Q, int C, long R, DateTimeOffset X, string T, string? SC = null, long? SN = null, long? SP = null);
 }
 
 /// <summary>
@@ -185,7 +185,7 @@ public sealed class FieldSearchIndexedEngine(FieldSearchLimits limits, IIndexedS
                             + ". Conditions are evaluated only on values you can read; repeating sections, related records, documents and encrypted fields are not searched. "
                             + AcceptedContentStatement;
             var cursor = new IndexedFieldSearchCursor(context.OrganizationId, context.LocalUserId, session, request.FormDefinitionId, result.SearchResultSnapshotId, nonce, query,
-                result.TotalCount, result.AuthorizationRevision, result.SnapshotExpiresOn, statement);
+                result.TotalCount, result.AuthorizationRevision, result.SnapshotExpiresOn, statement, FieldSearchHandler.ScopeIndexedCode, result.ScopeRecordCount, result.RecordsWithoutContent);
             return await ResponseAsync(context, cursor, result, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -217,16 +217,18 @@ public sealed class FieldSearchIndexedEngine(FieldSearchLimits limits, IIndexedS
     {
         var names = await directory.GetNamesAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
         var formName = names.FormNames.GetValueOrDefault(cursor.FormDefinitionId, string.Empty);
+        var localizedName = await directory.GetFormNameLocalizationAsync(context.OrganizationId, cursor.FormDefinitionId, cancellationToken).ConfigureAwait(false); // C14: the searched form only
         // ProjectionVerified is false: the business copy of these records was not read or verified by this search (§6.6).
         var items = result.Items.Select(i => new RecordListItemResponse(i.FormRecordId, cursor.FormDefinitionId, formName, i.RecordStatusName, i.RecordRegisteredOn, i.ContentHeadModifiedOn, i.ParentFormRecordId, false,
-                directory.ReferenceFor(i.FormRecordId), names.UserNames.GetValueOrDefault(i.CreatedByBusinessUserId), i.CreatedByBusinessUserId == context.LocalUserId, i.Editable))
+                directory.ReferenceFor(i.FormRecordId), names.UserNames.GetValueOrDefault(i.CreatedByBusinessUserId), i.CreatedByBusinessUserId == context.LocalUserId, i.Editable) { FormNameSourceLanguage = localizedName?.SourceLanguage, FormNameTranslations = localizedName?.Translations })
             .ToList();
         var offset = result.Offset;
         var now = clock.GetUtcNow();
         var next = offset + items.Count < cursor.TotalCount ? cursor.Encode(cursors, offset + items.Count, now) : null;
         var previous = offset > 0 ? cursor.Encode(cursors, Math.Max(0, offset - cursor.Query.PageSize), now) : null;
         return new FieldSearchResponse(items, cursor.TotalCount, cursor.TotalCount == 0 ? 0 : offset + 1, cursor.Query.PageSize, cursor.SearchResultSnapshotId.ToString("D"), cursor.AuthorizationRevision,
-            FieldSearchHandler.CompletenessComplete, cursor.ScopeStatement, next, previous, FieldSearchResultBases.AuthorityAcceptedContent);
+            FieldSearchHandler.CompletenessComplete, cursor.ScopeStatement, next, previous, FieldSearchResultBases.AuthorityAcceptedContent,
+            cursor.ScopeStatementCode, FieldSearchHandler.ScopeParameters(cursor.ScopeRecordCount, cursor.PendingCreationCount));
     }
 
     /// <summary>The business refusal for an indexed-search failure; codes and reasons match V1's for the same cause (one search never combines engines).</summary>

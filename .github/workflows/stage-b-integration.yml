@@ -307,12 +307,20 @@ jobs:
           API_TARGET: http://127.0.0.1:5180
           E2E_EXPECTED_STACK_IDENTITY: enterpriseforms-security-test
         run: npx playwright test
+      # C14 closure (owner condition on the Console spec location): the Platform Console specs (e2e-console, including
+      # c14-console-language.spec.ts) were never run by this workflow; run them against the isolated sectest console (5192).
+      - name: Browser end-to-end Platform Console (dedicated Vite server → security-test console on 5192)
+        if: ${{ !cancelled() }}
+        working-directory: src/frontend
+        env:
+          CONSOLE_TARGET: http://127.0.0.1:5192
+        run: npx playwright test -c playwright.console.config.ts
       - name: Collect service logs (sanitized by the services; no secrets are logged)
         if: always()
         working-directory: infrastructure/docker
         run: |
           mkdir -p ../../artifacts/stage-b/logs
-          for s in authority api worker clamav business-migrate; do
+          for s in authority api worker clamav business-migrate platform-console; do
             docker compose -f compose.yaml -f compose.security-test.yaml --env-file .env logs --no-color $s > ../../artifacts/stage-b/logs/$s.log 2>&1 || true
           done
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

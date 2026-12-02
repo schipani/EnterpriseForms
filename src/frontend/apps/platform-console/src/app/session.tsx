@@ -2,9 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { consoleApi, ConsoleApiError, endsSession, setCsrfToken, type ConsoleSessionView } from "../api/client";
 import { navigate } from "./router";
 
+/**
+ * Why the operator is on the sign-in page, as a code rendered from the Console catalog at display time (so a language switch
+ * re-renders it): the session ended or expired, the operator's access ended, or the session could not be verified (with the
+ * BFF's code, shown as a technical identifier).
+ */
+export type SessionNotice = { kind: "session-ended" } | { kind: "access-ended" } | { kind: "unverified"; code: string };
+
 export type SessionState =
   | { status: "loading" }
-  | { status: "signed-out"; notice?: string | undefined }
+  | { status: "signed-out"; notice?: SessionNotice | undefined }
   | { status: "signed-in"; session: ConsoleSessionView; idleDeadline: number; idleMilliseconds: number };
 
 interface SessionContextValue {
@@ -27,10 +34,7 @@ export const useConsoleSession = (): SessionContextValue => {
   return value;
 };
 
-const endedNotice = (error: ConsoleApiError): string =>
-  error.code === "SESSION_REQUIRED"
-    ? "Your session ended or expired. Sign in again to continue."
-    : "Your operator access is no longer valid, so the session was ended. Sign in again or contact another operator.";
+const endedNotice = (error: ConsoleApiError): SessionNotice => (error.code === "SESSION_REQUIRED" ? { kind: "session-ended" } : { kind: "access-ended" });
 
 const fromSession = (session: ConsoleSessionView): SessionState => {
   const idleMilliseconds = Math.max(0, Date.parse(session.idleExpiresOn) - Date.now());
@@ -57,7 +61,7 @@ export function SessionProvider({ children, onSignedOut }: { children: ReactNode
           return;
         }
         setCsrfToken("");
-        setState({ status: "signed-out", notice: error instanceof ConsoleApiError && error.code !== "SESSION_REQUIRED" ? `The Platform Console could not verify your session (${error.code}).` : undefined });
+        setState({ status: "signed-out", notice: error instanceof ConsoleApiError && error.code !== "SESSION_REQUIRED" ? { kind: "unverified", code: error.code } : undefined });
       });
     return () => {
       cancelled = true;
@@ -73,7 +77,7 @@ export function SessionProvider({ children, onSignedOut }: { children: ReactNode
       const current = stateRef.current;
       if (current.status === "signed-in" && Date.now() >= Math.min(current.idleDeadline, Date.parse(current.session.absoluteExpiresOn))) {
         setCsrfToken("");
-        setState({ status: "signed-out", notice: "Your session ended or expired. Sign in again to continue." });
+        setState({ status: "signed-out", notice: { kind: "session-ended" } });
         onSignedOut?.();
       }
     }, 5000);

@@ -1,18 +1,29 @@
 import { Button, Checkbox, RequiredMarker, Select, TextArea, TextInput, errorTextClass, helpTextClass, legendClass, useFormatter, getActiveFormatter, instantToLocalDateTime, localDateTimeToInstant, zoneOffsetLabel } from "@enterpriseforms/ui";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { changeInOccurrence, changeTopLevel, groupKeyFor, initialGroups, moveOccurrence, newOccurrence, occurrenceErrorKey, occurrenceRuleStates, occurrenceScopeValues, type GroupInfo, type GroupValueMap, type RepeatingSection } from "./groups";
+import { t as tText, useText } from "./i18n";
+import { languageDirection } from "@enterpriseforms/i18n";
+import { InterfaceLabel, RegionLanguageContext, USER_TEXT_ATTRIBUTES, UserValue, asUiText, contentNode, interfaceAttributes, listNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
 import type { DocumentElement, FieldElement, FormLayout, LayoutElement, LayoutSection, RelatedElement } from "./layout";
-import { dependentChoicesFor, describeSelection } from "./options";
+import { dependentChoicesFor, selectionParts, type ChoiceOption } from "./options";
 import { breakpointForWidth, packVisibleElements, visibleColumns, type Breakpoint } from "./packer";
 import type { FieldRuleState } from "./rules";
 import { splitSelection } from "./rules";
+import { createFormText, defaultFormDisplayLanguage, offeredFormLanguages, sourceLanguageOf, type FormTextResolver, type ShownText } from "./translations";
+import { usePreferenceLanguage } from "./FormLanguageSelector";
 import { ruleStatesFor, type ErrorMap, type RendererField, type ValueMap } from "./validation";
+import { validationText } from "./validationCatalog";
 
 export interface FormRendererProps {
   layout: FormLayout;
   fields: readonly RendererField[];
   values: ValueMap;
   errors?: ErrorMap | undefined;
+  /**
+   * Keys of `errors` whose messages are interface-language text (for example server Problem Details rendered from the interface
+   * catalogs) rather than form-display-language validation messages; they are marked with the interface language (C14 §3.4).
+   */
+  interfaceErrorKeys?: ReadonlySet<string> | undefined;
   onChange?: ((fieldKey: string, value: string) => void) | undefined;
   /** View mode: values only, no inputs. Shows every authorized field, including those the data-entry form leaves out (Show in form). */
   readOnly?: boolean | undefined;
@@ -23,9 +34,14 @@ export interface FormRendererProps {
   applyRules?: boolean | undefined;
   /** Force a breakpoint (designer preview); otherwise measured from the container width. */
   breakpoint?: Breakpoint | undefined;
-  /** Slots for elements the renderer does not own: child-record lists and document collections. */
-  renderRelatedList?: ((element: RelatedElement) => ReactNode) | undefined;
-  renderDocumentCollection?: ((element: DocumentElement, field: RendererField | undefined) => ReactNode) | undefined;
+  /**
+   * Phase C14 (OD-C14-15 B): the form display language. Omitted → the viewer's default for this projection (preference when the
+   * form offers it, base/regional match, `en`, else the source language). Each text then follows the §4F fallback chain.
+   */
+  displayLanguage?: string | undefined;
+  /** Slots for elements the renderer does not own: child-record lists and document collections (with the form's text resolver). */
+  renderRelatedList?: ((element: RelatedElement, text: FormTextResolver) => ReactNode) | undefined;
+  renderDocumentCollection?: ((element: DocumentElement, field: RendererField | undefined, text: FormTextResolver) => ReactNode) | undefined;
   /** Fields present in the layout but not authorized/known are omitted silently (projection rules). */
   idPrefix?: string | undefined;
   /**
@@ -57,9 +73,28 @@ export function useContainerBreakpoint<T extends HTMLElement>(forced: Breakpoint
   return [ref, forced ?? measured];
 }
 
-/** Four-column logical grid rendered as 1/2/4 visible columns from the measured container width (CLAUDE.md §4I). */
-export function FormRenderer({ layout, fields, values, errors = {}, onChange, readOnly = false, applyRules = true, breakpoint, renderRelatedList, renderDocumentCollection, groups, groupInfos, onGroupsChange }: FormRendererProps) {
+/** What the inner renderers need besides the layout: texts, marks and interface text. */
+interface RenderContext {
+  text: FormTextResolver;
+  marks: ReturnType<typeof useLanguageMarks>;
+  t: ReturnType<typeof useText>;
+  interfaceErrorKeys: ReadonlySet<string> | undefined;
+}
+
+/**
+ * Four-column logical grid rendered as 1/2/4 visible columns from the measured container width (CLAUDE.md §4I). Phase C14: the
+ * root is the form content region — `lang` is the form display language and `dir` its direction (`rtl` for Arabic), so the
+ * grid's logical column 1 sits at the inline start (the right in RTL) while the DOM order, tab order and the deterministic
+ * packer are unchanged. User-entered values are isolated (`dir="auto"`, `<bdi>`) and never translated.
+ */
+export function FormRenderer({ layout, fields, values, errors = {}, interfaceErrorKeys, onChange, readOnly = false, applyRules = true, breakpoint, displayLanguage, renderRelatedList, renderDocumentCollection, groups, groupInfos, onGroupsChange }: FormRendererProps) {
   const [ref, active] = useContainerBreakpoint<HTMLDivElement>(breakpoint);
+  const preference = usePreferenceLanguage();
+  const language = displayLanguage ?? defaultFormDisplayLanguage(offeredFormLanguages(layout, fields), preference, sourceLanguageOf(layout));
+  const text = useMemo(() => createFormText(layout, language), [layout, language]);
+  const marks = useLanguageMarks(text.region.lang);
+  const t = useText();
+  const context: RenderContext = { text, marks, t, interfaceErrorKeys };
   const byId = new Map(fields.map((field) => [field.fieldDefinitionId, field]));
   const columns = visibleColumns(active);
   const states = ruleStatesFor(layout, fields, values, applyRules);
@@ -67,15 +102,20 @@ export function FormRenderer({ layout, fields, values, errors = {}, onChange, re
   const [localGroups, setLocalGroups] = useState<GroupValueMap>(() => initialGroups(layout, fields, infos));
   const currentGroups = groups ?? localGroups;
   const setGroups = (next: GroupValueMap) => (onGroupsChange ? onGroupsChange(next) : setLocalGroups(next));
-  const [announcement, setAnnouncement] = useState("");
-  const labelOf = (key: string) => {
+  // The live region is interface text (interface language); field labels inside it keep their own language (m7).
+  const [announcement, setAnnouncement] = useState<ReactNode>("");
+  const labelOf = (key: string): ReactNode => {
     const field = fields.find((candidate) => candidate.fieldKey === key.replace(/^.*\]\./, ""));
     const entry = /^.*\[(\d+)\]\./.exec(key);
-    return field ? `${field.fieldDisplayName}${entry ? ` (entry ${entry[1]})` : ""}` : key;
+    if (!field) {
+      return <bdi>{key}</bdi>;
+    }
+    const label = contentNode(text.fieldLabel(field.fieldDefinitionId, field.fieldDisplayName), marks.interfaceLanguage);
+    return entry ? withFragment(t("formRenderer.entries.entryOf", { label: sentinel(), number: entry[1]! }), label) : label;
   };
   const announceCleared = (cleared: readonly string[]) => {
     if (cleared.length > 0) {
-      setAnnouncement(`${cleared.map(labelOf).join(", ")} cleared: the choice is not available for the new selection.`);
+      setAnnouncement(withFragment(t("formRenderer.choices.cleared", { fields: sentinel() }), listNode(cleared.map(labelOf), marks.interfaceLanguage)));
     }
   };
 
@@ -92,8 +132,9 @@ export function FormRenderer({ layout, fields, values, errors = {}, onChange, re
   };
 
   return (
-    <div ref={ref} className="flex flex-col gap-6" data-breakpoint={active}>
-      <p className="sr-only" aria-live="polite" role="status">
+    <RegionLanguageContext.Provider value={text.region.lang}>
+    <div ref={ref} className="flex flex-col gap-6" data-breakpoint={active} lang={text.region.lang} dir={text.region.dir} data-form-language={text.region.lang}>
+      <p className="sr-only" aria-live="polite" role="status" lang={marks.interfaceLanguage} dir="ltr">
         {announcement}
       </p>
       {layout.sections.map((section) => {
@@ -114,6 +155,7 @@ export function FormRenderer({ layout, fields, values, errors = {}, onChange, re
               applyRules={applyRules}
               active={active}
               columns={columns}
+              context={context}
               onEntriesChange={(entries, message) => {
                 setGroups({ ...currentGroups, [groupKey]: entries });
                 if (message) {
@@ -138,14 +180,15 @@ export function FormRenderer({ layout, fields, values, errors = {}, onChange, re
           return null;
         }
         const cells = sectionCells(section, byId, states, readOnly, active);
+        const description = text.sectionDescription(section);
         return (
           <fieldset key={section.sectionKey} className="min-w-0 rounded-panel border border-line bg-surface p-5">
-            <legend className="px-1 text-lg font-semibold">{section.title ?? section.sectionKey}</legend>
-            {section.description ? <p className="mb-3 text-sm text-muted">{section.description}</p> : null}
+            <legend className="px-1 text-lg font-semibold">{marks.content(text.sectionTitle(section)) ?? section.sectionKey}</legend>
+            {description ? <p className="mb-3 text-sm text-muted">{marks.content(description)}</p> : null}
             <div className={`grid ${gapClass[section.layout?.columnGap ?? "medium"]}`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={active}>
               {cells.map((cell) => (
                 <div key={elementKey(cell.element)} className="min-w-0" style={{ gridColumn: `${cell.column} / span ${cell.span}`, gridRow: cell.row }} data-field-key={fieldKeyOfCell(cell.element, byId)}>
-                  {renderElement(cell.element, byId, values, values, (key) => errors[key], changeTop, readOnly, states, renderRelatedList, renderDocumentCollection)}
+                  {renderElement(cell.element, byId, values, values, (key) => errorFor(errors, key, key, context), changeTop, readOnly, states, renderRelatedList, renderDocumentCollection, context)}
                 </div>
               ))}
             </div>
@@ -153,7 +196,17 @@ export function FormRenderer({ layout, fields, values, errors = {}, onChange, re
         );
       })}
     </div>
+    </RegionLanguageContext.Provider>
   );
+}
+
+/** An error message as a node: interface-language errors (server) are marked with the interface language, validation messages inherit the region's. */
+function errorFor(errors: ErrorMap, errorKey: string, interfaceKey: string, context: RenderContext): ReactNode | undefined {
+  const message = errors[errorKey];
+  if (message === undefined) {
+    return undefined;
+  }
+  return context.interfaceErrorKeys?.has(interfaceKey) || context.interfaceErrorKeys?.has(errorKey) ? asUiText(context.marks.ui(message)) : message;
 }
 
 function visibleElements(section: LayoutSection, byId: Map<string, RendererField>, states: ReadonlyMap<string, FieldRuleState>, readOnly: boolean): LayoutElement[] {
@@ -197,6 +250,7 @@ function RepeatingSectionView({
   applyRules,
   active,
   columns,
+  context,
   onEntriesChange,
   onFieldChange,
   renderRelatedList,
@@ -214,13 +268,15 @@ function RepeatingSectionView({
   applyRules: boolean;
   active: Breakpoint;
   columns: number;
-  onEntriesChange: (entries: GroupValueMap[string], announcement?: string) => void;
+  context: RenderContext;
+  onEntriesChange: (entries: GroupValueMap[string], announcement?: ReactNode) => void;
   onFieldChange: (index: number, fieldKey: string, value: string) => void;
   renderRelatedList: FormRendererProps["renderRelatedList"];
   renderDocumentCollection: FormRendererProps["renderDocumentCollection"];
 }) {
   const { repeat } = section;
-  const title = section.title ?? section.sectionKey;
+  const { text, marks, t } = context;
+  const shownTitle: ShownText = text.sectionTitle(section) ?? text.source(section.sectionKey);
   const headingId = useId();
   const focusKey = useRef<string | null>(null);
   const entryRefs = useRef(new Map<string, HTMLElement>());
@@ -233,29 +289,31 @@ function RepeatingSectionView({
   const canAdd = !readOnly && repeat.allowAdd && entries.length < repeat.maxOccurrences;
   const canRemove = !readOnly && repeat.allowRemove && entries.length > repeat.minOccurrences;
   const canReorder = !readOnly && repeat.allowReorder && entries.length > 1;
-  const sectionError = errors[groupKey];
+  const sectionError = errorFor(errors, groupKey, groupKey, context);
+  const description = text.sectionDescription(section);
+  const count = { current: entries.length, count: repeat.maxOccurrences };
+  // Accessible names are interface text with the section title embedded in its own language (M1): hidden labelling elements.
+  const ui = marks.interfaceLanguage;
+  const uiAttributes = interfaceAttributes(ui, text.region.lang);
+  const said = (message: string) => withFragment(message, contentNode(shownTitle, ui));
   return (
     <fieldset className="min-w-0 rounded-panel border border-line bg-surface p-5" data-repeating-section={groupKey} aria-describedby={sectionError ? `${headingId}-error` : undefined}>
-      <legend className="px-1 text-lg font-semibold">{title}</legend>
-      {section.description ? <p className="mb-3 text-sm text-muted">{section.description}</p> : null}
-      {!readOnly ? (
-        <p className="mb-3 text-sm text-muted">
-          {entries.length} of up to {repeat.maxOccurrences} {repeat.maxOccurrences === 1 ? "entry" : "entries"}
-          {repeat.minOccurrences > 0 ? ` (at least ${repeat.minOccurrences})` : ""}.
-        </p>
-      ) : null}
+      <legend className="px-1 text-lg font-semibold">{marks.content(shownTitle)}</legend>
+      {description ? <p className="mb-3 text-sm text-muted">{marks.content(description)}</p> : null}
+      {!readOnly ? <p className="mb-3 text-sm text-muted">{marks.ui(repeat.minOccurrences > 0 ? t("formRenderer.entries.countWithMinimum", { ...count, minimum: repeat.minOccurrences }) : t("formRenderer.entries.countPlain", count))}</p> : null}
       {sectionError ? (
         <p id={`${headingId}-error`} role="alert" className={`mb-3 ${errorTextClass}`}>
           {sectionError}
         </p>
       ) : null}
-      {entries.length === 0 ? <p className="mb-3 text-sm text-muted">{readOnly ? "No entries." : "No entries yet."}</p> : null}
-      <ol className="m-0 flex list-none flex-col gap-3 p-0" aria-label={`${title} entries`}>
+      {entries.length === 0 ? <p className="mb-3 text-sm text-muted">{marks.ui(readOnly ? t("formRenderer.entries.none") : t("formRenderer.entries.noneYet"))}</p> : null}
+      <InterfaceLabel id={`${headingId}-list`} message={t("formRenderer.entries.listLabel", { title: sentinel() })} fragment={shownTitle} interfaceLanguage={ui} />
+      <ol className="m-0 flex list-none flex-col gap-3 p-0" aria-labelledby={`${headingId}-list`}>
         {entries.map((entry, index) => {
           const scopeValues = occurrenceScopeValues(values, entry);
           const states = occurrenceRuleStates(layout, section, fields, values, entry, applyRules);
           const cells = sectionCells(section, byId, states, readOnly, active);
-          const position = `entry ${index + 1} of ${entries.length}`;
+          const number = index + 1;
           return (
             <li key={entry.clientKey}>
               <section
@@ -267,30 +325,34 @@ function RepeatingSectionView({
                   }
                 }}
                 tabIndex={-1}
-                aria-label={`${title}, ${position}`}
-                data-entry-index={index + 1}
+                aria-labelledby={`${headingId}-${entry.clientKey}-position`}
+                data-entry-index={number}
                 className="rounded-control border border-line p-3 focus:outline focus:outline-2 focus:outline-offset-2"
               >
+                <InterfaceLabel id={`${headingId}-${entry.clientKey}-position`} message={t("formRenderer.entries.position", { title: sentinel(), number, total: entries.length })} fragment={shownTitle} interfaceLanguage={ui} />
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="m-0 text-base font-semibold">
-                    {title} {index + 1}
-                  </h3>
+                  <h3 className="m-0 text-base font-semibold">{marks.uiWith(t("formRenderer.entries.heading", { title: sentinel(), number }), shownTitle)}</h3>
                   {!readOnly ? (
                     <div className="flex flex-wrap gap-2">
                       {canReorder ? (
                         <>
-                          <Button size="sm" variant="ghost" disabled={index === 0} aria-label={`Move up, ${title} ${index + 1}`} onClick={() => onEntriesChange(moveOccurrence(entries, index, -1), `${title} ${index + 1} moved to position ${index}.`)}>
-                            Move up
+                          <InterfaceLabel id={`${headingId}-${entry.clientKey}-up`} message={t("formRenderer.entries.moveUpLabel", { title: sentinel(), number })} fragment={shownTitle} interfaceLanguage={ui} />
+                          <Button size="sm" variant="ghost" {...uiAttributes} disabled={index === 0} aria-labelledby={`${headingId}-${entry.clientKey}-up`} onClick={() => onEntriesChange(moveOccurrence(entries, index, -1), said(t("formRenderer.entries.moved", { title: sentinel(), number, position: index })))}>
+                            {t("formRenderer.entries.moveUp")}
                           </Button>
-                          <Button size="sm" variant="ghost" disabled={index === entries.length - 1} aria-label={`Move down, ${title} ${index + 1}`} onClick={() => onEntriesChange(moveOccurrence(entries, index, 1), `${title} ${index + 1} moved to position ${index + 2}.`)}>
-                            Move down
+                          <InterfaceLabel id={`${headingId}-${entry.clientKey}-down`} message={t("formRenderer.entries.moveDownLabel", { title: sentinel(), number })} fragment={shownTitle} interfaceLanguage={ui} />
+                          <Button size="sm" variant="ghost" {...uiAttributes} disabled={index === entries.length - 1} aria-labelledby={`${headingId}-${entry.clientKey}-down`} onClick={() => onEntriesChange(moveOccurrence(entries, index, 1), said(t("formRenderer.entries.moved", { title: sentinel(), number, position: index + 2 })))}>
+                            {t("formRenderer.entries.moveDown")}
                           </Button>
                         </>
                       ) : null}
                       {canRemove ? (
-                        <Button size="sm" variant="secondary" aria-label={`Remove ${title} ${index + 1}`} onClick={() => onEntriesChange(entries.filter((_, i) => i !== index), `${title} ${index + 1} removed. ${entries.length - 1} ${entries.length - 1 === 1 ? "entry" : "entries"} remain.`)}>
-                          Remove
-                        </Button>
+                        <>
+                          <InterfaceLabel id={`${headingId}-${entry.clientKey}-remove`} message={t("formRenderer.entries.removeLabel", { title: sentinel(), number })} fragment={shownTitle} interfaceLanguage={ui} />
+                          <Button size="sm" variant="secondary" {...uiAttributes} aria-labelledby={`${headingId}-${entry.clientKey}-remove`} onClick={() => onEntriesChange(entries.filter((_, i) => i !== index), said(t("formRenderer.entries.removed", { title: sentinel(), number, count: entries.length - 1 })))}>
+                            {t("formRenderer.entries.remove")}
+                          </Button>
+                        </>
                       ) : null}
                     </div>
                   ) : null}
@@ -298,7 +360,7 @@ function RepeatingSectionView({
                 <div className={`grid ${gapClass[section.layout?.columnGap ?? "medium"]}`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={active}>
                   {cells.map((cell) => (
                     <div key={elementKey(cell.element)} className="min-w-0" style={{ gridColumn: `${cell.column} / span ${cell.span}`, gridRow: cell.row }} data-field-key={entryFieldKeyOfCell(cell.element, byId, groupKey, index)}>
-                      {renderElement(cell.element, byId, scopeValues, entry.values, (key) => errors[occurrenceErrorKey(groupKey, index, key)], (key, value) => onFieldChange(index, key, value), readOnly, states, renderRelatedList, renderDocumentCollection)}
+                      {renderElement(cell.element, byId, scopeValues, entry.values, (key) => errorFor(errors, occurrenceErrorKey(groupKey, index, key), key, context), (key, value) => onFieldChange(index, key, value), readOnly, states, renderRelatedList, renderDocumentCollection, context)}
                     </div>
                   ))}
                 </div>
@@ -314,10 +376,10 @@ function RepeatingSectionView({
             onClick={() => {
               const entry = newOccurrence(section, fields);
               focusKey.current = entry.clientKey;
-              onEntriesChange([...entries, entry], `${title} ${entries.length + 1} added.`);
+              onEntriesChange([...entries, entry], said(t("formRenderer.entries.added", { title: sentinel(), number: entries.length + 1 })));
             }}
           >
-            Add {title}
+            {marks.uiWith(t("formRenderer.entries.add", { title: sentinel() }), shownTitle)}
           </Button>
         </div>
       ) : null}
@@ -334,18 +396,28 @@ function renderElement(
   byId: Map<string, RendererField>,
   scopeValues: ValueMap,
   ownValues: ValueMap,
-  errorOf: (fieldKey: string) => string | undefined,
+  errorOf: (fieldKey: string) => ReactNode | undefined,
   onChange: FormRendererProps["onChange"],
   readOnly: boolean,
   states: ReturnType<typeof ruleStatesFor>,
   renderRelatedList: FormRendererProps["renderRelatedList"],
   renderDocumentCollection: FormRendererProps["renderDocumentCollection"],
+  context: RenderContext,
 ): ReactNode {
+  const { text, marks, t } = context;
   if (element.kind === "relatedFormList") {
-    return renderRelatedList ? renderRelatedList(element) : <p className="text-sm text-muted">{element.label || "Related records"} (not available here)</p>;
+    if (renderRelatedList) {
+      return renderRelatedList(element, text);
+    }
+    const label = text.label(element);
+    return <p className="text-sm text-muted">{label ? marks.uiWith(t("formRenderer.field.relatedUnavailable", { label: sentinel() }), label) : marks.ui(t("formRenderer.field.relatedUnavailable", { label: t("formRenderer.field.relatedFallback") }))}</p>;
   }
   if (element.kind === "documentCollection") {
-    return renderDocumentCollection ? renderDocumentCollection(element, byId.get(element.fieldDefinitionId)) : <p className="text-sm text-muted">{element.label || "Documents"} (not available here)</p>;
+    if (renderDocumentCollection) {
+      return renderDocumentCollection(element, byId.get(element.fieldDefinitionId), text);
+    }
+    const label = text.label(element, byId.get(element.fieldDefinitionId)?.fieldDisplayName);
+    return <p className="text-sm text-muted">{label ? marks.uiWith(t("formRenderer.field.relatedUnavailable", { label: sentinel() }), label) : marks.ui(t("formRenderer.field.relatedUnavailable", { label: t("formRenderer.field.documentsFallback") }))}</p>;
   }
   const field = byId.get(element.fieldDefinitionId);
   if (!field) {
@@ -362,77 +434,177 @@ function renderElement(
       readOnly={readOnly}
       required={states.get(element.fieldDefinitionId)?.required ?? element.required}
       parentValue={parent ? (scopeValues[parent.fieldKey] ?? "") : undefined}
-      parentLabel={parent?.fieldDisplayName}
+      parentLabel={parent ? text.fieldLabel(parent.fieldDefinitionId, parent.fieldDisplayName).text : undefined}
+      parentShown={parent ? text.fieldLabel(parent.fieldDefinitionId, parent.fieldDisplayName) : undefined}
+      text={text}
     />
   );
 }
 
-const ENCRYPTED_NOTE = "Encrypted for privacy — not searchable.";
+/** A resolver over just the element (source texts only) for a FieldControl used outside a FormRenderer. */
+const SOURCE_ONLY_LAYOUT: FormLayout = { layoutSchemaVersion: 3, sourceLanguage: "en", title: "", sections: [{ sectionKey: "main", gridColumns: 4, elements: [] }] };
 
-export function FieldControl({ element, field, value, error, onChange, readOnly, required, parentValue, parentLabel }: { element: FieldElement; field: RendererField; value: string; error: string | undefined; onChange: (value: string) => void; readOnly: boolean; required?: boolean | undefined; parentValue?: string | undefined; parentLabel?: string | undefined }) {
-  const label = element.label || field.fieldDisplayName;
+export function FieldControl({
+  element,
+  field,
+  value,
+  error,
+  onChange,
+  readOnly,
+  required,
+  parentValue,
+  parentLabel,
+  parentShown,
+  text: givenText,
+}: {
+  element: FieldElement;
+  field: RendererField;
+  value: string;
+  error: ReactNode | undefined;
+  onChange: (value: string) => void;
+  readOnly: boolean;
+  required?: boolean | undefined;
+  parentValue?: string | undefined;
+  parentLabel?: string | undefined;
+  /** The parent dropdown's label with its language (C14); `parentLabel` alone is treated as region-language text. */
+  parentShown?: ShownText | undefined;
+  /** The form's text resolver (C14); omitted outside a FormRenderer: the element's source texts are shown. */
+  text?: FormTextResolver | undefined;
+}) {
+  const text = givenText ?? createFormText(SOURCE_ONLY_LAYOUT, "en");
+  const marks = useLanguageMarks(text.region.lang);
+  const t = useText();
+  const shownLabel = text.label(element, field.fieldDisplayName) ?? text.source(field.fieldDisplayName);
+  const shownHelp = text.helpText(element);
+  const shownPlaceholder = text.placeholder(element);
+  const parent: ShownText | undefined = parentShown ?? (parentLabel !== undefined ? { text: parentLabel, lang: text.region.lang, dir: text.region.dir, fallback: false } : undefined);
+  const label = asUiText(marks.content(shownLabel));
+  const helpText = shownHelp ? asUiText(marks.content(shownHelp)) : undefined;
   const encrypted = field.applicationEncrypted === true;
   const isRequired = required ?? element.required;
   // The encryption notice sits below the control (a status of the stored value), separate from the designer's help text above it.
-  const note = encrypted ? ENCRYPTED_NOTE : undefined;
-  const common = { label, helpText: element.helpText, note, error, required: isRequired, disabled: readOnly } as const;
-  const placeholder = element.placeholder || undefined;
+  const note = encrypted ? asUiText(marks.ui(t("formRenderer.field.encryptedNote"))) : undefined;
+  const common = { label, helpText, note, error, required: isRequired, disabled: readOnly } as const;
+  // A placeholder is an attribute (it cannot carry its own lang); the text shown follows the §4F chain.
+  const placeholder = shownPlaceholder?.text || undefined;
   if (readOnly) {
-    return <ReadOnlyValue label={label} value={displayValue(field, value, element)} helpText={element.helpText} encrypted={encrypted} />;
+    return <ReadOnlyValue label={marks.content(shownLabel)} value={valueNode(field, value, element, text, marks, t)} helpText={shownHelp ? marks.content(shownHelp) : undefined} encrypted={encrypted} />;
   }
   if (element.readOnly) {
     // The designer made this field read-only: the value is shown but cannot be edited, and the server refuses any change.
-    return <ReadOnlyValue label={label} value={displayValue(field, value, element)} helpText={element.helpText} encrypted={encrypted} locked />;
+    return <ReadOnlyValue label={marks.content(shownLabel)} value={valueNode(field, value, element, text, marks, t)} helpText={shownHelp ? marks.content(shownHelp) : undefined} encrypted={encrypted} locked />;
   }
   switch (field.fieldDataType) {
     case "String":
+      // User-entered text: language unknown (lang=""), its own direction (dir="auto"), never translated (M2).
       return element.control === "textarea" ? (
-        <TextArea {...common} value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} onChange={(event) => onChange(event.target.value)} />
+        <TextArea {...common} {...USER_TEXT_ATTRIBUTES} value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <TextInput {...common} type="text" value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
+        <TextInput {...common} {...USER_TEXT_ATTRIBUTES} type="text" value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
       );
     case "Integer":
-      return <TextInput {...common} type="text" inputMode="numeric" pattern="-?[0-9]*" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
+      return <TextInput {...common} lang="" dir="ltr" type="text" inputMode="numeric" pattern="-?[0-9]*" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
     case "Decimal":
-      return <TextInput {...common} type="text" inputMode="decimal" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
+      return <TextInput {...common} lang="" dir="ltr" type="text" inputMode="decimal" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
     case "Date":
       return <TextInput {...common} type="date" value={value} min={element.validation?.minDate} max={element.validation?.maxDate} onChange={(event) => onChange(event.target.value)} />;
     case "DateTime":
       // The control edits wall-clock time in the user's effective time zone; the value sent and stored is the UTC instant.
-      return <DateTimeControl common={common} value={value} onChange={onChange} />;
+      return <DateTimeControl common={common} value={value} onChange={onChange} language={text.displayLanguage} marks={marks} />;
     case "Guid":
-      return <TextInput {...common} type="text" inputMode="text" autoComplete="off" spellCheck={false} placeholder="0199a2b3-c4d5-7e6f-8123-456789abcdef" value={value} maxLength={36} onChange={(event) => onChange(event.target.value.trim().toLowerCase())} />;
+      return <TextInput {...common} lang="" dir="ltr" type="text" inputMode="text" autoComplete="off" spellCheck={false} placeholder="0199a2b3-c4d5-7e6f-8123-456789abcdef" value={value} maxLength={36} onChange={(event) => onChange(event.target.value.trim().toLowerCase())} />;
     case "Boolean":
-      return <Checkbox label={label} helpText={[element.helpText, note].filter(Boolean).join(" ") || undefined} error={error} required={isRequired} disabled={readOnly} checked={value === "true"} onCheckedChange={(checked) => onChange(checked ? "true" : "false")} />;
+      return <Checkbox label={label} helpText={helpText || note ? asUiText(<>{helpText ? marks.content(shownHelp) : null}{helpText && note ? " " : null}{note ? marks.ui(t("formRenderer.field.encryptedNote")) : null}</>) : undefined} error={error} required={isRequired} disabled={readOnly} checked={value === "true"} onCheckedChange={(checked) => onChange(checked ? "true" : "false")} />;
     case "Option":
       return field.optionSelectionMode === "Multiple" ? (
-        <MultiSelectControl element={element} field={field} value={value} label={label} helpText={element.helpText} note={note} error={error} required={isRequired} onChange={onChange} parentValue={parentValue} parentLabel={parentLabel} />
+        <MultiSelectControl element={element} field={field} value={value} label={marks.content(shownLabel)} helpText={shownHelp ? marks.content(shownHelp) : undefined} note={note} error={error} required={isRequired} onChange={onChange} parentValue={parentValue} parent={parent} text={text} marks={marks} />
       ) : (
-        <SingleSelectControl element={element} field={field} value={value} common={common} onChange={onChange} parentValue={parentValue} parentLabel={parentLabel} />
+        <SingleSelectControl element={element} field={field} value={value} common={common} shownLabel={shownLabel} onChange={onChange} parentValue={parentValue} parent={parent} text={text} marks={marks} />
       );
     default:
       return null;
   }
 }
 
-/** Label of a choice: marked when deactivated, or when the parent dropdown's current selection does not allow it. */
-function choiceLabel(choice: { label: string; isActive: boolean; allowedByParent?: boolean | undefined }, parentLabel: string | undefined): string {
+type Marks = ReturnType<typeof useLanguageMarks>;
+
+/** Label of a choice (a node): the option text in its language, plus an interface-language notice when it is not selectable. */
+function choiceNode(choice: ChoiceOption, parent: ShownText | undefined, marks: Marks, t: ReturnType<typeof useText>): ReactNode {
+  const shownLabel = choice.shown ? marks.content(choice.shown) : choice.label;
   if (!choice.isActive) {
-    return `${choice.label} (no longer available)`;
+    return (
+      <>
+        {shownLabel} {marks.ui(t("formRenderer.choices.noLongerAvailable"))}
+      </>
+    );
   }
-  return choice.allowedByParent === false ? `${choice.label} (not available for the selected ${parentLabel ?? "value"})` : choice.label;
+  if (choice.allowedByParent === false) {
+    return (
+      <>
+        {shownLabel} {parent ? marks.uiWith(t("formRenderer.choices.notAvailableFor", { parent: sentinel() }), parent) : marks.ui(t("formRenderer.choices.notAvailableForValue"))}
+      </>
+    );
+  }
+  return shownLabel;
 }
 
-function SingleSelectControl({ element, field, value, common, onChange, parentValue, parentLabel }: { element: FieldElement; field: RendererField; value: string; common: Omit<React.ComponentProps<typeof Select>, "value" | "onValueChange" | "options">; onChange: (value: string) => void; parentValue: string | undefined; parentLabel: string | undefined }) {
-  const choices = dependentChoicesFor(element, field, value ? [value] : [], parentValue);
-  const hint = parentValue !== undefined && parentValue === "" && element.optionFilter ? `Choices depend on ${parentLabel ?? "another field"}.` : undefined;
+/**
+ * A dropdown option for the shared Select (R-PW-3). The open list renders in a portal outside the form region, so nothing may be
+ * inherited: every option carries the language it is actually in (`lang`/`dir` on its item), and an interface-language notice
+ * ("no longer available") inside it carries the interface language. The label node is marked relative to the option's own
+ * language; inside the closed trigger (within the form region) a fallback option text is additionally marked by its own span.
+ */
+function portalOption(choice: ChoiceOption, parent: ShownText | undefined, region: { lang: string; dir: "ltr" | "rtl" }, interfaceLanguage: string, t: ReturnType<typeof useText>): { label: ReactNode; textValue: string; lang: string; dir: "ltr" | "rtl" } {
+  const lang = choice.shown?.lang ?? region.lang;
+  const dir = choice.shown?.dir ?? region.dir;
+  const own = choice.shown && choice.shown.lang !== region.lang ? contentNode(choice.shown, region.lang) : choice.label;
+  let notice: ReactNode = null;
+  let noticeText = "";
+  if (!choice.isActive) {
+    noticeText = t("formRenderer.choices.noLongerAvailable");
+    // Always marked: the Radix trigger shows the item's text without the item's lang (m1).
+    notice = <span lang={interfaceLanguage} dir={languageDirection(interfaceLanguage)}>{noticeText}</span>;
+  } else if (choice.allowedByParent === false) {
+    noticeText = parent ? t("formRenderer.choices.notAvailableFor", { parent: parent.text }) : t("formRenderer.choices.notAvailableForValue");
+    const message = parent ? withFragment(t("formRenderer.choices.notAvailableFor", { parent: sentinel() }), contentNode(parent, interfaceLanguage)) : noticeText;
+    notice = <span lang={interfaceLanguage} dir={languageDirection(interfaceLanguage)}>{message}</span>;
+  }
+  return {
+    label: notice === null ? own : (
+      <>
+        {own} {notice}
+      </>
+    ),
+    textValue: noticeText ? `${choice.label} ${noticeText}` : choice.label,
+    lang,
+    dir,
+  };
+}
+
+/** Whether a choice label needs a node (another language, or an interface-language notice) rather than plain region text. */
+function needsMarking(choice: ChoiceOption, regionLanguage: string): boolean {
+  return !choice.isActive || choice.allowedByParent === false || (choice.shown !== undefined && choice.shown.lang !== regionLanguage);
+}
+
+function SingleSelectControl({ element, field, value, common, shownLabel, onChange, parentValue, parent, text, marks }: { element: FieldElement; field: RendererField; value: string; common: Omit<React.ComponentProps<typeof Select>, "value" | "onValueChange" | "options">; shownLabel: ShownText; onChange: (value: string) => void; parentValue: string | undefined; parent: ShownText | undefined; text: FormTextResolver; marks: Marks }) {
+  const t = useText();
+  const choices = dependentChoicesFor(element, field, value ? [value] : [], parentValue, text);
+  const hint = parentValue !== undefined && parentValue === "" && element.optionFilter ? (parent ? marks.uiWith(t("formRenderer.choices.dependOn", { parent: sentinel() }), parent) : marks.ui(t("formRenderer.choices.dependOnAnother"))) : null;
+  const note = common.note || hint ? asUiText(<>{common.note}{common.note && hint ? " " : null}{hint}</>) : undefined;
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <Select {...common} note={[common.note, hint].filter(Boolean).join(" ") || undefined} value={value || undefined} options={choices.map((choice) => ({ value: choice.optionKey, label: choiceLabel(choice, parentLabel), disabled: !choice.isActive || choice.allowedByParent === false }))} onValueChange={onChange} />
+      <Select
+        {...common}
+        note={note}
+        placeholder={t("formRenderer.choices.placeholder")}
+        value={value || undefined}
+        options={choices.map((choice) => ({ value: choice.optionKey, ...portalOption(choice, parent, text.region, marks.interfaceLanguage, t), disabled: !choice.isActive || choice.allowedByParent === false }))}
+        onValueChange={onChange}
+      />
       {value && !common.required ? (
         <div>
           <Button size="sm" variant="ghost" onClick={() => onChange("")}>
-            Clear {common.label} selection
+            {marks.uiWith(t("formRenderer.choices.clearSelection", { label: sentinel() }), shownLabel)}
           </Button>
         </div>
       ) : null}
@@ -441,11 +613,12 @@ function SingleSelectControl({ element, field, value, common, onChange, parentVa
 }
 
 /** Multi-select dropdown as an accessible group of checkboxes: every option is a real, labelled control with an obvious checked state. */
-function MultiSelectControl({ element, field, value, label, helpText, note, error, required, onChange, parentValue, parentLabel }: { element: FieldElement; field: RendererField; value: string; label: string; helpText: string | undefined; note: string | undefined; error: string | undefined; required: boolean | undefined; onChange: (value: string) => void; parentValue: string | undefined; parentLabel: string | undefined }) {
+function MultiSelectControl({ element, field, value, label, helpText, note, error, required, onChange, parentValue, parent, text, marks }: { element: FieldElement; field: RendererField; value: string; label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean | undefined; onChange: (value: string) => void; parentValue: string | undefined; parent: ShownText | undefined; text: FormTextResolver; marks: Marks }) {
   useFormatter();
+  const t = useText();
   const id = useId();
   const selected = splitSelection(value);
-  const choices = dependentChoicesFor(element, field, selected, parentValue);
+  const choices = dependentChoicesFor(element, field, selected, parentValue, text);
   const order = new Map(choices.map((choice, index) => [choice.optionKey, index]));
   const toggle = (key: string, checked: boolean) => {
     const next = checked ? [...new Set([...selected, key])] : selected.filter((candidate) => candidate !== key);
@@ -458,9 +631,9 @@ function MultiSelectControl({ element, field, value, label, helpText, note, erro
         {label}
         {required ? <RequiredMarker /> : null}
       </legend>
-      {choices.length === 0 ? <p className="text-sm text-muted">No options are available.</p> : null}
+      {choices.length === 0 ? <p className="text-sm text-muted">{marks.ui(t("formRenderer.choices.none"))}</p> : null}
       {choices.map((choice) => (
-        <Checkbox key={choice.optionKey} label={choiceLabel(choice, parentLabel)} checked={selected.includes(choice.optionKey)} onCheckedChange={(checked) => toggle(choice.optionKey, checked)} />
+        <Checkbox key={choice.optionKey} label={needsMarking(choice, text.region.lang) ? asUiText(choiceNode(choice, parent, marks, t)) : choice.label} checked={selected.includes(choice.optionKey)} onCheckedChange={(checked) => toggle(choice.optionKey, checked)} />
       ))}
       {helpText ? (
         <p id={`${id}-help`} className={helpTextClass}>
@@ -494,22 +667,54 @@ function entryFieldKeyOfCell(element: LayoutElement, byId: ReadonlyMap<string, R
   return key ? occurrenceErrorKey(groupKey, index, key) : undefined;
 }
 
-export function displayValue(field: RendererField, value: string | undefined, element?: Pick<FieldElement, "options"> | undefined): string {
+/**
+ * A stored value as text: booleans as Yes/No (interface language), instants in the viewer's zone, option keys as their labels
+ * (in the display language when a resolver is given). User-entered text is returned unchanged — never translated.
+ */
+export function displayValue(field: RendererField, value: string | undefined, element?: Pick<FieldElement, "options"> & Partial<Pick<FieldElement, "optionTranslations">> | undefined, text?: FormTextResolver): string {
   if (value === undefined || value === "") {
     return "";
   }
   if (field.fieldDataType === "Boolean") {
-    return value === "true" ? "Yes" : "No";
+    return value === "true" ? tText("formRenderer.field.yes") : tText("formRenderer.field.no");
   }
   if (field.fieldDataType === "DateTime") {
     const parsed = Date.parse(value);
     return Number.isNaN(parsed) ? value : `${getActiveFormatter().instant(parsed)} (${value})`;
   }
   if (field.fieldDataType === "Option") {
-    return describeSelection(element, field, value);
+    return selectionParts(element, field, value, text)
+      .map((part) => (part.isActive ? part.label : `${part.label} ${tText("formRenderer.choices.noLongerAvailable")}`))
+      .join(", ");
   }
   return value;
 }
+
+/** A stored value as a language-marked, bidi-isolated node for the read-only view. */
+function valueNode(field: RendererField, value: string, element: FieldElement, text: FormTextResolver, marks: Marks, t: ReturnType<typeof useText>): ReactNode {
+  if (value === "") {
+    return "";
+  }
+  if (field.fieldDataType === "Option") {
+    const parts = selectionParts(element, field, value, text);
+    if (parts.every((part) => part.isActive && (!part.shown || part.shown.lang === text.region.lang))) {
+      return parts.map((part) => part.label).join(", "); // all in the region's language: one plain text
+    }
+    return parts.map((part, index) => (
+      <span key={part.optionKey}>
+        {index > 0 ? ", " : null}
+        {part.shown ? marks.content(part.shown) : <UserValue>{part.label}</UserValue>}
+        {part.isActive ? null : <> {marks.ui(t("formRenderer.choices.noLongerAvailable"))}</>}
+      </span>
+    ));
+  }
+  if (field.fieldDataType === "Boolean") {
+    return marks.ui(value === "true" ? t("formRenderer.field.yes") : t("formRenderer.field.no"));
+  }
+  // User-entered values and formatted instants keep their own direction and are isolated from the surrounding text.
+  return <UserValue>{displayValue(field, value, element, text)}</UserValue>;
+}
+
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -549,8 +754,9 @@ export function fromLocalDateTimeInput(local: string, timeZone: string): LocalEn
   return result.kind === "gap" ? { kind: "gap" } : { kind: "ambiguous", earlier: toWire(result.earlier), later: toWire(result.later) };
 }
 
-function DateTimeControl({ common, value, onChange }: { common: { label: string; helpText: string | undefined; note: string | undefined; error: string | undefined; required: boolean; disabled: boolean }; value: string; onChange: (value: string) => void }) {
+function DateTimeControl({ common, value, onChange, language, marks }: { common: { label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean; disabled: boolean }; value: string; onChange: (value: string) => void; language: string; marks: Marks }) {
   const { settings } = useFormatter();
+  const t = useText();
   const zone = settings.timeZone;
   const [draft, setDraft] = useState<string | null>(null);
   const [fold, setFold] = useState<"earlier" | "later" | null>(null);
@@ -570,18 +776,19 @@ function DateTimeControl({ common, value, onChange }: { common: { label: string;
   const entry = draft === null ? ({ kind: "empty" } as LocalEntry) : fromLocalDateTimeInput(draft, zone);
   const formatter = getActiveFormatter();
   const offsetOf = (wire: string) => zoneOffsetLabel(zone, new Date(wire));
+  // Gap and fold problems are built-in validation messages: in the form display language (ten-language catalog).
   let problem: string | undefined;
   if (entry.kind === "gap") {
-    problem = `That time does not exist in ${zone} on that date (clocks move forward). Choose another time.`;
+    problem = validationText(language, "dateTimeGap", { zone }).text;
   } else if (entry.kind === "ambiguous" && fold === null) {
-    problem = `That time happens twice in ${zone} on that date (clocks move back). Choose which one you mean.`;
+    problem = validationText(language, "dateTimeAmbiguous", { zone }).text;
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <TextInput
         {...common}
         error={common.error ?? problem}
-        note={common.note ?? `Time zone: ${zone}`}
+        note={common.note ?? asUiText(marks.ui(t("formRenderer.dateTime.zoneNote", { zone })))}
         type="datetime-local"
         step={60}
         value={text}
@@ -594,7 +801,7 @@ function DateTimeControl({ common, value, onChange }: { common: { label: string;
         }}
       />
       {entry.kind === "ambiguous" ? (
-        <div role="group" aria-label="Which occurrence of this time" className="flex flex-wrap gap-2">
+        <div role="group" aria-label={t("formRenderer.dateTime.whichOccurrence")} className="flex flex-wrap gap-2" lang={marks.interfaceLanguage} dir={languageDirection(marks.interfaceLanguage)}>
           {(["earlier", "later"] as const).map((which) => (
             <Button
               key={which}
@@ -606,7 +813,7 @@ function DateTimeControl({ common, value, onChange }: { common: { label: string;
                 emit(which === "earlier" ? entry.earlier : entry.later);
               }}
             >
-              {`${which === "earlier" ? "First" : "Second"} time (${offsetOf(which === "earlier" ? entry.earlier : entry.later)}) — ${formatter.instant(which === "earlier" ? entry.earlier : entry.later, "time")}`}
+              {marks.ui(t(which === "earlier" ? "formRenderer.dateTime.firstTime" : "formRenderer.dateTime.secondTime", { offset: offsetOf(which === "earlier" ? entry.earlier : entry.later), time: formatter.instant(which === "earlier" ? entry.earlier : entry.later, "time") }))}
             </Button>
           ))}
         </div>
@@ -615,15 +822,29 @@ function DateTimeControl({ common, value, onChange }: { common: { label: string;
   );
 }
 
-export function ReadOnlyValue({ label, value, helpText, encrypted, locked }: { label: string; value: string; helpText?: string | undefined; encrypted?: boolean | undefined; locked?: boolean | undefined }) {
+/** A read-only field: its label, the value (bidi-isolated; "Not provided" when empty), help text and badges. Text props accept language-marked nodes. */
+export function ReadOnlyValue({ label, value, helpText, encrypted, locked }: { label: ReactNode; value: ReactNode; helpText?: ReactNode | undefined; encrypted?: boolean | undefined; locked?: boolean | undefined }) {
+  const t = useText();
+  const marks = useRegionMarks();
+  // Badges and their title tooltips are interface text: the badge element itself carries the interface language (M1, minor 3).
+  const badge = interfaceAttributes(marks.interfaceLanguage, marks.regionLanguage);
+  const empty = value === "" || value === null || value === undefined;
   return (
     <div className="flex min-w-0 flex-col gap-1" data-readonly-field={locked ? "true" : undefined}>
       <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted">
         <span>{label}</span>
-        {locked ? <span className="rounded-control border border-line px-1.5 py-0.5 text-xs font-normal" title="The designer made this field read-only; its value cannot be changed here.">Read-only</span> : null}
-        {encrypted ? <span className="rounded-control border border-line px-1.5 py-0.5 text-xs font-normal" title="Stored application-encrypted; decrypted for you after authorization. Not searchable.">Encrypted</span> : null}
+        {locked ? (
+          <span className="rounded-control border border-line px-1.5 py-0.5 text-xs font-normal" title={t("formRenderer.field.readOnlyTitle")} {...badge}>
+            {t("formRenderer.field.readOnlyBadge")}
+          </span>
+        ) : null}
+        {encrypted ? (
+          <span className="rounded-control border border-line px-1.5 py-0.5 text-xs font-normal" title={t("formRenderer.field.encryptedTitle")} {...badge}>
+            {t("formRenderer.field.encryptedBadge")}
+          </span>
+        ) : null}
       </span>
-      <span className="min-h-6 break-words text-base text-body">{value === "" ? <span className="text-muted">Not provided</span> : value}</span>
+      <span className="min-h-6 break-words text-base text-body">{empty ? <span className="text-muted">{marks.ui(t("formRenderer.field.notProvided"))}</span> : typeof value === "string" ? <UserValue>{value}</UserValue> : value}</span>
       {helpText ? <span className="text-xs text-muted">{helpText}</span> : null}
     </div>
   );

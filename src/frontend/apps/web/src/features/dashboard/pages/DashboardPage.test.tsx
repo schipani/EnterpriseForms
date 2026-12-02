@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   capabilities = ["records.discover"];
   api.dashboard.recordStatistics.mockResolvedValue({
-    result: { accessibleRecordCount: 4, draftRecordCount: 3, submittedRecordCount: 1, archivedRecordCount: 0, otherStatusRecordCount: 0, unavailableRecordCount: 0, periodDays: 30, timeZoneId: "Etc/UTC", activity: [{ ...bucket("2026-10-30"), createdRecordCount: 2, submittedRecordCount: 1 }], authorizationRevision: 3, scopeStatement: "scope" },
+    result: { scopeStatementCode: "DASHBOARD_RECORD_SCOPE", accessibleRecordCount: 4, draftRecordCount: 3, submittedRecordCount: 1, archivedRecordCount: 0, otherStatusRecordCount: 0, unavailableRecordCount: 0, periodDays: 30, timeZoneId: "Etc/UTC", activity: [{ ...bucket("2026-10-30"), createdRecordCount: 2, submittedRecordCount: 1 }], authorizationRevision: 3, scopeStatement: "scope" },
   });
   api.dashboard.uploadStatistics.mockResolvedValue({ result: { periodDays: 30, timeZoneId: "Etc/UTC", totalUploadCount: 2, inProgressUploadCount: 0, completedUploadCount: 1, failedUploadCount: 1, cancelledUploadCount: 0, activity: [{ ...bucket("2026-10-30"), inProgressUploadCount: 0, completedUploadCount: 1, failedUploadCount: 1, cancelledUploadCount: 0 }] } });
   api.dashboard.uploads.mockImplementation((query: { continuationToken?: string }) =>

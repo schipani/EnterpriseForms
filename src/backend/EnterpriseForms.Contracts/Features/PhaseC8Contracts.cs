@@ -3,20 +3,23 @@ namespace EnterpriseForms.Contracts.Features;
 // ---- Phase C8 M1: administration shell (no Authority change). Every value is organization-scoped and decided by the Authority. ----
 
 /// <summary>One independently computed part of the organization overview; an unavailable part never fails the page.</summary>
-public sealed record OverviewPartStatus(bool Available, string? UnavailableReason);
+/// <summary>C14: <c>UnavailableReasonCode</c> is rendered by the client; <c>UnavailableReason</c> is a deprecated English fallback.</summary>
+public sealed record OverviewPartStatus(bool Available, string? UnavailableReason, string? UnavailableReasonCode = null);
 
 /// <summary>Safe organization identity: display name and logo presence (no colours, no secrets).</summary>
 public sealed record OrganizationOverviewOrganization(OverviewPartStatus Status, string? OrganizationDisplayName, bool HasLogo, long? BrandingRevision);
 
 /// <summary>Member counts from the business projection (labelled) and Security Administrator count from the Authority roster.</summary>
-public sealed record OrganizationOverviewMembers(OverviewPartStatus Status, int? ProjectedMemberCount, string MemberCountSource, int? SecurityAdministratorCount, bool SecurityAdministratorsCanManage);
+/// <summary>C14: <c>MemberCountSourceCode</c> is rendered by the client; <c>MemberCountSource</c> is a deprecated English fallback.</summary>
+public sealed record OrganizationOverviewMembers(OverviewPartStatus Status, int? ProjectedMemberCount, string MemberCountSource, int? SecurityAdministratorCount, bool SecurityAdministratorsCanManage, string? MemberCountSourceCode = null);
 
 public sealed record OrganizationOverviewTeams(OverviewPartStatus Status, int? TeamCount);
 
 public sealed record OrganizationOverviewDataProtection(OverviewPartStatus Status, string? MinimumFieldClassification, bool? PlaintextInternalFieldsPermitted, bool? IsUnreviewedDefault, long? SecurityPolicyRevision);
 
 /// <summary>Authentication policy as it stands today: delegated passwordless sign-in; FIDO2 enforcement awaits PB-08. Status only.</summary>
-public sealed record OrganizationOverviewAuthentication(string AuthenticationRequirementName, string AuthenticationRolloutStatus, string StatusExplanation);
+/// <summary>C14: <c>StatusExplanationCode</c> is rendered by the client; <c>StatusExplanation</c> is a deprecated English fallback.</summary>
+public sealed record OrganizationOverviewAuthentication(string AuthenticationRequirementName, string AuthenticationRolloutStatus, string StatusExplanation, string? StatusExplanationCode = null);
 
 public sealed record OrganizationOverviewResponse(bool CanManageConfiguration, bool CanAdministerSecurity, OrganizationOverviewOrganization Organization, OrganizationOverviewMembers Members, OrganizationOverviewTeams Teams, OrganizationOverviewDataProtection DataProtection, OrganizationOverviewAuthentication Authentication);
 
@@ -48,12 +51,15 @@ public sealed record MembershipRequestResponse(Guid RequestId, Guid RequestedUse
 /// One server page (default 15) of the people directory. <c>Source</c> and <c>CoverageStatement</c> say where rows come from
 /// and what is missing; <c>IncludesMembersWhoNeverSignedIn</c> is true only when the Authority roster listed every enabled
 /// binding (Security Administrators); <c>RolesAvailable</c> says whether the Authority roster answered.
+/// C14: <c>SourceCode</c>, <c>CoverageStatementCode</c> and <c>RolesUnavailableReasonCode</c> are the stable codes the client renders;
+/// <c>Source</c>, <c>CoverageStatement</c> and <c>RolesUnavailableReason</c> are deprecated English fallbacks.
 /// </summary>
 public sealed record OrganizationMemberDirectoryResponse(string Source, IReadOnlyList<OrganizationMemberResponse> Members, bool RolesAvailable, string? RolesUnavailableReason,
     int TotalCount = 0, int PageStart = 0, int PageSize = 0, string? NextToken = null, string? PreviousToken = null, bool IncludesMembersWhoNeverSignedIn = false, string CoverageStatement = "",
     bool SecurityAdministratorChangesOperational = false, string? SecurityAdministratorChangesUnavailableReason = null,
     bool CanManageMembers = false, bool MembershipCommandsOperational = false, string? MembershipCommandsUnavailableReason = null, bool OperatorApprovalOperational = false, string? OrganizationIdentityIssuer = null,
-    IReadOnlyList<OwnerProposalResponse>? OwnerProposals = null, IReadOnlyList<MembershipRequestResponse>? MembershipRequests = null);
+    IReadOnlyList<OwnerProposalResponse>? OwnerProposals = null, IReadOnlyList<MembershipRequestResponse>? MembershipRequests = null,
+    string? SourceCode = null, string? CoverageStatementCode = null, string? RolesUnavailableReasonCode = null);
 
 /// <summary>C8 M2: grant or revoke the Designer role (one owner). Owner changes go through proposals.</summary>
 public sealed record MemberRoleChangeRequest(string RoleName, string Reason, bool UseDevelopmentStepUp = false);
@@ -76,12 +82,14 @@ public sealed record MemberCommandResponse(Guid CommandId, string CommandStatus,
 
 public sealed record TeamSummaryResponse(Guid TeamId, string TeamName, bool IsActive, int MemberCount, DateTimeOffset CreatedOn, DateTimeOffset ModifiedOn);
 
-public sealed record TeamDirectoryResponse(string Source, bool CanManage, IReadOnlyList<TeamSummaryResponse> Teams);
+/// <summary>C14: <c>SourceCode</c> is rendered by the client; <c>Source</c> is a deprecated English fallback.</summary>
+public sealed record TeamDirectoryResponse(string Source, bool CanManage, IReadOnlyList<TeamSummaryResponse> Teams, string? SourceCode = null);
 
 public sealed record TeamMemberResponse(Guid UserId, string DisplayName, DateTimeOffset MemberSince, Guid? AuthorityCommandId);
 
 /// <summary><c>MembershipOperations</c> (C8-M1-01): the team's open add/remove operations from the server, so every administrator sees them; never their idempotency keys.</summary>
-public sealed record TeamDetailResponse(Guid TeamId, string TeamName, bool IsActive, DateTimeOffset CreatedOn, DateTimeOffset ModifiedOn, string Source, bool CanManage, IReadOnlyList<TeamMemberResponse> Members, IReadOnlyList<DirectoryUserResponse> AvailableMembers, IReadOnlyList<TeamMembershipOperationResponse> MembershipOperations);
+/// <remarks>C14: <c>SourceCode</c> is rendered by the client (the same code as the team directory); <c>Source</c> is a deprecated English fallback.</remarks>
+public sealed record TeamDetailResponse(Guid TeamId, string TeamName, bool IsActive, DateTimeOffset CreatedOn, DateTimeOffset ModifiedOn, string Source, bool CanManage, IReadOnlyList<TeamMemberResponse> Members, IReadOnlyList<DirectoryUserResponse> AvailableMembers, IReadOnlyList<TeamMembershipOperationResponse> MembershipOperations, string? SourceCode = null);
 
 /// <summary>
 /// Phase C8 (C8-M1-01, R-4): one durable add/remove operation as the business side tracks it. <c>Completed</c> means terminal;

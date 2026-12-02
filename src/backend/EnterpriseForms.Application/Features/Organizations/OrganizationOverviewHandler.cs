@@ -15,6 +15,13 @@ public sealed class OrganizationOverviewHandler(IBusinessStore store, IAuthoriza
 {
     public const string ProjectionSource = "business projection: identities that have signed in to this organization";
 
+    // C14: stable codes of the overview statements (the English sentences stay as deprecated fallbacks).
+    public const string ProjectionSourceCode = "MEMBER_COUNT_SIGNED_IN_PROJECTION";
+    public const string ProjectionUnreadableCode = "BUSINESS_PROJECTION_UNREADABLE";
+    public const string RosterUnavailableCode = "AUTHORITY_ROSTER_UNAVAILABLE";
+    public const string ProjectionAndRosterUnavailableCode = "BUSINESS_PROJECTION_AND_AUTHORITY_ROSTER_UNAVAILABLE";
+    public const string AuthenticationStatusCode = "PASSWORDLESS_FEDERATED_FIDO2_NOT_ENFORCED";
+
     public async Task<OrganizationOverviewResponse> GetAsync(RequestContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -39,7 +46,7 @@ public sealed class OrganizationOverviewHandler(IBusinessStore store, IAuthoriza
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            var unavailable = new OverviewPartStatus(false, "the business projection could not be read");
+            var unavailable = new OverviewPartStatus(false, "the business projection could not be read", ProjectionUnreadableCode);
             organization = new OrganizationOverviewOrganization(unavailable, null, false, null);
             teams = new OrganizationOverviewTeams(unavailable, null);
             dataProtection = new OrganizationOverviewDataProtection(unavailable, null, null, null, null);
@@ -62,12 +69,13 @@ public sealed class OrganizationOverviewHandler(IBusinessStore store, IAuthoriza
         }
 
         var membersReason = projectionFailure is not null && rosterFailure is not null ? projectionFailure + "; " + rosterFailure : projectionFailure ?? rosterFailure;
-        var members = new OrganizationOverviewMembers(new OverviewPartStatus(membersReason is null, membersReason), projectedMembers, ProjectionSource, administrators, canManageAdministrators);
+        var membersReasonCode = projectionFailure is not null && rosterFailure is not null ? ProjectionAndRosterUnavailableCode : projectionFailure is not null ? ProjectionUnreadableCode : rosterFailure is not null ? RosterUnavailableCode : null;
+        var members = new OrganizationOverviewMembers(new OverviewPartStatus(membersReason is null, membersReason, membersReasonCode), projectedMembers, ProjectionSource, administrators, canManageAdministrators, ProjectionSourceCode);
 
         return new OrganizationOverviewResponse(decision.CanManageConfiguration, decision.CanAdministerSecurity, organization, members, teams, dataProtection, AuthenticationStatus());
     }
 
     /// <summary>Status only: delegated passwordless sign-in through the configured identity provider; FIDO2 enforcement (§4J) awaits PB-08 and is never claimed.</summary>
     public static OrganizationOverviewAuthentication AuthenticationStatus() =>
-        new("PasswordlessFederated", "NotEnforced", "Sign-in is delegated to the organization's identity provider; no application password exists. FIDO2-only enforcement is not configured and cannot be enabled until PB-08 (verified provider policy and step-up) is delivered.");
+        new("PasswordlessFederated", "NotEnforced", "Sign-in is delegated to the organization's identity provider; no application password exists. FIDO2-only enforcement is not configured and cannot be enabled until PB-08 (verified provider policy and step-up) is delivered.", AuthenticationStatusCode);
 }

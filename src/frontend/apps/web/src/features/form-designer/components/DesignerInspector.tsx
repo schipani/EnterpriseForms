@@ -3,11 +3,14 @@ import { applyEditValues, elementKey, fieldCells, findElement, isEmptyRow, maxSp
 import { CONTROLS_BY_TYPE, REPEAT_CEILING, type DocumentElement, type FieldDataType, type FieldElement, type FormLayout, type LayoutElement, type LayoutRepeat, type RelatedElement } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Checkbox, errorTextClass, IconButton, Select, StatusMessage, Tabs, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useState, type ReactNode } from "react";
-import { CurrentProtectionSection } from "./FieldSecuritySection";
+import { classificationLabel, CurrentProtectionSection } from "./FieldSecuritySection";
 import { OptionsEditor } from "./OptionsEditor";
 import { DependentChoices, RulesTab } from "./RulesTab";
 import { FieldSearchSection } from "../../search";
 import { ErrorPanel } from "../../support";
+import { t as textNow, useText, type DesignerPageText } from "../i18n";
+import { codeLabel, fieldTypeLabel, type PlainTextKey } from "./AddFieldDialog";
+import { fieldLifecycleLabel } from "./EditFieldDialog";
 
 /** An exact desktop cell of a section (FD-01): a new or existing field placed here keeps this row and column. */
 export interface PlacementTarget {
@@ -53,14 +56,29 @@ export interface DesignerInspectorProps {
   enableRepeatError?: unknown;
 }
 
-const WIDTH_OPTIONS = [
-  { value: "1", label: "1 column" },
-  { value: "2", label: "2 columns" },
-  { value: "3", label: "3 columns" },
-  { value: "4", label: "4 columns (full row)" },
-];
+/** The field-width choices (1–4 of the four grid columns), in the interface language. */
+function widthOptions(t: DesignerPageText): Array<{ value: string; label: string; disabled?: boolean }> {
+  return [
+    { value: "1", label: t("designer.inspector.width.1") },
+    { value: "2", label: t("designer.inspector.width.2") },
+    { value: "3", label: t("designer.inspector.width.3") },
+    { value: "4", label: t("designer.inspector.width.4") },
+  ];
+}
 
-const TYPE_LABEL: Record<string, string> = { String: "Text (String)", Integer: "Whole number (Integer)", Decimal: "Decimal", Date: "Date", DateTime: "Date and time", Guid: "Identifier (Guid)", Boolean: "Yes/No (Boolean)", Option: "Dropdown", File: "File (document collection)" };
+
+/** Catalog keys of the quick inspector's storage-type labels, keyed by the stable `FieldDataType` code. */
+const TYPE_LABEL_KEY: Readonly<Record<string, PlainTextKey>> = {
+  String: "designer.inspector.type.String",
+  Integer: "designer.inspector.type.Integer",
+  Decimal: "designer.inspector.type.Decimal",
+  Date: "designer.inspector.type.Date",
+  DateTime: "designer.inspector.type.DateTime",
+  Guid: "designer.inspector.type.Guid",
+  Boolean: "designer.inspector.type.Boolean",
+  Option: "designer.inspector.type.Option",
+  File: "designer.inspector.type.File",
+};
 
 /**
  * Right-hand inspector (Phase C3 designer UX refinement): the single place a selection starts. A placed field or
@@ -75,25 +93,26 @@ const TYPE_LABEL: Record<string, string> = { String: "Text (String)", Integer: "
  */
 export function DesignerInspector(props: DesignerInspectorProps) {
   const { selection, layout } = props;
-  let title = "Properties";
+  const t = useText();
+  let title = t("designer.inspector.title.properties");
   let body: ReactNode = <NothingSelected {...props} />;
   if (selection?.kind === "element") {
     const position = findElement(layout, selection.key);
     if (position) {
       const element = position.element;
-      title = element.kind === "relatedFormList" ? "Related List Properties" : "Field Properties";
+      title = t(element.kind === "relatedFormList" ? "designer.inspector.title.relatedList" : "designer.inspector.title.field");
       body = <QuickElementProperties key={selection.key} {...props} element={element} />;
     }
   } else if (selection?.kind === "section") {
     const sectionIndex = layout.sections.findIndex((section) => section.sectionKey === selection.sectionKey);
     if (sectionIndex >= 0) {
-      title = "Section Properties";
+      title = t("designer.inspector.title.section");
       body = <SectionProperties key={selection.sectionKey} {...props} sectionIndex={sectionIndex} />;
     }
   } else if (selection?.kind === "slot") {
     const sectionIndex = layout.sections.findIndex((section) => section.sectionKey === selection.sectionKey);
     if (sectionIndex >= 0) {
-      title = "Add Field";
+      title = t("designer.inspector.title.addField");
       body = <SlotOptions key={`${selection.sectionKey}:${selection.slotId}`} {...props} sectionIndex={sectionIndex} target={{ sectionKey: selection.sectionKey, row: selection.row, column: selection.column, slotId: selection.slotId }} />;
     }
   }
@@ -105,7 +124,7 @@ export function DesignerInspector(props: DesignerInspectorProps) {
           {title}
         </h2>
         {selection ? (
-          <IconButton label="Close properties" onClick={() => props.onSelect(null)}>
+          <IconButton label={t("designer.inspector.close")} onClick={() => props.onSelect(null)}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M18 6L6 18M6 6l12 12" />
             </svg>
@@ -126,6 +145,7 @@ export function DesignerInspector(props: DesignerInspectorProps) {
  * move up or left). Every action that would remove a field asks for confirmation first, and all of them are undoable.
  */
 function RowColumnActions({ layout, selection, canDesign, onRequestGridOperation }: DesignerInspectorProps) {
+  const t = useText();
   if (!canDesign || !onRequestGridOperation || (selection?.kind !== "element" && selection?.kind !== "slot")) {
     return null;
   }
@@ -154,28 +174,27 @@ function RowColumnActions({ layout, selection, canDesign, onRequestGridOperation
   const cells = sectionGrid(section);
   const rowHasFields = fieldCells(cells).some((cell) => cell.row === row);
   const occupied = selection.kind === "element";
-  const columns = span > 1 ? `columns ${column}–${column + span - 1}` : `column ${column}`;
   const request = (kind: GridOperation["kind"]) => onRequestGridOperation({ kind, sectionKey, row, column });
   return (
     <section aria-labelledby="designer-row-column-heading" className="flex flex-col gap-2 border-t border-line pt-3" data-testid="row-column-actions">
       <h3 id="designer-row-column-heading" className="text-sm font-semibold">
-        Row {row} · {span > 1 ? `Columns ${column}–${column + span - 1}` : `Column ${column}`}
+        {span > 1 ? t("designer.inspector.gridHeadingColumns", { row, first: column, last: column + span - 1 }) : t("designer.inspector.gridHeadingColumn", { row, column })}
       </h3>
-      <p className="text-xs text-muted">Clearing removes fields and keeps the empty cells. Deleting also removes the row (rows below move up) or the column position (fields to its right move left). You are asked before any field is removed, and Undo restores it.</p>
-      <div role="group" aria-label={`Row ${row} actions`} className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" icon={ActionIcons.clear} disabled={!rowHasFields} onClick={() => request("clearRow")} aria-label={`Clear row ${row}`}>
-          Clear row
+      <p className="text-xs text-muted">{t("designer.inspector.gridExplain")}</p>
+      <div role="group" aria-label={t("designer.inspector.rowActions", { row })} className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" icon={ActionIcons.clear} disabled={!rowHasFields} onClick={() => request("clearRow")} aria-label={t("designer.inspector.clearRowAria", { row })}>
+          {t("designer.inspector.clearRow")}
         </Button>
-        <Button size="sm" variant="danger" icon={ActionIcons.delete} disabled={!rowHasFields && cells.every((cell) => cell.row === row)} onClick={() => request("deleteRow")} aria-label={`Delete row ${row}`}>
-          Delete row
+        <Button size="sm" variant="danger" icon={ActionIcons.delete} disabled={!rowHasFields && cells.every((cell) => cell.row === row)} onClick={() => request("deleteRow")} aria-label={t("designer.inspector.deleteRowAria", { row })}>
+          {t("designer.inspector.deleteRow")}
         </Button>
       </div>
-      <div role="group" aria-label={`Column ${column} actions`} className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" icon={ActionIcons.clear} disabled={!occupied} onClick={() => request("clearColumn")} aria-label={`Clear column ${column} of row ${row}${span > 1 ? ` (the field spans ${columns})` : ""}`}>
-          Clear column
+      <div role="group" aria-label={t("designer.inspector.columnActions", { column })} className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" icon={ActionIcons.clear} disabled={!occupied} onClick={() => request("clearColumn")} aria-label={span > 1 ? t("designer.inspector.clearColumnSpanAria", { column, row, first: column, last: column + span - 1 }) : t("designer.inspector.clearColumnAria", { column, row })}>
+          {t("designer.inspector.clearColumn")}
         </Button>
-        <Button size="sm" variant="danger" icon={ActionIcons.delete} disabled={isEmptyRow(cells, row)} onClick={() => request("deleteColumn")} aria-label={`Delete column ${column} of row ${row}`}>
-          Delete column
+        <Button size="sm" variant="danger" icon={ActionIcons.delete} disabled={isEmptyRow(cells, row)} onClick={() => request("deleteColumn")} aria-label={t("designer.inspector.deleteColumnAria", { column, row })}>
+          {t("designer.inspector.deleteColumn")}
         </Button>
       </div>
     </section>
@@ -183,13 +202,14 @@ function RowColumnActions({ layout, selection, canDesign, onRequestGridOperation
 }
 
 function NothingSelected({ layout, fields, relationships }: DesignerInspectorProps) {
+  const t = useText();
   const placed = placedIds(layout);
   const unplaced = fields.filter((field) => !placed.fieldIds.has(field.fieldDefinitionId)).length + relationships.filter((relationship) => !placed.relationshipIds.has(relationship.formRelationshipDefinitionId)).length;
   return (
     <div role="status">
-      <p className="text-sm text-muted">Select a field to see its properties, a section title to edit the section, or an empty “+ Add Field” cell to place a field exactly there.</p>
+      <p className="text-sm text-muted">{t("designer.inspector.nothingIntro")}</p>
       <p className="mt-2 text-sm">
-        {layout.sections.length} {layout.sections.length === 1 ? "section" : "sections"} · {unplaced === 0 ? "every field is placed" : `${unplaced} not yet placed`}
+        {t("designer.inspector.nothingSummary", { sections: t("designer.inspector.sectionCount", { count: layout.sections.length }), placement: unplaced === 0 ? t("designer.inspector.everyPlaced") : t("designer.inspector.notYetPlaced", { count: unplaced }) })}
       </p>
     </div>
   );
@@ -201,6 +221,9 @@ function NothingSelected({ layout, fields, relationships }: DesignerInspectorPro
  * Advanced tab's Placement section behaves identically while deferring the actual commit to Apply Changes.
  */
 export function placementControls({ layout, onChange, onSelect, announce, canDesign }: DesignerInspectorProps, element: LayoutElement, sectionIndex: number) {
+  // Not a component: it runs while its caller renders (and the caller re-renders when the language changes), so it reads the
+  // text of the interface language rendered now.
+  const t = textNow;
   const key = elementKey(element);
   const section = layout.sections[sectionIndex]!;
   // FD-01: placement edits go through the grid edits; a refused edit changes nothing and is announced.
@@ -221,42 +244,42 @@ export function placementControls({ layout, onChange, onSelect, announce, canDes
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Select
-          label="Field width"
+          label={t("designer.inspector.fieldWidth")}
           value={String(element.layout.columnSpan)}
           disabled={!canDesign}
-          options={WIDTH_OPTIONS.map((option) => (Number(option.value) > widest ? { ...option, label: `${option.label} (no room in this row)`, disabled: true } : option))}
-          helpText={cell ? `Row ${cell.row}, column ${cell.column} on desktop.` : undefined}
-          onValueChange={(value) => apply(setSpan(layout, key, Number(value) as 1 | 2 | 3 | 4), `Width ${value} of 4 columns`)}
+          options={widthOptions(t).map((option) => (Number(option.value) > widest ? { ...option, label: t("designer.inspector.widthNoRoomRow", { label: option.label }), disabled: true } : option))}
+          helpText={cell ? t("designer.inspector.cellHelp", { row: cell.row, column: cell.column }) : undefined}
+          onValueChange={(value) => apply(setSpan(layout, key, Number(value) as 1 | 2 | 3 | 4), t("designer.inspector.widthAnnounce", { span: value }))}
         />
         <Checkbox
-          label="Start on a new row"
+          label={t("designer.inspector.startNewRow")}
           checked={element.layout.startOnNewRow}
           disabled={!canDesign}
           onCheckedChange={(checked) => {
             onChange(setStartOnNewRow(layout, key, checked));
-            announce(checked ? "Starts a new row" : "Joins the previous row where there is room");
+            announce(t(checked ? "designer.inspector.startsNewRow" : "designer.inspector.joinsPreviousRow"));
           }}
         />
       </div>
       <Select
-        label="Section"
+        label={t("designer.inspector.section")}
         value={section.sectionKey}
         disabled={!canDesign}
         options={layout.sections.filter((candidate) => sameScope(candidate, section)).map((candidate) => ({ value: candidate.sectionKey, label: candidate.title?.trim() || candidate.sectionKey }))}
-        helpText={section.repeat ? "Fields of a section that allows multiple entries stay in that section (one value per entry)." : undefined}
+        helpText={section.repeat ? t("designer.inspector.repeatSectionHelp") : undefined}
         onValueChange={(sectionKey) => {
           const target = layout.sections.findIndex((candidate) => candidate.sectionKey === sectionKey);
           if (target >= 0 && target !== sectionIndex) {
-            apply(moveToNewRow(layout, key, target), `Moved to ${layout.sections[target]!.title ?? sectionKey}`);
+            apply(moveToNewRow(layout, key, target), t("designer.inspector.movedTo", { section: layout.sections[target]!.title ?? sectionKey }));
           }
         }}
       />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Position in section">
-        <Button size="sm" variant="secondary" disabled={!canDesign || previous === null} onClick={() => previous && apply(swapElements(layout, key, previous), "Moved earlier")}>
-          Move earlier
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t("designer.inspector.positionInSection")}>
+        <Button size="sm" variant="secondary" disabled={!canDesign || previous === null} onClick={() => previous && apply(swapElements(layout, key, previous), t("designer.inspector.movedEarlier"))}>
+          {t("designer.inspector.moveEarlier")}
         </Button>
-        <Button size="sm" variant="secondary" disabled={!canDesign || following === null} onClick={() => following && apply(swapElements(layout, key, following), "Moved later")}>
-          Move later
+        <Button size="sm" variant="secondary" disabled={!canDesign || following === null} onClick={() => following && apply(swapElements(layout, key, following), t("designer.inspector.movedLater"))}>
+          {t("designer.inspector.moveLater")}
         </Button>
       </div>
     </div>
@@ -271,18 +294,20 @@ export function placementControls({ layout, onChange, onSelect, announce, canDes
  */
 function QuickElementProperties(props: DesignerInspectorProps & { element: LayoutElement }) {
   const { element } = props;
+  const t = useText();
   if (element.kind === "relatedFormList") {
     return <QuickRelatedListProperties {...props} element={element} />;
   }
   const field = props.fields.find((candidate) => candidate.fieldDefinitionId === element.fieldDefinitionId);
   if (!field) {
-    return <StatusMessage tone="warning" title="Unknown field">This placement refers to a field that is not in this form's catalog. Remove it from the layout.</StatusMessage>;
+    return <StatusMessage tone="warning" title={t("designer.inspector.unknownFieldTitle")}>{t("designer.inspector.unknownFieldBody")}</StatusMessage>;
   }
   return <QuickFieldProperties {...props} element={element} field={field} />;
 }
 
 function QuickFieldProperties(props: DesignerInspectorProps & { element: FieldElement | DocumentElement; field: FieldDefinitionResponse }) {
   const { element, field, layout, onChange, canDesign } = props;
+  const t = useText();
   const key = elementKey(element);
   const dataType = field.fieldDataType;
   // Values derive from the draft element on every render (so Undo/Redo and the Configure Field modal's Apply are
@@ -305,12 +330,12 @@ function QuickFieldProperties(props: DesignerInspectorProps & { element: FieldEl
 
   return (
     <div className="flex flex-col gap-3">
-      <TextInput label="Field label" value={values.label} required maxLength={200} disabled={!canDesign} error={errors.label} onChange={(event) => set("label", event.target.value)} />
-      <TextInput label="Field type" value={dataType === "Option" ? (field.optionSelectionMode === "Multiple" ? "Dropdown (Multi Select)" : "Dropdown (Single Select)") : (TYPE_LABEL[dataType] ?? dataType)} readOnly helpText="Permanent: changing it would reinterpret stored values." />
-      <TextArea label="Help text" value={values.helpText} rows={2} maxLength={1000} disabled={!canDesign} error={errors.helpText} onChange={(event) => set("helpText", event.target.value)} />
+      <TextInput label={t("designer.inspector.fieldLabel")} value={values.label} required maxLength={200} disabled={!canDesign} error={errors.label} onChange={(event) => set("label", event.target.value)} />
+      <TextInput label={t("designer.inspector.fieldType")} value={dataType === "Option" ? t(field.optionSelectionMode === "Multiple" ? "designer.fields.dropdownMulti" : "designer.fields.dropdownSingle") : codeLabel(t, TYPE_LABEL_KEY, dataType)} readOnly helpText={t("designer.inspector.fieldTypeHelp")} />
+      <TextArea label={t("designer.editField.helpText")} value={values.helpText} rows={2} maxLength={1000} disabled={!canDesign} error={errors.helpText} onChange={(event) => set("helpText", event.target.value)} />
       {supportsPlaceholder ? (
         <TextInput
-          label="Placeholder"
+          label={t("designer.inspector.placeholder")}
           value={element.kind === "field" ? (element.placeholder ?? "") : ""}
           maxLength={200}
           disabled={!canDesign}
@@ -340,20 +365,21 @@ function QuickFieldProperties(props: DesignerInspectorProps & { element: FieldEl
 
 function QuickRelatedListProperties(props: DesignerInspectorProps & { element: RelatedElement }) {
   const { element, relationships, layout, onChange, canDesign } = props;
+  const t = useText();
   const key = elementKey(element);
   const relationship = relationships.find((candidate) => candidate.formRelationshipDefinitionId === element.formRelationshipDefinitionId);
   return (
     <div className="flex flex-col gap-3">
       <TextInput
-        label="Field label"
+        label={t("designer.inspector.fieldLabel")}
         value={element.label}
         required
         maxLength={200}
         disabled={!canDesign}
         onChange={(event) => onChange(updateElementByKey(layout, key, (current) => (current.kind === "relatedFormList" ? { ...current, label: event.target.value.replace(/[<>]/g, "") } : current)))}
       />
-      <TextInput label="Field type" value="Related form list" readOnly />
-      <TextInput label="Child form" value={relationship?.childFormDefinitionName ?? "Unknown"} readOnly />
+      <TextInput label={t("designer.inspector.fieldType")} value={t("designer.inspector.relatedListType")} readOnly />
+      <TextInput label={t("designer.inspector.childForm")} value={relationship?.childFormDefinitionName ?? t("designer.inspector.unknown")} readOnly />
       <ConfigureFieldButton onClick={() => props.onOpenConfig(key)} />
     </div>
   );
@@ -361,9 +387,10 @@ function QuickRelatedListProperties(props: DesignerInspectorProps & { element: R
 
 /** Prominent entry point to the full configuration workspace (Phase C3 designer UX refinement). */
 export function ConfigureFieldButton({ onClick }: { onClick: () => void }) {
+  const t = useText();
   return (
     <Button onClick={onClick} icon={ActionIcons.configure} className="justify-center">
-      Configure Field
+      {t("designer.inspector.configureField")}
     </Button>
   );
 }
@@ -378,6 +405,7 @@ export function ConfigureFieldButton({ onClick }: { onClick: () => void }) {
  */
 export function FieldProperties(props: DesignerInspectorProps & { element: FieldElement | DocumentElement; field: FieldDefinitionResponse; sectionIndex: number; index: number; tab: string; setTab: (tab: string) => void }) {
   const { element, field, layout, onChange, canDesign } = props;
+  const t = useText();
   const key = elementKey(element);
   const dataType = field.fieldDataType;
   const [pending, setPending] = useState<Partial<FieldEditValues>>({});
@@ -402,50 +430,50 @@ export function FieldProperties(props: DesignerInspectorProps & { element: Field
   // Advanced; dropdown choices and dependent choices get their own tab below.
   const validation = (
     <div className="flex flex-col gap-3">
-      <Checkbox label="Required" checked={values.required} disabled={!canDesign} onCheckedChange={(checked) => set("required", checked)} />
+      <Checkbox label={t("designer.editField.required")} checked={values.required} disabled={!canDesign} onCheckedChange={(checked) => set("required", checked)} />
       {dataType === "String" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <TextInput label="Minimum length" inputMode="numeric" value={values.minLength} disabled={!canDesign} error={errors.minLength} onChange={(event) => set("minLength", event.target.value)} />
-          <TextInput label="Maximum length" inputMode="numeric" value={values.maxLength} disabled={!canDesign} error={errors.maxLength} onChange={(event) => set("maxLength", event.target.value)} />
+          <TextInput label={t("designer.editField.minLength")} inputMode="numeric" value={values.minLength} disabled={!canDesign} error={errors.minLength} onChange={(event) => set("minLength", event.target.value)} />
+          <TextInput label={t("designer.editField.maxLength")} inputMode="numeric" value={values.maxLength} disabled={!canDesign} error={errors.maxLength} onChange={(event) => set("maxLength", event.target.value)} />
         </div>
       ) : null}
       {dataType === "Integer" || dataType === "Decimal" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <TextInput label="Minimum value" inputMode="decimal" value={values.minimum} disabled={!canDesign} error={errors.minimum} onChange={(event) => set("minimum", event.target.value)} />
-          <TextInput label="Maximum value" inputMode="decimal" value={values.maximum} disabled={!canDesign} error={errors.maximum} onChange={(event) => set("maximum", event.target.value)} />
+          <TextInput label={t("designer.editField.minValue")} inputMode="decimal" value={values.minimum} disabled={!canDesign} error={errors.minimum} onChange={(event) => set("minimum", event.target.value)} />
+          <TextInput label={t("designer.editField.maxValue")} inputMode="decimal" value={values.maximum} disabled={!canDesign} error={errors.maximum} onChange={(event) => set("maximum", event.target.value)} />
         </div>
       ) : null}
       {dataType === "Date" || dataType === "DateTime" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <TextInput label="Earliest date" type="date" value={values.minDate} disabled={!canDesign} error={errors.minDate} onChange={(event) => set("minDate", event.target.value)} />
-          <TextInput label="Latest date" type="date" value={values.maxDate} disabled={!canDesign} error={errors.maxDate} onChange={(event) => set("maxDate", event.target.value)} />
+          <TextInput label={t("designer.editField.earliestDate")} type="date" value={values.minDate} disabled={!canDesign} error={errors.minDate} onChange={(event) => set("minDate", event.target.value)} />
+          <TextInput label={t("designer.editField.latestDate")} type="date" value={values.maxDate} disabled={!canDesign} error={errors.maxDate} onChange={(event) => set("maxDate", event.target.value)} />
         </div>
       ) : null}
       {dataType === "File" ? (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <TextInput label="Maximum files" inputMode="numeric" value={values.maxFiles} disabled={!canDesign} error={errors.maxFiles} onChange={(event) => set("maxFiles", event.target.value)} />
-            <TextInput label="Maximum file size (MB)" inputMode="numeric" value={values.maxFileSizeMb} disabled={!canDesign} error={errors.maxFileSizeMb} onChange={(event) => set("maxFileSizeMb", event.target.value)} />
+            <TextInput label={t("designer.editField.maxFiles")} inputMode="numeric" value={values.maxFiles} disabled={!canDesign} error={errors.maxFiles} onChange={(event) => set("maxFiles", event.target.value)} />
+            <TextInput label={t("designer.editField.maxFileSize")} inputMode="numeric" value={values.maxFileSizeMb} disabled={!canDesign} error={errors.maxFileSizeMb} onChange={(event) => set("maxFileSizeMb", event.target.value)} />
           </div>
-          <TextInput label="Allowed content types" value={values.allowedContentTypes} disabled={!canDesign} helpText="Comma-separated MIME types, e.g. application/pdf, text/plain. Documents already stored are never removed." onChange={(event) => set("allowedContentTypes", event.target.value)} />
+          <TextInput label={t("designer.editField.allowedTypes")} value={values.allowedContentTypes} disabled={!canDesign} helpText={t("designer.inspector.allowedTypesHelp")} onChange={(event) => set("allowedContentTypes", event.target.value)} />
         </>
       ) : null}
-      {dataType === "Boolean" || dataType === "Option" || dataType === "Guid" ? <p className="text-sm text-muted">{dataType === "Option" ? "A dropdown accepts only its active options (the server enforces this on every save). Use Required above to demand a choice." : "This storage type has no extra constraints beyond Required above and its type rules, which the server enforces."}</p> : null}
-      <p className="text-xs text-muted">Rules apply to new saves after publishing; stored values and documents are never rewritten.</p>
+      {dataType === "Boolean" || dataType === "Option" || dataType === "Guid" ? <p className="text-sm text-muted">{t(dataType === "Option" ? "designer.inspector.optionNote" : "designer.inspector.otherTypeNote")}</p> : null}
+      <p className="text-xs text-muted">{t("designer.inspector.rulesApplyNote")}</p>
     </div>
   );
 
   const items = [
-    { value: "validation", label: "Validation", content: validation },
+    { value: "validation", label: t("designer.editField.tabValidation"), content: validation },
     {
       value: "rules",
-      label: "Conditional Rules",
+      label: t("designer.inspector.tabRules"),
       content: element.kind === "field" ? <RulesTab layout={layout} element={element} field={field} fields={props.fields} canDesign={canDesign} onElementChange={(next) => onChange(updateElementByKey(layout, key, () => next))} /> : <RulesNotice />,
     },
     dataType === "Option" && element.kind === "field"
       ? {
           value: "dropdown",
-          label: "Dropdown Choices",
+          label: t("designer.inspector.tabDropdown"),
           content: (
             <div className="flex flex-col gap-4">
               <OptionsEditor formDefinitionId={props.formDefinitionId} field={field} element={element} canDesign={canDesign} onElementChange={(next) => onChange(updateElementByKey(layout, key, () => next))} />
@@ -458,17 +486,17 @@ export function FieldProperties(props: DesignerInspectorProps & { element: Field
       : null,
     {
       value: "placement",
-      label: "Placement & Alignment",
+      label: t("designer.inspector.tabPlacement"),
       content: <div className="flex flex-col gap-4">{placementControls(props, element, props.sectionIndex)}</div>,
     },
     {
       value: "security",
-      label: "Security & Encryption",
+      label: t("designer.inspector.tabSecurity"),
       content: (
         <div className="flex flex-col gap-3">
           <p className="flex flex-wrap items-center gap-2 text-sm">
             <Badge tone={encrypted ? "success" : "warning"}>
-              {field.fieldClassification} · {encrypted ? "Encrypted" : "Plaintext"}
+              {t(encrypted ? "designer.fields.encrypted" : "designer.fields.plaintext", { classification: classificationLabel(t, field.fieldClassification) })}
             </Badge>
           </p>
           <CurrentProtectionSection formDefinitionId={props.formDefinitionId} field={field} canEdit={canDesign} onStrengthen={(request) => props.onStrengthen(field.fieldDefinitionId, request)} pending={props.strengthenPending} error={props.strengthenError} />
@@ -478,104 +506,106 @@ export function FieldProperties(props: DesignerInspectorProps & { element: Field
     element.kind === "field"
       ? {
           value: "search",
-          label: "Search",
+          label: t("designer.inspector.tabSearch"),
           content: <FieldSearchSection formDefinitionId={props.formDefinitionId} fieldDefinitionId={field.fieldDefinitionId} />,
         }
       : null,
     {
       value: "advanced",
-      label: "Advanced",
+      label: t("designer.editField.tabAdvanced"),
       content: (
         <div className="flex flex-col gap-4">
           {controls.length > 1 && element.kind === "field" ? (
-            <Select label="Control" value={element.control} disabled={!canDesign} options={controls.map((control) => ({ value: control, label: control === "textarea" ? "Multi-line text" : "Single-line text" }))} onValueChange={(value) => onChange(updateElementByKey(layout, key, (current) => (current.kind === "field" ? { ...current, control: value as FieldElement["control"] } : current)))} />
+            <Select label={t("designer.inspector.control")} value={element.control} disabled={!canDesign} options={controls.map((control) => ({ value: control, label: t(control === "textarea" ? "designer.inspector.controlTextarea" : "designer.inspector.controlText") }))} onValueChange={(value) => onChange(updateElementByKey(layout, key, (current) => (current.kind === "field" ? { ...current, control: value as FieldElement["control"] } : current)))} />
           ) : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <TextInput label="Field ID" value={field.fieldDefinitionId} readOnly helpText="This ID stays the same even if you rename or move the field." />
-            <TextInput label="Field key" value={field.fieldKey} readOnly />
+            <TextInput label={t("designer.inspector.fieldId")} value={field.fieldDefinitionId} readOnly helpText={t("designer.inspector.fieldIdHelp")} />
+            <TextInput label={t("designer.addField.fieldKey")} value={field.fieldKey} readOnly />
           </div>
-          <TextInput label="Catalog name" value={field.fieldDisplayName} readOnly helpText="Name in the field catalog; the label above is this form version's display label." />
+          <TextInput label={t("designer.inspector.catalogName")} value={field.fieldDisplayName} readOnly helpText={t("designer.inspector.catalogNameHelp")} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <TextInput label="Field definition revision" value={String(field.fieldDefinitionRevision)} readOnly />
-            <TextInput label="Lifecycle status" value={field.lifecycleStatus} readOnly />
+            <TextInput label={t("designer.editField.fieldRevision")} value={String(field.fieldDefinitionRevision)} readOnly />
+            <TextInput label={t("designer.editField.lifecycleStatus")} value={fieldLifecycleLabel(t, field.lifecycleStatus)} readOnly />
           </div>
           <Button size="sm" variant="secondary" onClick={() => props.onOpenFieldEditor(field.fieldDefinitionId)}>
-            {canDesign ? "Edit catalog name and description…" : "View field details…"}
+            {t(canDesign ? "designer.inspector.editCatalog" : "designer.inspector.viewDetails")}
           </Button>
         </div>
       ),
     },
   ].filter((item): item is NonNullable<typeof item> => item !== null);
-  return <Tabs label={`Properties of ${values.label || field.fieldDisplayName}`} orientation="vertical" value={props.tab} onValueChange={props.setTab} items={items} />;
+  return <Tabs label={t("designer.inspector.propertiesOf", { name: values.label || field.fieldDisplayName })} orientation="vertical" value={props.tab} onValueChange={props.setTab} items={items} />;
 }
 
 export function RelatedListProperties(props: DesignerInspectorProps & { element: RelatedElement; sectionIndex: number; index: number; tab: string; setTab: (tab: string) => void }) {
   const { element } = props;
+  const t = useText();
   const relationship = props.relationships.find((candidate) => candidate.formRelationshipDefinitionId === element.formRelationshipDefinitionId);
   // The list label lives in the quick inspector now (Phase C3 designer UX refinement), matching Field Properties.
   const items = [
-    { value: "validation", label: "Validation", content: <p className="text-sm text-muted">Allowed number of child records: {relationship ? `${relationship.minimumChildCount}–${relationship.maximumChildCount}` : "unknown"}. Bounds belong to the relationship definition and are enforced by the server.</p> },
-    { value: "rules", label: "Conditional Rules", content: <RulesNotice /> },
+    { value: "validation", label: t("designer.editField.tabValidation"), content: <p className="text-sm text-muted">{t("designer.inspector.relatedBounds", { bounds: relationship ? t("designer.inspector.relatedBoundsRange", { minimum: String(relationship.minimumChildCount), maximum: String(relationship.maximumChildCount) }) : t("designer.inspector.relatedBoundsUnknown") })}</p> },
+    { value: "rules", label: t("designer.inspector.tabRules"), content: <RulesNotice /> },
     {
       value: "placement",
-      label: "Placement & Alignment",
+      label: t("designer.inspector.tabPlacement"),
       content: <div className="flex flex-col gap-4">{placementControls(props, element, props.sectionIndex)}</div>,
     },
-    { value: "security", label: "Security & Encryption", content: <p className="text-sm text-muted">Each child is an independent record. The Authorization Authority decides access per child record; a share of the parent never covers its children, and each child field keeps its own encryption policy.</p> },
+    { value: "security", label: t("designer.inspector.tabSecurity"), content: <p className="text-sm text-muted">{t("designer.inspector.relatedSecurity")}</p> },
     {
       value: "advanced",
-      label: "Advanced",
+      label: t("designer.editField.tabAdvanced"),
       content: (
         <div className="flex flex-col gap-4">
-          <TextInput label="Relationship ID" value={element.formRelationshipDefinitionId} readOnly helpText="This ID stays the same even if you move the list to another section." />
-          <TextInput label="Child form" value={relationship?.childFormDefinitionName ?? "Unknown"} readOnly />
+          <TextInput label={t("designer.inspector.relationshipId")} value={element.formRelationshipDefinitionId} readOnly helpText={t("designer.inspector.relationshipIdHelp")} />
+          <TextInput label={t("designer.inspector.childForm")} value={relationship?.childFormDefinitionName ?? t("designer.inspector.unknown")} readOnly />
           <Button size="sm" variant="secondary" onClick={props.onOpenRelatedForms}>
-            Manage related forms…
+            {t("designer.inspector.manageRelated")}
           </Button>
         </div>
       ),
     },
   ];
-  return <Tabs label={`Properties of ${element.label || "related list"}`} orientation="vertical" value={props.tab} onValueChange={props.setTab} items={items} />;
+  return <Tabs label={t("designer.inspector.propertiesOf", { name: element.label || t("designer.inspector.relatedListName") })} orientation="vertical" value={props.tab} onValueChange={props.setTab} items={items} />;
 }
 
 function RulesNotice() {
+  const t = useText();
   return (
-    <StatusMessage tone="info" title="Rules apply to fields">
-      Conditional visibility, required-if, Show in form and Read-only are available on data fields. Document collections and related lists are always shown; their access is decided by authorization.
+    <StatusMessage tone="info" title={t("designer.inspector.rulesNoticeTitle")}>
+      {t("designer.inspector.rulesNoticeBody")}
     </StatusMessage>
   );
 }
 
 function SectionProperties(props: DesignerInspectorProps & { sectionIndex: number }) {
   const { layout, onChange, sectionIndex, canDesign } = props;
+  const t = useText();
   const section = layout.sections[sectionIndex]!;
   const collapsed = props.collapsed.has(section.sectionKey);
   return (
     <div className="flex flex-col gap-3">
-      <TextInput label="Section title" value={section.title ?? ""} required maxLength={200} disabled={!canDesign} error={(section.title ?? "").trim() ? undefined : "Enter a section title"} onChange={(event) => onChange(updateSection(layout, sectionIndex, { title: event.target.value.replace(/[<>]/g, "") }))} />
-      <TextArea label="Description" value={section.description ?? ""} rows={2} maxLength={1000} disabled={!canDesign} helpText="Optional; shown under the title on the form." onChange={(event) => onChange(updateSection(layout, sectionIndex, { description: event.target.value.replace(/[<>]/g, "") }))} />
+      {/* R-BF-10 (owner disposition 2026-12-01): a section title may contain `<` and `>` and is kept verbatim (rendered as text). */}
+      <TextInput label={t("designer.inspector.sectionTitle")} value={section.title ?? ""} required maxLength={200} disabled={!canDesign} error={(section.title ?? "").trim() ? undefined : t("designer.inspector.sectionTitleError")} onChange={(event) => onChange(updateSection(layout, sectionIndex, { title: event.target.value }))} />
+      <TextArea label={t("designer.inspector.description")} value={section.description ?? ""} rows={2} maxLength={1000} disabled={!canDesign} helpText={t("designer.inspector.descriptionHelp")} onChange={(event) => onChange(updateSection(layout, sectionIndex, { description: event.target.value.replace(/[<>]/g, "") }))} />
       <div className="rounded-control border border-line bg-page p-3 text-sm">
-        <p className="font-medium">Layout: 4-column grid</p>
-        <p className="text-muted">
-          Every section uses the standard four-column grid (one column on phones, two on tablets). {section.elements.length === 1 ? "1 item" : `${section.elements.length} items`} placed. Use “+ Add Column” to add another empty placement cell.
-        </p>
+        <p className="font-medium">{t("designer.inspector.gridTitle")}</p>
+        <p className="text-muted">{t("designer.inspector.gridBody", { count: section.elements.length })}</p>
       </div>
       <RepeatSettings {...props} sectionIndex={sectionIndex} />
-      <Checkbox label="Collapsed in the designer" checked={collapsed} onCheckedChange={() => props.onToggleCollapse(section.sectionKey)} helpText="Designer view only; the form always shows the section." />
+      <Checkbox label={t("designer.inspector.collapsed")} checked={collapsed} onCheckedChange={() => props.onToggleCollapse(section.sectionKey)} helpText={t("designer.inspector.collapsedHelp")} />
       {canDesign ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" disabled={sectionIndex === 0} onClick={() => props.onMoveSection(sectionIndex, -1)}>
-            Move section up
+            {t("designer.inspector.moveSectionUp")}
           </Button>
           <Button size="sm" variant="secondary" disabled={sectionIndex === layout.sections.length - 1} onClick={() => props.onMoveSection(sectionIndex, 1)}>
-            Move section down
+            {t("designer.inspector.moveSectionDown")}
           </Button>
           <Button size="sm" variant="secondary" onClick={() => props.onDuplicateSection(sectionIndex)}>
-            {section.repeat ? "Duplicate as a plain section" : "Duplicate section"}
+            {t(section.repeat ? "designer.inspector.duplicatePlain" : "designer.inspector.duplicateSection")}
           </Button>
           <Button size="sm" variant="danger" disabled={layout.sections.length <= 1} onClick={() => props.onRequestRemoveSection(sectionIndex)}>
-            Remove section…
+            {t("designer.inspector.removeSection")}
           </Button>
         </div>
       ) : null}
@@ -590,6 +620,7 @@ function SectionProperties(props: DesignerInspectorProps & { sectionIndex: numbe
  */
 function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }) {
   const { layout, onChange, sectionIndex, canDesign } = props;
+  const t = useText();
   const section = layout.sections[sectionIndex]!;
   const repeat = section.repeat;
   const placedGroups = new Set(layout.sections.flatMap((candidate) => (candidate.repeat ? [candidate.repeat.groupDefinitionId] : [])));
@@ -601,7 +632,7 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
   const [maxText, setMaxText] = useState(String(repeat?.maxOccurrences ?? 10));
   const min = Number(minText);
   const max = Number(maxText);
-  const boundsError = !/^\d+$/.test(minText) || !/^\d+$/.test(maxText) ? "Enter whole numbers" : max < 1 || max > REPEAT_CEILING ? `The maximum must be between 1 and ${REPEAT_CEILING}` : min > max ? "The minimum cannot exceed the maximum" : repeat && !repeat.allowAdd && min < 1 ? "When entries cannot be added, the minimum must be at least 1" : undefined;
+  const boundsError = !/^\d+$/.test(minText) || !/^\d+$/.test(maxText) ? t("designer.inspector.boundsWholeNumbers") : max < 1 || max > REPEAT_CEILING ? t("designer.inspector.boundsMaximumRange", { ceiling: REPEAT_CEILING }) : min > max ? t("designer.inspector.boundsMinimumExceeds") : repeat && !repeat.allowAdd && min < 1 ? t("designer.inspector.boundsMinimumOne") : undefined;
   const commitBounds = (nextMin: string, nextMax: string) => {
     setMinText(nextMin);
     setMaxText(nextMax);
@@ -614,15 +645,15 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
   return (
     <div className="flex flex-col gap-2 rounded-control border border-line p-3" data-repeat-settings>
       <Checkbox
-        label="Allow multiple entries"
+        label={t("designer.inspector.allowMultiple")}
         checked={repeat !== undefined}
         disabled={!canDesign || props.enableRepeatPending === true || section.elements.length > 0}
         helpText={
           section.elements.length > 0
             ? repeat
-              ? "Remove the fields from this section before turning this off: they have one value per entry and cannot become record-level fields."
-              : "Only an empty section can allow multiple entries. Add a new section, turn this on, then create its fields."
-            : "People can add several entries to this section (for example several people or vehicles); each entry has its own values."
+              ? t("designer.inspector.allowMultipleRemoveFirst")
+              : t("designer.inspector.allowMultipleEmptyOnly")
+            : t("designer.inspector.allowMultipleHelp")
         }
         onCheckedChange={(checked) => {
           if (checked) {
@@ -633,29 +664,31 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
         }}
       />
       {!repeat && reusable.length > 0 && section.elements.length === 0 ? (
-        <Select label="Entries group" value={reuse} disabled={!canDesign} options={[{ value: "new", label: "A new group" }, ...reusable.map((candidate) => ({ value: candidate.groupDefinitionId, label: `${candidate.groupDisplayName} (existing, not placed)` }))]} onValueChange={setReuse} helpText="Reusing a group brings back its fields and the entries already stored in records." />
+        <Select label={t("designer.inspector.entriesGroup")} value={reuse} disabled={!canDesign} options={[{ value: "new", label: t("designer.inspector.newGroup") }, ...reusable.map((candidate) => ({ value: candidate.groupDefinitionId, label: t("designer.inspector.existingGroup", { name: candidate.groupDisplayName }) }))]} onValueChange={setReuse} helpText={t("designer.inspector.reuseGroupHelp")} />
       ) : null}
       {props.enableRepeatError ? <ErrorPanel error={props.enableRepeatError} /> : null}
       {repeat ? (
         <>
-          {group ? <p className="text-xs text-muted">Group key <code>{group.groupKey}</code> (permanent).</p> : null}
+          {group ? (
+            <p className="text-xs text-muted">
+              {t("designer.inspector.groupKey")} <code>{group.groupKey}</code> {t("designer.inspector.groupKeyPermanent")}
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 gap-2">
-            <TextInput label="Minimum entries" inputMode="numeric" value={minText} disabled={!canDesign} onChange={(event) => commitBounds(event.target.value.trim(), maxText)} />
-            <TextInput label="Maximum entries" inputMode="numeric" value={maxText} disabled={!canDesign} onChange={(event) => commitBounds(minText, event.target.value.trim())} />
+            <TextInput label={t("designer.inspector.minEntries")} inputMode="numeric" value={minText} disabled={!canDesign} onChange={(event) => commitBounds(event.target.value.trim(), maxText)} />
+            <TextInput label={t("designer.inspector.maxEntries")} inputMode="numeric" value={maxText} disabled={!canDesign} onChange={(event) => commitBounds(minText, event.target.value.trim())} />
           </div>
           {boundsError ? (
             <p role="alert" className={errorTextClass}>
               {boundsError}
             </p>
           ) : (
-            <p className="text-xs text-muted">
-              Between {min} and {max} entries. A new record starts with {min} {min === 1 ? "entry" : "entries"}. At most {REPEAT_CEILING}.
-            </p>
+            <p className="text-xs text-muted">{t("designer.inspector.boundsSummary", { minimum: min, maximum: max, count: min, ceiling: REPEAT_CEILING })}</p>
           )}
-          <Checkbox label="People can add entries" checked={repeat.allowAdd} disabled={!canDesign || (!repeat.allowAdd && repeat.minOccurrences < 1)} onCheckedChange={(checked) => (checked || repeat.minOccurrences >= 1 ? update({ allowAdd: checked }) : undefined)} helpText={repeat.minOccurrences < 1 ? "Set a minimum of at least 1 to turn this off (the record then has exactly that many entries)." : undefined} />
-          <Checkbox label="People can remove entries" checked={repeat.allowRemove} disabled={!canDesign} onCheckedChange={(checked) => update({ allowRemove: checked })} />
-          <Checkbox label="People can reorder entries" checked={repeat.allowReorder} disabled={!canDesign} onCheckedChange={(checked) => update({ allowReorder: checked })} />
-          <p className="text-xs text-muted">Each entry keeps a permanent identity through edits and reordering. Entries are part of the record: they are not shared on their own and are not separate records (use a related form list for independent child records such as addresses).</p>
+          <Checkbox label={t("designer.inspector.allowAdd")} checked={repeat.allowAdd} disabled={!canDesign || (!repeat.allowAdd && repeat.minOccurrences < 1)} onCheckedChange={(checked) => (checked || repeat.minOccurrences >= 1 ? update({ allowAdd: checked }) : undefined)} helpText={repeat.minOccurrences < 1 ? t("designer.inspector.allowAddHelp") : undefined} />
+          <Checkbox label={t("designer.inspector.allowRemove")} checked={repeat.allowRemove} disabled={!canDesign} onCheckedChange={(checked) => update({ allowRemove: checked })} />
+          <Checkbox label={t("designer.inspector.allowReorder")} checked={repeat.allowReorder} disabled={!canDesign} onCheckedChange={(checked) => update({ allowReorder: checked })} />
+          <p className="text-xs text-muted">{t("designer.inspector.entryIdentity")}</p>
         </>
       ) : null}
     </div>
@@ -664,13 +697,14 @@ function RepeatSettings(props: DesignerInspectorProps & { sectionIndex: number }
 
 function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; target: PlacementTarget }) {
   const { layout, onChange, sectionIndex, target, fields, relationships, canDesign } = props;
+  const t = useText();
   const section = layout.sections[sectionIndex]!;
   const placed = placedIds(layout);
   // A section that allows multiple entries offers only its group's fields; every other section only record-level fields.
   const groupId = section.repeat?.groupDefinitionId ?? null;
   const options = [
-    ...fields.filter((field) => !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId).map((field) => ({ value: `field:${field.fieldDefinitionId}`, label: field.fieldDataType === "File" ? `${field.fieldDisplayName} (documents)` : `${field.fieldDisplayName} (${field.fieldDataType})` })),
-    ...(groupId ? [] : relationships.filter((relationship) => !placed.relationshipIds.has(relationship.formRelationshipDefinitionId)).map((relationship) => ({ value: `relationship:${relationship.formRelationshipDefinitionId}`, label: `${relationship.relationshipDisplayName} (related list)` }))),
+    ...fields.filter((field) => !placed.fieldIds.has(field.fieldDefinitionId) && (field.groupDefinitionId ?? null) === groupId).map((field) => ({ value: `field:${field.fieldDefinitionId}`, label: field.fieldDataType === "File" ? t("designer.inspector.slotDocuments", { name: field.fieldDisplayName }) : t("designer.inspector.slotField", { name: field.fieldDisplayName, type: field.fieldDataType === "Option" ? t("designer.fields.dataType.Option") : fieldTypeLabel(t, field.fieldDataType) }) })),
+    ...(groupId ? [] : relationships.filter((relationship) => !placed.relationshipIds.has(relationship.formRelationshipDefinitionId)).map((relationship) => ({ value: `relationship:${relationship.formRelationshipDefinitionId}`, label: t("designer.inspector.slotRelated", { name: relationship.relationshipDisplayName }) }))),
   ];
   const [choice, setChoice] = useState<string | undefined>(undefined);
   const [width, setWidth] = useState("1");
@@ -678,7 +712,7 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
   // FD-01: widths that do not fit the free cells from this column are offered but disabled (a new row fits any width).
   const roomHere = maxSpanAt(sectionGrid(section), target.row, target.column);
   if (!canDesign) {
-    return <p className="text-sm text-muted">You can view this form's design but not change it.</p>;
+    return <p className="text-sm text-muted">{t("designer.inspector.viewOnly")}</p>;
   }
   const place = () => {
     if (!choice) {
@@ -702,22 +736,20 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
     }
     onChange(placed.layout);
     props.onSelect({ kind: "element", key: elementKey(element) });
-    props.announce(`${element.label} placed in ${section.title ?? section.sectionKey}`);
+    props.announce(t("designer.inspector.placedIn", { name: element.label, section: section.title ?? section.sectionKey }));
   };
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted">
-        Row {target.row}, column {target.column} in <span className="font-medium text-body">{section.title ?? section.sectionKey}</span>.
-      </p>
-      <Select label="Place an existing field" value={choice} onValueChange={setChoice} options={options} placeholder={options.length === 0 ? "Every field is already placed" : "Choose a field…"} disabled={options.length === 0} />
+      <p className="text-sm text-muted">{t("designer.inspector.slotLocation", { row: target.row, column: target.column, section: section.title ?? section.sectionKey })}</p>
+      <Select label={t("designer.inspector.placeExisting")} value={choice} onValueChange={setChoice} options={options} placeholder={t(options.length === 0 ? "designer.inspector.everyFieldPlaced" : "designer.inspector.chooseField")} disabled={options.length === 0} />
       <Select
-        label="Width"
+        label={t("designer.inspector.width")}
         value={width}
         onValueChange={(value) => {
           setWidth(value);
           setProblem(null);
         }}
-        options={WIDTH_OPTIONS.map((option) => (Number(option.value) > roomHere ? { ...option, label: `${option.label} (no room here)`, disabled: true } : option))}
+        options={widthOptions(t).map((option) => (Number(option.value) > roomHere ? { ...option, label: t("designer.inspector.widthNoRoomHere", { label: option.label }), disabled: true } : option))}
       />
       {problem ? (
         <p role="alert" className={errorTextClass}>
@@ -726,22 +758,22 @@ function SlotOptions(props: DesignerInspectorProps & { sectionIndex: number; tar
       ) : null}
       <div>
         <Button disabled={!choice} onClick={place}>
-          Place field here
+          {t("designer.inspector.placeHere")}
         </Button>
       </div>
       <div className="flex flex-col gap-2 border-t border-line pt-3">
-        <p className="text-sm font-medium">Or create something new here</p>
+        <p className="text-sm font-medium">{t("designer.inspector.createNew")}</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => props.onCreateAt("field", target)}>
-            {groupId ? "New field for each entry…" : "New field…"}
+            {t(groupId ? "designer.inspector.newFieldEntry" : "designer.inspector.newField")}
           </Button>
           {groupId ? null : (
             <>
               <Button size="sm" variant="secondary" onClick={() => props.onCreateAt("documents", target)}>
-                New document collection…
+                {t("designer.inspector.newDocuments")}
               </Button>
               <Button size="sm" variant="secondary" onClick={props.onOpenRelatedForms}>
-                Related form list…
+                {t("designer.inspector.relatedFormList")}
               </Button>
             </>
           )}

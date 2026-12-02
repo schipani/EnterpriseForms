@@ -42,13 +42,13 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
         var requested = request.Items ?? [];
         if (name.Length is 0 or > 200 || name.Contains('<', StringComparison.Ordinal) || description.Length > 1000 || description.Contains('<', StringComparison.Ordinal))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "an option list needs a name (max 200) and an optional description (max 1000) without markup");
+            throw new BusinessException("INVALID_REQUEST", 422, "an option list needs a name (max 200) and an optional description (max 1000) without markup") { Reason = ErrorReason.Of("OPTION_LIST_INVALID").Number("maxLength", 200).Number("maxDescriptionLength", 1000) };
         }
 
         if (requested.Count is 0 or > 500 || requested.Select(o => o.OptionKey).Distinct(StringComparer.Ordinal).Count() != requested.Count
             || requested.Any(o => !KeyPattern().IsMatch(o.OptionKey ?? string.Empty) || string.IsNullOrWhiteSpace(o.OptionDisplayText) || o.OptionDisplayText.Length > 200 || o.OptionDisplayText.Contains('<', StringComparison.Ordinal)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "an option list needs 1..500 items with unique snake_case keys and display text (max 200, no markup)");
+            throw new BusinessException("INVALID_REQUEST", 422, "an option list needs 1..500 items with unique snake_case keys and display text (max 200, no markup)") { Reason = ErrorReason.Of("OPTION_LIST_ITEMS_INVALID").Number("maxCount", 500) };
         }
 
         var now = clock.GetUtcNow();
@@ -90,7 +90,7 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
         var changes = request.Changes ?? [];
         if (changes.Count > 500 || changes.GroupBy(c => c.OptionKey, StringComparer.Ordinal).Any(g => g.Count() > 1))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "at most 500 changes, one per option key");
+            throw new BusinessException("INVALID_REQUEST", 422, "at most 500 changes, one per option key") { Reason = ErrorReason.Of("OPTION_CHANGES_INVALID").Number("maxCount", 500) };
         }
 
         if (request.OptionListName is not null)
@@ -98,7 +98,7 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
             var name = request.OptionListName.Trim();
             if (name.Length is 0 or > 200 || name.Contains('<', StringComparison.Ordinal))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "the list name must be 1..200 characters without markup");
+                throw new BusinessException("INVALID_REQUEST", 422, "the list name must be 1..200 characters without markup") { Reason = ErrorReason.Of("OPTION_LIST_NAME_INVALID").Number("maxLength", 200) };
             }
 
             if ((await scope.GetOptionListsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false)).Any(l => l.OptionListId != optionListId && string.Equals(l.OptionListName, name, StringComparison.OrdinalIgnoreCase)))
@@ -114,7 +114,7 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
             var description = request.OptionListDescription.Trim();
             if (description.Length > 1000 || description.Contains('<', StringComparison.Ordinal))
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "the description must be at most 1000 characters without markup");
+                throw new BusinessException("INVALID_REQUEST", 422, "the description must be at most 1000 characters without markup") { Reason = ErrorReason.Of("OPTION_LIST_DESCRIPTION_INVALID").Number("maxLength", 1000) };
             }
 
             list.OptionListDescription = description;
@@ -127,7 +127,7 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
         {
             if (!KeyPattern().IsMatch(change.OptionKey ?? string.Empty) || string.IsNullOrWhiteSpace(change.OptionDisplayText) || change.OptionDisplayText.Length > 200 || change.OptionDisplayText.Contains('<', StringComparison.Ordinal) || change.OptionSortOrder is < 0 or > 100_000)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "item key must be snake_case, display text 1..200 chars without markup and sort order 0..100000");
+                throw new BusinessException("INVALID_REQUEST", 422, "item key must be snake_case, display text 1..200 chars without markup and sort order 0..100000") { Reason = ErrorReason.Of("OPTION_INVALID").Number("maxLength", 200) };
             }
 
             var item = change.OptionListItemId is { } id ? items.FirstOrDefault(i => i.OptionListItemId == id) : null;
@@ -135,12 +135,12 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
             {
                 if (items.Any(i => i.OptionKey == change.OptionKey))
                 {
-                    throw new BusinessException("INVALID_REQUEST", 422, $"item key '{change.OptionKey}' already exists (keys are immutable)");
+                    throw new BusinessException("INVALID_REQUEST", 422, $"item key '{change.OptionKey}' already exists (keys are immutable)") { Reason = ErrorReason.Of("OPTION_KEY_EXISTS").Key("optionKey", change.OptionKey) };
                 }
 
                 if (items.Count >= 500)
                 {
-                    throw new BusinessException("LIMIT_EXCEEDED", 422, "a list may have at most 500 items");
+                    throw new BusinessException("LIMIT_EXCEEDED", 422, "a list may have at most 500 items") { Reason = ErrorReason.Of("OPTION_LIMIT_REACHED").Number("maxCount", 500) };
                 }
 
                 item = new OptionListItem { OptionListItemId = Guid.CreateVersion7(), OptionListId = optionListId, OptionKey = change.OptionKey!, CreatedOn = now, CreatedByUserId = context.LocalUserId };
@@ -150,7 +150,7 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
             }
             else if (item.OptionKey != change.OptionKey)
             {
-                throw new BusinessException("INVALID_REQUEST", 422, "item keys are immutable; deactivate and add a new item instead");
+                throw new BusinessException("INVALID_REQUEST", 422, "item keys are immutable; deactivate and add a new item instead") { Reason = ErrorReason.Of("OPTION_KEY_IMMUTABLE") };
             }
             else if (item.IsActive && !change.IsActive)
             {

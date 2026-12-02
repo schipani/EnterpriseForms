@@ -2,7 +2,8 @@ import type { OrganizationMemberQuery } from "@enterpriseforms/api-client";
 import { presentError, useApi, usePresence, useSession } from "@enterpriseforms/app-runtime";
 import { ActionIcons, Button, Card, LoadingBlock, Pager, Select, StatusMessage, TextInput, useDebouncedValue, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { statementText } from "@enterpriseforms/i18n";
+import { useEffect, useState, type ReactNode } from "react";
 import { OrganizationLayout } from "../../organizations";
 import { ErrorPanel } from "../../support";
 import type { OrganizationMemberResponse } from "@enterpriseforms/api-client";
@@ -10,7 +11,8 @@ import { AddUserDialog } from "../components/AddUserDialog";
 import { ApprovalsPanel } from "../components/ApprovalsPanel";
 import { EditProfileDialog } from "../components/EditProfileDialog";
 import { MemberChangeDialog, type MemberChange } from "../components/MemberChangeDialog";
-import { MemberTable } from "../components/MemberTable";
+import { MemberTable, roleLabel } from "../components/MemberTable";
+import { t, useText } from "../i18n";
 
 export const membersKey = ["organization", "members"];
 
@@ -28,13 +30,35 @@ const filterGrid = "grid items-start gap-x-3 gap-y-2 sm:grid-cols-3";
  * distinct owners). Security Administrators appoint and remove Security Administrators. The Authority decides every change;
  * the actions shown are its rules mirrored for this person.
  */
+/**
+ * Member directory statements by code (Phase C14 §3.3) from the shared presentation catalog (`statementText`): `coverageStatementCode`
+ * and `rolesUnavailableReasonCode` are whole sentences; `sourceCode` is the source phrase inside this page's source sentence. A
+ * missing or unknown code shows the server's English statement marked `lang="en"`. Nothing is classified by text.
+ */
+function directoryStatement(code: string | null | undefined, english: string | null | undefined): ReactNode {
+  const known = code ? statementText(code) : undefined;
+  if (known !== undefined) {
+    return known;
+  }
+  return english ? <span lang="en">{english}</span> : null;
+}
+
+function directorySource(code: string | null | undefined, english: string | null | undefined): ReactNode {
+  const known = code ? statementText(code) : undefined;
+  if (known !== undefined) {
+    return t("identity.people.sourceFrame", { source: known });
+  }
+  return english ? <span lang="en">{english}</span> : null;
+}
+
 export function PeopleDirectoryPage() {
   useFormatter();
+  const text = useText();
   const api = useApi();
   const session = useSession();
   const queryClient = useQueryClient();
   const allowed = session.hasCapability("organization.manage") || session.hasCapability("security.administer");
-  const [text, setText] = useState("");
+  const [search, setSearch] = useState("");
   const [role, setRole] = useState("all");
   const [signIn, setSignIn] = useState("all");
   const [membership, setMembership] = useState("all");
@@ -47,7 +71,7 @@ export function PeopleDirectoryPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
-  const settled = useDebouncedValue(text);
+  const settled = useDebouncedValue(search);
   const query: OrganizationMemberQuery = {
     pageSize: PEOPLE_PAGE_SIZE,
     ...(settled.trim() ? { q: settled.trim() } : {}),
@@ -76,7 +100,7 @@ export function PeopleDirectoryPage() {
       setRefreshedAt(new Date());
     } catch (error) {
       const presented = presentError(error);
-      setRefreshError(`${presented.title}${presented.detail ? ` (${presented.detail})` : ""}.`);
+      setRefreshError(text("identity.people.refreshProblem", { title: presented.title }));
     } finally {
       setRefreshing(false);
     }
@@ -93,44 +117,52 @@ export function PeopleDirectoryPage() {
   };
   const data = directory.data;
   const presence = usePresence(data?.members.map((m) => m.userId) ?? [], allowed && !!data);
-  const filtered = text !== "" || role !== "all" || signIn !== "all" || membership !== "all";
+  const filtered = search !== "" || role !== "all" || signIn !== "all" || membership !== "all";
   const canAdd = !!data?.canManageMembers && !!data.organizationIdentityIssuer;
   const operational = data?.canManageMembers ? !!data.membershipCommandsOperational : !!data?.securityAdministratorChangesOperational;
 
   return (
     <OrganizationLayout
-      title="People"
-      lead="Everyone in this organization, as the Authorization Authority knows them."
+      title={text("identity.people.title")}
+      lead={text("identity.people.lead")}
       actions={
         <>
           {refreshedAt && !refreshError ? (
             <span className="self-center text-help text-muted" aria-live="polite">
-              Updated {getActiveFormatter().instant(refreshedAt, "time")}
+              {text("identity.people.updatedAt", { time: getActiveFormatter().instant(refreshedAt, "time") })}
             </span>
           ) : null}
-          <Button size="sm" variant="ghost" icon={ActionIcons.refresh} busy={refreshing} aria-label="Refresh People" onClick={() => void refreshAll()}>
-            Refresh
+          <Button size="sm" variant="ghost" icon={ActionIcons.refresh} busy={refreshing} aria-label={text("identity.people.refreshLabel")} onClick={() => void refreshAll()}>
+            {text("identity.people.refresh")}
           </Button>
           {data?.canManageMembers ? (
             <Button size="sm" icon={ActionIcons.add} disabled={!canAdd} onClick={() => setAdding(true)}>
-              Add user
+              {text("identity.people.addUser")}
             </Button>
           ) : null}
         </>
       }
     >
       {refreshError ? (
-        <StatusMessage tone="danger" title="Refresh failed" actions={<Button size="sm" variant="secondary" onClick={() => void refreshAll()}>Try again</Button>}>
-          {refreshError} What is shown below may be out of date.
+        <StatusMessage
+          tone="danger"
+          title={text("identity.people.refreshFailedTitle")}
+          actions={
+            <Button size="sm" variant="secondary" onClick={() => void refreshAll()}>
+              {text("identity.people.tryAgain")}
+            </Button>
+          }
+        >
+          {text("identity.people.refreshFailedBody", { problem: refreshError })}
         </StatusMessage>
       ) : null}
       {done !== null ? (
         <StatusMessage
           tone="success"
-          title="Change recorded"
+          title={text("identity.people.changeRecorded")}
           actions={
             <Button size="sm" variant="ghost" onClick={() => setDone(null)}>
-              Dismiss
+              {text("identity.people.dismiss")}
             </Button>
           }
         >
@@ -138,11 +170,11 @@ export function PeopleDirectoryPage() {
         </StatusMessage>
       ) : null}
       {data && data.canManageMembers && !data.membershipCommandsOperational ? (
-        <StatusMessage tone="info" title="Changes are not available in this environment">
-          Membership and role changes need a fresh passkey confirmation (step-up), which is not available yet (PB-08). The Authorization Authority refuses every change here.
+        <StatusMessage tone="info" title={text("identity.people.changesUnavailableTitle")}>
+          {text("identity.people.changesUnavailableBody")}
         </StatusMessage>
       ) : null}
-      {directory.isPending && allowed ? <LoadingBlock label="Loading people" /> : null}
+      {directory.isPending && allowed ? <LoadingBlock label={text("identity.people.loading")} /> : null}
       {directory.isError ? <ErrorPanel error={directory.error} onRetry={() => void directory.refetch()} /> : null}
       {data ? (
         <div className="flex flex-col gap-6">
@@ -152,54 +184,51 @@ export function PeopleDirectoryPage() {
             onCreateNew={(initial) => (setNewRequest(initial), setAdding(true))}
             onDone={setDone}
           />
-          <Card title={`People (${Number(data.totalCount)})`}>
-            <p className="m-0 text-sm text-muted">{data.coverageStatement}</p>
+          <Card title={text("identity.people.cardTitle", { count: getActiveFormatter().number(Number(data.totalCount)) })}>
+            <p className="m-0 text-sm text-muted">{directoryStatement(data.coverageStatementCode, data.coverageStatement)}</p>
             {!data.rolesAvailable ? (
-              <StatusMessage tone="warning" title="Roles unavailable">
-                {data.rolesUnavailableReason}
+              <StatusMessage tone="warning" title={text("identity.people.rolesUnavailableTitle")}>
+                {directoryStatement(data.rolesUnavailableReasonCode, data.rolesUnavailableReason)}
               </StatusMessage>
             ) : null}
-            <TextInput label="Search people" placeholder="Name, identity or team" value={text} autoComplete="off" onChange={(event) => restart(() => setText(event.target.value))} />
+            <TextInput label={text("identity.people.searchLabel")} placeholder={text("identity.people.searchPlaceholder")} value={search} autoComplete="off" onChange={(event) => restart(() => setSearch(event.target.value))} />
             <div className={filterGrid}>
               <Select
-                label="Role"
+                label={text("identity.people.roleFilter")}
                 value={role}
                 options={[
-                  { value: "all", label: "All roles" },
-                  { value: "OrganizationOwner", label: "Organization Owner" },
-                  { value: "Designer", label: "Designer" },
-                  { value: "SecurityAdministrator", label: "Security Administrator" },
-                  { value: "SecurityAuditor", label: "Security Auditor" },
-                  { value: "None", label: "No role" },
+                  { value: "all", label: text("identity.people.allRoles") },
+                  ...(["OrganizationOwner", "Designer", "SecurityAdministrator", "SecurityAuditor"] as const).map((code) => ({ value: code, label: roleLabel(code, "full") })),
+                  { value: "None", label: text("identity.common.noRole") },
                 ]}
                 onValueChange={(value) => restart(() => setRole(value))}
               />
               <Select
-                label="Membership"
+                label={text("identity.people.membershipFilter")}
                 value={membership}
                 options={[
-                  { value: "all", label: "Active and disabled" },
-                  { value: "Enabled", label: "Active" },
-                  { value: "Disabled", label: "Disabled" },
+                  { value: "all", label: text("identity.people.membershipAll") },
+                  { value: "Enabled", label: text("identity.people.membershipEnabled") },
+                  { value: "Disabled", label: text("identity.people.membershipDisabled") },
                 ]}
                 onValueChange={(value) => restart(() => setMembership(value))}
               />
               <Select
-                label="Sign-in"
+                label={text("identity.people.signInFilter")}
                 value={signIn}
                 options={[
-                  { value: "all", label: "Any sign-in state" },
-                  { value: "SignedIn", label: "Signed in" },
-                  { value: "NotRecorded", label: "Sign-in not recorded" },
-                  { value: "NeverSignedIn", label: "Never signed in" },
+                  { value: "all", label: text("identity.people.signInAll") },
+                  { value: "SignedIn", label: text("identity.people.signInSignedIn") },
+                  { value: "NotRecorded", label: text("identity.people.signInNotRecorded") },
+                  { value: "NeverSignedIn", label: text("identity.people.signInNever") },
                 ]}
                 onValueChange={(value) => restart(() => setSignIn(value))}
               />
             </div>
             {filtered ? (
               <div>
-                <Button size="sm" variant="ghost" onClick={() => restart(() => (setText(""), setRole("all"), setSignIn("all"), setMembership("all")))}>
-                  Clear filters
+                <Button size="sm" variant="ghost" onClick={() => restart(() => (setSearch(""), setRole("all"), setSignIn("all"), setMembership("all")))}>
+                  {text("identity.common.clearFilters")}
                 </Button>
               </div>
             ) : null}
@@ -211,8 +240,8 @@ export function PeopleDirectoryPage() {
             />
             {Number(data.totalCount) > 0 ? (
               <Pager
-                label="People pages"
-                noun="people"
+                label={text("identity.people.pagesLabel")}
+                noun={text("identity.people.pagerNoun")}
                 pageStart={Number(data.pageStart)}
                 itemCount={data.members.length}
                 totalCount={Number(data.totalCount)}
@@ -224,10 +253,7 @@ export function PeopleDirectoryPage() {
                 onNext={() => setCursor(data.nextToken ?? undefined)}
               />
             ) : null}
-            <p className="m-0 text-xs text-muted">
-              Source: {data.source}. Presence is informational (it never affects access) and refreshes about once a minute. Being a member does not mean someone can sign in: real Microsoft Entra
-              sign-in arrives with PB-08.
-            </p>
+            <p className="m-0 text-xs text-muted">{directorySource(data.sourceCode, data.source)}</p>
           </Card>
         </div>
       ) : null}

@@ -3,6 +3,7 @@ import { Button, buttonClass, Card, LoadingBlock, PageHeader, StatusMessage } fr
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ErrorPanel } from "../components/ErrorPanel";
+import { useText } from "../i18n";
 
 const WELCOME_KEY = ["preferences", "welcome"] as const;
 
@@ -20,38 +21,49 @@ export function useWelcomeState() {
 }
 
 function RoleOrientation() {
+  const t = useText();
   const session = useSession();
-  const roles = [
-    session.hasCapability("organization.manage") ? "manage your organization's settings and people" : null,
-    session.hasCapability("security.administer") ? "administer security for your organization" : null,
-    session.hasCapability("audit.view") ? "review your organization's audit history" : null,
-    session.hasCapability("forms.design") ? "design forms" : null,
-  ].filter((role): role is string => role !== null);
+  const abilities = [
+    session.hasCapability("organization.manage") ? t("support.welcome.abilityManageOrganization") : null,
+    session.hasCapability("security.administer") ? t("support.welcome.abilityAdministerSecurity") : null,
+    session.hasCapability("audit.view") ? t("support.welcome.abilityReviewAudit") : null,
+    session.hasCapability("forms.design") ? t("support.welcome.abilityDesignForms") : null,
+  ].filter((ability): ability is string => ability !== null);
   return (
-    <Card title="1. Your organization and role">
+    <Card title={t("support.welcome.roleTitle")}>
       <p className="text-sm">
-        You are signed in to {session.session?.organizationDisplayName ?? "your organization"}.{" "}
-        {roles.length > 0 ? `You can ${roles.join(", ")}.` : "You can use the forms your organization makes available to you."}
+        {session.session?.organizationDisplayName ? t("support.welcome.signedInTo", { organization: session.session.organizationDisplayName }) : t("support.welcome.signedInToYours")}{" "}
+        {abilities.length > 0 ? t("support.welcome.canDo", { abilities: abilities.join(t("support.welcome.abilitySeparator")) }) : t("support.welcome.canUseForms")}
       </p>
-      <p className="mt-1 text-sm text-muted">Records are visible to you only when you own them or someone shares them with you. Nothing is shared automatically.</p>
+      <p className="mt-1 text-sm text-muted">{t("support.welcome.visibility")}</p>
     </Card>
   );
 }
 
 function PermittedForms() {
+  const t = useText();
   const api = useApi();
   const forms = useQuery({ queryKey: ["welcome", "forms"], queryFn: ({ signal }) => api.dashboard.forms({ pageSize: 5 }, signal).then((r) => r.result) });
   return (
-    <Card title="2. Forms you can use" actions={<Button size="sm" variant="secondary" busy={forms.isFetching} onClick={() => void forms.refetch()}>Refresh</Button>}>
-      {forms.isPending ? <LoadingBlock label="Loading your forms" /> : null}
+    <Card
+      title={t("support.welcome.formsTitle")}
+      actions={
+        <Button size="sm" variant="secondary" busy={forms.isFetching} onClick={() => void forms.refetch()}>
+          {t("support.welcome.refresh")}
+        </Button>
+      }
+    >
+      {forms.isPending ? <LoadingBlock label={t("support.welcome.loadingForms")} /> : null}
       {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
       {forms.data ? (
         forms.data.items.length === 0 ? (
-          <p className="text-sm">No forms are available to you yet. Your organization decides who can use each form.</p>
+          <p className="text-sm">{t("support.welcome.noForms")}</p>
         ) : (
           <>
-            <p className="text-sm">{forms.data.totalCount === 1 ? "One form is available to you." : `${forms.data.totalCount} forms are available to you.`}</p>
-            <Link to="/app/forms" className={`mt-2 ${buttonClass("secondary", "sm")}`}>Open forms</Link>
+            <p className="text-sm">{t("support.welcome.formsAvailable", { count: Number(forms.data.totalCount) })}</p>
+            <Link to="/app/forms" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+              {t("support.welcome.openForms")}
+            </Link>
           </>
         )
       ) : null}
@@ -61,20 +73,25 @@ function PermittedForms() {
 
 /** The checklist items (each card loads and refreshes on its own); shared by PG-004 and the dashboard card. */
 export function WelcomeChecklist() {
+  const t = useText();
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <RoleOrientation />
       <PermittedForms />
-      <Card title="3. Regional preferences">
-        <p className="text-sm">Choose your time zone, date and number formats and language.</p>
-        <Link to="/app/user/regional" className={`mt-2 ${buttonClass("secondary", "sm")}`}>Open regional preferences</Link>
+      <Card title={t("support.welcome.regionalTitle")}>
+        <p className="text-sm">{t("support.welcome.regionalBody")}</p>
+        <Link to="/app/user/regional" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+          {t("support.welcome.openRegional")}
+        </Link>
       </Card>
-      <Card title="4. Text size">
-        <p className="text-sm">Make text larger if that is easier to read.</p>
-        <Link to="/app/user/text-size" className={`mt-2 ${buttonClass("secondary", "sm")}`}>Open text size</Link>
+      <Card title={t("support.welcome.textSizeTitle")}>
+        <p className="text-sm">{t("support.welcome.textSizeBody")}</p>
+        <Link to="/app/user/text-size" className={`mt-2 ${buttonClass("secondary", "sm")}`}>
+          {t("support.welcome.openTextSize")}
+        </Link>
       </Card>
-      <Card title="5. Signing in with a passkey">
-        <p className="text-sm">Passwordless sign-in is managed by your organization's identity provider. Ask your organization's administrator how to set up a passkey.</p>
+      <Card title={t("support.welcome.passkeyTitle")}>
+        <p className="text-sm">{t("support.welcome.passkeyBody")}</p>
       </Card>
     </div>
   );
@@ -85,17 +102,18 @@ export function WelcomeChecklist() {
  * Dismissing hides the dashboard card; this page stays available.
  */
 export function WelcomePage() {
+  const t = useText();
   const { state, update } = useWelcomeState();
   const dismissed = state.data?.checklistDismissed === true;
   return (
     <>
       <PageHeader
-        title="Welcome"
-        lead="A short guide to getting started"
+        title={t("support.welcome.title")}
+        lead={t("support.welcome.lead")}
         actions={
           state.data ? (
             <Button variant="secondary" busy={update.isPending} onClick={() => update.mutate(!dismissed)}>
-              {dismissed ? "Show the guide on the dashboard" : "Hide the guide from the dashboard"}
+              {dismissed ? t("support.welcome.showGuide") : t("support.welcome.hideGuide")}
             </Button>
           ) : null
         }
@@ -103,7 +121,9 @@ export function WelcomePage() {
       {update.isError ? <ErrorPanel error={update.error} /> : null}
       <WelcomeChecklist />
       <div className="mt-4">
-        <Link to="/app/dashboard" className={buttonClass("primary")}>Go to the dashboard</Link>
+        <Link to="/app/dashboard" className={buttonClass("primary")}>
+          {t("support.welcome.goToDashboard")}
+        </Link>
       </div>
     </>
   );
@@ -111,6 +131,7 @@ export function WelcomePage() {
 
 /** Inline dashboard card shown until the person dismisses it (never a modal tour, CLAUDE-DESIGN Section 3.1). */
 export function WelcomeDashboardCard() {
+  const t = useText();
   const { state, update } = useWelcomeState();
   if (!state.data || state.data.checklistDismissed) {
     return null;
@@ -118,15 +139,19 @@ export function WelcomeDashboardCard() {
   return (
     <StatusMessage
       tone="info"
-      title="New here? Start with the welcome guide"
+      title={t("support.welcome.cardTitle")}
       actions={
         <>
-          <Link to="/app/welcome" className={buttonClass("secondary", "sm")}>Open the guide</Link>
-          <Button size="sm" variant="ghost" busy={update.isPending} onClick={() => update.mutate(true)}>Dismiss</Button>
+          <Link to="/app/welcome" className={buttonClass("secondary", "sm")}>
+            {t("support.welcome.openGuide")}
+          </Link>
+          <Button size="sm" variant="ghost" busy={update.isPending} onClick={() => update.mutate(true)}>
+            {t("support.welcome.dismiss")}
+          </Button>
         </>
       }
     >
-      Find the forms you can use, set your regional preferences and learn how access works.
+      {t("support.welcome.cardBody")}
     </StatusMessage>
   );
 }

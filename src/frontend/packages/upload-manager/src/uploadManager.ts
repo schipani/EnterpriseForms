@@ -1,5 +1,6 @@
 import type { ApiClient, UploadSessionResponse } from "@enterpriseforms/api-client";
 import { OperationError } from "@enterpriseforms/work-queue";
+import { uploadFailureText } from "./uploadText";
 
 export type UploadPhase = "Queued" | "Starting" | "Transferring" | "Paused" | "Finalizing" | "Processing" | "Committing" | "Ready" | "Rejected" | "Failed" | "Cancelled";
 
@@ -25,7 +26,12 @@ export interface UploadItem {
   scanVerdict: string | null;
   fileAttachmentId: string | null;
   versionNumber: number | null;
+  /** Stable failure code (a server code or an upload kind); classification always uses this, never the text. */
   errorCode: string | null;
+  /**
+   * The failure sentence in the interface language at the time of the failure (C14), from the catalogs: never server text. Use
+   * `uploadFailureText(item.errorCode, item.scanVerdict)` to re-render it after a language change.
+   */
   errorDetail: string | null;
   startedAt: number;
   updatedAt: number;
@@ -262,15 +268,14 @@ export class UploadManager {
         return;
       }
       const code = error instanceof OperationError ? error.errorCode : "UPLOAD_FAILED";
-      const detail = error instanceof OperationError ? (error.problem?.detail ?? error.message) : error instanceof Error ? error.message : String(error);
       if (code === "EDIT_LAYOUT_CHANGED") {
         // Phase C9 (D9-5): the form changed since the page was loaded. Retrying would repeat the stale expectation, so the
         // file is released and the person chooses it again after the record reloads with the current layout.
         this.files.delete(clientUploadId);
-        this.patch(clientUploadId, { phase: "Failed", errorCode: code, errorDetail: "The form changed since this page was loaded. Reload the record and choose the file again.", hasBytes: false });
+        this.patch(clientUploadId, { phase: "Failed", errorCode: code, errorDetail: uploadFailureText(code), hasBytes: false });
         return;
       }
-      this.patch(clientUploadId, { phase: "Failed", errorCode: code, errorDetail: detail });
+      this.patch(clientUploadId, { phase: "Failed", errorCode: code, errorDetail: uploadFailureText(code) });
     } finally {
       this.controllers.delete(clientUploadId);
       void this.pump();
@@ -295,13 +300,13 @@ export class UploadManager {
           this.files.delete(clientUploadId);
           return;
         case "Rejected":
-          this.patch(clientUploadId, { phase: "Rejected", errorCode: session.failureReasonCode ?? "DOCUMENT_REJECTED", errorDetail: session.scanVerdict ? `Scanner verdict: ${session.scanVerdict}` : null });
+          this.patch(clientUploadId, { phase: "Rejected", errorCode: session.failureReasonCode ?? "DOCUMENT_REJECTED", errorDetail: uploadFailureText(session.failureReasonCode ?? "DOCUMENT_REJECTED", session.scanVerdict) });
           this.files.delete(clientUploadId);
           return;
         case "Failed":
         case "Expired":
         case "Cancelled":
-          this.patch(clientUploadId, { phase: "Failed", errorCode: session.failureReasonCode ?? session.sessionState });
+          this.patch(clientUploadId, { phase: "Failed", errorCode: session.failureReasonCode ?? session.sessionState, errorDetail: uploadFailureText(session.failureReasonCode ?? session.sessionState) });
           return;
         default:
           await new Promise((resolve) => setTimeout(resolve, this.pollIntervalMs));

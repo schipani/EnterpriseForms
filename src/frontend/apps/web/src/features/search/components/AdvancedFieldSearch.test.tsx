@@ -112,6 +112,10 @@ describe("AdvancedFieldSearch", () => {
 
   it("lists fields that cannot be searched with the approved wording", () => {
     render(<AdvancedFieldSearch formSelected capabilities={available} defaultExpanded onSearch={vi.fn()} />);
-    expect(screen.getByText(/Encrypted for privacy — not searchable: Case notes\./)).toBeInTheDocument();
+    // The sentence is one paragraph; the field label (form content) is its own bidi-isolated element.
+    const paragraph = screen.getByText((_, element) => element?.tagName === "P" && /^Encrypted for privacy — not searchable: Case notes\.\s*$/.test(element.textContent ?? ""));
+    expect(paragraph).toBeInTheDocument();
+    expect(within(paragraph).getByText("Case notes").tagName).toBe("BDI");
+    expect(within(paragraph).getByText("Case notes")).toHaveAttribute("dir", "auto");
   });
 });

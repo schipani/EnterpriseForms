@@ -76,7 +76,7 @@ public sealed class PlatformMembershipApprovalService(IAuthorityStore store, Pla
         }
 
         var next = page.Rows.Count > limit ? WriteCursor(rows[^1].Request, filterBinding) : null;
-        return new Contracts.V1.PlatformMembershipRequestPage(items, page.TotalCount, next, limit, status, PlatformJournal.Status(head, await scope.CountPendingPlatformArchiveAsync(cancellationToken).ConfigureAwait(false)), policy.Assurance, correlationId);
+        return new Contracts.V1.PlatformMembershipRequestPage(items, page.TotalCount, next, limit, status, PlatformJournal.Status(head, await scope.CountPendingPlatformArchiveAsync(cancellationToken).ConfigureAwait(false)), policy.Assurance, correlationId, EvidenceAssuranceMode: policy.AssuranceMode);
     }
 
     /// <summary>
@@ -123,7 +123,10 @@ public sealed class PlatformMembershipApprovalService(IAuthorityStore store, Pla
                 context.Approvals.Select(a => View(a, operators, me)).ToList(),
                 eligibility,
                 policy.Assurance,
-                correlationId);
+                correlationId,
+                EvidenceAssuranceMode: policy.AssuranceMode,
+                ConsequenceItems: MembershipProvisioningService.ConsequenceItems(state, request, CodedText.Of(AuthorityTextCodes.ApprovalsRequiredPlatformOperators,
+                    ("count", PlatformOperatorPolicy.RequiredMembershipApprovals), ("assuranceMode", policy.AssuranceMode))));
             AuditJournal.Append(scope, state, "PlatformMembershipRequestViewed", new
             {
                 platform_operator_id = me.PlatformOperatorId,
@@ -437,7 +440,7 @@ public sealed class PlatformMembershipApprovalService(IAuthorityStore store, Pla
     private PlatformMembershipDecisionResponse Response(bool dryRun, OrganizationMembershipRequest request, string decision, DecisionContext context, AuthorityException? refusal, string outcome, int recorded, Guid? myApprovalId,
         Guid? commandId, string? commandStatus, long authorizationRevision, PlatformJournalHead head, string archiveState, Guid correlationId) =>
         new(dryRun, refusal is null, refusal?.ErrorCode, refusal?.Detail, request.OrganizationMembershipRequestId, request.OrganizationId, decision, context.StatementJson, context.StatementSha256, outcome, recorded,
-            PlatformOperatorPolicy.RequiredMembershipApprovals, myApprovalId, commandId, commandStatus, authorizationRevision, head.PlatformJournalRevision, archiveState, policy.Assurance, correlationId);
+            PlatformOperatorPolicy.RequiredMembershipApprovals, myApprovalId, commandId, commandStatus, authorizationRevision, head.PlatformJournalRevision, archiveState, policy.Assurance, correlationId, EvidenceAssuranceMode: policy.AssuranceMode);
 
     private static PlatformMembershipRequestItem Item(OrganizationMembershipRequest r, string organizationName, IdentityBinding? requester, IEnumerable<PlatformOperatorApproval> approvals, Dictionary<Guid, PlatformOperator> operators,
         PlatformOperator me, DateTimeOffset now)

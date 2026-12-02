@@ -1,27 +1,52 @@
-import { LOGO_PATH, PresenceHeartbeat, useApi, useRuntime, useSession } from "@enterpriseforms/app-runtime";
+import { LOGO_PATH, PresenceHeartbeat, detailLangProps, presentError, useApi, useRuntime, useSession, type SessionProblem } from "@enterpriseforms/app-runtime";
+import { shellText } from "@enterpriseforms/i18n";
 import { Button, LoadingBlock, menuContentClass, menuItemClass, NavigationIcons, StatusMessage } from "@enterpriseforms/ui";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type PropsWithChildren } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PropsWithChildren, type RefObject } from "react";
 
 /** The page has scrolled this far (px) before the header collapses to its compact bar; it expands again near the top. */
 export const COMPACT_AFTER_PX = 72;
 const EXPAND_BELOW_PX = 40;
+/** After a header menu closes, how long the header waits at most for the menu to return the focus (normally a few milliseconds). */
+const FOCUS_RETURN_FALLBACK_MS = 300;
 
 /**
  * Whether the header is compact. One passive scroll listener, throttled with requestAnimationFrame; state changes only when a
  * threshold is crossed (with a small hysteresis so it cannot flicker), never on every scroll event.
+ *
+ * PX-C14-3: while keyboard focus is inside the full header it stays expanded. On a short viewport (400% zoom) the full header is taller
+ * than the screen, so tabbing to its lower links scrolls the page; collapsing then would make the focused link inert and invisible and
+ * lose the keyboard position. The same holds while a menu opened from the header is open: its content lives in a portal outside the
+ * header and takes the focus, and on closing it returns the focus to its trigger in the header, which must not have become inert
+ * meanwhile (WCAG 2.4.3). Radix returns that focus a moment after the menu reports itself closed, so an animation frame can run in
+ * between with the focus on the document body: after a header menu closes the header is therefore held until the focus has landed
+ * somewhere (the next `focusin`), with a short fallback for a close that moves the focus nowhere. Once focus has left the header and no
+ * header menu is open, the next scroll, focus change or menu closing applies the threshold again.
  */
-function useCompactHeader(): boolean {
+function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
   const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.scrollY > COMPACT_AFTER_PX);
   const current = useRef(compact);
   useEffect(() => {
     let frame = 0;
+    let menuWasOpen = false;
+    let awaitingFocus = false;
+    let settle = 0;
     const evaluate = () => {
       frame = 0;
       const y = window.scrollY;
-      const next = current.current ? y > EXPAND_BELOW_PX : y > COMPACT_AFTER_PX;
+      const root = header.current;
+      const menuOpen = root !== null && root.querySelector('[aria-haspopup="menu"][aria-expanded="true"]') !== null;
+      if (menuWasOpen && !menuOpen) {
+        // A header menu has just closed: wait for its focus return before applying the threshold.
+        awaitingFocus = true;
+        window.clearTimeout(settle);
+        settle = window.setTimeout(releaseFocusWait, FOCUS_RETURN_FALLBACK_MS);
+      }
+      menuWasOpen = menuOpen;
+      const holdsHeader = root !== null && (menuOpen || awaitingFocus || root.contains(document.activeElement));
+      const next = holdsHeader ? false : current.current ? y > EXPAND_BELOW_PX : y > COMPACT_AFTER_PX;
       if (next !== current.current) {
         current.current = next;
         setCompact(next);
@@ -32,15 +57,34 @@ function useCompactHeader(): boolean {
         frame = window.requestAnimationFrame(evaluate);
       }
     };
+    function releaseFocusWait() {
+      if (awaitingFocus) {
+        awaitingFocus = false;
+        window.clearTimeout(settle);
+        onScroll();
+      }
+    }
     evaluate();
     window.addEventListener("scroll", onScroll, { passive: true });
+    // Re-evaluated in the next frame, when the newly focused element is known, and when a header menu opens or closes.
+    const element = header.current;
+    element?.addEventListener("focusout", onScroll);
+    document.addEventListener("focusin", releaseFocusWait);
+    const menus = typeof MutationObserver === "undefined" ? null : new MutationObserver(onScroll);
+    if (element && menus) {
+      menus.observe(element, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
+    }
     return () => {
       window.removeEventListener("scroll", onScroll);
+      element?.removeEventListener("focusout", onScroll);
+      document.removeEventListener("focusin", releaseFocusWait);
+      window.clearTimeout(settle);
+      menus?.disconnect();
       if (frame !== 0) {
         window.cancelAnimationFrame(frame);
       }
     };
-  }, []);
+  }, [header]);
   return compact;
 }
 
@@ -51,17 +95,19 @@ export function AppShellLayout({ children }: PropsWithChildren) {
   const authenticated = session.status === "authenticated";
   // The form designer is a three-pane workspace (C1 designer rebuild): it uses the full viewport width below the same
   // global header instead of the reading-width container every other page keeps.
-  const wide = useRouterState({ select: (state) => /^\/app\/forms\/[^/]+\/design$/.test(state.location.pathname) });
-  const compact = useCompactHeader() && authenticated;
+  const wide = useRouterState({ select: (state) => /^\/app\/forms\/[^/]+\/(design|translations)$/.test(state.location.pathname) });
+  const headerRef = useRef<HTMLElement>(null);
+  const compact = useCompactHeader(headerRef) && authenticated;
   const width = wide ? "max-w-[100rem]" : "max-w-7xl";
+  const t = shellText.useText();
   return (
     <div className="min-h-screen bg-page text-body">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[60] focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">
-        Skip to main content
+        {t("shell.link.skipToMain")}
       </a>
       {/* The full header stays in the page flow, so collapsing never moves the content. While the compact bar is pinned over the top
           the full header is made invisible (visibility, which a Radix dialog cannot undo the way it restores aria-hidden) and inert, so there is always exactly one set of controls. */}
-      <header className={`border-b border-line bg-surface ${compact ? "invisible" : ""}`} inert={compact}>
+      <header ref={headerRef} data-testid="app-header" className={`border-b border-line bg-surface ${compact ? "invisible" : ""}`} inert={compact}>
         <div className={`mx-auto flex w-full ${width} flex-wrap items-center gap-3 px-4 py-2`}>
           <Link to={authenticated ? "/app/dashboard" : "/"} className="flex min-h-11 items-center gap-3 rounded-control">
             <Brand branding={branding} size="full" />
@@ -76,8 +122,8 @@ export function AppShellLayout({ children }: PropsWithChildren) {
       {authenticated ? <CompactBar active={compact} width={width} branding={branding} /> : null}
       {authenticated && session.error ? (
         <div className={`mx-auto w-full ${width} px-4 pt-4`}>
-          <StatusMessage tone="danger" title="You are still signed in" actions={<Button onClick={() => void session.logout().catch(() => undefined)}>Try signing out again</Button>}>
-            {session.error}
+          <StatusMessage tone="danger" title={t("shell.session.stillSignedIn")} actions={<Button onClick={() => void session.logout().catch(() => undefined)}>{t("shell.session.trySignOutAgain")}</Button>}>
+            <SessionProblemText problem={session.error} />
           </StatusMessage>
         </div>
       ) : null}
@@ -107,17 +153,18 @@ export function NotificationsLink() {
   const count = Number(unread.data?.unreadCount ?? 0);
   const cap = Number(unread.data?.cap ?? 99);
   const shown = count > cap ? `${cap}+` : String(count);
+  const t = shellText.useText();
   return (
     <Link
       to="/app/notifications"
       className="inline-flex min-h-11 items-center gap-2 rounded-control px-3 text-base font-medium text-muted hover:bg-page hover:text-body"
     >
       {/* WCAG 2.5.3: the accessible name is the visible text plus "unread" for screen readers, never a different label. */}
-      <span>Notifications</span>
+      <span>{t("shell.notifications.link")}</span>
       {count > 0 ? (
         <span className="rounded-full bg-primary px-2 py-0.5 text-sm font-semibold text-primary-foreground">
           {shown}
-          <span className="sr-only"> unread</span>
+          <span className="sr-only"> {t("shell.notifications.unread")}</span>
         </span>
       ) : null}
     </Link>
@@ -128,16 +175,18 @@ type Branding = NonNullable<ReturnType<typeof useSession>["bootstrap"]>["brandin
 
 function Brand({ branding, size }: { branding: Branding; size: "full" | "small" }) {
   const small = size === "small";
+  const t = shellText.useText();
+  const name = branding?.organizationDisplayName ?? t("shell.brand.productName");
   return (
     <>
       {branding?.hasLogo ? (
-        <img src={LOGO_PATH} alt={branding.logoAlternativeText || `${branding.organizationDisplayName} logo`} className={`${small ? "h-8" : "h-9"} w-auto max-w-40 object-contain`} />
+        <img src={LOGO_PATH} alt={branding.logoAlternativeText || t("shell.brand.logoAlt", { organization: branding.organizationDisplayName })} className={`${small ? "h-8" : "h-9"} w-auto max-w-40 object-contain`} />
       ) : (
         <span aria-hidden="true" className={`flex ${small ? "h-8 w-8 text-sm" : "h-9 w-9"} items-center justify-center rounded-control bg-primary font-bold text-primary-foreground`}>
           {(branding?.organizationDisplayName ?? "EF").slice(0, 2).toUpperCase()}
         </span>
       )}
-      {small ? <span className="sr-only">{branding?.organizationDisplayName ?? "Enterprise Forms"}</span> : <span className="text-lg font-semibold">{branding?.organizationDisplayName ?? "Enterprise Forms"}</span>}
+      {small ? <span className="sr-only">{name}</span> : <span className="text-lg font-semibold">{name}</span>}
     </>
   );
 }
@@ -145,17 +194,18 @@ function Brand({ branding, size }: { branding: Branding; size: "full" | "small" 
 /** The primary destinations, each shown only to people with its capability (every destination is authorized again by the server). */
 export function usePrimaryNavItems(): Array<{ to: string; label: string; exact?: boolean }> {
   const session = useSession();
+  const t = shellText.useText();
   const items: Array<{ to: string; label: string; show: boolean; exact?: boolean }> = [
-    { to: "/app/dashboard", label: "Dashboard", show: true },
-    { to: "/app/records", label: "My Records", show: session.hasCapability("records.discover") },
-    { to: "/app/forms", label: "Forms", show: true },
-    { to: "/app/uploads", label: "Uploads", show: true },
-    { to: "/app/activity", label: "My activity", show: true },
-    { to: "/app/organization", label: "Organization", show: session.hasCapability("organization.manage") || session.hasCapability("security.administer") },
+    { to: "/app/dashboard", label: t("shell.nav.dashboard"), show: true },
+    { to: "/app/records", label: t("shell.nav.records"), show: session.hasCapability("records.discover") },
+    { to: "/app/forms", label: t("shell.nav.forms"), show: true },
+    { to: "/app/uploads", label: t("shell.nav.uploads"), show: true },
+    { to: "/app/activity", label: t("shell.nav.activity"), show: true },
+    { to: "/app/organization", label: t("shell.nav.organization"), show: session.hasCapability("organization.manage") || session.hasCapability("security.administer") },
     // C8 M4-4 (D8-70, OD-5): either role, from the existing capabilities only; exact, so it is not also active on its sub pages.
-    { to: "/app/security", label: "Security home", show: session.hasCapability("security.administer") || session.hasCapability("audit.view"), exact: true },
-    { to: "/app/security/incidents", label: "Security incidents", show: session.hasCapability("security.administer") },
-    { to: "/app/security/audit", label: "Audit", show: session.hasCapability("audit.view") },
+    { to: "/app/security", label: t("shell.nav.securityHome"), show: session.hasCapability("security.administer") || session.hasCapability("audit.view"), exact: true },
+    { to: "/app/security/incidents", label: t("shell.nav.securityIncidents"), show: session.hasCapability("security.administer") },
+    { to: "/app/security/audit", label: t("shell.nav.audit"), show: session.hasCapability("audit.view") },
   ];
   return items.filter((item) => item.show);
 }
@@ -181,8 +231,9 @@ function PrimaryLink({ to, label, exact = false }: { to: string; label: string; 
 
 function PrimaryNav({ width }: { width: string }) {
   const items = usePrimaryNavItems();
+  const t = shellText.useText();
   return (
-    <nav aria-label="Primary" className={`mx-auto w-full ${width} px-4`}>
+    <nav aria-label={t("shell.nav.primary")} className={`mx-auto w-full ${width} px-4`}>
       <ul className="flex flex-wrap gap-1 py-1">
         {items.map((item) => (
           <li key={item.to}>
@@ -194,15 +245,82 @@ function PrimaryNav({ width }: { width: string }) {
   );
 }
 
+/** The room the compact bar's primary links need and have, in CSS px (PX-C14-3). */
+export type CompactLinksMeasure = { linksWidth: number; slotWidth: number; menuWidth: number; gap: number; menuShown: boolean };
+
 /**
- * The compact, pinned header (after about 72px of scrolling): small logo, the primary links on one row from `xl` (a Menu button
- * below that, so nothing overlaps or overflows at tablet and phone widths), account access and a visible Sign out. It is pinned
+ * PX-C14-3: whether the compact bar's primary links fit on its one row beside the logo and the account controls. `linksWidth` is the
+ * links' natural width and `slotWidth` the room the navigation has now. While the Menu button is shown it takes room that the links
+ * would get back, so that room is counted too and the bar cannot flip back and forth between the two states.
+ */
+export function compactLinksFit({ linksWidth, slotWidth, menuWidth, gap, menuShown }: CompactLinksMeasure): boolean {
+  const room = slotWidth + (menuShown ? menuWidth + gap : 0);
+  return linksWidth <= room + 0.5; // sub-pixel rounding
+}
+
+/**
+ * PX-C14-3: measures (rather than assumes from the viewport width) whether the primary links fit in the compact bar. Longer labels
+ * (French), more destinations (the security roles have three more), a larger organization text size or a long account name otherwise
+ * ran the links under the Notifications link at 1440 px (overlapping targets, WCAG 2.2 SC 2.5.8). When they do not fit, the links
+ * move into the Menu button, as they already do below `xl`. Without layout (jsdom) or ResizeObserver every width reads 0, so they fit.
+ */
+function useCompactLinksFit(slot: RefObject<HTMLElement | null>, links: RefObject<HTMLElement | null>, menu: RefObject<HTMLElement | null>, account: RefObject<HTMLElement | null>): boolean {
+  const [fits, setFits] = useState(true);
+  const current = useRef(fits);
+  useLayoutEffect(() => {
+    const evaluate = () => {
+      const width = (element: HTMLElement | null) => element?.getBoundingClientRect().width ?? 0;
+      const gap = account.current ? Number.parseFloat(getComputedStyle(account.current).columnGap) : 0;
+      const next = compactLinksFit({ linksWidth: width(links.current), slotWidth: width(slot.current), menuWidth: width(menu.current), gap: Number.isFinite(gap) ? gap : 0, menuShown: !current.current });
+      if (next !== current.current) {
+        current.current = next;
+        setFits(next);
+      }
+    };
+    evaluate();
+    if (typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    // Applied in the next frame: changing the layout inside the observer's own callback would be reported as a ResizeObserver loop.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (frame === 0) {
+        frame = window.requestAnimationFrame(() => {
+          frame = 0;
+          evaluate();
+        });
+      }
+    });
+    for (const element of [slot.current, links.current, account.current]) {
+      if (element) {
+        observer.observe(element);
+      }
+    }
+    return () => {
+      observer.disconnect();
+      if (frame !== 0) {
+        window.cancelAnimationFrame(frame);
+      }
+    };
+  }, [slot, links, menu, account]);
+  return fits;
+}
+
+/**
+ * The compact, pinned header (after about 72px of scrolling): small logo, the primary links on one row from `xl` when they fit (a Menu
+ * button below `xl`, or when they do not fit, so nothing overlaps or overflows), account access and a visible Sign out. It is pinned
  * over the page with `fixed`, below menus and dialogs (z-40 against their z-50) and above the content. Until the page has scrolled
  * it is slid away and `visibility: hidden`, which removes it from the accessibility tree and the tab order.
  */
 function CompactBar({ active, width, branding }: { active: boolean; width: string; branding: Branding }) {
   const items = usePrimaryNavItems();
   const signOut = useSignOut();
+  const t = shellText.useText();
+  const slot = useRef<HTMLElement>(null);
+  const links = useRef<HTMLUListElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const account = useRef<HTMLDivElement>(null);
+  const fits = useCompactLinksFit(slot, links, menu, account);
   return (
     <div
       data-testid="compact-header"
@@ -213,8 +331,10 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
         <Link to="/app/dashboard" className="flex min-h-11 shrink-0 items-center gap-2 rounded-control">
           <Brand branding={branding} size="small" />
         </Link>
-        <nav aria-label="Primary" className="hidden min-w-0 flex-1 xl:block">
-          <ul className="flex flex-nowrap items-center gap-1">
+        {/* The navigation keeps its place (and so its measured room) when the links do not fit; `invisible` then removes it, empty,
+            from the accessibility tree and the tab order, and the same links are offered by the Menu button. */}
+        <nav ref={slot} aria-label={t("shell.nav.primary")} data-links-fit={fits ? "true" : "false"} className={`hidden min-w-0 flex-1 xl:block ${fits ? "" : "invisible overflow-hidden"}`}>
+          <ul ref={links} className="flex w-max flex-nowrap items-center gap-1">
             {items.map((item) => (
               <li key={item.to} className="shrink-0">
                 <PrimaryLink to={item.to} label={item.label} exact={item.exact} />
@@ -222,14 +342,14 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
             ))}
           </ul>
         </nav>
-        <div className="ml-auto flex min-w-0 items-center gap-2 xl:ml-0">
-          <MobileMenu items={items} />
+        <div ref={account} className="ml-auto flex min-w-0 items-center gap-2 xl:ml-0">
+          <MobileMenu ref={menu} items={items} visibleOnWideScreens={!fits} />
           <NotificationsLink />
           <div className="hidden md:block">
             <UserMenu />
           </div>
           <Button variant="secondary" size="sm" className="min-h-11!" onClick={signOut}>
-            Sign out
+            {t("shell.menu.signOut")}
           </Button>
         </div>
       </div>
@@ -237,20 +357,24 @@ function CompactBar({ active, width, branding }: { active: boolean; width: strin
   );
 }
 
-/** Below `xl` the primary links, and below `md` also the account actions, live in one accessible menu. Choosing a destination closes it. */
-function MobileMenu({ items }: { items: Array<{ to: string; label: string }> }) {
+/**
+ * Below `xl` (and from `xl` when the links do not fit, PX-C14-3) the primary links, and below `md` also the account actions, live in one
+ * accessible menu. Choosing a destination closes it.
+ */
+function MobileMenu({ items, visibleOnWideScreens, ref }: { items: Array<{ to: string; label: string }>; visibleOnWideScreens: boolean; ref: RefObject<HTMLDivElement | null> }) {
   const navigate = useNavigate();
+  const t = shellText.useText();
   return (
-    <div className="xl:hidden">
+    <div ref={ref} data-testid="compact-menu" className={visibleOnWideScreens ? "" : "xl:hidden"}>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
-          <Button variant="secondary" size="sm" className="min-h-11!" aria-label="Main menu" icon={NavigationIcons.menu}>
-            Menu
+          <Button variant="secondary" size="sm" className="min-h-11!" aria-label={t("shell.menu.main")} icon={NavigationIcons.menu}>
+            {t("shell.menu.button")}
           </Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={6} className={`${menuContentClass} min-w-56`}>
-            <DropdownMenu.Label className="px-3 py-2 text-xs text-muted">Go to</DropdownMenu.Label>
+            <DropdownMenu.Label className="px-3 py-2 text-xs text-muted">{t("shell.menu.goTo")}</DropdownMenu.Label>
             {items.map((item) => (
               <DropdownMenu.Item key={item.to} className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: item.to })}>
                 {item.label}
@@ -259,13 +383,13 @@ function MobileMenu({ items }: { items: Array<{ to: string; label: string }> }) 
             <div className="md:hidden">
               <DropdownMenu.Separator className="my-1 h-px bg-line" />
               <DropdownMenu.Item className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: "/app/user" })}>
-                My Profile
+                {t("shell.menu.profile")}
               </DropdownMenu.Item>
               <DropdownMenu.Item className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: "/app/user/regional" })}>
-                Preferences
+                {t("shell.menu.preferences")}
               </DropdownMenu.Item>
               <DropdownMenu.Item className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: "/app/jobs" })}>
-                My jobs
+                {t("shell.menu.jobs")}
               </DropdownMenu.Item>
             </div>
           </DropdownMenu.Content>
@@ -291,32 +415,33 @@ function UserMenu() {
   const session = useSession();
   const navigate = useNavigate();
   const signOut = useSignOut();
-  const name = session.session?.displayName ?? "User";
+  const t = shellText.useText();
+  const name = session.session?.displayName ?? t("shell.menu.defaultUserName");
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <Button variant="secondary" size="sm" className="min-h-11! max-w-full whitespace-normal! text-left" aria-label={`Account menu for ${name}`}>
+        <Button variant="secondary" size="sm" className="min-h-11! max-w-full whitespace-normal! text-left" aria-label={t("shell.menu.account", { name })}>
           <span className="min-w-0 break-words">{name}</span>
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={6} className={`${menuContentClass} min-w-56`}>
           <DropdownMenu.Label className="px-3 py-2 text-xs text-muted">
-            {session.session?.organizationDisplayName} · {session.identityProviderKind === "TestIdentityProvider" ? "development identity" : session.identityProviderKind}
+            {session.session?.organizationDisplayName} · {session.identityProviderKind === "TestIdentityProvider" ? t("shell.menu.developmentIdentity") : session.identityProviderKind}
           </DropdownMenu.Label>
           <DropdownMenu.Item className={menuItemClass} onSelect={() => void navigate({ to: "/app/user" })}>
-            My Profile
+            {t("shell.menu.profile")}
           </DropdownMenu.Item>
           <DropdownMenu.Item className={menuItemClass} onSelect={() => void navigate({ to: "/app/user/regional" })}>
-            Preferences
+            {t("shell.menu.preferences")}
           </DropdownMenu.Item>
           {/* Phase C12: PG-026, the person's own exports and uploads. */}
           <DropdownMenu.Item className={menuItemClass} onSelect={() => void navigate({ to: "/app/jobs" })}>
-            My jobs
+            {t("shell.menu.jobs")}
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 h-px bg-line" />
           <DropdownMenu.Item className={menuItemClass} onSelect={signOut}>
-            Sign out
+            {t("shell.menu.signOut")}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -327,16 +452,17 @@ function UserMenu() {
 /** Guard for /app/*: waits for the session probe, redirects anonymous users to the login page. */
 export function AuthenticatedLayout({ children }: PropsWithChildren) {
   const session = useSession();
+  const t = shellText.useText();
   if (session.status === "loading") {
-    return <LoadingBlock label="Checking your session" />;
+    return <LoadingBlock label={t("shell.session.checking")} />;
   }
   if (session.status === "anonymous") {
     return <Navigate to="/login" />;
   }
   if (session.status === "unavailable") {
     return (
-      <StatusMessage tone="danger" title="The application cannot start" actions={<Button onClick={() => void session.refresh()}>Retry</Button>}>
-        {session.error}
+      <StatusMessage tone="danger" title={t("shell.session.cannotStart")} actions={<Button onClick={() => void session.refresh()}>{t("shell.session.retry")}</Button>}>
+        <SessionProblemText problem={session.error} />
       </StatusMessage>
     );
   }
@@ -345,8 +471,9 @@ export function AuthenticatedLayout({ children }: PropsWithChildren) {
 
 export function LandingRedirect() {
   const session = useSession();
+  const t = shellText.useText();
   if (session.status === "loading") {
-    return <LoadingBlock label="Checking your session" />;
+    return <LoadingBlock label={t("shell.session.checking")} />;
   }
   return <Navigate to={session.status === "authenticated" ? "/app/dashboard" : "/login"} />;
 }
@@ -357,6 +484,7 @@ function SessionExpiredNotice() {
   const { coordinator } = useRuntime();
   const navigate = useNavigate();
   const [shown, setShown] = useState(false);
+  const t = shellText.useText();
   useEffect(() => {
     if (session.status === "expired") {
       coordinator.clearSecurityContext();
@@ -370,9 +498,9 @@ function SessionExpiredNotice() {
     <div role="alertdialog" aria-modal="true" aria-labelledby="expired-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-md rounded-panel border border-input bg-surface p-5">
         <h2 id="expired-title" className="text-xl font-semibold">
-          Your session has ended
+          {t("shell.session.expiredTitle")}
         </h2>
-        <p className="mt-2 text-muted">Sign in again to continue. Unsaved edits on this page are kept until you leave it; uploads in progress were stopped and can be resumed from the Upload Center.</p>
+        <p className="mt-2 text-muted">{t("shell.session.expiredBody")}</p>
         <div className="mt-4 flex justify-end gap-2">
           <Button
             onClick={() => {
@@ -380,10 +508,35 @@ function SessionExpiredNotice() {
               void navigate({ to: "/login" });
             }}
           >
-            Sign in again
+            {t("shell.session.signInAgain")}
           </Button>
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A session problem in the current interface language (C14): what happened, the problem's title, and its explanation — the
+ * server's English diagnostic only as a fallback, marked `lang="en"`.
+ */
+function SessionProblemText({ problem }: { problem: SessionProblem | null }) {
+  const t = shellText.useText();
+  if (!problem) {
+    return null;
+  }
+  // Rendered now, in the current interface language, from the stored failure's codes (never pre-rendered text).
+  const presented = presentError(problem.error);
+  return (
+    <>
+      {problem.kind === "sign-out-unconfirmed" ? <>{t("shell.session.signOutUnconfirmed")} </> : null}
+      {presented.title}
+      {presented.detail ? (
+        <>
+          {": "}
+          <span {...detailLangProps(presented)}>{presented.detail}</span>
+        </>
+      ) : null}
+    </>
   );
 }

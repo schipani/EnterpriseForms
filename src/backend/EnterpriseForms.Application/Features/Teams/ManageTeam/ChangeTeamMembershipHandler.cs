@@ -100,7 +100,7 @@ public sealed class ChangeTeamMembershipHandler(IBusinessStore store, IAuthoriza
     {
         if (authorityKey.Length > 128)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "Idempotency-Key is too long for a team membership command");
+            throw new BusinessException("INVALID_REQUEST", 422, "Idempotency-Key is too long for a team membership command") { Reason = ErrorReason.Of("IDEMPOTENCY_KEY_TOO_LONG") };
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -146,7 +146,7 @@ public sealed class ChangeTeamMembershipHandler(IBusinessStore store, IAuthoriza
         switch (operation.OperationStateName)
         {
             case AuthorityCommandOperationStates.Rejected:
-                throw new AuthorityClientException(operation.RejectionReasonCode ?? "COMMAND_REJECTED", 422, false, "security command rejected: " + operation.RejectionReasonCode);
+                throw new AuthorityClientException(operation.RejectionReasonCode ?? "COMMAND_REJECTED", 422, false, "security command rejected: " + operation.RejectionReasonCode) { CommandRejected = true };
             case AuthorityCommandOperationStates.NotCommitted:
                 throw new BusinessException("OPERATION_NOT_COMMITTED", 409, "the Authority never received this request; it is not sent again — start a new change");
             case AuthorityCommandOperationStates.AuthorityFailed:

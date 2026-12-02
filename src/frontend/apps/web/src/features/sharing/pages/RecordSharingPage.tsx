@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { RecordAccessPanel } from "../components/RecordAccessPanel";
 import { ErrorPanel } from "../../support";
+import { useText } from "../i18n";
+import { FormName } from "../i18n/formName";
 
 /**
  * PG-022: display the record's sharing data after the Authority has verified the current caller's access.
@@ -11,9 +13,10 @@ import { ErrorPanel } from "../../support";
 export function RecordSharingPage() {
   const { formRecordId } = useParams({ from: "/app/records/$formRecordId/sharing" });
   const { status, session, bootstrap } = useSession();
+  const t = useText();
 
   if (status !== "authenticated" || !session?.authenticated || !session.organizationId || !session.userId || !bootstrap) {
-    return <StatusMessage tone="info" title="Sign in to verify sharing access" />;
+    return <StatusMessage tone="info" title={t("sharing.page.signIn")} />;
   }
 
   const scope = [session.organizationId, session.userId, session.expiresOn, bootstrap.authorizationRevision] as const;
@@ -21,6 +24,7 @@ export function RecordSharingPage() {
 }
 
 function VerifiedRecordSharingPage({ formRecordId, scope }: { formRecordId: string; scope: readonly (string | number | null)[] }) {
+  const t = useText();
   const api = useApi();
 
   const projection = useQuery({
@@ -30,17 +34,17 @@ function VerifiedRecordSharingPage({ formRecordId, scope }: { formRecordId: stri
   });
 
   if (projection.fetchStatus === "paused") {
-    return <StatusMessage tone="info" title="Waiting for a connection to verify sharing access" />;
+    return <StatusMessage tone="info" title={t("sharing.page.waitingConnection")} />;
   }
 
   if (projection.fetchStatus === "fetching" || projection.isPending || (!projection.isFetchedAfterMount && !projection.isError)) {
-    return <LoadingBlock label="Verifying record and sharing permissions" />;
+    return <LoadingBlock label={t("sharing.page.verifying")} />;
   }
 
   if (projection.isError) {
     return (
       <>
-        <PageHeader title="Sharing" lead="Access denied or unavailable" />
+        <PageHeader title={t("sharing.page.title")} lead={t("sharing.page.deniedLead")} />
         <ErrorPanel error={projection.error} onRetry={() => void projection.refetch()} />
       </>
     );
@@ -49,15 +53,15 @@ function VerifiedRecordSharingPage({ formRecordId, scope }: { formRecordId: stri
   const data = projection.data;
   const backLink = (
     <Link to="/app/records/$formRecordId" params={{ formRecordId }} search={{ tab: "sharing" }} className={buttonClass()}>
-      Back to record
+      {t("sharing.common.backToRecord")}
     </Link>
   );
   if (!data.permissions.canManageAccess) {
     return (
       <>
-        <PageHeader title="Sharing" actions={backLink} />
-        <StatusMessage tone="info" title="You cannot manage sharing for this record">
-          Only the owner or a delegated Share Manager can view and manage sharing. You can see your own permissions on the record's Sharing and access tab.
+        <PageHeader title={t("sharing.page.title")} actions={backLink} />
+        <StatusMessage tone="info" title={t("sharing.page.cannotManageTitle")}>
+          {t("sharing.page.cannotManageBody")}
         </StatusMessage>
       </>
     );
@@ -66,13 +70,13 @@ function VerifiedRecordSharingPage({ formRecordId, scope }: { formRecordId: stri
   return (
     <>
       <PageHeader
-        title="Sharing"
-        lead={data.formDefinitionName}
+        title={t("sharing.page.title")}
+        lead={data.formDefinitionName ? <FormName name={data.formDefinitionName} sourceLanguage={data.formNameSourceLanguage} translations={data.formNameTranslations} /> : undefined}
         actions={
           <>
             {backLink}
             <Button variant="secondary" onClick={() => void projection.refetch()}>
-              Refresh access
+              {t("sharing.page.refreshAccess")}
             </Button>
           </>
         }

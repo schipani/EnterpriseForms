@@ -3,13 +3,26 @@ import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { Badge, Button, Checkbox, legendClass, Select, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { authorityText, publishStatementText } from "@enterpriseforms/i18n";
 import { ErrorPanel } from "../../support";
+import { t as textNow, useText, type DesignerPageText } from "../i18n";
+import { codeLabel, type PlainTextKey } from "./AddFieldDialog";
 
 export const CLASSIFICATIONS = ["Public", "Internal", "Confidential", "Restricted"] as const;
 const RANK: Record<string, number> = { Public: 0, Internal: 1, Confidential: 2, Restricted: 3 };
 
-export const SEARCH_IMPACT_ENCRYPTED = "Encrypted for privacy — not searchable. The value is stored as authenticated ciphertext; only authorized users see it on the record, and a value saved while encryption is on has no plaintext copy in the business database. Confidential and Restricted values cannot be searched in V1 (ADR-PB-004).";
-export const SEARCH_IMPACT_PLAINTEXT = "Plaintext: searchable within authorization, and readable by a database administrator. Only appropriate for Public or Internal data that the organization has approved for plaintext storage.";
+/** Catalog keys of the classification labels, keyed by the stable `FieldClassification` code. */
+const CLASSIFICATION_LABEL_KEY: Readonly<Record<string, PlainTextKey>> = {
+  Public: "designer.fields.classification.Public",
+  Internal: "designer.fields.classification.Internal",
+  Confidential: "designer.fields.classification.Confidential",
+  Restricted: "designer.fields.classification.Restricted",
+};
+
+/** The label of a classification code (Phase C14); an unknown code is shown as itself. The code stays the identifier. */
+export function classificationLabel(t: DesignerPageText, classification: string): string {
+  return codeLabel(t, CLASSIFICATION_LABEL_KEY, classification);
+}
 
 /** Mirrors the server defaults (FieldProtectionPolicy): free text and documents are Confidential, structured values Internal. */
 export function defaultClassification(dataType: string): string {
@@ -27,7 +40,10 @@ export interface ResolvedEncryption {
   reason: string | null;
 }
 
-/** Client-side mirror of the server policy so the dialog explains before the server refuses; the server remains authoritative. */
+/**
+ * Client-side mirror of the server policy so the dialog explains before the server refuses; the server remains authoritative.
+ * `reason` is interface text in the language rendered when this is called.
+ */
 export function resolveEncryption(dataType: string, classification: string, encryptChoice: boolean, policy: OrganizationSecurityPolicyResponse | undefined): ResolvedEncryption {
   if (dataType === "File") {
     return { protectionMode: "ApplicationEncrypted", mandatory: true, allowed: true, reason: null };
@@ -35,75 +51,97 @@ export function resolveEncryption(dataType: string, classification: string, encr
   const mandatory = requiresEncryption(classification);
   const encrypted = mandatory || encryptChoice;
   if (policy && (RANK[classification] ?? 0) < (RANK[policy.minimumFieldClassification] ?? 0)) {
-    return { protectionMode: encrypted ? "ApplicationEncrypted" : "Standard", mandatory, allowed: false, reason: `The organization's minimum classification is ${policy.minimumFieldClassification}.` };
+    return { protectionMode: encrypted ? "ApplicationEncrypted" : "Standard", mandatory, allowed: false, reason: textNow("designer.security.reasonMinimum", { classification: classificationLabel(textNow, policy.minimumFieldClassification) }) };
   }
   if (!encrypted && policy && !policy.plaintextInternalFieldsPermitted) {
-    return { protectionMode: "Standard", mandatory, allowed: false, reason: "The organization's data-protection policy does not permit plaintext storage. Keep encryption on, or ask the organization owner to review the policy." };
+    return { protectionMode: "Standard", mandatory, allowed: false, reason: textNow("designer.security.reasonNoPlaintext") };
   }
   return { protectionMode: encrypted ? "ApplicationEncrypted" : "Standard", mandatory, allowed: true, reason: null };
 }
 
 /** "Security & Encryption" section of the Add field / Add document collection dialog. */
 export function FieldSecuritySection({ dataType, classification, encryptChoice, policy, policyPending, onClassificationChange, onEncryptChoiceChange }: { dataType: string; classification: string; encryptChoice: boolean; policy: OrganizationSecurityPolicyResponse | undefined; policyPending: boolean; onClassificationChange: (value: string) => void; onEncryptChoiceChange: (value: boolean) => void }) {
+  const t = useText();
   const security = resolveEncryption(dataType, classification, encryptChoice, policy);
   const encrypted = security.protectionMode === "ApplicationEncrypted";
   return (
     <fieldset className="flex flex-col gap-3 rounded-control border border-line p-3">
-      <legend className={`px-1 ${legendClass}`}>Security &amp; Encryption</legend>
-      <Select label="Classification" value={classification} required options={CLASSIFICATIONS.map((value) => ({ value, label: value }))} onValueChange={onClassificationChange} helpText={dataType === "File" ? "Documents are always application-encrypted." : "Confidential and Restricted require application-level encryption. New free text defaults to Confidential."} />
+      <legend className={`px-1 ${legendClass}`}>{t("designer.security.legend")}</legend>
+      <Select label={t("designer.security.classification")} value={classification} required options={CLASSIFICATIONS.map((value) => ({ value, label: classificationLabel(t, value) }))} onValueChange={onClassificationChange} helpText={t(dataType === "File" ? "designer.security.classificationHelpFile" : "designer.security.classificationHelp")} />
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">Application-level encryption</span>
-        <Badge tone={encrypted ? "success" : "warning"}>{encrypted ? (security.mandatory ? "Enabled (required)" : "Enabled") : "Off — plaintext"}</Badge>
+        <span className="text-sm font-medium">{t("designer.security.appEncryption")}</span>
+        <Badge tone={encrypted ? "success" : "warning"}>{t(encrypted ? (security.mandatory ? "designer.security.enabledRequired" : "designer.security.enabled") : "designer.security.off")}</Badge>
       </div>
-      {dataType !== "File" && !security.mandatory ? <Checkbox label="Encrypt this field (recommended for anything a person entered)" checked={encryptChoice} onCheckedChange={(checked) => onEncryptChoiceChange(checked === true)} /> : null}
-      <p className="text-xs text-muted">{encrypted ? SEARCH_IMPACT_ENCRYPTED : SEARCH_IMPACT_PLAINTEXT}</p>
-      {policyPending ? <p className="text-xs text-muted">Reading the organization's data-protection policy…</p> : null}
+      {dataType !== "File" && !security.mandatory ? <Checkbox label={t("designer.security.encryptChoice")} checked={encryptChoice} onCheckedChange={(checked) => onEncryptChoiceChange(checked === true)} /> : null}
+      <p className="text-xs text-muted">{t(encrypted ? "designer.security.searchImpactEncrypted" : "designer.security.searchImpactPlaintext")}</p>
+      {policyPending ? <p className="text-xs text-muted">{t("designer.security.readingPolicy")}</p> : null}
       {policy ? (
         <p className="text-xs text-muted">
-          Organization policy: minimum classification {policy.minimumFieldClassification}; plaintext Internal fields {policy.plaintextInternalFieldsPermitted ? "permitted" : "not permitted"}
-          {policy.isUnreviewedDefault ? " (development default, not yet reviewed by the organization owner)" : ""}.
+          {t(policy.plaintextInternalFieldsPermitted ? "designer.security.policyPermitted" : "designer.security.policyNotPermitted", {
+            classification: classificationLabel(t, policy.minimumFieldClassification),
+            unreviewed: policy.isUnreviewedDefault ? t("designer.security.policyUnreviewed") : "",
+          })}
         </p>
       ) : null}
-      {!security.allowed && security.reason ? <StatusMessage tone="warning" title="Not allowed by the organization policy">{security.reason}</StatusMessage> : null}
-      <p className="text-xs text-muted">Protection can be strengthened later from the Edit field dialog; it can never be weakened here. Published versions keep the protection they were published with.</p>
+      {!security.allowed && security.reason ? <StatusMessage tone="warning" title={t("designer.security.notAllowedTitle")}>{security.reason}</StatusMessage> : null}
+      <p className="text-xs text-muted">{t("designer.security.strengthenLater")}</p>
     </fieldset>
   );
 }
 
-const MIGRATION_LABELS: Record<string, { tone: "info" | "warning" | "danger" | "success"; label: string }> = {
-  Queued: { tone: "info", label: "migration queued" },
-  Running: { tone: "info", label: "migration running" },
-  Verifying: { tone: "info", label: "migration verifying with the Authorization Authority" },
-  Blocked: { tone: "warning", label: "migration waiting for a dependency" },
-  Failed: { tone: "danger", label: "migration failed" },
-  Completed: { tone: "success", label: "migration completed" },
-  Cancelled: { tone: "warning", label: "migration cancelled" },
+const MIGRATION_TONES: Record<string, "info" | "warning" | "danger" | "success"> = {
+  Queued: "info",
+  Running: "info",
+  Verifying: "info",
+  Blocked: "warning",
+  Failed: "danger",
+  Completed: "success",
+  Cancelled: "warning",
 };
 
-/**
- * What the "all listed records" badges do and do not establish (security finding G19, SECURITY_GAP_ASSESSMENT.md):
- * the migration worker checked the Authority-accepted version of every record the business database lists for this
- * form. A hostile business-database administrator can hide records from that list, so this is not an independently
- * verified completeness guarantee; Authority-backed completeness verification is an open requirement.
- */
-const COMPLETENESS_NOTE =
-  "Checked by the migration worker against the Authorization Authority's accepted version of every record the business database lists for this form. This is not an independently verified completeness guarantee: a record hidden from the business database would not be covered (security finding G19).";
+/** Catalog keys of the migration badge, keyed by direction and the stable `migrationState` code. */
+const MIGRATION_LABEL_KEY: Readonly<Record<"Encrypt" | "Decrypt", Readonly<Record<string, PlainTextKey>>>> = {
+  Encrypt: {
+    Queued: "designer.security.migration.Encrypt.Queued",
+    Running: "designer.security.migration.Encrypt.Running",
+    Verifying: "designer.security.migration.Encrypt.Verifying",
+    Blocked: "designer.security.migration.Encrypt.Blocked",
+    Failed: "designer.security.migration.Encrypt.Failed",
+    Completed: "designer.security.migration.Encrypt.Completed",
+    Cancelled: "designer.security.migration.Encrypt.Cancelled",
+  },
+  Decrypt: {
+    Queued: "designer.security.migration.Decrypt.Queued",
+    Running: "designer.security.migration.Decrypt.Running",
+    Verifying: "designer.security.migration.Decrypt.Verifying",
+    Blocked: "designer.security.migration.Decrypt.Blocked",
+    Failed: "designer.security.migration.Decrypt.Failed",
+    Completed: "designer.security.migration.Decrypt.Completed",
+    Cancelled: "designer.security.migration.Decrypt.Cancelled",
+  },
+};
 
-/**
- * A protection migration converts each record's current accepted version only (DR-C7-4 open): earlier versions kept as
- * history, write-ahead logs, replicas and backups keep the form they were saved in. Shown with every "migrated" claim.
+/*
+ * What the "all listed records" badges do and do not establish (security finding G19, SECURITY_GAP_ASSESSMENT.md; catalog
+ * text `designer.security.completenessNote`): the migration worker checked the Authority-accepted version of every record
+ * the business database lists for this form. A hostile business-database administrator can hide records from that list, so
+ * this is not an independently verified completeness guarantee; Authority-backed completeness verification is an open
+ * requirement.
+ *
+ * A protection migration converts each record's current accepted version only (DR-C7-4 open; catalog text
+ * `designer.security.historyNotMigrated`): earlier versions kept as history, write-ahead logs, replicas and backups keep the
+ * form they were saved in. Shown with every "migrated" claim.
  */
-const HISTORY_NOT_MIGRATED =
-  "Earlier versions kept as record history are not migrated: they keep the form they were saved in.";
 
 /** The current-versions-only scope of a completed migration, with the Authority's count of retained earlier revisions when it has attested one. */
 function HistoryScopeNote({ encrypted, retainedRevisions }: { encrypted: boolean; retainedRevisions: number | null }) {
-  const counted = retainedRevisions === null ? "Earlier versions kept as record history" : `${retainedRevisions} earlier version(s) kept as record history`;
-  return (
-    <p className="text-xs text-muted">
-      {`Current versions only. ${counted} are not migrated and ${encrypted ? "may still hold the field in plaintext" : "may still hold the field encrypted"}; so may write-ahead logs, replicas and backups. They are kept, not deleted (decision DR-C7-4 is open).`}
-    </p>
-  );
+  const t = useText();
+  // `encrypted`: the field is now encrypted, so retained earlier versions may still hold it in plaintext (and the reverse).
+  const text =
+    retainedRevisions === null
+      ? t(encrypted ? "designer.security.historyScopePlaintext" : "designer.security.historyScopeEncrypted")
+      : t(encrypted ? "designer.security.historyScopeCountedPlaintext" : "designer.security.historyScopeCountedEncrypted", { count: retainedRevisions });
+  return <p className="text-xs text-muted">{text}</p>;
 }
 
 /**
@@ -113,6 +151,7 @@ function HistoryScopeNote({ encrypted, retainedRevisions }: { encrypted: boolean
  */
 function VerificationSummary({ verification, unresolvedRecords }: { verification: FieldProtectionVerificationResponse | null; unresolvedRecords: number }) {
   useFormatter();
+  const t = useText();
   if (verification === null && unresolvedRecords === 0) {
     return null;
   }
@@ -120,49 +159,62 @@ function VerificationSummary({ verification, unresolvedRecords }: { verification
   const remaining = Number(verification?.remainingRecordCount ?? 0);
   const unverified = Number(verification?.unverifiedRecordCount ?? 0);
   return (
-    <div className="flex flex-col gap-1 text-xs text-muted" role="group" aria-label="Migration check">
+    <div className="flex flex-col gap-1 text-xs text-muted" role="group" aria-label={t("designer.security.migrationCheck")}>
       {verification ? (
         <p>
-          {`Last check by the migration worker (${getActiveFormatter().instant(verification.checkedOn)}): `}
           {remaining === 0 && unverified === 0
-            ? "no checked record's current version still holds the old form."
-            : `${remaining} record(s) still hold the old form in their current version${unverified > 0 ? `, ${unverified} record(s) could not be checked` : ""}.`}
-          {` ${verification.basis}`}
+            ? t("designer.security.lastCheckClean", { checkedOn: getActiveFormatter().instant(verification.checkedOn) })
+            : unverified > 0
+              ? t("designer.security.lastCheckRemainingUnverified", { checkedOn: getActiveFormatter().instant(verification.checkedOn), count: remaining, unverified: getActiveFormatter().number(unverified) })
+              : t("designer.security.lastCheckRemaining", { checkedOn: getActiveFormatter().instant(verification.checkedOn), count: remaining })}{" "}
+          {/* Phase C14: the basis statement by its code; the server's English only for an unknown code, marked as English. */}
+          <CodedStatement text={publishStatementText(verification.basisCode)} fallback={verification.basis} />
         </p>
       ) : null}
-      {unresolvedRecords > 0 ? <p>{`${unresolvedRecords} record(s) could not be matched to their accepted version locally; the migration worker checks them against the Authorization Authority.`}</p> : null}
+      {unresolvedRecords > 0 ? <p>{t("designer.security.unresolvedRecords", { count: unresolvedRecords })}</p> : null}
     </div>
   );
 }
 
-const RECONCILIATION_LABELS: Record<string, { tone: "info" | "warning" | "danger" | "success"; label: string }> = {
-  Queued: { tone: "info", label: "Reconciliation queued" },
-  Running: { tone: "info", label: "Reconciliation running" },
-  Blocked: { tone: "warning", label: "Reconciliation waiting for a dependency" },
-  Complete: { tone: "success", label: "Authority reconciliation complete" },
-  Incomplete: { tone: "danger", label: "Authority reconciliation incomplete" },
-  Unavailable: { tone: "warning", label: "Independent reconciliation unavailable" },
-  Superseded: { tone: "warning", label: "Reconciliation superseded" },
+const RECONCILIATION_TONES: Record<string, "info" | "warning" | "danger" | "success"> = {
+  Queued: "info",
+  Running: "info",
+  Blocked: "warning",
+  Complete: "success",
+  Incomplete: "danger",
+  Unavailable: "warning",
+  Superseded: "warning",
+};
+
+/** Catalog keys of the reconciliation badge, keyed by the stable reconciliation `state` code. */
+const RECONCILIATION_LABEL_KEY: Readonly<Record<string, PlainTextKey>> = {
+  Queued: "designer.security.reconciliation.Queued",
+  Running: "designer.security.reconciliation.Running",
+  Blocked: "designer.security.reconciliation.Blocked",
+  Complete: "designer.security.reconciliation.Complete",
+  Incomplete: "designer.security.reconciliation.Incomplete",
+  Unavailable: "designer.security.reconciliation.Unavailable",
+  Superseded: "designer.security.reconciliation.Superseded",
 };
 
 const ACTIVE_RECONCILIATION = ["Queued", "Running", "Blocked"];
 
 /** Why a reconciliation did not attest completion, in words (codes from the Authority attestation or the worker's decrypt check). */
-const INCOMPLETE_REASONS: Record<string, string> = {
-  OLD_FORM_REMAINING: "some records' current version still holds the field in the old form",
-  RECORDS_QUARANTINED: "some records are quarantined (their accepted content is missing or failed verification)",
-  RECORDS_UNVERIFIED: "some records' current version could not be verified (for example a retired verification key)",
-  RECORDS_NOT_CENSUSED: "records changed or were added while it ran and were not all checked",
-  ENVELOPE_ISSUES: "some encrypted values do not have the approved envelope shape",
-  SEARCH_APPROVAL_ACTIVE: "a plaintext search approval of the field is still active",
-  DECRYPT_CHECK_FAILED: "some encrypted values failed authenticated decryption",
-  LOGICAL_TYPE_MISMATCH: "some encrypted values do not decrypt to the field's type",
-  DECRYPT_CHECK_INCOMPLETE: "the worker could not decrypt-check every encrypted value the Authority counted",
-  RECONCILIATION_LIMIT: "the form has more records than one reconciliation may cover",
-  RECONCILIATION_DID_NOT_CONVERGE: "records kept changing while it ran",
-  VERIFIER_NOT_CONFIGURED: "this environment has no field-protection verifier",
-  DECISION_SUPERSEDED: "the field's protection changed while it ran",
-  MIGRATION_COMPLETION_REQUESTED: "replaced by the reconciliation of a newer migration",
+const INCOMPLETE_REASON_KEY: Readonly<Record<string, PlainTextKey>> = {
+  OLD_FORM_REMAINING: "designer.security.incomplete.OLD_FORM_REMAINING",
+  RECORDS_QUARANTINED: "designer.security.incomplete.RECORDS_QUARANTINED",
+  RECORDS_UNVERIFIED: "designer.security.incomplete.RECORDS_UNVERIFIED",
+  RECORDS_NOT_CENSUSED: "designer.security.incomplete.RECORDS_NOT_CENSUSED",
+  ENVELOPE_ISSUES: "designer.security.incomplete.ENVELOPE_ISSUES",
+  SEARCH_APPROVAL_ACTIVE: "designer.security.incomplete.SEARCH_APPROVAL_ACTIVE",
+  DECRYPT_CHECK_FAILED: "designer.security.incomplete.DECRYPT_CHECK_FAILED",
+  LOGICAL_TYPE_MISMATCH: "designer.security.incomplete.LOGICAL_TYPE_MISMATCH",
+  DECRYPT_CHECK_INCOMPLETE: "designer.security.incomplete.DECRYPT_CHECK_INCOMPLETE",
+  RECONCILIATION_LIMIT: "designer.security.incomplete.RECONCILIATION_LIMIT",
+  RECONCILIATION_DID_NOT_CONVERGE: "designer.security.incomplete.RECONCILIATION_DID_NOT_CONVERGE",
+  VERIFIER_NOT_CONFIGURED: "designer.security.incomplete.VERIFIER_NOT_CONFIGURED",
+  DECISION_SUPERSEDED: "designer.security.incomplete.DECISION_SUPERSEDED",
+  MIGRATION_COMPLETION_REQUESTED: "designer.security.incomplete.MIGRATION_COMPLETION_REQUESTED",
 };
 
 function Count({ label, value }: { label: string; value: number | string | null | undefined }) {
@@ -180,78 +232,89 @@ function Count({ label, value }: { label: string; value: number | string | null 
  */
 function ReconciliationSummary({ reconciliation, decrypting, canRequest, onRequest, requesting, requestError }: { reconciliation: FieldProtectionReconciliationResponse | null; decrypting: boolean; canRequest: boolean; onRequest: (reason: string) => void; requesting: boolean; requestError: unknown }) {
   useFormatter();
+  const t = useText();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const label = reconciliation ? (RECONCILIATION_LABELS[reconciliation.state] ?? { tone: "warning" as const, label: reconciliation.state }) : null;
+  const label = reconciliation ? { tone: RECONCILIATION_TONES[reconciliation.state] ?? ("warning" as const), label: codeLabel(t, RECONCILIATION_LABEL_KEY, reconciliation.state) } : null;
   const attestation = reconciliation?.attestation ?? null;
   const active = reconciliation !== null && ACTIVE_RECONCILIATION.includes(reconciliation.state);
   const reasonCode = attestation?.incompleteReason ?? reconciliation?.lastErrorCode ?? null;
   return (
-    <div className="flex flex-col gap-2 rounded-control border border-line bg-page p-3" role="group" aria-label="Completeness reconciliation">
+    <div className="flex flex-col gap-2 rounded-control border border-line bg-page p-3" role="group" aria-label={t("designer.security.reconciliationAria")}>
       <div className="flex flex-wrap items-center gap-2">
-        {label ? <Badge tone={label.tone}>{label.label}</Badge> : <span className="text-sm">No reconciliation yet</span>}
-        {reconciliation ? <span className="text-xs text-muted">{reconciliation.mode === "VerifyOnly" ? "verify only" : "migration completion"} · requested {getActiveFormatter().instant(reconciliation.requestedOn)}</span> : null}
+        {label ? <Badge tone={label.tone}>{label.label}</Badge> : <span className="text-sm">{t("designer.security.noReconciliation")}</span>}
+        {reconciliation ? (
+          <span className="text-xs text-muted">
+            {t("designer.security.reconciliationRequested", { mode: t(reconciliation.mode === "VerifyOnly" ? "designer.security.modeVerifyOnly" : "designer.security.modeCompletion"), requestedOn: getActiveFormatter().instant(reconciliation.requestedOn) })}
+          </span>
+        ) : null}
       </div>
       {active && reconciliation ? (
         <p className="text-xs text-muted" aria-live="polite">
           {reconciliation.catalogueEntryCount === null || reconciliation.catalogueEntryCount === undefined
-            ? "Reading the Authorization Authority's record population for this form…"
-            : `Checked ${reconciliation.censusProcessedCount} of ${reconciliation.catalogueEntryCount} registered record(s) (round ${reconciliation.roundCount}).`}
-          {reconciliation.state === "Blocked" && reconciliation.lastErrorCode ? ` Waiting: ${reconciliation.lastErrorCode}.` : ""}
+            ? t("designer.security.readingPopulation")
+            : t("designer.security.censusProgress", { processed: getActiveFormatter().number(Number(reconciliation.censusProcessedCount)), count: Number(reconciliation.catalogueEntryCount), round: String(reconciliation.roundCount) })}
+          {reconciliation.state === "Blocked" && reconciliation.lastErrorCode ? ` ${t("designer.security.waiting", { code: reconciliation.lastErrorCode })}` : ""}
         </p>
       ) : null}
-      {reconciliation && !active && reconciliation.state !== "Complete" && reasonCode ? <p className="text-xs">{`Not attested: ${INCOMPLETE_REASONS[reasonCode] ?? reasonCode}.`}</p> : null}
+      {reconciliation && !active && reconciliation.state !== "Complete" && reasonCode ? <p className="text-xs">{t("designer.security.notAttested", { reason: codeLabel(t, INCOMPLETE_REASON_KEY, reasonCode) })}</p> : null}
       {attestation ? (
         <details className="text-xs text-muted">
-          <summary className="cursor-pointer text-body">{`Authority attestation (${getActiveFormatter().instant(attestation.attestedOn)})`}</summary>
+          <summary className="cursor-pointer text-body">{t("designer.security.attestationSummary", { attestedOn: getActiveFormatter().instant(attestation.attestedOn) })}</summary>
           <dl className="mt-2 grid gap-1 sm:grid-cols-2 sm:gap-x-6">
-            <Count label="Registered records (expected)" value={attestation.expectedRecordCount} />
-            <Count label="With accepted content" value={attestation.acceptedRecordCount} />
-            <Count label={decrypting ? "Verified plaintext" : "Verified encrypted"} value={attestation.compliantRecordCount} />
-            <Count label="No value in the field" value={attestation.notApplicableRecordCount} />
-            <Count label="Still in the old form" value={attestation.oldFormRemainingRecordCount} />
-            <Count label="Quarantined" value={attestation.quarantinedRecordCount} />
-            <Count label="Could not be verified" value={attestation.unverifiedRecordCount} />
-            <Count label="Not yet checked" value={attestation.notYetCensusedRecordCount} />
-            <Count label="Pending creations (no content)" value={attestation.pendingCreationRecordCount} />
-            <Count label="Archived (included)" value={attestation.archivedRecordCount} />
-            <Count label="Envelope issues" value={attestation.envelopeIssueRecordCount} />
-            <Count label="Active search approvals" value={attestation.activeSearchApprovalCount} />
+            <Count label={t("designer.security.countExpected")} value={attestation.expectedRecordCount} />
+            <Count label={t("designer.security.countAccepted")} value={attestation.acceptedRecordCount} />
+            <Count label={t(decrypting ? "designer.security.countVerifiedPlaintext" : "designer.security.countVerifiedEncrypted")} value={attestation.compliantRecordCount} />
+            <Count label={t("designer.security.countNoValue")} value={attestation.notApplicableRecordCount} />
+            <Count label={t("designer.security.countOldForm")} value={attestation.oldFormRemainingRecordCount} />
+            <Count label={t("designer.security.countQuarantined")} value={attestation.quarantinedRecordCount} />
+            <Count label={t("designer.security.countUnverified")} value={attestation.unverifiedRecordCount} />
+            <Count label={t("designer.security.countNotChecked")} value={attestation.notYetCensusedRecordCount} />
+            <Count label={t("designer.security.countPendingCreations")} value={attestation.pendingCreationRecordCount} />
+            <Count label={t("designer.security.countArchived")} value={attestation.archivedRecordCount} />
+            <Count label={t("designer.security.countEnvelopeIssues")} value={attestation.envelopeIssueRecordCount} />
+            <Count label={t("designer.security.countSearchApprovals")} value={attestation.activeSearchApprovalCount} />
           </dl>
-          <p className="mt-2">{attestation.coverageStatement}</p>
-          <p className="mt-1 break-all">{`Attestation ${attestation.attestationId} · digest ${attestation.digestHex} · Authority audit journal revision ${attestation.auditJournalRevision}`}</p>
+          <p className="mt-2">
+            <CodedStatement text={attestation.coverageStatementCode ? authorityText("statement", { code: attestation.coverageStatementCode }) : undefined} fallback={attestation.coverageStatement} />
+          </p>
+          <p className="mt-1 break-all">{t("designer.security.attestationLine", { attestationId: attestation.attestationId, digest: attestation.digestHex, revision: String(attestation.auditJournalRevision) })}</p>
         </details>
       ) : null}
       {reconciliation && (attestation || reconciliation.businessOnlyRecordCount !== null) ? (
         <details className="text-xs text-muted">
-          <summary className="cursor-pointer text-body">Worker observations (business database, untrusted)</summary>
+          <summary className="cursor-pointer text-body">{t("designer.security.workerObservations")}</summary>
           <dl className="mt-2 grid gap-1 sm:grid-cols-2 sm:gap-x-6">
-            <Count label="Business rows unknown to the Authority (ignored)" value={reconciliation.businessOnlyRecordCount} />
-            <Count label="Authority records missing locally" value={reconciliation.businessMissingRecordCount} />
-            {!decrypting ? <Count label="Encrypted values decrypt-checked" value={reconciliation.decryptCheckedValueCount} /> : null}
-            {!decrypting ? <Count label="Decrypt failures / type mismatches" value={`${reconciliation.decryptFailedValueCount} / ${reconciliation.logicalTypeMismatchCount}`} /> : null}
-            <Count label="Old-form rows in retained earlier versions (not migrated)" value={reconciliation.retainedOldFormRowCount} />
+            <Count label={t("designer.security.countBusinessOnly")} value={reconciliation.businessOnlyRecordCount} />
+            <Count label={t("designer.security.countBusinessMissing")} value={reconciliation.businessMissingRecordCount} />
+            {!decrypting ? <Count label={t("designer.security.countDecryptChecked")} value={reconciliation.decryptCheckedValueCount} /> : null}
+            {!decrypting ? <Count label={t("designer.security.countDecryptFailures")} value={`${reconciliation.decryptFailedValueCount} / ${reconciliation.logicalTypeMismatchCount}`} /> : null}
+            <Count label={t("designer.security.countRetainedOldForm")} value={reconciliation.retainedOldFormRowCount} />
           </dl>
         </details>
       ) : null}
-      {reconciliation ? <p className="text-xs text-muted">{reconciliation.basis}</p> : null}
+      {reconciliation ? (
+        <p className="text-xs text-muted">
+          <CodedStatement text={publishStatementText(reconciliation.basisCode)} fallback={reconciliation.basis} />
+        </p>
+      ) : null}
       {canRequest && !active && !open ? (
         <div>
           <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
-            Verify completeness…
+            {t("designer.security.verifyCompleteness")}
           </Button>
-          <p className="mt-1 text-xs text-muted">Checks every record the Authorization Authority registers for this form. It never changes a value.</p>
+          <p className="mt-1 text-xs text-muted">{t("designer.security.verifyCompletenessHelp")}</p>
         </div>
       ) : null}
       {open ? (
         <div className="flex flex-col gap-2">
-          <TextInput label="Reason" value={reason} required maxLength={500} helpText="Recorded with the audit event (3 to 500 characters)." onChange={(event) => setReason(event.target.value)} />
+          <TextInput label={t("designer.security.reason")} value={reason} required maxLength={500} helpText={t("designer.security.reasonHelp")} onChange={(event) => setReason(event.target.value)} />
           <div className="flex gap-2">
             <Button size="sm" busy={requesting} disabled={reason.trim().length < 3} onClick={() => { onRequest(reason.trim()); setOpen(false); setReason(""); }}>
-              Start verification
+              {t("designer.security.startVerification")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setOpen(false)} disabled={requesting}>
-              Cancel
+              {t("designer.security.cancel")}
             </Button>
           </div>
         </div>
@@ -261,41 +324,39 @@ function ReconciliationSummary({ reconciliation, decrypting, canRequest, onReque
   );
 }
 
-/** Progress of the background re-encryption (B-28) or decryption (Amendment A1) of existing values. Shown until the server reports every listed record as converted (see COMPLETENESS_NOTE: not an independent completeness proof). */
+/** Progress of the background re-encryption (B-28) or decryption (Amendment A1) of existing values. Shown until the server reports every listed record as converted (see `designer.security.completenessNote`: not an independent completeness proof). */
 function MigrationProgress({ migration, legacyRecords, canRetry, onRetry, retrying, retryError }: { migration: FieldProtectionMigrationResponse; legacyRecords: number; canRetry: boolean; onRetry: () => void; retrying: boolean; retryError: unknown }) {
+  const t = useText();
   const decrypting = migration.migrationDirection === "Decrypt";
-  const noun = decrypting ? "Decryption" : "Encryption";
-  const verb = decrypting ? "decrypted" : "re-encrypted";
-  const label = MIGRATION_LABELS[migration.migrationState] ?? { tone: "warning" as const, label: migration.migrationState };
+  const tone = MIGRATION_TONES[migration.migrationState] ?? ("warning" as const);
+  const stateKey = MIGRATION_LABEL_KEY[decrypting ? "Decrypt" : "Encrypt"][migration.migrationState];
+  const badge = stateKey ? t(stateKey) : t(decrypting ? "designer.security.migrationUnknownDecrypt" : "designer.security.migrationUnknownEncrypt", { state: migration.migrationState });
   const totalRecords = Number(migration.totalRecordCount);
   const completedRecords = Number(migration.completedRecordCount);
   const percent = Math.round((completedRecords / Math.max(totalRecords, 1)) * 100);
+  const counts = { completed: String(migration.completedRecordCount), total: String(migration.totalRecordCount), pending: String(migration.pendingRecordCount), failed: String(migration.failedRecordCount) };
   return (
-    <div className="flex flex-col gap-2 rounded-control border border-line bg-page p-3" role="group" aria-label={`${noun} migration progress`}>
+    <div className="flex flex-col gap-2 rounded-control border border-line bg-page p-3" role="group" aria-label={t(decrypting ? "designer.security.progressAriaDecrypt" : "designer.security.progressAriaEncrypt")}>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={label.tone}>{`${noun} ${label.label}`}</Badge>
-        <span className="text-xs text-muted">
-          {migration.completedRecordCount} of {migration.totalRecordCount} record(s) {verb} · {migration.pendingRecordCount} pending · {migration.failedRecordCount} failed
-        </span>
+        <Badge tone={tone}>{badge}</Badge>
+        <span className="text-xs text-muted">{t(decrypting ? "designer.security.progressDecrypt" : "designer.security.progressEncrypt", counts)}</span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-control bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={totalRecords} aria-valuenow={completedRecords} aria-label={`Records ${verb}`}>
+      <div className="h-2 w-full overflow-hidden rounded-control bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={totalRecords} aria-valuenow={completedRecords} aria-label={t(decrypting ? "designer.security.progressBarDecrypt" : "designer.security.progressBarEncrypt")}>
         <div className="h-2 bg-primary" style={{ width: `${percent}%` }} />
       </div>
       <p className="text-xs text-muted">
-        {decrypting
-          ? `Existing ciphertext is rewritten as typed plaintext one record at a time through the Authorization Authority; every step is audited. Until this finishes and the worker's check passes, ${legacyRecords} record(s) still hold an encrypted copy in their current version. ${HISTORY_NOT_MIGRATED}`
-          : `Existing values are re-sealed one record at a time through the Authorization Authority; every step is audited. Until this finishes and the worker's check passes, ${legacyRecords} record(s) still hold a plaintext copy in their current version. ${HISTORY_NOT_MIGRATED}`}
-        {migration.lastErrorCode ? ` Last error: ${migration.lastErrorCode}.` : ""}
+        {t(decrypting ? "designer.security.progressExplainDecrypt" : "designer.security.progressExplainEncrypt", { count: legacyRecords })} {t("designer.security.historyNotMigrated")}
+        {migration.lastErrorCode ? ` ${t("designer.security.lastError", { code: migration.lastErrorCode })}` : ""}
       </p>
       {migration.migrationState === "Failed" || migration.migrationState === "Blocked" ? (
         <div className="flex flex-col gap-2">
-          <StatusMessage tone="warning" title={migration.migrationState === "Failed" ? `Some records could not be ${verb}` : "The migration is waiting for a dependency"}>
-            {migration.migrationState === "Failed" ? "Records that failed keep their current form and are listed in the audit trail. Investigate them, then retry; nothing is re-signed silently." : "The key provider, signer or Authorization Authority is unavailable. The migration resumes automatically; nothing was lost."}
+          <StatusMessage tone="warning" title={migration.migrationState === "Failed" ? t(decrypting ? "designer.security.failedTitleDecrypt" : "designer.security.failedTitleEncrypt") : t("designer.security.blockedTitle")}>
+            {t(migration.migrationState === "Failed" ? "designer.security.failedBody" : "designer.security.blockedBody")}
           </StatusMessage>
           {canRetry ? (
             <div>
               <Button size="sm" variant="secondary" busy={retrying} onClick={onRetry}>
-                Retry failed records
+                {t("designer.security.retryFailed")}
               </Button>
             </div>
           ) : null}
@@ -306,12 +367,17 @@ function MigrationProgress({ migration, legacyRecords, canRetry, onRetry, retryi
   );
 }
 
-const EXPOSURE_WARNING = "Removing encryption is a governed exception (ADR-PB-004 Amendment A1). New saves are stored as plaintext immediately; existing values are decrypted by an audited background migration. A plaintext value is readable by a database administrator, and plaintext written to historical revisions, logs, write-ahead logs or backups cannot be taken back by re-encrypting later.";
+/**
+ * The audit reason recorded when a designer retries failed records. It is audit data sent to the server (not interface text),
+ * so it stays in English whatever the interface language.
+ */
+const RETRY_AUDIT_REASON = "Retried from the Edit field dialog after reviewing the failed records";
 
 /** Read-only protection state of an existing field plus the audited "Strengthen protection" step and, for organization administrators, the governed removal of encryption (Edit field dialog). */
 export function CurrentProtectionSection({ formDefinitionId, field, canEdit, onStrengthen, pending, error }: { formDefinitionId: string; field: FieldDefinitionResponse; canEdit: boolean; onStrengthen: (request: StrengthenFieldProtectionRequest) => void; pending: boolean; error: unknown }) {
   const api = useApi();
   const session = useSession();
+  const t = useText();
   const queryClient = useQueryClient();
   const statusKey = ["forms", formDefinitionId, "protection", field.fieldDefinitionId];
   const status = useQuery({
@@ -326,7 +392,7 @@ export function CurrentProtectionSection({ formDefinitionId, field, canEdit, onS
     await queryClient.invalidateQueries({ queryKey: ["forms", formDefinitionId], exact: true });
   };
   const retry = useMutation({
-    mutationFn: () => api.forms.retryProtectionMigration(formDefinitionId, field.fieldDefinitionId, { retryReason: "Retried from the Edit field dialog after reviewing the failed records" }).then((r) => r.result),
+    mutationFn: () => api.forms.retryProtectionMigration(formDefinitionId, field.fieldDefinitionId, { retryReason: RETRY_AUDIT_REASON }).then((r) => r.result),
     onSuccess: refresh,
   });
   const reconcile = useMutation({
@@ -377,22 +443,27 @@ export function CurrentProtectionSection({ formDefinitionId, field, canEdit, onS
   const policyPermitsPlaintext = status.data?.organizationPermitsPlaintext === true;
   const sensitive = requiresEncryption(field.fieldClassification);
   const governanceAvailable = administrator && encrypted && !isDocuments && !migrationActive;
+  // The server's search-impact statement has no code; it follows the field's protection mode (a code), so the catalog
+  // statement for that mode is shown (Phase C14) — never chosen by the server's English wording.
+  const searchImpact = status.data
+    ? t(status.data.fieldProtectionMode === "ApplicationEncrypted" ? "designer.security.statusSearchImpactEncrypted" : "designer.security.statusSearchImpactPlaintext")
+    : t(encrypted ? "designer.security.searchImpactEncrypted" : "designer.security.searchImpactPlaintext");
   return (
     <fieldset className="flex flex-col gap-3 rounded-control border border-line p-3">
-      <legend className={`px-1 ${legendClass}`}>Security &amp; Encryption</legend>
+      <legend className={`px-1 ${legendClass}`}>{t("designer.security.legend")}</legend>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span>Classification</span>
-        <Badge tone="neutral">{field.fieldClassification}</Badge>
-        <span>Application-level encryption</span>
-        <Badge tone={encrypted ? "success" : "warning"}>{encrypted ? "Enabled" : "Off — plaintext"}</Badge>
-        {reconciled && encrypted ? <Badge tone="success">Authority-verified: every record's current version encrypted</Badge> : null}
-        {reconciled && !encrypted ? <Badge tone="warning">Authority-verified: every record's current version in plaintext</Badge> : null}
-        {!reconciled && status.data?.fullyEncrypted ? <Badge tone="success">All listed records encrypted</Badge> : null}
-        {!reconciled && status.data?.fullyPlaintext ? <Badge tone="warning">All listed records migrated to plaintext</Badge> : null}
-        {status.data?.migrationState === "EncryptionPendingRewrite" ? <Badge tone="warning">{status.data.legacyPlaintextRecordCount} record(s) still hold a plaintext copy until their next save</Badge> : null}
-        {status.data?.migrationState === "DecryptionPendingRewrite" ? <Badge tone="warning">{status.data.legacyEncryptedRecordCount} record(s) still hold an encrypted copy</Badge> : null}
+        <span>{t("designer.security.classification")}</span>
+        <Badge tone="neutral">{classificationLabel(t, field.fieldClassification)}</Badge>
+        <span>{t("designer.security.appEncryption")}</span>
+        <Badge tone={encrypted ? "success" : "warning"}>{t(encrypted ? "designer.security.enabled" : "designer.security.off")}</Badge>
+        {reconciled && encrypted ? <Badge tone="success">{t("designer.security.verifiedEncrypted")}</Badge> : null}
+        {reconciled && !encrypted ? <Badge tone="warning">{t("designer.security.verifiedPlaintext")}</Badge> : null}
+        {!reconciled && status.data?.fullyEncrypted ? <Badge tone="success">{t("designer.security.allListedEncrypted")}</Badge> : null}
+        {!reconciled && status.data?.fullyPlaintext ? <Badge tone="warning">{t("designer.security.allListedPlaintext")}</Badge> : null}
+        {status.data?.migrationState === "EncryptionPendingRewrite" ? <Badge tone="warning">{t("designer.security.pendingPlaintextCopy", { count: Number(status.data.legacyPlaintextRecordCount) })}</Badge> : null}
+        {status.data?.migrationState === "DecryptionPendingRewrite" ? <Badge tone="warning">{t("designer.security.pendingEncryptedCopy", { count: Number(status.data.legacyEncryptedRecordCount) })}</Badge> : null}
       </div>
-      {!reconciled && (status.data?.fullyEncrypted || status.data?.fullyPlaintext) ? <p className="text-xs text-muted">{COMPLETENESS_NOTE}</p> : null}
+      {!reconciled && (status.data?.fullyEncrypted || status.data?.fullyPlaintext) ? <p className="text-xs text-muted">{t("designer.security.completenessNote")}</p> : null}
       {reconciled || status.data?.fullyEncrypted || status.data?.fullyPlaintext ? (
         <HistoryScopeNote encrypted={encrypted} retainedRevisions={reconciled && reconciliation?.attestation ? Number(reconciliation.attestation.retainedHistoryRevisionCount) : null} />
       ) : null}
@@ -404,44 +475,48 @@ export function CurrentProtectionSection({ formDefinitionId, field, canEdit, onS
         <MigrationProgress migration={migration} legacyRecords={Number(migration.migrationDirection === "Decrypt" ? status.data?.legacyEncryptedRecordCount : status.data?.legacyPlaintextRecordCount)} canRetry={migration.migrationDirection === "Decrypt" ? administrator : canEdit} onRetry={() => retry.mutate()} retrying={retry.isPending} retryError={retry.error} />
       ) : null}
       {decryptInProgress && administrator ? (
-        <div className="flex flex-col gap-2 rounded-control border border-line bg-page p-3" role="group" aria-label="Cancel removal of encryption">
-          <p className="text-xs text-muted">Cancelling re-requires encryption: values already decrypted are re-encrypted by a rollback migration. Plaintext held in historical revisions, logs, write-ahead logs or backups during the exposure window is not reversible.</p>
-          <TextInput label="Reason for cancelling" value={governanceReason} required maxLength={500} onChange={(event) => setGovernanceReason(event.target.value)} />
+        <div className="flex flex-col gap-2 rounded-control border border-line bg-page p-3" role="group" aria-label={t("designer.security.cancelRemovalAria")}>
+          <p className="text-xs text-muted">{t("designer.security.cancelRemovalNote")}</p>
+          <TextInput label={t("designer.security.reasonForCancelling")} value={governanceReason} required maxLength={500} onChange={(event) => setGovernanceReason(event.target.value)} />
           <div>
             <Button size="sm" variant="secondary" busy={cancelDowngrade.isPending} disabled={governanceReason.trim().length < 3} onClick={() => cancelDowngrade.mutate({ changeReason: governanceReason.trim() })}>
-              Cancel removal and re-encrypt
+              {t("designer.security.cancelAndReencrypt")}
             </Button>
           </div>
           {cancelDowngrade.error ? <ErrorPanel error={cancelDowngrade.error} /> : null}
         </div>
       ) : null}
-      <p className="text-xs text-muted">{status.data?.searchImpact ?? (encrypted ? SEARCH_IMPACT_ENCRYPTED : SEARCH_IMPACT_PLAINTEXT)}</p>
+      <p className="text-xs text-muted">{searchImpact}</p>
       {status.isError ? <ErrorPanel error={status.error} onRetry={() => void status.refetch()} /> : null}
       {(encrypted && field.fieldClassification === "Restricted") || migrationActive ? null : canEdit && !open ? (
         <div>
-          <p className="text-xs text-muted">Encryption helps protect sensitive information.</p>
+          <p className="text-xs text-muted">{t("designer.security.encryptionHelps")}</p>
           <Button size="sm" variant="secondary" onClick={() => setOpen(true)} className="mt-1">
-            Strengthen protection…
+            {t("designer.security.strengthen")}
           </Button>
-          <p className="mt-1 text-xs text-muted">Turning encryption off requires administrator approval and must be permitted by your organization's security policy.</p>
+          <p className="mt-1 text-xs text-muted">{t("designer.security.turningOffNote")}</p>
           <details className="mt-1 text-xs text-muted">
-            <summary className="cursor-pointer text-body">Learn more</summary>
-            <p className="mt-1">Protection can be strengthened by any designer. Removing encryption is not a designer action: it needs the organization's data-protection policy to permit it and an organization administrator (two of them for Confidential or Restricted data).</p>
+            <summary className="cursor-pointer text-body">{t("designer.security.learnMore")}</summary>
+            <p className="mt-1">{t("designer.security.learnMoreBody")}</p>
           </details>
         </div>
       ) : null}
       {open ? (
         <div className="flex flex-col gap-3 rounded-control border border-line bg-page p-3">
-          <Select label="New classification" value={target} options={higher.map((value) => ({ value, label: value }))} onValueChange={setTarget} />
-          {!encrypted && !mandatory ? <Checkbox label="Switch to application-level encryption" checked={encrypt} onCheckedChange={(checked) => setEncrypt(checked === true)} /> : null}
-          {!encrypted ? <p className="text-xs text-muted">Future saves are encrypted immediately. An audited background migration then re-seals the current version of every existing record; until it finishes the Edit field dialog reports how many remain. {HISTORY_NOT_MIGRATED}</p> : null}
-          <TextInput label="Reason" value={reason} required maxLength={500} helpText="Recorded with the audit event (3 to 500 characters)." onChange={(event) => setReason(event.target.value)} />
+          <Select label={t("designer.security.newClassification")} value={target} options={higher.map((value) => ({ value, label: classificationLabel(t, value) }))} onValueChange={setTarget} />
+          {!encrypted && !mandatory ? <Checkbox label={t("designer.security.switchToEncryption")} checked={encrypt} onCheckedChange={(checked) => setEncrypt(checked === true)} /> : null}
+          {!encrypted ? (
+            <p className="text-xs text-muted">
+              {t("designer.security.futureSaves")} {t("designer.security.historyNotMigrated")}
+            </p>
+          ) : null}
+          <TextInput label={t("designer.security.reason")} value={reason} required maxLength={500} helpText={t("designer.security.reasonHelp")} onChange={(event) => setReason(event.target.value)} />
           <div className="flex gap-2">
             <Button size="sm" busy={pending} disabled={!changes || reason.trim().length < 3} onClick={() => onStrengthen({ targetClassification: target, targetProtectionMode: mandatory || encrypt || encrypted ? "ApplicationEncrypted" : "Standard", changeReason: reason.trim(), expectedProtectionRevision: Number(field.protectionPolicyRevision) })}>
-              Apply strengthening
+              {t("designer.security.applyStrengthening")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setOpen(false)} disabled={pending}>
-              Cancel
+              {t("designer.security.cancel")}
             </Button>
           </div>
           {error ? <ErrorPanel error={error} /> : null}
@@ -450,35 +525,37 @@ export function CurrentProtectionSection({ formDefinitionId, field, canEdit, onS
       {governanceAvailable && !governanceOpen ? (
         <div>
           <Button size="sm" variant="ghost" onClick={() => setGovernanceOpen(true)}>
-            {sensitive ? "Declassify for removal of encryption…" : "Remove encryption…"}
+            {t(sensitive ? "designer.security.declassifyForRemoval" : "designer.security.removeEncryptionEllipsis")}
           </Button>
-          <p className="mt-1 text-xs text-muted">Organization administration only. {policyPermitsPlaintext ? "The organization's data-protection policy must also permit the removal of encryption (Organization page)." : "The organization's data-protection policy currently permits no plaintext; enable it on the Organization page first."}</p>
+          <p className="mt-1 text-xs text-muted">
+            {t("designer.security.adminOnly")} {t(policyPermitsPlaintext ? "designer.security.policyMustPermit" : "designer.security.policyNoPlaintext")}
+          </p>
         </div>
       ) : null}
       {governanceOpen ? (
-        <div className="flex flex-col gap-3 rounded-control border border-line bg-page p-3" role="group" aria-label={sensitive ? "Declassify field" : "Remove encryption"}>
-          <StatusMessage tone="warning" title={sensitive ? "Step 1 of 2 — declassification" : "Governed removal of encryption"}>
-            {sensitive ? `This field is ${field.fieldClassification}. One administrator declassifies it with a governance approval reference; a different administrator then removes the encryption within 24 hours. The field stays encrypted until then.` : EXPOSURE_WARNING}
+        <div className="flex flex-col gap-3 rounded-control border border-line bg-page p-3" role="group" aria-label={t(sensitive ? "designer.security.declassifyAria" : "designer.security.removeEncryption")}>
+          <StatusMessage tone="warning" title={t(sensitive ? "designer.security.declassifyStepTitle" : "designer.security.governedRemovalTitle")}>
+            {sensitive ? t("designer.security.declassifyBody", { classification: classificationLabel(t, field.fieldClassification) }) : t("designer.security.exposureWarning")}
           </StatusMessage>
           {sensitive ? (
             <>
-              <Select label="Declassify to" value={declassifyTarget} options={[{ value: "Public", label: "Public" }, { value: "Internal", label: "Internal" }]} onValueChange={setDeclassifyTarget} />
-              <TextInput label="Governance approval reference" value={approval} required maxLength={200} helpText="Ticket, minute or decision reference (1 to 200 characters); journaled by the Authorization Authority." onChange={(event) => setApproval(event.target.value)} />
+              <Select label={t("designer.security.declassifyTo")} value={declassifyTarget} options={[{ value: "Public", label: classificationLabel(t, "Public") }, { value: "Internal", label: classificationLabel(t, "Internal") }]} onValueChange={setDeclassifyTarget} />
+              <TextInput label={t("designer.security.approvalReference")} value={approval} required maxLength={200} helpText={t("designer.security.approvalReferenceHelp")} onChange={(event) => setApproval(event.target.value)} />
             </>
           ) : null}
-          <TextInput label="Reason" value={governanceReason} required maxLength={500} helpText="Recorded with the audit event (3 to 500 characters)." onChange={(event) => setGovernanceReason(event.target.value)} />
+          <TextInput label={t("designer.security.reason")} value={governanceReason} required maxLength={500} helpText={t("designer.security.reasonHelp")} onChange={(event) => setGovernanceReason(event.target.value)} />
           <div className="flex gap-2">
             {sensitive ? (
               <Button size="sm" busy={reclassify.isPending} disabled={governanceReason.trim().length < 3 || approval.trim().length < 1} onClick={() => reclassify.mutate({ targetClassification: declassifyTarget, approvalReference: approval.trim(), changeReason: governanceReason.trim() })}>
-                Declassify
+                {t("designer.security.declassify")}
               </Button>
             ) : (
               <Button size="sm" variant="danger" busy={downgrade.isPending} disabled={governanceReason.trim().length < 3} onClick={() => downgrade.mutate({ changeReason: governanceReason.trim(), expectedProtectionRevision: Number(field.protectionPolicyRevision) })}>
-                Remove encryption
+                {t("designer.security.removeEncryption")}
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => setGovernanceOpen(false)} disabled={reclassify.isPending || downgrade.isPending}>
-              Cancel
+              {t("designer.security.cancel")}
             </Button>
           </div>
           {reclassify.error ? <ErrorPanel error={reclassify.error} /> : null}
@@ -487,4 +564,9 @@ export function CurrentProtectionSection({ formDefinitionId, field, canEdit, onS
       ) : null}
     </fieldset>
   );
+}
+
+/** A statement rendered from its code; the server's English sentence only when the code is unknown to this client (marked `lang="en"`). */
+function CodedStatement({ text, fallback }: { text: string | undefined; fallback: string | null | undefined }) {
+  return text ? <>{text}</> : fallback ? <span lang="en">{fallback}</span> : null;
 }

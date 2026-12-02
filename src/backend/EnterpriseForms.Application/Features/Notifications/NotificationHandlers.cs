@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using System.Globalization;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
@@ -41,14 +42,11 @@ public sealed class NotificationHandlers(IBusinessStore store, IShareDetailsAuth
             truncated = access.Truncated;
         }
 
-        var names = new Dictionary<Guid, string?>();
+        Dictionary<Guid, RecordFormName?> names;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            foreach (var recordId in page.Select(n => n.TargetFormRecordId).OfType<Guid>().Where(reachable.Contains).Distinct())
-            {
-                var record = await scope.FindFormRecordAsync(context.OrganizationId, recordId, cancellationToken).ConfigureAwait(false);
-                names[recordId] = record is null ? null : (await scope.FindFormDefinitionAsync(context.OrganizationId, record.FormDefinitionId, cancellationToken).ConfigureAwait(false))?.FormDefinitionName;
-            }
+            // Only records the caller can still reach get a form name, with its language and translations (C14).
+            names = await FormNameLocalization.ForRecordsAsync(scope, context.OrganizationId, page.Select(n => n.TargetFormRecordId).OfType<Guid>().Where(reachable.Contains), cancellationToken).ConfigureAwait(false);
         }
 
         var items = page.Select(n =>
@@ -58,8 +56,9 @@ public sealed class NotificationHandlers(IBusinessStore store, IShareDetailsAuth
                 return new NotificationResponse(n.UserNotificationId, UnavailableKind, false, null, null, null, n.NotificationCreatedOn, n.NotificationReadOn is not null);
             }
 
-            return new NotificationResponse(n.UserNotificationId, n.NotificationKindName, true, n.TargetFormRecordId, n.TargetFormRecordId is { } id ? names.GetValueOrDefault(id) : null,
-                n.TargetUploadSessionId, n.NotificationCreatedOn, n.NotificationReadOn is not null, n.TargetExportJobId, n.TargetImportJobId);
+            var formName = n.TargetFormRecordId is { } id ? names.GetValueOrDefault(id) : null;
+            return new NotificationResponse(n.UserNotificationId, n.NotificationKindName, true, n.TargetFormRecordId, formName?.Name,
+                n.TargetUploadSessionId, n.NotificationCreatedOn, n.NotificationReadOn is not null, n.TargetExportJobId, n.TargetImportJobId, formName?.SourceLanguage, formName?.Translations);
         }).ToList();
         return new NotificationPageResponse(items, rows.Count > PageSize ? (offset + PageSize).ToString(CultureInfo.InvariantCulture) : null, truncated);
     }

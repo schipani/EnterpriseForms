@@ -2,64 +2,68 @@ import { Badge, Button, Card, Checkbox, DescriptionList, Dialog, LoadingBlock, S
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type OnboardingDecisionKind, type OnboardingDecisionResponse, type OnboardingDetail } from "../api/client";
-import { describeError } from "../app/errors";
-import { formatDateTime, identitySummary } from "../app/format";
+import { refusalMessage } from "../app/errors";
+import { LocalizedTextView } from "../app/ErrorText";
+import { formatDateTime, formatNumber, identitySummary, keyCustodyDetail } from "../app/format";
+import { closureReasonNode, stateNode, Template, verificationMethodNode } from "../app/labels";
 import { navigate, organizationPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
-import { displayStateLabel, displayStateTone } from "./OnboardingQueuePage";
+import { t as currentText, useText } from "../i18n";
+import { AssuranceText, ErrorStatus, MAX_JUSTIFICATION, MIN_JUSTIFICATION, StatementCard, SuccessBanner, SyntheticDecisionNotice, useJustification } from "./DecisionParts";
+import { displayStateTone } from "./OnboardingQueuePage";
 
-const MIN_JUSTIFICATION = 10;
-const MAX_JUSTIFICATION = 500;
+type TextFn = ReturnType<typeof useText>;
 
-const verbs: Record<OnboardingDecisionKind, { action: string; title: string; confirm: string; variant: "primary" | "danger" | "secondary" }> = {
-  approve: { action: "Approve", title: "Approve this onboarding request", confirm: "Record my approval", variant: "primary" },
-  reject: { action: "Reject", title: "Reject this onboarding request", confirm: "Reject request", variant: "danger" },
-  withdraw: { action: "Withdraw my approval", title: "Withdraw your approval", confirm: "Withdraw my approval", variant: "secondary" },
-  cancel: { action: "Cancel request", title: "Cancel this onboarding request", confirm: "Cancel request", variant: "danger" },
-  initialize: { action: "Initialize organization", title: "Initialize this organization", confirm: "Initialize organization", variant: "primary" },
-};
+/** The development key-custody command (a technical command line, never translated). */
+const PROVISION_KEY_COMMAND = "devstack.py onboarding provision-key";
 
-const verificationLabels: Record<string, string> = {
-  SupportCallback: "Support call-back",
-  ContractSignatory: "Contract signatory",
-  CustomerAdministratorAttestation: "Customer administrator attestation",
-};
+const verbs = (t: TextFn): Record<OnboardingDecisionKind, { title: string; confirm: string; variant: "primary" | "danger" | "secondary" }> => ({
+  approve: { title: t("console.onboardingDetail.dialog.approveTitle"), confirm: t("console.decision.recordMyApproval"), variant: "primary" },
+  reject: { title: t("console.onboardingDetail.dialog.rejectTitle"), confirm: t("console.decision.rejectRequest"), variant: "danger" },
+  withdraw: { title: t("console.decision.withdrawTitle"), confirm: t("console.decision.withdrawMyApproval"), variant: "secondary" },
+  cancel: { title: t("console.onboardingDetail.dialog.cancelTitle"), confirm: t("console.onboardingDetail.cancelRequest"), variant: "danger" },
+  initialize: { title: t("console.onboardingDetail.dialog.initializeTitle"), confirm: t("console.onboardingDetail.initialize"), variant: "primary" },
+});
 
 /** What the Authority reported, in the words of the screen. Only a confirmed response produces a success message. */
-export function onboardingSuccessMessage(kind: OnboardingDecisionKind, response: OnboardingDecisionResponse): string {
-  const recorded = Number(response.approvalsRecorded);
-  const required = Number(response.approvalsRequired);
+export function onboardingSuccessMessage(kind: OnboardingDecisionKind, response: OnboardingDecisionResponse, t: TextFn = currentText): string {
+  const recorded = formatNumber(response.approvalsRecorded);
+  const required = formatNumber(response.approvalsRequired);
   switch (kind) {
     case "approve":
-      return response.outcome === "Approved" ? `Request approved — ${required} of ${required}. Next: key provisioning.` : `Approval recorded — ${recorded} of ${required}`;
+      return response.outcome === "Approved" ? t("console.onboardingDetail.success.approved", { required }) : t("console.decision.success.approvalRecorded", { recorded, required });
     case "withdraw":
-      return "Approval withdrawn";
+      return t("console.decision.success.withdrawn");
     case "reject":
-      return "Request rejected";
+      return t("console.decision.success.rejected");
     case "cancel":
-      return "Request cancelled";
+      return t("console.onboardingDetail.success.cancelled");
     default:
-      return "Organization initialized — activating";
+      return t("console.onboardingDetail.success.initialized");
   }
 }
 
-const steps = ["Awaiting approval", "Approved", "Key provisioning", "Initialized", "Active"];
+const STEP_KEYS = ["console.onboardingDetail.step.awaitingApproval", "console.onboardingDetail.step.approved", "console.onboardingDetail.step.keyProvisioning", "console.onboardingDetail.step.initialized", "console.onboardingDetail.step.active"] as const;
 /** Index of the step the request is on; terminal closures have none. */
 const currentStep = (displayState: string): number => ({ AwaitingApproval: 0, AwaitingKeyProvisioning: 2, Activating: 3, Active: 4 })[displayState] ?? -1;
 
 function Stepper({ displayState }: { displayState: string }) {
+  const t = useText();
   const current = currentStep(displayState);
   return (
-    <ol aria-label="Onboarding progress" className="grid list-none gap-2 p-0 sm:grid-cols-5">
-      {steps.map((label, index) => {
-        const stateText = current < 0 ? "Not reached" : index < current || (index === current && displayState === "Active") ? "Done" : index === current ? "Current step" : "Upcoming";
+    <ol aria-label={t("console.onboardingDetail.progressLabel")} className="grid list-none gap-2 p-0 sm:grid-cols-5">
+      {STEP_KEYS.map((key, index) => {
+        const stateText =
+          current < 0
+            ? t("console.onboardingDetail.step.notReached")
+            : index < current || (index === current && displayState === "Active")
+              ? t("console.onboardingDetail.step.done")
+              : index === current
+                ? t("console.onboardingDetail.step.current")
+                : t("console.onboardingDetail.step.upcoming");
         return (
-          <li
-            key={label}
-            aria-current={index === current ? "step" : undefined}
-            className={`rounded-control border p-3 text-sm ${index === current ? "border-2 border-primary font-semibold" : "border-line"}`}
-          >
-            <span className="block">{label}</span>
+          <li key={key} aria-current={index === current ? "step" : undefined} className={`rounded-control border p-3 text-sm ${index === current ? "border-2 border-primary font-semibold" : "border-line"}`}>
+            <span className="block">{t(key)}</span>
             <span className="block text-help text-muted">{stateText}</span>
           </li>
         );
@@ -70,6 +74,7 @@ function Stepper({ displayState }: { displayState: string }) {
 
 /** PG-074 details: the operator reads the Authority's current request and statement fingerprint, then decides through the BFF. */
 export function OnboardingDetailPage({ requestId }: { requestId: string }) {
+  const t = useText();
   const { touch, handleError } = useConsoleSession();
   // Every view is audited by the Authority: fetch once per visit, and again only on an explicit refresh or after a decision.
   const detail = useQuery({ queryKey: ["onboarding-detail", requestId], queryFn: () => consoleApi.onboardingDetail(requestId), staleTime: Infinity, gcTime: 0 });
@@ -77,8 +82,8 @@ export function OnboardingDetailPage({ requestId }: { requestId: string }) {
   const [dialog, setDialog] = useState<OnboardingDecisionKind | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<ReturnType<typeof describeError> | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
+  const [success, setSuccess] = useState<{ kind: OnboardingDecisionKind; response: OnboardingDecisionResponse } | null>(null);
   const [copied, setCopied] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -95,10 +100,7 @@ export function OnboardingDetailPage({ requestId }: { requestId: string }) {
   }, [detail.isError, detail.error, handleError]);
 
   const data = detail.data;
-  const trimmed = justification.trim();
-  const justificationError =
-    justification.length > 0 && (trimmed.length < MIN_JUSTIFICATION || trimmed.length > MAX_JUSTIFICATION) ? `Enter ${MIN_JUSTIFICATION} to ${MAX_JUSTIFICATION} characters.` : undefined;
-  const justificationOk = trimmed.length >= MIN_JUSTIFICATION && trimmed.length <= MAX_JUSTIFICATION;
+  const { trimmed, error: justificationError, ok: justificationOk, help } = useJustification(justification);
 
   const reload = async () => {
     setFailure(null);
@@ -124,12 +126,12 @@ export function OnboardingDetailPage({ requestId }: { requestId: string }) {
       touch();
       setDialog(null);
       setJustification("");
-      setSuccess(onboardingSuccessMessage(kind, response));
+      setSuccess({ kind, response });
       await detail.refetch();
     } catch (error) {
       setDialog(null);
       if (!handleError(error)) {
-        setFailure(describeError(error));
+        setFailure(error);
         if (error instanceof ConsoleApiError && error.status === 409) {
           // Changed, expired, not pending, key missing: show the current request, never the stale one.
           void detail.refetch();
@@ -149,61 +151,34 @@ export function OnboardingDetailPage({ requestId }: { requestId: string }) {
     }
   };
 
-  const loadFailure = detail.isError ? describeError(detail.error) : null;
+  const reloadAction = (view: { retryable: boolean; reload: boolean }) =>
+    view.retryable || view.reload ? (
+      <Button variant="secondary" size="sm" onClick={() => void reload()}>
+        {t("console.review.reloadRequest")}
+      </Button>
+    ) : undefined;
+  const dialogVerbs = verbs(t);
   return (
     <div className="flex flex-col gap-4">
       <div>
         <Button variant="ghost" size="sm" onClick={() => navigate("/platform/onboarding")}>
-          ← Back to onboarding
+          {t("console.onboarding.back")}
         </Button>
         <h1 ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold">
-          Onboarding request
+          {t("console.onboardingDetail.heading")}
         </h1>
       </div>
-      {detail.isLoading ? <LoadingBlock label="Loading request" /> : null}
-      {loadFailure ? (
-        <StatusMessage
-          tone={loadFailure.tone}
-          title={loadFailure.title}
-          actions={
-            loadFailure.retryable || loadFailure.reload ? (
-              <Button variant="secondary" size="sm" onClick={() => void reload()}>
-                Reload request
-              </Button>
-            ) : undefined
-          }
-        >
-          {loadFailure.message}
-          {loadFailure.reference ? ` Reference ${loadFailure.reference}.` : ""}
-        </StatusMessage>
-      ) : null}
-      {success ? (
-        <div role="status" aria-live="polite" className="rounded-control border-l-4 border-[#166534] bg-[#f0fdf4] px-4 py-3 font-semibold text-[#14532d]">
-          {success}
-        </div>
-      ) : null}
-      {failure ? (
-        <StatusMessage
-          tone={failure.tone}
-          title={failure.title}
-          actions={
-            failure.reload || failure.retryable ? (
-              <Button variant="secondary" size="sm" onClick={() => void reload()}>
-                Reload request
-              </Button>
-            ) : undefined
-          }
-        >
-          {failure.message}
-          {failure.reference ? ` Reference ${failure.reference}.` : ""}
-        </StatusMessage>
-      ) : null}
+      {detail.isLoading ? <LoadingBlock label={t("console.common.loadingRequest")} /> : null}
+      {detail.isError ? <ErrorStatus error={detail.error} action={reloadAction} /> : null}
+      {success ? <SuccessBanner>{onboardingSuccessMessage(success.kind, success.response, t)}</SuccessBanner> : null}
+      {failure ? <ErrorStatus error={failure} action={reloadAction} /> : null}
       {data ? (
         <DetailBody
           data={data}
           justification={justification}
           onJustification={setJustification}
           justificationError={justificationError}
+          justificationHelp={help}
           justificationOk={justificationOk}
           onDecide={open}
           onReload={() => void reload()}
@@ -217,29 +192,29 @@ export function OnboardingDetailPage({ requestId }: { requestId: string }) {
           open
           onOpenChange={(next) => !next && setDialog(null)}
           locked={busy}
-          title={verbs[dialog].title}
-          description="Check the details below. The Authority verifies that this is the exact request you reviewed."
+          title={dialogVerbs[dialog].title}
+          description={t("console.decision.dialogCheckRequest")}
           footer={
             <>
               <Button variant="secondary" onClick={() => setDialog(null)} disabled={busy}>
-                Go back
+                {t("console.common.goBack")}
               </Button>
-              <Button variant={verbs[dialog].variant} busy={busy} disabled={!reviewed} onClick={() => void submit()}>
-                {verbs[dialog].confirm}
+              <Button variant={dialogVerbs[dialog].variant} busy={busy} disabled={!reviewed} onClick={() => void submit()}>
+                {dialogVerbs[dialog].confirm}
               </Button>
             </>
           }
         >
           <DescriptionList
             items={[
-              { term: "Organization", detail: data.organizationDisplayName },
-              { term: "Initial owners", detail: String(data.owners.length) },
-              { term: "Request fingerprint", detail: <code className="break-all text-help">{data.statementSha256.slice(0, 16)}…</code> },
-              { term: "Your justification", detail: <span className="whitespace-pre-wrap">{trimmed}</span> },
+              { term: t("console.common.organization"), detail: data.organizationDisplayName },
+              { term: t("console.onboardingNew.initialOwners"), detail: formatNumber(data.owners.length) },
+              { term: t("console.decision.requestFingerprint"), detail: <code className="break-all text-help">{data.statementSha256.slice(0, 16)}…</code> },
+              { term: t("console.common.yourJustification"), detail: <span className="whitespace-pre-wrap">{trimmed}</span> },
             ]}
           />
-          <p className="text-help text-muted">Development operators: this decision is signed with synthetic evidence and is not independent human approval.</p>
-          <Checkbox label="I have reviewed the current request details and fingerprint" checked={reviewed} onCheckedChange={setReviewed} />
+          <SyntheticDecisionNotice />
+          <Checkbox label={t("console.decision.reviewedRequest")} checked={reviewed} onCheckedChange={setReviewed} />
         </Dialog>
       ) : null}
     </div>
@@ -251,6 +226,7 @@ function DetailBody({
   justification,
   onJustification,
   justificationError,
+  justificationHelp,
   justificationOk,
   onDecide,
   onReload,
@@ -262,6 +238,7 @@ function DetailBody({
   justification: string;
   onJustification: (value: string) => void;
   justificationError: string | undefined;
+  justificationHelp: string;
   justificationOk: boolean;
   onDecide: (kind: OnboardingDecisionKind) => void;
   onReload: () => void;
@@ -269,68 +246,72 @@ function DetailBody({
   copied: boolean;
   onCopy: (keyName: string) => void;
 }) {
+  const t = useText();
   const e = data.myEligibility;
   const stateTone = displayStateTone(data.displayState);
   const awaitingKey = data.state === "AwaitingKeyCustody" || data.displayState === "AwaitingKeyProvisioning";
   const pending = data.displayState === "AwaitingApproval";
   const anyAction = e.canApprove || e.canWithdraw || e.canReject || e.canCancel || e.canInitialize;
-  const refusalText = (code: string | null, detail: string | null): string | null => (code ? describeError(new ConsoleApiError(409, code, detail ?? "", false)).message : null);
-  const approveWhy = !e.canApprove && pending ? (refusalText(e.approveRefusalCode, e.approveRefusalDetail) ?? "You cannot approve this request.") : null;
-  const initializeWhy = !e.canInitialize && awaitingKey ? (refusalText(e.initializeRefusalCode, e.initializeRefusalDetail) ?? "The organization cannot be initialized yet.") : null;
+  const approveWhy = !e.canApprove && pending ? (refusalMessage(e.approveRefusalCode) ?? t("console.onboardingDetail.reason.cannotApprove")) : null;
+  const initializeWhy = !e.canInitialize && awaitingKey ? (refusalMessage(e.initializeRefusalCode) ?? t("console.onboardingDetail.reason.cannotInitialize")) : null;
   const closed = currentStep(data.displayState) < 0;
   const custody = data.keyCustody;
+  const custodyDetail = keyCustodyDetail(custody.detailCode, custody.detail);
+  const refreshButton = (
+    <Button variant="secondary" size="sm" onClick={onReload} busy={reloading}>
+      {t("console.common.refresh")}
+    </Button>
+  );
   return (
     <>
-      <Card title="Progress">
+      <Card title={t("console.common.progress")}>
         <Stepper displayState={data.displayState} />
         <p className="text-sm">
-          Status: <Badge tone={stateTone}>{displayStateLabel[data.displayState] ?? data.displayState}</Badge>
-          {closed && data.closureReason ? <span> · {data.closureReason}</span> : null}
+          {t("console.common.statusLabel")} <Badge tone={stateTone}>{stateNode(data.displayState)}</Badge>
+          {closed && data.closureReason ? <span> · {closureReasonNode(data.closureReason)}</span> : null}
         </p>
         {closed && data.closureJustification ? <p className="whitespace-pre-wrap text-sm">{data.closureJustification}</p> : null}
         {data.lastInitializationFailureCode ? (
-          <StatusMessage tone="warning" title="The last initialization attempt failed">
-            Code {data.lastInitializationFailureCode}
-            {data.lastInitializationFailureOn ? ` at ${formatDateTime(data.lastInitializationFailureOn)}` : ""}. The organization was not initialized by that attempt; check the key status below and
-            try again.
+          <StatusMessage tone="warning" title={t("console.onboardingDetail.lastFailureTitle")}>
+            {data.lastInitializationFailureOn
+              ? t("console.onboardingDetail.lastFailureAt", { code: data.lastInitializationFailureCode, time: formatDateTime(data.lastInitializationFailureOn) })
+              : t("console.onboardingDetail.lastFailure", { code: data.lastInitializationFailureCode })}
           </StatusMessage>
         ) : null}
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Request">
+        <Card title={t("console.review.requestCard")}>
           <DescriptionList
             items={[
-              { term: "Organization", detail: data.organizationDisplayName },
-              { term: "Identity issuer", detail: <span className="break-all">{data.identityIssuerUri}</span> },
-              { term: "Created by", detail: data.createdByOperatorDisplayName },
-              { term: "Justification", detail: <span className="whitespace-pre-wrap">{data.justification}</span> },
-              { term: "Created", detail: formatDateTime(data.createdOn) },
-              { term: "Expires", detail: formatDateTime(data.expiresOn) },
-              ...(data.approvedOn ? [{ term: "Approved", detail: formatDateTime(data.approvedOn) }] : []),
-              ...(data.initializedOn ? [{ term: "Initialized", detail: formatDateTime(data.initializedOn) }] : []),
-              { term: "Request ID", detail: <code className="break-all text-help">{data.requestId}</code> },
+              { term: t("console.common.organization"), detail: data.organizationDisplayName },
+              { term: t("console.common.identityIssuer"), detail: <span className="break-all">{data.identityIssuerUri}</span> },
+              { term: t("console.common.createdBy"), detail: data.createdByOperatorDisplayName },
+              { term: t("console.common.justification"), detail: <span className="whitespace-pre-wrap">{data.justification}</span> },
+              { term: t("console.common.created"), detail: formatDateTime(data.createdOn) },
+              { term: t("console.common.expires"), detail: formatDateTime(data.expiresOn) },
+              ...(data.approvedOn ? [{ term: t("console.onboardingDetail.approvedOn"), detail: formatDateTime(data.approvedOn) }] : []),
+              ...(data.initializedOn ? [{ term: t("console.onboardingDetail.initializedOn"), detail: formatDateTime(data.initializedOn) }] : []),
+              { term: t("console.review.requestId"), detail: <code className="break-all text-help">{data.requestId}</code> },
             ]}
           />
         </Card>
-        <Card title="Approvals">
-          <p className="text-sm">
-            Approvals recorded: {Number(data.approvalsRecorded)} of {Number(data.approvalsRequired)}
-          </p>
+        <Card title={t("console.common.approvals")}>
+          <p className="text-sm">{t("console.common.approvalsRecorded", { recorded: formatNumber(data.approvalsRecorded), required: formatNumber(data.approvalsRequired) })}</p>
           {data.approvals.length === 0 ? (
-            <p className="text-sm text-muted">No operator has approved yet.</p>
+            <p className="text-sm text-muted">{t("console.common.noApprovalsYet")}</p>
           ) : (
-            <ul aria-label="Approvals" className="flex list-none flex-col gap-3 p-0">
+            <ul aria-label={t("console.common.approvals")} className="flex list-none flex-col gap-3 p-0">
               {data.approvals.map((a) => {
                 const inactive = a.state === "Withdrawn" || a.state === "Invalidated";
                 return (
                   <li key={a.approvalId} className={`rounded-control border border-line p-3 ${inactive ? "bg-page text-muted" : ""}`}>
                     <p className="font-medium">
-                      <span className={inactive ? "line-through" : ""}>{a.operatorDisplayName}</span> {a.isMine ? <Badge tone="info">You</Badge> : null}{" "}
-                      <Badge tone={inactive ? "neutral" : "success"}>{a.state}</Badge>
+                      <span className={inactive ? "line-through" : ""}>{a.operatorDisplayName}</span> {a.isMine ? <Badge tone="info">{t("console.common.you")}</Badge> : null}{" "}
+                      <Badge tone={inactive ? "neutral" : "success"}>{stateNode(a.state)}</Badge>
                     </p>
                     <p className="text-help text-muted">{formatDateTime(a.recordedOn)}</p>
                     <p className={`mt-1 whitespace-pre-wrap text-sm ${inactive ? "line-through" : ""}`}>{a.justification}</p>
-                    {inactive && a.closureReason ? <p className="mt-1 text-help">Reason: {a.closureReason}</p> : null}
+                    {inactive && a.closureReason ? <p className="mt-1 text-help"><Template messageKey="console.common.reason" values={{ reason: closureReasonNode(a.closureReason) }} /></p> : null}
                   </li>
                 );
               })}
@@ -338,8 +319,8 @@ function DetailBody({
           )}
         </Card>
       </div>
-      <Card title="Initial owners">
-        <ul aria-label="Initial owners" className="flex list-none flex-col gap-2 p-0">
+      <Card title={t("console.onboardingNew.initialOwners")}>
+        <ul aria-label={t("console.onboardingNew.initialOwners")} className="flex list-none flex-col gap-2 p-0">
           {data.owners.map((o) => {
             const identity = identitySummary(o);
             return (
@@ -348,157 +329,117 @@ function DetailBody({
                 <p className="break-words text-help text-muted">
                   {identity.subject} · {identity.issuer}
                 </p>
-                <p className="text-help">
-                  Verified by {verificationLabels[o.verificationMethod] ?? o.verificationMethod} · reference {o.verificationReference}
-                </p>
-                {o.memberOfOtherOrganizations ? <p className="text-help">Also a member of another organization.</p> : null}
+                <p className="text-help"><Template messageKey="console.common.verifiedBy" values={{ method: verificationMethodNode(o.verificationMethod), reference: o.verificationReference }} /></p>
+                {o.memberOfOtherOrganizations ? <p className="text-help">{t("console.onboardingDetail.memberElsewhere")}</p> : null}
               </li>
             );
           })}
         </ul>
       </Card>
-      <Card
-        title="Exact statement"
-        actions={
-          <Button variant="secondary" size="sm" onClick={onReload} busy={reloading}>
-            Refresh
-          </Button>
-        }
-      >
-        <p className="text-sm">
-          Fingerprint (SHA-256 of the statement the Authority built from its own records):{" "}
-          <code className="break-all" data-testid="fingerprint">
-            {data.statementSha256.slice(0, 16)}
-          </code>
-        </p>
-        <details>
-          <summary className="cursor-pointer text-sm font-medium">Show statement</summary>
-          <p className="mt-2 break-all text-help">
-            <code>{data.statementSha256}</code>
-          </p>
-          <pre tabIndex={0} aria-label="Statement the Authority built" className="mt-2 max-h-72 overflow-auto rounded-control bg-page p-3 text-help">
-            {prettyJson(data.statementJson)}
-          </pre>
-        </details>
-      </Card>
+      <StatementCard statementSha256={data.statementSha256} statementJson={data.statementJson} actions={refreshButton} />
       {awaitingKey ? (
-        <Card title="Key custody">
+        <Card title={t("console.onboardingDetail.keyCustody")}>
           <DescriptionList
             items={[
-              { term: "Key name", detail: <code className="break-all">{custody.keyName}</code> },
-              { term: "Key status", detail: <Badge tone={custody.status === "Ready" ? "success" : custody.status === "Missing" ? "warning" : "danger"}>{custody.status}</Badge> },
-              ...(data.keyCustodyExpiresOn ? [{ term: "Custody deadline", detail: formatDateTime(data.keyCustodyExpiresOn) }] : []),
+              { term: t("console.onboardingDetail.keyName"), detail: <code className="break-all">{custody.keyName}</code> },
+              { term: t("console.onboardingDetail.keyStatus"), detail: <Badge tone={custody.status === "Ready" ? "success" : custody.status === "Missing" ? "warning" : "danger"}>{stateNode(custody.status)}</Badge> },
+              ...(data.keyCustodyExpiresOn ? [{ term: t("console.onboardingDetail.custodyDeadline"), detail: formatDateTime(data.keyCustodyExpiresOn) }] : []),
             ]}
           />
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" onClick={() => onCopy(custody.keyName)}>
-              Copy key name
+              {t("console.onboardingDetail.copyKeyName")}
             </Button>
             <span role="status" className="text-help text-muted">
-              {copied ? "Key name copied" : ""}
+              {copied ? t("console.onboardingDetail.keyNameCopied") : ""}
             </span>
           </div>
           {custody.status === "Missing" ? (
             <p className="text-sm">
-              Waiting for key custody. Ask the key custodian to provision this key: <code className="break-all">devstack.py onboarding provision-key {data.requestId}</code> (development).
+              {t("console.onboardingDetail.waitingForCustody")} <code className="break-all">{PROVISION_KEY_COMMAND} {data.requestId}</code> {t("console.onboardingDetail.developmentOnly")}
             </p>
           ) : custody.status === "Ready" ? (
-            <p className="text-sm font-medium">Key ready — the organization can be initialized.</p>
+            <p className="text-sm font-medium">{t("console.onboardingDetail.keyReady")}</p>
           ) : (
             <p className="text-sm">
-              The key is {custody.status === "Invalid" ? "not valid" : "unavailable"}
-              {custody.detail ? `: ${custody.detail}` : "."} The organization cannot be initialized until key custody resolves this.
+              {custody.status === "Invalid" ? t("console.onboardingDetail.keyInvalid") : t("console.onboardingDetail.keyUnavailable")}
+              {custodyDetail ? (
+                <span className="mt-1 block text-help">
+                  {custodyDetail.english ? t("console.onboardingDetail.custodyDetail") : t("console.onboardingDetail.custodyDetailCoded")} <LocalizedTextView value={custodyDetail} />
+                </span>
+              ) : null}
             </p>
           )}
         </Card>
       ) : null}
       {data.activation ? (
-        <Card
-          title="Activation"
-          actions={
-            <Button variant="secondary" size="sm" onClick={onReload} busy={reloading}>
-              Refresh
-            </Button>
-          }
-        >
+        <Card title={t("console.common.activation")} actions={refreshButton}>
           <p className="text-sm" role="status">
             {data.activation.status === "Active"
-              ? "The organization is active."
+              ? t("console.common.organizationActive")
               : data.activation.status === "Activating"
-                ? "The organization is activating. The Authority is applying its authorization state; refresh to see when it becomes active."
-                : "The organization is quarantined by the Authority and needs a security-operator recovery."}
+                ? t("console.onboardingDetail.activating")
+                : t("console.onboardingDetail.quarantined")}
           </p>
           <DescriptionList
             items={[
-              { term: "Status", detail: <Badge tone={displayStateTone(data.activation.status)}>{data.activation.status}</Badge> },
-              { term: "Authorization revision", detail: String(data.activation.authorizationRevision) },
-              { term: "Projection applied revision", detail: String(data.activation.projectionAppliedRevision) },
+              { term: t("console.common.status"), detail: <Badge tone={displayStateTone(data.activation.status)}>{stateNode(data.activation.status)}</Badge> },
+              { term: t("console.common.authorizationRevision"), detail: String(data.activation.authorizationRevision) },
+              { term: t("console.common.projectionAppliedRevision"), detail: String(data.activation.projectionAppliedRevision) },
             ]}
           />
           <Button variant="secondary" size="sm" className="self-start" onClick={() => navigate(organizationPath(data.organizationId))}>
-            View organization
+            {t("console.common.viewOrganization")}
           </Button>
         </Card>
       ) : null}
-      <Card title="Your decision">
-        <p className="text-sm text-muted">{data.approvalAssurance}</p>
+      <Card title={t("console.decision.yourDecision")}>
+        <AssuranceText mode={data.approvalAssuranceMode} value={data.approvalAssurance} />
         <TextArea
-          label="Your justification"
+          label={t("console.common.yourJustification")}
           required
           rows={3}
           value={justification}
           maxLength={MAX_JUSTIFICATION + 100}
           onChange={(event) => onJustification(event.target.value)}
           error={justificationError}
-          helpText={`${justification.trim().length} of ${MAX_JUSTIFICATION} characters. Required for every decision; it is recorded with your name.`}
+          helpText={justificationHelp}
           disabled={!anyAction}
         />
         <div className="flex flex-wrap gap-2">
           {pending ? (
             <>
               <Button variant="primary" disabled={!e.canApprove || !justificationOk} onClick={() => onDecide("approve")}>
-                Approve
+                {t("console.decision.approve")}
               </Button>
               <Button variant="danger" disabled={!e.canReject || !justificationOk} onClick={() => onDecide("reject")}>
-                Reject
+                {t("console.decision.reject")}
               </Button>
             </>
           ) : null}
           {e.canWithdraw ? (
             <Button variant="secondary" disabled={!justificationOk} onClick={() => onDecide("withdraw")}>
-              Withdraw my approval
+              {t("console.decision.withdrawMyApproval")}
             </Button>
           ) : null}
           {awaitingKey ? (
             <>
               <Button variant="primary" disabled={!e.canInitialize || !justificationOk} onClick={() => onDecide("initialize")}>
-                Initialize organization
+                {t("console.onboardingDetail.initialize")}
               </Button>
               <Button variant="danger" disabled={!e.canCancel || !justificationOk} onClick={() => onDecide("cancel")}>
-                Cancel request
+                {t("console.onboardingDetail.cancelRequest")}
               </Button>
             </>
           ) : null}
         </div>
-        <ul className="space-y-1 text-help text-muted" aria-label="Why an action may be unavailable">
-          {approveWhy ? <li>Approve is unavailable: {approveWhy}</li> : null}
-          {initializeWhy ? <li>Initialize is unavailable: {initializeWhy}</li> : null}
-          {anyAction && !justificationOk ? (
-            <li>
-              Enter a justification of {MIN_JUSTIFICATION} to {MAX_JUSTIFICATION} characters to enable the decision buttons.
-            </li>
-          ) : null}
-          {!anyAction ? <li>No decision is available for this request{closed ? ", which is closed" : ""}.</li> : null}
+        <ul className="space-y-1 text-help text-muted" aria-label={t("console.decision.whyUnavailable")}>
+          {approveWhy ? <li>{t("console.decision.unavailable.approve", { reason: approveWhy })}</li> : null}
+          {initializeWhy ? <li>{t("console.onboardingDetail.unavailable.initialize", { reason: initializeWhy })}</li> : null}
+          {anyAction && !justificationOk ? <li>{t("console.decision.enterJustification", { min: formatNumber(MIN_JUSTIFICATION), max: formatNumber(MAX_JUSTIFICATION) })}</li> : null}
+          {!anyAction ? <li>{closed ? t("console.onboardingDetail.noDecisionClosed") : t("console.onboardingDetail.noDecision")}</li> : null}
         </ul>
       </Card>
     </>
   );
-}
-
-function prettyJson(value: string): string {
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
 }

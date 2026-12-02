@@ -11,6 +11,8 @@
  * A mode of BrowserDefault uses the browser; a missing preference row means OrganizationDefault.
  */
 
+import { SUPPORTED_LANGUAGES, matchSupportedLanguage, readBrowserLanguages, renderedInterfaceLanguage, type LanguageSource } from "@enterpriseforms/i18n";
+
 export type PreferenceMode = "OrganizationDefault" | "BrowserDefault" | "Explicit";
 
 /** Structured date/time options of a catalog preset: every client formats from the same locale tag and options (never a free-form pattern). */
@@ -51,7 +53,8 @@ export type FormattingCatalogs = {
 
 export type BrowserEnvironment = { timeZone?: string | undefined; languages: readonly string[] };
 
-export const SUPPORTED_LANGUAGES = ["en", "fr", "es", "it", "zh-Hans", "de", "pt", "ar", "hi", "ru"] as const;
+/** The ten supported languages (one list, owned by `packages/i18n`). */
+export { SUPPORTED_LANGUAGES };
 
 /** Invariant fallback when nothing else resolves: Canada-first, unambiguous ISO order, 24-hour clock. */
 export const FALLBACK_SETTINGS: FormattingSettings = {
@@ -83,8 +86,7 @@ export function readBrowserEnvironment(): BrowserEnvironment {
   } catch {
     timeZone = undefined;
   }
-  const languages = typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : navigator.language ? [navigator.language] : [];
-  return { timeZone, languages };
+  return { timeZone, languages: readBrowserLanguages() };
 }
 
 function browserHourCycle(locale: string): "h23" | "h12" {
@@ -96,19 +98,9 @@ function browserHourCycle(locale: string): "h23" | "h12" {
   }
 }
 
+/** The browser's first supported language, else `en` (the single matching rule of `packages/i18n`). */
 function supportedLanguageFor(languages: readonly string[]): string {
-  for (const tag of languages) {
-    const lower = tag.toLowerCase();
-    if (lower.startsWith("zh")) {
-      return "zh-Hans";
-    }
-    const primary = lower.split("-")[0] ?? "";
-    const match = SUPPORTED_LANGUAGES.find((code) => code.toLowerCase() === primary);
-    if (match) {
-      return match;
-    }
-  }
-  return "en";
+  return matchSupportedLanguage(languages);
 }
 
 function specFor(catalogs: FormattingCatalogs | undefined, key: string | null | undefined): DatePresetSpec | undefined {
@@ -200,7 +192,7 @@ export type Formatter = {
   date(value: string | number | Date | null | undefined): string;
   /** A date-only value (`yyyy-MM-dd`) shown with the date preset's order. It is never shifted by any time zone. */
   dateOnly(value: string | null | undefined): string;
-  /** Long human date (weekday, month name) for headings, in the effective zone. */
+  /** Long human date (weekday, month name) for headings, in the effective zone and the rendered interface language (C14 §3.1). */
   longDate(value: string | number | Date): string;
   /** A short calendar label for a chart axis (`yyyy-MM-dd` already in its zone). Never shifted. */
   calendarDate(isoDate: string, style?: "short" | "long"): string;
@@ -268,7 +260,7 @@ export function createFormatter(settings: FormattingSettings): Formatter {
     },
     longDate(value) {
       const date = toDate(value);
-      return date ? build("longDate", { weekday: "long", year: "numeric", month: "long", day: "numeric" }, settings.language).format(date) : EMPTY;
+      return date ? build("longDate", { weekday: "long", year: "numeric", month: "long", day: "numeric" }, renderedInterfaceLanguage(settings.language)).format(date) : EMPTY;
     },
     calendarDate(isoDate, style = "short") {
       const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
@@ -311,6 +303,23 @@ export function zoneOffsetMinutes(timeZone: string, instant: Date): number {
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
   return Math.round((asUtc - Math.floor(instant.getTime() / 1000) * 1000) / 60000);
+}
+
+/**
+ * The localized generic name of a time zone (e.g. "Eastern Time" / « heure de l'Est ») in `language` (default: the rendered
+ * interface language), from the browser's own CLDR data (no service); undefined when the runtime has none. Display only: the stored
+ * value is always the IANA id, which callers show beside the name (C14 §3.3).
+ */
+export function timeZoneGenericName(ianaTimeZoneId: string, language: string = renderedInterfaceLanguage(active.settings.language), instant: Date = new Date()): string | undefined {
+  if (!isValidTimeZone(ianaTimeZoneId)) {
+    return undefined;
+  }
+  try {
+    const part = new Intl.DateTimeFormat(language, { timeZone: ianaTimeZoneId, timeZoneName: "longGeneric" }).formatToParts(instant).find((p) => p.type === "timeZoneName");
+    return part?.value || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Display-only label such as "UTC−05:00" for the offset in force at the reference instant (it changes with DST, so it is never stored). */
@@ -390,3 +399,24 @@ export function subscribeFormatting(listener: () => void): () => void {
 export function getFormattingVersion(): number {
   return version;
 }
+
+/**
+ * Settings before a signed-in user's preferences are known (pre-sign-in pages, loading, a new organization context): the
+ * invariant fallback with the browser's first supported language, so pre-sign-in pages follow the browser (C14 §3.1) and a
+ * browser with no supported language renders English (AC-C14-24).
+ */
+export function browserFallbackSettings(browser: BrowserEnvironment = readBrowserEnvironment()): FormattingSettings {
+  return { ...FALLBACK_SETTINGS, language: supportedLanguageFor(browser.languages) };
+}
+
+/**
+ * The formatting store as the interface-language source of `packages/i18n` (C14 §3.1): the rendered interface language is
+ * derived from the one resolved language preference held here, so there is no second language state. The web app shell binds
+ * it once with `setLanguageSource(formattingLanguageSource)`; plural counts use the shared number formatter.
+ */
+export const formattingLanguageSource: LanguageSource = {
+  getLanguage: () => active.settings.language,
+  subscribe: subscribeFormatting,
+  formatNumber: (value) => active.number(value),
+  formatInstant: (value) => active.instant(value),
+};

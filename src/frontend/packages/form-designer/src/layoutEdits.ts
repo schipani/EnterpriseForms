@@ -1,4 +1,5 @@
 import type { FormLayout, LayoutElement, LayoutRepeat, LayoutSection } from "@enterpriseforms/form-renderer";
+import { t } from "./i18n";
 
 /**
  * Pure, immutable layout edits used by the designer canvas and inspector (unit-tested; no React).
@@ -216,7 +217,7 @@ export function duplicateSection(layout: FormLayout, sectionIndex: number, secti
   if (!section) {
     return layout;
   }
-  const inserted = insertSection(layout, sectionIndex, sectionKey, `${section.title ?? section.sectionKey} (copy)`.slice(0, 200));
+  const inserted = insertSection(layout, sectionIndex, sectionKey, t("formDesigner.section.copyTitle", { title: section.title ?? section.sectionKey }).slice(0, 200));
   return section.description ? updateSection(inserted, sectionIndex + 1, { description: section.description }) : inserted;
 }
 

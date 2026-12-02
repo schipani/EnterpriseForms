@@ -349,7 +349,7 @@ public sealed class C11AccessRequestContractTests
         Assert.True((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
 
         // The awaiter's Rejected outcome for this key's command clears the link, also on a retry.
-        world.CommandRefusal = new AuthorityClientException("STEP_UP_REQUIRED", 422, false, "security command rejected: STEP_UP_REQUIRED");
+        world.CommandRefusal = new AuthorityClientException("STEP_UP_REQUIRED", 422, false, "security command rejected: STEP_UP_REQUIRED") { CommandRejected = true };
         await Assert.ThrowsAsync<AuthorityClientException>(() => world.Handlers.ApproveAsync(As(Owner), submitted.RecordAccessRequestId, new ApproveAccessRequestRequest("Reader", ["first"], UseDevelopmentStepUp: true), null, "approve-0001", Ct));
         Assert.False((await world.Handlers.GetAsync(As(Stranger), submitted.RecordAccessRequestId, Ct)).ApprovalPending);
     }
@@ -739,6 +739,7 @@ public sealed class C11AccessRequestContractTests
                 nameof(IBusinessScope.GetUsersAsync) => Task.FromResult(new List<User> { new() { UserId = Requester, TenantId = Organization, DisplayName = "Riley Requester" } }),
                 nameof(IBusinessScope.FindFormRecordAsync) => Task.FromResult(Records.TryGetValue((Guid)args[1]!, out var form) ? new FormRecord { FormRecordId = (Guid)args[1]!, TenantId = Organization, FormDefinitionId = form } : null),
                 nameof(IBusinessScope.FindFormDefinitionAsync) => Task.FromResult<FormDefinition?>(new FormDefinition { FormDefinitionId = Form, TenantId = Organization, FormDefinitionName = "Inspection" }),
+                nameof(IBusinessScope.GetFormDefinitionTranslationsAsync) => Task.FromResult(new List<FormDefinitionTranslation>()), // C14: form-name translations (none here)
                 nameof(IBusinessScope.FindStagedHeaderAsync) => Task.FromResult<FormRecordRevision?>(new FormRecordRevision { FormRecordId = Record, FormDefinitionId = Form }),
                 nameof(IBusinessScope.GetStagedRowsAsync) => Task.FromResult(new List<ISignedContentRow> { new FieldStringValue { FormRecordId = Record, FieldDefinitionId = Field, FieldValueItemId = Item, StringValue = "a" } }),
                 nameof(IBusinessScope.GetFieldDefinitionsAsync) => Task.FromResult(new List<FieldDefinition> { new() { FieldDefinitionId = Field, FormDefinitionId = Form, FieldKey = "first" } }),

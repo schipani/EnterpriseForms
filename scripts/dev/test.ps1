@@ -103,6 +103,7 @@ try {
     Step '.NET build + unit/architecture/contract tests' {
       InDir $root { dotnet test --solution EnterpriseForms.All.slnx -c Release -- --minimum-expected-tests 10 @report }
     }
+    Step 'Canadian spelling check (C-229)' { InDir $root { python scripts/ci/check_canadian_spelling.py } }
     Step 'Frontend lint + typecheck' { InDir $web { npm run lint; if ($LASTEXITCODE -eq 0) { npm run typecheck } } }
     Step 'Frontend unit tests' { InDir $web { if ($Full) { npm run test } else { npx vitest run --changed --passWithNoTests } } }
   }
@@ -147,8 +148,13 @@ try {
 
   if ($Level -eq 3) {
     # No filters, no skips, clean volumes: the same checks CI runs, in the same order, on the current working tree.
-    Step 'Specifications + integrity vectors' {
-      InDir $root { python scripts/validate-specifications.py --strict; if ($LASTEXITCODE -eq 0) { python scripts/integrity/verify_vectors.py } }
+    Step 'Specifications + Canadian spelling + integrity vectors' {
+      InDir $root {
+        python scripts/validate-specifications.py --strict
+        if ($LASTEXITCODE -eq 0) { python -m unittest scripts/ci/test_check_canadian_spelling.py }
+        if ($LASTEXITCODE -eq 0) { python scripts/ci/check_canadian_spelling.py }
+        if ($LASTEXITCODE -eq 0) { python scripts/integrity/verify_vectors.py }
+      }
     }
     Step '.NET full build + tests + solution-wide floor' {
       InDir $root {

@@ -1,44 +1,33 @@
-import { Badge, Button, Card, DataTable, EmptyState, LoadingBlock, Pager, Select, StatusMessage, TextInput, useDebouncedValue, type DataTableColumn } from "@enterpriseforms/ui";
+import { Badge, Button, Card, DataTable, EmptyState, LoadingBlock, Pager, Select, TextInput, useDebouncedValue, type DataTableColumn } from "@enterpriseforms/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { consoleApi, type OnboardingItem } from "../api/client";
-import { describeError } from "../app/errors";
-import { formatDateTime, type StateTone as StatusTone } from "../app/format";
+import { formatDateTime, formatNumber, type StateTone as StatusTone } from "../app/format";
+import { stateNode } from "../app/labels";
 import { navigate, onboardingPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
+import { lookup, t as currentText, useText } from "../i18n";
 import { PAGE_SIZE, useNarrowViewport } from "./ApprovalsPage";
+import { ErrorStatus } from "./DecisionParts";
 
-export const onboardingStatusFilters: Array<{ value: string; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "needs_approval", label: "Needs approval" },
-  { value: "awaiting_key_custody", label: "Awaiting key provisioning" },
-  { value: "initialized", label: "Initialized" },
-  { value: "closed", label: "Closed" },
-];
-
-export const displayStateLabel: Record<string, string> = {
-  AwaitingApproval: "Awaiting approval",
-  AwaitingKeyProvisioning: "Awaiting key provisioning",
-  Activating: "Activating",
-  Active: "Active",
-  Rejected: "Rejected",
-  Cancelled: "Cancelled",
-  Expired: "Expired",
-};
+/** The onboarding queue's status filters (values are the Authority's filter codes). */
+export const ONBOARDING_STATUS_FILTERS = ["all", "needs_approval", "awaiting_key_custody", "initialized", "closed"] as const;
+const onboardingFilterOptions = (): Array<{ value: string; label: string }> => ONBOARDING_STATUS_FILTERS.map((value) => ({ value, label: lookup(`console.onboarding.filter.${value}`) ?? value }));
 
 export const displayStateTone = (state: string): StatusTone =>
   state === "Active" ? "success" : state === "Rejected" ? "danger" : state === "Cancelled" || state === "Expired" ? "neutral" : state === "Activating" ? "info" : "warning";
 
 /** Progress in words from the Authority's own numbers; the colour only repeats it. */
-export function onboardingChip(item: Pick<OnboardingItem, "displayState" | "approvalsRecorded" | "approvalsRequired" | "approvedByMe">): { text: string; tone: StatusTone } {
+export function onboardingChip(item: Pick<OnboardingItem, "displayState" | "approvalsRecorded" | "approvalsRequired" | "approvedByMe">): { text: ReactNode; tone: StatusTone } {
   if (item.displayState === "AwaitingApproval") {
-    const text = `Approvals ${Number(item.approvalsRecorded)} of ${Number(item.approvalsRequired)}`;
-    return { text: item.approvedByMe ? `${text} · you approved` : text, tone: Number(item.approvalsRecorded) > 0 ? "warning" : "neutral" };
+    const params = { recorded: formatNumber(item.approvalsRecorded), required: formatNumber(item.approvalsRequired) };
+    return { text: item.approvedByMe ? currentText("console.common.approvalsChipYouApproved", params) : currentText("console.common.approvalsChip", params), tone: Number(item.approvalsRecorded) > 0 ? "warning" : "neutral" };
   }
-  return { text: displayStateLabel[item.displayState] ?? item.displayState, tone: displayStateTone(item.displayState) };
+  return { text: stateNode(item.displayState), tone: displayStateTone(item.displayState) };
 }
 
 function OnboardingCard({ r }: { r: OnboardingItem }) {
+  const t = useText();
   const chip = onboardingChip(r);
   return (
     <li>
@@ -47,18 +36,18 @@ function OnboardingCard({ r }: { r: OnboardingItem }) {
           <p className="min-w-0 break-words font-semibold">{r.organizationDisplayName}</p>
           <Badge tone={chip.tone}>{chip.text}</Badge>
         </div>
-        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Owners</dt>
-          <dd>{Number(r.ownerCount)}</dd>
-          <dt className="text-muted">Created by</dt>
+        <dl className="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+          <dt className="break-words text-muted">{t("console.common.owners")}</dt>
+          <dd>{formatNumber(r.ownerCount)}</dd>
+          <dt className="break-words text-muted">{t("console.common.createdBy")}</dt>
           <dd className="break-words">{r.createdByOperatorDisplayName}</dd>
-          <dt className="text-muted">Created</dt>
+          <dt className="break-words text-muted">{t("console.common.created")}</dt>
           <dd>{formatDateTime(r.createdOn)}</dd>
-          <dt className="text-muted">Expires</dt>
+          <dt className="break-words text-muted">{t("console.common.expires")}</dt>
           <dd>{formatDateTime(r.expiresOn)}</dd>
         </dl>
-        <Button variant="secondary" size="sm" className="self-start" aria-label={`Review ${r.organizationDisplayName}`} onClick={() => navigate(onboardingPath(r.requestId))}>
-          Review
+        <Button variant="secondary" size="sm" className="self-start" aria-label={t("console.common.reviewItem", { name: r.organizationDisplayName })} onClick={() => navigate(onboardingPath(r.requestId))}>
+          {t("console.common.review")}
         </Button>
       </Card>
     </li>
@@ -67,10 +56,11 @@ function OnboardingCard({ r }: { r: OnboardingItem }) {
 
 /** PG-074 Onboarding: organization onboarding requests. Paging, search and filtering are the Authority's (server-side, cursor-based). */
 export function OnboardingQueuePage() {
+  const t = useText();
   const { touch, handleError } = useConsoleSession();
   const initial = new URLSearchParams(window.location.search);
   const [search, setSearch] = useState(initial.get("q") ?? "");
-  const [status, setStatus] = useState(onboardingStatusFilters.some((f) => f.value === initial.get("status")) ? initial.get("status")! : "all");
+  const [status, setStatus] = useState<string>((ONBOARDING_STATUS_FILTERS as readonly string[]).includes(initial.get("status") ?? "") ? initial.get("status")! : "all");
   const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
   const q = useDebouncedValue(search.trim());
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -104,14 +94,14 @@ export function OnboardingQueuePage() {
   }, [queue.isError, queue.error, handleError]);
 
   const columns: Array<DataTableColumn<OnboardingItem>> = [
-    { key: "organization", header: "Organization", isRowHeader: true, render: (r) => r.organizationDisplayName },
-    { key: "owners", header: "Owners", render: (r) => Number(r.ownerCount) },
-    { key: "createdBy", header: "Created by", render: (r) => r.createdByOperatorDisplayName },
-    { key: "created", header: "Created", render: (r) => formatDateTime(r.createdOn) },
-    { key: "expires", header: "Expires", render: (r) => formatDateTime(r.expiresOn) },
+    { key: "organization", header: t("console.common.organization"), isRowHeader: true, render: (r) => r.organizationDisplayName },
+    { key: "owners", header: t("console.common.owners"), render: (r) => formatNumber(r.ownerCount) },
+    { key: "createdBy", header: t("console.common.createdBy"), render: (r) => r.createdByOperatorDisplayName },
+    { key: "created", header: t("console.common.created"), render: (r) => formatDateTime(r.createdOn) },
+    { key: "expires", header: t("console.common.expires"), render: (r) => formatDateTime(r.expiresOn) },
     {
       key: "progress",
-      header: "Progress",
+      header: t("console.common.progress"),
       render: (r) => {
         const chip = onboardingChip(r);
         return <Badge tone={chip.tone}>{chip.text}</Badge>;
@@ -119,11 +109,11 @@ export function OnboardingQueuePage() {
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t("console.common.actions"),
       isActions: true,
       render: (r) => (
-        <Button variant="secondary" size="sm" aria-label={`Review ${r.organizationDisplayName}`} onClick={() => navigate(onboardingPath(r.requestId))}>
-          Review
+        <Button variant="secondary" size="sm" aria-label={t("console.common.reviewItem", { name: r.organizationDisplayName })} onClick={() => navigate(onboardingPath(r.requestId))}>
+          {t("console.common.review")}
         </Button>
       ),
     },
@@ -131,58 +121,53 @@ export function OnboardingQueuePage() {
 
   const page = queue.data;
   const total = page ? Number(page.totalCount) : 0;
-  const error = queue.isError ? describeError(queue.error) : null;
   const pageStart = (cursors.length - 1) * PAGE_SIZE + 1;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold">
-            Organization onboarding
+            {t("console.onboarding.heading")}
           </h1>
-          <p className="mt-1 text-sm text-muted">New organizations proposed by Platform Operators. Each request needs approval from two different operators before it can be initialized.</p>
+          <p className="mt-1 text-sm text-muted">{t("console.onboarding.intro")}</p>
         </div>
         <Button variant="primary" onClick={() => navigate("/platform/onboarding/new")}>
-          New organization
+          {t("console.onboarding.newOrganization")}
         </Button>
       </div>
       <div className="grid gap-3 rounded-panel border border-line bg-surface p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <TextInput label="Search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Organization name" maxLength={200} autoComplete="off" />
-        <Select label="Status" value={status} onValueChange={setStatus} options={onboardingStatusFilters} />
+        <TextInput label={t("console.common.search")} type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("console.common.organizationName")} maxLength={200} autoComplete="off" />
+        <Select label={t("console.common.status")} value={status} onValueChange={setStatus} options={onboardingFilterOptions()} />
       </div>
-      {error ? (
-        <StatusMessage
-          tone={error.tone}
-          title={error.title}
-          actions={
-            error.retryable || error.reload ? (
+      {queue.isError ? (
+        <ErrorStatus
+          error={queue.error}
+          action={(view) =>
+            view.retryable || view.reload ? (
               <Button variant="secondary" size="sm" onClick={() => void queue.refetch()}>
-                Try again
+                {t("console.common.tryAgain")}
               </Button>
             ) : undefined
           }
-        >
-          {error.message}
-          {error.reference ? ` Reference ${error.reference}.` : ""}
-        </StatusMessage>
+        />
       ) : null}
-      {queue.isLoading ? <LoadingBlock label="Loading onboarding requests" /> : null}
+      {queue.isLoading ? <LoadingBlock label={t("console.onboarding.loading")} /> : null}
       {page ? (
         <div className="flex flex-col gap-3" aria-busy={queue.isFetching}>
           {page.items.length === 0 ? (
-            <EmptyState title="No onboarding requests match">{status === "all" && !q ? "Create a request with New organization." : "Change the search or status filter."}</EmptyState>
+            <EmptyState title={t("console.onboarding.empty.title")}>{status === "all" && !q ? t("console.onboarding.empty.createHint") : t("console.common.changeSearchOrStatus")}</EmptyState>
           ) : narrow ? (
-            <ul aria-label="Onboarding requests" className="flex list-none flex-col gap-3 p-0">
+            <ul aria-label={t("console.onboarding.listLabel")} className="flex list-none flex-col gap-3 p-0">
               {page.items.map((r) => (
                 <OnboardingCard key={r.requestId} r={r} />
               ))}
             </ul>
           ) : (
-            <DataTable caption="Onboarding requests" columns={columns} rows={page.items} rowKey={(r) => r.requestId} />
+            <DataTable caption={t("console.onboarding.listLabel")} columns={columns} rows={page.items} rowKey={(r) => r.requestId} />
           )}
           <Pager
-            label="Onboarding request pages"
-            noun="requests"
+            label={t("console.onboarding.pagerLabel")}
+            noun={t("console.approvals.pagerNoun")}
             pageStart={page.items.length === 0 ? 0 : pageStart}
             itemCount={page.items.length}
             totalCount={total}

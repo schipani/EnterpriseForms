@@ -304,14 +304,29 @@ public sealed class MembershipProvisioningService(IAuthorityStore store, Operato
         approvalRequirement,
     ];
 
+    /// <summary>C14 (R-CONSOLE-2): the same consequences as codes with parameters (the English list above is a deprecated fallback).</summary>
+    internal static List<CodedText> ConsequenceItems(Domain.Features.Organizations.OrganizationAuthorizationState state, OrganizationMembershipRequest request, CodedText approvalRequirement) =>
+    [
+        CodedText.Of(AuthorityTextCodes.MembershipGranted, ("subjectIdentifier", request.RequestedSubjectIdentifier), ("issuerUri", request.RequestedIssuerUri),
+            ("organizationDisplayName", state.OrganizationDisplayName), ("role", request.RequestedInitialRoleName is null ? "None" : "Designer")),
+        CodedText.Of(AuthorityTextCodes.MembershipIsNotSignIn),
+        CodedText.Of(AuthorityTextCodes.NoOtherAccessGranted),
+        CodedText.Of(AuthorityTextCodes.RequestedByOwner, ("ownerUserId", request.RequestedByAuthorityUserId), ("expiresOn", request.RequestExpiresOn)),
+        approvalRequirement,
+    ];
+
+    /// <summary>C14: the approval requirement of an operator-plane decision as a code.</summary>
+    internal static CodedText RegisteredApproversRequirement(int count, string assuranceMode) =>
+        CodedText.Of(AuthorityTextCodes.ApprovalsRequiredRegisteredApprovers, ("count", count), ("assuranceMode", assuranceMode));
+
     private MembershipApprovalResponse Response(bool dryRun, Domain.Features.Organizations.OrganizationAuthorizationState state, OrganizationMembershipRequest request, string statementJson, string statementSha256,
         AuthorityException? refusal, Guid? commandId, string? commandStatus, bool replayed, Guid correlationId)
     {
         var target = new OperatorOrganizationPrincipal(request.RequestedAuthorityUserId, request.RequestedIssuerUri, request.RequestedSubjectIdentifier, commandId is not null, false, null);
         var consequences = Consequences(state, request, $"Requires {OperatorApprovalVerifier.RequiredApprovals} approvals from distinct registered approvers ({verifier.Assurance}).");
         return new MembershipApprovalResponse(dryRun, refusal is null, refusal?.ErrorCode, refusal?.Detail, request.OrganizationMembershipRequestId, ApprovalKind, state.OrganizationId, state.OrganizationDisplayName, target,
-            request.RequestedInitialRoleName, request.RequestStateName, consequences, statementJson, statementSha256, verifier.Mode, verifier.Assurance, OperatorApprovalVerifier.RequiredApprovals, commandId, commandStatus, replayed,
-            state.AuthorizationRevision, correlationId);
+            request.RequestedInitialRoleName, request.RequestStateName, consequences, statementJson, statementSha256, verifier.Mode, verifier.Assurance, verifier.AssuranceMode, OperatorApprovalVerifier.RequiredApprovals, commandId, commandStatus, replayed,
+            state.AuthorizationRevision, correlationId, ConsequenceItems(state, request, RegisteredApproversRequirement(OperatorApprovalVerifier.RequiredApprovals, verifier.AssuranceMode)));
     }
 
     private sealed record ApprovalRecord(string ApproverId, string ApprovalSha256, DateTimeOffset IssuedOn, DateTimeOffset ExpiresOn);

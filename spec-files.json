@@ -9,8 +9,8 @@
     },
     {
       "path": "CLAUDE.md",
-      "sha256": "49d12d18b59a004f4c4b3ed0273fae8df501daf925da20fff083ea1fcb0cc6ac",
-      "bytes": 286580
+      "sha256": "a4b93735875baf5220a7dd4595e8de0fe7865398d1239ad20d6a56e9bdf488c9",
+      "bytes": 288275
     },
     {
       "path": "ENTERPRISE_SECURITY_REDUNDANCY_AUDIT.md",
@@ -24,8 +24,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "faa9e1b8e8b87980a9c27bb3f67a1d0983d8dc9ce70079f944bac03e72b7a91c",
-      "bytes": 6186
+      "sha256": "c50ca922fe168575fa371bcd585953cbf91392e6461c218d691ae29145d622b5",
+      "bytes": 6605
     },
     {
       "path": "SECURITY_GAP_ASSESSMENT.md",
@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "61aa948aaa5082fb557d82ad5c321be4649cf805e89927c0cea4e8fd51275ac6",
-      "bytes": 21949
+      "sha256": "b65f9d63869e8f8b0ccd34419117bb88e50cb9c1a1ce010b28e02c79ff539b25",
+      "bytes": 22149
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -309,8 +309,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
-      "sha256": "5428f38309d64827e9891f7e7cf5fe45892b6ad5320abbcf8da5a403d2d1dfa4",
-      "bytes": 76451
+      "sha256": "d53db997fb25ff35c5ae561c4fb203481aa4891b025543b937fe10e77e901287",
+      "bytes": 114077
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -418,6 +418,71 @@
       "bytes": 12521
     },
     {
+      "path": "docs/architecture/c14-handoff/be-forms-codes.md",
+      "sha256": "16eb31fa67cdd62c5c7a1f5dabe502b114fe3a9f608888a6b823ea9cabaa2d48",
+      "bytes": 38191
+    },
+    {
+      "path": "docs/architecture/c14-handoff/be-text-codes.md",
+      "sha256": "c6bc3cc11487f5dd8e41d0c87127cbb2bdf512346e5bd25e79818362bc2e854d",
+      "bytes": 162801
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
+      "sha256": "c9b109b9d1ed49f796ebb6c9ed844e2e2f2bc7c2394c497e901a24d6f6751e6b",
+      "bytes": 15120
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-be-text.md",
+      "sha256": "637b2b4a7e8cd626c5793c8b2e529c7004155410882636940cf8b21a276645b5",
+      "bytes": 11850
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-console.md",
+      "sha256": "9024f16d1bede95d6753307d409124fce3c54de2ceb5aac03aeb8be190801093",
+      "bytes": 6176
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-g21.md",
+      "sha256": "ff6016045446df074a0d1b7d4e0ec18872ddfad99105ee64165bb443e3450800",
+      "bytes": 1573
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-i18n.md",
+      "sha256": "b8280ceb3678bfb97717fe37e91f856923a8ab941b7dbc9b2499f1fa29305f25",
+      "bytes": 9977
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-pg036.md",
+      "sha256": "6a0f1b6ac8a6a14164c6f35aa76cba68a929f330470c9f6d9251fdd27a4025b8",
+      "bytes": 7941
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-pw.md",
+      "sha256": "dabd6b886bc783b1796f70b4b1da996309d4b0a50177b12f073988f4cbfdf2af",
+      "bytes": 16564
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-sb.md",
+      "sha256": "3748020f05ee3ab29b7b3b71449ba86fdf51fd7ce62ec5c23c7b278c26d0f50f",
+      "bytes": 1742
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-web-1.md",
+      "sha256": "2b13dcec9d2e2ae162103263f820e908011f89d0a1096151382b89d3a5636a95",
+      "bytes": 4794
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-web-2.md",
+      "sha256": "444a32c42563483727b069390411d63085d984813bedaa1a710ee29d81c1b665",
+      "bytes": 7868
+    },
+    {
+      "path": "docs/architecture/c14-handoff/requests-l-web-3.md",
+      "sha256": "a8b47c967e93ea717a6776a6aee831852a12aac012b7e634e626bb3ac1ba9c4b",
+      "bytes": 6195
+    },
+    {
       "path": "docs/data-lifecycle/PB13_IMPORT_EXPORT_OFFBOARDING_STANDARD.md",
       "sha256": "601d3bd714ada33016c5ad2a39b8d2b2711e112813340a247d45aca2b19790c2",
       "bytes": 6295
@@ -509,8 +574,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "f0acd34f72bdc2e149093da517941523be5bcdf2d16e3ac35d79fed78a2aedee",
-      "bytes": 413336
+      "sha256": "70e73646847f7a2164f754acd82575b7ae93cadb957a60c39b0706ea90328bf0",
+      "bytes": 418034
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -554,13 +619,18 @@
     },
     {
       "path": "docs/dynamic-forms/export-manifest-seal-format.md",
-      "sha256": "16382f2c64c0b108ef6948023bc2c0c6faa1c3ba7ad8f2d8c1e774e554f546b0",
-      "bytes": 11677
+      "sha256": "9b1cf2f97bf6e61d6b8c29729bbbec2853e9af80d122e19f00afa6f31481bcc4",
+      "bytes": 13535
     },
     {
       "path": "docs/dynamic-forms/import-records-format.md",
       "sha256": "f8ffd6ed00f213ed49d230b74815eeac2c6d976be3dfd16276ac564149ef3a00",
       "bytes": 7129
+    },
+    {
+      "path": "docs/dynamic-forms/layout-schema-v3.md",
+      "sha256": "b26cd5c6c5ac7fff90446c10aa939ae8e91a12f24ee115821cdf4b54b45b9b8e",
+      "bytes": 9210
     },
     {
       "path": "docs/dynamic-forms/row-integrity-format.md",
@@ -576,6 +646,11 @@
       "path": "docs/governance/AMENDMENT_GA-IX5-1_OWNER_LED_SECURITY_REVIEW.md",
       "sha256": "56cd0a0205f9d0d754532c5ce28a6df159cc70993f232647970b72c2b55bfe77",
       "bytes": 4619
+    },
+    {
+      "path": "docs/governance/CANADIAN_LANGUAGE_STANDARD.md",
+      "sha256": "5920db2666db9c658250c53eee7b2ee41bfb814a6d76e3116b303a559c935c2c",
+      "bytes": 12148
     },
     {
       "path": "docs/governance/PB12_RELEASE_EVIDENCE_SCHEMA.json",
@@ -594,8 +669,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "f2dfe2c5110b3db3417c86dbe0c43423d8a675b57838e1bd64492aeb926a3ea0",
-      "bytes": 59136
+      "sha256": "6f0c7b260546a8703a478211b8e5332ea300549df032aeb3fd94a95d88fa8a7f",
+      "bytes": 62011
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",
@@ -818,6 +893,11 @@
       "bytes": 18164
     },
     {
+      "path": "docs/security/G21_SIGNED_FORM_METADATA_DESIGN.md",
+      "sha256": "9ee62e9ff575a4b8dabdbdc3d75b437670fd87fb74c586d9f163e7859f8e052f",
+      "bytes": 59860
+    },
+    {
       "path": "docs/security/G22_SESSION_CSRF_HOTFIX.md",
       "sha256": "5f8212b7bd64f7aef0ee75922abdda6e37a34ad80f99c6a2064b9dbe1a98b716",
       "bytes": 5717
@@ -939,8 +1019,8 @@
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
-      "sha256": "187b49d284e967006f82b58a2899a169c2ae07adeae62c96655f15c416c0f1af",
-      "bytes": 72816
+      "sha256": "a0b453e554b59a0649ef398810582a5ae71a6b68182c8d1ac746b1892146f24d",
+      "bytes": 76340
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.md",
@@ -949,8 +1029,8 @@
     },
     {
       "path": "docs/testing/FAST_FEEDBACK_TESTING.md",
-      "sha256": "fac8ffc14ecf0971f62f1f8d3a21e51df987b4ef33b204c630114349fffab521",
-      "bytes": 12370
+      "sha256": "923917680d63d496a76e55c2c23e4df6e859ab266cedf9b574e5875b8c962b2d",
+      "bytes": 12455
     },
     {
       "path": "docs/testing/PB07_REQUEST_UPLOAD_ACCEPTANCE_TESTS.md",
@@ -1049,8 +1129,8 @@
     },
     {
       "path": "docs/ui/UI_CONSISTENCY_STANDARD.md",
-      "sha256": "b7436e4ce49f8828b4f5c4f3eb770658d44a5fb98041f1c7c1a2ba63da01b1fc",
-      "bytes": 14146
+      "sha256": "bc82a1cf2e6bb283e16d0c617e7a33d66345bd5132e7d9207c68ab8e38e7b377",
+      "bytes": 14650
     },
     {
       "path": "docs/ui/c1-designer-rebuild/ACCEPTANCE_TEST_MATRIX.md",
@@ -1128,6 +1208,16 @@
       "bytes": 240063
     },
     {
+      "path": "scripts/ci/canadian-spelling.json",
+      "sha256": "dabfceb219982fd83249642cd02bec2a9c7b9623cca6c02b07c6d2a5e971f132",
+      "bytes": 5619
+    },
+    {
+      "path": "scripts/ci/check_canadian_spelling.py",
+      "sha256": "233c48e44e799a2325e6f3d51b54d9f1c13c20f9f7e15974567ea30f89589e52",
+      "bytes": 12963
+    },
+    {
       "path": "scripts/ci/run_dotnet_tests.py",
       "sha256": "cc86e5ee2797952b2963b08148ce88a13de0051002a9e54cd6742ca786f385f2",
       "bytes": 4779
@@ -1141,6 +1231,11 @@
       "path": "scripts/ci/summarize_trx.py",
       "sha256": "4930175f3aeddcfe285e6d1c53d43cfa487a50dd6702e5c852ca5b299cde4265",
       "bytes": 1750
+    },
+    {
+      "path": "scripts/ci/test_check_canadian_spelling.py",
+      "sha256": "549b264a6348ce233994720428da724bfd5a3077f667f57c86f0096044d2cfe2",
+      "bytes": 7838
     },
     {
       "path": "scripts/ci/test_ignored_sources.py",
@@ -1294,8 +1389,8 @@
     },
     {
       "path": "scripts/dev/test.ps1",
-      "sha256": "da8f49c6166b38c5fd1903c27a015be8db35a2147103fe4a52e4b7d8c3a282c9",
-      "bytes": 13518
+      "sha256": "8521449bfa4ddebc6ca4d28cc1cbc4c66ee20b93e4292f7d7ebaca5c5f7b23ac",
+      "bytes": 13848
     },
     {
       "path": "scripts/dev/wp5b-mutations.py",

@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -51,7 +52,7 @@ public sealed class AccessRequestHandlers(
         // Record-independent validation only (WP-0 Section 5 item 2).
         if (request.RequestedAccessRole is not (RecipientRoleNames.Reader or RecipientRoleNames.Contributor or RecipientRoleNames.Manager))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "requested_access_role must be Reader, Contributor or Manager");
+            throw new BusinessException("INVALID_REQUEST", 422, "requested_access_role must be Reader, Contributor or Manager") { Reason = ErrorReason.Of("REQUESTED_ROLE_INVALID") };
         }
 
         if (request.RequestReasonCode is { } reason && !AccessRequestReasonCodes.All.Contains(reason, StringComparer.Ordinal))
@@ -62,7 +63,7 @@ public sealed class AccessRequestHandlers(
         var now = clock.GetUtcNow();
         if (request.RequestedShareExpiresOn is { } expiry && (expiry <= now.AddHours(1) || expiry > now.AddYears(5)))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "requested_share_expires_on must be between one hour and five years from now");
+            throw new BusinessException("INVALID_REQUEST", 422, "requested_share_expires_on must be between one hour and five years from now") { Reason = ErrorReason.Of("EXPIRY_OUT_OF_RANGE") };
         }
 
         var requestId = CreateFormDefinitionHandler.DeterministicId(context.OrganizationId.ToString("D") + ":" + context.LocalUserId.ToString("D") + ":" + idempotencyKey, "access-request");
@@ -705,9 +706,10 @@ public sealed class AccessRequestHandlers(
             }
 
             var status = IsExpired(r, now) ? AccessRequestStatuses.Closed : r.RequestStatusName;
-            return new AccessRequestResponse(r.RecordAccessRequestId, true, r.FormRecordId, names.GetValueOrDefault(r.FormRecordId), r.RequestedAccessRole, r.RequestedShareExpiresOn, r.RequestReasonCode,
+            var formName = names.GetValueOrDefault(r.FormRecordId);
+            return new AccessRequestResponse(r.RecordAccessRequestId, true, r.FormRecordId, formName?.Name, r.RequestedAccessRole, r.RequestedShareExpiresOn, r.RequestReasonCode,
                 status, status == AccessRequestStatuses.Submitted && r.FulfillingRecordShareId is not null, r.RequestRevision, r.RequestSubmittedOn, r.RequestResolvedOn, null, null,
-                status == AccessRequestStatuses.Fulfilled ? r.FulfillingRecordShareId : null);
+                status == AccessRequestStatuses.Fulfilled ? r.FulfillingRecordShareId : null, formName?.SourceLanguage, formName?.Translations);
         }).ToList();
         return new AccessRequestPageResponse(items, null, access.Truncated);
     }
@@ -730,28 +732,26 @@ public sealed class AccessRequestHandlers(
         return rows.Select(r =>
         {
             var status = IsExpired(r, now) ? AccessRequestStatuses.Closed : r.RequestStatusName;
-            return new AccessRequestResponse(r.RecordAccessRequestId, true, r.FormRecordId, names.GetValueOrDefault(r.FormRecordId), r.RequestedAccessRole, r.RequestedShareExpiresOn, r.RequestReasonCode,
+            var formName = names.GetValueOrDefault(r.FormRecordId);
+            return new AccessRequestResponse(r.RecordAccessRequestId, true, r.FormRecordId, formName?.Name, r.RequestedAccessRole, r.RequestedShareExpiresOn, r.RequestReasonCode,
                 status, status == AccessRequestStatuses.Submitted && r.FulfillingRecordShareId is not null, r.RequestRevision, r.RequestSubmittedOn, r.RequestResolvedOn,
-                r.RequesterUserId, people.GetValueOrDefault(r.RequesterUserId), r.FulfillingRecordShareId);
+                r.RequesterUserId, people.GetValueOrDefault(r.RequesterUserId), r.FulfillingRecordShareId, formName?.SourceLanguage, formName?.Translations);
         }).ToList();
     }
 
-    private async Task<Dictionary<Guid, string?>> FormNamesAsync(RequestContext context, IEnumerable<Guid> formRecordIds, CancellationToken cancellationToken)
+    /// <summary>Form names (with language and translations, C14) of the given records only (the caller's visible requests).</summary>
+    private async Task<Dictionary<Guid, RecordFormName?>> FormNamesAsync(RequestContext context, IEnumerable<Guid> formRecordIds, CancellationToken cancellationToken)
     {
-        var names = new Dictionary<Guid, string?>();
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var recordId in formRecordIds.Distinct())
-        {
-            var record = await scope.FindFormRecordAsync(context.OrganizationId, recordId, cancellationToken).ConfigureAwait(false);
-            names[recordId] = record is null ? null : (await scope.FindFormDefinitionAsync(context.OrganizationId, record.FormDefinitionId, cancellationToken).ConfigureAwait(false))?.FormDefinitionName;
-        }
-
-        return names;
+        return await FormNameLocalization.ForRecordsAsync(scope, context.OrganizationId, formRecordIds, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The awaiter's Rejected outcome (AuthorityCommandAwaiter): the command under this key was rejected, so nothing was granted under it.</summary>
+    /// <summary>
+    /// The awaiter's Rejected outcome (AuthorityCommandAwaiter): the command under this key was rejected, so nothing was granted under it.
+    /// C14 (AC-C14-04/-06): recognized by its typed flag, never by the exception's message text.
+    /// </summary>
     private static bool IsCommandRejected(AuthorityClientException ex) =>
-        ex is { HttpStatusCode: 422, Retryable: false } && ex.Message.StartsWith("security command rejected", StringComparison.Ordinal);
+        ex is { CommandRejected: true, HttpStatusCode: 422, Retryable: false };
 
     /// <summary>The approval's identity: request, approver, client key, If-Match revision and body (expiry normalized to UTC; review C11-R4 #4, #6).</summary>
     internal static string ApprovalDigest(Guid recordAccessRequestId, Guid approverUserId, string idempotencyKey, ApproveAccessRequestRequest request, long? expectedShareRevision) =>

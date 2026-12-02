@@ -515,8 +515,13 @@ export interface components {
             refusalDetail: null | string;
             statementSha256: string;
             evidenceAssurance: string;
+            evidenceAssuranceMode: null | string;
             /** Format: uuid */
             correlationId: string;
+        };
+        CodedText: {
+            code: string;
+            parameters: Record<string, never>;
         };
         ConsoleSessionView: {
             /** Format: uuid */
@@ -530,12 +535,17 @@ export interface components {
             activeOperatorCount: number | string;
             authenticationMode: string;
             evidenceAssurance: string;
+            evidenceAssuranceMode: null | string;
             environmentNotice: string;
             csrfToken: string;
             /** Format: date-time */
             idleExpiresOn: string;
             /** Format: date-time */
             absoluteExpiresOn: string;
+            /** @default SyntheticDevelopment */
+            authenticationModeCode: string;
+            /** @default DEVELOPMENT_OPERATORS_SYNTHETIC */
+            environmentNoticeCode: string;
         };
         DevelopmentLoginRequest: {
             subjectIdentifier: string;
@@ -544,6 +554,10 @@ export interface components {
             operators: components["schemas"]["DevelopmentOperatorOption"][];
             authenticationMode: string;
             environmentNotice: string;
+            /** @default SyntheticDevelopment */
+            authenticationModeCode: string;
+            /** @default DEVELOPMENT_OPERATORS_SYNTHETIC */
+            environmentNoticeCode: string;
         };
         DevelopmentOperatorOption: {
             subjectIdentifier: string;
@@ -649,6 +663,7 @@ export interface components {
             replayed: boolean;
             /** Format: uuid */
             correlationId: string;
+            warningItems?: null | components["schemas"]["CodedText"][];
         };
         OrganizationOnboardingDecisionResponse: {
             dryRun: boolean;
@@ -674,6 +689,7 @@ export interface components {
             archiveState: null | string;
             replayed: boolean;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
         };
@@ -721,6 +737,7 @@ export interface components {
             /** Format: int64 */
             rowRevision: number | string;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
         };
@@ -739,6 +756,7 @@ export interface components {
             keyName: string;
             status: string;
             detail: null | string;
+            detailCode?: null | string;
         };
         OrganizationOnboardingListItem: {
             /** Format: uuid */
@@ -781,6 +799,7 @@ export interface components {
             status: string;
             approvedIdentityIssuers: string[];
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
         };
@@ -846,6 +865,7 @@ export interface components {
             /** Format: int64 */
             rowRevision: number | string;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
         };
@@ -859,6 +879,7 @@ export interface components {
             replayed: boolean;
             /** Format: uuid */
             correlationId: string;
+            warningItems?: null | components["schemas"]["CodedText"][];
         };
         OwnerRecoveryDecisionResponse: {
             dryRun: boolean;
@@ -884,6 +905,7 @@ export interface components {
             archiveState: null | string;
             replayed: boolean;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
         };
@@ -972,6 +994,7 @@ export interface components {
             /** Format: int64 */
             waitingPeriodSeconds: number | string;
             approvalAssurance: string;
+            approvalAssuranceMode: string;
             /** Format: uuid */
             correlationId: string;
         };
@@ -1064,6 +1087,7 @@ export interface components {
             evidenceAssurance: string;
             /** Format: uuid */
             correlationId: string;
+            evidenceAssuranceMode?: null | string;
         };
         PlatformMembershipRequestDetail: {
             request: components["schemas"]["PlatformMembershipRequestItem"];
@@ -1078,6 +1102,8 @@ export interface components {
             evidenceAssurance: string;
             /** Format: uuid */
             correlationId: string;
+            consequenceItems?: null | components["schemas"]["CodedText"][];
+            evidenceAssuranceMode?: null | string;
         };
         PlatformMembershipRequestItem: {
             /** Format: uuid */
@@ -1111,6 +1137,7 @@ export interface components {
             evidenceAssurance: string;
             /** Format: uuid */
             correlationId: string;
+            evidenceAssuranceMode?: null | string;
         };
         PlatformOperatorProfile: {
             operator: components["schemas"]["PlatformOperatorSummary"];
@@ -1122,6 +1149,7 @@ export interface components {
             journal: components["schemas"]["PlatformJournalStatus"];
             /** Format: uuid */
             correlationId: string;
+            evidenceAssuranceMode?: null | string;
         };
         PlatformOperatorSummary: {
             /** Format: uuid */

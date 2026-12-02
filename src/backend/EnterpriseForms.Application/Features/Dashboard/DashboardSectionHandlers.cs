@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Features.FormRecords.Ports;
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Paging;
@@ -20,6 +21,9 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
 {
     public const string RecordScopeStatement = "Counts cover every top-level record you can discover. Status and dates are listing details from the application database; opening a record verifies it.";
 
+    /// <summary>C14: the code of <see cref="RecordScopeStatement"/> (the client renders it; the English is a deprecated fallback).</summary>
+    public const string RecordScopeStatementCode = "DASHBOARD_RECORD_SCOPE";
+
     public static readonly IReadOnlyList<string> UploadStatusGroups = ["InProgress", "Completed", "Failed", "Cancelled"];
 
     public static readonly IReadOnlyList<string> FormAccessFilters = ["create", "design"];
@@ -41,7 +45,7 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
         "Completed" => [UploadSessionStates.Committed],
         "Failed" => [UploadSessionStates.Rejected, UploadSessionStates.Failed],
         "Cancelled" => [UploadSessionStates.Cancelled, UploadSessionStates.Expired],
-        _ => throw new BusinessException("INVALID_REQUEST", 422, "unknown upload status"),
+        _ => throw new BusinessException("INVALID_REQUEST", 422, "unknown upload status") { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", "uploadStatus") },
     };
 
     public async Task<DashboardRecordStatisticsResponse> RecordStatisticsAsync(RequestContext context, int? periodDays, string? timeZoneId, CancellationToken cancellationToken)
@@ -80,7 +84,7 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
         var archived = topLevel.Count(r => r.RecordStatus == "Archived");
         return new DashboardRecordStatisticsResponse(topLevel.Count, draft, sent, archived, topLevel.Count - draft - sent - archived, unavailable, plan.PeriodDays, plan.TimeZoneId,
             Enumerable.Range(0, plan.BucketCount).Select(i => new RecordActivityBucketResponse(plan.BucketStartDate(i), plan.BucketDayCount, created[i], submitted[i])).ToList(),
-            authorized.AuthorizationRevision, RecordScopeStatement);
+            authorized.AuthorizationRevision, RecordScopeStatement, RecordScopeStatementCode);
     }
 
     public async Task<DashboardUploadStatisticsResponse> UploadStatisticsAsync(RequestContext context, int? periodDays, string? timeZoneId, CancellationToken cancellationToken)
@@ -149,7 +153,7 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
             categories = await scope.GetActorAuditCategoriesAsync(context.OrganizationId, context.LocalUserId, cancellationToken).ConfigureAwait(false);
         }
 
-        var items = page.Items.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, context.DisplayName, e.EventDescription, e.CorrelationIdentifier, e.FileAttachmentId, e.TargetEntityId)).ToList();
+        var items = page.Items.Select(e => new AuditEventResponse(e.AuditEventId, e.EventOccurredOn, e.EventCategory, e.EventAction, e.EventOutcome, e.ActorUserId, context.DisplayName, e.EventDescription, e.CorrelationIdentifier, e.FileAttachmentId, e.TargetEntityId, SharedEditClassifier.Of(e))).ToList();
         var (next, previous) = OffsetPageCursor.Links(cursors, context, digest, offset, items.Count, size, page.TotalCount);
         return new DashboardActivityPageResponse(items, page.TotalCount, page.TotalCount == 0 ? 0 : offset + 1, size, next, previous, categories);
     }
@@ -158,8 +162,8 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
     {
         ArgumentNullException.ThrowIfNull(context);
         var text = NormalizeText(search, 120);
-        var accessFilter = Allowed(access, FormAccessFilters, "form access filter");
-        var statusFilter = Allowed(status, FormStatusFilters, "form status filter");
+        var accessFilter = Allowed(access, FormAccessFilters, "formAccess", "form access filter");
+        var statusFilter = Allowed(status, FormStatusFilters, "formStatus", "form status filter");
         var size = OffsetPageCursor.ClampPageSize(pageSize);
         var digest = OffsetPageCursor.Digest("dashboard-forms", text, accessFilter, statusFilter, size);
         var offset = OffsetPageCursor.DecodeOffset(cursors, continuationToken, context, digest);
@@ -186,17 +190,17 @@ public sealed class DashboardSectionHandlers(IBusinessStore store, IAuthorizatio
         }
 
         var trimmed = text.Trim();
-        return trimmed.Length <= maximumLength ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long");
+        return trimmed.Length <= maximumLength ? trimmed : throw new BusinessException("INVALID_REQUEST", 422, "search text is too long") { Reason = ErrorReason.Of("SEARCH_TEXT_TOO_LONG").Number("maxLength", maximumLength) };
     }
 
-    private static string? Allowed(string? value, IReadOnlyList<string> allowed, string name) =>
-        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name);
+    private static string? Allowed(string? value, IReadOnlyList<string> allowed, string filter, string name) =>
+        string.IsNullOrWhiteSpace(value) ? null : allowed.Contains(value.Trim()) ? value.Trim() : throw new BusinessException("INVALID_REQUEST", 422, "unknown " + name) { Reason = ErrorReason.Of("FILTER_VALUE_INVALID").Code("filter", filter) };
 
     private static void RequireRange(DateTimeOffset? from, DateTimeOffset? before)
     {
         if (from is { } f && before is { } b && b <= f)
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "the end date must be after the start date");
+            throw new BusinessException("INVALID_REQUEST", 422, "the end date must be after the start date") { Reason = ErrorReason.Of("PERIOD_END_BEFORE_START") };
         }
     }
 }

@@ -1,25 +1,24 @@
 import type { ImportCollisionGroupResponse, ImportJobResponse, ImportRowIssueResponse } from "@enterpriseforms/api-client";
 import { IMPORT_REPORT_PATH, resolvePath, useApi } from "@enterpriseforms/app-runtime";
-import { Button, Card, Checkbox, DataTable, RadioGroup, StatusMessage } from "@enterpriseforms/ui";
+import { Button, Card, Checkbox, DataTable, RadioGroup, StatusMessage, useFormatter } from "@enterpriseforms/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { IMPORT_PAUSE_STATEMENT, IMPORT_REPORT_LABELS, importErrorMessage, importIssueText, importOutcomeLabel } from "../model/importText";
+import { useText } from "../i18n";
+import { importCollisionText, importErrorMessage, importIssueText, importOutcomeLabel, importPauseStatement } from "../model/importText";
 
-const COLLISION_TEXT: Record<string, string> = {
-  Ledger: "Already imported earlier (same source record key)",
-  WithinSource: "Repeated within this file (same source record key)",
-  SourceReupload: "This file was imported before",
-};
+/** An approval lasts 24 hours (WP-0 §3.9). */
+const APPROVAL_HOURS = 24;
 
 /** A report link: a browser-native download with the session cookie (no-store, attachment; the server rechecks session and permission). */
 export function ImportReportLinks({ job }: { job: ImportJobResponse }) {
+  const t = useText();
   if (job.availableReports.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label="Reports">
+    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm" aria-label={t("imports.report.list")}>
       {job.availableReports.map((kind) => (
         <li key={kind}>
           <a href={resolvePath(IMPORT_REPORT_PATH, { importJobId: job.importJobId, reportKind: kind })} download className="inline-flex min-h-11 items-center underline underline-offset-4">
-            Download the {(IMPORT_REPORT_LABELS[kind] ?? kind).toLowerCase()}
+            {kind === "DryRun" ? t("imports.report.downloadDryRun") : kind === "Execution" ? t("imports.report.downloadExecution") : t("imports.report.downloadOther", { kind })}
           </a>
         </li>
       ))}
@@ -29,19 +28,21 @@ export function ImportReportLinks({ job }: { job: ImportJobResponse }) {
 
 /** The dry-run summary counts (business-derived validation; nothing is created by a dry run). */
 export function DryRunSummary({ job }: { job: ImportJobResponse }) {
+  const t = useText();
+  const formatter = useFormatter();
   const items: [string, number | string][] = [
-    ["Records in the file", job.itemCount],
-    ["Ready to import", job.validItemCount],
-    ["With errors (not imported)", job.errorItemCount],
-    ["Left out", job.excludedItemCount],
-    ["Document versions", job.documentEntryCount],
+    [t("imports.summary.items"), job.itemCount],
+    [t("imports.summary.valid"), job.validItemCount],
+    [t("imports.summary.errors"), job.errorItemCount],
+    [t("imports.summary.excluded"), job.excludedItemCount],
+    [t("imports.summary.documents"), job.documentEntryCount],
   ];
   return (
     <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-5">
       {items.map(([label, value]) => (
         <div key={label}>
           <dt className="text-muted">{label}</dt>
-          <dd className="font-semibold">{String(value)}</dd>
+          <dd className="font-semibold">{formatter.number(value)}</dd>
         </div>
       ))}
     </dl>
@@ -49,21 +50,22 @@ export function DryRunSummary({ job }: { job: ImportJobResponse }) {
 }
 
 export function RowIssuesTable({ issues, total }: { issues: ImportRowIssueResponse[]; total: number }) {
+  const t = useText();
   if (issues.length === 0) {
-    return <p className="text-sm text-muted">No row has an issue.</p>;
+    return <p className="text-sm text-muted">{t("imports.issues.none")}</p>;
   }
   return (
     <>
       <DataTable
-        caption="Rows with issues (codes only; values are never shown)"
+        caption={t("imports.issues.caption")}
         rowKey={(row) => `${String(row.rowNumber)}:${row.itemPath}`}
         rows={issues}
         columns={[
-          { key: "row", header: "Row", isRowHeader: true, render: (row) => `${String(row.rowNumber)}${row.itemPath && row.itemPath !== String(row.rowNumber) ? ` (${row.itemPath})` : ""}` },
-          { key: "outcome", header: "Outcome", render: (row) => importOutcomeLabel(row.outcome) },
+          { key: "row", header: t("imports.issues.row"), isRowHeader: true, render: (row) => (row.itemPath && row.itemPath !== String(row.rowNumber) ? t("imports.issues.rowWithPath", { row: String(row.rowNumber), path: row.itemPath }) : String(row.rowNumber)) },
+          { key: "outcome", header: t("imports.issues.outcome"), render: (row) => importOutcomeLabel(row.outcome) },
           {
             key: "issues",
-            header: "Issues",
+            header: t("imports.issues.issues"),
             render: (row) => (
               <ul className="list-disc pl-4">
                 {row.codes.map((code) => (
@@ -72,11 +74,11 @@ export function RowIssuesTable({ issues, total }: { issues: ImportRowIssueRespon
               </ul>
             ),
           },
-          { key: "fields", header: "Fields", render: (row) => (row.fieldKeys.length > 0 ? row.fieldKeys.join(", ") : "—") },
-          { key: "columns", header: "Source columns", render: (row) => (row.columnIndexes.length > 0 ? row.columnIndexes.map((index) => `column ${Number(index) + 1}`).join(", ") : "—") },
+          { key: "fields", header: t("imports.issues.fields"), render: (row) => (row.fieldKeys.length > 0 ? row.fieldKeys.join(", ") : "—") },
+          { key: "columns", header: t("imports.issues.columns"), render: (row) => (row.columnIndexes.length > 0 ? row.columnIndexes.map((index) => t("imports.issues.column", { number: Number(index) + 1 })).join(", ") : "—") },
         ]}
       />
-      {total > issues.length ? <p className="text-sm text-muted">The first {issues.length} rows with issues are shown. The dry-run report lists every row.</p> : null}
+      {total > issues.length ? <p className="text-sm text-muted">{t("imports.issues.firstShown", { count: issues.length })}</p> : null}
     </>
   );
 }
@@ -101,6 +103,7 @@ export function ImportReviewStep({
   onError?: () => void;
 }) {
   const api = useApi();
+  const t = useText();
   const [choices, setChoices] = useState<Record<string, string>>(() => Object.fromEntries(job.collisionGroups.filter((group) => group.choice).map((group) => [String(group.collisionGroup), group.choice!])));
   const [stepUp, setStepUp] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -132,22 +135,22 @@ export function ImportReviewStep({
   return (
     <div className="flex flex-col gap-4">
       <Card
-        title="Dry-run results"
+        title={t("imports.review.resultsTitle")}
         actions={
           <Button size="sm" variant="secondary" onClick={onChangeMapping}>
-            Change the mapping
+            {t("imports.dryRun.changeMapping")}
           </Button>
         }
       >
-        <p className="text-sm">The dry run checked every record exactly as if it were entered by hand, and created nothing.</p>
+        <p className="text-sm">{t("imports.review.resultsText")}</p>
         <DryRunSummary job={job} />
         <RowIssuesTable issues={job.rowIssues} total={Math.max(issueTotal, job.rowIssues.length)} />
         <ImportReportLinks job={job} />
       </Card>
 
       {job.collisionGroups.length > 0 ? (
-        <Card title={`Possible duplicates (${job.collisionGroups.length})`}>
-          <p className="text-sm">Choose for each group: leave the rows out, or import them as new records. Existing records are never changed or merged.</p>
+        <Card title={t("imports.duplicates.title", { count: job.collisionGroups.length })}>
+          <p className="text-sm">{t("imports.duplicates.text")}</p>
           <ol className="flex flex-col gap-3">
             {job.collisionGroups.map((group) => (
               <CollisionChoice key={String(group.collisionGroup)} group={group} value={choices[String(group.collisionGroup)]} onChange={(choice) => setChoices((current) => ({ ...current, [String(group.collisionGroup)]: choice }))} />
@@ -155,34 +158,32 @@ export function ImportReviewStep({
           </ol>
           <div>
             <Button busy={resolve.isPending} disabled={!allChosen || resolve.isPending} onClick={() => resolve.mutate()}>
-              Save the duplicate choices
+              {t("imports.duplicates.save")}
             </Button>
           </div>
-          {reviewRequired && unresolved.length > 0 ? <p className="text-sm text-muted">{unresolved.length} {unresolved.length === 1 ? "group needs" : "groups need"} a saved choice before you can approve.</p> : null}
+          {reviewRequired && unresolved.length > 0 ? <p className="text-sm text-muted">{t("imports.duplicates.unresolved", { count: unresolved.length })}</p> : null}
         </Card>
       ) : null}
 
-      <Card title="Approve the import">
+      <Card title={t("imports.approve.title")}>
         <div className="flex flex-col gap-3">
           <ul className="list-disc space-y-1 pl-5 text-sm">
-            <li>
-              {valid} {valid === 1 ? "record" : "records"} will be created as drafts in the form&apos;s current version, owned by {job.ownerSubjectKind === "Team" ? "the team you chose" : "you"}. Rows with errors are not imported.
-            </li>
-            <li>The approval is bound to this file, this mapping and this dry run. If the form is published again, the import stops and needs a new dry run.</li>
-            <li>The approval lasts 24 hours. Records already committed stay committed if the import stops or is cancelled; nothing is rolled back.</li>
-            <li>{IMPORT_PAUSE_STATEMENT}</li>
+            <li>{job.ownerSubjectKind === "Team" ? t("imports.approve.willCreateTeam", { count: valid }) : t("imports.approve.willCreateUser", { count: valid })}</li>
+            <li>{t("imports.approve.bound")}</li>
+            <li>{t("imports.approve.lasts", { count: APPROVAL_HOURS })}</li>
+            <li>{importPauseStatement()}</li>
           </ul>
           <Checkbox
-            label="Confirm with the development-only step-up"
+            label={t("imports.approve.stepUp")}
             checked={stepUp}
             onCheckedChange={setStepUp}
-            helpText="Approving an import needs a fresh passkey confirmation. This synthetic stand-in exists only in local development and test; elsewhere the authority refuses the approval until passkey step-up is available."
+            helpText={t("imports.approve.stepUpHelp")}
           />
-          {valid === 0 ? <p className="text-sm text-muted">No record is ready to import. Change the mapping or the file.</p> : null}
-          {reviewRequired ? <p className="text-sm text-muted">Save a choice for every possible duplicate first.</p> : null}
+          {valid === 0 ? <p className="text-sm text-muted">{t("imports.approve.nothingReady")}</p> : null}
+          {reviewRequired ? <p className="text-sm text-muted">{t("imports.approve.saveChoicesFirst")}</p> : null}
           <div>
             <Button busy={approve.isPending} disabled={!canApprove || approve.isPending} onClick={() => approve.mutate()}>
-              Approve and start the import
+              {t("imports.approve.approve")}
             </Button>
           </div>
           {failure ? (
@@ -199,16 +200,17 @@ export function ImportReviewStep({
 }
 
 function CollisionChoice({ group, value, onChange }: { group: ImportCollisionGroupResponse; value: string | undefined; onChange: (choice: string) => void }) {
+  const t = useText();
   const rows = group.rowNumbers.map(String).join(", ");
   return (
     <li className="rounded-control border border-line p-3">
       <RadioGroup
-        legend={`Group ${String(group.collisionGroup)}: ${COLLISION_TEXT[group.collisionKind] ?? group.collisionKind}; rows ${rows}`}
+        legend={t("imports.duplicates.groupLegend", { group: String(group.collisionGroup), kind: importCollisionText(group.collisionKind), rows })}
         value={value}
         onValueChange={onChange}
         options={[
-          { value: "Exclude", label: "Leave these rows out" },
-          { value: "ImportAsNew", label: "Import them as new records" },
+          { value: "Exclude", label: t("imports.duplicates.exclude") },
+          { value: "ImportAsNew", label: t("imports.duplicates.importAsNew") },
         ]}
       />
     </li>

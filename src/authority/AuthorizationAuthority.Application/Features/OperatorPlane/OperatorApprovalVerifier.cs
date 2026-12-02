@@ -52,6 +52,13 @@ public sealed class OperatorApprovalVerifier
     public const string SyntheticMode = "SyntheticDevelopment";
     public const string SyntheticAssurance = "SyntheticDevelopment (development-only approver keys; not two-human approval evidence)";
     public const string UnavailableAssurance = "None (dual-controlled operator approval is not available in this environment)";
+
+    /// <summary>C14: the stable mode of <see cref="SyntheticAssurance"/> (rendered by the client; never derived from the English).</summary>
+    public const string SyntheticAssuranceMode = AssuranceModes.SyntheticDevelopment;
+
+    /// <summary>C14: the stable mode of <see cref="UnavailableAssurance"/>.</summary>
+    public const string UnavailableAssuranceMode = AssuranceModes.None;
+
     public const int RequiredApprovals = 2;
     private static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
 
@@ -71,6 +78,9 @@ public sealed class OperatorApprovalVerifier
     public bool Operational => Mode == SyntheticMode;
 
     public string Assurance => Operational ? SyntheticAssurance : UnavailableAssurance;
+
+    /// <summary>C14: the stable mode of <see cref="Assurance"/>.</summary>
+    public string AssuranceMode => Operational ? SyntheticAssuranceMode : UnavailableAssuranceMode;
 
     public int MaxApprovalLifetimeSeconds { get; }
 

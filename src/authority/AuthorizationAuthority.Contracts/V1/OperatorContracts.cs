@@ -144,6 +144,7 @@ public sealed record OperatorSecurityAdministratorStatus(
     string ApprovalMode,
     bool ApprovalsOperational,
     string ApprovalAssurance,
+    string ApprovalAssuranceMode,
     int RequiredApprovals,
     int MaxApprovalLifetimeSeconds,
     IReadOnlyList<OperatorOrganizationPrincipal> Members,
@@ -168,10 +169,11 @@ public sealed record SecurityAdministratorProvisioningResponse(
     string ApprovalStatementSha256,
     string ApprovalMode,
     string ApprovalAssurance,
+    string ApprovalAssuranceMode,
     int RequiredApprovals,
     int MaxApprovalLifetimeSeconds,
     Guid? SecurityCommandId,
     string? CommandStatus,
     bool Replayed,
     long AuthorizationRevision,
-    Guid CorrelationId);
+    Guid CorrelationId, IReadOnlyList<CodedText>? ConsequenceItems = null);

@@ -22,7 +22,7 @@ public sealed class TransferOwnershipHandler(IBusinessStore store, IAuthorizatio
         ArgumentNullException.ThrowIfNull(request);
         if ((request.NewOwnerUserId is null) == (request.NewOwnerTeamId is null) || string.IsNullOrWhiteSpace(request.TransferReason))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "exactly one new owner and a transfer reason are required");
+            throw new BusinessException("INVALID_REQUEST", 422, "exactly one new owner and a transfer reason are required") { Reason = ErrorReason.Of("NEW_OWNER_AND_REASON_REQUIRED") };
         }
 
         var user = context.ToDelegatedUser();

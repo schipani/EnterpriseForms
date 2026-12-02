@@ -1,7 +1,9 @@
 import type { FieldElement, FormLayout, LayoutRepeat, LayoutSection } from "./layout";
 import { cascadeDependentClears, defaultSelection } from "./options";
 import { evaluateRuleStates, splitSelection, type FieldRuleState } from "./rules";
-import { ruleFieldsOf, validateElement, valuesById, type ErrorMap, type RendererField, type ValueMap } from "./validation";
+import { getActiveFormatter } from "@enterpriseforms/ui";
+import { messageTextFor, ruleFieldsOf, validateElement, validateValues, valuesById, type ErrorMap, type RendererField, type ValueMap } from "./validation";
+import { validationText } from "./validationCatalog";
 
 /**
  * Repeating sections (Phase C3) on the client: entry state, defaults, per-entry rules, validation, the request payload and
@@ -120,21 +122,27 @@ export function occurrenceErrorKey(groupKey: string, index: number, fieldKey: st
   return `${groupKey}[${index + 1}].${fieldKey}`;
 }
 
-/** Entry counts and every entry's fields, keyed like the server (section errors under the group key). */
-export function validateGroups(layout: FormLayout, fields: readonly RendererField[], topValues: ValueMap, groups: GroupValueMap, infos: readonly GroupInfo[], scope: "create" | "edit" = "create", applyRules = true): ErrorMap {
+/**
+ * Entry counts and every entry's fields, keyed like the server (section errors under the group key). Messages are in the form
+ * display language (`language`; default: the viewer's default display language for the layout).
+ */
+export function validateGroups(layout: FormLayout, fields: readonly RendererField[], topValues: ValueMap, groups: GroupValueMap, infos: readonly GroupInfo[], scope: "create" | "edit" = "create", applyRules = true, language?: string): ErrorMap {
   const errors: ErrorMap = {};
   const byId = new Map(fields.map((field) => [field.fieldDefinitionId, field]));
+  const text = messageTextFor(layout, fields, language);
+  const formatter = getActiveFormatter();
+  const say = (key: "entriesMinimum" | "entriesMaximum", title: string, count: number) => validationText(text.displayLanguage, key, { title, count, countText: formatter.number(count) }).text;
   for (const section of repeatingSections(layout)) {
     const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId);
     if (!groupKey) {
       continue;
     }
     const entries = groups[groupKey] ?? [];
-    const title = section.title ?? groupKey;
+    const title = text.sectionTitle(section)?.text ?? groupKey;
     if (entries.length < section.repeat.minOccurrences) {
-      errors[groupKey] = `${title} needs at least ${section.repeat.minOccurrences} ${section.repeat.minOccurrences === 1 ? "entry" : "entries"}`;
+      errors[groupKey] = say("entriesMinimum", title, section.repeat.minOccurrences);
     } else if (entries.length > section.repeat.maxOccurrences) {
-      errors[groupKey] = `${title} allows at most ${section.repeat.maxOccurrences} ${section.repeat.maxOccurrences === 1 ? "entry" : "entries"}`;
+      errors[groupKey] = say("entriesMaximum", title, section.repeat.maxOccurrences);
     }
     entries.forEach((entry, index) => {
       const states = occurrenceRuleStates(layout, section, fields, topValues, entry, applyRules);
@@ -142,9 +150,9 @@ export function validateGroups(layout: FormLayout, fields: readonly RendererFiel
       for (const element of fieldElementsOf(section)) {
         const field = byId.get(element.fieldDefinitionId);
         const requireMissing = scope === "create" || entry.formRecordGroupId === null || (field !== undefined && field.fieldKey in entry.values);
-        const message = field ? validateElement(element, field, scopeValues, states.get(element.fieldDefinitionId), requireMissing, applyRules, byId) : undefined;
+        const message = field ? validateElement(element, field, scopeValues, states.get(element.fieldDefinitionId), requireMissing, applyRules, byId, text) : undefined;
         if (message && field) {
-          errors[occurrenceErrorKey(groupKey, index, field.fieldKey)] = `${message} (entry ${index + 1})`;
+          errors[occurrenceErrorKey(groupKey, index, field.fieldKey)] = validationText(text.displayLanguage, "inEntry", { message, number: formatter.number(index + 1) }).text;
         }
       }
     });
@@ -241,4 +249,12 @@ export function moveOccurrence(entries: readonly OccurrenceState[], index: numbe
   const next = [...entries];
   [next[index], next[target]] = [next[target]!, next[index]!];
   return next;
+}
+
+/**
+ * Every client validation of a record in one call (record-level fields and repeating sections), in the form display
+ * `language`. Pages re-run it when the viewer switches the form display language so a message shown is never in a stale language.
+ */
+export function validateAll(layout: FormLayout, fields: readonly RendererField[], values: ValueMap, groups: GroupValueMap, infos: readonly GroupInfo[], scope: "create" | "edit", applyRules: boolean, language: string): ErrorMap {
+  return { ...validateValues(layout, fields, values, scope, { applyRules, language }), ...validateGroups(layout, fields, values, groups, infos, scope, applyRules, language) };
 }

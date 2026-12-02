@@ -185,7 +185,7 @@ test.describe("Phase C6 unified My Records search", () => {
       return route.fulfill({ status: 500, contentType: "application/problem+json", body: JSON.stringify({ type: "https://enterpriseforms.invalid/problems/internal", title: "INTERNAL_ERROR", status: 500, detail: "internal error", correlation_id: "01a00000-0000-7000-8000-000000000099" }) });
     });
     await find(page, "REC-11111111");
-    await expect(page.getByText("The request failed")).toBeVisible();
+    await expect(page.getByText("The request could not be processed")).toBeVisible();
     await expect(page.getByText("No record found")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });

@@ -6,7 +6,8 @@ export { AdvancedFieldSearch, type AdvancedFieldSearchProps } from "./components
 export { MAX_CONDITIONS_V1, operatorLabel, toFieldSearchRequest, type ConditionDraft, type SearchFilters } from "./components/conditionModel";
 export { presentSearchFailure, type SearchFailure } from "./components/searchFailure";
 export { resultBasisCopy, resultBasisOf, type ResultBasis } from "./components/resultBasis";
-export { ENCRYPTED_NOT_SEARCHABLE, FieldSearchSection, fieldSearchKey } from "./components/FieldSearchSection";
+export { FieldSearchSection, encryptedNotSearchableText, fieldSearchKey } from "./components/FieldSearchSection";
 export { FieldSearchersCard } from "./components/FieldSearchersCard";
 export { RecordExportersCard } from "./components/RecordExportersCard";
 export { SearchApprovalsPage } from "./pages/SearchApprovalsPage";
+export { FieldSearchScopeStatement, fieldSearchScopeText } from "./components/FieldSearchScopeStatement";

@@ -92,7 +92,7 @@ describe("PG-068 New export", () => {
     const fields = screen.getByRole("list", { name: "Readable fields" });
     expect(within(fields).getByText("Confidential")).toBeInTheDocument();
     expect(within(fields).getByText("Internal")).toBeInTheDocument();
-    expect(within(fields).getByText("String")).toBeInTheDocument();
+    expect(within(fields).getByText("Text")).toBeInTheDocument();
     expect(screen.getByText("Restricted")).toBeInTheDocument();
     expect(screen.getByText(/This export includes 2 records and 3 documents/)).toBeInTheDocument();
     expect(screen.getByText(/A downloaded file is not encrypted on your device/)).toBeInTheDocument();
@@ -225,7 +225,7 @@ describe("PG-068 New export", () => {
     await screen.findByText("Given name");
     await userEvent.click(screen.getByRole("radio", { name: "Choose fields" }));
     const checkbox = screen.getByRole("checkbox", { name: "Given name" });
-    expect(checkbox).toHaveAccessibleDescription(/String/);
+    expect(checkbox).toHaveAccessibleDescription(/Text/);
     expect(checkbox).toHaveAccessibleDescription(/Confidential/);
     expect(checkbox).toHaveAccessibleDescription(/readable in 2 records/);
   });

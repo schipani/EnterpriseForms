@@ -31,7 +31,7 @@ vi.mock("@tanstack/react-router", () => ({
   useRouterState: () => false,
 }));
 
-const { AppShellLayout, NotificationsLink } = await import("./AppShellLayout");
+const { AppShellLayout, NotificationsLink, compactLinksFit } = await import("./AppShellLayout");
 
 const frames: FrameRequestCallback[] = [];
 
@@ -213,6 +213,216 @@ describe("AppShellLayout header", () => {
   });
 });
 
+describe("PX-C14-3: the compact bar's primary links never run under the Notifications link", () => {
+  it("fits the links only into the room the navigation has, counting back the Menu button's room while it is shown", () => {
+    expect(compactLinksFit({ linksWidth: 640, slotWidth: 700, menuWidth: 90, gap: 8, menuShown: false })).toBe(true);
+    expect(compactLinksFit({ linksWidth: 700.4, slotWidth: 700, menuWidth: 90, gap: 8, menuShown: false })).toBe(true); // sub-pixel rounding
+    expect(compactLinksFit({ linksWidth: 1040, slotWidth: 700, menuWidth: 90, gap: 8, menuShown: false })).toBe(false); // the security roles' links at 1440 px
+    // With the Menu button shown the links would get its room (and the gap) back, so the decision is stable in both states.
+    expect(compactLinksFit({ linksWidth: 700, slotWidth: 602, menuWidth: 90, gap: 8, menuShown: true })).toBe(true);
+    expect(compactLinksFit({ linksWidth: 701, slotWidth: 602, menuWidth: 90, gap: 8, menuShown: true })).toBe(false);
+    expect(compactLinksFit({ linksWidth: 0, slotWidth: 0, menuWidth: 0, gap: 0, menuShown: false })).toBe(true); // no layout (below xl, jsdom)
+  });
+
+  it("moves the links into the Menu button when they do not fit and brings them back when there is room, re-measuring on resize", () => {
+    capabilities = ["records.discover", "organization.manage", "security.administer", "audit.view"];
+    const observers: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    // The observer applies a new measurement in the next animation frame.
+    const resized = () =>
+      act(() => {
+        observers.forEach((callback) => callback());
+        for (const frame of frames.splice(0)) {
+          frame(0);
+        }
+      });
+    const widths = { links: 1040, slot: 700, menu: 90 };
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const inBar = this.closest('[data-testid="compact-header"]') !== null;
+      const width = !inBar ? 0 : this.dataset["testid"] === "compact-menu" ? widths.menu : this.tagName === "NAV" ? widths.slot : this.tagName === "UL" && this.parentElement?.tagName === "NAV" ? widths.links : 0;
+      return { width, height: 44, top: 0, left: 0, right: width, bottom: 44, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      render(
+        <AppShellLayout>
+          <p>page</p>
+        </AppShellLayout>,
+      );
+      scrollTo(200);
+      const nav = within(compactBar()).getByRole("navigation", { name: "Primary", hidden: true });
+      const menu = screen.getByTestId("compact-menu");
+      // Too wide: the navigation is hidden (empty landmarks are not exposed) and the Menu button is offered at every width.
+      expect(nav).toHaveAttribute("data-links-fit", "false");
+      expect(nav.className).toContain("invisible");
+      expect(menu.className).not.toContain("xl:hidden");
+      expect(within(compactBar()).getByRole("button", { name: "Main menu" })).toBeInTheDocument();
+      // Every destination is still in the navigation's markup (nothing removed), in the same order as the Menu offers them.
+      expect(within(nav).getAllByRole("link", { hidden: true }).map((a) => a.textContent)).toEqual(["Dashboard", "My Records", "Forms", "Uploads", "My activity", "Organization", "Security home", "Security incidents", "Audit"]);
+
+      // A wider window: the slot plus the Menu button's room now holds the links, so they return and the Menu button hides from xl.
+      widths.slot = 960;
+      resized();
+      expect(nav).toHaveAttribute("data-links-fit", "true");
+      expect(nav.className).not.toContain("invisible");
+      expect(menu.className).toContain("xl:hidden");
+
+      // Longer labels (French) or a larger text size make the links wider than their room again.
+      widths.links = 1100;
+      widths.slot = 1052;
+      resized();
+      expect(nav).toHaveAttribute("data-links-fit", "false");
+      expect(menu.className).not.toContain("xl:hidden");
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("keeps the full header expanded while keyboard focus is inside it, and collapses once focus leaves it", () => {
+    render(
+      <AppShellLayout>
+        <button type="button">in the page</button>
+      </AppShellLayout>,
+    );
+    // On a short screen (400% zoom) tabbing to a lower header link scrolls the page past the threshold: the header must stay.
+    within(fullHeaderEl()).getByRole("link", { name: "Organization" }).focus();
+    scrollTo(200);
+    expect(compactBar()).toHaveAttribute("data-active", "false");
+    expect(fullHeaderEl()).not.toHaveAttribute("inert");
+    // Focus moves on into the page: the header collapses in the next frame without waiting for another scroll.
+    act(() => screen.getByRole("button", { name: "in the page" }).focus());
+    act(() => {
+      for (const frame of frames.splice(0)) {
+        frame(0);
+      }
+    });
+    expect(compactBar()).toHaveAttribute("data-active", "true");
+    expect(fullHeaderEl()).toHaveAttribute("inert");
+  });
+
+  it("keeps the full header expanded while its account menu is open, so closing the menu returns focus to a live trigger", async () => {
+    const flushFrames = () =>
+      act(() => {
+        for (const frame of frames.splice(0)) {
+          frame(0);
+        }
+      });
+    render(
+      <AppShellLayout>
+        <button type="button">in the page</button>
+      </AppShellLayout>,
+    );
+    const user = userEvent.setup();
+    const trigger = within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ });
+    trigger.focus();
+    scrollTo(200); // past the threshold while the trigger has the focus: the header stays
+    expect(compactBar()).toHaveAttribute("data-active", "false");
+    // Enter opens the menu; its content is in a portal outside the header and takes the focus (focusout from the header).
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    expect(fullHeaderEl().contains(document.activeElement)).toBe(false);
+    flushFrames();
+    expect(compactBar()).toHaveAttribute("data-active", "false"); // the open header menu holds the header
+    expect(fullHeaderEl()).not.toHaveAttribute("inert");
+    // Escape closes the menu and returns the focus to its trigger, which is still live (not inert, not hidden).
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    flushFrames();
+    expect(compactBar()).toHaveAttribute("data-active", "false");
+    expect(fullHeaderEl()).not.toHaveAttribute("inert");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    // Focus moves on into the page: now the threshold applies again.
+    act(() => screen.getByRole("button", { name: "in the page" }).focus());
+    flushFrames();
+    expect(compactBar()).toHaveAttribute("data-active", "true");
+  });
+
+  it("holds the header between a header menu closing and its focus returning, even when frames run in between (PX-C14-3)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const flushFrames = () =>
+        act(() => {
+          for (const frame of frames.splice(0)) {
+            frame(0);
+          }
+        });
+      const settleObservers = () => act(async () => await Promise.resolve()); // MutationObserver callbacks are microtasks
+      render(
+        <AppShellLayout>
+          <button type="button">in the page</button>
+        </AppShellLayout>,
+      );
+      const trigger = within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ });
+      trigger.focus();
+      scrollTo(200);
+      // The menu is open and its content (outside the header) has the focus.
+      act(() => trigger.setAttribute("aria-expanded", "true"));
+      await settleObservers();
+      act(() => trigger.blur());
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      // The menu reports itself closed while the focus is still on the document body, and a frame runs before the focus returns:
+      // the header must not collapse (its trigger would become inert and the focus would be lost).
+      act(() => trigger.setAttribute("aria-expanded", "false"));
+      await settleObservers();
+      flushFrames();
+      expect(document.activeElement).toBe(document.body);
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      expect(fullHeaderEl()).not.toHaveAttribute("inert");
+      // The focus returns to the trigger: the header stays while the trigger has it.
+      act(() => trigger.focus());
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      expect(trigger).toHaveFocus();
+      // The focus moves into the page: the threshold applies again.
+      act(() => screen.getByRole("button", { name: "in the page" }).focus());
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "true");
+
+      // A close that moves the focus nowhere: the header is released by the short fallback, never held for good.
+      scrollTo(0);
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      trigger.focus();
+      scrollTo(200);
+      act(() => trigger.setAttribute("aria-expanded", "true"));
+      await settleObservers();
+      flushFrames();
+      act(() => trigger.blur());
+      act(() => trigger.setAttribute("aria-expanded", "false"));
+      await settleObservers();
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      act(() => vi.advanceTimersByTime(300));
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "true");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the links inline when they fit (the default without layout)", () => {
+    render(
+      <AppShellLayout>
+        <p>page</p>
+      </AppShellLayout>,
+    );
+    scrollTo(200);
+    const nav = within(compactBar()).getByRole("navigation", { name: "Primary", hidden: true });
+    expect(nav).toHaveAttribute("data-links-fit", "true");
+    expect(nav.className).not.toContain("invisible");
+    expect(screen.getByTestId("compact-menu").className).toContain("xl:hidden");
+  });
+});
+
 describe("C11 notifications badge", () => {
   afterEach(() => {
     unread = 0;
@@ -226,5 +436,27 @@ describe("C11 notifications badge", () => {
     render(<NotificationsLink />);
     const link = screen.getByRole("link", { name: "Notifications 99+ unread" });
     expect(within(link).getByText("99+")).toBeInTheDocument();
+  });
+});
+
+describe("AppShellLayout in French (Phase C14)", () => {
+  it("renders the shell from the catalogs in the rendered interface language; the organization's own name is not translated", async () => {
+    const { setLanguageSource, resetLanguageSource } = await import("@enterpriseforms/i18n");
+    setLanguageSource({ getLanguage: () => "fr-CA", subscribe: () => () => undefined });
+    try {
+      render(
+        <AppShellLayout>
+          <p>page</p>
+        </AppShellLayout>,
+      );
+      const fullHeader = fullHeaderEl();
+      const nav = within(fullHeader).getByRole("navigation", { name: "Navigation principale" });
+      expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Tableau de bord", "Mes fiches", "Formulaires", "Téléversements", "Mon activité", "Organisation"]);
+      expect(within(fullHeader).getByRole("button", { name: "Menu du compte de Avery Owner" })).toBeInTheDocument();
+      expect(screen.getByText("Passer au contenu principal")).toBeInTheDocument();
+      expect(screen.getByText("Northwind", { selector: "span.text-lg" })).toBeInTheDocument();
+    } finally {
+      resetLanguageSource();
+    }
   });
 });

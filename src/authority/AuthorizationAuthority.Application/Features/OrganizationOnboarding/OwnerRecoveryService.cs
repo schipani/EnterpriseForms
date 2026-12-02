@@ -76,6 +76,7 @@ public sealed partial class OwnerRecoveryService(
         var exact = clock.GetUtcNow();
         var now = new DateTimeOffset(exact.UtcTicks - (exact.UtcTicks % 10), TimeSpan.Zero); // the statement freezes these instants (PostgreSQL microseconds)
         var warnings = new List<string>();
+        var warningItems = new List<CodedText>(); // C14 (R-CONSOLE-2): the same warnings as codes; the English list is a deprecated fallback
         try
         {
             var org = await OrganizationViewAsync(scope, state, cancellationToken).ConfigureAwait(false);
@@ -102,11 +103,12 @@ public sealed partial class OwnerRecoveryService(
             if (draft.EligibleAfter < 3)
             {
                 warnings.Add($"The case leaves {draft.EligibleAfter} eligible owners: three are recommended, because with two owners neither can later be removed or disabled.");
+                warningItems.Add(CodedText.Of(AuthorityTextCodes.RecoveryLeavesFewOwners, ("count", draft.EligibleAfter), ("recommended", 3)));
             }
 
             if (input.DryRun)
             {
-                return new OwnerRecoveryCreateResponse(true, true, null, null, warnings, null, false, correlationId);
+                return new OwnerRecoveryCreateResponse(true, true, null, null, warnings, null, false, correlationId, warningItems);
             }
 
             var recoveryCase = new OrganizationOwnerRecoveryCase
@@ -197,11 +199,11 @@ public sealed partial class OwnerRecoveryService(
                 $"owner recovery case opened for organization {state.OrganizationId} (incident {draft.Incident}) by operator {me.PlatformOperatorId}", correlationId));
             var detail = await DetailAsync(scope, recoveryCase, me, now, correlationId, cancellationToken).ConfigureAwait(false);
             await TryDeliverAsync(cancellationToken).ConfigureAwait(false);
-            return new OwnerRecoveryCreateResponse(false, true, null, null, warnings, detail, false, correlationId);
+            return new OwnerRecoveryCreateResponse(false, true, null, null, warnings, detail, false, correlationId, warningItems);
         }
         catch (AuthorityException ex) when (input.DryRun)
         {
-            return new OwnerRecoveryCreateResponse(true, false, ex.ErrorCode, ex.Detail, warnings, null, false, correlationId);
+            return new OwnerRecoveryCreateResponse(true, false, ex.ErrorCode, ex.Detail, warnings, null, false, correlationId, warningItems);
         }
         catch (AuthorityException ex)
         {
@@ -906,7 +908,7 @@ public sealed partial class OwnerRecoveryService(
         }
 
         var next = page.Rows.Count > limit ? OrganizationOnboardingService.WriteCursor(rows[^1].Case.CaseOpenedOn.UtcTicks.ToString(CultureInfo.InvariantCulture), rows[^1].Case.OrganizationOwnerRecoveryCaseId, binding) : null;
-        return new OwnerRecoveryPage(items, page.TotalCount, next, limit, status, (long)policy.RecoveryWaitingPeriod.TotalSeconds, platformPolicy.Assurance, correlationId);
+        return new OwnerRecoveryPage(items, page.TotalCount, next, limit, status, (long)policy.RecoveryWaitingPeriod.TotalSeconds, platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
     }
 
     /// <summary>The case, its frozen statement, owners, evidence and approvals. Discloses identities and evidence, so the view is audited on the organization's audit stream before it is returned.</summary>
@@ -981,7 +983,7 @@ public sealed partial class OwnerRecoveryService(
             approvals.Select(a => new OwnerRecoveryApprovalView(a.OrganizationOwnerRecoveryApprovalId, a.PlatformOperatorId, operators.TryGetValue(a.PlatformOperatorId, out var o) ? o.OperatorDisplayName : "Unknown operator",
                 a.PlatformOperatorId == me.PlatformOperatorId, a.ApprovalJustificationText, a.ApprovalRecordedOn, a.ApprovalStateName, a.ApprovalClosureReasonName)).ToList(),
             recorded, RequiredApprovals, objection, recoveryCase.RecoveryStatementJson, Convert.ToHexStringLower(recoveryCase.RecoveryStatementSha256), activation, eligibility, recoveryCase.CaseRowRevision,
-            platformPolicy.Assurance, correlationId);
+            platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
     }
 
     // ---- validation and shared rules ----
@@ -1278,7 +1280,7 @@ public sealed partial class OwnerRecoveryService(
     private OwnerRecoveryDecisionResponse Response(bool dryRun, AuthorityException? refusal, OrganizationOwnerRecoveryCase recoveryCase, string decision, string statementJson, string statementSha256, string outcome,
         List<OrganizationOwnerRecoveryApproval> approvals, Guid? commandId, bool replayed, DateTimeOffset now, Guid correlationId) =>
         new(dryRun, refusal is null, refusal?.ErrorCode, refusal?.Detail, recoveryCase.OrganizationOwnerRecoveryCaseId, recoveryCase.OrganizationId, decision, statementJson, statementSha256, outcome, Recorded(approvals),
-            RequiredApprovals, recoveryCase.RecoveryStateName, DisplayState(recoveryCase, Recorded(approvals), now, null), commandId, null, replayed, platformPolicy.Assurance, correlationId);
+            RequiredApprovals, recoveryCase.RecoveryStateName, DisplayState(recoveryCase, Recorded(approvals), now, null), commandId, null, replayed, platformPolicy.Assurance, platformPolicy.AssuranceMode, correlationId);
 
     private static object Detail(DecisionContext c, string decision, VerifiedOperatorEvidence evidence, object extra) => new
     {

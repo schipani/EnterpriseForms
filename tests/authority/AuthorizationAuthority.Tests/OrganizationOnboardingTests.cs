@@ -175,6 +175,7 @@ public sealed class OrganizationOnboardingTests : IDisposable
         Assert.Contains(request.OrganizationId.ToString("D"), request.StatementJson, StringComparison.Ordinal);
         Assert.Equal(1, Journaled("OrganizationOnboardingRequested"));
         Assert.Equal(PlatformOperatorPolicy.SyntheticAssurance, request.ApprovalAssurance);
+        Assert.Equal(PlatformOperatorPolicy.SyntheticAssuranceMode, request.ApprovalAssuranceMode); // C14: stated by the policy, not parsed
 
         var twoOwners = await CreateAsync(alice, "Two Owner Trust", [Owner("a-1"), Owner("a-2")]);
         Assert.Contains(twoOwners.Warnings, w => w.Contains("three are recommended", StringComparison.Ordinal));

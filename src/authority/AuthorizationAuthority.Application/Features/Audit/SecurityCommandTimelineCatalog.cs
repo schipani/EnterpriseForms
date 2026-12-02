@@ -267,6 +267,13 @@ public static partial class SecurityCommandTimelineCatalog
     [GeneratedRegex(@"^(?:delete|delete_relationship|operation_delete)\s+form_record:([0-9a-fA-F-]{36})#owner@(user|team):([0-9a-fA-F-]{36})(?:#[a-z_]+)?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex RemovedOwnerEdge();
 
+    /// <summary>C14: every detail key the timeline can show (the client labels details by key from its catalog).</summary>
+    public static IReadOnlyList<string> DetailKeys =>
+        CommandKinds.Values.Concat(AuditKinds.Values).SelectMany(r => r.Fields).Select(f => f.Key).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+
+    /// <summary>C14: every fixed name a withheld field is reported by (the client labels it from its catalog).</summary>
+    public static IReadOnlyList<string> WithheldFieldNames => Withheld.Values.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+
     /// <summary>Whether a command kind is shown on the timeline.</summary>
     public static bool IsIncludedCommand(string kind) => CommandKinds.ContainsKey(kind);
 

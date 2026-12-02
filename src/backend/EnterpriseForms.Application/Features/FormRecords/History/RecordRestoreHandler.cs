@@ -41,17 +41,20 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         var loaded = await LoadSourceAsync(context, formRecordId, contentRevision, null, current, cancellationToken).ConfigureAwait(false);
         var plan = loaded.Plan;
         string? blockedCode = null;
-        string? blocked = null;
+        string? blocked = null; // deprecated English fallback (C14); the client renders blockedCode and blockedReason
+        ErrorReason? blockedReason = null;
         RestoreValidationResponse? validation = null;
         if (!Lifecycle.RecordLifecycle.IsContentEditable(current.Header.RecordStatus))
         {
             blockedCode = "RECORD_NOT_EDITABLE";
             blocked = $"This record is {current.Header.RecordStatus.ToLowerInvariant()}. Reopen or unarchive it as a draft before restoring a version.";
+            blockedReason = ErrorReason.Of("RECORD_STATUS_LOCKED").Code("recordStatus", current.Header.RecordStatus);
         }
         else if (plan.Unsupported is not null)
         {
             blockedCode = "RESTORE_UNSUPPORTED";
             blocked = "This version can't be restored exactly: " + plan.Unsupported + ".";
+            blockedReason = ErrorReason.Of("SECTION_REMOVED_AND_CHANGED").Key("groupKey", plan.UnsupportedGroupKey);
         }
         else if (!plan.HasChanges)
         {
@@ -67,7 +70,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             }
             catch (BusinessException ex) when (ex.HttpStatusCode is 403 or 422)
             {
-                validation = new RestoreValidationResponse(ex.ErrorCode, ex.Message, ex.FieldKeys);
+                validation = new RestoreValidationResponse(ex.ErrorCode, ex.Message, ex.FieldKeys, ex.Reason?.ToResponse());
                 blockedCode = "RESTORE_VALIDATION_FAILED";
                 blocked = "The restored values would not pass the current form's rules. Nothing can be restored until this is resolved.";
             }
@@ -77,7 +80,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         return new RestorePreviewResponse(formRecordId, RecordHistoryHandler.ToItem(loaded.Entry, names, new Dictionary<long, (string, Guid?, string)>()), loaded.Entry.CommittedOperationId,
             current.Head.CommittedContentRevision, current.ETag, current.Header.RecordStatus, blockedCode is null, blockedCode, blocked, plan.HasChanges,
             plan.Fields, plan.Sections, current.AuthorizedAttachments.Count(), current.Layout.Elements.Any(e => e.Kind == LayoutElementKinds.RelatedFormList), validation, plan.PlaintextAcknowledgementFieldKeys,
-            current.LayoutVersion.FormVersionId, current.LayoutVersion.VersionNumber);
+            current.LayoutVersion.FormVersionId, current.LayoutVersion.VersionNumber, blockedReason?.ToResponse());
     }
 
     public async Task<RecordRestoreResponse> RestoreAsync(RequestContext context, Guid formRecordId, long contentRevision, RecordRestoreRequest request, string idempotencyKey, CancellationToken cancellationToken)
@@ -98,7 +101,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         var reason = request.RestoreReason?.Trim();
         if (string.IsNullOrEmpty(reason) || reason.Length > MaximumReasonLength)
         {
-            throw new BusinessException("REASON_REQUIRED", 422, $"a reason (1–{MaximumReasonLength} characters) is required to restore a version") { FieldKeys = ["restoreReason"] };
+            throw new BusinessException("REASON_REQUIRED", 422, $"a reason (1–{MaximumReasonLength} characters) is required to restore a version") { Reason = ErrorReason.Of("REASON_LENGTH_INVALID").Number("minLength", 1).Number("maxLength", MaximumReasonLength), FieldKeys = ["restoreReason"] };
         }
 
         Lifecycle.RecordLifecycle.RequireContentEditable(current);
@@ -134,7 +137,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         }
         catch (BusinessException ex) when (ex.HttpStatusCode is 403 or 422)
         {
-            throw new BusinessException("RESTORE_VALIDATION_FAILED", 422, "the restored values do not pass the current form's rules (" + ex.ErrorCode + "): " + ex.Message) { FieldKeys = ex.FieldKeys };
+            throw new BusinessException("RESTORE_VALIDATION_FAILED", 422, "the restored values do not pass the current form's rules (" + ex.ErrorCode + "): " + ex.Message) { FieldKeys = ex.FieldKeys, Reason = ex.Reason }; // C14: the rule's reason still applies
         }
 
         var header = CandidateBuilder.CloneHeader(current.Header); // status, creator and links stay as they are now

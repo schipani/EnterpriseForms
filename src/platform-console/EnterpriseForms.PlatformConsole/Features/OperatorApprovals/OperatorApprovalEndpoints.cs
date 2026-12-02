@@ -18,6 +18,7 @@ public sealed record ApprovalStatusView(
     string? RefusalDetail,
     string StatementSha256,
     string EvidenceAssurance,
+    string? EvidenceAssuranceMode,
     Guid CorrelationId);
 
 /// <summary>
@@ -57,7 +58,7 @@ public static class OperatorApprovalEndpoints
         group.MapGet("/organizations/{organizationId:guid}/membership-requests/{requestId:guid}/approval-status", static async Task<Ok<ApprovalStatusView>> (Guid organizationId, Guid requestId, HttpContext http, OperatorDecisionService decisions, CancellationToken cancellationToken) =>
             {
                 var preview = await decisions.PreviewAsync(http, RequireOperatorSession.Current(http), organizationId, requestId, cancellationToken).ConfigureAwait(false);
-                return TypedResults.Ok(new ApprovalStatusView(preview.RequestId, preview.OrganizationId, preview.ApprovalsRecorded, preview.ApprovalsRequired, preview.Eligible, preview.RefusalCode, preview.RefusalDetail, preview.StatementSha256, preview.EvidenceAssurance, preview.CorrelationId));
+                return TypedResults.Ok(new ApprovalStatusView(preview.RequestId, preview.OrganizationId, preview.ApprovalsRecorded, preview.ApprovalsRequired, preview.Eligible, preview.RefusalCode, preview.RefusalDetail, preview.StatementSha256, preview.EvidenceAssurance, preview.EvidenceAssuranceMode, preview.CorrelationId));
             })
             .WithName("GetMembershipApprovalStatus")
             .WithSummary("Pending approval status (approvals recorded of required) and whether the signed-in operator can approve now.");

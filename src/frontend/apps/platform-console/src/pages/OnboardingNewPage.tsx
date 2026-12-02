@@ -2,25 +2,23 @@ import { Button, Card, LoadingBlock, Select, StatusMessage, TextArea, TextInput 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { consoleApi, ConsoleApiError, type OnboardingCreateResponse, type OnboardingOwnerInput } from "../api/client";
-import { describeError } from "../app/errors";
+import { consoleFailure, describeError } from "../app/errors";
+import { EnglishText, ErrorText, LocalizedTextView } from "../app/ErrorText";
+import { codedList, formatNumber, verificationMethodOptions, type CodedTextItem } from "../app/format";
 import { navigate, onboardingPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
+import { useText } from "../i18n";
+import { ErrorStatus } from "./DecisionParts";
 
 export const MIN_OWNERS = 2;
 export const MAX_OWNERS = 10;
 export const RECOMMENDED_OWNERS = 3;
 const NAME_MIN = 2;
 const NAME_MAX = 200;
-const REFERENCE_MIN = 3;
-const REFERENCE_MAX = 100;
+export const REFERENCE_MIN = 3;
+export const REFERENCE_MAX = 100;
 const JUSTIFICATION_MIN = 10;
 const JUSTIFICATION_MAX = 500;
-
-export const verificationMethods: Array<{ value: string; label: string }> = [
-  { value: "SupportCallback", label: "Support call-back" },
-  { value: "ContractSignatory", label: "Contract signatory" },
-  { value: "CustomerAdministratorAttestation", label: "Customer administrator attestation" },
-];
 
 interface OwnerRow extends OnboardingOwnerInput {
   rowKey: number;
@@ -29,13 +27,63 @@ interface OwnerRow extends OnboardingOwnerInput {
 const blankOwner = (rowKey: number, issuerUri: string): OwnerRow => ({ rowKey, issuerUri, subjectIdentifier: "", displayNameHint: "", verificationMethod: "", verificationReference: "" });
 const newKey = () => `onb-${crypto.randomUUID()}`;
 
-const lengthError = (value: string, min: number, max: number): string | undefined => {
+/** Whether a trimmed value is outside `min..max` characters. */
+export const outOfRange = (value: string, min: number, max: number): boolean => {
   const length = value.trim().length;
-  return length < min || length > max ? `Enter ${min} to ${max} characters.` : undefined;
+  return length < min || length > max;
 };
+
+/**
+ * The outcome of a dry-run check: the eligible result with the Authority's warnings (coded `warningItems` from the catalog; an
+ * unknown code falls back to the Authority's English warning, marked), or the refusal by its code (catalog message; the Authority's
+ * English detail only as a labelled technical fallback).
+ */
+export function CheckOutcome({
+  check,
+  passedNoWarnings,
+}: {
+  check: { eligible: boolean; refusalCode: string | null; refusalDetail: string | null; warnings: string[]; warningItems?: CodedTextItem[] | null; correlationId?: string | null };
+  passedNoWarnings: string;
+}) {
+  const t = useText();
+  if (check.eligible) {
+    const warnings = codedList("warning", check.warningItems, check.warnings);
+    return (
+      <StatusMessage tone={warnings.length > 0 ? "warning" : "success"} title={t("console.common.checkPassed")}>
+        {warnings.length > 0 ? (
+          <>
+            <span className="block">{warnings.some((w) => w.english) ? t("console.common.checkWarnings") : t("console.common.checkWarningsCoded")}</span>
+            <ul className="list-disc pl-5">
+              {warnings.map((w, index) => (
+                <li key={`${index}-${w.text}`}>
+                  <LocalizedTextView value={w} />
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          passedNoWarnings
+        )}
+      </StatusMessage>
+    );
+  }
+  const refusal = describeError(new ConsoleApiError(409, check.refusalCode ?? "", check.refusalDetail ?? "", false));
+  return (
+    <StatusMessage tone={refusal.tone} title={refusal.title}>
+      <ErrorText error={refusal} />
+      {check.refusalDetail && !refusal.englishDetail ? (
+        <details className="mt-1 text-help">
+          <summary className="cursor-pointer">{t("console.common.technicalDetailsEnglish")}</summary>
+          <EnglishText block>{check.refusalDetail}</EnglishText>
+        </details>
+      ) : null}
+    </StatusMessage>
+  );
+}
 
 /** PG-073 New organization: the operator proposes an organization and its initial owners; creating only files the request for two-operator approval. */
 export function OnboardingNewPage() {
+  const t = useText();
   const { touch, handleError } = useConsoleSession();
   const issuers = useQuery({ queryKey: ["onboarding-issuers"], queryFn: () => consoleApi.onboardingQueue({ q: "", status: "all", limit: 1 }), staleTime: 60_000 });
   const issuerList = issuers.data?.approvedIdentityIssuers ?? [];
@@ -46,7 +94,7 @@ export function OnboardingNewPage() {
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState<"check" | "create" | null>(null);
   const [check, setCheck] = useState<OnboardingCreateResponse | null>(null);
-  const [failure, setFailure] = useState<ReturnType<typeof describeError> | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
   // One idempotency key per form content: a retry of the same submission replays, an edited form gets a fresh key.
   const keyRef = useRef(newKey());
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -79,14 +127,16 @@ export function OnboardingNewPage() {
     setOwners((rows) => rows.map((r) => (r.rowKey === rowKey ? { ...r, ...patch } : r)));
   };
 
+  const range = (min: number, max: number) => t("console.common.lengthRange", { min: formatNumber(min), max: formatNumber(max) });
+  const lengthError = (value: string, min: number, max: number): string | undefined => (outOfRange(value, min, max) ? range(min, max) : undefined);
   const unavailable = !issuers.isLoading && !issuers.isError && issuerList.length === 0;
   const nameError = lengthError(name, NAME_MIN, NAME_MAX);
   const justificationError = lengthError(justification, JUSTIFICATION_MIN, JUSTIFICATION_MAX);
   const ownerErrors = owners.map((o) => ({
-    issuer: o.issuerUri ? undefined : "Choose an identity issuer.",
-    subject: o.subjectIdentifier.trim() ? (o.subjectIdentifier.includes("@") ? "Enter the stable subject, never an email address." : undefined) : "Enter the subject identifier.",
-    display: o.displayNameHint.trim() ? undefined : "Enter a display name.",
-    method: o.verificationMethod ? undefined : "Choose how the owner was verified.",
+    issuer: o.issuerUri ? undefined : t("console.owner.error.issuer"),
+    subject: o.subjectIdentifier.trim() ? (o.subjectIdentifier.includes("@") ? t("console.owner.error.subjectEmail") : undefined) : t("console.owner.error.subject"),
+    display: o.displayNameHint.trim() ? undefined : t("console.owner.error.displayName"),
+    method: o.verificationMethod ? undefined : t("console.owner.error.method"),
     reference: lengthError(o.verificationReference, REFERENCE_MIN, REFERENCE_MAX),
   }));
   const valid = !nameError && !justificationError && owners.length >= MIN_OWNERS && owners.every((_, i) => Object.values(ownerErrors[i]!).every((e) => !e));
@@ -118,45 +168,35 @@ export function OnboardingNewPage() {
       } else if (response.request) {
         navigate(onboardingPath(response.request.requestId));
       } else {
-        setFailure({
-          title: "The request could not be confirmed",
-          message: "The Authority did not return the created request. Check the onboarding queue before trying again.",
-          tone: "warning",
-          reload: false,
-          retryable: false,
-        });
+        setFailure(consoleFailure("CONSOLE_REQUEST_NOT_CONFIRMED"));
       }
     } catch (error) {
       if (!handleError(error)) {
-        setFailure(describeError(error));
+        setFailure(error);
       }
     } finally {
       setBusy(null);
     }
   };
 
-  const refusal = check && !check.eligible ? describeError(new ConsoleApiError(409, check.refusalCode ?? "", check.refusalDetail ?? "", false)) : null;
   const ownerWarning = owners.length < RECOMMENDED_OWNERS;
+  const methods = verificationMethodOptions();
   return (
     <div className="flex flex-col gap-4">
       <div>
         <Button variant="ghost" size="sm" onClick={() => navigate("/platform/onboarding")}>
-          ← Back to onboarding
+          {t("console.onboarding.back")}
         </Button>
         <h1 ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold">
-          New organization
+          {t("console.onboarding.newOrganization")}
         </h1>
-        <p className="mt-1 text-sm text-muted">Propose an organization and its initial owners. Creating the request does not create the organization.</p>
+        <p className="mt-1 text-sm text-muted">{t("console.onboardingNew.intro")}</p>
       </div>
-      {issuers.isLoading ? <LoadingBlock label="Checking onboarding availability" /> : null}
-      {issuers.isError ? (
-        <StatusMessage tone={describeError(issuers.error).tone} title={describeError(issuers.error).title}>
-          {describeError(issuers.error).message}
-        </StatusMessage>
-      ) : null}
+      {issuers.isLoading ? <LoadingBlock label={t("console.onboardingNew.checkingAvailability")} /> : null}
+      {issuers.isError ? <ErrorStatus error={issuers.error} /> : null}
       {unavailable ? (
-        <StatusMessage tone="warning" title="Organization onboarding is not available in this environment">
-          No identity issuer is approved for onboarding here, so organizations cannot be created from this console.
+        <StatusMessage tone="warning" title={t("console.onboardingNew.unavailableTitle")}>
+          {t("console.onboardingNew.unavailableMessage")}
         </StatusMessage>
       ) : null}
       <form
@@ -167,9 +207,9 @@ export function OnboardingNewPage() {
           void send(false);
         }}
       >
-        <Card title="Organization">
+        <Card title={t("console.common.organization")}>
           <TextInput
-            label="Organization name"
+            label={t("console.common.organizationName")}
             required
             value={name}
             maxLength={NAME_MAX + 50}
@@ -178,31 +218,29 @@ export function OnboardingNewPage() {
               setName(event.target.value);
             }}
             error={showErrors || name.length > 0 ? nameError : undefined}
-            helpText={`${NAME_MIN} to ${NAME_MAX} characters.`}
+            helpText={t("console.common.charactersRange", { min: formatNumber(NAME_MIN), max: formatNumber(NAME_MAX) })}
             disabled={unavailable}
             autoComplete="off"
           />
         </Card>
-        <Card title="Initial owners">
-          <p className="text-sm text-muted">
-            Each owner must be a person the organization has confirmed to you. Enter between {MIN_OWNERS} and {MAX_OWNERS} owners.
-          </p>
+        <Card title={t("console.onboardingNew.initialOwners")}>
+          <p className="text-sm text-muted">{t("console.onboardingNew.ownersIntro", { min: formatNumber(MIN_OWNERS), max: formatNumber(MAX_OWNERS) })}</p>
           {ownerWarning ? (
-            <StatusMessage tone="warning" title={`Fewer than ${RECOMMENDED_OWNERS} owners`}>
-              Three owners are recommended: with fewer, losing one owner leaves the organization one step from having no owner who can recover it.
+            <StatusMessage tone="warning" title={t("console.onboardingNew.fewerThanRecommended", { recommended: formatNumber(RECOMMENDED_OWNERS) })}>
+              {t("console.onboardingNew.recommendation")}
             </StatusMessage>
           ) : null}
           <ol className="flex list-none flex-col gap-4 p-0">
             {owners.map((owner, index) => {
               const errors = ownerErrors[index]!;
-              const n = index + 1;
+              const n = formatNumber(index + 1);
               return (
                 <li key={owner.rowKey}>
                   <fieldset className="flex flex-col gap-3 rounded-control border border-line p-4">
-                    <legend className="px-1 text-sm font-semibold">Owner {n}</legend>
+                    <legend className="px-1 text-sm font-semibold">{t("console.onboardingNew.ownerLegend", { n })}</legend>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Select
-                        label={`Identity issuer (owner ${n})`}
+                        label={t("console.onboardingNew.ownerIssuer", { n })}
                         required
                         value={owner.issuerUri || undefined}
                         onValueChange={(value) => updateOwner(owner.rowKey, { issuerUri: value })}
@@ -211,17 +249,17 @@ export function OnboardingNewPage() {
                         disabled={unavailable}
                       />
                       <TextInput
-                        label={`Subject identifier (owner ${n})`}
+                        label={t("console.onboardingNew.ownerSubject", { n })}
                         required
                         value={owner.subjectIdentifier}
                         onChange={(event) => updateOwner(owner.rowKey, { subjectIdentifier: event.target.value })}
                         error={showErrors || owner.subjectIdentifier.includes("@") ? errors.subject : undefined}
-                        helpText="The identity provider's stable subject, never an email address."
+                        helpText={t("console.owner.subjectHelp")}
                         disabled={unavailable}
                         autoComplete="off"
                       />
                       <TextInput
-                        label={`Display name (owner ${n})`}
+                        label={t("console.onboardingNew.ownerDisplayName", { n })}
                         required
                         value={owner.displayNameHint}
                         maxLength={200}
@@ -231,22 +269,22 @@ export function OnboardingNewPage() {
                         autoComplete="off"
                       />
                       <Select
-                        label={`Verification method (owner ${n})`}
+                        label={t("console.onboardingNew.ownerMethod", { n })}
                         required
                         value={owner.verificationMethod || undefined}
                         onValueChange={(value) => updateOwner(owner.rowKey, { verificationMethod: value })}
-                        options={verificationMethods}
+                        options={methods}
                         error={showErrors ? errors.method : undefined}
                         disabled={unavailable}
                       />
                       <TextInput
-                        label={`Verification reference (owner ${n})`}
+                        label={t("console.onboardingNew.ownerReference", { n })}
                         required
                         value={owner.verificationReference}
                         maxLength={REFERENCE_MAX + 50}
                         onChange={(event) => updateOwner(owner.rowKey, { verificationReference: event.target.value })}
                         error={showErrors || owner.verificationReference.length > 0 ? errors.reference : undefined}
-                        helpText={`A ticket or contract number, ${REFERENCE_MIN} to ${REFERENCE_MAX} characters.`}
+                        helpText={t("console.owner.referenceHelp", { min: formatNumber(REFERENCE_MIN), max: formatNumber(REFERENCE_MAX) })}
                         disabled={unavailable}
                         autoComplete="off"
                         className="sm:col-span-2"
@@ -263,7 +301,7 @@ export function OnboardingNewPage() {
                           setOwners((rows) => rows.filter((r) => r.rowKey !== owner.rowKey));
                         }}
                       >
-                        Remove owner {n}
+                        {t("console.onboardingNew.removeOwner", { n })}
                       </Button>
                     ) : null}
                   </fieldset>
@@ -282,12 +320,12 @@ export function OnboardingNewPage() {
               setOwners((rows) => [...rows, blankOwner(nextRow.current++, issuerList.length === 1 ? issuerList[0]! : "")]);
             }}
           >
-            Add owner
+            {t("console.onboardingNew.addOwner")}
           </Button>
         </Card>
-        <Card title="Justification">
+        <Card title={t("console.common.justification")}>
           <TextArea
-            label="Your justification"
+            label={t("console.common.yourJustification")}
             required
             rows={3}
             value={justification}
@@ -297,56 +335,33 @@ export function OnboardingNewPage() {
               setJustification(event.target.value);
             }}
             error={showErrors || justification.length > 0 ? justificationError : undefined}
-            helpText={`${justification.trim().length} of ${JUSTIFICATION_MAX} characters. Recorded with your name and shown to the approving operators.`}
+            helpText={t("console.onboardingNew.justificationHelp", { length: formatNumber(justification.trim().length), max: formatNumber(JUSTIFICATION_MAX) })}
             disabled={unavailable}
           />
         </Card>
         <div aria-live="polite" className="flex flex-col gap-3">
-          {check && check.eligible ? (
-            <StatusMessage tone={check.warnings.length > 0 ? "warning" : "success"} title="Check passed — nothing was created">
-              {check.warnings.length > 0 ? (
-                <ul className="list-disc pl-5">
-                  {check.warnings.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              ) : (
-                "The request can be created."
-              )}
-            </StatusMessage>
-          ) : null}
-          {refusal ? (
-            <StatusMessage tone={refusal.tone} title={refusal.title}>
-              {refusal.message}
-              {check?.refusalDetail ? <span className="mt-1 block text-help">{check.refusalDetail}</span> : null}
-              {refusal.reference ? ` Reference ${refusal.reference}.` : ""}
-            </StatusMessage>
-          ) : null}
+          {check ? <CheckOutcome check={check} passedNoWarnings={t("console.onboardingNew.canBeCreated")} /> : null}
           {failure ? (
-            <StatusMessage tone={failure.tone} title={failure.title}>
-              {failure.message}
-              {failure.reference ? ` Reference ${failure.reference}.` : ""}
+            <StatusMessage tone={describeError(failure).tone} title={describeError(failure).title}>
+              <ErrorText error={describeError(failure)} />
             </StatusMessage>
           ) : null}
           {showErrors && !valid && !unavailable ? (
-            <StatusMessage tone="danger" title="Fix the highlighted fields">
-              Some values are missing or out of range. Nothing was sent.
+            <StatusMessage tone="danger" title={t("console.common.fixFields.title")}>
+              {t("console.common.fixFields.message")}
             </StatusMessage>
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" busy={busy === "check"} disabled={unavailable || busy !== null} onClick={() => void send(true)}>
-            Check
+            {t("console.onboardingNew.check")}
           </Button>
           <Button type="submit" variant="primary" busy={busy === "create"} disabled={unavailable || busy !== null}>
-            Create request
+            {t("console.onboardingNew.createRequest")}
           </Button>
         </div>
-        <Card title="What happens next">
-          <p className="text-sm">
-            After you create the request, it needs approvals from two different Platform Operators (you may give one), then the organization key is provisioned by key custody, then an operator
-            initializes the organization.
-          </p>
+        <Card title={t("console.common.whatHappensNext")}>
+          <p className="text-sm">{t("console.onboardingNew.whatNext")}</p>
         </Card>
       </form>
     </div>
