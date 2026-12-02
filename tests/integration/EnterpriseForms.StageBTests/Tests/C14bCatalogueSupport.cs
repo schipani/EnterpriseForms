@@ -263,15 +263,18 @@ internal sealed class C14bCatalogue(StageBScenario scenario)
     public static object SettingsBody(string country = "CA", string zone = "America/Toronto", string language = "en", string date = "iso-24h", string number = "en-ca", Guid? region = null, string? reason = ReasonText, IReadOnlyDictionary<string, long>? expected = null) =>
         new { defaultCountryCode = country, defaultIanaTimeZoneId = zone, defaultLanguageCode = language, defaultDateFormatPresetKey = date, defaultNumberFormatPresetKey = number, defaultRegionId = region, reasonText = reason, expectedHeadRevisions = expected };
 
-    /// <summary>A settings save as <paramref name="user"/>: If-Match is the ORGANIZATION_DEFAULTS head revision the GET returned, the other validated heads in expectedHeadRevisions.</summary>
+    /// <summary>The heads a settings save validates against besides ORGANIZATION_DEFAULTS (If-Match carries that one; WP-0 §3.6, M6).</summary>
+    public static readonly string[] SettingsValidatedHeads = ["REGION", "COUNTRY", "TIME_ZONE", "LANGUAGE", "DATE_FORMAT", "NUMBER_FORMAT"];
+
+    /// <summary>
+    /// A settings save as <paramref name="user"/> carrying the CURRENT head revisions (read from the Authority, as a client that just read
+    /// the settings would send them): If-Match is the ORGANIZATION_DEFAULTS head revision, the other validated heads in expectedHeadRevisions.
+    /// </summary>
     public async Task<HttpResult> PutSettingsAsync(TestUser user, string country = "CA", string zone = "America/Toronto", string language = "en", string date = "iso-24h", string number = "en-ca", Guid? region = null)
     {
-        var current = await SettingsAsync(S.Designer);
-        Assert.True(current.IsSuccess, current.Body);
-        var heads = current.Root.GetProperty("headRevisions").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt64(), StringComparer.Ordinal);
-        var defaults = heads["ORGANIZATION_DEFAULTS"];
-        heads.Remove("ORGANIZATION_DEFAULTS");
-        return await Fixture.Api.SendAsync(HttpMethod.Put, "/api/v1/organization/settings", S.Token(user), SettingsBody(country, zone, language, date, number, region, expected: heads), Guid.NewGuid().ToString("N"), ETag(defaults));
+        var heads = HeadRevisions();
+        var expected = SettingsValidatedHeads.ToDictionary(k => k, k => heads[k], StringComparer.Ordinal);
+        return await Fixture.Api.SendAsync(HttpMethod.Put, "/api/v1/organization/settings", S.Token(user), SettingsBody(country, zone, language, date, number, region, expected: expected), Guid.NewGuid().ToString("N"), ETag(heads["ORGANIZATION_DEFAULTS"]));
     }
 
     public Task<HttpResult> PreferencesAsync(TestUser user) => Fixture.Api.GetAsync("/api/v1/me/preferences", S.Token(user));
