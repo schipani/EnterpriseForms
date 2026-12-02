@@ -16,6 +16,14 @@ definition organization {
     permission manage_configuration = organization_owner
     permission administer_security = system_administrator
     permission create_form = designer
+    // Phase C14b (design §3.8; CLAUDE.md §4F keys organization.settings.view / .settings.manage / .catalog.manage /
+    // .localization.manage): organization catalogue, settings and localization administration, organization owners only, exactly as
+    // manage_configuration. System administrators, designers and security auditors receive none of them; they confer no record,
+    // form-design or cross-tenant authority.
+    permission view_organization_settings = organization_owner
+    permission manage_organization_settings = organization_owner
+    permission manage_organization_catalog = organization_owner
+    permission manage_organization_localization = organization_owner
 }
 
 definition form_definition {

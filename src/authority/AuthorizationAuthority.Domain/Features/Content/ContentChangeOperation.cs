@@ -45,6 +45,12 @@ public sealed class ContentChangeOperation
     public Guid? ReprotectionCommandId { get; set; }
 
     /// <summary>
+    /// Phase C14b (OD-C14b-4 A): the canonical JSON of the organization catalogue head revisions the write validated option availability
+    /// against (the Prepare request's catalog_policy_fence), or null when it validated none. Re-checked at Commit under the organization lock.
+    /// </summary>
+    public string? CatalogPolicyFenceJson { get; set; }
+
+    /// <summary>
     /// E3-M2b-1 CARV (P): the content acceptance rule version the preparing build applied, written once in the Prepare insert and
     /// immutable afterwards (database state guard). NULL for operations prepared by a build that predates CARV.
     /// </summary>
