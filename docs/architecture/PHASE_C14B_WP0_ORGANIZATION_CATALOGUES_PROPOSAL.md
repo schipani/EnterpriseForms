@@ -2,8 +2,9 @@
 
 **Status (2026-12-02, C-232; amended C-234): OD-C14b-1…9 RESOLVED under owner-delegated authority (owner assignment of 2026-12-02 §4–§5;
 §9 and §15); amended after the fresh-context AI delta review of 2026-12-02 (§16: 0 blocking, 12 material, 13 minor, every finding
-dispositioned); design approved within that delegated authority subject to a targeted AI re-review of the amendments; implementation
-obligations in §17; 28 acceptance criteria (§6); not implemented; not an independent human review and not a formal acceptance.**
+dispositioned); targeted AI re-review complete; corrections applied; approved within owner-delegated authority (C-234) (§16 "Targeted
+AI re-review (2026-12-02)": 0 blocking, 3 material, 7 minor, every finding dispositioned); implementation obligations in §17; 28 acceptance
+criteria (§6); not implemented; not an independent human review and not a formal acceptance.**
 - Original status (C-232): proposed; owner decisions open; not to be merged. Superseded by the owner assignment of 2026-12-02, which
   delegates the nine decisions and authorizes conditional integration of this design PR.
 - Authorized by the owner assignment of 2026-12-01 §11 ("C14 final closure, Canadian language standards, integration and C14b WP-0
@@ -60,7 +61,7 @@ Normative sources:
 | Publish snapshot and comparison | `SnapshotLabels` (`LayoutOption` with `IsActive`); `FormLayoutComparison` aspects `OptionDeactivated`/`OptionReactivated`; publish-impact notice `OPTIONS_NO_LONGER_AVAILABLE` | Designer deactivation only. (D9-9a, translations in comparisons, was delivered by C14; D9-9b is C14b) |
 | Renderer | `packages/form-renderer/src/options.ts` filters inactive options unless selected, labels "(no longer available)" from the snapshot's `IsActive`; `validation.ts` checks catalogue and snapshot | The client does not consume `unavailable_options` and cannot know an organization's availability |
 | C14 localization | typed `en`/`fr` catalogues, code-keyed problems, §4F fallback chain, ten form languages, draft `optionTranslations` | Reused as is; no new framework |
-| G21 | `docs/security/G21_SIGNED_FORM_METADATA_DESIGN.md` §4.3.3, §4.9–§4.10 | Design only, open. §4.10 binds C14b's catalogue part in principle: one Authority head per `(organization, catalogue type key)`, monotonic revision, canonical digest `organization-catalog/v1`, changed only by an OrganizationOwner-authorized prepare/commit/resolve command, verified on every lookup and every save path that validates availability; global facts verified by the signed build. The fresh-context AI review of G21 (2026-12-02; not independent) found its recovery and change protocol unsound as written (B1 recovery inferred from BusinessDb, B2 changes built from unverified rows, M1 no replayable bodies, M2 enforcement-mode source, M3 incident intake in the adversary's store, M7 opaque digests); C14b §3.7 adopts the corrected principles directly rather than G21 §4.3.3 as written |
+| G21 | `docs/security/G21_SIGNED_FORM_METADATA_DESIGN.md` §4.3.3, §4.9–§4.10 | Design only, open. §4.10 binds C14b's catalogue part in principle: one Authority head per `(organization, catalogue type key)`, monotonic revision, canonical digest `organization-catalog/v1`, changed only by an OrganizationOwner-authorized prepare/commit/finalize command, verified on every lookup and every save path that validates availability; global facts verified by the signed build. The fresh-context AI review of G21 (2026-12-02; not independent) found its recovery and change protocol unsound as written (B1 recovery inferred from BusinessDb, B2 changes built from unverified rows, M1 no replayable bodies, M2 enforcement-mode source, M3 incident intake in the adversary's store, M7 opaque digests); C14b §3.7 adopts the corrected principles directly rather than G21 §4.3.3 as written |
 
 **Reference seed data prepared after the inventory (lane L-REFDATA, branch `c14b/lane-refdata` `6e4fef43`; Development/Test; not yet
 integrated; provenance in `src/backend/EnterpriseForms.Infrastructure/Features/Organizations/ReferenceData/PROVENANCE.md`).** Pinned sources:
@@ -200,8 +201,13 @@ source data (which becomes the seed generator and test oracle, not a second runt
   current authorization revision on list, prepare and commit (never from BusinessDb grant rows). A caller holding only `create_record`
   sees, and may restrict, only the options present in the form's **current published version snapshot** (labels from that snapshot);
   options that exist only in a draft or are not yet published (designers create live `field_options` rows before publication) are visible
-  only with `design`. Forms the caller cannot read are neither listed nor counted, and a request naming one is refused exactly like a
-  nonexistent id (same status, code and timing class; no existence signal); (b) it requires `manage_organization_catalog` on
+  only with `design`. The read condition applies to **every form whose rows the candidate changes relative to the Authority's committed
+  `FIELD_OPTION` body** (the Authority derives that set because it holds the bodies; unchanged restrictions on other forms, including
+  orphans, never block a change), and for a `create_record`-only caller **the Authority** checks the changed option ids against its
+  registered `PublishedFieldEntry` option snapshot of the form's current published version (re-review m-1). Forms the caller cannot read
+  are neither listed nor counted — except the organization's own policy-row count of the orphan bullet below (M3) — and a request naming
+  one is refused exactly like a nonexistent id (same status, code and timing class; no existence signal); (b) it requires
+  `manage_organization_catalog` on
   the organization, checked by the Authority; (c) it can only **narrow**: effective availability = designer-active AND organization-enabled,
   so an overlay can never re-enable an option the designer deactivated (enabling such an option only removes the organization's own
   restriction; the designer's deactivation still applies); (d) published snapshots, `FieldOptionId`s, option keys and record values are
@@ -329,6 +335,14 @@ card's local re-sort is removed.
 | Exports | values exported raw with ids and keys; the export time-zone picker offers enabled zones only and **the export API refuses a disabled zone server-side** (m5; `ExportDocuments` accepts any operating-system zone today); existing jobs unaffected |
 | Search builder | per OD-C14b-5 |
 
+**Business-only checks and pending heads (re-review m-2).** Five paths validate availability without ending in an Authority command that
+carries a fence: preference saves, designer translation and source-language saves, designer list binding, publication default and required
+checks, and export-zone checks. Each reads the heads it validates against (with their state, §3.7.3) and **refuses with
+`CATALOG_POLICY_PENDING` (409, retryable) while any of those heads is `Committed` but not `Finalized`**. The residual race is stated for
+**all five paths**, not only preferences (§11 #55): a policy change committed in the instant between the check and the business commit is
+not fenced, after which the saved value or configuration simply holds a now-disabled value (shown as such and blocking the next validating
+save; publication's own default and required checks run again at the next publication).
+
 **Availability in projections (§4G "explicit disabled/invalid status").** The authorized view and edit projections carry, for every stored
 option value of a field inside the caller's projection, `availabilityStatus` (`Available`, `DisabledByOrganization`, `DeactivatedByDesigner`,
 `IncompatibleWithParent`) — nothing for fields outside the projection. **`IncompatibleWithParent` is emitted only when the
@@ -348,8 +362,30 @@ This section follows the authority-first protocol of `trust_authority/CROSS_SYST
 pending change is never superseded; uncertainty fails closed) and the principles of the fresh-context AI review of G21 of 2026-12-02 (B1
 recovery from the Authority only, B2 verify before change, M1 journaled bodies, M2 enforcement state from the Authority, M3 independent
 incident intake, M7 Authority-computed digests). It is consistent with the corrected G21 §4.3.3 (2026-12-02; the earlier
-BusinessDb-inferred recovery and the original G21-OD-03 recommendation were withdrawn there); this section's "resolve" is G21's "finalize"
-(G21 §4.10). Designer list content is covered by G21's option-list heads (G21 §4.12), not by these heads.
+BusinessDb-inferred recovery and the original G21-OD-03 recommendation were withdrawn there). Designer list content is covered by G21's
+option-list heads (G21 §4.12), not by these heads.
+
+**One vocabulary (re-review X-1; the same table is in G21 §4.10).** This document uses the Authority-side states below; G21's names for the
+same points are mapped explicitly, never assumed identical.
+
+| C14b (this document) | Meaning | G21 equivalent |
+|---|---|---|
+| `Prepared` | body journaled at the Authority; head not advanced; staged rows invisible | `Prepared` (§4.3.3 step 2) |
+| `Committed` | the Authority CAS advanced the head — **the only commit point** | `Registered` (change state recorded at the commit, G21 §4.3.3 step 4; head `Committed`) |
+| `Finalized` | the business switched its rows, wrote the finalize marker, and the Authority confirmed the marker (replaces this document's earlier "resolve"/`Registered`) | "finalized" (G21 §4.3.3 step 5; marker `form_metadata_finalized_operation_id`; G21 records no Authority-side state for it) |
+| `Abandoned` | prepare expired or abandoned on the Authority side **before** commit | `Abandoned` |
+| `RecoveryBlocked` | committed, but neither the staged candidate nor the current rows verify against the committed digest | `RecoveryBlocked` (§4.3.5) |
+| Provenance `Command` | head registered by an authorized typed command (onboarding, owner command, empty-set bootstrap) | `Command` (G21 §4.3.6; formerly named `Registered` there) |
+| Provenance `Attested` | baseline accepted through the G21 §6 evidence comparison with two distinct approvers with step-up | `Attested` (G21 §6) |
+| Provenance `TrustOnFirstUse` | baseline taken from BusinessDb without evidence comparison; **Development/Test only**, recorded per environment (§3.7.6) | not used (G21 Development/Test republishes instead, provenance `Command`) |
+
+**Deliberate pending-read divergence (X-1, recorded in both documents).** During `Prepared`, and during `Committed` before the business
+switch, catalogue reads serve the last finalized state: candidate rows are invisible, the previous digest still verifies them, and writes
+are fenced (§3.7.3), so the reads are safe and **organization-wide catalogue availability is preserved**. G21 instead fails closed for form
+metadata during its pending window (`FORM_METADATA_PENDING`, G21-OD-02), which is form-scoped and retryable. Both are fail-closed for
+writes, and neither ever undoes a committed operation. Recovery differs only before the commit point: C14b recovery always abandons an
+uncommitted operation, whereas G21 recovery may commit an unexpired `Prepared` change whose staged candidate is complete (G21 §4.3.3, m-5);
+both outcomes precede the commit point and the commit rechecks permission.
 
 #### 3.7.1 Heads and what they cover (M5)
 
@@ -359,60 +395,72 @@ Heads cover **only OrganizationOwner-administered rows**. One Authority head per
 |---|---|---|
 | `REGION`, `COUNTRY`, `ADMINISTRATIVE_DIVISION`, `TIME_ZONE`, `DATE_FORMAT`, `NUMBER_FORMAT`, `LIST_OPTION` | `organization_catalog_option_policies` rows of that `catalog_type_key` | `manage_organization_catalog` |
 | `LANGUAGE` | `LANGUAGE` policy rows (interface and form languages) | `manage_organization_localization` |
-| `FIELD_OPTION` | `FIELD_OPTION` overlay rows; **one organization-wide head** (m4) | `manage_organization_catalog` plus the §3.2 (a) read condition for every form the body touches |
+| `FIELD_OPTION` | `FIELD_OPTION` overlay rows; **one organization-wide head** (m4) | `manage_organization_catalog` plus the §3.2 (a) read condition for every form whose rows the candidate changes relative to the Authority's committed body, and for `create_record`-only callers the published-snapshot limit, both enforced by the Authority (re-review m-1) |
 | `ORGANIZATION_DEFAULTS` | `organization_settings` defaults (country, region, zone, language, date, number) and `organization_list_configurations` (default item, `is_list_enabled`) | `manage_organization_settings`; the default language `manage_organization_localization`; list configurations `manage_organization_catalog` |
 | `LIST_DEPENDENCY` | organization-scoped `list_option_dependencies` rows (tenant rows) | `manage_organization_catalog` |
 | `OPTION_AFFINITY` | organization affinity overrides in `option_geographic_affinities` (tenant rows) | `manage_organization_catalog` |
 
 - Each head has a monotonic revision, the canonical digest `organization-catalog/v1` (G21 encoding: typed ids, enabled flags, default ids,
   dependency, affinity and list-configuration rows; never display text) **computed by the Authority** from the canonical body journaled
-  with the command (G21 review M7; the business never supplies a digest the Authority trusts), the registered and committed revisions
-  (§3.7.2) and a provenance (`Attested baseline` or `Command`).
+  with the command (G21 review M7; the business never supplies a digest the Authority trusts), the finalized and committed revisions with
+  their digests and the committed operation id (§3.7.2) and a provenance (`Command`, `Attested` or `TrustOnFirstUse`; vocabulary table
+  above).
 - **Not in these heads:** global facts (build-compiled digests, §3.1) and **designer-edited list content** (C2 items, labels, order), which
-  changes under `DesignForm` without an owner command and belongs to the G21 form-metadata manifest (open; the option-list coverage gap is
-  stated in §4 and routed to G21, G21 review M4a).
+  changes under `DesignForm` without an owner command and is designed as G21 option-list heads (G21 §4.12); unimplemented; residual until
+  G21 is implemented (stated in §4; re-review X-1).
 
 #### 3.7.2 Commands, order and state machine (M6, M7)
 
 Every change to a headed row is an Authority command, idempotent by operation id and canonical request digest; one command may move several
 heads atomically (for example disabling a default and replacing it). The order is fixed:
 
-1. **Verify before change.** The command handler reads the Authority heads it will move or validate against, loads the current registered
-   rows and verifies them against the registered digests. A mismatch refuses the command (`CATALOG_INTEGRITY_UNVERIFIED`) and raises an
+1. **Verify before change.** The command handler reads the Authority heads it will move or validate against, loads the current finalized
+   rows and verifies them against the finalized digests (a head that is `Committed` but not `Finalized` refuses the command with
+   `CATALOG_POLICY_PENDING`, below). A mismatch refuses the command (`CATALOG_INTEGRITY_UNVERIFIED`) and raises an
    incident (§3.7.5). The candidate is built only from verified rows plus the validated request, so a legitimate edit can never re-anchor
    earlier tampering (G21 review B2).
 2. **Prepare.** The business sends, for every head it moves, the canonical candidate body, and the expected revision of **every head it
    validated against**, moved or not (multi-head CAS, M6; for example a policy batch carries its type head and `ORGANIZATION_DEFAULTS`; a
    settings save carries `ORGANIZATION_DEFAULTS` and the type heads of each default it sets), with operation id, idempotency key and reason.
-   The Authority checks the permission of each moved head, the `FIELD_OPTION` read condition, the single-pending rule and the cross-head
-   invariant that no organization default in the resulting bodies references an entry those bodies disable; it computes the digests and
-   journals the bodies. The business stages the candidate rows keyed by operation id, **invisible to every read**. The remaining validations
-   (existence in the verified reference snapshot, non-empty mandatory catalogues, M10) are business-side against verified data.
-3. **Authority commit — the only commit point.** CAS on all expected revisions; the heads advance to the Authority-computed digests; the
-   bodies are durably journaled (G14 item 2).
+   The Authority checks the permission of each moved head, the `FIELD_OPTION` read condition (for every form whose rows the candidate
+   changes relative to its committed body, with the published-snapshot limit for `create_record`-only callers, m-1), the single-pending rule
+   and the cross-head invariant that no organization default references an entry disabled by **the resulting bodies together with the
+   Authority's current bodies of every validated, unmoved head** (re-review m-4); it computes the digests and journals the bodies. The
+   business stages the candidate rows keyed by operation id, **invisible to every read**. The remaining validations are business-side:
+   existence in the verified reference snapshot and non-empty mandatory catalogues against verified data; the M10 check
+   (`REQUIRED_FIELD_WOULD_HAVE_NO_OPTION`) runs against published versions that are **unverified until G21-TA is implemented**, so until
+   then a hostile BusinessDb administrator can only cause a wrong or missed M10 refusal — an availability effect, not an integrity effect
+   (residual, §4; m-4).
+3. **Authority commit — the only commit point.** The Authority re-checks, at its current authorization revision, the permission of each
+   moved head and the `FIELD_OPTION` read condition (a grant revoked between prepare and commit refuses the commit, m-1), then CAS on all
+   expected revisions; the heads advance to the Authority-computed digests and record the committed operation id; the bodies are durably
+   journaled (G14 item 2).
 4. **Business switch.** The business verifies its staged candidate rows against the Authority's committed digest and, in one transaction,
-   makes them current (the previous rows become non-current, §3.3). A mismatch or missing candidate row → `RecoveryBlocked`.
-5. **Resolve.** The business reports the switch; the Authority marks the operation `Registered`, and the registered revision becomes the
-   committed one.
+   makes them current (the previous rows become non-current, §3.3) and writes, for each moved head, the untrusted **finalize marker**
+   `catalog_finalized_operation_id` = the committed operation id (re-review CM-1; G21's `form_metadata_finalized_operation_id` pattern). A
+   mismatch or missing candidate row → `RecoveryBlocked`.
+5. **Finalize.** The business reports the switch; the Authority confirms that the marker names its committed operation id and marks the
+   operation `Finalized`; the finalized revision and digest become the committed ones.
 
 | State | Meaning | Lookups and reads | Record and import commit fence | New command on the same head |
 |---|---|---|---|---|
-| `Prepared` | body journaled, head not advanced | last registered state, verified against the registered digest; staged rows invisible | accepted when the validated revision equals the committed revision | refused, `CATALOG_POLICY_PENDING` (409, retryable) |
-| `Committed` | head advanced; business not yet switched and resolved | **last registered state** (the Authority returns the registered digest until resolve) | a commit validated against the registered (older) revision is refused, `CATALOG_POLICY_PENDING` (retryable after resolve) | refused, `CATALOG_POLICY_PENDING` |
-| `Registered` | switched and resolved | the new state | normal | allowed |
+| `Prepared` | body journaled, head not advanced | last finalized state, verified against the finalized digest; staged rows invisible | accepted when the validated revision equals the committed revision | refused, `CATALOG_POLICY_PENDING` (409, retryable) |
+| `Committed` | head advanced; business not yet finalized | the Authority returns the committed and the previous (finalized) digest with the committed operation id; a reader verifies against the **committed** digest when the finalize marker equals the committed operation id (rows already switched: the new state), and against the **previous** digest otherwise (the last finalized state); exactly one digest is chosen by the marker, never both silently, and a mismatch against the chosen digest fails closed (CM-1). A forged or cleared marker only produces a mismatch | a commit validated against the previous (older) revision is refused, `CATALOG_POLICY_PENDING` (retryable after finalize); business-only checks refuse with `CATALOG_POLICY_PENDING` (§3.6, m-2) | refused, `CATALOG_POLICY_PENDING` |
+| `Finalized` | switched, marker confirmed by the Authority | the new state, verified against the committed digest | normal | allowed |
 | `Abandoned` | prepare expired or abandoned **on the Authority side before commit** (never after a commit) | unchanged | normal | allowed once the handler has removed the staged rows (§3.3) |
-| `RecoveryBlocked` | committed, but the business cannot verify its candidate (rows missing or altered) | the affected type fails closed (`CATALOG_INTEGRITY_UNVERIFIED`; record reads per §3.6 m3) | refused | refused until reconciled (§3.7.4) |
+| `RecoveryBlocked` | committed, but neither the staged candidate nor the current (switched) rows verify against the committed digest | the affected type fails closed (`CATALOG_INTEGRITY_UNVERIFIED`; record reads per §3.6 m3) | refused | refused until reconciled (§3.7.4) |
 
 - **At most one pending (`Prepared` or `Committed`) command per head.** A new command touching a head with a pending command is refused; it
   never supersedes it (C-191).
 - A pending command has a bounded age (configured, alerted). Past it, recovery drives it to an outcome: a `Prepared` command expires to
-  `Abandoned` on the Authority side; a `Committed` command can only switch or become `RecoveryBlocked` — a committed change is never undone
-  (§4N); a correction is a new command.
+  `Abandoned` on the Authority side; a `Committed` command can only finalize or become `RecoveryBlocked` — a committed change is never
+  undone (§4N); a correction is a new command.
 
 #### 3.7.3 Verification, enforcement state and the commit fence
 
-- **Verification:** every catalogue lookup and every validating save loads the organization's registered headed rows, recomputes the digest
-  and compares it with the Authority's registered digest (one batched head read per request; the per-request cache is keyed by head
+- **Verification:** every catalogue lookup and every validating save loads the organization's current headed rows, recomputes the digest
+  and compares it with the digest the Authority's head read designates — the finalized digest, or while a head is `Committed` the digest
+  chosen by the finalize marker (§3.7.2 state table, CM-1) (one batched head read per request; the per-request cache is keyed by head
   revision, never a bare "valid" flag). Mismatch, unknown head, absent head after bootstrap or Authority unavailable → fail closed **for the
   affected catalogue type** (lookups of that type and saves that validate against it; other types and unrelated saves continue) with
   `CATALOG_INTEGRITY_UNVERIFIED` (503) and an incident; record reads per §3.6 (m3); no silent repair. Budget (PB-09): one extra batched
@@ -426,24 +474,31 @@ heads atomically (for example disabling a default and replacing it). The order i
   any option field is validated), `LIST_DEPENDENCY` (when a dependent field is validated), `ORGANIZATION_DEFAULTS` (when list enablement is
   consulted), plus `TIME_ZONE` for import execution (the interpretation zone). `OPTION_AFFINITY` affects ordering only and is never fenced.
   The Authority refuses the commit if a fenced head advanced (`CATALOG_POLICY_CHANGED`, 409, retryable after revalidation) or is `Committed`
-  but unresolved (`CATALOG_POLICY_PENDING`).
+  but not `Finalized` and the commit was validated against the previous revision (`CATALOG_POLICY_PENDING`).
 - **Organization-wide `FIELD_OPTION` head (m4, accepted and recorded):** a `FIELD_OPTION` change on any form makes in-flight saves that
   validated against the old revision retry once; members observe only that a revision advanced, never which form or option.
 - **Organization settings saves** are themselves head commands (`If-Match` on the `ORGANIZATION_DEFAULTS` revision, 428/412, plus the
   multi-head CAS above). **Preference saves remain business-only** (no Authority command exists for them; adding one is out of proportion
-  for a display preference): they revalidate against a freshly verified head inside the save transaction; the residual is a concurrent
-  policy change in the instant between validation and commit, after which the saved value is simply a held disabled value (shown as such,
-  blocking the next save). This is stated, not hidden.
+  for a display preference): they revalidate against a freshly verified head inside the save transaction and refuse with
+  `CATALOG_POLICY_PENDING` while that head is `Committed` but not `Finalized`; the residual is a concurrent policy change committed in the
+  instant between validation and commit, after which the saved value is simply a held disabled value (shown as such, blocking the next
+  save). The same rule and the same stated residual apply to every business-only check of §3.6 (designer translations and source language,
+  list binding, publication default and required checks, export zone; re-review m-2).
 - **Caches:** the server snapshot is keyed by `(organization, head key, head revision)`; client TanStack Query keys include the policy
   revision; a write carrying a stale revision is revalidated server-side (the client revision is advisory only).
 
 #### 3.7.4 Recovery (G21 review B1, M1; m13)
 
-- **Decided only from the Authority journal and head**, never inferred from what BusinessDb rows look like, and with **no BusinessDb
-  attestation** (unlike the C-191 publication attestor, whose residual the G21 review records for PRD-7). For each pending operation: if the
-  Authority reports it not committed, the Authority abandons it and the handler removes the staged rows (`Abandoned`); if committed, the
-  business switches to exactly the journaled body when its staged rows verify against the committed digest, otherwise the operation is
-  `RecoveryBlocked`.
+- **Decided only from the Authority journal and head**, never inferred from what BusinessDb rows look like (BusinessDb rows are only verified
+  against the committed digest, never used to choose between committed and abandoned), and with **no BusinessDb attestation** (unlike the C-191 publication attestor, whose residual the G21 review records for PRD-7). For each pending operation: if the
+  Authority reports it not committed, the Authority abandons it and the handler removes the staged rows (`Abandoned`; C14b recovery always
+  abandons an uncommitted operation); if committed:
+  - when the current rows already verify against the committed digest (the business switched before a crash, whether or not the finalize
+    marker survived), the business rewrites the marker and **finalizes without operator action** — no incident, no reconciliation (CM-1);
+  - otherwise, when the staged candidate rows verify against the committed digest, the business switches to exactly the journaled body and
+    finalizes;
+  - `RecoveryBlocked` only when **neither** the current rows **nor** the staged candidate verify against the committed digest (a reverted
+    committed change with its staged rows removed or altered, or tampered switched rows).
 - **Recovery lock per `(organization, head key)`:** recovery, reconciliation and new prepares on one head are serialized; while the lock is
   held, saves that validate against that type fail closed and new commands are refused (`CATALOG_POLICY_PENDING`).
 - **Reconciliation and anti-rollback:** a BusinessDb restored with older rows, and every `RecoveryBlocked` operation, fails verification
@@ -461,15 +516,29 @@ evidence. The observation carries organization, head key, head revision and oper
 
 #### 3.7.6 Bootstrap (M8)
 
-- `BootstrapOrganizationCatalogueHeads`: an idempotent, one-time Authority command per existing organization (organizations enumerated from
-  the Authority's organization registry), run at the first startup after the migration and **before any catalogue validation for that
-  organization**. It registers every head of §3.7.1 from the current rows with provenance **`Attested baseline`**: the canonical empty set for
-  every policy, dependency and affinity head (the migration creates no rows and no command can run before bootstrap), and for
-  `ORGANIZATION_DEFAULTS` the existing settings row and list configurations or, where no settings row exists, the system defaults the API
-  returns today (`CA`, `America/Toronto`, `en`, `iso-24h`, `en-ca`; revision 0). Bodies are journaled and digests computed by the Authority.
-  Repeating the command for a bootstrapped organization changes nothing.
-- **Declared residual:** the baseline trusts BusinessDb at bootstrap time, like G21's attested baseline; `Attested baseline` provenance stays
-  distinguishable in diagnostics and evidence and is never reported as "verified authentic".
+- **Command and invoking identity (re-review CM-2).** `BootstrapOrganizationCatalogueHeads` is a typed Authority command invoked by the
+  **business worker's Authority workload identity** at the first startup after the migration, once per existing organization (organizations
+  enumerated from the Authority's organization registry), **before any catalogue validation for that organization**. The Authority accepts
+  it **only when it holds no catalogue heads for that organization** and refuses it otherwise; it is idempotent by operation id and canonical
+  request digest (a repeat returns the original outcome and changes nothing). Bodies are journaled and digests computed by the Authority.
+- **Empty-set heads are registered without reading BusinessDb.** Every head whose organization row set is known to be empty — the nine
+  policy heads of §3.7.1 for every existing organization today (the migration creates no policy rows and no command can run before
+  bootstrap), and `LIST_DEPENDENCY` and `OPTION_AFFINITY` when no organization rows exist for them (the migration creates none) — is
+  registered by the Authority as the canonical empty set with provenance `Command`; the command carries no rows for them. Any row present in
+  BusinessDb for such a head then fails verification closed.
+- **`ORGANIZATION_DEFAULTS`** (and `LIST_DEPENDENCY` or `OPTION_AFFINITY` if organization rows exist for them) of an existing organization —
+  the existing settings row and list configurations or, where no settings row exists, the system defaults the API returns today (`CA`,
+  `America/Toronto`, `en`, `iso-24h`, `en-ca`; revision 0):
+  - **Development/Test:** trust-on-first-use is permitted: the body is taken from the BusinessDb rows without evidence comparison, recorded
+    per environment, with provenance **`TrustOnFirstUse`**, distinguishable in diagnostics and evidence and never reported as "verified
+    authentic" (§4L.6's clean-baseline comparison is not performed; stated).
+  - **Production:** requires the G21 §6 evidence comparison (the row compared with the onboarding records and the
+    `ORGANIZATION_SETTINGS_UPDATED` audit-archive records) and an attestation with **two distinct approvers with step-up**, provenance
+    `Attested`; or a recorded deviation for PRD-7 with owner acceptance. This is an **open production obligation**: no production bootstrap
+    is performed in C14b.
+- **Not bootstrapped fails closed.** The bootstrap state is returned by the Authority with every head read (never read from BusinessDb,
+  §3.7.3). While the Authority reports an organization as not bootstrapped (any head of §3.7.1 not yet registered) or the state is unknown,
+  catalogue lookups and validating saves for that organization fail closed (`CATALOG_INTEGRITY_UNVERIFIED`).
 - New organizations get every head at onboarding (Platform Console, explicit country, §3.12) with provenance `Command`.
 - After bootstrap, an absent head fails closed for that type.
 
@@ -550,16 +619,24 @@ audited.
 - **Hostile BusinessDb — what C14b detects:** a changed, inserted, deleted or rolled-back row of the global reference tables, of an
   organization's policies, defaults, dependencies, affinities or list configurations (digest mismatch against the compiled digest or the
   Authority head → fail closed for that type); a record or import commit validated against an older or pending head (Authority fence); a
-  rewrite of staged candidate rows (switch verification → `RecoveryBlocked`); a reverted committed change or forged pending rows (recovery is
-  decided from the Authority journal only, never from BusinessDb rows, §3.7.4); tampering followed by a legitimate change (verify before
+  rewrite of staged candidate rows (switch verification → `RecoveryBlocked`); a forged or cleared finalize marker (the reader verifies
+  against the digest the marker selects; a mismatch fails closed, §3.7.2, CM-1); a reverted committed change or forged pending rows (recovery
+  is decided from the Authority journal only, never from BusinessDb rows, §3.7.4); tampering followed by a legitimate change (verify before
   change, §3.7.2). Detection evidence goes to the independent intake (§3.7.5).
 - **What C14b does not detect (residual, stated):** `field_options` and C2 list content are unsigned until G21 is implemented (G21-TC; §4.9
   open). A DBA can re-point `field_options.option_list_item_id`, flip `field_options.is_active` or rewrite list items and so escape a
   `LIST_OPTION` or `FIELD_OPTION` disable for new writes; `user_preferences` is unsigned, so a DBA can store a disabled Explicit value
   directly (it is then shown as disabled on read, §3.6, and blocks the next save). A DBA can deny service (fail closed) and can read policy
   rows (not secret). The option-list template gap (a tampered list item copied into `field_options` by a legitimate sync) is the same
-  residual and is routed to G21 (G21 review M4a: an organization-scoped option-list head or sync-time verification).
-- **Further stated residuals:** the bootstrap baseline trusts BusinessDb at bootstrap time (`Attested baseline`, §3.7.6); the
+  residual and is routed to G21: designed as G21 option-list heads (G21 §4.12); unimplemented; residual until G21 is implemented (G21
+  review M4a; re-review X-1).
+- **Further stated residuals:** in Development/Test the `ORGANIZATION_DEFAULTS` bootstrap trusts BusinessDb on first use (provenance
+  `TrustOnFirstUse`, recorded per environment); production requires the G21 §6 evidence comparison with two distinct approvers or a recorded
+  PRD-7 deviation, an open production obligation (§3.7.6, CM-2); the five business-only checks of §3.6 (preferences, designer translations
+  and source language, list binding, publication default and required checks, export zone) refuse while a head is `Committed` but not
+  `Finalized`, but a policy change committed in the instant between their check and their commit is not fenced (m-2); until G21-TA is
+  implemented the M10 check reads unverified published versions, so a hostile administrator can cause a wrong or missed
+  `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` refusal — availability, not integrity (m-4); the
   organization-wide `FIELD_OPTION` head makes saves retry once after any field-option change and lets members observe that a revision
   advanced (m4, §3.7.3); a `FIELD_OPTION`/`LIST_OPTION` batch refused by `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` discloses to the owner that
   "a form you cannot read" has a required field fed by those options (accepted minimal disclosure, M10, §3.2); orphaned field-option
@@ -581,14 +658,20 @@ audited.
   (owner `Organizations`); global-list support on `option_lists`/`option_list_items` (`list_scope_name`, nullable `tenant_id`, referenced
   geographic ids, `NULLS NOT DISTINCT` uniqueness; EF owner stays `FormDesigner`); `top_level_choice_sort_order` on `countries` and
   `geographic_regions`; `mapping_source_name` on `time_zone_geographic_mappings`; staged-candidate and current/non-current state columns for
-  headed rows; layout v3 `optionDependency` (additive). **Grants (m12):** runtime insert/update on organization tables; runtime DELETE only of
+  headed rows; the untrusted per-head finalize marker `organization_catalog_finalize_markers` (`organization_catalog_finalize_marker_id`,
+  `tenant_id`, `catalog_head_key`, `catalog_finalized_operation_id`; written only in the switch transaction; a forged value only produces a
+  mismatch, CM-1); layout v3 `optionDependency` (additive). **Grants (m12):** runtime insert/update on organization tables; runtime DELETE only of
   the staged candidate rows of an abandoned command, through that command's handler (or tombstoning with a state column — WP-A's documented
   choice); no runtime write on reference tables or global list rows. RLS joins the PRD-5 list (G08), as for every business table, including
   the read policy for global (null-tenant) list and dependency rows. Naming tests and the signed-column registry updated;
   `FEATURE_OWNERSHIP_MATRIX.md` updated (the catalogue endpoints move from `UserPreferences` to `Organizations`).
-- **Authority:** catalogue head table (head keys of §3.7.1; registered and committed revisions; provenance) and journal bodies; commands
-  prepare/commit/resolve/abandon with multi-head expected revisions and Authority-computed digests; the per-head single-pending rule and
-  recovery lock; `BootstrapOrganizationCatalogueHeads`; the incident report command (independent intake); content-commit and import-commit
+- **Authority:** catalogue head table (head keys of §3.7.1; finalized and committed revisions and digests; committed operation id; state
+  `Prepared`/`Committed`/`Finalized`/`Abandoned`/`RecoveryBlocked`; provenance `Command`/`Attested`/`TrustOnFirstUse`, X-1) and journal
+  bodies; commands prepare/commit/finalize/abandon with multi-head expected revisions and Authority-computed digests (finalize confirms the
+  marker names the committed operation id); the per-head single-pending rule and recovery lock; `BootstrapOrganizationCatalogueHeads`
+  (business worker's Authority workload identity; accepted only when the organization has no heads; empty-set heads registered without
+  BusinessDb rows; CM-2) and the production `Attested` path for `ORGANIZATION_DEFAULTS` (G21 §6 evidence comparison, two approvers;
+  open production obligation); the bootstrap state returned with every head read; the incident report command (independent intake); content-commit and import-commit
   fence fields (fence set of §3.7.3); SpiceDB permissions; canonical digest vectors (`organization-catalog/v1` and `reference-catalog/v1`,
   cross-language).
 - **Endpoints (`/api/v1`, generated clients):** `GET /catalog/{regions,countries,administrative-divisions?countryCode=,time-zones,languages,
@@ -617,7 +700,7 @@ audited.
 | AC-C14b-08 | Forged ids, stale caches, imports, nested and repeating groups, related child records, dependent selections, restores and preferences cannot submit a disabled value; the export and import APIs refuse a disabled time zone server-side (m5); binding a field to a disabled list is refused (m11); `BrowserDefault` and a disabled Explicit preference show the notice and the organization default without changing the stored mode or value (scenario 7) | contract, Stage B, vitest, Playwright |
 | AC-C14b-09 | Re-enabling restores normal lookup with history intact (scenario 8) | Stage B |
 | AC-C14b-10 | Policy changes are audited (events of §3.8), concurrency-safe (`If-Match`, head revision) and visible in the audit explorer; refused changes audited (scenario 9; #47) | Stage B, contract |
-| AC-C14b-11 | A policy change concurrent with a record save or import execution never lets a commit validated against an older or pending head succeed (`CATALOG_POLICY_CHANGED`, `CATALOG_POLICY_PENDING`; fence set of §3.7.3); a policy batch and a concurrent settings save (or list-default change) can never both commit and leave a disabled default (multi-head CAS, M6); a second command on a head with a pending command is refused, never supersedes (M7); the preference-save residual behaves as stated in §3.7.3 | Stage B (fault injection), Authority tests |
+| AC-C14b-11 | A policy change concurrent with a record save or import execution never lets a commit validated against an older or pending head succeed (`CATALOG_POLICY_CHANGED`, `CATALOG_POLICY_PENDING`; fence set of §3.7.3); a policy batch and a concurrent settings save (or list-default change) can never both commit and leave a disabled default (multi-head CAS, M6); a second command on a head with a pending command is refused, never supersedes (M7); the preference-save residual behaves as stated in §3.7.3; the business-only checks of §3.6 refuse with `CATALOG_POLICY_PENDING` while a head they validate against is `Committed` but not `Finalized` (re-review m-2) | Stage B (fault injection), Authority tests |
 | AC-C14b-12 | Pickers order by `(context_priority, database_sort_order, stable_option_key)` with affinity tiers; Canadian zones first for a Canadian organization, using `zone.tab`-sourced mappings only (`America/Panama`, `America/Phoenix`, `America/Puerto_Rico` not in the Canadian tier, m9); each zone once; the default not moved; the top-level geography order persisted (m8); lists without affinity keep database order; `effectiveSortOrder` returned | contract, vitest |
 | AC-C14b-13 | Country → subdivision dependent selectors work in forms (incl. repeating groups, with the child in the same or a descendant occurrence of the parent's group; other placements refused at publish, m10); the client clears an incompatible child after a parent change; the server refuses incompatible pairs and import rows; historical incompatible pairs are preserved and labelled | contract, Stage B, Playwright |
 | AC-C14b-14 | Organization dependency associations and affinity overrides are tenant-safe: cycles, cross-tenant links and canonical-code mutation are refused | contract, Stage B |
@@ -626,15 +709,15 @@ audited.
 | AC-C14b-17 | Disabled form languages disappear from new pickers; existing translations are retained and shown read-only; re-enable restores; adding or editing a translation in a disabled language and setting a source language to a disabled language are refused server-side, while retained translations never block a draft save or a publication and a form whose source language is already disabled can still be published (M9) | contract, vitest, Playwright |
 | AC-C14b-18 | Policy errors, availability statuses, picker responses and impact counts disclose no hidden field, option, count, undiscoverable record or other organization; a contributor cannot learn a hidden parent through a dependent refusal; `IncompatibleWithParent` is never emitted when the parent field is outside the caller's projection (M4); no value counts for Confidential/Restricted fields | contract, Stage B |
 | AC-C14b-19 | Stored record values, published snapshots and history are byte-identical before and after any policy change, list sync or dependency change | Stage B |
-| AC-C14b-20 | Fresh schema and upgrade from `main` `919b6394`: migration applies; `BootstrapOrganizationCatalogueHeads` registers every head of §3.7.1 for each existing organization once (idempotent; provenance `Attested baseline`; defaults from the settings row or the system defaults) before any catalogue validation, and an absent head after bootstrap fails closed (M8); new organizations get every head at onboarding; existing organizations have everything enabled; existing settings and preferences resolve unchanged; grants as §5 (runtime deletes only abandoned candidate rows through the handler; no runtime write on reference or global list rows, m12); naming and signed-column tests pass | Stage B, migration tests, Authority tests |
+| AC-C14b-20 | Fresh schema and upgrade from `main` `919b6394`: migration applies; `BootstrapOrganizationCatalogueHeads` registers every head of §3.7.1 for each existing organization once (idempotent; accepted only when the Authority holds no heads for the organization; invoked by the business worker's Authority workload identity) before any catalogue validation; the nine policy heads (and `LIST_DEPENDENCY`/`OPTION_AFFINITY` without rows) are registered as the canonical empty set without reading BusinessDb, so a pre-existing policy row fails closed; `ORGANIZATION_DEFAULTS` is taken on first use only in Development/Test with provenance `TrustOnFirstUse`, recorded per environment (the production `Attested` path with two approvers is an open production obligation, not exercised); the bootstrap state is read from the Authority, and a not-bootstrapped or unknown state fails catalogue lookups and validating saves closed (`CATALOG_INTEGRITY_UNVERIFIED`); an absent head after bootstrap fails closed (M8, CM-2); new organizations get every head at onboarding; existing organizations have everything enabled; existing settings and preferences resolve unchanged; grants as §5 (runtime deletes only abandoned candidate rows through the handler; no runtime write on reference or global list rows, m12); naming and signed-column tests pass | Stage B, migration tests, Authority tests |
 | AC-C14b-21 | PG-043, PG-044 and PG-045 in English and French pass axe at 320/768/1440 px and 200%/400% zoom, keyboard-operable bulk selection, independent card refresh | vitest, Playwright |
 | AC-C14b-22 | Every new string has `en-CA` and `fr-CA` entries; the Canadian spelling check passes; "Catalogue" in English interface text; identifiers unchanged; the C-233 process of `CANADIAN_LANGUAGE_STANDARD.md` §9 is recorded (steps 1–10 run or listed as gaps, reviews labelled AI reviews, not human-certified, m7) | lint, catalogue parity, spelling check, process record |
 | AC-C14b-23 | Organization onboarding asks an explicit country with validated defaults in an editable preview; for Canada it proposes `CA`, `America/Toronto`, the `en-CA` date and number presets and English, with other Canadian zones selectable; the confirmed values are audited and every head registered (§11 #48, §2.1, m1) | Console vitest, Playwright, Stage B |
 | AC-C14b-24 | Locale-aware numeric input is unambiguous and strict for the enabled number presets; 12h/24h rendering tested (§11 #44, m1) | vitest, Playwright |
-| AC-C14b-25 | Organization catalogue heads, journal bodies and Authority-computed digests: cross-language vectors; rollback of BusinessDb rows is detected; the state machine of §3.7.2 holds (commit → switch → resolve; reads serve the last registered state while pending; verify before change refuses a command over tampered rows); recovery is decided from the Authority journal only (a reverted committed change and forged pending rows both fail closed, `RecoveryBlocked` where the business cannot verify); the recovery lock serializes recovery with new commands; recovery inventory documented | Authority tests, vectors, Stage B (fault injection) |
+| AC-C14b-25 | Organization catalogue heads, journal bodies and Authority-computed digests: cross-language vectors; rollback of BusinessDb rows is detected; the state machine of §3.7.2 holds (commit → switch → finalize; reads serve the last finalized state while pending and, once the finalize marker names the committed operation, verify against the committed digest — never both silently; a forged or cleared marker fails closed; a crash between the switch and finalize is finalized by recovery from the switched rows with no false incident and no operator reconciliation, CM-1; verify before change refuses a command over tampered rows); recovery is decided from the Authority journal only (a reverted committed change and forged pending rows both fail closed, `RecoveryBlocked` only where neither the staged candidate nor the current rows verify against the committed digest); the recovery lock serializes recovery with new commands; recovery inventory documented | Authority tests, vectors, Stage B (fault injection) |
 | AC-C14b-26 | New records preselect the organization list default when available and parent-compatible, else the form default (§4F precedence); submitted values validated | contract, vitest, Playwright |
 | AC-C14b-27 | Catalogue-validating requests stay within the PB-09 p95 targets with verification enabled (measured, Development/Test) | measurement |
-| AC-C14b-28 | OD-C14b-9 C boundary (M12): `FIELD_OPTION` overlays are listed, created and changed only for forms on which the caller holds `design` or `create_record` through a **direct** user grant, checked by the Authority (a team-derived grant does not qualify, M2); an unreadable form id is refused exactly like a nonexistent one (same status, code and timing class); a `create_record`-only caller sees only the current published version's options, draft-only options only with `design` (M1); an overlay cannot re-enable a designer-deactivated option; the owner gains no design authority; overlays are audited and head-fenced; orphaned restrictions stay effective and PG-044 shows only their count (policy rows only, no ids, labels or form names, M3) | contract, Stage B, Authority tests, vitest |
+| AC-C14b-28 | OD-C14b-9 C boundary (M12): `FIELD_OPTION` overlays are listed, created and changed only for forms on which the caller holds `design` or `create_record` through a **direct** user grant, checked by the Authority (a team-derived grant does not qualify, M2); an unreadable form id is refused exactly like a nonexistent one (same status, code and timing class); a `create_record`-only caller sees only the current published version's options, draft-only options only with `design` (M1), and the Authority refuses such a caller's change to an option id outside its registered published snapshot; the read condition is checked only for forms whose rows the candidate changes relative to the committed body (an orphan elsewhere does not block); a commit after the caller's grant is revoked between prepare and commit is refused (re-review m-1); an overlay cannot re-enable a designer-deactivated option; the owner gains no design authority; overlays are audited and head-fenced; orphaned restrictions stay effective and PG-044 shows only their count (policy rows only, no ids, labels or form names, M3) | contract, Stage B, Authority tests, vitest |
 
 ## 7. Interpretations recorded (not owner decisions; the owner may overrule)
 
@@ -684,7 +767,7 @@ verification (never two Stage B or Playwright runs at once).
 | WP / lane | Content | Owns (files and folders) | Depends on |
 |---|---|---|---|
 | **WP-A Contracts (orchestrator, first)** | migration and seeds (incl. `option_lists` changes), domain types, EF mappings, contracts and OpenAPI, error codes and audit event catalogue entries, `en`/`fr` catalogue key skeletons, layout v3 `optionDependency` schema, the Authority client interface for heads and fences, feature ownership matrix | `Domain/Features/Organizations/**`, `Infrastructure/Features/Organizations/**`, `Infrastructure/Features/FormDesigner/` list mappings, `Infrastructure/Persistence/Migrations/<C14b>`, `Contracts/Features/**` catalogue contracts, `Application/Common/Authority/**` (client interfaces and fence fields), `contracts/openapi/**`, `packages/api-client/src/generated/**`, audit catalogue, `FormLayout` schema addition, `docs/architecture/FEATURE_OWNERSHIP_MATRIX.md` | — |
-| **L-AUTH** | Authority heads (§3.7.1), journal bodies and Authority-computed digests, prepare/commit/resolve/abandon commands with multi-head CAS, the §3.7.2 state machine, recovery lock and journal-only recovery, `BootstrapOrganizationCatalogueHeads`, incident intake, the `FIELD_OPTION` read-condition check, record and import commit fences, SpiceDB permissions, `organization-catalog/v1` and `reference-catalog/v1` vectors | `src/authority/**` (catalogue folders), `trust_authority/` vectors, `scripts/integrity/` additions | WP-A |
+| **L-AUTH** | Authority heads (§3.7.1), journal bodies and Authority-computed digests, prepare/commit/finalize/abandon commands with multi-head CAS, the §3.7.2 state machine and finalize marker, recovery lock and journal-only recovery, `BootstrapOrganizationCatalogueHeads`, incident intake, the `FIELD_OPTION` read-condition check, record and import commit fences, SpiceDB permissions, `organization-catalog/v1` and `reference-catalog/v1` vectors | `src/authority/**` (catalogue folders), `trust_authority/` vectors, `scripts/integrity/` additions | WP-A |
 | **L-BE-CAT** | reference loader and build-digest verification, availability provider (the interface consumed by L-BE-WRITE), ordering resolver, `effectiveOptions` endpoints, organization settings command, preferences enforcement and read status, policy/dependency/affinity command handlers, impact counts | `Application/Features/Organizations/**`, `Application/Features/UserPreferences/**`, `Api/Features/Organizations/**` | WP-A, L-AUTH |
 | **L-BE-WRITE** | effective availability in `FieldValueCodec`/`CandidateBuilder`/`SharedFieldWriteBuilder` (incl. eligibility closure), relational dependencies in records and imports, global lists and sync, publish checks, projection `availabilityStatus`, D9-9b comparison | `Application/Features/FormRecords/Values/**`, `…/Staging/**`, `…/SharedEdits/**`, projection builders, `Application/Features/Imports/Planning/**`, `Application/Features/FormDesigner/**` (lists, comparison) | WP-A, L-BE-CAT availability provider, L-AUTH fence |
 | **L-WEB-ADMIN** | PG-044, PG-045, PG-043 changes | `apps/web/src/features/organizations/**`, its i18n files, `router.tsx` | WP-A |
@@ -738,8 +821,9 @@ The recommended options are included in these figures.
   grants (runtime deletes only abandoned candidate rows through the handler; no runtime write on reference tables or global list rows; m12),
   head bootstrap for existing organizations, idempotency and absent-head fail-closed (M8, AC-20).
 - **Authority protocol (L-AUTH, own AI delta review first):** the state table of §3.7.2 — single pending per head (no supersede), reads
-  during `Prepared`/`Committed`, commit → switch → resolve, verify before change, Authority-computed digests over journaled bodies,
-  multi-head CAS interleavings (M6), recovery from the journal only including "revert a committed-unresolved change" and "forge pending rows
+  during `Prepared`/`Committed` (marker-selected digest), commit → switch → finalize, crash between switch and finalize (no incident), verify
+  before change, Authority-computed digests over journaled bodies, multi-head CAS interleavings (M6), recovery from the journal only including
+  "revert a committed-unfinalized change" and "forge pending rows
   for an uncommitted change" (both fail closed), `RecoveryBlocked`, the recovery lock, the operator reconciliation path with two approvers,
   incidents to the independent intake (AC-11, AC-25).
 - **OD-C14b-9 C boundary:** direct versus team-derived grants, `create_record`-only published-options view, unreadable-form refusal parity,
@@ -873,21 +957,40 @@ principles taken from the fresh-context AI review of G21 (2026-12-02; not indepe
 | G21 review M3 (principle) | Incidents to the independent intake; deduplication key defined | §3.7.5 | IO-21 (L-AUTH, L-BE-CAT; AC-02) |
 | G21 review M4a (cross-design) | Option-list template gap stated as a C14b residual and routed to G21 | §3.7.1, §4, §12 | Not C14b; G21 design lane and PRD-7 |
 
-The amendments have not yet been re-reviewed; a targeted AI re-review of §3.2, §3.6, §3.7 and §6 precedes integration of this design PR.
+### Targeted AI re-review (2026-12-02)
+
+One read-only, fresh-context Claude Code AI re-review of the corrections at `5eb44278` against `10491a7b` (C14b §3.2, §3.6, §3.7, §6, §16,
+§17; G21 §4.3.3–§4.3.7, §4.7, §4.9–§4.14, §5, §6, §10–§13). **It is an AI review, not an independent human review, not PRD-7 and not an
+acceptance.** Result: 0 blocking, 3 material, 7 minor; it confirmed M1–M12 and m1–m13 above as landed (M7 and M8 incomplete, below). The
+orchestrator's binding dispositions were applied exactly; the review recommended a mechanical landing check instead of a further review loop.
+With them applied the design is **approved within owner-delegated authority (C-234)**; not implemented.
+
+| Finding | Disposition (binding) | Fixed in this document | Implementation obligation (owning lane; AC) |
+|---|---|---|---|
+| **CM-1** switch-to-resolve window read the old digest; a benign crash became `RecoveryBlocked` | G21 finalize-marker pattern: the switch writes `catalog_finalized_operation_id`; while `Committed`, readers verify against the committed digest when the marker equals the committed operation id, else the previous digest, never both silently; recovery finalizes without operator action when the switched rows verify against the committed digest; `RecoveryBlocked` only when neither the staged nor the current rows verify | §3.7.2 steps 4–5 and state table, §3.7.3, §3.7.4, §4, §5, AC-25 | IO-06, IO-23 (L-AUTH, L-BE-CAT; AC-25) |
+| **CM-2** bootstrap "Attested baseline" had no attestation | Empty-set heads registered without reading BusinessDb; `ORGANIZATION_DEFAULTS` (and `LIST_DEPENDENCY`/`OPTION_AFFINITY` with rows) trust-on-first-use only in Development/Test, provenance `TrustOnFirstUse`, recorded per environment; production: G21 §6 evidence comparison with two approvers or a recorded PRD-7 deviation (open production obligation; no production bootstrap in C14b); business worker's Authority workload identity; accepted only when no heads exist; idempotent; not bootstrapped → `CATALOG_INTEGRITY_UNVERIFIED`; "like G21's" removed | §3.7.6, §3.7.1, §4, §5, AC-20 | IO-07 (L-AUTH, L-BE-CAT; AC-20); production attestation → PRD-7 / production milestone |
+| **X-1** contradictory state and provenance vocabulary; stale cross-references | One vocabulary `Prepared` → `Committed` → `Finalized`, `Abandoned`, `RecoveryBlocked`; provenance `Command`/`Attested`/`TrustOnFirstUse`; mapping table in both documents; deliberate pending-read divergence recorded; designer list content routed to G21 §4.12 option-list heads (unimplemented, residual) | §3.7 preamble (table and divergence), §3.7.1, §3.7.2, §4, §5; G21 §4.10 | IO-06 (L-AUTH; AC-25) |
+| m-1 `FIELD_OPTION` read check scope and enforcement | Read condition only for forms whose rows the candidate changes relative to the Authority's committed body; the Authority enforces the published-snapshot limit for `create_record`-only callers; a commit after a revocation between prepare and commit is refused | §3.2 (a), §3.7.1, §3.7.2 steps 2–3, AC-28 | IO-01 (L-AUTH; AC-28) |
+| m-2 unfenced business-only validations | Preferences, designer translations, list binding, publication default and required checks, export zone refuse with `CATALOG_POLICY_PENDING` while a validated head is `Committed` but not `Finalized`; residual race stated for all of them | §3.6, §3.7.2 state table, §3.7.3, §4, AC-11 | IO-24 (L-BE-CAT, L-BE-WRITE, export owner per IO-13; AC-11) |
+| m-3 "neither listed nor counted" vs the orphan count | Exception for the organization's own policy-row count added | §3.2 (a) | IO-02 (AC-28) |
+| m-4 cross-head invariant and M10 data | Invariant includes the Authority's current bodies of validated, unmoved heads; M10 runs against unverified published versions until G21 (availability-only residual) | §3.7.2 step 2, §4 | IO-05, IO-09 (L-AUTH, L-BE-CAT; AC-07, AC-11) |
+| m-5 G21 "no outcome from BusinessDb rows" | G21 wording corrected; C14b recovery always abandons uncommitted operations (recorded in the X-1 divergence note) | §3.7 preamble, §3.7.4; G21 §4.3.3 | — (G21 text) |
+| m-6 G21 draft crash | G21 only: staged draft bytes with a pending marker; TS-49 extended | — | G21 lane, PRD-7 |
+| m-7 G21 enforcement relaxation | G21 only: refused for organizations created `Enforced`; production requires every organization `Enforced` | — | G21 lane, PRD-7 |
 
 ## 17. Implementation obligations (carried into the C14b implementation; none is implemented by this document)
 
 | ID | Obligation | Owning lane | AC |
 |---|---|---|---|
-| IO-01 | Authority-checked `FIELD_OPTION` read condition (`design` ∪ `create_record`, direct user grants only) on list, prepare and commit; `create_record`-only callers limited to the current published version's options; unreadable form id refused like a nonexistent one | L-AUTH, L-BE-CAT, L-WEB-ADMIN | AC-28 |
+| IO-01 | Authority-checked `FIELD_OPTION` read condition (`design` ∪ `create_record`, direct user grants only) on list, prepare and commit, only for forms whose rows the candidate changes relative to the committed body; `create_record`-only callers limited to the current published version's options, enforced by the Authority against its registered `PublishedFieldEntry` snapshot; a commit after a revocation between prepare and commit refused; unreadable form id refused like a nonexistent one (re-review m-1) | L-AUTH, L-BE-CAT, L-WEB-ADMIN | AC-28 |
 | IO-02 | Orphaned `FIELD_OPTION` restrictions stay effective; PG-044 shows only their count with guidance; changes audited | L-BE-CAT, L-WEB-ADMIN | AC-28 |
 | IO-03 | `IncompatibleWithParent` only when the parent field is in the caller's projection | L-BE-WRITE | AC-18 |
 | IO-04 | Head-key set of §3.7.1 (incl. organization-wide `FIELD_OPTION`) and the fence set of §3.7.3 for record and import commits | WP-A, L-AUTH, L-BE-WRITE | AC-11, AC-25 |
-| IO-05 | Multi-head CAS: every command carries the expected revisions of every head it validated against | L-AUTH, L-BE-CAT | AC-11 |
-| IO-06 | State machine, order, recovery, recovery lock, verify before change, Authority-computed digests over journaled bodies, operator reconciliation with step-up and two approvers; L-AUTH's own AI delta review before dependent lanes integrate | L-AUTH, L-BE-CAT | AC-02, AC-11, AC-25 |
-| IO-07 | `BootstrapOrganizationCatalogueHeads` (idempotent, before any catalogue validation, `Attested baseline`); every head at onboarding; absent head fails closed; bootstrap state read from the Authority | L-AUTH, L-BE-CAT, L-CONSOLE | AC-20, AC-23 |
+| IO-05 | Multi-head CAS: every command carries the expected revisions of every head it validated against; the Authority's cross-head default invariant covers the resulting bodies together with its current bodies of every validated, unmoved head (re-review m-4) | L-AUTH, L-BE-CAT | AC-11 |
+| IO-06 | State machine (`Prepared` → `Committed` → `Finalized`, `Abandoned`, `RecoveryBlocked`; X-1 vocabulary), order, recovery (finalize from switched rows without operator action, CM-1), recovery lock, verify before change, Authority-computed digests over journaled bodies, operator reconciliation with step-up and two approvers; L-AUTH's own AI delta review before dependent lanes integrate | L-AUTH, L-BE-CAT | AC-02, AC-11, AC-25 |
+| IO-07 | `BootstrapOrganizationCatalogueHeads` (business worker's Authority workload identity; accepted only when no heads exist; idempotent; before any catalogue validation); empty-set heads without reading BusinessDb; `ORGANIZATION_DEFAULTS` `TrustOnFirstUse` only in Development/Test, recorded per environment; production `Attested` path (G21 §6, two approvers) or PRD-7 deviation left as an open production obligation; every head at onboarding; not bootstrapped, unknown or absent head fails closed; bootstrap state read from the Authority (CM-2) | L-AUTH, L-BE-CAT, L-CONSOLE | AC-20, AC-23 |
 | IO-08 | Designer translation and source-language save rules for disabled languages | L-BE-WRITE, L-WEB-PICK | AC-17 |
-| IO-09 | `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` check over every current published version, with the non-disclosing message for unreadable forms | L-BE-CAT | AC-07 |
+| IO-09 | `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` check over every current published version, with the non-disclosing message for unreadable forms; documented as reading unverified published versions until G21-TA is implemented (availability-only residual, m-4) | L-BE-CAT | AC-07 |
 | IO-10 | Onboarding country and editable preview with the §11 #48 content; locale-aware numeric input and 12h/24h tests | L-CONSOLE, L-WEB-PICK | AC-23, AC-24 |
 | IO-11 | `cause` field on `unavailable_options` and `UnavailableOptionReference`; `CandidateBuilder.Carry` classifies held values by effective availability | WP-A, L-BE-WRITE | AC-05 |
 | IO-12 | `catalogIntegrityUnverified` per type on record reads; statuses omitted for that type | WP-A, L-BE-WRITE | AC-02 |
@@ -900,4 +1003,6 @@ The amendments have not yet been re-reviewed; a targeted AI re-review of §3.2, 
 | IO-19 | `LIST_DISABLED_BY_ORGANIZATION` on binding; bulk-update payload; optional PG-043 save reason | L-BE-WRITE, L-BE-CAT, L-WEB-ADMIN | AC-08, AC-10 |
 | IO-20 | Migration grants (abandoned-candidate deletion only through the handler, or documented tombstones); global rows in the reference digest; `NULLS NOT DISTINCT`; PRD-5 RLS list | WP-A | AC-20 |
 | IO-21 | Incidents to the independent intake with the `(organization, head key, head revision)` deduplication key | L-AUTH, L-BE-CAT | AC-02 |
-| IO-22 | Targeted AI re-review of the amended §3.2, §3.6, §3.7 and §6 before this design PR is integrated | orchestrator | — |
+| IO-22 | Targeted AI re-review of the amended §3.2, §3.6, §3.7 and §6 before this design PR is integrated — **done** (§16 "Targeted AI re-review (2026-12-02)"; corrections applied, landing checked mechanically) | orchestrator | — |
+| IO-23 | Untrusted per-head finalize marker `catalog_finalized_operation_id` written in the switch transaction; marker-selected digest during `Committed` (never both silently); Authority finalize confirms the marker; crash-between-switch-and-finalize fault test (CM-1) | WP-A (table), L-AUTH, L-BE-CAT | AC-25 |
+| IO-24 | Business-only checks (preferences, designer translations and source language, list binding, publication default and required checks, export zone) refuse with `CATALOG_POLICY_PENDING` while a validated head is `Committed` but not `Finalized`; residual race documented for all five (m-2) | L-BE-CAT, L-BE-WRITE, export owner per IO-13 | AC-11 |

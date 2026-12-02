@@ -1,7 +1,8 @@
 # G21 — Signed Form Metadata: Design
 
-**Status (2026-12-02): Design corrected after a fresh-context AI review (2026-12-02); owner-delegated design disposition pending targeted
-AI re-review; not implemented; G21 remains OPEN; independent review PRD-7 outstanding.**
+**Status (2026-12-02): Design corrected after a fresh-context AI review (2026-12-02) and a targeted AI re-review (2026-12-02; §13);
+owner-delegated design disposition (C-234): approved as a design; not independent; not implemented; G21 remains OPEN; independent review
+PRD-7 outstanding.**
 
 | Item | State |
 |---|---|
@@ -440,9 +441,13 @@ CROSS_SYSTEM_CONSISTENCY_PROTOCOL.md §3, under a per-form metadata lock in Busi
 | `Prepared`, unexpired | commit if the staged candidate is complete and hashes to the prepared digests; otherwise ask the Authority to abandon it |
 | `Prepared`, expired, or `Abandoned` | the Authority has abandoned it (an expired prepare is abandoned by the Authority, never by the business); delete the staged candidate after the status check (CONS §3 step 5) |
 
-No outcome is ever derived from what the live or staged BusinessDb rows look like: a hostile administrator who reverts a committed but
-unfinalized change, or who forges rows for a change that never committed, produces a mismatch against the Authority head and a fail-closed
-state, never a registered or abandoned outcome of the administrator's choosing (G21-T-30, G21-T-31). The earlier statement that "a wrong
+Only one decision ever looks at BusinessDb rows: an unexpired `Prepared` change may be committed or abandoned based on whether its staged
+rows are complete and hash to the prepared digests. That is harmless, because both outcomes precede the commit point and the commit rechecks
+permission at the Authority. **No post-commit outcome is ever derived from BusinessDb:** no committed change is ever resolved as abandoned,
+and nothing is registered, on the basis of BusinessDb rows; after the commit, rows are only verified against the committed digests (re-review
+m-5). A hostile administrator who reverts a committed but unfinalized change, or who forges rows for a change that never committed,
+produces a mismatch against the Authority head and a fail-closed state, never a registered or abandoned outcome of the administrator's
+choosing (G21-T-30, G21-T-31). The earlier statement that "a wrong
 resolution can only make reads fail closed" is withdrawn; it was false for `Abandoned` (G21-OD-03).
 
 Concurrency: the Authority revision CAS serializes metadata changes per form. The business keeps its own optimistic tokens
@@ -479,7 +484,8 @@ additional precondition, not a replacement.
 
 - **Creation.** A new form's head is created **atomically with the Authority's `FormDefinition` resource registration** (the existing
   `RegisterFormDefinition` command, `FormDesignerHandlers.cs:190-196`, gains the initial identity body and empty field, option, group and
-  relationship sections), from the creation request only, with provenance `Registered`. The business stages the initial rows and finalizes
+  relationship sections), from the creation request only, with provenance `Command` (named `Registered` before the re-review; renamed to
+  the shared vocabulary of §4.10, X-1). The business stages the initial rows and finalizes
   them like any other change.
 - **Forms without a head.** Under `Enforced`, a metadata change on a form without a head is refused (`FORM_METADATA_BASELINE_REQUIRED`,
   423), and reads fail closed. Under `Off` or `ReportOnly` (organizations that predate G21, before their baseline), changes to such legacy
@@ -633,9 +639,15 @@ is the Authority intake's deduplication key.
   head revision, draft digest, based-on version id)`. Every draft save, restore-to-draft and discard is one typed command,
   `RegisterFormDraftRevision`: the request carries the canonical draft bytes and the expected draft head revision; the Authority checks
   design permission on the form, enforces the size cap, computes the digest, issues the `form_drafts` row tag (§4.3.7), and advances the
-  draft head by CAS. Ordering is Authority-first with an idempotency key bound to the request digest; a business write that fails after the
-  Authority committed is completed by the client's retry with the same key, which returns the original outcome (CONS A5). The business stores
-  the bytes in `form_drafts.canonical_draft_layout_text`. The designer's draft read, publish impact and publish verify the stored draft
+  draft head by CAS. **Stage first (re-review m-6):** before calling the Authority, the business stages the canonical draft bytes keyed by the
+  operation id (`form_metadata_change_candidates`, section name `draft`) and sets an untrusted pending-draft marker
+  (`form_drafts.pending_draft_operation_id`); the Authority CAS is the only commit point (idempotency key bound to the request digest, CONS
+  A5); the business then finalizes by copying the staged bytes into `form_drafts.canonical_draft_layout_text` and clearing the marker in one
+  transaction. A crash after the Authority commit is finalized **from the staged bytes** by the reconciliation worker or by the next read
+  (which returns `FORM_METADATA_PENDING`, retryable, no incident, while the marker names the operation and the draft head has advanced) —
+  no client retry is needed, no false incident is raised and the draft is not lost. Recovery acts on the Authority's status only: an
+  operation the Authority did not commit has its staged bytes deleted; a committed one is finalized from staged bytes that hash to the draft
+  head digest; staged bytes that are missing or altered after the commit, or a forged marker, fail closed with an incident (§4.7). The designer's draft read, publish impact and publish verify the stored draft
   against the draft head; a mismatch is `FORM_METADATA_INTEGRITY_FAILED` with an incident, and the designer can only start again from a
   verified published version (restore-to-draft), which is itself a registered save. Publication names the draft head revision it publishes
   from (§4.2.1).
@@ -653,22 +665,46 @@ is the Authority intake's deduplication key.
 ### 4.10 Signed catalogue structure for C14b
 
 C14b's organization-managed catalogues and option-availability policies (§4G) use the same mechanism with an organization scope, specified
-in C14b §3.7: one Authority head per `(organization, catalog type key)` plus one per `(organization, ORGANIZATION_DEFAULTS)`, a monotonic
+in C14b §3.7: one Authority head per `(organization, head key)` over the closed set of **twelve** C14b head keys — the nine policy heads
+`REGION`, `COUNTRY`, `ADMINISTRATIVE_DIVISION`, `TIME_ZONE`, `LANGUAGE`, `DATE_FORMAT`, `NUMBER_FORMAT`, `LIST_OPTION` and `FIELD_OPTION`
+(one organization-wide head), plus `ORGANIZATION_DEFAULTS`, `LIST_DEPENDENCY` and `OPTION_AFFINITY` (C14b §3.7.1) — each with a monotonic
 revision and a digest over canonical rows (`organization-catalog/v1`, the §4.3.2 encoding rules), changed only by an
 `OrganizationOwner`-authorized command, verified on every lookup and on every save path that validates availability. The G21 rules binding
 on C14b are:
 
 - the **Authority-first protocol of §4.3.3**: verify before change, bodies in the command, invisible staging, the Authority's CAS as the only
-  commit point, recovery decided from the Authority's status only (C14b §3.7 adopts this section; its `Registered`, `Abandoned` and
-  `RecoveryBlocked` states have the meanings defined in §4.3.3 and §4.3.5, and its "resolve" step is this document's "finalize");
-- journaled canonical bodies for replay (C14b §3.7 "Replayable journal");
+  commit point, an untrusted finalize marker written with the business switch (C14b `catalog_finalized_operation_id`, this document's
+  `form_metadata_finalized_operation_id` pattern), recovery decided from the Authority's status only;
+- journaled canonical bodies for replay and reconciliation (C14b §3.7.4, "Reconciliation and anti-rollback");
 - ids, not text; no business-only digests; fail closed for the affected catalogue type.
+
+**Vocabulary mapping (re-review X-1; the same table is in C14b §3.7).** The two documents share one set of Authority-side states and
+provenance values; where this document keeps an older name, the mapping is explicit — the names are **not** claimed identical.
+
+| C14b (shared vocabulary) | Meaning | This document |
+|---|---|---|
+| `Prepared` | body journaled at the Authority; head not advanced; staged rows invisible | `Prepared` (§4.3.3 step 2) |
+| `Committed` | the Authority CAS advanced the head — the only commit point | `Registered` change state, recorded at the commit (§4.3.3 step 4; §5 `change_state_name`); head state `Committed` |
+| `Finalized` | the business switched its rows and wrote the finalize marker; C14b additionally has the Authority confirm the marker | "finalized" (§4.3.3 step 5; marker `form_metadata_finalized_operation_id`); no Authority-side state is recorded for it here |
+| `Abandoned` | prepare expired or abandoned on the Authority side before commit | `Abandoned` |
+| `RecoveryBlocked` | committed, but neither the staged candidate nor the current rows verify against the committed digest | `RecoveryBlocked` (§4.3.5) |
+| Provenance `Command` | registered by an authorized typed command | `Command` (§4.3.6, §5; named `Registered` before the re-review) |
+| Provenance `Attested` | baseline accepted through the §6 evidence comparison with two distinct approvers with step-up | `Attested` (§6) |
+| Provenance `TrustOnFirstUse` | baseline taken from BusinessDb without evidence comparison; Development/Test only, recorded per environment (C14b §3.7.6) | not used (Development/Test republishes instead, provenance `Command`, §6) |
+
+**Deliberate pending-read divergence (X-1).** During its pending window C14b serves the **last finalized state**: candidate rows are
+invisible and the previous digest still verifies them, writes are fenced, and while a head is `Committed` the C14b finalize marker selects
+exactly one digest (committed when the marker names the committed operation, previous otherwise, never both silently), so reads are safe
+and **organization-wide catalogue availability is preserved**. This document instead **fails closed** for form metadata during its pending
+window (`FORM_METADATA_PENDING`, G21-OD-02), which is form-scoped and retryable. Both are fail-closed for writes and neither undoes a
+committed change. Recovery differs before the commit point: C14b always abandons an uncommitted operation, while §4.3.3 may commit an
+unexpired `Prepared` change whose staged candidate is complete (m-5). An implementer must not apply either read rule to the other protocol.
 
 **Ownership split with C14b (resolves the M4 ownership gap).** Organization-catalogue heads cover only OrganizationOwner-administered rows
 (availability, defaults, dependencies, affinities, list configurations). **Designer-edited option-list content** — C2 `option_lists` and
 `option_list_items`, which C14b §3.3 adopts as the §4F tenant list catalogue — is covered by G21's **option-list heads** (§4.12), not by the
-per-form `options` section and not by C14b heads. C14b §3.7's reference to "the G21 form-metadata manifest (options section)" is fulfilled by
-§4.12; global lists seeded from the reference catalogues are build-verified (next item).
+per-form `options` section and not by C14b heads; C14b §3.7.1 and its §4 residual route it here (designed, unimplemented; residual until G21
+is implemented). Global lists seeded from the reference catalogues are build-verified (next item).
 
 **Global reference catalogues (C14b §3.1 amendment, recorded for PRD-7).** The original outline placed global facts "compiled into the code
 (`RegionalCatalog`) … verified by the signed build". C14b OD-C14b-1 A moves them into relational tables while keeping the trust anchor in the
@@ -690,6 +726,9 @@ by data administration at run time.
 - **Changes.** `SetFormMetadataEnforcement` moves an organization towards `Enforced` with a single authorized security operator; it can be
   **relaxed only by a dual-approved command** (two distinct security administrators with step-up, a stated reason, audited and journaled;
   never the business API, never a migration). G21-OD-12 resolved accordingly.
+- **Relaxation is bounded (re-review m-7).** The Authority **refuses** relaxation for every organization created `Enforced` (every
+  organization created after G21 ships); the dual-approved relaxation exists only for organizations that predate G21, during the §6 rollout.
+  A Level 2 production claim requires **every** organization to be `Enforced` (PB-12 evidence).
 - **ReportOnly never weakens changes.** In ReportOnly, reads that mismatch are served and reported; a metadata change on a form with a head
   is still refused on mismatch (§4.3.3 step 0), and a registration is never built from unverified rows.
 
@@ -784,11 +823,11 @@ organization-level design permission (`OptionListHandlers.cs:176-182`) and copie
 Authority (AuthorityDb, owned by the Authority's FieldSearch/FormRegistry feature; names follow the multiword rule and table-derived keys):
 - `form_version_publications`: add `layout_schema_version` (int), `canonical_layout_byte_length` (int), `layout_archive_receipt_reference`
   (text), `published_from_draft_head_revision` (bigint), `published_at_metadata_revision` (bigint), `layout_digest_provenance_name`
-  (`Registered`/`Attested`), `migrated_from_layout_digest` (bytea, nullable); no change to existing digests.
+  (`Command`/`Attested`), `migrated_from_layout_digest` (bytea, nullable); no change to existing digests.
 - `form_metadata_heads`: `form_metadata_head_id` (PK), `organization_id`, `form_definition_id` (unique per organization),
   `metadata_revision` (bigint, monotonic), `committed_operation_id`, `identity_section_digest`, `fields_section_digest`,
   `options_section_digest`, `groups_section_digest`, `relationships_section_digest` (bytea, 32 bytes each), `metadata_format_scheme`
-  (`form-metadata/v1`), `head_provenance_name` (`Registered`/`Attested`), `head_state_name` (`Committed`/`RecoveryBlocked`),
+  (`form-metadata/v1`), `head_provenance_name` (`Command`/`Attested`), `head_state_name` (`Committed`/`RecoveryBlocked`),
   `head_committed_on`.
 - `form_metadata_section_bodies`: `form_metadata_section_body_id` (PK), organization, form, `section_name`, `metadata_revision`,
   `canonical_section_body` (bytea), `section_body_digest`.
@@ -814,13 +853,14 @@ Authority (AuthorityDb, owned by the Authority's FieldSearch/FormRegistry featur
   metadata revision (§4.9). `RegisterPublishedFormVersion` refused, then removed (§4.11.2).
 
 Business (BusinessDb, owned by FormDefinitions/FormDesigner):
-- `form_versions.canonical_layout_text` (text, mandatory after backfill); `form_drafts.canonical_draft_layout_text` (text).
+- `form_versions.canonical_layout_text` (text, mandatory after backfill); `form_drafts.canonical_draft_layout_text` (text);
+  `form_drafts.pending_draft_operation_id` (untrusted pending-draft marker, §4.9; a forged value only produces a mismatch).
 - `RowSignature` columns (`row_signature`, `row_signature_key_version`, `row_signature_schema_version`, `row_revision`) and
   `metadata_change_operation_id` on the ten entities of §4.3.7; signed schemas registered in `row-integrity-format.md` §7 and in
   `BusinessSignedSchemas` (implementation).
 - `form_metadata_change_candidates`: `form_metadata_change_candidate_id` (PK), `tenant_id`, `form_definition_id` or `option_list_id`,
-  `metadata_change_operation_id`, `metadata_section_name`, `candidate_section_body` (bytea), `candidate_staged_on`; never read by display or
-  validation paths.
+  `metadata_change_operation_id`, `metadata_section_name` (including `draft` for staged draft bytes, §4.9), `candidate_section_body`
+  (bytea), `candidate_staged_on`; never read by display or validation paths.
 - `form_metadata_finalized_operation_id` on `form_definitions` and `option_lists` (untrusted marker; a forged value only produces a
   mismatch).
 - A per-form metadata lock (the existing publication lock may be reused).
@@ -828,7 +868,7 @@ Business (BusinessDb, owned by FormDefinitions/FormDesigner):
 
 API (`/api/v1`): no new endpoints for ordinary users; new Problem Details codes (§4.7); `GET /form-definitions/{id}/authority-registration`
 (C-188) extended with the metadata head state, draft head state and provenance for designers; security operator diagnostics for enforcement
-mode, observations, provenance (`Registered` vs `Attested`), pending operations and RecoveryBlocked forms (SecurityOperations).
+mode, observations, provenance (`Command` vs `Attested`), pending operations and RecoveryBlocked forms (SecurityOperations).
 
 ---
 
@@ -850,7 +890,7 @@ mode, observations, provenance (`Registered` vs `Attested`), pending operations 
    - submit `AttestFormMetadataBaseline` with the canonical bodies (not only digests), canonical layout bytes and draft bytes; it requires two
      distinct approvers with step-up (the §4J dual-approval pattern). The Authority computes the digests, journals the bodies, archives the
      layouts, issues the `RowSignature` tags, binds version ids to numbers for number-only registrations and registers pre-C7 M2 versions;
-   - everything created by the ceremony carries provenance **`Attested`**, distinct from `Registered`;
+   - everything created by the ceremony carries provenance **`Attested`**, distinct from `Command` (§4.10 vocabulary);
    - an attestation states only that BusinessDb matched the available evidence at that time; it cannot prove that rows were never tampered
      with before it (G21-R-05).
 4. **Exit ReportOnly** when the organization shows zero unexplained observations over an agreed observation period and the §9 tests have
@@ -869,7 +909,8 @@ backups, and audit records that carry no texts), stronger for layouts registered
 `Attested` items per organization.
 
 Development and Testing data: dev organizations may simply republish forms and re-enter metadata changes instead of attesting; that choice
-is recorded per environment.
+is recorded per environment, and the resulting heads carry provenance `Command`. G21 does not use C14b's `TrustOnFirstUse` provenance
+(§4.10).
 
 ---
 
@@ -974,7 +1015,7 @@ Playwright tests are run only by the orchestrator, never against the development
 | G21-TS-28 | integration | Partial (shared) record read: verification of the whole layout before projection; projection output unchanged from baseline |
 | G21-TS-29 | integration | Complete-read and designer responses are serialized from the model parsed from the verified canonical bytes, never from the `jsonb` text |
 | G21-TS-30 | migration | Inventory and baseline attestation: dual approval required; bodies journaled; a mismatching form excluded and failing closed; no re-registration from current rows; provenance `Attested` |
-| G21-TS-31 | migration | ReportOnly records observations without blocking reads; Enforced blocks; relaxing Enforced without dual approval refused |
+| G21-TS-31 | migration | ReportOnly records observations without blocking reads; Enforced blocks; relaxing Enforced without dual approval refused; relaxing an organization created `Enforced` refused even with dual approval (m-7) |
 | G21-TS-32 | recovery | BusinessDb restored to an older point: metadata and pointer mismatches fail closed; no rollback of the Authority head (see also G21-DR-01..06) |
 | G21-TS-33 | cache | Parse cache keyed by digest never serves a model for different bytes; no outcome caching; registration cache flushed on epoch change; heads and mode never cached across requests |
 | G21-TS-34 | performance | Budgets of §7 at the PB-09 envelope (250 fields × 10 languages; 6 MiB Han layout), p50/p95/p99 recorded, Authority-side included |
@@ -992,7 +1033,7 @@ Playwright tests are run only by the orchestrator, never against the development
 | G21-TS-46 | security | G21-T-34: the business ignores any BusinessDb mode; a missing Authority mode is `Enforced`; a new organization is `Enforced` |
 | G21-TS-47 | security | G21-T-35: incidents survive deletion of the business triage store; deduplication per form, revision and section |
 | G21-TS-48 | adversarial | G21-T-20: draft rewritten between saves; designer read, publish impact and publish refused; restore-to-draft from a verified version works |
-| G21-TS-49 | fault | Draft save crash after the Authority commit: a retry with the same key completes; a different body with the same key is 409 |
+| G21-TS-49 | fault | Draft save crash after the Authority commit: a retry with the same key completes; a different body with the same key is 409; **without any client retry**, the next read returns `FORM_METADATA_PENDING` (no incident) and the draft is finalized from the staged bytes (re-review m-6); a crash before the Authority commit leaves the draft unchanged and the staged bytes are deleted after the status check; staged bytes deleted or altered after the commit, or a forged pending-draft marker, fail closed with an incident |
 | G21-TS-50 | adversarial | G21-T-37: metadata change between record-write validation and the content commit; the commit is refused with `FORM_METADATA_CHANGED`; import execution likewise |
 | G21-TS-51 | unit + adversarial | `RowSignature` on every metadata entity: tags issued only inside typed commands; G21-T-38 and G21-T-39 detected; no generic signing endpoint (route and contract scan) |
 | G21-TS-52 | security | Authority semantic checks: a `fields` body contradicting an active protection requirement refused; a field bound to another form refused; a pre-change view inconsistent with the Authority's bodies refused |
@@ -1037,7 +1078,7 @@ Playwright tests are run only by the orchestrator, never against the development
 | G21-OD-09 | Reviewed-snapshot digest echo on publish | **Resolved: superseded** by the Authority draft head (§4.9). Owner-delegated (C-234), not independent |
 | G21-OD-10 | Authority-side digest computation (full layout sent to the Authority) | **Partly resolved:** the Authority receives, hashes and archives the canonical bytes and computes every metadata digest from bodies (§4.2.1, §4.3.3). Remaining open: parsing layouts and deriving the field manifest inside the Authority; revisit after PRD-7. Owner-delegated (C-234), not independent |
 | G21-OD-11 | Legacy versions: baseline attestation vs mandatory republish vs permanent read-only unverified state | Attestation with `Attested` provenance, with republish allowed instead in Development/Testing |
-| G21-OD-12 | Enforcement mode governance | **Resolved** (§4.11.1): mode held and returned only by the Authority; unknown is `Enforced`; new organizations `Enforced`; tightening by one security operator, relaxing only by two distinct security administrators with step-up, audited, never the business API. Owner-delegated (C-234), not independent |
+| G21-OD-12 | Enforcement mode governance | **Resolved** (§4.11.1): mode held and returned only by the Authority; unknown is `Enforced`; new organizations `Enforced`; tightening by one security operator, relaxing only by two distinct security administrators with step-up, audited, never the business API, and refused for organizations created `Enforced`; production Level 2 requires every organization `Enforced` (re-review m-7). Owner-delegated (C-234), not independent |
 | G21-OD-13 | Per-read metadata tag verification through the anchored digest over bytes and tags, with provider recomputation at change, baseline, replay, sweep and rotation, instead of a provider call per row per read | Accept, for PRD-7 review (§4.3.7, G21-R-10) |
 | G21-OD-14 | Bounds: prepared-change expiry and unfinalized-commit alert threshold | 10 minutes and 5 minutes, confirmed by staging measurement |
 
@@ -1093,7 +1134,7 @@ compare them today).
 One fresh-context AI design review (one Claude Code subagent, read-only, 2026-12-02; **not an independent review and not PRD-7**) of the
 2026-11-30 version found 3 Blocking, 7 Material and 10 Minor findings. All were dispositioned in this revision by the implementing assistant
 under owner-delegated authority (C-234), using the order binding security and integrity, tenant isolation, historical evidence, functional
-requirements, reuse, minimal complexity. A targeted AI re-review of this revision is pending.
+requirements, reuse, minimal complexity. A targeted AI re-review of this revision followed (second table below).
 
 | Finding | Summary | Disposition | Where |
 |---|---|---|---|
@@ -1120,3 +1161,17 @@ requirements, reuse, minimal complexity. A targeted AI re-review of this revisio
 
 No finding was left unresolved within scope. Items that remain open by nature (not deficiencies of this design): B1-C191 verification of
 implemented code, G21-F-01 (Authority permission model), and the implementation and independent review of everything above.
+
+**Targeted AI re-review (2026-12-02).** One read-only, fresh-context Claude Code subagent re-reviewed the corrections at `5eb44278` against
+`10491a7b` (**an AI review: not independent, not human, not PRD-7, not an acceptance**). It confirmed B1–B3 and M1–M7 as resolved with no
+fail-open path introduced, and found one material cross-document finding (X-1) and three minor findings for this document (m-5…m-7); the
+C14b-only findings (CM-1, CM-2, m-1…m-4) are recorded in C14b §16. The orchestrator's binding dispositions were applied exactly.
+**Owner-delegated design disposition (C-234): approved as a design; not independent.** G21 remains **OPEN**, not implemented, and PRD-7 is
+outstanding.
+
+| Finding | Summary | Disposition | Where |
+|---|---|---|---|
+| X-1 | §4.10 claimed C14b's `Registered`/`Abandoned`/`RecoveryBlocked` meant the same as here; provenance names and pending-read semantics differed; only some C14b head keys listed; stale "Replayable journal" reference | **Fixed.** One vocabulary with an explicit mapping table (`Prepared` → `Committed` (here `Registered`) → `Finalized`, `Abandoned`, `RecoveryBlocked`; provenance `Command`/`Attested`/`TrustOnFirstUse`); head provenance `Registered` renamed `Command`; all twelve C14b head keys listed; deliberate pending-read divergence recorded (C14b serves the last finalized state; G21 fails closed, G21-OD-02); reference fixed to C14b §3.7.4; option-list routing restated | §4.10, §4.3.6, §5, §6 |
+| m-5 | "No outcome is ever derived from BusinessDb rows" overstated: an unexpired `Prepared` change is committed or abandoned from the staged rows | **Fixed.** Reworded: that pre-commit decision is harmless (both outcomes precede the commit point, which rechecks permission); no post-commit outcome is ever derived from BusinessDb | §4.3.3 |
+| m-6 | Draft crash after the Authority commit produced a false incident and a lost draft | **Fixed.** Draft bytes staged first with an untrusted pending-draft marker; the Authority commit is the only commit point; a crash after it finalizes from the staged bytes without a client retry or an incident; TS-49 extended | §4.9, §5, §9 |
+| m-7 | Two-approver relaxation of enforcement was unbounded | **Fixed.** Refused for organizations created `Enforced`; available only for pre-G21 organizations during the §6 rollout; a Level 2 production claim requires every organization `Enforced` (PB-12); TS-31 extended | §4.11.1, §9 |
