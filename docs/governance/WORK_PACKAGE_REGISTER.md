@@ -411,7 +411,7 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
   form display language, the shared fallback chain, Arabic right-to-left presentation, language marking, literal-text lint rule as an
   error. Focused Stage B 191/191; frontend gate and .NET gate pass; Playwright as recorded in C14 WP-0 §17.
 - **Open:** owner review of the implementation and its interpretations; deviation R-BF-6 (RLS, G08); G21; PX-C14-1, PX-C14-2,
-  PX-C14-3; the Partial acceptance criteria in §17; C19 human French review and NVDA/VoiceOver.
+  PX-C14-3; the Partial acceptance criteria in §17; C19 human French review (superseded by C-233) and NVDA/VoiceOver.
 - **Not done:** merge, C14 formal acceptance, C14b, C15, independent human review, production or Azure change.
 
 **Next permitted step:** owner review of the C14 PR; C14b only after the owner's decision on C14.
@@ -427,7 +427,7 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Verification:** focused Stage B 41/41 over four batches (12 distinct classes); .NET gate 4714/0; frontend gate 1237/1237; Platform Console
   Playwright 63/63; C14 web and targeted Playwright as recorded in C14 WP-0 §18.6 (no single-run regression pass claimed).
 - **Open:** C14 formal acceptance; AC-04/06 three display-text findings (C16); AC-22 RLS (PRD-5); AC-25 browser two-organization case
-  (MO-2); AC-16 owner decision on the G21 design; C19 human French review and NVDA/VoiceOver; G21 implementation and PRD-7; one
+  (MO-2); AC-16 owner decision on the G21 design; C19 human French review (superseded by C-233) and NVDA/VoiceOver; G21 implementation and PRD-7; one
   not-reproduced proposal-list refresh observation; staging and production evidence.
 - **Not done:** formal C10–C14 acceptance, C14b implementation, C15, independent human review, production or Azure change.
 
@@ -441,3 +441,25 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** formal C10–C14 acceptance, C14b implementation, C15, independent human review, production or Azure change.
 
 **Next permitted step:** C14b WP-0 design (signed design PR, not merged).
+
+## Direct development checkpoint 36 — 2026-12-02 (C14b WP-0 proposed; C-232)
+
+- **Proposed:** `docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md` (C14b — Organization Catalogues and Availability Policies), corrected after one fresh-context AI design review (one blocking and twelve material findings incorporated); owner decisions OD-C14b-1…9 open; estimate ≈ 50 / 80 / 125 h agent effort, ≈ 20 / 33 / 54 h elapsed.
+- **Not done:** C14b implementation, design approval, merge of the design PR, C15, formal C10–C14 acceptance.
+
+**Next permitted step:** the owner's decisions on OD-C14b-1…9 and C14b design approval; implementation only after a separate authorization. *(Updated 2026-12-02: the decisions were resolved under owner-delegated authority, C-234; see checkpoint 38.)*
+
+## Direct development checkpoint 37 — 2026-12-02 (language quality policy; C-233)
+
+- **Decision:** there is no mandatory human Canadian French linguistic review (owner decision C-233). It supersedes OD-C14-9 A's "mandatory human review before production (C19)", the human-French part of AC-C14-17, C-229 item 4 and the C19 wording. Removed only that gate: manual NVDA/VoiceOver, accessibility, independent security review, legal/regulatory obligations, formal acceptance and production authorization are unchanged.
+- **Done:** `CANADIAN_LANGUAGE_STANDARD.md` §9 (ten-step AI-reviewed plus automated process; not human-certified), active specifications annotated, historical records left unchanged.
+- **Not done:** the missing automated checks listed in the lane report (English-leak static check, glossary Avoid-term scan, plural-form completeness, interpolation-in-French wording); source-file header comments that still say "human review (C19)" (comment-only follow-up).
+- **Next permitted step:** the orchestrator assigns the missing checks to an implementation lane.
+
+## Direct development checkpoint 38 — 2026-12-02 (C14b WP-0 decisions resolved; C-234)
+
+- **Decided (owner-delegated, AI session; not independent; not acceptance):** OD-C14b-1…9 resolved under the owner assignment of 2026-12-02 §4–§5 — 1 A, 2 A, 3 A, 4 A, 5 A, 6 A, 7 A, 8 A, 9 C with the owner's boundary (`FIELD_OPTION` as an Authority-headed, narrow-only overlay for forms on which the caller holds `design` or `create_record` through a direct user grant; published options only without `design`; no design authority).
+- **Done:** fresh-context AI delta review of the resolved design (0 blocking, 12 material, 13 minor); every finding dispositioned by the orchestrator and applied to the design (§16 finding table, §17 implementation obligations IO-01…IO-22); the G21 AI-review principles (B1, B2, M1, M2, M3, M7) applied to C14b §3.7; 28 acceptance criteria (new AC-C14b-28); decision-log rows C-233 and C-234.
+- **Not done:** the targeted AI re-review of the amendments (IO-22); integration of the design PR #110; C14b implementation (no C14b product code in this change); the G21 design disposition (recorded separately); C15; formal C10–C14 acceptance; independent human review; production or Azure change.
+
+**Next permitted step:** the targeted AI re-review of the amended design and conditional integration of PR #110 within the owner assignment of 2026-12-02; C14b implementation in one consolidated PR per that assignment.
