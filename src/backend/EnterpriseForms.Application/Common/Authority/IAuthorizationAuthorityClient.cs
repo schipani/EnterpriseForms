@@ -36,6 +36,18 @@ public enum ProtectedAction
 
     /// <summary>C8 M4 (AC-8): read organization audit (Authority <c>view_audit</c>: Security Auditors). Grants no record content.</summary>
     ViewAudit,
+
+    /// <summary>Phase C14b (§4F <c>organization.settings.view</c>): any member of the organization (decided by the Authority from the enabled identity binding).</summary>
+    ViewOrganizationSettings,
+
+    /// <summary>Phase C14b (§4F <c>organization.settings.manage</c>): Authority <c>manage_organization_settings</c> (organization owners).</summary>
+    ManageOrganizationSettings,
+
+    /// <summary>Phase C14b (§4F <c>organization.catalog.manage</c>): Authority <c>manage_organization_catalog</c> (organization owners).</summary>
+    ManageOrganizationCatalog,
+
+    /// <summary>Phase C14b (§4F <c>organization.localization.manage</c>): Authority <c>manage_organization_localization</c> (organization owners).</summary>
+    ManageOrganizationLocalization,
 }
 
 public enum SecurityCommandKind
@@ -121,7 +133,16 @@ public sealed record SecurityCommandResult(Guid CommandId, SecurityCommandStatus
 public sealed record CandidateContentItem(ManifestItemKind ItemKind, Guid ItemId, string CanonicalBytesBase64);
 
 /// <summary>ReprotectionCommandId + CurrentItems: a workload reprotection operation (no delegated user) under an effective PublishFormSecurityRevision command; null for user operations.</summary>
-public sealed record PrepareContentChangeRequest(Guid OrganizationId, Guid FormRecordId, Guid OperationId, long ExpectedAuthorizationRevision, long ExpectedContentRevision, string ExpectedManifestRootBase64, IReadOnlyList<CandidateContentItem> CandidateItems, Guid? ReprotectionCommandId = null, IReadOnlyList<StagedContentItem>? CurrentItems = null);
+/// <remarks>
+/// Phase C14b (OD-C14b-4 A): <c>CatalogPolicyFence</c> lists every organization catalogue head revision the write validated option
+/// availability against (one entry per type, the revisions of <see cref="IOrganizationCatalogAuthority.GetHeadsAsync"/>). It is bound
+/// into the immutable operation; Prepare and Commit refuse 409 <c>CATALOG_POLICY_CHANGED</c> (retryable after revalidation) when a head
+/// advanced, and 409 <c>CATALOG_RECOVERY_BLOCKED</c> when one is blocked. Null or empty = no catalogue validation happened: only for paths
+/// that do not validate availability (reopen/archive, document and upload writes, protection migration, reconciliation, reprotection).
+/// Omitted from the wire when null, so existing request digests are unchanged.
+/// </remarks>
+public sealed record PrepareContentChangeRequest(Guid OrganizationId, Guid FormRecordId, Guid OperationId, long ExpectedAuthorizationRevision, long ExpectedContentRevision, string ExpectedManifestRootBase64, IReadOnlyList<CandidateContentItem> CandidateItems, Guid? ReprotectionCommandId = null, IReadOnlyList<StagedContentItem>? CurrentItems = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null);
 
 public sealed record SignedCandidateItem(ManifestItemKind ItemKind, Guid ItemId, string RowSignatureBase64, string CanonicalPayloadDigestBase64, string MutationKind);
 

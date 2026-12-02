@@ -161,6 +161,14 @@ public sealed class OperatorApprovalVerifier
     public IReadOnlyList<VerifiedOperatorApproval> VerifyPlatformCeremony(IReadOnlyList<string>? approvals, Guid operationId, string operationKind, string statementSha256, DateTimeOffset now) =>
         Verify(approvals, new ApprovalBinding(operationId, operationKind, Guid.Empty, Guid.Empty), statementSha256, now);
 
+    /// <summary>
+    /// Phase C14b (m13): the same two-approver verification for an organization operation without a member (the reconciliation of a
+    /// RecoveryBlocked catalogue head), bound to the organization and to <see cref="Guid.Empty"/> as target, so an approval of any member
+    /// operation can never be reused here (the operation kind and the statement digest differ as well).
+    /// </summary>
+    public IReadOnlyList<VerifiedOperatorApproval> VerifyOrganizationOperation(IReadOnlyList<string>? approvals, Guid operationId, string operationKind, Guid organizationId, string statementSha256, DateTimeOffset now) =>
+        Verify(approvals, new ApprovalBinding(operationId, operationKind, organizationId, Guid.Empty), statementSha256, now);
+
     private List<VerifiedOperatorApproval> Verify(IReadOnlyList<string>? approvals, ApprovalBinding statement, string statementSha256, DateTimeOffset now)
     {
         if (!Operational)
