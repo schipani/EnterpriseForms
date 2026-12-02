@@ -630,7 +630,7 @@ export const fr = {
   "errors.reason.LAYOUT_INVALID.SECTION_KEY_DUPLICATE": "La clé de section {sectionKey} est utilisée deux fois",
   "errors.reason.LAYOUT_INVALID.SOURCE_LANGUAGE_UNSUPPORTED": "La langue source doit être l'une des dix langues de formulaire",
   "errors.reason.LAYOUT_INVALID.SPACING_TOKEN_UNKNOWN": "L'espacement {property} n'est pas pris en charge",
-  "errors.reason.LAYOUT_INVALID.TEXT_INVALID": "Le texte {property} peut compter au plus {maxLength} caractères, sans balisage",
+  "errors.reason.LAYOUT_INVALID.TEXT_INVALID": "Le texte {property} peut compter au plus {maxLength} caractères et, sauf dans un titre, aucun balisage",
   "errors.reason.LAYOUT_INVALID.TEXT_INVALID_UNICODE": "Un texte de la disposition n'est pas un texte Unicode valide",
   "errors.reason.LAYOUT_INVALID.TEXT_NOT_NFC": "Un texte enregistré de la disposition ({property}) n'est pas normalisé ; la disposition enregistrée a été altérée",
   "errors.reason.LAYOUT_INVALID.TEXT_REQUIRED": "Le texte {property} est obligatoire",

@@ -130,3 +130,18 @@ describe("one form-name selection (AC-C14-19)", () => {
     }
   });
 });
+
+describe("a form name with markup characters (R-BF-10, preserve and escape)", () => {
+  it("renders the name as literal text: no element is created from it, and plain-text uses get it verbatim", () => {
+    preference("en");
+    const name = 'A<B> & <script>alert(1)</script> "q"';
+    const { container } = render(<FormNameMessage message={`New record: ${FORM_NAME_SLOT}`} form={{ formDefinitionName: name, formNameSourceLanguage: "en" }} />);
+    const shown = container.querySelector("bdi")!;
+    expect(shown.textContent).toBe(name);
+    expect(shown.childElementCount).toBe(0);
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.textContent).toBe(`New record: ${name}`);
+    expect(formNameText({ formDefinitionName: name })).toBe(name);
+  });
+});

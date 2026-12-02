@@ -633,7 +633,7 @@ export const en = {
   "errors.reason.LAYOUT_INVALID.SECTION_KEY_DUPLICATE": "The section key {sectionKey} is used twice",
   "errors.reason.LAYOUT_INVALID.SOURCE_LANGUAGE_UNSUPPORTED": "The source language must be one of the ten form languages",
   "errors.reason.LAYOUT_INVALID.SPACING_TOKEN_UNKNOWN": "The spacing {property} is not supported",
-  "errors.reason.LAYOUT_INVALID.TEXT_INVALID": "The text {property} can have at most {maxLength} characters, without markup",
+  "errors.reason.LAYOUT_INVALID.TEXT_INVALID": "The text {property} can have at most {maxLength} characters and, except in a title, no markup",
   "errors.reason.LAYOUT_INVALID.TEXT_INVALID_UNICODE": "A layout text is not valid Unicode",
   "errors.reason.LAYOUT_INVALID.TEXT_NOT_NFC": "A stored layout text ({property}) is not normalized; the stored layout was altered",
   "errors.reason.LAYOUT_INVALID.TEXT_REQUIRED": "The text {property} is required",

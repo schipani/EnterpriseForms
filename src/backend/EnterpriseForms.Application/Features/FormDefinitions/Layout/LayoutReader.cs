@@ -17,6 +17,10 @@ namespace EnterpriseForms.Application.Features.FormDefinitions.Layout;
 /// <item>a translated text is not empty or whitespace only and contains no <c>&lt;</c>, no control character (Cc) and no format
 /// character (Cf: bidirectional controls and the like) except U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER, which Arabic and
 /// Devanagari text needs; direction comes from the language, never from embedded controls;</item>
+/// <item>R-BF-10 (owner disposition 2026-12-01: preserve and escape): the layout root title, section titles and their translations may
+/// contain <c>&lt;</c> and <c>&gt;</c> (a title is derived from the form name, which may contain them) and are kept verbatim; every other
+/// rule applies to them unchanged. They are display text only, rendered as escaped text on every surface. Every other layout text (labels,
+/// help, placeholders, descriptions, option labels) keeps the markup refusal;</item>
 /// <item>new translation structures are strict: an unknown property is refused.</item>
 /// </list>
 /// Error reasons intended for the reason sub-code infrastructure are listed in <c>docs/architecture/c14-handoff/be-forms-codes.md</c>.
@@ -26,7 +30,8 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
     /// <summary>At most this many options of one dropdown may carry translations in a draft.</summary>
     public const int MaximumOptionTranslations = 500;
 
-    private static readonly (string Name, int MaxLength)[] SectionTexts = [("title", 200), ("description", 1000)];
+    /// <summary>Section translation texts; the title may contain angle brackets (R-BF-10), the description may not.</summary>
+    private static readonly (string Name, int MaxLength, bool IsTitle)[] SectionTexts = [("title", 200, true), ("description", 1000, false)];
 
     [GeneratedRegex("^[0-9a-f]{64}$", RegexOptions.CultureInvariant)]
     private static partial Regex DigestPattern();
@@ -74,8 +79,38 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
         return text.Length > maxLength || text.Contains('<', StringComparison.Ordinal) ? throw Invalid($"{name} must be a plain string (max {maxLength}, no markup)", ErrorReason.Of("TEXT_INVALID").Key("property", name).Number("maxLength", maxLength)) : text;
     }
 
-    /// <summary>A language → text map (root title, option snapshot entry), or null when absent or empty.</summary>
-    public IReadOnlyDictionary<string, LayoutText>? TextMap(JsonElement element, string name, int maxLength)
+    /// <summary>
+    /// A section title: v1/v2 exactly as before C14 (<see cref="Text"/>); v3 NFC and the same length rule as every other text, but
+    /// <c>&lt;</c> and <c>&gt;</c> are kept verbatim (R-BF-10, owner disposition 2026-12-01: preserve and escape). The v3 root title uses
+    /// the same rule (the caller reads a v1/v2 root title without any rule, as before C14). A refusal keeps the stable reason
+    /// <c>TEXT_INVALID</c>.
+    /// </summary>
+    public string? Title(JsonElement element, string name, int maxLength)
+    {
+        if (!IsVersion3)
+        {
+            return Text(element, name, maxLength);
+        }
+
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw Invalid($"{name} must be a string (max {maxLength})", ErrorReason.Of("TEXT_INVALID").Key("property", name).Number("maxLength", maxLength));
+        }
+
+        var text = Normalized(value.GetString()!, name);
+        return text.Length > maxLength ? throw Invalid($"{name} must be a string (max {maxLength})", ErrorReason.Of("TEXT_INVALID").Key("property", name).Number("maxLength", maxLength)) : text;
+    }
+
+    /// <summary>
+    /// A language → text map (root title, option snapshot entry), or null when absent or empty. <paramref name="isTitle"/>: the root title's
+    /// translations, which may contain <c>&lt;</c> and <c>&gt;</c> (R-BF-10); option labels may not.
+    /// </summary>
+    public IReadOnlyDictionary<string, LayoutText>? TextMap(JsonElement element, string name, int maxLength, bool isTitle = false)
     {
         if (!IsVersion3 || !element.TryGetProperty(name, out var map) || map.ValueKind == JsonValueKind.Null)
         {
@@ -85,7 +120,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
         var result = new Dictionary<string, LayoutText>(StringComparer.Ordinal);
         foreach (var (language, value) in Languages(map, name))
         {
-            result[language] = TranslationText(value, name, maxLength);
+            result[language] = TranslationText(value, name, maxLength, isTitle);
         }
 
         return result.Count == 0 ? null : result;
@@ -117,7 +152,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
             return null;
         }
 
-        var texts = allowed.Select(name => (name, name == "helpText" ? 1000 : 200)).ToArray();
+        var texts = allowed.Select(name => (name, name == "helpText" ? 1000 : 200, false)).ToArray();
         var result = new Dictionary<string, ElementTranslation>(StringComparer.Ordinal);
         foreach (var (language, value) in Languages(map, "translations"))
         {
@@ -152,7 +187,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
             var texts = new Dictionary<string, LayoutText>(StringComparer.Ordinal);
             foreach (var (language, value) in Languages(entry.Value, "optionTranslations"))
             {
-                texts[language] = TranslationText(value, "optionTranslations", 200);
+                texts[language] = TranslationText(value, "optionTranslations", 200, isTitle: false);
             }
 
             if (!result.TryAdd(optionId, texts))
@@ -199,7 +234,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
         }
     }
 
-    private Dictionary<string, LayoutText> TranslationObject(JsonElement value, string context, (string Name, int MaxLength)[] allowed)
+    private Dictionary<string, LayoutText> TranslationObject(JsonElement value, string context, (string Name, int MaxLength, bool IsTitle)[] allowed)
     {
         if (value.ValueKind != JsonValueKind.Object)
         {
@@ -220,7 +255,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
                 continue;
             }
 
-            if (!result.TryAdd(property.Name, TranslationText(property.Value, property.Name, rule.MaxLength)))
+            if (!result.TryAdd(property.Name, TranslationText(property.Value, property.Name, rule.MaxLength, rule.IsTitle)))
             {
                 throw Invalid($"{context}: '{property.Name}' appears twice", ErrorReason.Of("TRANSLATION_SHAPE_INVALID").Key("property", property.Name));
             }
@@ -229,8 +264,8 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
         return result.Count == 0 ? throw Invalid($"{context}: each language needs at least one text (omit the language instead)", ErrorReason.Of("TRANSLATION_LANGUAGE_EMPTY").Key("property", "translations")) : result;
     }
 
-    /// <summary>One translated text <c>{ "text": "…", "sourceDigest": "&lt;hex&gt;" }</c>.</summary>
-    private LayoutText TranslationText(JsonElement value, string name, int maxLength)
+    /// <summary>One translated text <c>{ "text": "…", "sourceDigest": "&lt;hex&gt;" }</c>; <paramref name="isTitle"/>: a title translation (R-BF-10).</summary>
+    private LayoutText TranslationText(JsonElement value, string name, int maxLength, bool isTitle)
     {
         if (value.ValueKind != JsonValueKind.Object)
         {
@@ -277,18 +312,19 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
             throw Invalid($"{name}: a translation may have at most {maxLength} characters", ErrorReason.Of("TRANSLATION_TOO_LONG").Key("property", name).Number("maxLength", maxLength));
         }
 
-        RequirePlainText(text, name);
+        RequirePlainText(text, name, allowAngleBrackets: isTitle);
         return new LayoutText(text, digest);
     }
 
     /// <summary>
-    /// Refuses <c>&lt;</c>, control characters, unpaired surrogates and every Unicode format character except ZWNJ and ZWJ (WP-0 §3.4).
+    /// Refuses <c>&lt;</c> (unless <paramref name="allowAngleBrackets"/>: a title translation, R-BF-10), control characters, unpaired
+    /// surrogates and every Unicode format character except ZWNJ and ZWJ (WP-0 §3.4).
     /// </summary>
-    internal static void RequirePlainText(string text, string name)
+    internal static void RequirePlainText(string text, string name, bool allowAngleBrackets = false)
     {
         for (var i = 0; i < text.Length; i++)
         {
-            if (text[i] == '<')
+            if (text[i] == '<' && !allowAngleBrackets)
             {
                 throw Invalid($"{name}: a translation cannot contain markup ('<')", ErrorReason.Of("TRANSLATION_MARKUP").Key("property", name));
             }

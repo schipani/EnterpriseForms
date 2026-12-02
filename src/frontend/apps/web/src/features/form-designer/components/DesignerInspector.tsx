@@ -584,7 +584,8 @@ function SectionProperties(props: DesignerInspectorProps & { sectionIndex: numbe
   const collapsed = props.collapsed.has(section.sectionKey);
   return (
     <div className="flex flex-col gap-3">
-      <TextInput label={t("designer.inspector.sectionTitle")} value={section.title ?? ""} required maxLength={200} disabled={!canDesign} error={(section.title ?? "").trim() ? undefined : t("designer.inspector.sectionTitleError")} onChange={(event) => onChange(updateSection(layout, sectionIndex, { title: event.target.value.replace(/[<>]/g, "") }))} />
+      {/* R-BF-10 (owner disposition 2026-12-01): a section title may contain `<` and `>` and is kept verbatim (rendered as text). */}
+      <TextInput label={t("designer.inspector.sectionTitle")} value={section.title ?? ""} required maxLength={200} disabled={!canDesign} error={(section.title ?? "").trim() ? undefined : t("designer.inspector.sectionTitleError")} onChange={(event) => onChange(updateSection(layout, sectionIndex, { title: event.target.value }))} />
       <TextArea label={t("designer.inspector.description")} value={section.description ?? ""} rows={2} maxLength={1000} disabled={!canDesign} helpText={t("designer.inspector.descriptionHelp")} onChange={(event) => onChange(updateSection(layout, sectionIndex, { description: event.target.value.replace(/[<>]/g, "") }))} />
       <div className="rounded-control border border-line bg-page p-3 text-sm">
         <p className="font-medium">{t("designer.inspector.gridTitle")}</p>

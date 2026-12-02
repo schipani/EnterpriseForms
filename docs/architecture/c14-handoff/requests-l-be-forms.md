@@ -98,7 +98,7 @@ Authority unit-test file `tests/authority/AuthorizationAuthority.Tests/C14FieldS
 `C14NameTranslationTests.PublishRenameAndVersionBehaviourAreNeverRefusedByAConcurrentNameTranslationWrite` (authored, not run: the
 orchestrator runs Stage B).
 
-## R-BF-10 → orchestrator / owner: a form name containing `<` gives a draft that can never be saved (open, not fixed)
+## R-BF-10 → orchestrator / owner: a form name containing `<` gives a draft that can never be saved (resolved: preserve and escape)
 
 Form names may contain `<`/`>` (`FormDefinitionNameRules`), and a new form's first draft takes its root title (and first section title)
 from the name. Layout v3 refuses `<` in the root title (`TEXT_INVALID`, property `title`), and no designer surface edits the root title, so
@@ -109,12 +109,41 @@ v3 root/section title from the name with `<`/`>` removed (the existing conventio
 input), and apply the same when lifting a v1/v2 title in `ToCurrentVersion`; (b) refuse `<`/`>` in new form names (existing
 `FORM_NAME_INVALID`, whose text would need to mention markup); (c) keep refusing. Needs a decision; not changed in this lane.
 
-**R-BF-10 resolution (orchestrator interpretation, option a; to be recorded in WP-0 §7, the owner may overrule):** implemented.
-`FormLayoutCodec.DerivedTitle(text, fallback)` removes `<` and `>` and trims, only when the text contains them (otherwise unchanged). It
-is applied (1) to a new form's first draft (`FormDesignerHandlers.FirstDraftLayout`): root and section titles from the name; (2) to the
-Stage A create route's v1 layout (`CreateFormDefinitionHandler`), the only other place a layout title is derived from the catalog name;
-(3) in `ToCurrentVersion` when lifting a v1/v2 layout, to the root title only. Empty after removal: the section title falls back to its
-section key (`main`, the existing fallback for a section without a title) and the root title to the first section's title, else its key.
-Form-name validation, translation-text rules and the v3 reader (still refusing `<` in titles) are unchanged. The lift is deterministic, so
-a restored draft compares equal to the lifted current version (`SameAsPublished`; publishing it unchanged is `NO_DRAFT_CHANGES`). A v1/v2
-root title over 200 characters is still refused (TEXT_INVALID, see m-2).
+~~**R-BF-10 resolution (orchestrator interpretation, option a):**~~ withdrawn. The first C14 implementation removed `<` and `>` from
+titles derived from the form name (`FormLayoutCodec.DerivedTitle`); the owner did not approve it.
+
+**R-BF-10 resolution (owner disposition 2026-12-01: preserve and escape; option (a) withdrawn):** implemented on `c14x/lane-rbf10`.
+No binding requirement mandates character removal (CLAUDE.md requires escaping and no unsanitized rich-text execution), and stored form
+names and legitimate display text are never silently altered.
+
+- **Layout v3 reader** (`LayoutReader.Title`, `TextMap(..., isTitle: true)`, `SectionTexts`, `RequirePlainText(..., allowAngleBrackets)`):
+  the root `title`, every section `title`, `titleTranslations` and section `translations.<lang>.title` may contain `<` and `>`. Every other
+  rule for them is unchanged (200 characters, NFC, translations not empty and without control or format characters except ZWJ/ZWNJ).
+  Every other layout text (labels, help, placeholders, section descriptions, option labels, related-list labels and their translations)
+  keeps the markup refusal (`TEXT_INVALID`, `TRANSLATION_MARKUP`). v1/v2 are read exactly as before C14 (a v1/v2 root title without any
+  rule; a v1/v2 section title still refusing `<`).
+- **No stripping:** `DerivedTitle` is deleted. A new form's first draft (`FormDesignerHandlers.FirstDraftLayout`) takes its root and section
+  titles from the form name verbatim (NFC through `ToCurrentVersion`, as before R-BF-10); `ToCurrentVersion` keeps a lifted v1/v2 root
+  title verbatim (byte-identical to the pre-R-BF-10 code). The lift stays deterministic: a restored draft compares equal to the lifted
+  current version (`SameAsPublished`; publishing it unchanged is `NO_DRAFT_CHANGES`). A v1/v2 root title over 200 characters is still
+  refused (TEXT_INVALID, see m-2).
+- **Stage A create route** (`CreateFormDefinitionHandler.StageALayoutJson`, v1): the root title is the form name verbatim (v1 has always
+  accepted any root title). The unchanged v1 reader refuses `<` in a section title, so for a name containing `<` the section title is
+  omitted and readers show the section key (`main`, the pre-existing v1 rule for a section without a title); otherwise the layout is
+  byte-identical to the pre-C14 one. Before C14 such a name produced an unreadable v1 version.
+- **Safety:** titles are display text only. Stored layouts serialize them as JSON escapes (`JavaScriptEncoder.Default`: `<`, `>`,
+  `&`, `"`), never raw markup; no server surface produces HTML; every web surface renders them as React text children or
+  attributes (no `dangerouslySetInnerHTML`/`innerHTML` in `apps/` or `packages/`). Exports carry titles only inside `layouts/*.json`
+  (JSON, never CSV cells; formula neutralization unchanged). Audit publish metadata carries counts only.
+- **Web client:** the renderer schema (`packages/form-renderer/src/layout.ts`, `titleText`, `translatedText(…, true)`) and the PG-036 check
+  (`translationTextProblem(…, { allowAngleBrackets })`, used for `title`/`sectionTitle` rows) mirror the server; the designer's section
+  title inputs (inspector and canvas rename) no longer strip `<`/`>`.
+- **Catalogue:** `LAYOUT_INVALID.TEXT_INVALID` now reads "The text {property} can have at most {maxLength} characters and, except in a
+  title, no markup" (fr: « Le texte {property} peut compter au plus {maxLength} caractères et, sauf dans un titre, aucun balisage »); the
+  reason code is unchanged.
+- **Digests and vectors:** no Authority-registered layout digest depends on the removed behaviour (a stored v3 version could never hold `<`
+  in a title; stored stripped titles re-serialize identically); no test vector contains a stripped title.
+- **Tests:** `C14FormsDesignerTranslationTests` (form named `A<B> & <script>alert(1)</script> "q"` saves and publishes with both titles
+  verbatim; a v2 version with `<`/`>`/`&` in its root title restores verbatim and compares unchanged; only titles and their translations
+  accept angle brackets; the Stage A layout reads back); vitest `titleText.test.tsx` (renderer legend `textContent` equals the title, no
+  element created), `formName.test.tsx`, `translations.test.tsx`, `zodV4Migration.test.ts`.

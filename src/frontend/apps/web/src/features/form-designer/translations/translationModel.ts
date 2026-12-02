@@ -104,7 +104,8 @@ export function translationProblems(rows: readonly TranslationRow[]): Map<string
     if (row.value.trim().length === 0) {
       continue; // blank means "no translation"
     }
-    const problem = translationTextProblem(row.value.normalize("NFC"), row.text.maxLength);
+    // Title translations may contain `<` and `>` (R-BF-10, owner disposition 2026-12-01: preserve and escape).
+    const problem = translationTextProblem(row.value.normalize("NFC"), row.text.maxLength, { allowAngleBrackets: row.text.kind === "title" || row.text.kind === "sectionTitle" });
     if (problem) {
       problems.set(row.text.key, problem);
     }

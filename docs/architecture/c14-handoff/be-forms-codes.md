@@ -173,7 +173,7 @@ Meanings use `{parameter}` placeholders.
 | `LAYOUT_INVALID` | `SECTION_KEY_DUPLICATE` | `sectionKey:key` | The section key {sectionKey} is used twice | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `SOURCE_LANGUAGE_UNSUPPORTED` | — | The source language must be one of the ten form languages | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `SPACING_TOKEN_UNKNOWN` | `property:key` | The spacing {property} is not supported | L-BE-FORMS (FormDefinitions, FormDesigner) |
-| `LAYOUT_INVALID` | `TEXT_INVALID` | `maxLength:number`, `property:key` | The text {property} can have at most {maxLength} characters, without markup | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `LAYOUT_INVALID` | `TEXT_INVALID` | `maxLength:number`, `property:key` | The text {property} can have at most {maxLength} characters and, except in a title, no markup | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `TEXT_INVALID_UNICODE` | — | A layout text is not valid Unicode | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `TEXT_NOT_NFC` | `property:key` | A stored layout text ({property}) is not normalized; the stored layout was altered | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `TEXT_REQUIRED` | `property:key` | The text {property} is required | L-BE-FORMS (FormDefinitions, FormDesigner) |
