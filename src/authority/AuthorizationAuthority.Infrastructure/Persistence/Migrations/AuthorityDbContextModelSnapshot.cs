@@ -3037,6 +3037,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("onboarding_closure_reason_name");
 
+                    b.Property<string>("OnboardingDefaultsJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("onboarding_defaults_json");
+
                     b.Property<DateTimeOffset?>("OnboardingInitializedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("onboarding_initialized_on");

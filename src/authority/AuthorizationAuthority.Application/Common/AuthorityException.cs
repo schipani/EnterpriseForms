@@ -181,6 +181,7 @@ public static class AuthorityErrorCodes
     public const string OrganizationOnboardingUnavailable = "ORGANIZATION_ONBOARDING_UNAVAILABLE";
     public const string OrganizationNameConflict = "ORGANIZATION_NAME_CONFLICT";
     public const string OrganizationOwnerIdentityInvalid = "ORGANIZATION_OWNER_IDENTITY_INVALID";
+    public const string OrganizationDefaultsInvalid = "ORGANIZATION_DEFAULTS_INVALID";
     public const string OrganizationOwnersInsufficient = "ORGANIZATION_OWNERS_INSUFFICIENT";
     public const string OrganizationOwnerIssuerMismatch = "ORGANIZATION_OWNER_ISSUER_MISMATCH";
     public const string OrganizationOwnerIsOperator = "ORGANIZATION_OWNER_IS_OPERATOR";

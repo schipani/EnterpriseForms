@@ -58,7 +58,16 @@ public sealed record OrganizationOnboardingStatement(
     string RequestReasonSha256,
     Guid CreatedByPlatformOperatorId,
     DateTimeOffset RequestCreatedOn,
-    DateTimeOffset RequestExpiresOn);
+    DateTimeOffset RequestExpiresOn,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OrganizationOnboardingDefaults? OrganizationDefaults = null);
+
+/// <summary>
+/// Phase C14b (OD-C14b-8 A, design §3.12): the organization's initial regional defaults, entered by the operator from an explicit country
+/// and frozen in the statement both approvers sign. The Platform Console validates the values against the verified reference snapshot; the
+/// Authority checks their form and registers the ORGANIZATION_DEFAULTS head (provenance Command) from them when it initializes the
+/// organization. Requests created before C14b have none (their frozen statements are unchanged).
+/// </summary>
+public sealed record OrganizationOnboardingDefaults(string? CountryCode, Guid? RegionId, string? IanaTimeZoneId, string? LanguageCode, string? DateFormatPresetKey, string? NumberFormatPresetKey);
 
 public sealed record OrganizationOnboardingOwnerStatement(Guid AuthorityUserId, string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string VerificationMethod, string VerificationReference);
 
@@ -67,7 +76,7 @@ public sealed record OrganizationOnboardingOwnerStatement(Guid AuthorityUserId, 
 public sealed record OrganizationOnboardingOwnerInput(string? IssuerUri, string? SubjectIdentifier, string? DisplayNameHint, string? VerificationMethod, string? VerificationReference);
 
 /// <summary>Create (no evidence: creating grants nothing; approvals carry evidence). <c>DryRun</c> validates and reports conflicts without storing.</summary>
-public sealed record OrganizationOnboardingCreateRequest(string? IdempotencyKey, string? OrganizationDisplayName, IReadOnlyList<OrganizationOnboardingOwnerInput>? InitialOwners, string? Justification, bool DryRun = false);
+public sealed record OrganizationOnboardingCreateRequest(string? IdempotencyKey, string? OrganizationDisplayName, IReadOnlyList<OrganizationOnboardingOwnerInput>? InitialOwners, string? Justification, bool DryRun = false, OrganizationOnboardingDefaults? Defaults = null);
 
 /// <summary>Approve, withdraw, reject, cancel or initialize: the reviewed statement digest, the operator's own justification and evidence.</summary>
 public sealed record OrganizationOnboardingDecisionRequest(string? ExpectedStatementSha256, string? Justification, string? EvidenceKind, string? Evidence, bool DryRun = false);

@@ -123,8 +123,10 @@ public sealed class OrganizationOnboardingTests : IDisposable
     private static OrganizationOnboardingOwnerInput Owner(string subject, string issuer = OwnerIssuer, string method = OnboardingVerificationMethods.SupportCallback) =>
         new(issuer, subject, "Owner " + subject, method, "CASE-" + subject);
 
-    private Task<OrganizationOnboardingCreateResponse> CreateAsync(Op op, string name = "Harbour Legal Aid", IReadOnlyList<OrganizationOnboardingOwnerInput>? owners = null, string? key = null, bool dryRun = false) =>
-        Service.CreateAsync(op.Actor, new OrganizationOnboardingCreateRequest(key ?? "create-" + Guid.NewGuid().ToString("N"), name, owners ?? [Owner("owner-one"), Owner("owner-two"), Owner("owner-three")], Justification, dryRun), Guid.CreateVersion7(), Ct);
+    private static readonly OrganizationOnboardingDefaults CanadianDefaults = new("CA", null, "America/Toronto", "en", "iso-24h", "en-ca");
+
+    private Task<OrganizationOnboardingCreateResponse> CreateAsync(Op op, string name = "Harbour Legal Aid", IReadOnlyList<OrganizationOnboardingOwnerInput>? owners = null, string? key = null, bool dryRun = false, OrganizationOnboardingDefaults? defaults = null) =>
+        Service.CreateAsync(op.Actor, new OrganizationOnboardingCreateRequest(key ?? "create-" + Guid.NewGuid().ToString("N"), name, owners ?? [Owner("owner-one"), Owner("owner-two"), Owner("owner-three")], Justification, dryRun, defaults ?? CanadianDefaults), Guid.CreateVersion7(), Ct);
 
     private async Task<OrganizationOnboardingDecisionResponse> DecideAsync(Op op, OrganizationOnboardingDetail request, string decision, string? expected = null, string? evidence = null)
     {

@@ -130,6 +130,9 @@ public sealed class FakeAuthority : HttpMessageHandler
 
     public ConcurrentQueue<string> Evidence { get; } = new();
 
+    /// <summary>Bodies of the onboarding create requests the console forwarded (C14b).</summary>
+    public ConcurrentQueue<string> OnboardingCreates { get; } = new();
+
     /// <summary>When set, answers every platform call with this error (archive outage, rollback refusal, credential rejection).</summary>
     public (HttpStatusCode Status, string Code, bool Retryable)? Failure { get; set; }
 
@@ -210,6 +213,14 @@ public sealed class FakeAuthority : HttpMessageHandler
             var items = Requests.Select(r => Item(r.Key, r.Value, me)).ToList();
             return Json(new PlatformMembershipRequestPage(items, items.Count, null, 15, "needs_decision", Journal(), PlatformOperatorPolicy.SyntheticAssurance, Guid.CreateVersion7(),
                 EvidenceAssuranceMode: PlatformOperatorPolicy.SyntheticAssuranceMode));
+        }
+
+        if (path == "/internal/v1/platform/organization-onboarding" && request.Method == HttpMethod.Post)
+        {
+            // C14b: the create request as the Authority would receive it (the console must have added the validated defaults).
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            OnboardingCreates.Enqueue(body);
+            return Json(new OrganizationOnboardingCreateResponse(true, true, null, null, [], null, false, Guid.CreateVersion7()));
         }
 
         var parts = path["/internal/v1/platform/organizations/".Length..].Split('/');

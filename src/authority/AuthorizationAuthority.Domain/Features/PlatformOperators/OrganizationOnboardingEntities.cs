@@ -39,6 +39,9 @@ public sealed class OrganizationOnboardingRequest
 
     public byte[] OnboardingStatementSha256 { get; set; } = [];
 
+    /// <summary>C14b (OD-C14b-8 A): the operator-entered initial regional defaults as canonical JSON, frozen in the statement; null on requests created before C14b.</summary>
+    public string? OnboardingDefaultsJson { get; set; }
+
     /// <summary>Provider key name the custody step must create (org-&lt;id&gt;-row-integrity-v1).</summary>
     public string IntegrityKeyName { get; set; } = string.Empty;
 
