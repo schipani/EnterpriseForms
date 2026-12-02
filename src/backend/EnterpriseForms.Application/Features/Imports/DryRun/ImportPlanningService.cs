@@ -71,7 +71,8 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
     /// binding; the items are not validated here (execution-time validation is per item, before batching, and its failures are per-item data
     /// errors, review 2 M2), and the item set is exactly the approved paths.
     /// </param>
-    public async Task<ImportPlanResult> PlanAsync(ImportJob job, bool scan, ImportExecutionBinding? execution, CancellationToken cancellationToken)
+    /// <param name="availability">Phase C14b: the organization's effective option availability for the dry-run validation (null = designer only).</param>
+    public async Task<ImportPlanResult> PlanAsync(ImportJob job, bool scan, ImportExecutionBinding? execution, CancellationToken cancellationToken, FormRecords.Values.OptionAvailability? availability = null)
     {
         ArgumentNullException.ThrowIfNull(job);
         ImportMappingConfiguration mapping;
@@ -146,7 +147,7 @@ public sealed class ImportPlanningService(IBusinessStore store, ImportSourcePars
             ImportPlan plan;
             try
             {
-                plan = await planner.PlanAsync(parsed, catalog, mapping, job, seed, validate: execution is null, cancellationToken).ConfigureAwait(false);
+                plan = await planner.PlanAsync(parsed, catalog, mapping, job, seed, validate: execution is null, cancellationToken, availability).ConfigureAwait(false);
             }
             catch (BusinessException ex) when (execution is not null)
             {
