@@ -87,6 +87,42 @@ meanings are the web app's current English titles where it has one, else the ser
 | `CATALOG_POLICY_PENDING` | — | — | Another change to these available options is still being applied; try again shortly | WP-A1 (C14b Organizations) |
 | `CATALOG_WOULD_BE_EMPTY` | — | — | At least one option of this catalogue must stay available | WP-A1 (C14b Organizations) |
 | `CATALOG_WOULD_BE_EMPTY` | `ENGLISH_MUST_STAY_ENABLED` | — | English must stay available: it is the language every form falls back to | WP-A1 (C14b Organizations) |
+| `CATALOG_ALREADY_BOOTSTRAPPED` | — | — | The organization's catalogues are already set up | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_BODY_INVALID` | — | — | The catalogue change was not well formed | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_BOOTSTRAP_NOT_PERMITTED` | — | — | The organization's catalogues cannot be set up automatically in this environment | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_COMMAND_EXPIRED` | — | — | The catalogue change took too long and was cancelled; try again | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_COMMAND_PENDING` | — | — | Another change to these available options is still being applied; try again shortly | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_COMMAND_STATE_INVALID` | — | — | This catalogue change can no longer be completed | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_ENTRY_UNAVAILABLE` | — | — | An option in this change is not available to you | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_HEAD_MISSING` | — | — | The organization's catalogues are not set up yet; nothing that depends on them was changed | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_HEAD_NOT_BLOCKED` | — | — | This catalogue does not need recovery | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_HEAD_REVISION_STALE` | — | — | These options were changed by someone else; reload | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_INITIAL_DEFAULTS_REQUIRED` | — | — | The organization's initial defaults are required | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_JOURNAL_BODY_MISMATCH` | — | — | This catalogue could not be verified; nothing that depends on it was changed | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_NO_CHANGE` | — | — | This change does not change anything | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_PERMISSION_REQUIRED` | — | — | You are not allowed to change these options | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_RECOVERY_BLOCKED` | — | — | This catalogue is held for recovery; nothing that depends on it can change until it is reconciled | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_SWITCH_UNVERIFIED` | — | — | The catalogue change could not be verified after it was applied | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
+| `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
+| `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
+| `TIME_ZONE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this time zone; choose another one | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_COMMAND_REFUSED` | — | The catalogue change was refused | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `IDEMPOTENCY_KEY_INVALID` | — | The request key is missing or too long | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_STATUS_FILTER_INVALID` | — | The status filter must be Enabled or Disabled | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_CHANGES_INVALID` | `maxCount:number` | Choose between 1 and {maxCount} distinct options of known catalogues | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_TYPE_HAS_NO_DEFAULT` | — | This catalogue has no organization default | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_REASON_INVALID` | `maxLength:number` | Enter a reason in plain text of at most {maxLength} characters | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `LIST_CONFIGURATION_INVALID` | — | Choose a list (and, if you set one, a default option) | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `DEPENDENCY_MAP_REQUIRES_BOTH_LISTS` | — | Choose both the parent list and the dependent list | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `DEPENDENCIES_INVALID` | `maxCount:number` | Enter at most {maxCount} distinct dependencies with valid positions | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `AFFINITIES_INVALID` | `maxCount:number` | Enter at most {maxCount} distinct affinities, each with exactly one country or region | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `COUNTRY_CODE_REQUIRED` | — | Choose a country | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `PAGE_SIZE_INVALID` | `minimum:number`, `maximum:number` | The page size must be between {minimum} and {maximum} | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CURSOR_INVALID` | — | This list changed; reload it from the beginning | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `ORGANIZATION_DEFAULTS_REQUIRED` | — | Every organization default is required | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `EXPLICIT_VALUE_REQUIRED` | preference:code | Choose a value for {preference} when an explicit choice is selected | L-BE-CAT (C14b Organizations) |
 | `CHANGE_AFFECTS_OTHER_FIELDS` | — | — | This change would affect fields you cannot change | L-BE-TEXT (FormRecords) |
 | `CHANGE_NOT_PERMITTED` | — | — | This change is not permitted with your access | L-BE-TEXT (FormRecords) |
 | `CHILD_RECORD_OWNERSHIP_FOLLOWS_PARENT` | — | — | A child record is owned through its parent; transfer the parent record, or unlink the child first | Authority pass-through (AuthorityErrorCodes) |
