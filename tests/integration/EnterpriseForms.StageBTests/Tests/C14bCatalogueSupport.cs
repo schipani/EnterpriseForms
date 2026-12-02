@@ -223,10 +223,12 @@ internal sealed class C14bCatalogue(StageBScenario scenario)
             new { changes = changes.Select(c => new { entryId = c.Entry, isOptionEnabled = c.Enabled }).ToArray(), reasonText = reason, defaultReplacement, expectedHeadRevisions = expected },
             idempotencyKey ?? Guid.NewGuid().ToString("N"), ifMatch is null ? null : ETag(ifMatch.Value));
 
-    /// <summary>Changes one type as the organization owner from its current revision (asserting success); returns the response.</summary>
+    /// <summary>Changes one type as the organization owner from its current head revision (asserting success); returns the response.</summary>
     public async Task<HttpResult> SetPoliciesAsync(string type, params (Guid Entry, bool Enabled)[] changes)
     {
-        var result = await PutPoliciesAsync(S.Designer, type, changes, await PolicyRevisionAsync(type));
+        // The If-Match value is the type's head revision (the policies GET ETag); read from the Authority, which also covers LIST_OPTION
+        // (whose GET needs a list filter).
+        var result = await PutPoliciesAsync(S.Designer, type, changes, Head(type).Revision);
         Assert.True(result.IsSuccess, $"{type} policy change failed: " + result.Body);
         return result;
     }
