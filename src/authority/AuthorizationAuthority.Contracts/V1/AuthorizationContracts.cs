@@ -38,6 +38,18 @@ public enum RequestedAction
 
     /// <summary>C8 M4 (AC-8): read organization audit (SpiceDB <c>organization#view_audit</c>: Security Auditors). Grants no record content.</summary>
     ViewAudit,
+
+    /// <summary>Phase C14b (§4F <c>organization.settings.view</c>): SpiceDB <c>organization#view_organization_settings</c> (organization owners only).</summary>
+    ViewOrganizationSettings,
+
+    /// <summary>Phase C14b (§4F <c>organization.settings.manage</c>): SpiceDB <c>organization#manage_organization_settings</c> (organization owners only).</summary>
+    ManageOrganizationSettings,
+
+    /// <summary>Phase C14b (§4F <c>organization.catalog.manage</c>): SpiceDB <c>organization#manage_organization_catalog</c> (organization owners only).</summary>
+    ManageOrganizationCatalog,
+
+    /// <summary>Phase C14b (§4F <c>organization.localization.manage</c>): SpiceDB <c>organization#manage_organization_localization</c> (organization owners only).</summary>
+    ManageOrganizationLocalization,
 }
 
 public sealed record ResourceRef(ResourceKind ResourceKind, Guid ResourceId);

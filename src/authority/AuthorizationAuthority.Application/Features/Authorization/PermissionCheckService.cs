@@ -211,6 +211,11 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             (ResourceKind.Organization, RequestedAction.AdministerSecurity) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "administer_security", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.DesignForm) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "create_form", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.ViewAudit) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "view_audit", ResourceTypeNames.User, subject), false, null),
+            // Phase C14b (§3.8): organization catalogue and settings permissions, organization owners only (as manage_configuration).
+            (ResourceKind.Organization, RequestedAction.ViewOrganizationSettings) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "view_organization_settings", ResourceTypeNames.User, subject), false, null),
+            (ResourceKind.Organization, RequestedAction.ManageOrganizationSettings) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_settings", ResourceTypeNames.User, subject), false, null),
+            (ResourceKind.Organization, RequestedAction.ManageOrganizationCatalog) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_catalog", ResourceTypeNames.User, subject), false, null),
+            (ResourceKind.Organization, RequestedAction.ManageOrganizationLocalization) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_localization", ResourceTypeNames.User, subject), false, null),
             _ => throw AuthorityException.Invalid($"action {request.RequestedAction} is not defined for {request.Resource.ResourceKind}"),
         };
     }
