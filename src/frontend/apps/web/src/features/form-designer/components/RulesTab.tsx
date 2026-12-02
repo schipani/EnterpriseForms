@@ -129,7 +129,7 @@ export function RulesTab({ layout, element, field, fields, canDesign, onElementC
 
       {cycle ? (
         <StatusMessage tone="danger" title={t("designer.rules.cycleTitle")}>
-          {fragments(t("designer.rules.cycleBody", { path: slot("path") }), { path: <CyclePath ids={cycle} name={named} known={(id) => sources.some((source) => source.fieldDefinitionId === id)} language={sourceLanguageOf(layout)} /> })}
+          {fragments(t("designer.rules.cycleBody", { path: slot("path") }), { path: <CyclePath connector={t("designer.rules.cyclePathConnector")} ids={cycle} name={named} known={(id) => sources.some((source) => source.fieldDefinitionId === id)} language={sourceLanguageOf(layout)} /> })}
         </StatusMessage>
       ) : null}
 
@@ -232,7 +232,7 @@ export function DependentChoices({ layout, element, field, fields, canDesign, on
       ) : null}
       {cycle ? (
         <StatusMessage tone="danger" title={t("designer.rules.filterCycleTitle")}>
-          {fragments(t("designer.rules.filterCycleBody", { path: slot("path") }), { path: <CyclePath ids={cycle} name={named} known={(id) => fields.some((candidate) => candidate.fieldDefinitionId === id)} language={sourceLanguageOf(layout)} /> })}
+          {fragments(t("designer.rules.filterCycleBody", { path: slot("path") }), { path: <CyclePath connector={t("designer.rules.cyclePathConnector")} ids={cycle} name={named} known={(id) => fields.some((candidate) => candidate.fieldDefinitionId === id)} language={sourceLanguageOf(layout)} /> })}
         </StatusMessage>
       ) : null}
     </section>
@@ -477,14 +477,20 @@ function TryIt({ layout, element, sources, fields }: { layout: FormLayout; eleme
 /**
  * A dependency cycle as an ordered path (C14 phase 4): each field name is a designer text in the form's source language and is
  * marked with it; an unknown field's placeholder is interface text. The arrow separator keeps the order the path is followed in
- * (a list conjunction such as "a, b and c" would lose which field depends on which), and it needs no translation.
+ * (a list conjunction such as "a, b and c" would lose which field depends on which). The arrow is visual only (aria-hidden); assistive
+ * technology reads the localized connector instead (C14 closure, owner condition: an accessible textual representation).
  */
-export function CyclePath({ ids, name, known, language }: { ids: readonly string[]; name: (id: string) => string; known: (id: string) => boolean; language: string }) {
+export function CyclePath({ ids, name, known, language, connector }: { ids: readonly string[]; name: (id: string) => string; known: (id: string) => boolean; language: string; connector: string }) {
   return (
     <>
       {ids.map((id, index) => (
         <span key={`${id}-${index}`}>
-          {index > 0 ? " → " : null}
+          {index > 0 ? (
+            <>
+              <span aria-hidden="true"> → </span>
+              <span className="sr-only"> {connector} </span>
+            </>
+          ) : null}
           {known(id) ? <span {...langAttributes(language)}>{name(id)}</span> : name(id)}
         </span>
       ))}

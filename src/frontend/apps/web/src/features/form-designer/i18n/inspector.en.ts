@@ -380,6 +380,7 @@ export const inspectorEn = {
   "designer.rules.requiredWhen": "Make this field required when conditions are met",
   "designer.rules.cycleTitle": "Circular rule dependency",
   "designer.rules.cycleBody": "{path}. Rules cannot depend on each other in a loop; the draft cannot be saved until this is removed.",
+  "designer.rules.cyclePathConnector": "leads to",
   "designer.rules.dependentTitle": "Dependent choices",
   "designer.rules.dependentIntro": "Offer only the choices that fit another dropdown's selection — for example the provinces of the selected country. When the other dropdown changes, a choice that no longer fits is cleared in the form (and announced); the server refuses to save a combination that does not fit.",
   "designer.rules.filterByDropdown": "Filter the choices by another dropdown",

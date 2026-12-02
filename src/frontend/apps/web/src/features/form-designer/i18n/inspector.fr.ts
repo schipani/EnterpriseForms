@@ -368,6 +368,7 @@ export const inspectorFr = {
   "designer.rules.requiredWhen": "Rendre ce champ obligatoire si les conditions sont remplies",
   "designer.rules.cycleTitle": "Dépendance circulaire entre règles",
   "designer.rules.cycleBody": "{path}. Les règles ne peuvent pas dépendre les unes des autres en boucle ; le brouillon ne peut pas être enregistré tant que la boucle n'est pas retirée.",
+  "designer.rules.cyclePathConnector": "mène à",
   "designer.rules.dependentTitle": "Choix dépendants",
   "designer.rules.dependentIntro": "N'offrez que les choix qui correspondent à la sélection d'une autre liste déroulante — par exemple les provinces du pays sélectionné. Quand l'autre liste déroulante change, un choix qui ne correspond plus est effacé dans le formulaire (et annoncé) ; le serveur refuse d'enregistrer une combinaison qui ne correspond pas.",
   "designer.rules.filterByDropdown": "Filtrer les choix selon une autre liste déroulante",
