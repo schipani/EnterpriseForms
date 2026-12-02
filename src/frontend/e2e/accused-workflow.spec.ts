@@ -214,7 +214,7 @@ test.describe.serial("Stage B Accused workflow", () => {
     // Activity tab lists the audit projection.
     await page.getByRole("tab", { name: "Activity" }).click();
     await expect(page.getByText(/record created/i).first()).toBeVisible();
-    await expect(page.getByText(/record updated/i).first()).toBeVisible();
+    await expect(page.getByText("Record edited").first()).toBeVisible(); // C14: the catalogue label of RECORD_UPDATED
     await signOut(page);
 
     // A reader without grants cannot discover or open the record.
