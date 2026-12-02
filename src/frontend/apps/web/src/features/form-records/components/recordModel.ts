@@ -2,7 +2,7 @@ import type { FieldDefinitionResponse, FormRecordResponse, RecordProjectionRespo
 import { ruleStatesFor, splitSelection, toGroupValueMap, tryParseLayout, type FormLayout, type GroupInfo, type GroupValueMap, type RendererField, type ValueMap } from "@enterpriseforms/form-renderer";
 
 export function toRendererFields(fields: readonly FieldDefinitionResponse[]): RendererField[] {
-  return fields.map((field) => ({ fieldDefinitionId: field.fieldDefinitionId, fieldKey: field.fieldKey, fieldDisplayName: field.fieldDisplayName, fieldDataType: field.fieldDataType, optionSelectionMode: field.optionSelectionMode, applicationEncrypted: field.fieldProtectionMode === "ApplicationEncrypted", groupDefinitionId: field.groupDefinitionId ?? null, options: field.options.map((option) => ({ ...option, optionSortOrder: Number(option.optionSortOrder) })) }));
+  return fields.map((field) => ({ fieldDefinitionId: field.fieldDefinitionId, fieldKey: field.fieldKey, fieldDisplayName: field.fieldDisplayName, fieldDataType: field.fieldDataType, optionSelectionMode: field.optionSelectionMode, applicationEncrypted: field.fieldProtectionMode === "ApplicationEncrypted", groupDefinitionId: field.groupDefinitionId ?? null, optionListId: field.optionListId ?? null, options: field.options.map((option) => ({ ...option, optionSortOrder: Number(option.optionSortOrder) })) }));
 }
 
 /**

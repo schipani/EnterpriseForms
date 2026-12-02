@@ -1,6 +1,6 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import type { RecordProjectionResponse } from "@enterpriseforms/api-client";
-import { FormLanguageSelector, FormRenderer, createFormText, interfaceAttributes, sentinel, useFormDisplayLanguage, withFragment, type DocumentElement, type FormLayout, type FormTextResolver, type RelatedElement, type ShownText } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, createFormText, valueStatusesOf, type RendererCatalog, interfaceAttributes, sentinel, useFormDisplayLanguage, withFragment, type DocumentElement, type FormLayout, type FormTextResolver, type RelatedElement, type ShownText } from "@enterpriseforms/form-renderer";
 import { ActionIcons, Badge, Button, Card, DescriptionList, LoadingBlock, PageHeader, StatusMessage, Tabs, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -12,6 +12,7 @@ import { DocumentCollection } from "../../documents";
 import { FORM_NAME_SLOT, FormName } from "../../form-catalog";
 import { ChildRecordList } from "../../related-forms";
 import { RecordAccessPanel, RequestAccessDialog } from "../../sharing";
+import { enabledKeysOf, useCatalog } from "../../user-preferences";
 import { ErrorPanel } from "../../support";
 import { CopyReference } from "../components/CopyReference";
 import { RegionMessage } from "../components/RegionMessage";
@@ -47,7 +48,11 @@ export function RecordPage() {
   const [requestingAccess, setRequestingAccess] = useState(false);
   const parsed = useMemo(() => (projection.data ? parseProjectionLayout(projection.data) : { layout: null, error: null }), [projection.data]);
   const rendererFields = useMemo(() => (projection.data ? toRendererFields(projection.data.fields) : undefined), [projection.data]);
-  const display = useFormDisplayLanguage(parsed.layout, { fields: rendererFields, requested: search.formLang });
+  // OD-C14b-6: a language the organization disabled is not offered as a new form display language.
+  const languages = useCatalog("languages");
+  const display = useFormDisplayLanguage(parsed.layout, { fields: rendererFields, requested: search.formLang, enabledLanguages: enabledKeysOf(languages.data) });
+  // Phase C14b (§4G, m3): the server's availability statuses of stored values, and the catalogue types it could not verify.
+  const catalog = useMemo<RendererCatalog | undefined>(() => (projection.data ? { valueStatuses: valueStatusesOf(projection.data.record.values), integrityUnverifiedTypes: projection.data.record.catalogIntegrityUnverifiedTypes ?? [] } : undefined), [projection.data]);
   const formText = useMemo(() => (parsed.layout ? createFormText(parsed.layout, display.language) : null), [parsed.layout, display.language]);
   useEffect(() => {
     if (search.saved) {
@@ -164,6 +169,7 @@ export function RecordPage() {
               <div className="flex flex-col gap-4">
                 <FormLanguageSelector offered={display.offered} value={display.language} onChange={chooseLanguage} />
                 <FormRenderer
+                  catalog={catalog}
                   layout={layout}
                   fields={rendererFields ?? []}
                   values={toValueMap(data.record)}

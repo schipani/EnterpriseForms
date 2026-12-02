@@ -255,6 +255,8 @@ export const designerEn = {
   "designer.addField.noLists": "No lists yet — create one under Fields → Option lists",
   "designer.addField.chooseList": "Choose a list",
   "designer.addField.listChoice": "{name} ({count} choices)",
+  "designer.addField.listDisabled": "{name} (disabled by organization)",
+  "designer.addField.listDisabledHelp": "Lists your organization has disabled cannot be added to a form. Fields already using them keep working.",
   "designer.addField.listHelp": "The list is copied into the field. Later list edits reach this field only when you sync it, and published versions never change.",
   "designer.addField.options": "Options (one per line)",
   "designer.addField.optionsHelp": "One choice per line; keys are derived and stay stable. You can add, relabel, reorder and deactivate choices later in the field properties.",

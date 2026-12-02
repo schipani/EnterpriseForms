@@ -267,4 +267,12 @@ describe("PG-068 New export", () => {
     expect(await screen.findByRole("combobox", { name: "Form" })).toBeInTheDocument();
     expect(api.forms.list).toHaveBeenCalledTimes(2);
   });
+  it("offers only the organization's enabled zones in the server's order (C14b m5)", async () => {
+    const option = (key: string, label: string, index: number) => ({ id: `0199a2b3-c4d5-7e6f-8123-${String(index).padStart(12, "0")}`, key, label, databaseSortOrder: index, contextPriority: 0, contextReason: "ORGANIZATION_COUNTRY", effectiveSortOrder: index, isDefault: index === 0, availabilityStatus: "Available" });
+    api.regional.timeZones.mockResolvedValueOnce({ result: { catalogVersion: "1", organizationCountryCode: "CA", timeZones: [{ ianaTimeZoneId: "America/Toronto", timeZoneDisplayName: "Toronto", countryCodes: ["CA"], timeZoneSortOrder: 1, contextPriority: 1 }, { ianaTimeZoneId: "Asia/Kolkata", timeZoneDisplayName: "Kolkata", countryCodes: ["IN"], timeZoneSortOrder: 2, contextPriority: 3 }], policyRevision: 4, effectiveOptions: [option("America/Toronto", "Toronto", 0)], nextCursor: null } as never });
+    renderPage();
+    await userEvent.click(await screen.findByRole("combobox", { name: "Time zone for date-time values" }));
+    expect(await screen.findByRole("option", { name: /Toronto/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Kolkata/ })).toBeNull();
+  });
 });

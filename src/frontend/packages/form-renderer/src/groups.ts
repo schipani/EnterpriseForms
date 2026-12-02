@@ -1,4 +1,5 @@
 import type { FieldElement, FormLayout, LayoutRepeat, LayoutSection } from "./layout";
+import { organizationDefaultFor, type RendererCatalog } from "./catalog";
 import { cascadeDependentClears, defaultSelection } from "./options";
 import { evaluateRuleStates, splitSelection, type FieldRuleState } from "./rules";
 import { getActiveFormatter } from "@enterpriseforms/ui";
@@ -55,11 +56,17 @@ export function topLevelFieldElements(layout: FormLayout): FieldElement[] {
 }
 
 /** A new entry: each dropdown of the section starts with its default selection. */
-export function newOccurrence(section: LayoutSection, fields: readonly RendererField[]): OccurrenceState {
+export function newOccurrence(section: LayoutSection, fields: readonly RendererField[], catalog?: RendererCatalog | undefined, topValues: ValueMap = {}): OccurrenceState {
   const byId = new Map(fields.map((field) => [field.fieldDefinitionId, field]));
   const values: ValueMap = {};
   for (const element of fieldElementsOf(section)) {
     const field = byId.get(element.fieldDefinitionId);
+    // Phase C14b (§4F precedence): the organization's list default when available and parent-compatible, else the form's default.
+    const organizationDefault = field ? organizationDefaultFor(element, field, catalog, { ...topValues, ...values }, fields) : undefined;
+    if (field && organizationDefault) {
+      values[field.fieldKey] = organizationDefault;
+      continue;
+    }
     if (field && element.defaultOptionKeys?.length) {
       const selection = defaultSelection(element, field);
       if (selection) {
@@ -71,12 +78,12 @@ export function newOccurrence(section: LayoutSection, fields: readonly RendererF
 }
 
 /** Entries a new record starts with: each repeating section's minimum number of entries. */
-export function initialGroups(layout: FormLayout, fields: readonly RendererField[], groups: readonly GroupInfo[]): GroupValueMap {
+export function initialGroups(layout: FormLayout, fields: readonly RendererField[], groups: readonly GroupInfo[], catalog?: RendererCatalog | undefined, topValues: ValueMap = {}): GroupValueMap {
   const result: GroupValueMap = {};
   for (const section of repeatingSections(layout)) {
     const key = groupKeyFor(groups, section.repeat.groupDefinitionId);
     if (key) {
-      result[key] = Array.from({ length: section.repeat.minOccurrences }, () => newOccurrence(section, fields));
+      result[key] = Array.from({ length: section.repeat.minOccurrences }, () => newOccurrence(section, fields, catalog, topValues));
     }
   }
   return result;

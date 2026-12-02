@@ -1,10 +1,11 @@
 import { OperationError, useApi } from "@enterpriseforms/app-runtime";
 import { FORM_LANGUAGES, translationTextProblem, type FormLanguage } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
-import { Button, Card, LoadingBlock, StatusMessage, fieldLabelClass, helpTextClass, inputClass, errorTextClass } from "@enterpriseforms/ui";
+import { Badge, Button, Card, LoadingBlock, StatusMessage, availabilityStatusText, fieldLabelClass, helpTextClass, inputClass, errorTextClass } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { ErrorPanel } from "../../support";
+import { enabledKeysOf, useCatalog } from "../../user-preferences";
 import { useText } from "./i18n";
 import { LanguageName, languageNameText } from "./languageName";
 import { nameTranslationsClient, type FormNameTranslationsResponse, type ReplaceFormNameTranslationsRequest } from "./nameTranslationsApi";
@@ -82,6 +83,10 @@ export function nameTranslationsRequest(state: NameTranslationsState): ReplaceFo
  */
 export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { formDefinitionId: string; canEdit: boolean }) {
   const t = useText();
+  // Phase C14b (M9, OD-C14b-6): languages the organization disabled (none known from a pre-C14b server).
+  const languageCatalog = useCatalog("languages");
+  const enabledLanguages = enabledKeysOf(languageCatalog.data);
+  const isDisabled = (code: string) => enabledLanguages !== undefined && !enabledLanguages.has(code);
   const api = useApi();
   const client = nameTranslationsClient(api);
   const queryClient = useQueryClient();
@@ -138,7 +143,8 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
   const source = query.data;
   const problems = nameTranslationProblems(state.entries);
   const used = new Set(state.entries.map((entry) => entry.languageCode));
-  const addable = FORM_LANGUAGES.filter((code) => code !== state.nameSourceLanguage && !used.has(code));
+  // Phase C14b (M9): no new name translation in a language the organization disabled; existing ones stay (shown read-only).
+  const addable = FORM_LANGUAGES.filter((code) => code !== state.nameSourceLanguage && !used.has(code) && !isDisabled(code));
   const update = (languageCode: FormLanguage, patch: Partial<NameTranslationDraft>) => {
     setSaved(false);
     setState((current) => (current ? { ...current, entries: current.entries.map((entry) => (entry.languageCode === languageCode ? { ...entry, ...patch } : entry)) } : current));
@@ -163,9 +169,9 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
               setState({ ...state, nameSourceLanguage: event.target.value as FormLanguage });
             }}
           >
-            {FORM_LANGUAGES.map((code) => (
+            {FORM_LANGUAGES.filter((code) => !isDisabled(code) || code === state.nameSourceLanguage).map((code) => (
               <option key={code} value={code} {...langAttributes(code)}>
-                {languageNameText(code)}
+                {isDisabled(code) ? t("translationEditor.language.disabledOption", { language: languageNameText(code) }) : languageNameText(code)}
               </option>
             ))}
           </select>
@@ -193,8 +199,9 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
             const descriptionId = `${idPrefix}-${entry.languageCode}-description`;
             return (
               <li key={entry.languageCode} className="flex flex-col gap-2 rounded-control border border-line p-3" data-name-translation={entry.languageCode}>
-                <h3 className="m-0 text-base font-semibold">
+                <h3 className="m-0 flex flex-wrap items-center gap-2 text-base font-semibold">
                   <LanguageName code={entry.languageCode} />
+                  {isDisabled(entry.languageCode) ? <Badge tone="warning">{availabilityStatusText("DisabledByOrganization")}</Badge> : null}
                 </h3>
                 {entry.languageCode === state.nameSourceLanguage ? <p className={`m-0 ${helpTextClass}`}>{t("translationEditor.names.sameAsSource")}</p> : null}
                 {entry.sourceChanged && !entry.refreshSourceDigest ? (
@@ -211,7 +218,7 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
                   <label htmlFor={nameId} className={fieldLabelClass}>
                     {t("translationEditor.names.name")}
                   </label>
-                  <input id={nameId} className={inputClass} {...attributes} value={entry.formDefinitionName} maxLength={200} readOnly={!canEdit} aria-invalid={problem?.name ? true : undefined} aria-describedby={problem?.name ? `${nameId}-error` : undefined} onChange={(event) => update(entry.languageCode, { formDefinitionName: event.target.value })} />
+                  <input id={nameId} className={inputClass} {...attributes} value={entry.formDefinitionName} maxLength={200} readOnly={!canEdit || isDisabled(entry.languageCode)} aria-invalid={problem?.name ? true : undefined} aria-describedby={problem?.name ? `${nameId}-error` : undefined} onChange={(event) => update(entry.languageCode, { formDefinitionName: event.target.value })} />
                   {problem?.name ? (
                     <p id={`${nameId}-error`} className={errorTextClass}>
                       {problemText(problem.name, 200)}
@@ -222,7 +229,7 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
                   <label htmlFor={descriptionId} className={fieldLabelClass}>
                     {t("translationEditor.names.description")}
                   </label>
-                  <textarea id={descriptionId} className={`${inputClass} min-h-20`} {...attributes} value={entry.formDefinitionDescription} maxLength={2000} readOnly={!canEdit} aria-invalid={problem?.description ? true : undefined} aria-describedby={problem?.description ? `${descriptionId}-error` : undefined} onChange={(event) => update(entry.languageCode, { formDefinitionDescription: event.target.value })} />
+                  <textarea id={descriptionId} className={`${inputClass} min-h-20`} {...attributes} value={entry.formDefinitionDescription} maxLength={2000} readOnly={!canEdit || isDisabled(entry.languageCode)} aria-invalid={problem?.description ? true : undefined} aria-describedby={problem?.description ? `${descriptionId}-error` : undefined} onChange={(event) => update(entry.languageCode, { formDefinitionDescription: event.target.value })} />
                   {problem?.description ? (
                     <p id={`${descriptionId}-error`} className={errorTextClass}>
                       {problemText(problem.description, 2000)}
