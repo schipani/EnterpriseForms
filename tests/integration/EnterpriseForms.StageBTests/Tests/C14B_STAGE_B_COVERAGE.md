@@ -50,7 +50,7 @@ independent review.
 | AC-C14b-20 | `C14bMigrationTests` (fresh schema, grants, guards, product bootstrap, upgrade), `C14bAuthorityCatalogueProtocolTests.BootstrapRegisters…` | Naming and signed-column registry tests (contract/CI) |
 | AC-C14b-21 | — | vitest, Playwright (axe at 320/768/1440 px, 200%/400%) |
 | AC-C14b-22 | — | Catalogue parity, lint, spelling check, C-233 process record |
-| AC-C14b-23 | Partial: `OrganizationOnboardingStackTests` now sends the explicit Canadian defaults on every create (heads registration at onboarding is not asserted there; see recommendations) | Console vitest, Playwright, Authority tests |
+| AC-C14b-23 | `OrganizationOnboardingStackTests` sends the explicit Canadian defaults on every create and asserts that initialization registered all twelve heads (baseline provenance `Command`, Finalized at revision 1) with ORGANIZATION_DEFAULTS from the confirmed defaults | Console vitest (editable preview), Playwright |
 | AC-C14b-24 | — | vitest, Playwright |
 | AC-C14b-25 | `C14bAuthorityCatalogueProtocolTests` (CM-1 windows, forged marker, reverted committed change, guards, recovery lock indirectly through single pending), `C14bHostileCatalogueTests` (rollback, staged candidate) | Cross-language vectors (contract/CI) |
 | AC-C14b-26 | `C14bDependentMappingTests.TheOrganizationListDefault…` (served only when available and parent-compatible; never stored server-side; submitted value validated) | Renderer preselection: vitest, Playwright |
@@ -67,6 +67,8 @@ check and commit is not deterministically reproducible on the stack.
 
 ## Known gaps of this Stage B set
 
+- m12 is asserted twice: prevention (runtime grants and the schema-owned guards with triggers enabled, `C14bMigrationTests`) and detection of a write with the triggers disabled (reference digest, `C14bHostileCatalogueTests`, global list item and global dependency).
+- Existing classes updated for the C14b settings ETag (the ORGANIZATION_DEFAULTS head revision, read from the GET): `RegionalPreferencesTests`, `C14LanguagePreferenceTests`, `C14OrganizationPreferenceIsolationTests`.
 - `catalogIntegrityUnverifiedTypes` on a record read while a head is blocked (m3) is not asserted in a dedicated test.
 - The reference-row test restarts `api` and `api-secondary`; the worker process is not restarted: it does not serve catalogue lookups, and its catalogue recovery pass keeps its own snapshot verified at its start.
 - `CrashAfterCommandCommit` (the Authority's catalogue fault point) is not armable through `/operator/fault-injection` (not in the allowed

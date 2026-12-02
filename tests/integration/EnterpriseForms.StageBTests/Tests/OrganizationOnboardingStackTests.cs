@@ -175,6 +175,15 @@ public sealed class OrganizationOnboardingStackTests(StageBFixture fixture)
         Assert.Equal(3, Count($"SELECT count(*) FROM identity_bindings WHERE organization_id = '{organizationId:D}';"));
         Assert.Equal("organization_owner|3", Sql($"SELECT relationship_name || '|' || count(*) FROM authority_relationship_edges WHERE organization_id = '{organizationId:D}' AND relationship_removed_on IS NULL GROUP BY relationship_name;"));
         Assert.Equal("InitializeOrganization|1", Sql($"SELECT command_kind_name || '|' || committed_authorization_revision FROM security_commands WHERE organization_id = '{organizationId:D}';"));
+        // Phase C14b (OD-C14b-8 A, AC-C14b-23): initialization registered all twelve catalogue heads in the same transaction, every one by a
+        // typed command (baseline provenance Command, never trust-on-first-use), Finalized at revision 1; ORGANIZATION_DEFAULTS from the
+        // explicit Canadian defaults confirmed in the request.
+        Assert.Equal(12, Count($"SELECT count(*) FROM organization_catalog_heads WHERE organization_id = '{organizationId:D}';"));
+        Assert.Equal("Command|Command|Finalized|1", Sql($"SELECT baseline_provenance_name || '|' || head_provenance_name || '|' || head_state_name || '|' || head_revision FROM organization_catalog_heads WHERE organization_id = '{organizationId:D}' AND catalog_type_key = 'ORGANIZATION_DEFAULTS';"));
+        Assert.Equal(0, Count($"SELECT count(*) FROM organization_catalog_heads WHERE organization_id = '{organizationId:D}' AND (baseline_provenance_name <> 'Command' OR head_state_name <> 'Finalized' OR head_revision <> 1);"));
+        var defaultsBody = Sql($"SELECT policy_body_json::text FROM organization_catalog_head_revisions WHERE organization_id = '{organizationId:D}' AND catalog_type_key = 'ORGANIZATION_DEFAULTS' AND head_revision = 1;");
+        Assert.Contains("America/Toronto", defaultsBody, StringComparison.Ordinal);
+        Assert.Contains("en-ca", defaultsBody, StringComparison.Ordinal);
         foreach (var kind in new[] { "OrganizationOnboardingRequested", "OrganizationOnboardingApprovalRecorded", "OrganizationOnboardingApproved", "OrganizationOnboardingInitialized" })
         {
             Assert.Equal(1, Count($"SELECT count(*) FROM platform_journal_entries WHERE journal_event_kind = '{kind}' AND journal_event_body_json LIKE '%{requestId:D}%';"));

@@ -189,11 +189,15 @@ public sealed class C14bHostileCatalogueTests(StageBFixture fixture)
         var canada = c.ListItemId(countries, "ca");
         var tamperedZone = $"UPDATE time_zone_catalog SET time_zone_sort_order = time_zone_sort_order + 1000 WHERE time_zone_catalog_id = '{zone:D}';";
         var tamperedItem = $"UPDATE option_list_items SET option_display_text = 'Hostile Canada' WHERE option_list_item_id = '{canada:D}';";
+        var provinces = c.GlobalListId("administrative_divisions_ca");
+        var ontario = c.ListItemId(provinces, "ca_on");
+        var tamperedDependency = $"UPDATE list_option_dependencies SET dependency_sort_order = dependency_sort_order + 1000 WHERE tenant_id IS NULL AND parent_option_list_item_id = '{canada:D}' AND child_option_list_item_id = '{ontario:D}';";
         var incidents = c.BusinessIncidentCount();
         try
         {
             c.HostileSql(tamperedZone, "time_zone_catalog");
             c.HostileSql(tamperedItem, "option_list_items");
+            c.HostileSql(tamperedDependency, "list_option_dependencies");
 
             // The running process serves its verified in-memory snapshot: the tampered rows are never served.
             var before = await c.LookupAsync(c.S.Clerk, "catalog/time-zones");
@@ -206,6 +210,8 @@ public sealed class C14bHostileCatalogueTests(StageBFixture fixture)
             var list = await c.LookupAsync(c.S.Clerk, $"lists/{countries:D}/options");
             Assert.False(list.IsSuccess, list.Body);
             Assert.DoesNotContain("Hostile Canada", list.Body, StringComparison.Ordinal);
+            var dependent = await c.LookupAsync(c.S.Clerk, $"lists/{provinces:D}/options?parentOptionId={canada:D}");
+            Assert.False(dependent.IsSuccess, "a tampered global dependency is detected by the reference digest: " + dependent.Body);
             Assert.True((await c.LookupAsync(c.S.Clerk, "catalog/languages")).IsSuccess, "an untouched reference table stays available");
             Assert.True(c.BusinessIncidentCount() > incidents);
             Assert.True(c.BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{c.Org}' AND detection_source_name = 'OrganizationCatalogVerification' AND verification_error_code LIKE 'CATALOG_REFERENCE_UNVERIFIED%';") >= 1);
@@ -214,6 +220,7 @@ public sealed class C14bHostileCatalogueTests(StageBFixture fixture)
         {
             c.HostileSql($"UPDATE time_zone_catalog SET time_zone_sort_order = time_zone_sort_order - 1000 WHERE time_zone_catalog_id = '{zone:D}' AND time_zone_sort_order >= 1000;", "time_zone_catalog");
             c.HostileSql($"UPDATE option_list_items SET option_display_text = 'Canada' WHERE option_list_item_id = '{canada:D}';", "option_list_items");
+            c.HostileSql($"UPDATE list_option_dependencies SET dependency_sort_order = dependency_sort_order - 1000 WHERE tenant_id IS NULL AND parent_option_list_item_id = '{canada:D}' AND child_option_list_item_id = '{ontario:D}' AND dependency_sort_order >= 1000;", "list_option_dependencies");
             await RestartBusinessApisAsync();
         }
 

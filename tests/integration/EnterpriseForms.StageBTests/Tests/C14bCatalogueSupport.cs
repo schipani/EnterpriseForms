@@ -277,6 +277,21 @@ internal sealed class C14bCatalogue(StageBScenario scenario)
         return await Fixture.Api.SendAsync(HttpMethod.Put, "/api/v1/organization/settings", S.Token(user), SettingsBody(country, zone, language, date, number, region, expected: expected), Guid.NewGuid().ToString("N"), ETag(heads["ORGANIZATION_DEFAULTS"]));
     }
 
+    private static readonly HttpClient EtagClient = new() { BaseAddress = new Uri(StageBFixture.ApiBaseAddress), Timeout = TimeSpan.FromSeconds(60) };
+
+    /// <summary>
+    /// The <c>ETag</c> header of <c>GET /api/v1/organization/settings</c> exactly as served (Phase C14b: the ORGANIZATION_DEFAULTS catalogue head
+    /// revision, no longer the settings revision); the If-Match value of the next settings save.
+    /// </summary>
+    public static async Task<string> SettingsETagAsync(string token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/organization/settings");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var response = await EtagClient.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, "settings read failed: " + (int)response.StatusCode);
+        return response.Headers.ETag?.Tag ?? throw new InvalidOperationException("the settings read carries no ETag");
+    }
+
     public Task<HttpResult> PreferencesAsync(TestUser user) => Fixture.Api.GetAsync("/api/v1/me/preferences", S.Token(user));
 
     public static object Prefs(string tz = "OrganizationDefault", string? zone = null, string date = "OrganizationDefault", string? datePreset = null, string number = "OrganizationDefault", string? numberPreset = null, string language = "OrganizationDefault", string? languageCode = null) =>

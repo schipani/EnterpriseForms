@@ -97,9 +97,12 @@ public sealed class C14bPerformanceMeasurementTests(StageBFixture fixture)
         await File.WriteAllLinesAsync(Path.Combine(artifacts, "c14b-performance.txt"), report, TestContext.Current.CancellationToken);
 
         // PB-09 objectives (unverified engineering targets): dashboard card / lookup < 2 s, record write < 2 s at p95.
-        Assert.True(P95(lookups) < 2000, Line("time-zone lookup", lookups));
-        Assert.True(P95(dependent) < 2000, Line("dependent lookup", dependent));
-        Assert.True(P95(policies) < 2000, Line("policy listing", policies));
-        Assert.True(P95(saves) < 2000, Line("record save", saves));
+        // Only the PB-09 objectives are asserted; the numbers above are the recorded measurement (AC-C14b-27).
+        static string Objective(string what, List<double> samples) =>
+            $"AC-C14b-27 / ADR-PB-009: the p95 of {what} must stay below the 2000 ms PB-09 objective (an engineering target measured on the Development/Test stack with verification enabled, not a product guarantee); measured: {Line(what, samples)}";
+        Assert.True(P95(lookups) < 2000, Objective("the time-zone lookup (dashboard card class)", lookups));
+        Assert.True(P95(dependent) < 2000, Objective("the dependent list lookup (dashboard card class)", dependent));
+        Assert.True(P95(policies) < 2000, Objective("the policy listing (dashboard card class)", policies));
+        Assert.True(P95(saves) < 2000, Objective("a validating record save (record write)", saves));
     }
 }
