@@ -158,6 +158,8 @@ export const ENDPOINTS = {
   "organization.bulkUpdateCatalogPolicies": { method: "POST", path: "/api/v1/organization/catalog-options/bulk-update" },
   "organization.listDependencies": { method: "GET", path: "/api/v1/organization/list-dependencies" },
   "organization.updateListDependencies": { method: "PUT", path: "/api/v1/organization/list-dependencies" },
+  "organization.catalogLists": { method: "GET", path: "/api/v1/organization/catalog-lists" },
+  "organization.updateListConfigurations": { method: "PUT", path: "/api/v1/organization/list-configurations" },
   "organization.optionAffinities": { method: "GET", path: "/api/v1/organization/option-affinities" },
   "organization.updateOptionAffinities": { method: "PUT", path: "/api/v1/organization/option-affinities" },
   "users.list": { method: "GET", path: "/api/v1/users" },
