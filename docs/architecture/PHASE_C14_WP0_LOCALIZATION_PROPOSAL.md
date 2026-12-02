@@ -163,7 +163,7 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
 
 - Canadian French conventions (non-breaking spaces before `:`, `;`, `?`, `!`; « guillemets ») in a `fr` catalog that also serves `fr-FR`.
 - **Authoring (OD-C14-9 A):** Claude Code drafts the French in the implementation PR as **Development/Test text**; a human Canadian French
-  language review is mandatory before any production use (C19). No human translation approval is claimed by C14; no translation service is
+  language review is mandatory before any production use (C19) [superseded for French by C-233, 2026-12-02: no mandatory human French review; AI linguistic review and automated checks apply, CANADIAN_LANGUAGE_STANDARD.md §9]. No human translation approval is claimed by C14; no translation service is
   called.
 - A Canadian French terminology glossary (`packages/i18n/GLOSSARY.md`) fixes recurring enterprise terms across features and the Console.
 
@@ -235,7 +235,7 @@ in C14 (§3.9). Until G21 is implemented and verified, neither labels nor transl
 - **Built-in validation messages (CF-C14-1 resolved, §9.1):** a platform renderer validation-message catalog in **all ten form
   languages**, owned by `packages/form-renderer`; messages render in the form display language, falling back by the same chain, each with
   correct `lang`/`dir`. The eight languages beyond English and French are Claude-drafted Development/Test text; every language needs a
-  human review before production (C19). The layout has no message strings (designer overrides are not required and may be added later).
+  human review before production (C19) [for French superseded by C-233; the other eight languages are not affected by C-233 and remain as written]. The layout has no message strings (designer overrides are not required and may be added later).
 - **Validation:** a translation language must be one of the ten and differ from `sourceLanguage`; each text obeys the source limits (200
   characters for titles, labels and option labels; 1 000 for descriptions and help; the root title gains the 200 limit); refuses `<`,
   control characters, bidirectional control and embedding characters (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) and every other
@@ -443,7 +443,7 @@ read time** until G21 is implemented and verified, and C14 makes no claim otherw
 | AC-C14-14 | v1 and v2 layouts still read and render; new saves and publishes write v3 | contract (both codecs), vitest |
 | AC-C14-15 | English and French pages (web and Console) pass axe with no horizontal scrolling at 320/768/1440 px and 200%/400% zoom; PG-036 and the form-language selector are keyboard-operable | Playwright |
 | AC-C14-16 | The G21 design document is complete, states the read-time gap accurately and is accepted for independent review (RM-3) | owner review |
-| AC-C14-17 | Human Canadian French language review; NVDA/VoiceOver on French pages and an Arabic RTL form | **C19 (manual)** |
+| AC-C14-17 | ~~Human Canadian French language review;~~ NVDA/VoiceOver on French pages and an Arabic RTL form (the human French language review part is superseded by C-233, 2026-12-02; NVDA/VoiceOver and RTL stay manual) | **C19 (manual)** |
 | AC-C14-18 | An Arabic form renders right-to-left: `dir="rtl"` region, mirrored grid columns, logical spacing, tab order equal to source order, user values isolated (`dir="auto"`/`<bdi>`) and unaltered; the interface stays left-to-right | vitest, Playwright, axe |
 | AC-C14-19 | Form names and descriptions are translatable and appear by the §4F chain on catalog, list, administration, dashboard, notification, sharing, import/export and audit surfaces, each marked with its actual `lang`/`dir` and bidi-isolated; the map endpoint requires `If-Match` with the aggregate token (412 stale, 428 missing); removal is soft; a change of name source language keeps rows; edits are audited without text; translations appear only where the form name is authorized | contract, vitest, Playwright, Stage B |
 | AC-C14-20 | The form display language is selectable independently of the interface language, defaults by the §3.6 rule, offers only the languages the version provides, and the four EN/FR combinations, source-only and incomplete cases render correctly | vitest, Playwright |
@@ -488,7 +488,7 @@ source limits; the lint rule is an error for every in-scope directory by the end
 | OD-C14-6 | Publishing with missing translations | **A** allowed, completeness shown. **B** organization setting may require completeness | **Approved A** |
 | OD-C14-7 | Who edits translations | **A** form design authority. **B** separate permission | **Approved A** |
 | OD-C14-8 | Export labels | **A** invariant source labels, `labelLanguage` recorded. **B** translated headers option | **Approved A** |
-| OD-C14-9 | French interface text authoring | **A** Claude Code drafts (Dev/Test), mandatory human review before production (C19). **B** owner supplies | **Approved A** |
+| OD-C14-9 | French interface text authoring | **A** Claude Code drafts (Dev/Test), mandatory human review before production (C19). **B** owner supplies | **Approved A** (the mandatory human French review is superseded by C-233, 2026-12-02: AI linguistic review plus automated checks; French drafting by Claude Code stands) |
 | OD-C14-10 | Translations in the Authority's registered field entries | **A** not now; G21 read verification is the remedy. **B** include them | **Approved A**, preserving the explicit G21 obligation (§3.9) |
 | OD-C14-11 | Names outside the layout | **A** version texts with a version context, relational names elsewhere. **B** relational per-language names | **Approved B**: relational per-language storage only for form names and descriptions; version texts elsewhere; one source per text (§3.5) |
 | OD-C14-12 | Error reasons | **A** sub-codes for user-correctable errors. **B** sub-codes for every error | **Approved B**: every user-facing error reason in English and French (§3.3) |
@@ -598,7 +598,7 @@ never used.
   policies (§4G) enforced on every applicable save path (records, imports, preferences, background edits, APIs); PG-044; PG-045 dependent
   mappings; administrative subdivisions; geographic time-zone mappings; contextual ordering; D9-9b; organization language availability for
   form languages; the catalog part of G21; §11 #47–#50 and #53–#55. Its own WP-0.
-- **C19:** human Canadian French language review, and a human review of the renderer validation messages in each of the other eight form
+- **C19:** ~~human Canadian French language review, and~~ [French part superseded by C-233, 2026-12-02] a human review of the renderer validation messages in each of the other eight form
   languages, before production;
   NVDA/VoiceOver on French pages and an Arabic RTL form (AC-C14-17); C19 depends on C14 and C14b.
 - **PRD-7:** independent review of the G21 design. **Staging (Azure):** the C14 behaviour is exercised in staging before production with
@@ -609,7 +609,7 @@ never used.
 
 - **Volume:** WP2/WP3 touch most screens and every server error; controlled by the lint rule, the completeness type check, the source-scan
   tests and the English Playwright regression.
-- **French quality:** AI-drafted text can be wrong; glossary and mandatory human review (OD-C14-9 A).
+- **French quality:** AI-drafted text can be wrong; glossary and ~~mandatory human review (OD-C14-9 A)~~ the C-233 AI linguistic review and automated checks (CANADIAN_LANGUAGE_STANDARD.md §9; owner accepts the residual linguistic-quality limitation; not human certification).
 - **Length:** longer French and other-language text in dense tables and cards; five-size axe and overflow checks.
 - **Right-to-left:** physical CSS left in components produces mirrored-layout defects; logical properties and an Arabic Playwright form
   check them; glyph coverage of system fonts varies by operating system.
@@ -677,7 +677,7 @@ Reviewed commit `31d1cf90`. **One blocking and nine material findings, all incor
 **Scope delivered.** One consolidated implementation on `c14/integration` (PR #105, not merged), built in parallel lanes in separate
 worktrees (L-I18N, L-BE-TEXT, L-BE-FORMS, L-G21, L-WEB-1/2/3, L-CONSOLE, L-PG036, L-SB, L-PW); only the orchestrator merged lane branches.
 Lane requests and handoff lists are kept in `docs/architecture/c14-handoff/`. Delivered: the typed catalog mechanism `@enterpriseforms/i18n`
-(English and French interface for the web application and the Platform Console; French is Development/Test text until the C19 human review);
+(English and French interface for the web application and the Platform Console; French is Development/Test text until the C19 human review [superseded by C-233: no human French review; assurance is AI-reviewed plus automated, not human-certified]);
 code-keyed server texts and Problem Details `reason`/`reason_parameters` for every business, framework, transport, upload, Authority
 pass-through and Console operator error; layout v3 with designer-authored translations in the ten form languages (NFC, bidi controls refused,
 ZWJ/ZWNJ accepted), draft `optionTranslations`, publish freezing, restore round trip and v1/v2 readers; the relational
@@ -736,7 +736,7 @@ API before each chunk, as recorded below. It needs its own investigation before 
 | 14 | Covered | contract legacy vectors and v2→v3 lift; vitest; Stage B upgrade keeps v2 bytes |
 | 15 | Partial | French: 43 web pages and the Console pages at 320/768/1440 px and 200%/400% zoom with axe; English: 7 representative web pages and the earlier Console responsive spec only |
 | 16 | Not automated | owner review of the G21 design; G21 open |
-| 17 | Not done | C19 manual: human French review, NVDA/VoiceOver |
+| 17 | Not done | C19 manual: ~~human French review,~~ NVDA/VoiceOver (human French review superseded by C-233) |
 | 18 | Partial | Playwright Arabic RTL (dir, mirrored grid, tab order, isolated values, axe); logical spacing not asserted |
 | 19 | Covered | contract name-translation tests (If-Match 428/412, soft removal, audit without text, authorized only); Stage B; vitest; Playwright |
 | 20 | Covered | vitest selector and default rule; Playwright EN/FR combinations, source-only form, invalid `formLang` |
@@ -793,7 +793,7 @@ matrix), 8 minor. Completeness: 0 blocking, 3 material (one shared fallback-chai
 `lang=""`), 8 minor. All material findings were fixed; minor findings were fixed or recorded. The fixes were not re-reviewed by a further
 review loop.
 
-**Not done / open.** C14 formal acceptance; C19 manual review (French language, NVDA/VoiceOver); G21 (read-time verification, signed
+**Not done / open.** C14 formal acceptance; C19 manual review (~~French language,~~ NVDA/VoiceOver; French language review superseded by C-233); G21 (read-time verification, signed
 translation rows); G08 business-database RLS; PX-C14-1; PX-C14-2 (four regression specs create shares without the development step-up, stale since C10); PX-C14-3 (security navigation links overlap the notifications link at 1440 px, axe `target-size`, also on `main`); the Partial acceptance criteria above; C14b (approved, not started); C15 not begun.
 
 ## 18. Final closure record (C-229, C-230; owner assignment of 2026-12-01; Development/Test; AI-reviewed only; not accepted)
@@ -818,7 +818,7 @@ document, for C14, C14b and every later milestone: `docs/governance/CANADIAN_LAN
   developer-only gallery were left unchanged (technical or immutable text, recorded).
 - **French terminology pass:** about 194 value edits for consistency (Autorité d'autorisation as a proper name ~103, identifiant for
   ID 51, mise en correspondance for import mapping 23, métier for business 8, récupération for owner recovery 6, and single fixes); keys
-  and parameter sets unchanged. French remains Claude-drafted Development/Test text until the mandatory C19 human Canadian French review.
+  and parameter sets unchanged. French remains Claude-drafted Development/Test text until the mandatory C19 human Canadian French review [superseded by C-233, 2026-12-02: no human French review is required].
 - **Enforcement:** `scripts/ci/check_canadian_spelling.py` (Python standard library; no new dependency) with
   `scripts/ci/canadian-spelling.json` (119 American and British variants, an explicit phrase allowlist and the list of user-facing
   documents) scans the string values of every English catalogue (keys, comments, imports and placeholders skipped) and the listed
@@ -903,7 +903,7 @@ acceptance).
 | 14 | Covered | unchanged; R-BF-10 keeps v1/v2 titles with `<` readable (contract and Stage B) |
 | 15 | Covered | added: the English counterpart of the full page matrix (43 pages, five sizes, axe, overflow, clipping), the English Console matrix, English keyboard operation of PG-036 and the form-language selector, the PX-C14-3 navigation spec |
 | 16 | Owner action | the G21 design is delivered; acceptance for independent review (RM-3) is the owner's decision; G21 stays open |
-| 17 | Not done (C19) | manual by design: human Canadian French review, NVDA/VoiceOver on French pages and an Arabic right-to-left form |
+| 17 | Not done (C19) | manual by design: ~~human Canadian French review~~ (superseded by C-233), NVDA/VoiceOver on French pages and an Arabic right-to-left form |
 | 18 | Covered | added: vitest `logicalSpacing.test.ts`; Playwright computed inline spacing of the Arabic form |
 | 19 | Covered | unchanged; R-BF-10 aligns name-translation rules with the source name |
 | 20 | Covered | unchanged |
@@ -978,7 +978,7 @@ operator-only `SealThroughputCommand` "429" text) — each needs a structured co
 
 ### 18.8 Open after closure
 
-C14 formal acceptance; C19 (human Canadian French review, the other eight languages' validation messages, NVDA/VoiceOver on French pages
+C14 formal acceptance; C19 (~~human Canadian French review~~ [superseded by C-233], the other eight languages' validation messages, NVDA/VoiceOver on French pages
 and an Arabic RTL form); G21 implementation and PRD-7 independent review; PRD-5 RLS for `form_definition_translations`; MO-2 for the
 browser two-organization case of AC-C14-25; the three open display-text findings; staging (PB-12) and production evidence; independent
 third-party assessment. Not production-ready.

@@ -5,8 +5,9 @@ Bilingual EN-CA ↔ FR-CA terminology glossary. Phase C14 §3.2 (OD-C14-9 A), ex
 product language standards. Binding for every `en` and `fr` catalogue of the web application, the shared packages and the
 Platform Console, and for user-facing documentation.
 
-**Status of the French terms: Claude-drafted Development/Test terminology. A human Canadian French language review is mandatory
-before any production use (C19); nothing here is a human-approved translation.** No translation service was used. The English
+**Status of the French terms: Claude-drafted terminology, quality-assured by the C-233 process (fresh-context AI linguistic review,
+AI glossary-consistency review and automated checks; `docs/governance/CANADIAN_LANGUAGE_STANDARD.md` §9). There is no human Canadian
+French review; nothing here is a human-reviewed or human-certified translation.** No translation service was used. The English
 spellings follow Canadian usage (Canadian Oxford Dictionary, *The Canadian Style*); this glossary records the product's choices.
 
 How to read the table in §2: use the term in the *English (en-CA)* and *Canadian French (fr-CA)* columns; the *Avoid* columns
