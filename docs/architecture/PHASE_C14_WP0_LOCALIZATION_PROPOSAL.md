@@ -890,9 +890,9 @@ acceptance).
 | 01 | Covered | unchanged; the three-mode Playwright spec passed in the closure run |
 | 02 | Covered | unchanged; cross-tab and next-focus Playwright passed; Console cross-tab in the Console run (63/63) |
 | 03 | Covered | unchanged |
-| 04 | **Partial** | added: architecture `C14DisplayTextClassificationTests` (backend, Authority, Console, shared) and vitest `noDisplayTextClassification.test.ts` (frontend, 0 hits); two findings fixed (typed `CommandRejected`; comparison `LabelMissing`). **Gap (pre-existing code found by the new scan; deferred to C16 with justification):** three paths still classify by text — `FieldSearchIndexedEngine` parses the Authority's problem detail (fails safe), the Authority `ContentService` `AwaitingArchive` message, the operator-only `SealThroughputCommand` "429" text. Each needs a structured field in the Authority contract. They are in the scan's exact allowlist as open findings, so any new instance fails CI |
+| 04 | **Partial** | added: architecture `C14DisplayTextClassificationTests` (backend, Authority, Console, shared) and vitest `noDisplayTextClassification.test.ts` (frontend, 0 hits); two findings fixed (typed `CommandRejected`; comparison `LabelMissing`). **Gap (pre-existing code found by the new scan; deferred to C16 with justification):** three paths still classify by text — `FieldSearchIndexedEngine` parses the Authority's problem detail (fails safe), the Authority `ContentService` `AwaitingArchive` message, the operator-only `SealThroughputCommand` "429" text. Each needs a structured field in the Authority contract. They are in the scan's exact allowlist as open findings, so any new instance fails CI *(superseded by §18.10, C-235)* |
 | 05 | Covered | unchanged |
-| 06 | **Partial** | the same scan and the same three open findings as AC-04 |
+| 06 | **Partial** | the same scan and the same three open findings as AC-04 *(superseded by §18.10, C-235)* |
 | 07 | Covered | unchanged |
 | 08 | Covered | unchanged; read-time verification of translations is the G21 gap (§18.4), not claimed |
 | 09 | Covered | added: contract `C14ProjectionLeakContractTests`; Stage B `C14ProjectionLeakTests` (search builder, comparison, publish impact, a manager's projection, share list, details and effective scope); vitest `AdvancedFieldSearch.c14`, `shareScope.c14`, `versionComparison.c14`, `sourceDigestBoundary` |
@@ -914,7 +914,7 @@ acceptance).
 | 25 | **Partial** | added: Stage B `C14OrganizationPreferenceIsolationTests`; Playwright organization-scoped cross-tab messages and a person switch in one document. **Gap (deferred with binding justification):** the browser case of one person in two organizations needs in-session organization switching, which does not exist; design §12 makes it an MO-2 criterion. The spec runs when `E2E_C14_TWO_ORGANIZATION_PERSONAS` names such a fixture, and is skipped (saying so) otherwise |
 | 26 | Covered | unchanged |
 
-Summary: 20 Covered; 4 Partial — 04 and 06 (three pre-existing findings, C16), 22 (RLS, PRD-5), 25 (browser two-organization case,
+Summary: 20 Covered; 4 Partial — 04 and 06 (three pre-existing findings, C16) *(superseded by §18.10, C-235)*, 22 (RLS, PRD-5), 25 (browser two-organization case,
 MO-2); 16 owner action; 17 manual (C19). No mandatory Development/Test automation is missing: every remaining gap is a recorded deferral to
 a named milestone or a manual review.
 
@@ -934,7 +934,7 @@ a named milestone or a manual review.
   - `accused-workflow` (`MALWARE_DETECTED`), `activity-field-scoped` ("record created"), `people-administration` ("owns N active
     record"): **stale test expectations** of pre-C14 raw codes and server sentences, which C14 replaces by catalogue text (OD-C14-12 B).
     The second was hidden behind PX-C14-2 until now. The people spec now also asserts that the server sentence is absent. Product note:
-    the number of owned records lived only in the server sentence and is no longer shown; a structured count is a recorded C16 item.
+    the number of owned records lived only in the server sentence and is no longer shown; a structured count is a recorded C16 item *(superseded by §18.10, C-235)*.
   - `owner-recovery-objection`: **environment** — the Console's synthetic operators are registered by `PlatformConsoleStackTests`, which
     had not run on the rebuilt stack.
   - `people-recovery-restrictions` (one test): **environment** — one `ERR_CONNECTION_FAILED` to the local Vite test server; the next test
@@ -974,13 +974,13 @@ console configuration's isolation; it accepted the two loosened assertions (the 
 justified. The fixes after this second review were checked by unit tests and the gates; they were not reviewed again. Display-text classification findings of the new architecture scan: two fixed (access-request
 rejection now a typed `CommandRejected` flag; comparison `LabelMissing` from the element), three recorded open with justification
 (`FieldSearchIndexedEngine` parses the Authority problem detail, fail-safe; Authority `ContentService` `AwaitingArchive` message code;
-operator-only `SealThroughputCommand` "429" text) — each needs a structured contract field (→ C16 hygiene).
+operator-only `SealThroughputCommand` "429" text) — each needs a structured contract field (→ C16 hygiene) *(superseded by §18.10, C-235)*.
 
 ### 18.8 Open after closure
 
 C14 formal acceptance; C19 (human Canadian French review, the other eight languages' validation messages, NVDA/VoiceOver on French pages
 and an Arabic RTL form); G21 implementation and PRD-7 independent review; PRD-5 RLS for `form_definition_translations`; MO-2 for the
-browser two-organization case of AC-C14-25; the three open display-text findings; staging (PB-12) and production evidence; independent
+browser two-organization case of AC-C14-25; the three open display-text findings *(superseded by §18.10, C-235)*; staging (PB-12) and production evidence; independent
 third-party assessment. Not production-ready.
 
 ### 18.9 Integration (C-231; owner assignment of 2026-12-01 §10)
@@ -992,3 +992,53 @@ The fourteen conditions of §10 were checked before each merge: approved decisio
 - **PR #105** squash-merged into `main` `efd8b32e`, pinned to `d43398c0`; tree identical to the head; squash commit signature verified; signed history in `archive/c14-final-head-d43398c0`. Post-merge CI on `efd8b32e`: `ci` (.NET, frontend, specifications and manifest, Docker Compose profiles) and CodeQL (`Push on main`, four languages) all completed successfully.
 
 **Status:** C14 is implemented and integrated in Development/Test; **formal acceptance pending**. Open: §18.8. Not production-ready.
+
+### 18.10 Post-integration residual corrections (C-235; 2026-12-02; Development/Test; AI-implemented and AI-reviewed, not independent)
+
+Branch `fix/c14-residuals` (from `main` `919b6394`). Owner-authorized narrow corrections of three C14 residuals and one C-191
+documentation gap. Nothing here is an acceptance. The earlier statements in §18.5–§18.8 marked *(superseded by §18.10, C-235)* are kept
+as the record of the closure state.
+
+- **AC-C14-04 and AC-C14-06 → Covered (Development/Test).** The three remaining server paths that classified by display text now decide
+  by typed fields. The architecture scan's allowlist has **0 open findings**, and a new test (`AllowlistHasNoOpenFindings`) keeps it at
+  zero in CI; the frontend scan's allowlist was already empty.
+  - The Authority's private error contract (`ErrorResponse`) gains optional `condition_number`, `limit_kind` and `owned_record_count`,
+    written only when present (every other error body is unchanged). `FieldSearchIndexedEngine` reads them and never parses the detail;
+    its fail-safe defaults are kept (condition 1; limit kind `records`). Classification: presentation only (which condition the message
+    names, the limit-kind reason); the refusal was and is decided by the error code.
+  - The Authority batch verifier recognizes an undelivered content checkpoint by a typed `NotReadyReason`
+    (`AuthorityException.AwaitingArchive()`; the wire detail stays `AwaitingArchive`). Classification: business logic next to the
+    SEC-P12 release gate; both paths release nothing, so it was and stays fail-closed.
+  - The operator-only seal-throughput diagnostic labels throttling from the signing provider's typed HTTP status (429), not from the
+    message text. Classification: operator measurement output only.
+- **Owned-record count restored.** Refusing to disable a member who still directly owns active records again shows the number.
+  - The Authority returns `owned_record_count` only after the owner-actor, not-self and step-up checks, as a count of the
+    organization's directly owned active records, never record identifiers or names. The same number was already in the server's
+    English detail before.
+  - The business API emits reason `OWNS_ACTIVE_RECORDS` with the plural parameter `count`. The client renders it from the `en` and `fr`
+    catalogues with plural forms; the parameter type `pluralCount` is enforced to be used by plural messages only, and every other
+    numeric parameter keeps grouped formatting.
+  - An idempotent replay of a rejected command carries no count and shows the code's title only.
+- **Owner-proposal observation (`people-administration`, §18.6): not established.** The dialog's success handler invalidates the
+  proposals query, and the list reads the Authority roster live. An unconfirmed hypothesis is recorded: the roster read passes the
+  Authority gate, which can answer 503 briefly after a commit; the client retries "unavailable" reads 6 × 500 ms (about 3 s); if
+  archive delivery takes longer under load, the refetch gives up and the panel keeps the previous data. Confirming it needs a browser
+  run; no change was made.
+- **C-191 trust boundary.** `PHASE_C9_STATUS.md` §11.9 and the headers of `FormPublicationAbandonmentAttestor` and
+  `FormPublicationAbandonmentVerifier` now name the in-model hostile BusinessDb administrator, who can steer the rows recovery reads and
+  obtain a false "never committed" attestation for a committed publication still pending in the Authority. The impact is bounded to
+  the BF-1 search-approval barrier (no grant, no decryption, no head rollback, no new capability); it is subsumed by OD-3 / G21 and
+  closes with G21.
+- **Rollout note (review m-3):** deploy the Authority before the business API. A new business API against an older Authority is
+  fail-safe, but it reports condition 1 for every indexed field or operator refusal and limit kind `records`.
+- **Robustness note (review m-6):** an ill-typed optional field in an Authority error body makes the business adapter fail to parse the
+  whole body; it then falls back to a generic code with the same status. The outcome stays fail-closed and the Authority is the trusted
+  producer; recorded only.
+- **Verification:** .NET Release build with 0 warnings; architecture tests, the full Authority suite and focused contract tests;
+  frontend type check, lint and focused vitest; the Canadian spelling check; strict specification validation after regenerating the
+  manifest. Exact counts are in the C-235 lane report. One AI code review (a fresh-context subagent, not independent) found 0 blocking
+  defects in behaviour; its minor items were fixed or are recorded above. The lane did not run Docker, Stage B or Playwright; the
+  orchestrator adds a focused Stage B result.
+
+**Status:** unchanged. C14 is implemented and integrated in Development/Test; formal acceptance pending; open items §18.8 except those
+marked superseded. Not production-ready.

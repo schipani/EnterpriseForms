@@ -153,7 +153,7 @@ public sealed class C235StructuredRefusalTests
     }
 
     [Theory]
-    [InlineData("OWNS_RECORDS", 409, null)] // an older Authority, or a rejected command replayed by status (no count): the code alone
+    [InlineData("OWNS_RECORDS", 409, null)] // an older Authority (no typed count): the code alone
     [InlineData("OWNS_RECORDS", 409, 0)]
     [InlineData("LAST_SECURITY_ADMINISTRATOR", 409, 2)] // the count is only ever a reason of OWNS_RECORDS
     [InlineData("OWNS_RECORDS", 503, 2)] // an unavailable Authority never passes structured fields through
@@ -162,6 +162,20 @@ public sealed class C235StructuredRefusalTests
         var problem = await BusinessProblemAsync(new AuthorityClientException(code, status, false, "the person directly owns 2 active record(s)") { OwnedRecordCount = count });
         Assert.False(problem.TryGetProperty("reason", out _));
         Assert.False(problem.TryGetProperty("reason_parameters", out _));
+    }
+
+    /// <summary>
+    /// An idempotent replay of a rejected command surfaces through the command awaiter as 422 with <c>CommandRejected</c> and no
+    /// count (AuthorityCommandAwaiter): it carries no reason, so the client shows the code's title only.
+    /// </summary>
+    [Fact]
+    public async Task AReplayedRejectedCommandCarriesNoCount()
+    {
+        var replay = new AuthorityClientException("OWNS_RECORDS", 422, false, "security command rejected: OWNS_RECORDS") { CommandRejected = true };
+        var problem = await BusinessProblemAsync(replay);
+        Assert.Equal("OWNS_RECORDS", problem.GetProperty("title").GetString());
+        Assert.False(problem.TryGetProperty("reason", out _));
+        Assert.Null(AuthorityRefusalReasons.For(replay));
     }
 
     private static long ReasonNumber(BusinessException exception, string name) =>

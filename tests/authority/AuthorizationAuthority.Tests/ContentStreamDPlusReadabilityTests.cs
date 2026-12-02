@@ -82,7 +82,6 @@ public sealed class ContentStreamDPlusReadabilityTests : IDisposable
         return (predecessor, failed);
     }
 
-    /// <summary>RD-5, RD-7: normal access, restart, forged row reset and archive outage never release a revision whose checkpoint D+ refused.</summary>
     /// <summary>
     /// C-235: the batch verifier recognizes an undelivered checkpoint by the typed <see cref="AuthorityException.NotReadyReason"/> (formerly
     /// by the message text) and withholds only that record as <c>AWAITING_ARCHIVE</c>, releasing nothing of it; once delivered it verifies.
@@ -105,6 +104,7 @@ public sealed class ContentStreamDPlusReadabilityTests : IDisposable
         Assert.Null(released.FailureReasonCode);
     }
 
+    /// <summary>RD-5, RD-7: normal access, restart, forged row reset and archive outage never release a revision whose checkpoint D+ refused.</summary>
     [Fact]
     public async Task AStoppedContentRevisionIsNeverReleasedByRestartForgedResetOrOutage()
     {

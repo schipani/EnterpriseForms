@@ -67,9 +67,19 @@ describe("presentError (Phase C14 §3.3)", () => {
     setLanguageSource({ ...fixed("fr-CA"), formatNumber: (value) => value.toLocaleString("fr-CA") });
     expect(owns(1).reasonText).toBe("La personne est directement propriétaire de 1 fiche active ; transférez-en la propriété avant de désactiver l'adhésion");
     expect(owns(1234).reasonText).toBe(`La personne est directement propriétaire de ${(1234).toLocaleString("fr-CA")} fiches actives ; transférez-en la propriété avant de désactiver l'adhésion`);
+    // French treats 0 as singular (CLDR `one`); the server never sends 0 today, but the rendering is correct if it did.
+    expect(owns(0).reasonText).toBe("La personne est directement propriétaire de 0 fiche active ; transférez-en la propriété avant de désactiver l'adhésion");
     // Without the structured count (an older Authority, or an idempotent retry of a rejected command), only the code's title shows.
     const plain = presentError(failure(409, "OWNS_RECORDS", { title: "OWNS_RECORDS", detail: "the person directly owns 2 active record(s)" }));
     expect(plain).toMatchObject({ title: errorText.textIn("fr")("errors.code.OWNS_RECORDS"), detail: "", reasonText: undefined });
+  });
+
+  it("formats numeric parameters of plain-string messages with grouping; only a pluralCount stays a raw number (C-235)", () => {
+    setLanguageSource({ ...fixed("en-CA"), formatNumber: (value) => value.toLocaleString("en-CA") });
+    const text = errorReasonText("GROUP_OCCURRENCE_COUNT", "ENTRY_COUNT_OUT_OF_RANGE", { groupKey: "addresses", minEntries: 1, maxEntries: 1234, givenEntries: 2000 });
+    expect(text).toContain("1,234");
+    expect(text).toContain("2,000");
+    expect(errorReasonText("OWNS_RECORDS", "OWNS_ACTIVE_RECORDS", { count: 2500 })).toBe("The person directly owns 2,500 active records; transfer their ownership before disabling the membership");
   });
 
   it("names a list filter by its display name (FILTER_VALUE_INVALID)", () => {

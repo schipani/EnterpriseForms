@@ -250,7 +250,8 @@ public sealed class MembershipAdministrationTests : IDisposable
 
     /// <summary>
     /// C-235: the owned-record count is a count of the person's directly owned active records only (not team-owned, not revoked), and
-    /// it is computed only for an enabled owner allowed to administer the member: a non-owner is refused first, without the count.
+    /// it is computed only for an enabled owner allowed to administer the member: a non-owner, an owner without step-up and a self-disable
+    /// are refused first, without the count.
     /// </summary>
     [Fact]
     public async Task TheOwnedRecordCountCountsDirectActiveRecordsAndOnlyAnOwnerReceivesIt()
@@ -276,6 +277,22 @@ public sealed class MembershipAdministrationTests : IDisposable
         var byDesigner = await Assert.ThrowsAsync<AuthorityException>(() => MembershipAsync(Designer, Member, enable: false));
         Assert.NotEqual(AuthorityErrorCodes.OwnsRecords, byDesigner.ErrorCode);
         Assert.Null(byDesigner.OwnedRecordCount);
+
+        // An owner without step-up evidence is refused before the count is computed.
+        var withoutStepUp = await Assert.ThrowsAsync<AuthorityException>(() =>
+            SubmitAsync(OwnerA, SecurityCommandKind.DisableIdentityBinding, new MembershipStatePayload(Member, "left the unit", null, null)));
+        Assert.NotEqual(AuthorityErrorCodes.OwnsRecords, withoutStepUp.ErrorCode);
+        Assert.Null(withoutStepUp.OwnedRecordCount);
+
+        // The person never learns a count about themselves through a self-disable: refused first (not self), without the count.
+        foreach (var id in owned)
+        {
+            store.Edges.Add(Edge(ResourceTypeNames.FormRecord, id, "owner", OwnerA));
+        }
+
+        var bySelf = await Assert.ThrowsAsync<AuthorityException>(() => MembershipAsync(OwnerA, OwnerA, enable: false));
+        Assert.NotEqual(AuthorityErrorCodes.OwnsRecords, bySelf.ErrorCode);
+        Assert.Null(bySelf.OwnedRecordCount);
 
         var byOwner = await Assert.ThrowsAsync<AuthorityException>(() => MembershipAsync(OwnerA, Member, enable: false));
         Assert.Equal(AuthorityErrorCodes.OwnsRecords, byOwner.ErrorCode);

@@ -412,7 +412,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `OWNER_RECOVERY_UNAVAILABLE` | — | — | Owner recovery is not available in this environment (production needs verified owner identity control, PB-08, and an independent review) | Authority pass-through (AuthorityErrorCodes) |
 | `OWNER_RECOVERY_WAITING_PERIOD` | — | — | Owner recovery waiting period | Authority pass-through (AuthorityErrorCodes) |
 | `OWNS_RECORDS` | — | — | The person still owns records | Authority pass-through (AuthorityErrorCodes) |
-| `OWNS_RECORDS` | `OWNS_ACTIVE_RECORDS` | count:number | The person directly owns {count} active record(s); transfer their ownership before disabling the membership (C-235: from the Authority's structured `owned_record_count`, shown only to an owner allowed to administer the member) | L-BE-TEXT (Identity) |
+| `OWNS_RECORDS` | `OWNS_ACTIVE_RECORDS` | count:number | The person directly owns {count} active record(s); transfer their ownership before disabling the membership (C-235: from the Authority's structured `owned_record_count`, shown only to an owner allowed to administer the member) | L-BE-TEXT (Common/Authority, AuthorityRefusalReasons; Identity endpoints) |
 | `PARENT_NOT_IMPORTED` | — | — | Parent not imported | L-BE-TEXT (Imports) |
 | `PARTS_NOT_CONTIGUOUS` | — | — | Parts not contiguous | L-BE-TEXT (Exports) |
 | `PART_OBJECT_MISSING` | — | — | Part object missing | L-BE-TEXT (Exports) |
