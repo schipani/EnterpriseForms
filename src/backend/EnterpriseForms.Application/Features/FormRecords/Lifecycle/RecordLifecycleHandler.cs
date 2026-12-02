@@ -80,10 +80,15 @@ public sealed class RecordLifecycleHandler(VerifiedRecordReader reader, IBusines
         var plan = RecordLifecycle.Plan(current, verified.Header.SubmittedOn, transition, now)
                    ?? throw new BusinessException("LIFECYCLE_TRANSITION_NOT_ALLOWED", 409, $"{transition} is not available for a record that is {current}");
 
+        // Phase C14b (WP-0 §3.6): submission validates held values against the organization's effective availability and fences its
+        // commit on the heads it validated against; reopen and archive copy every row verbatim and validate nothing (no fence).
+        IReadOnlyList<CatalogPolicyFenceEntry>? catalogFence = null;
         if (transition == RecordLifecycle.Submit)
         {
             EditLayoutGuard.Require(verified, request.ExpectedLayoutVersionId);
-            await ValidateForSubmissionAsync(context, formRecordId, verified, now, cancellationToken).ConfigureAwait(false);
+            var availability = await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
+            await ValidateForSubmissionAsync(context, formRecordId, verified, now, availability, cancellationToken).ConfigureAwait(false);
+            catalogFence = availability.RecordFence(verified.Layout, verified.Fields);
         }
 
         // Candidate: new status in the header, every other row copied verbatim (same rows the document-removal path copies).
@@ -99,7 +104,7 @@ public sealed class RecordLifecycleHandler(VerifiedRecordReader reader, IBusines
         AcceptedContentRevision accepted;
         try
         {
-            accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(header, rows), stagerKey, cancellationToken).ConfigureAwait(false);
+            accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(header, rows), stagerKey, cancellationToken, catalogFence: catalogFence).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == "FIELD_PROTECTION_CHANGED")
         {
@@ -152,7 +157,7 @@ public sealed class RecordLifecycleHandler(VerifiedRecordReader reader, IBusines
     /// types, required and required-if, visibility rules, active and organization-enabled options, dependent dropdowns,
     /// repeating-section bounds — and no document upload may still be in flight (OD-04). Decrypts to evaluate; writes nothing.
     /// </summary>
-    private async Task ValidateForSubmissionAsync(RequestContext context, Guid formRecordId, VerifiedRecord verified, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task ValidateForSubmissionAsync(RequestContext context, Guid formRecordId, VerifiedRecord verified, DateTimeOffset now, Values.OptionAvailability availability, CancellationToken cancellationToken)
     {
         var inFlight = await CountInFlightAsync(context, formRecordId, now, cancellationToken).ConfigureAwait(false);
         if (inFlight > 0)
@@ -162,7 +167,7 @@ public sealed class RecordLifecycleHandler(VerifiedRecordReader reader, IBusines
 
         var currentValues = verified.AllRows.OfType<FieldValueRowBase>().ToList();
         var groupInput = new CandidateBuilder.GroupInput(verified.Groups, verified.AllRows.OfType<FormRecordGroupRevision>().ToList(), null);
-        _ = await CandidateBuilder.ApplyValuesDetailedAsync(currentValues, new Dictionary<string, string>(), verified.Layout, verified.Fields, verified.Options, null, context.OrganizationId, formRecordId, now, context.LocalUserId, verified.OptionsById, encryption, cancellationToken, groups: groupInput).ConfigureAwait(false);
+        _ = await CandidateBuilder.ApplyValuesDetailedAsync(currentValues, new Dictionary<string, string>(), verified.Layout, verified.Fields, verified.Options, null, context.OrganizationId, formRecordId, now, context.LocalUserId, verified.OptionsById, encryption, cancellationToken, groups: groupInput, availability: availability).ConfigureAwait(false);
     }
 
     private async Task<int> CountInFlightAsync(RequestContext context, Guid formRecordId, DateTimeOffset now, CancellationToken cancellationToken)

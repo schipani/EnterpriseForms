@@ -18,8 +18,14 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
 
     /// <param name="currentItems">The verified current snapshot, which the Authority binds to its accepted head (share-scoped writes pass it; otherwise it is read here, R-53).</param>
     /// <param name="preserveSchemaVersions">Share-scoped writes copy rows verbatim, so each keeps the signed schema version it was accepted under (D15).</param>
+    /// <param name="catalogFence">
+    /// Phase C14b (OD-C14b-4 A, WP-0 §3.7.3): the committed revisions of the organization catalogue heads the write validated option
+    /// availability against (<see cref="Values.OptionAvailability.RecordFence"/>); bound into the immutable content operation. The Authority
+    /// refuses Prepare and Commit when a fenced head advanced: 409 <c>CATALOG_POLICY_CHANGED</c> (retryable after revalidation). Null or
+    /// empty only for paths that do not validate availability (reopen, archive, document and upload writes, reprotection).
+    /// </param>
     public async Task<AcceptedContentRevision> StageAndCommitAsync(RequestContext context, AcceptedContentRevision head, CandidateInput candidate, string idempotencyKey, CancellationToken cancellationToken,
-        IReadOnlyList<StagedContentItem>? currentItems = null, bool preserveSchemaVersions = false)
+        IReadOnlyList<StagedContentItem>? currentItems = null, bool preserveSchemaVersions = false, IReadOnlyList<CatalogPolicyFenceEntry>? catalogFence = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(head);
@@ -59,9 +65,10 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
         }
 
         var items = allRows.Select(r => new CandidateContentItem((ManifestItemKind)r.ItemKindCode, r.ItemId, Convert.ToBase64String(BusinessSignedSchemas.Encode(r, keyVersion)))).ToList();
-        var prepared = await authority.PrepareContentChangeAsync(context.ToDelegatedUser(), new PrepareContentChangeRequest(
-            context.OrganizationId, candidate.Header.FormRecordId, operationId, head.AuthorizationRevision, head.CommittedContentRevision, head.CommittedManifestRootBase64, items, CurrentItems: currentItems),
-            "content:" + idempotencyKey, cancellationToken).ConfigureAwait(false);
+        var fence = catalogFence is { Count: > 0 } ? catalogFence : null;
+        var prepared = await CatalogFenced(() => authority.PrepareContentChangeAsync(context.ToDelegatedUser(), new PrepareContentChangeRequest(
+            context.OrganizationId, candidate.Header.FormRecordId, operationId, head.AuthorizationRevision, head.CommittedContentRevision, head.CommittedManifestRootBase64, items, CurrentItems: currentItems, CatalogPolicyFence: fence),
+            "content:" + idempotencyKey, cancellationToken)).ConfigureAwait(false);
         if (prepared.OperationId != operationId || prepared.CandidateContentRevision != candidateRevision || prepared.SignatureKeyVersion != (int)keyVersion)
         {
             throw new BusinessException("CANDIDATE_MISMATCH", 409, "authority prepared a different operation than the staged candidate");
@@ -91,7 +98,29 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
 
         // 3. Read back from the untrusted store and submit as commit evidence.
         var staged = await ReadStagedAsync(candidate.Header.FormRecordId, operationId, cancellationToken).ConfigureAwait(false);
-        return await authority.CommitContentChangeAsync(context.ToDelegatedUser(), operationId, new CommitContentChangeRequest(context.OrganizationId, candidate.Header.FormRecordId, staged.Items), cancellationToken).ConfigureAwait(false);
+        return await CatalogFenced(() => authority.CommitContentChangeAsync(context.ToDelegatedUser(), operationId, new CommitContentChangeRequest(context.OrganizationId, candidate.Header.FormRecordId, staged.Items), cancellationToken)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Phase C14b (OD-C14b-4 A): the Authority's catalogue fence refusals as business problems — a fenced head that advanced is a retryable
+    /// 409 <c>CATALOG_POLICY_CHANGED</c> (revalidate against the new state and retry); a blocked or missing head fails the write closed
+    /// with 503 <c>CATALOG_INTEGRITY_UNVERIFIED</c>. Nothing was committed in either case.
+    /// </summary>
+    public static async Task<T> CatalogFenced<T>(Func<Task<T>> call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.PolicyChanged)
+        {
+            throw new BusinessException(Values.CatalogPolicyCodes.PolicyChanged, 409, "your organization changed its available options while this was being saved; review and try again");
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode is OrganizationCatalogErrorCodes.RecoveryBlocked or OrganizationCatalogErrorCodes.HeadMissing)
+        {
+            throw new BusinessException(Values.CatalogPolicyCodes.IntegrityUnverified, 503, "an organization catalogue this change depends on could not be verified; nothing was changed");
+        }
     }
 
     /// <summary>
