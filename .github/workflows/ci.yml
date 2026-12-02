@@ -28,6 +28,10 @@ jobs:
           node-version: "22.20.0"
       - name: Validate normative specification manifest (strict Gate 0 mode)
         run: python scripts/validate-specifications.py --strict
+      - name: Canadian English spelling of interface catalogues and user-facing documents (C-229), with its self-tests
+        run: |
+          python -m unittest scripts/ci/test_check_canadian_spelling.py
+          python scripts/ci/check_canadian_spelling.py
       - name: Verify Merkle v1 and RowHmac v1 conformance vectors (Python reference)
         run: python scripts/integrity/verify_vectors.py
       - name: Verify conformance vectors (independent Node implementation)
