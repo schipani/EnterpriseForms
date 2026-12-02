@@ -190,7 +190,7 @@ public static partial class ReferenceCatalogSeed
         new() { SupportedLanguageId = new Guid("01a2340d-0c00-78ab-a2b9-47721e7329e3"), LanguageCode = "ru", NativeLanguageName = "\u0420\u0443\u0441\u0441\u043a\u0438\u0439", DisplaySortOrder = 10, IsInterfaceLanguage = false, IsLanguageActive = true },
     ];
 
-    public static readonly IReadOnlyList<TimeZoneCatalogEntry> TimeZones =
+    public static readonly IReadOnlyList<CatalogTimeZone> TimeZones =
     [
         new() { TimeZoneCatalogId = new Guid("01a2340d-0c00-75b2-a53a-cd32653db07d"), IanaTimeZoneId = "America/Toronto", TimeZoneSortOrder = 1, IsTimeZoneActive = true },
         new() { TimeZoneCatalogId = new Guid("01a2340d-0c00-7390-b559-8a72e9f4c7a0"), IanaTimeZoneId = "America/Winnipeg", TimeZoneSortOrder = 2, IsTimeZoneActive = true },

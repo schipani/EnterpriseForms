@@ -73,6 +73,11 @@ def encode_value(kind: str, value) -> bytes:
 
 def table_digest(table_name: str, rows: list[dict]) -> bytes:
     """rows: [{"pk": uuid-string, "columns": {name: (kind, value)}}]"""
+    return hashlib.sha256(table_bytes(table_name, rows)).digest()
+
+
+def table_bytes(table_name: str, rows: list[dict]) -> bytes:
+    """The canonical bytes hashed by table_digest."""
     out = bytearray(_ascii(DOMAIN) + _ascii(table_name) + struct.pack(">I", len(rows)))
     ordered = sorted(rows, key=lambda r: uuid.UUID(str(r["pk"])).bytes)
     seen = set()
@@ -86,7 +91,7 @@ def table_digest(table_name: str, rows: list[dict]) -> bytes:
         for name in sorted(columns):
             kind, value = columns[name]
             out += _ascii(name) + encode_value(kind, value)
-    return hashlib.sha256(bytes(out)).digest()
+    return bytes(out)
 
 
 def combined_digest(digests: dict[str, bytes]) -> bytes:

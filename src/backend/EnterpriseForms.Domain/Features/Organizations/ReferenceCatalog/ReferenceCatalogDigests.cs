@@ -12,7 +12,7 @@ public sealed record ReferenceCatalogData(
     IReadOnlyList<Country> Countries,
     IReadOnlyList<AdministrativeDivision> AdministrativeDivisions,
     IReadOnlyList<SupportedLanguage> SupportedLanguages,
-    IReadOnlyList<TimeZoneCatalogEntry> TimeZones,
+    IReadOnlyList<CatalogTimeZone> TimeZones,
     IReadOnlyList<TimeZoneGeographicMapping> TimeZoneGeographicMappings,
     IReadOnlyList<DateFormatPreset> DateFormatPresets,
     IReadOnlyList<NumberFormatPreset> NumberFormatPresets,

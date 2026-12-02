@@ -2859,6 +2859,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 column: "staged_by_organization_catalog_change_id");
 
             migrationBuilder.CreateIndex(
+                name: "uq_list_option_dependencies_effective",
+                table: "list_option_dependencies",
+                columns: new[] { "tenant_id", "parent_option_list_item_id", "child_option_list_item_id" },
+                unique: true,
+                filter: "row_version_state_name = 'Effective'")
+                .Annotation("Npgsql:NullsDistinct", false);
+
+            migrationBuilder.CreateIndex(
                 name: "uq_list_option_dependencies_staged",
                 table: "list_option_dependencies",
                 columns: new[] { "tenant_id", "parent_option_list_item_id", "child_option_list_item_id" },
@@ -2926,6 +2934,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 name: "IX_option_geographic_affinities_time_zone_catalog_id",
                 table: "option_geographic_affinities",
                 column: "time_zone_catalog_id");
+
+            migrationBuilder.CreateIndex(
+                name: "uq_option_geographic_affinities_effective",
+                table: "option_geographic_affinities",
+                columns: new[] { "tenant_id", "catalog_type_key", "geographic_region_id", "country_id", "administrative_division_id", "time_zone_catalog_id", "supported_language_id", "date_format_preset_id", "number_format_preset_id", "option_list_item_id", "affinity_country_id", "affinity_geographic_region_id" },
+                unique: true,
+                filter: "row_version_state_name = 'Effective'")
+                .Annotation("Npgsql:NullsDistinct", false);
 
             migrationBuilder.CreateIndex(
                 name: "uq_option_geographic_affinities_staged",
@@ -3003,6 +3019,14 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 column: "time_zone_catalog_id");
 
             migrationBuilder.CreateIndex(
+                name: "uq_organization_catalog_option_policies_effective",
+                table: "organization_catalog_option_policies",
+                columns: new[] { "tenant_id", "catalog_type_key", "geographic_region_id", "country_id", "administrative_division_id", "time_zone_catalog_id", "supported_language_id", "date_format_preset_id", "number_format_preset_id", "option_list_item_id", "field_option_id" },
+                unique: true,
+                filter: "row_version_state_name = 'Effective'")
+                .Annotation("Npgsql:NullsDistinct", false);
+
+            migrationBuilder.CreateIndex(
                 name: "uq_organization_catalog_option_policies_staged",
                 table: "organization_catalog_option_policies",
                 columns: new[] { "tenant_id", "catalog_type_key", "geographic_region_id", "country_id", "administrative_division_id", "time_zone_catalog_id", "supported_language_id", "date_format_preset_id", "number_format_preset_id", "option_list_item_id", "field_option_id" },
@@ -3025,6 +3049,13 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                 name: "ix_organization_list_configurations_staged_change",
                 table: "organization_list_configurations",
                 column: "staged_by_organization_catalog_change_id");
+
+            migrationBuilder.CreateIndex(
+                name: "uq_organization_list_configurations_effective",
+                table: "organization_list_configurations",
+                columns: new[] { "tenant_id", "option_list_id" },
+                unique: true,
+                filter: "row_version_state_name = 'Effective'");
 
             migrationBuilder.CreateIndex(
                 name: "uq_organization_list_configurations_staged",

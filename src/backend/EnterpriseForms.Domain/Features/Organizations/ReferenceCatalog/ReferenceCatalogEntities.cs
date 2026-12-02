@@ -83,7 +83,7 @@ public sealed class SupportedLanguage
 }
 
 /// <summary>An IANA time zone of the catalogue (table <c>time_zone_catalog</c>). Offsets and abbreviations are computed at read time.</summary>
-public sealed class TimeZoneCatalogEntry
+public sealed class CatalogTimeZone
 {
     public Guid TimeZoneCatalogId { get; set; }
 

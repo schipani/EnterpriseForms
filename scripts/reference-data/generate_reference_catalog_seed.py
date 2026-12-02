@@ -321,7 +321,7 @@ def render(catalog_version, tzdb, t, digests, combined):
     arr("SupportedLanguage", "SupportedLanguages", t["supported_languages"], lambda r:
         f"SupportedLanguageId = {cs_guid(r['pk'])}, LanguageCode = {cs_string(r['language_code'])}, NativeLanguageName = {cs_string(r['native_language_name'])}, "
         f"DisplaySortOrder = {r['display_sort_order']}, IsInterfaceLanguage = {cs_bool(r['is_interface_language'])}, IsLanguageActive = true")
-    arr("TimeZoneCatalogEntry", "TimeZones", t["time_zone_catalog"], lambda r:
+    arr("CatalogTimeZone", "TimeZones", t["time_zone_catalog"], lambda r:
         f"TimeZoneCatalogId = {cs_guid(r['pk'])}, IanaTimeZoneId = {cs_string(r['iana_time_zone_id'])}, TimeZoneSortOrder = {r['time_zone_sort_order']}, IsTimeZoneActive = true")
     arr("TimeZoneGeographicMapping", "TimeZoneGeographicMappings", t["time_zone_geographic_mappings"], lambda r:
         f"TimeZoneGeographicMappingId = {cs_guid(r['pk'])}, TimeZoneCatalogId = {cs_guid(r['time_zone_catalog_id'])}, CountryId = {cs_guid(r['country_id'])}, "

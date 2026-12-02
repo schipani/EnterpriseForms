@@ -66,7 +66,7 @@ internal static class CatalogSql
 
         builder.HasOne<Country>().WithMany().HasForeignKey(r => r.CountryId).HasConstraintName($"fk_{table}_country").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<AdministrativeDivision>().WithMany().HasForeignKey(r => r.AdministrativeDivisionId).HasConstraintName($"fk_{table}_division").OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<TimeZoneCatalogEntry>().WithMany().HasForeignKey(r => r.TimeZoneCatalogId).HasConstraintName($"fk_{table}_time_zone").OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<CatalogTimeZone>().WithMany().HasForeignKey(r => r.TimeZoneCatalogId).HasConstraintName($"fk_{table}_time_zone").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<SupportedLanguage>().WithMany().HasForeignKey(r => r.SupportedLanguageId).HasConstraintName($"fk_{table}_language").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<DateFormatPreset>().WithMany().HasForeignKey(r => r.DateFormatPresetId).HasConstraintName($"fk_{table}_date_format").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<NumberFormatPreset>().WithMany().HasForeignKey(r => r.NumberFormatPresetId).HasConstraintName($"fk_{table}_number_format").OnDelete(DeleteBehavior.Restrict);
@@ -172,9 +172,9 @@ public sealed class SupportedLanguageConfiguration : IEntityTypeConfiguration<Su
     }
 }
 
-public sealed class TimeZoneCatalogEntryConfiguration : IEntityTypeConfiguration<TimeZoneCatalogEntry>
+public sealed class CatalogTimeZoneConfiguration : IEntityTypeConfiguration<CatalogTimeZone>
 {
-    public void Configure(EntityTypeBuilder<TimeZoneCatalogEntry> builder)
+    public void Configure(EntityTypeBuilder<CatalogTimeZone> builder)
     {
         builder.MapSnakeCase("time_zone_catalog");
         builder.HasKey(z => z.TimeZoneCatalogId);
@@ -196,7 +196,7 @@ public sealed class TimeZoneGeographicMappingConfiguration : IEntityTypeConfigur
         builder.MapSnakeCase("time_zone_geographic_mappings");
         builder.HasKey(m => m.TimeZoneGeographicMappingId);
         builder.Property(m => m.MappingSourceName).HasMaxLength(32);
-        builder.HasOne<TimeZoneCatalogEntry>().WithMany().HasForeignKey(m => m.TimeZoneCatalogId).HasConstraintName("fk_time_zone_geographic_mappings_time_zone").OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<CatalogTimeZone>().WithMany().HasForeignKey(m => m.TimeZoneCatalogId).HasConstraintName("fk_time_zone_geographic_mappings_time_zone").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Country>().WithMany().HasForeignKey(m => m.CountryId).HasConstraintName("fk_time_zone_geographic_mappings_country").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<GeographicRegion>().WithMany().HasForeignKey(m => m.GeographicRegionId).HasConstraintName("fk_time_zone_geographic_mappings_region").OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(m => new { m.TimeZoneCatalogId, m.CountryId, m.GeographicRegionId }).IsUnique().AreNullsDistinct(false).HasDatabaseName("uq_time_zone_geographic_mappings_target");
@@ -287,8 +287,8 @@ public sealed class OptionGeographicAffinityConfiguration : IEntityTypeConfigura
         builder.HasOne<GeographicRegion>().WithMany().HasForeignKey(a => a.AffinityGeographicRegionId).HasConstraintName("fk_option_geographic_affinities_affinity_region").OnDelete(DeleteBehavior.Restrict);
         string[] natural = [nameof(OptionGeographicAffinity.TenantId), nameof(OptionGeographicAffinity.CatalogTypeKey), .. CatalogSql.ReferenceProperties(CatalogTypeKeys.AffinityEntries),
             nameof(OptionGeographicAffinity.AffinityCountryId), nameof(OptionGeographicAffinity.AffinityGeographicRegionId)];
-        builder.HasIndex(natural).IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Effective'").HasDatabaseName("uq_option_geographic_affinities_effective");
-        builder.HasIndex(natural).IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Staged'").HasDatabaseName("uq_option_geographic_affinities_staged");
+        builder.HasIndex(natural, "uq_option_geographic_affinities_effective").IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Effective'");
+        builder.HasIndex(natural, "uq_option_geographic_affinities_staged").IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Staged'");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_option_geographic_affinities_reference", CatalogTypedReferences.CheckConstraintSql(CatalogTypeKeys.AffinityEntries));
@@ -339,8 +339,8 @@ public sealed class OrganizationCatalogOptionPolicyConfiguration : IEntityTypeCo
         builder.Property(p => p.PolicyReasonText).HasMaxLength(500);
         builder.HasOne<Tenant>().WithMany().HasForeignKey(p => p.TenantId).HasConstraintName("fk_organization_catalog_option_policies_tenant");
         string[] natural = [nameof(OrganizationCatalogOptionPolicy.TenantId), nameof(OrganizationCatalogOptionPolicy.CatalogTypeKey), .. CatalogSql.ReferenceProperties(CatalogTypeKeys.All)];
-        builder.HasIndex(natural).IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Effective'").HasDatabaseName("uq_organization_catalog_option_policies_effective");
-        builder.HasIndex(natural).IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Staged'").HasDatabaseName("uq_organization_catalog_option_policies_staged");
+        builder.HasIndex(natural, "uq_organization_catalog_option_policies_effective").IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Effective'");
+        builder.HasIndex(natural, "uq_organization_catalog_option_policies_staged").IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Staged'");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_organization_catalog_option_policies_reference", CatalogTypedReferences.CheckConstraintSql(CatalogTypeKeys.All));
@@ -365,8 +365,8 @@ public sealed class OrganizationListConfigurationConfiguration : IEntityTypeConf
         // The default item belongs to the configured list (composite key on option_list_items; MATCH SIMPLE: no default = no check).
         builder.HasOne<OptionListItem>().WithMany().HasForeignKey(c => new { c.OptionListId, c.DefaultOptionListItemId })
             .HasPrincipalKey(i => new { i.OptionListId, i.OptionListItemId }).HasConstraintName("fk_organization_list_configurations_default_item").OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(c => new { c.TenantId, c.OptionListId }).IsUnique().HasFilter("row_version_state_name = 'Effective'").HasDatabaseName("uq_organization_list_configurations_effective");
-        builder.HasIndex(c => new { c.TenantId, c.OptionListId }).IsUnique().HasFilter("row_version_state_name = 'Staged'").HasDatabaseName("uq_organization_list_configurations_staged");
+        builder.HasIndex(c => new { c.TenantId, c.OptionListId }, "uq_organization_list_configurations_effective").IsUnique().HasFilter("row_version_state_name = 'Effective'");
+        builder.HasIndex(c => new { c.TenantId, c.OptionListId }, "uq_organization_list_configurations_staged").IsUnique().HasFilter("row_version_state_name = 'Staged'");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_organization_list_configurations_revision", "list_configuration_revision >= 1");
@@ -387,10 +387,10 @@ public sealed class ListOptionDependencyConfiguration : IEntityTypeConfiguration
         builder.HasOne<Tenant>().WithMany().HasForeignKey(d => d.TenantId).HasConstraintName("fk_list_option_dependencies_tenant");
         builder.HasOne<OptionListItem>().WithMany().HasForeignKey(d => d.ParentOptionListItemId).HasConstraintName("fk_list_option_dependencies_parent").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OptionListItem>().WithMany().HasForeignKey(d => d.ChildOptionListItemId).HasConstraintName("fk_list_option_dependencies_child").OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(d => new { d.TenantId, d.ParentOptionListItemId, d.ChildOptionListItemId }).IsUnique().AreNullsDistinct(false)
-            .HasFilter("row_version_state_name = 'Effective'").HasDatabaseName("uq_list_option_dependencies_effective");
-        builder.HasIndex(d => new { d.TenantId, d.ParentOptionListItemId, d.ChildOptionListItemId }).IsUnique().AreNullsDistinct(false)
-            .HasFilter("row_version_state_name = 'Staged'").HasDatabaseName("uq_list_option_dependencies_staged");
+        builder.HasIndex(d => new { d.TenantId, d.ParentOptionListItemId, d.ChildOptionListItemId }, "uq_list_option_dependencies_effective").IsUnique().AreNullsDistinct(false)
+            .HasFilter("row_version_state_name = 'Effective'");
+        builder.HasIndex(d => new { d.TenantId, d.ParentOptionListItemId, d.ChildOptionListItemId }, "uq_list_option_dependencies_staged").IsUnique().AreNullsDistinct(false)
+            .HasFilter("row_version_state_name = 'Staged'");
         builder.HasIndex(d => new { d.ParentOptionListItemId, d.DependencySortOrder }).HasDatabaseName("ix_list_option_dependencies_parent");
         builder.HasIndex(d => d.ChildOptionListItemId).HasDatabaseName("ix_list_option_dependencies_child");
         builder.ToTable(t =>
@@ -440,7 +440,7 @@ internal static class OrganizationDefaultsMapping
         builder.Property("DefaultNumberFormatPresetKey").HasMaxLength(32);
         builder.HasOne<Country>().WithMany().HasForeignKey("DefaultCountryCode").HasPrincipalKey(nameof(Country.CountryCode)).HasConstraintName($"fk_{table}_country").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<GeographicRegion>().WithMany().HasForeignKey("DefaultRegionId").HasConstraintName($"fk_{table}_region").OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<TimeZoneCatalogEntry>().WithMany().HasForeignKey("DefaultIanaTimeZoneId").HasPrincipalKey(nameof(TimeZoneCatalogEntry.IanaTimeZoneId)).HasConstraintName($"fk_{table}_time_zone").OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<CatalogTimeZone>().WithMany().HasForeignKey("DefaultIanaTimeZoneId").HasPrincipalKey(nameof(CatalogTimeZone.IanaTimeZoneId)).HasConstraintName($"fk_{table}_time_zone").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<SupportedLanguage>().WithMany().HasForeignKey("DefaultLanguageCode").HasPrincipalKey(nameof(SupportedLanguage.LanguageCode)).HasConstraintName($"fk_{table}_language").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<DateFormatPreset>().WithMany().HasForeignKey("DefaultDateFormatPresetKey").HasPrincipalKey(nameof(DateFormatPreset.DateFormatPresetKey)).HasConstraintName($"fk_{table}_date_format").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<NumberFormatPreset>().WithMany().HasForeignKey("DefaultNumberFormatPresetKey").HasPrincipalKey(nameof(NumberFormatPreset.NumberFormatPresetKey)).HasConstraintName($"fk_{table}_number_format").OnDelete(DeleteBehavior.Restrict);
