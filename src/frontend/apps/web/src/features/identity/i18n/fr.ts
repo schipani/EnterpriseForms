@@ -304,7 +304,7 @@ export const fr = {
   "identity.approvals.requestsNoun": "demandes",
   "identity.approvals.editedRequest": "Demande modifiée (remplace une demande antérieure)",
   "identity.approvals.copied": "ID d'objet copié",
-  "identity.approvals.copyId": "Copier l'ID",
+  "identity.approvals.copyId": "Copier l'identifiant",
   "identity.approvals.editRequest": "Modifier la demande",
   "identity.approvals.cancelRequest": "Annuler la demande",
   "identity.approvals.viewDetails": "Afficher les détails",
