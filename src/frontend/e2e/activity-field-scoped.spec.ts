@@ -103,7 +103,7 @@ test.describe("Phase C6 activity log for field-scoped users", () => {
     await signIn(page, "owner");
     await page.goto(`/app/records/${recordId}`);
     await page.getByRole("tab", { name: "Activity" }).click();
-    await expect(page.getByRole("tabpanel", { name: "Activity" })).toContainText("record created");
+    await expect(page.getByRole("tabpanel", { name: "Activity" })).toContainText("Record created"); // C14: the catalogue action label
     await page.getByRole("tab", { name: "History" }).click();
     await expect(page.getByRole("table", { name: "Saved versions of this record" })).toBeVisible();
   });

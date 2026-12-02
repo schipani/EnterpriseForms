@@ -346,6 +346,69 @@ describe("PX-C14-3: the compact bar's primary links never run under the Notifica
     expect(compactBar()).toHaveAttribute("data-active", "true");
   });
 
+  it("holds the header between a header menu closing and its focus returning, even when frames run in between (PX-C14-3)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const flushFrames = () =>
+        act(() => {
+          for (const frame of frames.splice(0)) {
+            frame(0);
+          }
+        });
+      const settleObservers = () => act(async () => await Promise.resolve()); // MutationObserver callbacks are microtasks
+      render(
+        <AppShellLayout>
+          <button type="button">in the page</button>
+        </AppShellLayout>,
+      );
+      const trigger = within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ });
+      trigger.focus();
+      scrollTo(200);
+      // The menu is open and its content (outside the header) has the focus.
+      act(() => trigger.setAttribute("aria-expanded", "true"));
+      await settleObservers();
+      act(() => trigger.blur());
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      // The menu reports itself closed while the focus is still on the document body, and a frame runs before the focus returns:
+      // the header must not collapse (its trigger would become inert and the focus would be lost).
+      act(() => trigger.setAttribute("aria-expanded", "false"));
+      await settleObservers();
+      flushFrames();
+      expect(document.activeElement).toBe(document.body);
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      expect(fullHeaderEl()).not.toHaveAttribute("inert");
+      // The focus returns to the trigger: the header stays while the trigger has it.
+      act(() => trigger.focus());
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      expect(trigger).toHaveFocus();
+      // The focus moves into the page: the threshold applies again.
+      act(() => screen.getByRole("button", { name: "in the page" }).focus());
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "true");
+
+      // A close that moves the focus nowhere: the header is released by the short fallback, never held for good.
+      scrollTo(0);
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      trigger.focus();
+      scrollTo(200);
+      act(() => trigger.setAttribute("aria-expanded", "true"));
+      await settleObservers();
+      flushFrames();
+      act(() => trigger.blur());
+      act(() => trigger.setAttribute("aria-expanded", "false"));
+      await settleObservers();
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "false");
+      act(() => vi.advanceTimersByTime(300));
+      flushFrames();
+      expect(compactBar()).toHaveAttribute("data-active", "true");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the links inline when they fit (the default without layout)", () => {
     render(
       <AppShellLayout>

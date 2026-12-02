@@ -9,6 +9,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type PropsWithChildren, t
 /** The page has scrolled this far (px) before the header collapses to its compact bar; it expands again near the top. */
 export const COMPACT_AFTER_PX = 72;
 const EXPAND_BELOW_PX = 40;
+/** After a header menu closes, how long the header waits at most for the menu to return the focus (normally a few milliseconds). */
+const FOCUS_RETURN_FALLBACK_MS = 300;
 
 /**
  * Whether the header is compact. One passive scroll listener, throttled with requestAnimationFrame; state changes only when a
@@ -18,19 +20,32 @@ const EXPAND_BELOW_PX = 40;
  * than the screen, so tabbing to its lower links scrolls the page; collapsing then would make the focused link inert and invisible and
  * lose the keyboard position. The same holds while a menu opened from the header is open: its content lives in a portal outside the
  * header and takes the focus, and on closing it returns the focus to its trigger in the header, which must not have become inert
- * meanwhile (WCAG 2.4.3). Once focus has left the header and no header menu is open, the next scroll, focus change or menu closing
- * applies the threshold again.
+ * meanwhile (WCAG 2.4.3). Radix returns that focus a moment after the menu reports itself closed, so an animation frame can run in
+ * between with the focus on the document body: after a header menu closes the header is therefore held until the focus has landed
+ * somewhere (the next `focusin`), with a short fallback for a close that moves the focus nowhere. Once focus has left the header and no
+ * header menu is open, the next scroll, focus change or menu closing applies the threshold again.
  */
 function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
   const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.scrollY > COMPACT_AFTER_PX);
   const current = useRef(compact);
   useEffect(() => {
     let frame = 0;
+    let menuWasOpen = false;
+    let awaitingFocus = false;
+    let settle = 0;
     const evaluate = () => {
       frame = 0;
       const y = window.scrollY;
       const root = header.current;
-      const holdsHeader = root !== null && (root.contains(document.activeElement) || root.querySelector('[aria-expanded="true"]') !== null);
+      const menuOpen = root !== null && root.querySelector('[aria-expanded="true"]') !== null;
+      if (menuWasOpen && !menuOpen) {
+        // A header menu has just closed: wait for its focus return before applying the threshold.
+        awaitingFocus = true;
+        window.clearTimeout(settle);
+        settle = window.setTimeout(releaseFocusWait, FOCUS_RETURN_FALLBACK_MS);
+      }
+      menuWasOpen = menuOpen;
+      const holdsHeader = root !== null && (menuOpen || awaitingFocus || root.contains(document.activeElement));
       const next = holdsHeader ? false : current.current ? y > EXPAND_BELOW_PX : y > COMPACT_AFTER_PX;
       if (next !== current.current) {
         current.current = next;
@@ -42,11 +57,19 @@ function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
         frame = window.requestAnimationFrame(evaluate);
       }
     };
+    function releaseFocusWait() {
+      if (awaitingFocus) {
+        awaitingFocus = false;
+        window.clearTimeout(settle);
+        onScroll();
+      }
+    }
     evaluate();
     window.addEventListener("scroll", onScroll, { passive: true });
     // Re-evaluated in the next frame, when the newly focused element is known, and when a header menu opens or closes.
     const element = header.current;
     element?.addEventListener("focusout", onScroll);
+    document.addEventListener("focusin", releaseFocusWait);
     const menus = typeof MutationObserver === "undefined" ? null : new MutationObserver(onScroll);
     if (element && menus) {
       menus.observe(element, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
@@ -54,6 +77,8 @@ function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
     return () => {
       window.removeEventListener("scroll", onScroll);
       element?.removeEventListener("focusout", onScroll);
+      document.removeEventListener("focusin", releaseFocusWait);
+      window.clearTimeout(settle);
       menus?.disconnect();
       if (frame !== 0) {
         window.cancelAnimationFrame(frame);

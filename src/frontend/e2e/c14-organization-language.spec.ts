@@ -54,16 +54,18 @@ test.describe("C14 organization-scoped language (AC-C14-25)", () => {
     const clerk = await personaSession(browser, "clerk", { locale: "en-CA" });
     try {
       const page = clerk.page;
-      await setLanguagePreference(clerk.api, "OrganizationDefault");
+      // Baseline French: <html lang="fr"> can only come from the tab's own completed preference read (the browser locale is
+      // en-CA, so English would also be the fallback shown before that read), so the server change below cannot race it.
+      await setLanguagePreference(clerk.api, "Explicit", "fr");
       await page.goto("/app/records");
-      await expectInterfaceLanguage(page, "en");
+      await expectInterfaceLanguage(page, "fr");
       const organizationId = await organizationIdOf(clerk.api);
       const otherOrganizationId = "0199a2b3-c4d5-7e6f-8123-0000000c1425";
       expect(otherOrganizationId).not.toBe(organizationId);
 
       // The preference changes on the server WITHOUT any tab announcing it (a direct API call, not the application): this tab
-      // keeps English until something makes it read its preferences again.
-      await setLanguagePreference(clerk.api, "Explicit", "fr");
+      // keeps French until something makes it read its preferences again.
+      await setLanguagePreference(clerk.api, "OrganizationDefault");
       const preferenceReads: string[] = [];
       page.on("request", (request) => {
         if (request.method() === "GET" && new URL(request.url()).pathname === "/api/v1/me/preferences") {
@@ -88,14 +90,15 @@ test.describe("C14 organization-scoped language (AC-C14-25)", () => {
       await post(organizationId, { kind: "preferences-changed", organizationId, revision: "999999.999999", languageCode: "fr" });
       await post(organizationId, { kind: "preferences-changed", organizationId, revision: "<script>" });
       await page.waitForTimeout(3_000);
-      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page.locator("html")).toHaveAttribute("lang", "fr");
       // (Requests the API transport worker makes may not be reported to the page; the language is the binding check.)
       expect(preferenceReads, "no preference read was triggered by a foreign or malformed message").toEqual([]);
 
-      // The well-formed message of THIS organization: the tab reads its preferences again and turns French without a reload.
+      // The well-formed message of THIS organization: the tab reads its preferences again and turns English (the organization's
+      // default) without a reload.
       await post(organizationId, { kind: "preferences-changed", organizationId, revision: "999999.999999" });
-      await expect(page.locator("html")).toHaveAttribute("lang", "fr", { timeout: 10_000 });
-      await expect(page.getByRole("link", { name: text("fr", "shell.nav.dashboard"), exact: true }).first()).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("lang", "en", { timeout: 10_000 });
+      await expect(page.getByRole("link", { name: text("en", "shell.nav.dashboard"), exact: true }).first()).toBeVisible();
     } finally {
       await setLanguagePreference(clerk.api, "OrganizationDefault").catch(() => undefined);
       await clerk.context.close();
