@@ -104,7 +104,12 @@ public sealed class C14bHostileCatalogueTests(StageBFixture fixture)
         Assert.True(c.AuthorityJournalCount("OrganizationCatalogRecoveryBlocked") >= 1);
         // Scoped to the affected type: the other heads are untouched and an unrelated lookup still works.
         Assert.Equal(otherHeads, c.Heads().Where(h => h.Key != hostility.HeadKey).ToDictionary(h => h.Key, h => (h.Value.State, h.Value.Revision)));
-        Assert.True((await c.LookupAsync(c.S.Clerk, hostility.HeadKey == "LANGUAGE" ? "catalog/date-formats" : "catalog/languages")).IsSuccess);
+        // (Every lookup marks the organization default, so it also needs ORGANIZATION_DEFAULTS; for that head the unrelated probe is a
+        // request that consults no catalogue.)
+        var unrelated = hostility.HeadKey == "ORGANIZATION_DEFAULTS"
+            ? await c.Fixture.Api.GetAsync("/api/v1/users/me", c.S.Token(c.S.Clerk))
+            : await c.LookupAsync(c.S.Clerk, "catalog/languages");
+        Assert.True(unrelated.IsSuccess, unrelated.Body);
         // Stored record values are never rewritten by detection.
         Assert.Equal(stored, c.StoredStateFingerprint());
 
