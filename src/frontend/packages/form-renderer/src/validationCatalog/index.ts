@@ -15,8 +15,8 @@ export type { ValidationMessage, ValidationMessageKey, ValidationTranslation } f
 
 /**
  * The platform renderer validation-message catalog in all ten form languages (Phase C14 §3.4, §9.1 CF-C14-1; AC-C14-23). The
- * eight languages beyond English and French — and the French — are Claude-drafted Development/Test text; every language needs a
- * human review before production (C19). Keys are identical in every language (parity test).
+ * French is Claude-drafted Development/Test text, AI-reviewed with automated checks (C-233), not human-certified; the eight languages beyond
+ * English and French are Claude-drafted Development/Test text whose human review before production stays with C19. Keys are identical in every language (parity test).
  */
 export const VALIDATION_CATALOGS: Readonly<Record<string, ValidationTranslation>> = { en, fr, es, it, "zh-Hans": zhHans, de, pt, ar, hi, ru };
 

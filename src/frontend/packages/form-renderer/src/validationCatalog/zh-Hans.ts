@@ -1,6 +1,6 @@
 import type { ValidationTranslation } from "./types";
 
-/** Simplified Chinese. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** Simplified Chinese. Status: Claude-drafted Development/Test text; its human review before production stays with C19 (C-233 covers French only). */
 export const zhHans: ValidationTranslation = {
   required: "{label}为必填项",
   maxLength: "{label}最多 {count} 个字符",

@@ -1,7 +1,7 @@
 import type { Translation } from "../../catalog";
 import type { en } from "./en";
 
-/** Canadian French timeline and record activity codes. Claude-drafted Development/Test text (GLOSSARY.md); human review required (C19). */
+/** Canadian French timeline and record activity codes. Claude-drafted Development/Test text (GLOSSARY.md); AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "timeline.detailKey.access_kind": "Type d'accès",
   "timeline.detailKey.actor_authority_user_id": "Identifiant d'utilisateur de l'Autorité de l'acteur",

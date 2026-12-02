@@ -1,0 +1,89 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "number_format_preset_key": "en-ca",
+      "intl_locale_tag": "en-CA",
+      "preset_format_options": {
+        "example_text": "1,234.56"
+      },
+      "display_sort_order": 1,
+      "names": {
+        "en": "1,234.56 (Canada, English)",
+        "fr": "1,234.56 (Canada, anglais)"
+      }
+    },
+    {
+      "number_format_preset_key": "fr-ca",
+      "intl_locale_tag": "fr-CA",
+      "preset_format_options": {
+        "example_text": "1 234,56"
+      },
+      "display_sort_order": 2,
+      "names": {
+        "en": "1 234,56 (Canada, French)",
+        "fr": "1 234,56 (Canada, français)"
+      }
+    },
+    {
+      "number_format_preset_key": "en-us",
+      "intl_locale_tag": "en-US",
+      "preset_format_options": {
+        "example_text": "1,234.56"
+      },
+      "display_sort_order": 3,
+      "names": {
+        "en": "1,234.56 (United States)",
+        "fr": "1,234.56 (États-Unis)"
+      }
+    },
+    {
+      "number_format_preset_key": "es-mx",
+      "intl_locale_tag": "es-MX",
+      "preset_format_options": {
+        "example_text": "1,234.56"
+      },
+      "display_sort_order": 4,
+      "names": {
+        "en": "1,234.56 (Mexico)",
+        "fr": "1,234.56 (Mexique)"
+      }
+    },
+    {
+      "number_format_preset_key": "de-de",
+      "intl_locale_tag": "de-DE",
+      "preset_format_options": {
+        "example_text": "1.234,56"
+      },
+      "display_sort_order": 5,
+      "names": {
+        "en": "1.234,56 (Germany)",
+        "fr": "1.234,56 (Allemagne)"
+      }
+    },
+    {
+      "number_format_preset_key": "fr-fr",
+      "intl_locale_tag": "fr-FR",
+      "preset_format_options": {
+        "example_text": "1 234,56"
+      },
+      "display_sort_order": 6,
+      "names": {
+        "en": "1 234,56 (France)",
+        "fr": "1 234,56 (France)"
+      }
+    },
+    {
+      "number_format_preset_key": "en-in",
+      "intl_locale_tag": "en-IN",
+      "preset_format_options": {
+        "example_text": "1,23,456.78"
+      },
+      "display_sort_order": 7,
+      "names": {
+        "en": "1,23,456.78 (India grouping)",
+        "fr": "1,23,456.78 (groupement indien)"
+      }
+    }
+  ]
+}

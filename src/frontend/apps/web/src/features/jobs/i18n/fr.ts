@@ -2,8 +2,7 @@ import type { Translation } from "@enterpriseforms/i18n";
 import type { en } from "./en";
 
 /**
- * Canadian French interface text of the jobs feature (glossary `packages/i18n/GLOSSARY.md`). Claude-drafted Development/Test text: a human
- * Canadian French language review is required before production use (C19). ` ` is the non-breaking space before « : » and inside
+ * Canadian French interface text of the jobs feature (glossary `packages/i18n/GLOSSARY.md`). Claude-drafted Development/Test text: it is AI-reviewed with automated checks (C-233), not human-certified. ` ` is the non-breaking space before « : » and inside
  * « », ` ` the narrow non-breaking space before « ? ».
  */
 export const fr = {

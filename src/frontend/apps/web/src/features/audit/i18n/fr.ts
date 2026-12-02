@@ -1,7 +1,7 @@
 import type { Translation } from "@enterpriseforms/i18n";
 import type { en } from "./en";
 
-/** Canadian French interface text of the audit feature (Claude-drafted Development/Test text pending human review, C19). */
+/** Canadian French interface text of the audit feature (Claude-drafted Development/Test text, AI-reviewed with automated checks (C-233), not human-certified). */
 export const fr = {
   "audit.common.refresh": "Actualiser",
   "audit.common.previous": "Précédent",

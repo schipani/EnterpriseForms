@@ -2,7 +2,7 @@ import type { Translation } from "@enterpriseforms/i18n";
 import type { inspectorEn } from "./inspector.en";
 
 /**
- * Area "inspector", Canadian French. Claude-drafted Development/Test text (GLOSSARY.md); human review required before production (C19).
+ * Area "inspector", Canadian French. Claude-drafted Development/Test text (GLOSSARY.md); AI-reviewed with automated checks (C-233), not human-certified.
  * Typography: U+00A0 (non-breaking space) before « : » and inside « », U+202F (narrow non-breaking space) before « ; ? ! ».
  */
 export const inspectorFr = {
