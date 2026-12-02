@@ -46,7 +46,7 @@ public sealed record OrganizationCatalogChangeRows(
     OrganizationSettingCandidate? SettingCandidate);
 
 /// <summary>A form's current published version with its option fields (M10 and the FIELD_OPTION listing).</summary>
-public sealed record PublishedOptionForm(Guid FormDefinitionId, string FormDefinitionName, Guid FormVersionId, string LayoutJson, IReadOnlyList<CatalogFieldOptionFact> LiveOptions);
+public sealed record PublishedOptionForm(Guid FormDefinitionId, string FormDefinitionName, Guid FormVersionId, string LayoutJson, IReadOnlyList<CatalogFieldOptionFact> LiveOptions, IReadOnlyDictionary<Guid, string> FieldKeys);
 
 public interface IOrganizationCatalogueStore
 {
