@@ -163,7 +163,13 @@ public sealed record AuthorityImportedRecordRegistration(
 /// The payload of <see cref="SecurityCommandKind.RegisterImportedRecords"/> (resource: the organization; 1..25 items; attempt 1..1000, part
 /// of the business idempotency key so a refused attempt is retried with the next number).
 /// </summary>
-public sealed record AuthorityRegisterImportedRecordsPayload(Guid ImportAuthorizationId, int AttemptNumber, string SessionDigestBase64, IReadOnlyList<AuthorityImportedRecordRegistration> Items);
+/// <remarks>
+/// Phase C14b (OD-C14b-4 A, WP-0 §3.7.3): <c>CatalogPolicyFence</c> — the committed revisions of the organization catalogue heads the
+/// execution-time validation used (option heads of the import's forms and the interpretation <c>TIME_ZONE</c>); the Authority refuses the
+/// batch when one advanced (<c>CATALOG_POLICY_CHANGED</c>). Omitted from the payload when null.
+/// </remarks>
+public sealed record AuthorityRegisterImportedRecordsPayload(Guid ImportAuthorizationId, int AttemptNumber, string SessionDigestBase64, IReadOnlyList<AuthorityImportedRecordRegistration> Items,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Common.Authority.CatalogPolicyFenceEntry>? CatalogPolicyFence = null);
 
 /// <summary>The payload of <see cref="SecurityCommandKind.UpdateRecordImporters"/> (resource: the form; users only; step-up; no self-grant).</summary>
 public sealed record AuthorityUpdateRecordImportersPayload(Guid FormDefinitionId, IReadOnlyList<Guid> GrantUserIds, IReadOnlyList<Guid> RevokeUserIds, string? StepUpEvidence = null);

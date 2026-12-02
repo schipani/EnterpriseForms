@@ -58,6 +58,12 @@ public sealed partial class FormDesignerHandlers
         var now = clock.GetUtcNow();
         var sourceDigest = FormLanguages.NameSourceDigestHex(definition.FormDefinitionName, definition.FormDefinitionDescription);
         var newSource = request.NameSourceLanguage;
+        // Phase C14b (M9): no new or changed name translation in an organization-disabled language, and the name's source language cannot be
+        // set to one; retained translations in such a language are kept unchanged (and may be removed).
+        Catalogues.FormDesignerCatalogueRules.RequireTranslationLanguages(
+            rows.ToDictionary(r => ("name", r.LanguageCode), r => r.TranslatedFormDefinitionName + "\u0000" + r.TranslatedFormDefinitionDescription),
+            requested.ToDictionary(e => ("name", e.LanguageCode), e => e.Name + "\u0000" + e.Description),
+            definition.NameSourceLanguageCode, newSource, await CatalogueAvailabilityAsync(context, cancellationToken).ConfigureAwait(false));
         List<string> added = [], changed = [], removed = [];
         List<FormDefinitionTranslation> inserted = [];
         foreach (var entry in requested)
