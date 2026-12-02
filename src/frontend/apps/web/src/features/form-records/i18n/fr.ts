@@ -403,4 +403,5 @@ export const fr = {
   "formRecords.restore.exclusion.sharing": "Le partage, les accès et la propriété restent tels quels.",
   "formRecords.restore.exclusion.status": "L'état de la fiche reste Brouillon.",
   "formRecords.restore.exclusion.protection": "Les valeurs sont stockées selon les réglages de protection actuels du formulaire, et non selon ceux en vigueur lors de l'enregistrement de la version.",
+  "formRecords.edit.catalogRetry": "Enregistrer de nouveau",
 } as const satisfies Translation<typeof en>;

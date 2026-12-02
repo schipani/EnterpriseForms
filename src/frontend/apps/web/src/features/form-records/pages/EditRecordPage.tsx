@@ -121,7 +121,10 @@ export function EditRecordPage() {
     },
     onError: (error) => {
       const presented = presentError(error);
-      if (presented.kind === "conflict") {
+      if (presented.code === "CATALOG_POLICY_CHANGED" || presented.code === "CATALOG_POLICY_PENDING" || presented.code === "CATALOG_INTEGRITY_UNVERIFIED") {
+        // The organization's available options moved on: refresh them (the next save validates against the new policy).
+        void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      } else if (presented.kind === "conflict") {
         // C12-VF1 F2: the saved record has moved on (someone else saved, the layout changed or it was locked). The other views of the
         // record are refreshed the next time they are shown; this editor and its unsaved changes are untouched.
         void invalidateRecordReadsAfterNewerRevision(queryClient, formRecordId);
@@ -195,7 +198,10 @@ export function EditRecordPage() {
   const lockedNow = presented?.code === "RECORD_NOT_EDITABLE";
   // Phase C9 (D9-5): a new edit layout (a version published, or the version behaviour changed) is not "someone else saved".
   const layoutChanged = presented?.code === "EDIT_LAYOUT_CHANGED";
-  const conflict = presented?.kind === "conflict" && !lockedNow && !layoutChanged;
+  // Phase C14b (OD-C14b-4, m4): the organization's catalogue policy changed or is being applied while saving. Nothing was saved; the
+  // person saves again, which is a NEW request with a new Idempotency-Key (the old key would reproduce the aborted operation).
+  const catalogRetry = presented?.code === "CATALOG_POLICY_CHANGED" || presented?.code === "CATALOG_POLICY_PENDING";
+  const conflict = presented?.kind === "conflict" && !lockedNow && !layoutChanged && !catalogRetry;
   const applyRules = data.permissions.isCompleteProjection;
   const infos = toGroupInfos(data.record.groups);
   const unresolved = report?.conflicts ?? [];
@@ -351,6 +357,16 @@ export function EditRecordPage() {
             >
               {t("formRecords.edit.layoutChangedBody")}
             </StatusMessage>
+          ) : catalogRetry ? (
+            <StatusMessage
+              tone="warning"
+              title={presented?.title}
+              actions={
+                <Button size="sm" busy={update.isPending} onClick={submit}>
+                  {t("formRecords.edit.catalogRetry")}
+                </Button>
+              }
+            />
           ) : conflict ? (
             <StatusMessage
               tone="warning"
