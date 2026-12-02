@@ -37,7 +37,14 @@ public sealed record PendingCatalogCommand(Guid OrganizationCatalogCommandId, st
 /// digest when the business's finalize marker names <c>CommittedCommandId</c>, and <c>PreviousPolicyDigestHex</c> otherwise (CM-1).
 /// <c>RecoveryBlocked</c> and <c>Missing</c>: fail closed.
 /// </summary>
-public sealed record OrganizationCatalogHeadView(string CatalogTypeKey, string HeadStateName, long HeadRevision, string? CommittedPolicyDigestHex, Guid? CommittedCommandId, string? PreviousPolicyDigestHex, string? HeadProvenanceName, DateTimeOffset? HeadModifiedOn, PendingCatalogCommand? PendingCommand);
+/// <remarks>
+/// Review m-2: <c>PreviousHeadRevision</c> is the revision whose digest is <c>PreviousPolicyDigestHex</c> (Committed only); a write validated
+/// against the previous digest fences that revision. Review M-1: <c>BaselineProvenanceName</c> is the provenance of the head's first
+/// registration (bootstrap or onboarding), sticky for the head's lifetime; <c>HeadProvenanceName</c> is the provenance of its latest
+/// registration.
+/// </remarks>
+public sealed record OrganizationCatalogHeadView(string CatalogTypeKey, string HeadStateName, long HeadRevision, string? CommittedPolicyDigestHex, Guid? CommittedCommandId, string? PreviousPolicyDigestHex, string? HeadProvenanceName, DateTimeOffset? HeadModifiedOn, PendingCatalogCommand? PendingCommand,
+    long? PreviousHeadRevision = null, string? BaselineProvenanceName = null);
 
 public sealed record OrganizationCatalogHeads(Guid OrganizationId, string DigestScheme, bool Bootstrapped, IReadOnlyList<OrganizationCatalogHeadView> Heads, Guid CorrelationId);
 
@@ -50,7 +57,15 @@ public sealed record OrganizationCatalogHeadBody(string CatalogTypeKey, long Hea
 /// Prepare (delegated user; Idempotency-Key header): <c>ExpectedHeadRevisions</c> names EVERY head the change validated against and must
 /// include every moved head (multi-head CAS, M6); <c>CandidateBodies</c> the complete post-change body of each moved head.
 /// </summary>
-public sealed record PrepareOrganizationCatalogCommandRequest(Guid OrganizationId, Guid OrganizationCatalogCommandId, string CommandKindName, IReadOnlyList<CatalogPolicyFenceEntry> ExpectedHeadRevisions, IReadOnlyList<OrganizationCatalogBody> CandidateBodies, string? ChangeReason = null);
+/// <remarks>
+/// Review m-12: <c>ReferenceListDependencies</c> are the global (reference) list dependency edges from the build-verified reference snapshot
+/// that touch the candidate's list items; the Authority includes them in the cycle check (it cannot see the global rows itself).
+/// </remarks>
+public sealed record PrepareOrganizationCatalogCommandRequest(Guid OrganizationId, Guid OrganizationCatalogCommandId, string CommandKindName, IReadOnlyList<CatalogPolicyFenceEntry> ExpectedHeadRevisions, IReadOnlyList<OrganizationCatalogBody> CandidateBodies, string? ChangeReason = null,
+    IReadOnlyList<ReferenceListDependency>? ReferenceListDependencies = null);
+
+/// <summary>A global list dependency edge (parent item → child item) of the verified reference snapshot.</summary>
+public sealed record ReferenceListDependency(Guid ParentOptionListItemId, Guid ChildOptionListItemId);
 
 public sealed record OrganizationCatalogCommandHead(string CatalogTypeKey, long PreviousHeadRevision, long CandidateHeadRevision, string PreviousPolicyDigestHex, string CandidatePolicyDigestHex);
 
@@ -61,16 +76,26 @@ public sealed record OrganizationCatalogCommandReference(Guid OrganizationId);
 
 public sealed record CatalogPolicyDigestEntry(string CatalogTypeKey, string PolicyDigestHex);
 
-/// <summary>Finalize a Committed command: the digests of the business's now-visible rows (each must equal the committed digest).</summary>
-public sealed record FinalizeOrganizationCatalogCommandRequest(Guid OrganizationId, IReadOnlyList<CatalogPolicyDigestEntry> ObservedDigests);
+/// <summary>
+/// Finalize a Committed command (business workload only): the digests of the business's now-visible rows (each must equal the committed
+/// digest) and the operation id its untrusted finalize marker names (review m-5: must be the committed command).
+/// </summary>
+public sealed record FinalizeOrganizationCatalogCommandRequest(Guid OrganizationId, IReadOnlyList<CatalogPolicyDigestEntry> ObservedDigests, Guid FinalizeMarkerCommandId);
 
-/// <summary>Abandon a Prepared command (never a Committed one): an upper-case reason code.</summary>
+/// <summary>Abandon a Prepared command (never a Committed one; business workload only): an upper-case reason code.</summary>
 public sealed record AbandonOrganizationCatalogCommandRequest(Guid OrganizationId, string ReasonCode);
 
-/// <summary>A Committed command whose switched rows verify against neither the committed nor the previous digest: RecoveryBlocked.</summary>
-public sealed record BlockOrganizationCatalogCommandRequest(Guid OrganizationId, string ReasonCode);
+/// <summary>
+/// A Committed command whose switched rows verify against neither the committed nor the previous digest (business workload only): the
+/// observed digest of every moved head. The command is blocked only when one of them matches neither; otherwise nothing changes.
+/// </summary>
+public sealed record BlockOrganizationCatalogCommandRequest(Guid OrganizationId, string ReasonCode, IReadOnlyList<CatalogPolicyDigestEntry> ObservedDigests);
 
-public sealed record ReportOrganizationCatalogMismatchRequest(Guid OrganizationId, string CatalogTypeKey, long ObservedHeadRevision, string? ObservedPolicyDigestHex, string ReasonCode);
+/// <summary>
+/// Business workload only (review M-2). The observed digest is required; a report whose digest equals the committed digest (or, while the
+/// head is Committed, the previous digest) is not a mismatch and changes nothing.
+/// </summary>
+public sealed record ReportOrganizationCatalogMismatchRequest(Guid OrganizationId, string CatalogTypeKey, long ObservedHeadRevision, string ObservedPolicyDigestHex, string ReasonCode);
 
 /// <summary>
 /// CM-2 bootstrap of an existing organization (business worker's workload identity only; accepted only while the Authority has no head for
@@ -81,13 +106,36 @@ public sealed record ReportOrganizationCatalogMismatchRequest(Guid OrganizationI
 /// </summary>
 public sealed record BootstrapOrganizationCatalogueHeadsRequest(Guid OrganizationId, OrganizationCatalogBody OrganizationDefaultsBody, OrganizationCatalogBody? ListDependencyBody = null, OrganizationCatalogBody? OptionAffinityBody = null);
 
+/// <summary>
+/// Operator plane (m13; operator credential only, never the business workload): reconciliation of a RecoveryBlocked head. A dry run returns
+/// the statement both approvers sign; execution needs two ES256 approvals from distinct registered approvers (DR-C7-3 pattern). The
+/// Authority re-registers the head from its OWN journalled committed body (never from business data) as a new Committed revision; the
+/// business then rebuilds and verifies its rows and finalizes it, or blocks it again.
+/// </summary>
+public sealed record OrganizationCatalogReconciliationRequest(Guid OperationId, Guid ConfirmOrganizationId, string CatalogTypeKey, string Justification, string IncidentReference, bool DryRun, IReadOnlyList<string>? Approvals = null);
+
+/// <summary>What each approver signs (canonical JSON; its SHA-256 is the <c>statement_sha256</c> claim; target_authority_user_id is the empty id).</summary>
+public sealed record OrganizationCatalogReconciliationStatement(int StatementVersion, Guid OperationId, string OperationKind, Guid OrganizationId, string CatalogTypeKey, long HeadRevision, string CommittedPolicyDigestHex,
+    Guid CommittedCommandId, string Justification, string IncidentReference);
+
+public sealed record OrganizationCatalogReconciliationResponse(bool DryRun, bool Eligible, string? RefusalCode, Guid OperationId, string OperationKind, Guid OrganizationId, string CatalogTypeKey, string? HeadStateName, long HeadRevision,
+    string? CommittedPolicyDigestHex, string ApprovalStatementJson, string ApprovalStatementSha256, string ApprovalAssurance, string ApprovalAssuranceMode, long? ReconciledHeadRevision, bool Replayed, Guid CorrelationId);
+
+public static class OrganizationCatalogReconciliationKinds
+{
+    public const string HeadReconciliation = "CATALOG_HEAD_RECONCILIATION";
+}
+
 /// <summary>Stable error codes of the catalogue head protocol.</summary>
 public static class OrganizationCatalogErrorCodes
 {
     /// <summary>409 (retryable after revalidation): a fenced head is not at the fenced revision.</summary>
     public const string PolicyChanged = "CATALOG_POLICY_CHANGED";
 
-    /// <summary>Business-only checks (m-2): a head they validate against is Committed and not yet Finalized. Emitted by the business.</summary>
+    /// <summary>
+    /// 409 (retryable): the head is Committed and not yet Finalized and the write validated against the previous revision (review m-1); also
+    /// emitted by business-only checks while a head they validate against is Committed and not Finalized (m-2).
+    /// </summary>
     public const string PolicyPending = "CATALOG_POLICY_PENDING";
 
     /// <summary>Business: the heads or the rows could not be verified (fail closed).</summary>
@@ -140,4 +188,13 @@ public static class OrganizationCatalogErrorCodes
 
     /// <summary>409: a Prepared command expired before it was committed (it is abandoned).</summary>
     public const string CommandExpired = "CATALOG_COMMAND_EXPIRED";
+
+    /// <summary>409: reconciliation needs a RecoveryBlocked head.</summary>
+    public const string HeadNotBlocked = "CATALOG_HEAD_NOT_BLOCKED";
+
+    /// <summary>422: outside Development/Testing an onboarding request must carry the explicit country and derived defaults (review M-4 b).</summary>
+    public const string InitialDefaultsRequired = "CATALOG_INITIAL_DEFAULTS_REQUIRED";
+
+    /// <summary>409: the Authority's own stored committed body does not reproduce the head's committed digest (no reconciliation; alerted).</summary>
+    public const string JournalBodyMismatch = "CATALOG_JOURNAL_BODY_MISMATCH";
 }

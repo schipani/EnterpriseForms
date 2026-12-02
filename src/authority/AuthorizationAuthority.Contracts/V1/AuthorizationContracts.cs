@@ -39,7 +39,7 @@ public enum RequestedAction
     /// <summary>C8 M4 (AC-8): read organization audit (SpiceDB <c>organization#view_audit</c>: Security Auditors). Grants no record content.</summary>
     ViewAudit,
 
-    /// <summary>Phase C14b (§4F <c>organization.settings.view</c>): SpiceDB <c>organization#view_organization_settings</c> (organization owners only).</summary>
+    /// <summary>Phase C14b (§4F <c>organization.settings.view</c>): any member of the organization (the Authority's enabled identity binding; no SpiceDB relation).</summary>
     ViewOrganizationSettings,
 
     /// <summary>Phase C14b (§4F <c>organization.settings.manage</c>): SpiceDB <c>organization#manage_organization_settings</c> (organization owners only).</summary>

@@ -14,11 +14,14 @@ const regional = {
   numberFormats: vi.fn(),
 };
 let capabilities: string[] = ["organization.manage"];
+const catalogueApi = { lookup: vi.fn() };
+
+vi.mock("../api/catalogueApi", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api/catalogueApi")>()), useCatalogueApi: () => catalogueApi }));
 
 vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
   useApi: () => ({ regional }),
-  useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c) }),
+  useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c), session: { organizationId: "org-1" } }),
 }));
 
 const { RegionalSettingsCard } = await import("./RegionalSettingsCard");
@@ -35,6 +38,8 @@ function renderCard(area: "regional" | "language" = "regional") {
 beforeEach(() => {
   vi.clearAllMocks();
   capabilities = ["organization.manage"];
+  // A pre-C14b server: the region lookup does not exist yet (501), so the card keeps its earlier behaviour without a region picker.
+  catalogueApi.lookup.mockRejectedValue(new Error("CATALOG_FEATURE_NOT_IMPLEMENTED"));
   regional.settings.mockResolvedValue({ result: { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 0, isSystemDefault: true, catalogVersion: "t" } });
   regional.countries.mockResolvedValue({ result: { catalogVersion: "t", countries: [{ countryCode: "CA", countryDisplayName: "Canada", geographicRegionCode: "NorthAmerica", displaySortOrder: 1 }, { countryCode: "IT", countryDisplayName: "Italy", geographicRegionCode: "Europe", displaySortOrder: 8 }] } });
   regional.timeZones.mockResolvedValue({ result: { catalogVersion: "t", organizationCountryCode: null, timeZones: [{ ianaTimeZoneId: "America/Toronto", timeZoneDisplayName: "Eastern Time (Toronto)", countryCodes: ["CA"], timeZoneSortOrder: 1, contextPriority: 1 }, { ianaTimeZoneId: "Europe/Rome", timeZoneDisplayName: "Central European Time (Rome)", countryCodes: ["IT"], timeZoneSortOrder: 27, contextPriority: 1 }] } });
@@ -141,12 +146,12 @@ describe("RegionalSettingsCard", () => {
     expect(await screen.findByText("Default language saved")).toBeInTheDocument();
   });
 
-  it("saves the five values with the revision that was read, without asking for a reason", async () => {
+  it("saves the five values with the revision that was read; the reason is optional (C14b m11)", async () => {
     const user = userEvent.setup();
     regional.updateSettings.mockResolvedValue({ result: { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 1, isSystemDefault: false, catalogVersion: "t" } });
     renderCard();
     const save = await screen.findByRole("button", { name: "Save regional defaults" });
-    expect(screen.queryByRole("textbox", { name: /Reason/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Reason for the change \(optional\)/ })).not.toBeRequired();
     expect(save).toBeEnabled();
     await user.click(save);
     await waitFor(() => expect(regional.updateSettings).toHaveBeenCalled());

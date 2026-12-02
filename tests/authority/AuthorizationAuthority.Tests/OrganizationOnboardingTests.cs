@@ -74,7 +74,10 @@ public sealed class OrganizationOnboardingTests : IDisposable
     private PlatformJournal Journal => new(store, archive, alerts, clock);
 
     private OrganizationOnboardingService Service => new(store, Platform, Policy(), new PlatformOperatorEvidenceVerifier(Platform), Journal, mac, spiceProxy, alerts, clock,
-        new AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService(store, clock));
+        new AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService(store, clock, AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(CatalogueEnvironment)));
+
+    /// <summary>Phase C14b (review M-4 b): the Authority environment the catalogue options are composed for (initial defaults optional only in Development/Testing).</summary>
+    private string CatalogueEnvironment { get; set; } = "Testing";
 
     private OrganizationDirectoryService Directory => new(store, Platform, Journal, clock);
 
@@ -339,6 +342,19 @@ public sealed class OrganizationOnboardingTests : IDisposable
         var body = store.CatalogRevisions.Single(r => r.OrganizationId == request.OrganizationId && r.CatalogTypeKey == "ORGANIZATION_DEFAULTS");
         Assert.Contains("\"default_iana_time_zone_id\":\"America/Winnipeg\"", body.PolicyBodyJson, StringComparison.Ordinal);
         Assert.Equal(Convert.ToHexStringLower(body.PolicyDigest), Convert.ToHexStringLower(heads.Single(h => h.CatalogTypeKey == "ORGANIZATION_DEFAULTS").CommittedPolicyDigest));
+    }
+
+    [Fact]
+    public async Task OutsideDevelopmentAndTestingInitialDefaultsAreRequiredAtCreateAndInitialize()
+    {
+        var legacy = await ApprovedAsync(); // created where defaults were optional (a request created before C14b)
+        ProvisionKey(legacy);
+        CatalogueEnvironment = "Production";
+        var refusal = await Assert.ThrowsAsync<AuthorityException>(() => Service.CreateAsync(alice.Actor, new OrganizationOnboardingCreateRequest("create-" + Guid.NewGuid().ToString("N"), "Northern Clinic",
+            [Owner("owner-one"), Owner("owner-two"), Owner("owner-three")], Justification), Guid.CreateVersion7(), Ct));
+        Assert.Equal(OrganizationCatalogErrorCodes.InitialDefaultsRequired, refusal.ErrorCode);
+        Assert.Equal(OrganizationCatalogErrorCodes.InitialDefaultsRequired, await RefusedAsync(() => DecideAsync(casey, legacy, PlatformDecisions.Initialize)));
+        Assert.DoesNotContain(store.Organizations, o => o.OrganizationId == legacy.OrganizationId);
     }
 
     [Fact]

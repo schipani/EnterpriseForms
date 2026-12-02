@@ -2509,6 +2509,48 @@
         }
       }
     },
+    "/internal/v1/operator/organizations/{organizationId}/catalog-heads/reconciliation": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "summary": "m13: reconciliation of a RecoveryBlocked catalogue head. dry_run previews the head, its committed revision and digest and the statement to approve; execution needs two ES256 approvals from distinct registered approvers (OPERATOR_DUAL_CONTROL_UNAVAILABLE where approvals are not available). The Authority re-registers the head from its own stored committed body (never business data) as a new Committed revision of a RECONCILIATION command, which the business then finalizes after verifying its rebuilt rows (or blocks again). Single-use operation id; journaled and alerted.",
+        "operationId": "ReconcileOrganizationCatalogHead",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationCatalogReconciliationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogReconciliationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/operator/organizations": {
       "post": {
         "tags": [
@@ -4988,7 +5030,8 @@
       "BlockOrganizationCatalogCommandRequest": {
         "required": [
           "organization_id",
-          "reason_code"
+          "reason_code",
+          "observed_digests"
         ],
         "type": "object",
         "properties": {
@@ -4998,6 +5041,12 @@
           },
           "reason_code": {
             "type": "string"
+          },
+          "observed_digests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogPolicyDigestEntry"
+            }
           }
         }
       },
@@ -6928,7 +6977,8 @@
       "FinalizeOrganizationCatalogCommandRequest": {
         "required": [
           "organization_id",
-          "observed_digests"
+          "observed_digests",
+          "finalize_marker_command_id"
         ],
         "type": "object",
         "properties": {
@@ -6941,6 +6991,10 @@
             "items": {
               "$ref": "#/components/schemas/CatalogPolicyDigestEntry"
             }
+          },
+          "finalize_marker_command_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -9240,6 +9294,161 @@
                 "$ref": "#/components/schemas/PendingCatalogCommand"
               }
             ]
+          },
+          "previous_head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "baseline_provenance_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OrganizationCatalogReconciliationRequest": {
+        "required": [
+          "operation_id",
+          "confirm_organization_id",
+          "catalog_type_key",
+          "justification",
+          "incident_reference",
+          "dry_run"
+        ],
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirm_organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "incident_reference": {
+            "type": "string"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "approvals": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OrganizationCatalogReconciliationResponse": {
+        "required": [
+          "dry_run",
+          "eligible",
+          "refusal_code",
+          "operation_id",
+          "operation_kind",
+          "organization_id",
+          "catalog_type_key",
+          "head_state_name",
+          "head_revision",
+          "committed_policy_digest_hex",
+          "approval_statement_json",
+          "approval_statement_sha256",
+          "approval_assurance",
+          "approval_assurance_mode",
+          "reconciled_head_revision",
+          "replayed",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "refusal_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation_kind": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "head_state_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "committed_policy_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approval_statement_json": {
+            "type": "string"
+          },
+          "approval_statement_sha256": {
+            "type": "string"
+          },
+          "approval_assurance": {
+            "type": "string"
+          },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
+          "reconciled_head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -13723,6 +13932,15 @@
               "null",
               "string"
             ]
+          },
+          "reference_list_dependencies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReferenceListDependency"
+            }
           }
         }
       },
@@ -14525,6 +14743,23 @@
           }
         }
       },
+      "ReferenceListDependency": {
+        "required": [
+          "parent_option_list_item_id",
+          "child_option_list_item_id"
+        ],
+        "type": "object",
+        "properties": {
+          "parent_option_list_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "child_option_list_item_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ReportOrganizationCatalogMismatchRequest": {
         "required": [
           "organization_id",
@@ -14551,10 +14786,7 @@
             "format": "int64"
           },
           "observed_policy_digest_hex": {
-            "type": [
-              "null",
-              "string"
-            ]
+            "type": "string"
           },
           "reason_code": {
             "type": "string"
