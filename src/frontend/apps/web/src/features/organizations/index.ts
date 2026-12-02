@@ -4,3 +4,4 @@ export { DataProtectionPage } from "./pages/DataProtectionPage";
 export { SecurityAdministratorsPage } from "./pages/SecurityAdministratorsPage";
 export { OrganizationLayout } from "./components/OrganizationLayout";
 export { LanguageSettingsPage, RegionalSettingsPage, TextSizeSettingsPage } from "./pages/RegionalSettingsPage";
+export { CatalogueDependenciesPage, CataloguesPage } from "./pages/CataloguesPage";

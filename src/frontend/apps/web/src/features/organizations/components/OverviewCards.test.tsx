@@ -27,7 +27,7 @@ describe("organizationNavigation", () => {
   it("gives an owner the three groups in order, without Search Approvals", () => {
     expect(labels(organizationNavigation((c) => c === "organization.manage"))).toEqual([
       { group: "Organization", items: ["Overview", "People", "Teams"] },
-      { group: "Appearance & Localization", items: ["Branding", "Regional Settings", "Language", "Text Size"] },
+      { group: "Appearance & Localization", items: ["Branding", "Regional Settings", "Language", "Text Size", "Catalogues and Availability", "Catalogue Dependencies"] },
       { group: "Security & Governance", items: ["Data Protection", "Security Administrators"] },
     ]);
   });
@@ -39,7 +39,7 @@ describe("organizationNavigation", () => {
     ]);
   });
 
-  it("keeps all ten original destinations on their original routes", () => {
+  it("keeps all ten original destinations on their original routes (plus the two C14b catalogue pages)", () => {
     const everything = organizationNavigation((c) => c === "organization.manage" || c === "security.administer").flatMap((g) => g.items.map((i) => i.to));
     expect(everything).toEqual([
       "/app/organization",
@@ -49,15 +49,17 @@ describe("organizationNavigation", () => {
       "/app/organization/regional",
       "/app/organization/language",
       "/app/organization/text-size",
+      "/app/organization/catalogs",
+      "/app/organization/catalogs/dependencies",
       "/app/organization/data-protection",
       "/app/organization/security-administrators",
       "/app/organization/search-approvals",
     ]);
   });
 
-  it("marks only Overview as an exact match so it is not active on every other Organization page", () => {
+  it("marks only the parent pages Overview and Catalogues as exact matches so they are not active on their sub-pages", () => {
     const items = organizationNavigation(() => true).flatMap((g) => g.items);
-    expect(items.filter((i) => i.exact).map((i) => i.label)).toEqual(["Overview"]);
+    expect(items.filter((i) => i.exact).map((i) => i.label)).toEqual(["Overview", "Catalogues and Availability"]);
   });
 
   it("assigns an icon to every group and every item", () => {
