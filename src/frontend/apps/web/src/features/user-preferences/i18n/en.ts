@@ -81,4 +81,15 @@ export const en = {
   "userPreferences.preset.number.de-de": "1.234,56 (Germany)",
   "userPreferences.preset.number.fr-fr": "1 234,56 (France)",
   "userPreferences.preset.number.en-in": "1,23,456.78 (India grouping)",
+  // Phase C14b: organization availability of personal settings (§4G)
+  "userPreferences.availability.setting.timeZone": "time zone",
+  "userPreferences.availability.setting.dateFormat": "date and time format",
+  "userPreferences.availability.setting.numberFormat": "number format",
+  "userPreferences.availability.setting.language": "language",
+  "userPreferences.availability.explicitDisabled": "Your organization has disabled the {setting} you chose. It stays saved, and the organization default is used meanwhile. Choose another one to save changes.",
+  "userPreferences.availability.browserDisabled": "Your browser's {setting} is not available in your organization, so the organization default is used. Your choice to follow the browser stays saved.",
+  "userPreferences.availability.blocked": "Choose an available option: your organization has disabled the saved one.",
+  "userPreferences.availability.pending": "Your organization is applying a change to the available options. Try again in a moment.",
+  "userPreferences.availability.retry": "Try again",
+  "userPreferences.availability.storedValue": "Saved choice",
 } as const satisfies Catalog;

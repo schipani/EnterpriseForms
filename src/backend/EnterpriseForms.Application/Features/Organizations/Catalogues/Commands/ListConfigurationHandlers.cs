@@ -8,6 +8,7 @@ using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Organizations;
 using EnterpriseForms.Integrity.Catalogs;
 using AuthorityKinds = EnterpriseForms.Application.Common.Authority.OrganizationCatalogCommandKinds;
+using Codes = EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions.OrganizationCatalogErrorCodes;
 
 namespace EnterpriseForms.Application.Features.Organizations.Catalogues.Commands;
 
@@ -62,7 +63,7 @@ public sealed class ListConfigurationHandlers(
         var outcome = await executor.ExecuteAsync(context, idempotencyKey, digest, Heads, (state, changeId) => Task.FromResult(Plan(context, state, changeId, request, reason, expected)), cancellationToken).ConfigureAwait(false);
         if (outcome.NoChange)
         {
-            throw new BusinessException(Abstractions.OrganizationCatalogErrorCodes.CatalogNoChange, 422, "the change does not change anything");
+            throw new BusinessException(Codes.CatalogNoChange, 422, "the change does not change anything");
         }
 
         return await HandleAsync(context, cancellationToken).ConfigureAwait(false);
@@ -73,7 +74,7 @@ public sealed class ListConfigurationHandlers(
         var list = state.FindList(request.OptionListId) ?? throw new BusinessException("NOT_FOUND", 404, "option list not found");
         if (request.DefaultOptionListItemId is { } item && (state.ListOf(item) != list.OptionListId || !state.ResolveListItem(item).IsAvailable || !request.IsListEnabled))
         {
-            throw new BusinessException(Abstractions.OrganizationCatalogErrorCodes.OrganizationDefaultDisabled, 422, "the default must be an available item of an enabled list") { Reason = ErrorReason.Of("CATALOG_TYPE").Code("catalogTypeKey", CatalogTypeKeys.ListOption) };
+            throw new BusinessException(Codes.OrganizationDefaultDisabled, 422, "the default must be an available item of an enabled list");
         }
 
         var current = state.Rows.ListConfigurations.FirstOrDefault(c => c.OptionListId == list.OptionListId);

@@ -1,11 +1,12 @@
-import { Button, Checkbox, RequiredMarker, Select, TextArea, TextInput, errorTextClass, helpTextClass, legendClass, useFormatter, getActiveFormatter, instantToLocalDateTime, localDateTimeToInstant, zoneOffsetLabel } from "@enterpriseforms/ui";
+import { Button, Checkbox, RequiredMarker, Select, StatusMessage, TextArea, TextInput, errorTextClass, formatNumberForInput, helpTextClass, legendClass, parseLocaleNumber, sameInvariantNumber, useFormatter, getActiveFormatter, instantToLocalDateTime, localDateTimeToInstant, zoneOffsetLabel } from "@enterpriseforms/ui";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { changeInOccurrence, changeTopLevel, groupKeyFor, initialGroups, moveOccurrence, newOccurrence, occurrenceErrorKey, occurrenceRuleStates, occurrenceScopeValues, type GroupInfo, type GroupValueMap, type RepeatingSection } from "./groups";
 import { t as tText, useText } from "./i18n";
 import { languageDirection } from "@enterpriseforms/i18n";
 import { InterfaceLabel, RegionLanguageContext, USER_TEXT_ATTRIBUTES, UserValue, asUiText, contentNode, interfaceAttributes, listNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
 import type { DocumentElement, FieldElement, FormLayout, LayoutElement, LayoutSection, RelatedElement } from "./layout";
-import { dependentChoicesFor, selectionParts, type ChoiceOption } from "./options";
+import { dependentChoicesFor, partNotice, selectionParts, type CellStatuses, type ChoiceOption } from "./options";
+import { applyCatalog, cellStatuses, choicesPending, withoutUnloadedDependencies, type RendererCatalog } from "./catalog";
 import { breakpointForWidth, packVisibleElements, visibleColumns, type Breakpoint } from "./packer";
 import type { FieldRuleState } from "./rules";
 import { splitSelection } from "./rules";
@@ -52,6 +53,12 @@ export interface FormRendererProps {
   /** Group keys of the layout's repeating groups (from the form definition or record). Without it the group id is used as key. */
   groupInfos?: readonly GroupInfo[] | undefined;
   onGroupsChange?: ((groups: GroupValueMap) => void) | undefined;
+  /**
+   * Phase C14b: the organization catalogue state of this view — organization-disabled options, catalogue-dependent dropdown choices
+   * (layout v3 `optionDependency`), list defaults and the server's availability statuses of stored values. Presentation only; the
+   * server enforces every policy and no stored value is ever rewritten.
+   */
+  catalog?: RendererCatalog | undefined;
 }
 
 const gapClass = { small: "gap-2", medium: "gap-4", large: "gap-6" } as const;
@@ -79,6 +86,8 @@ interface RenderContext {
   marks: ReturnType<typeof useLanguageMarks>;
   t: ReturnType<typeof useText>;
   interfaceErrorKeys: ReadonlySet<string> | undefined;
+  catalog: RendererCatalog | undefined;
+  allFields: readonly RendererField[];
 }
 
 /**
@@ -87,14 +96,18 @@ interface RenderContext {
  * grid's logical column 1 sits at the inline start (the right in RTL) while the DOM order, tab order and the deterministic
  * packer are unchanged. User-entered values are isolated (`dir="auto"`, `<bdi>`) and never translated.
  */
-export function FormRenderer({ layout, fields, values, errors = {}, interfaceErrorKeys, onChange, readOnly = false, applyRules = true, breakpoint, displayLanguage, renderRelatedList, renderDocumentCollection, groups, groupInfos, onGroupsChange }: FormRendererProps) {
+export function FormRenderer({ layout: layoutProp, fields: fieldsProp, values, errors = {}, interfaceErrorKeys, onChange, readOnly = false, applyRules = true, breakpoint, displayLanguage, renderRelatedList, renderDocumentCollection, groups, groupInfos, onGroupsChange, catalog }: FormRendererProps) {
+  // Phase C14b: the catalogue is applied per render (organization availability, derived dependent filters); never persisted.
+  const applied = useMemo(() => applyCatalog(layoutProp, fieldsProp, catalog), [layoutProp, fieldsProp, catalog]);
+  const layout = applied.layout;
+  const fields = applied.fields;
   const [ref, active] = useContainerBreakpoint<HTMLDivElement>(breakpoint);
   const preference = usePreferenceLanguage();
   const language = displayLanguage ?? defaultFormDisplayLanguage(offeredFormLanguages(layout, fields), preference, sourceLanguageOf(layout));
   const text = useMemo(() => createFormText(layout, language), [layout, language]);
   const marks = useLanguageMarks(text.region.lang);
   const t = useText();
-  const context: RenderContext = { text, marks, t, interfaceErrorKeys };
+  const context: RenderContext = { text, marks, t, interfaceErrorKeys, catalog, allFields: fields };
   const byId = new Map(fields.map((field) => [field.fieldDefinitionId, field]));
   const columns = visibleColumns(active);
   const states = ruleStatesFor(layout, fields, values, applyRules);
@@ -120,7 +133,7 @@ export function FormRenderer({ layout, fields, values, errors = {}, interfaceErr
   };
 
   const changeTop = (fieldKey: string, value: string) => {
-    const result = changeTopLevel(layout, fields, values, currentGroups, infos, fieldKey, value);
+    const result = changeTopLevel(withoutUnloadedDependencies(layout, catalog, fields, { ...values, [fieldKey]: value }), fields, values, currentGroups, infos, fieldKey, value);
     onChange?.(fieldKey, value);
     for (const cleared of result.clearedFieldKeys.filter((key) => !key.includes("["))) {
       onChange?.(cleared, "");
@@ -129,7 +142,53 @@ export function FormRenderer({ layout, fields, values, errors = {}, interfaceErr
       setGroups(result.groups);
     }
     announceCleared(result.clearedFieldKeys);
+    queueRecheck({ fieldKey, entry: null }, { ...values, [fieldKey]: value });
   };
+
+  // Phase C14b: a parent dropdown changed while its dependent children's choices are still being fetched. Nothing is cleared
+  // meanwhile; once the choices arrive the same change is applied again, so an incompatible child is cleared then (never a stored
+  // historical pair: only parents the person changed are rechecked).
+  const [rechecks, setRechecks] = useState<Recheck[]>([]);
+  const parentPending = (fieldKey: string, scopeValues: ValueMap) => {
+    const parent = fields.find((field) => field.fieldKey === fieldKey);
+    return parent !== undefined && layout.sections.some((section) => section.elements.some((element) => element.kind === "field" && element.optionDependency?.parentFieldDefinitionId === parent.fieldDefinitionId && choicesPending(catalog, element, scopeValues[fieldKey] ?? "")));
+  };
+  const scopeOf = (recheck: Recheck): ValueMap => (recheck.entry ? occurrenceScopeValues(values, currentGroups[recheck.entry.groupKey]?.[recheck.entry.index] ?? { formRecordGroupId: null, clientKey: "", values: {} }) : values);
+  function queueRecheck(recheck: Recheck, scope: ValueMap) {
+    if (catalog && parentPending(recheck.fieldKey, scope)) {
+      setRechecks((current) => [...current, recheck]);
+    }
+  }
+  useEffect(() => {
+    if (rechecks.length === 0) {
+      return;
+    }
+    const resolved = rechecks.filter((recheck) => !parentPending(recheck.fieldKey, scopeOf(recheck)));
+    if (resolved.length === 0) {
+      return;
+    }
+    setRechecks((current) => current.filter((recheck) => !resolved.includes(recheck)));
+    for (const recheck of resolved) {
+      if (recheck.entry) {
+        const section = layout.sections.find((candidate) => candidate.repeat && (groupKeyFor(infos, candidate.repeat.groupDefinitionId) ?? candidate.repeat.groupDefinitionId) === recheck.entry!.groupKey);
+        const entry = currentGroups[recheck.entry.groupKey]?.[recheck.entry.index];
+        if (section && entry) {
+          const result = changeInOccurrence(layout, section, fields, values, currentGroups, recheck.entry.groupKey, recheck.entry.index, recheck.fieldKey, entry.values[recheck.fieldKey] ?? "");
+          setGroups(result.groups);
+          announceCleared(result.clearedFieldKeys);
+        }
+      } else {
+        const result = changeTopLevel(layout, fields, values, currentGroups, infos, recheck.fieldKey, values[recheck.fieldKey] ?? "");
+        for (const cleared of result.clearedFieldKeys.filter((key) => !key.includes("["))) {
+          onChange?.(cleared, "");
+        }
+        if (result.groups !== currentGroups && result.clearedFieldKeys.some((key) => key.includes("["))) {
+          setGroups(result.groups);
+        }
+        announceCleared(result.clearedFieldKeys);
+      }
+    }
+  }, [catalog, rechecks]);
 
   return (
     <RegionLanguageContext.Provider value={text.region.lang}>
@@ -137,6 +196,13 @@ export function FormRenderer({ layout, fields, values, errors = {}, interfaceErr
       <p className="sr-only" aria-live="polite" role="status" lang={marks.interfaceLanguage} dir="ltr">
         {announcement}
       </p>
+      {catalog?.integrityUnverifiedTypes && catalog.integrityUnverifiedTypes.length > 0 ? (
+        <div lang={marks.interfaceLanguage} dir={languageDirection(marks.interfaceLanguage)} data-catalog-unverified>
+          <StatusMessage tone="warning" announce={false}>
+            {t("formRenderer.catalog.unverified")}
+          </StatusMessage>
+        </div>
+      ) : null}
       {layout.sections.map((section) => {
         if (section.repeat) {
           const groupKey = groupKeyFor(infos, section.repeat.groupDefinitionId) ?? section.repeat.groupDefinitionId;
@@ -163,9 +229,16 @@ export function FormRenderer({ layout, fields, values, errors = {}, interfaceErr
                 }
               }}
               onFieldChange={(index, fieldKey, value) => {
-                const result = changeInOccurrence(layout, section, fields, values, currentGroups, groupKey, index, fieldKey, value);
+                const scope = occurrenceScopeValues(values, { ...(currentGroups[groupKey]?.[index] ?? { formRecordGroupId: null, clientKey: "", values: {} }), values: { ...(currentGroups[groupKey]?.[index]?.values ?? {}), [fieldKey]: value } });
+                const provisional = withoutUnloadedDependencies(layout, catalog, fields, scope);
+                const provisionalSection = provisional.sections.find((candidate) => candidate.sectionKey === section.sectionKey) ?? section;
+                const result = changeInOccurrence(provisional, provisionalSection, fields, values, currentGroups, groupKey, index, fieldKey, value);
                 setGroups(result.groups);
                 announceCleared(result.clearedFieldKeys);
+                const entry = result.groups[groupKey]?.[index];
+                if (entry) {
+                  queueRecheck({ fieldKey, entry: { groupKey, index } }, occurrenceScopeValues(values, entry));
+                }
               }}
               renderRelatedList={renderRelatedList}
               renderDocumentCollection={renderDocumentCollection}
@@ -188,7 +261,7 @@ export function FormRenderer({ layout, fields, values, errors = {}, interfaceErr
             <div className={`grid ${gapClass[section.layout?.columnGap ?? "medium"]}`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={active}>
               {cells.map((cell) => (
                 <div key={elementKey(cell.element)} className="min-w-0" style={{ gridColumn: `${cell.column} / span ${cell.span}`, gridRow: cell.row }} data-field-key={fieldKeyOfCell(cell.element, byId)}>
-                  {renderElement(cell.element, byId, values, values, (key) => errorFor(errors, key, key, context), changeTop, readOnly, states, renderRelatedList, renderDocumentCollection, context)}
+                  {renderElement(cell.element, byId, values, values, (key) => errorFor(errors, key, key, context), changeTop, readOnly, states, renderRelatedList, renderDocumentCollection, context, null)}
                 </div>
               ))}
             </div>
@@ -360,7 +433,7 @@ function RepeatingSectionView({
                 <div className={`grid ${gapClass[section.layout?.columnGap ?? "medium"]}`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} data-breakpoint={active}>
                   {cells.map((cell) => (
                     <div key={elementKey(cell.element)} className="min-w-0" style={{ gridColumn: `${cell.column} / span ${cell.span}`, gridRow: cell.row }} data-field-key={entryFieldKeyOfCell(cell.element, byId, groupKey, index)}>
-                      {renderElement(cell.element, byId, scopeValues, entry.values, (key) => errorFor(errors, occurrenceErrorKey(groupKey, index, key), key, context), (key, value) => onFieldChange(index, key, value), readOnly, states, renderRelatedList, renderDocumentCollection, context)}
+                      {renderElement(cell.element, byId, scopeValues, entry.values, (key) => errorFor(errors, occurrenceErrorKey(groupKey, index, key), key, context), (key, value) => onFieldChange(index, key, value), readOnly, states, renderRelatedList, renderDocumentCollection, context, entry.formRecordGroupId)}
                     </div>
                   ))}
                 </div>
@@ -374,7 +447,7 @@ function RepeatingSectionView({
           <Button
             variant="secondary"
             onClick={() => {
-              const entry = newOccurrence(section, fields);
+              const entry = newOccurrence(section, fields, context.catalog, values);
               focusKey.current = entry.clientKey;
               onEntriesChange([...entries, entry], said(t("formRenderer.entries.added", { title: sentinel(), number: entries.length + 1 })));
             }}
@@ -403,6 +476,7 @@ function renderElement(
   renderRelatedList: FormRendererProps["renderRelatedList"],
   renderDocumentCollection: FormRendererProps["renderDocumentCollection"],
   context: RenderContext,
+  groupId: string | null,
 ): ReactNode {
   const { text, marks, t } = context;
   if (element.kind === "relatedFormList") {
@@ -424,8 +498,12 @@ function renderElement(
     return null;
   }
   const parent = element.optionFilter ? byId.get(element.optionFilter.parentFieldDefinitionId) : undefined;
+  const statuses = context.catalog ? cellStatuses(context.catalog, groupId, field.fieldKey) : undefined;
+  const parentWire = parent ? (scopeValues[parent.fieldKey] ?? "") : undefined;
   return (
     <FieldControl
+      statuses={statuses && Object.keys(statuses).length > 0 ? statuses : undefined}
+      loadingChoices={choicesPending(context.catalog, element, parentWire)}
       element={element}
       field={field}
       value={ownValues[field.fieldKey] ?? ""}
@@ -456,6 +534,8 @@ export function FieldControl({
   parentLabel,
   parentShown,
   text: givenText,
+  statuses,
+  loadingChoices,
 }: {
   element: FieldElement;
   field: RendererField;
@@ -470,6 +550,10 @@ export function FieldControl({
   parentShown?: ShownText | undefined;
   /** The form's text resolver (C14); omitted outside a FormRenderer: the element's source texts are shown. */
   text?: FormTextResolver | undefined;
+  /** Phase C14b: the server's availability statuses of this cell's stored options (option key → status). */
+  statuses?: CellStatuses | undefined;
+  /** Phase C14b: the dependent choices for the parent's current selection are being fetched. */
+  loadingChoices?: boolean | undefined;
 }) {
   const text = givenText ?? createFormText(SOURCE_ONLY_LAYOUT, "en");
   const marks = useLanguageMarks(text.region.lang);
@@ -488,11 +572,11 @@ export function FieldControl({
   // A placeholder is an attribute (it cannot carry its own lang); the text shown follows the §4F chain.
   const placeholder = shownPlaceholder?.text || undefined;
   if (readOnly) {
-    return <ReadOnlyValue label={marks.content(shownLabel)} value={valueNode(field, value, element, text, marks, t)} helpText={shownHelp ? marks.content(shownHelp) : undefined} encrypted={encrypted} />;
+    return <ReadOnlyValue label={marks.content(shownLabel)} value={valueNode(field, value, element, text, marks, t, statuses)} helpText={shownHelp ? marks.content(shownHelp) : undefined} encrypted={encrypted} />;
   }
   if (element.readOnly) {
     // The designer made this field read-only: the value is shown but cannot be edited, and the server refuses any change.
-    return <ReadOnlyValue label={marks.content(shownLabel)} value={valueNode(field, value, element, text, marks, t)} helpText={shownHelp ? marks.content(shownHelp) : undefined} encrypted={encrypted} locked />;
+    return <ReadOnlyValue label={marks.content(shownLabel)} value={valueNode(field, value, element, text, marks, t, statuses)} helpText={shownHelp ? marks.content(shownHelp) : undefined} encrypted={encrypted} locked />;
   }
   switch (field.fieldDataType) {
     case "String":
@@ -503,9 +587,9 @@ export function FieldControl({
         <TextInput {...common} {...USER_TEXT_ATTRIBUTES} type="text" value={value} placeholder={placeholder} maxLength={element.validation?.maxLength ?? 4000} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
       );
     case "Integer":
-      return <TextInput {...common} lang="" dir="ltr" type="text" inputMode="numeric" pattern="-?[0-9]*" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
     case "Decimal":
-      return <TextInput {...common} lang="" dir="ltr" type="text" inputMode="decimal" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
+      // Phase C14b (§11 #44): typed in the effective number preset, strictly; the wire value stays invariant.
+      return <NumberControl common={common} kind={field.fieldDataType} placeholder={placeholder} value={value} onChange={onChange} />;
     case "Date":
       return <TextInput {...common} type="date" value={value} min={element.validation?.minDate} max={element.validation?.maxDate} onChange={(event) => onChange(event.target.value)} />;
     case "DateTime":
@@ -517,9 +601,9 @@ export function FieldControl({
       return <Checkbox label={label} helpText={helpText || note ? asUiText(<>{helpText ? marks.content(shownHelp) : null}{helpText && note ? " " : null}{note ? marks.ui(t("formRenderer.field.encryptedNote")) : null}</>) : undefined} error={error} required={isRequired} disabled={readOnly} checked={value === "true"} onCheckedChange={(checked) => onChange(checked ? "true" : "false")} />;
     case "Option":
       return field.optionSelectionMode === "Multiple" ? (
-        <MultiSelectControl element={element} field={field} value={value} label={marks.content(shownLabel)} helpText={shownHelp ? marks.content(shownHelp) : undefined} note={note} error={error} required={isRequired} onChange={onChange} parentValue={parentValue} parent={parent} text={text} marks={marks} />
+        <MultiSelectControl element={element} field={field} value={value} label={marks.content(shownLabel)} helpText={shownHelp ? marks.content(shownHelp) : undefined} note={note} error={error} required={isRequired} onChange={onChange} parentValue={parentValue} parent={parent} text={text} marks={marks} statuses={statuses} loadingChoices={loadingChoices} />
       ) : (
-        <SingleSelectControl element={element} field={field} value={value} common={common} shownLabel={shownLabel} onChange={onChange} parentValue={parentValue} parent={parent} text={text} marks={marks} />
+        <SingleSelectControl element={element} field={field} value={value} common={common} shownLabel={shownLabel} onChange={onChange} parentValue={parentValue} parent={parent} text={text} marks={marks} statuses={statuses} loadingChoices={loadingChoices} />
       );
     default:
       return null;
@@ -534,7 +618,7 @@ function choiceNode(choice: ChoiceOption, parent: ShownText | undefined, marks: 
   if (!choice.isActive) {
     return (
       <>
-        {shownLabel} {marks.ui(t("formRenderer.choices.noLongerAvailable"))}
+        {shownLabel} {marks.ui(unavailableNotice(choice, t))}
       </>
     );
   }
@@ -561,7 +645,7 @@ function portalOption(choice: ChoiceOption, parent: ShownText | undefined, regio
   let notice: ReactNode = null;
   let noticeText = "";
   if (!choice.isActive) {
-    noticeText = t("formRenderer.choices.noLongerAvailable");
+    noticeText = unavailableNotice(choice, t);
     // Always marked: the Radix trigger shows the item's text without the item's lang (m1).
     notice = <span lang={interfaceLanguage} dir={languageDirection(interfaceLanguage)}>{noticeText}</span>;
   } else if (choice.allowedByParent === false) {
@@ -581,20 +665,29 @@ function portalOption(choice: ChoiceOption, parent: ShownText | undefined, regio
   };
 }
 
+/** The interface-language notice of a choice that cannot be chosen, by its reason (Phase C14b). */
+function unavailableNotice(choice: ChoiceOption, t: ReturnType<typeof useText>): string {
+  return choice.unavailableReason === "DisabledByOrganization" ? t("formRenderer.choices.disabledByOrganization") : t("formRenderer.choices.noLongerAvailable");
+}
+
 /** Whether a choice label needs a node (another language, or an interface-language notice) rather than plain region text. */
 function needsMarking(choice: ChoiceOption, regionLanguage: string): boolean {
   return !choice.isActive || choice.allowedByParent === false || (choice.shown !== undefined && choice.shown.lang !== regionLanguage);
 }
 
-function SingleSelectControl({ element, field, value, common, shownLabel, onChange, parentValue, parent, text, marks }: { element: FieldElement; field: RendererField; value: string; common: Omit<React.ComponentProps<typeof Select>, "value" | "onValueChange" | "options">; shownLabel: ShownText; onChange: (value: string) => void; parentValue: string | undefined; parent: ShownText | undefined; text: FormTextResolver; marks: Marks }) {
+function SingleSelectControl({ element, field, value, common, shownLabel, onChange, parentValue, parent, text, marks, statuses, loadingChoices }: { element: FieldElement; field: RendererField; value: string; common: Omit<React.ComponentProps<typeof Select>, "value" | "onValueChange" | "options">; shownLabel: ShownText; onChange: (value: string) => void; parentValue: string | undefined; parent: ShownText | undefined; text: FormTextResolver; marks: Marks; statuses?: CellStatuses | undefined; loadingChoices?: boolean | undefined }) {
   const t = useText();
-  const choices = dependentChoicesFor(element, field, value ? [value] : [], parentValue, text);
-  const hint = parentValue !== undefined && parentValue === "" && element.optionFilter ? (parent ? marks.uiWith(t("formRenderer.choices.dependOn", { parent: sentinel() }), parent) : marks.ui(t("formRenderer.choices.dependOnAnother"))) : null;
+  const choices = dependentChoicesFor(element, field, value ? [value] : [], parentValue, text, statuses);
+  const dependentHint = parentValue !== undefined && parentValue === "" && element.optionFilter ? (parent ? marks.uiWith(t("formRenderer.choices.dependOn", { parent: sentinel() }), parent) : marks.ui(t("formRenderer.choices.dependOnAnother"))) : null;
+  const selected = value ? choices.find((choice) => choice.optionKey === value) : undefined;
+  const historical = selected !== undefined && (!selected.isActive || selected.allowedByParent === false);
+  const hint = loadingChoices ? marks.ui(t("formRenderer.choices.loading")) : historical ? marks.ui(t("formRenderer.choices.historicalInstruction")) : dependentHint;
   const note = common.note || hint ? asUiText(<>{common.note}{common.note && hint ? " " : null}{hint}</>) : undefined;
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1" data-availability={historical ? (selected?.unavailableReason ?? "IncompatibleWithParent") : undefined}>
       <Select
         {...common}
+        disabled={common.disabled || loadingChoices === true}
         note={note}
         placeholder={t("formRenderer.choices.placeholder")}
         value={value || undefined}
@@ -613,12 +706,15 @@ function SingleSelectControl({ element, field, value, common, shownLabel, onChan
 }
 
 /** Multi-select dropdown as an accessible group of checkboxes: every option is a real, labelled control with an obvious checked state. */
-function MultiSelectControl({ element, field, value, label, helpText, note, error, required, onChange, parentValue, parent, text, marks }: { element: FieldElement; field: RendererField; value: string; label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean | undefined; onChange: (value: string) => void; parentValue: string | undefined; parent: ShownText | undefined; text: FormTextResolver; marks: Marks }) {
+function MultiSelectControl({ element, field, value, label, helpText, note: givenNote, error, required, onChange, parentValue, parent, text, marks, statuses, loadingChoices }: { element: FieldElement; field: RendererField; value: string; label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean | undefined; onChange: (value: string) => void; parentValue: string | undefined; parent: ShownText | undefined; text: FormTextResolver; marks: Marks; statuses?: CellStatuses | undefined; loadingChoices?: boolean | undefined }) {
   useFormatter();
   const t = useText();
   const id = useId();
   const selected = splitSelection(value);
-  const choices = dependentChoicesFor(element, field, selected, parentValue, text);
+  const choices = dependentChoicesFor(element, field, selected, parentValue, text, statuses);
+  const historical = choices.some((choice) => selected.includes(choice.optionKey) && (!choice.isActive || choice.allowedByParent === false));
+  const extra = loadingChoices ? marks.ui(t("formRenderer.choices.loading")) : historical ? marks.ui(t("formRenderer.choices.historicalInstruction")) : null;
+  const note = givenNote || extra ? asUiText(<>{givenNote}{givenNote && extra ? " " : null}{extra}</>) : undefined;
   const order = new Map(choices.map((choice, index) => [choice.optionKey, index]));
   const toggle = (key: string, checked: boolean) => {
     const next = checked ? [...new Set([...selected, key])] : selected.filter((candidate) => candidate !== key);
@@ -633,7 +729,7 @@ function MultiSelectControl({ element, field, value, label, helpText, note, erro
       </legend>
       {choices.length === 0 ? <p className="text-sm text-muted">{marks.ui(t("formRenderer.choices.none"))}</p> : null}
       {choices.map((choice) => (
-        <Checkbox key={choice.optionKey} label={needsMarking(choice, text.region.lang) ? asUiText(choiceNode(choice, parent, marks, t)) : choice.label} checked={selected.includes(choice.optionKey)} onCheckedChange={(checked) => toggle(choice.optionKey, checked)} />
+        <Checkbox key={choice.optionKey} label={needsMarking(choice, text.region.lang) ? asUiText(choiceNode(choice, parent, marks, t)) : choice.label} checked={selected.includes(choice.optionKey)} disabled={loadingChoices === true || ((!choice.isActive || choice.allowedByParent === false) && !selected.includes(choice.optionKey))} onCheckedChange={(checked) => toggle(choice.optionKey, checked)} />
       ))}
       {helpText ? (
         <p id={`${id}-help`} className={helpTextClass}>
@@ -684,27 +780,35 @@ export function displayValue(field: RendererField, value: string | undefined, el
   }
   if (field.fieldDataType === "Option") {
     return selectionParts(element, field, value, text)
-      .map((part) => (part.isActive ? part.label : `${part.label} ${tText("formRenderer.choices.noLongerAvailable")}`))
+      .map((part) => {
+        const notice = partNotice(part);
+        return notice ? `${part.label} ${notice}` : part.label;
+      })
       .join(", ");
   }
   return value;
 }
 
 /** A stored value as a language-marked, bidi-isolated node for the read-only view. */
-function valueNode(field: RendererField, value: string, element: FieldElement, text: FormTextResolver, marks: Marks, t: ReturnType<typeof useText>): ReactNode {
+function valueNode(field: RendererField, value: string, element: FieldElement, text: FormTextResolver, marks: Marks, t: ReturnType<typeof useText>, statuses?: CellStatuses): ReactNode {
   if (value === "") {
     return "";
   }
   if (field.fieldDataType === "Option") {
-    const parts = selectionParts(element, field, value, text);
-    if (parts.every((part) => part.isActive && (!part.shown || part.shown.lang === text.region.lang))) {
+    const parts = selectionParts(element, field, value, text, statuses);
+    if (parts.every((part) => part.isActive && !part.incompatibleWithParent && (!part.shown || part.shown.lang === text.region.lang))) {
       return parts.map((part) => part.label).join(", "); // all in the region's language: one plain text
     }
     return parts.map((part, index) => (
       <span key={part.optionKey}>
         {index > 0 ? ", " : null}
         {part.shown ? marks.content(part.shown) : <UserValue>{part.label}</UserValue>}
-        {part.isActive ? null : <> {marks.ui(t("formRenderer.choices.noLongerAvailable"))}</>}
+        {partNotice(part) ? (
+          <span data-availability={part.unavailableReason ?? (part.incompatibleWithParent ? "IncompatibleWithParent" : "DeactivatedByDesigner")}>
+            {" "}
+            {marks.ui(partNotice(part))}
+          </span>
+        ) : null}
       </span>
     ));
   }
@@ -752,6 +856,46 @@ export function fromLocalDateTimeInput(local: string, timeZone: string): LocalEn
     return { kind: "ok", wire: toWire(result.instant) };
   }
   return result.kind === "gap" ? { kind: "gap" } : { kind: "ambiguous", earlier: toWire(result.earlier), later: toWire(result.later) };
+}
+
+/** A parent dropdown change whose dependent choices were still being fetched (Phase C14b). */
+type Recheck = { fieldKey: string; entry: { groupKey: string; index: number } | null };
+
+/**
+ * Integer and decimal input in the effective number preset (Phase C14b, OD-C14b-7, §11 #44): the person types `1 234,5` in fr-CA
+ * or `1,234.5` in en-CA; the value handed on is the invariant wire form (`1234.5`). Input that the preset cannot read strictly —
+ * including an ambiguous `1,234` — is handed on unchanged, so validation names it and nothing is reinterpreted. A stored value is
+ * shown with the preset's decimal separator and no grouping, so the text always parses back to the same number.
+ */
+function NumberControl({ common, kind, value, placeholder, onChange }: { common: { label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean; disabled: boolean }; kind: "Integer" | "Decimal"; value: string; placeholder: string | undefined; onChange: (value: string) => void }) {
+  const { settings } = useFormatter();
+  const locale = settings.numberLocale;
+  const [text, setText] = useState(() => formatNumberForInput(value, locale));
+  const parsed = parseLocaleNumber(text, locale, kind);
+  const represents = parsed.ok ? sameInvariantNumber(parsed.value, value) || (parsed.value === "" && value === "") : text === value;
+  useEffect(() => {
+    if (!represents) {
+      setText(formatNumberForInput(value, locale));
+    }
+  }, [value, locale]);
+  return (
+    <TextInput
+      {...common}
+      lang=""
+      dir="ltr"
+      type="text"
+      inputMode={kind === "Integer" ? "numeric" : "decimal"}
+      autoComplete="off"
+      placeholder={placeholder}
+      value={represents ? text : formatNumberForInput(value, locale)}
+      onChange={(event) => {
+        const next = event.target.value;
+        setText(next);
+        const result = parseLocaleNumber(next, locale, kind);
+        onChange(result.ok ? result.value : next);
+      }}
+    />
+  );
 }
 
 function DateTimeControl({ common, value, onChange, language, marks }: { common: { label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean; disabled: boolean }; value: string; onChange: (value: string) => void; language: string; marks: Marks }) {

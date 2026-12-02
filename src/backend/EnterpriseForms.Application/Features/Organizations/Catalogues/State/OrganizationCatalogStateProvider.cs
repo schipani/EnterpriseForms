@@ -86,6 +86,9 @@ public sealed class OrganizationCatalogStateProvider(
 
     public const string MismatchCode = "CATALOG_DIGEST_MISMATCH";
 
+    /// <summary>The observed digest reported when the rows cannot even be encoded (malformed rows): 64 zero hex digits, never a real digest.</summary>
+    public const string UnencodableDigest = "0000000000000000000000000000000000000000000000000000000000000000";
+
     /// <summary>The pure per-head verification rule (exposed for tests).</summary>
     public static List<VerifiedHead> Verify(IReadOnlyList<string> keys, AuthorityCatalogHeads heads, OrganizationCatalogRows rows, ReferenceCatalogSnapshot reference)
     {
@@ -147,7 +150,7 @@ public sealed class OrganizationCatalogStateProvider(
         {
             // Independent intake (Authority audit stream); the Authority marks the head RecoveryBlocked. Best effort: the head is
             // already unverified for this request either way.
-            await authority.ReportIntegrityMismatchAsync(null, new ReportOrganizationCatalogMismatchRequest(organizationId, head.HeadKey, head.Head.HeadRevision, head.ObservedDigestHex, MismatchCode), cancellationToken).ConfigureAwait(false);
+            await authority.ReportIntegrityMismatchAsync(new ReportOrganizationCatalogMismatchRequest(organizationId, head.HeadKey, head.Head.HeadRevision, head.ObservedDigestHex ?? UnencodableDigest, MismatchCode), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {

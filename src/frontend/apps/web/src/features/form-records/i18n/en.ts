@@ -404,4 +404,5 @@ export const en = {
   "formRecords.restore.exclusion.sharing": "Sharing, access and ownership stay as they are now.",
   "formRecords.restore.exclusion.status": "The record's status stays Draft.",
   "formRecords.restore.exclusion.protection": "Values are stored under the form's current protection settings, not the settings used when the version was saved.",
+  "formRecords.edit.catalogRetry": "Save again",
 } as const satisfies Catalog;

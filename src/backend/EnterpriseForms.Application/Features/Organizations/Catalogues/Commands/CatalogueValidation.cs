@@ -39,9 +39,15 @@ public static class CatalogueValidation
     {
         ArgumentNullException.ThrowIfNull(violation);
         var status = OrganizationCatalogErrorCodes.HttpStatusByCode.GetValueOrDefault(violation.Code, 422);
-        return new BusinessException(violation.Code, status, "the catalogue change violates an organization rule")
+        return violation.Code switch
         {
-            Reason = violation.CatalogTypeKey is null ? null : ErrorReason.Of("CATALOG_TYPE").Code("catalogTypeKey", violation.CatalogTypeKey),
+            CatalogRuleCodes.CatalogWouldBeEmpty => new BusinessException(OrganizationCatalogErrorCodes.CatalogWouldBeEmpty, status, "a mandatory catalogue would have no enabled entry"),
+            CatalogRuleCodes.OrganizationDefaultDisabled => new BusinessException(OrganizationCatalogErrorCodes.OrganizationDefaultDisabled, status, "an organization default would be disabled without a replacement"),
+            CatalogRuleCodes.FallbackLanguageRequired => new BusinessException(OrganizationCatalogErrorCodes.FallbackLanguageRequired, status, "English is the translation fallback and stays enabled"),
+            CatalogRuleCodes.DefaultRegionMismatch => new BusinessException(OrganizationCatalogErrorCodes.DefaultRegionMismatch, status, "the default region does not contain the default country"),
+            CatalogRuleCodes.DependencyCycle => new BusinessException(OrganizationCatalogErrorCodes.DependencyCycle, status, "the dependencies would form a cycle"),
+            CatalogRuleCodes.DependencyScopeInvalid => new BusinessException(OrganizationCatalogErrorCodes.DependencyScopeInvalid, status, "a dependency links items outside its scope"),
+            _ => new BusinessException(OrganizationCatalogErrorCodes.PolicyReferenceInvalid, 422, "a policy reference does not match its catalogue type"),
         };
     }
 

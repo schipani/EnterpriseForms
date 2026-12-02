@@ -10,6 +10,7 @@ using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Organizations;
 using EnterpriseForms.Integrity.Catalogs;
 using AuthorityKinds = EnterpriseForms.Application.Common.Authority.OrganizationCatalogCommandKinds;
+using Codes = EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions.OrganizationCatalogErrorCodes;
 
 namespace EnterpriseForms.Application.Features.Organizations;
 
@@ -86,28 +87,27 @@ public sealed class RegionalSettingsHandlers(
             { } id when id == Guid.Empty => null,
             { } id => id,
         };
-        foreach (var (type, key, code) in new[]
+        foreach (var (type, key) in new[]
                  {
-                     (CatalogTypeKeys.Country, request.DefaultCountryCode, "INVALID_COUNTRY"), (CatalogTypeKeys.TimeZone, request.DefaultIanaTimeZoneId, "INVALID_TIME_ZONE"),
-                     (CatalogTypeKeys.Language, request.DefaultLanguageCode, "INVALID_LANGUAGE"), (CatalogTypeKeys.DateFormat, request.DefaultDateFormatPresetKey, "INVALID_DATE_FORMAT"),
-                     (CatalogTypeKeys.NumberFormat, request.DefaultNumberFormatPresetKey, "INVALID_NUMBER_FORMAT"),
+                     (CatalogTypeKeys.Country, request.DefaultCountryCode), (CatalogTypeKeys.TimeZone, request.DefaultIanaTimeZoneId), (CatalogTypeKeys.Language, request.DefaultLanguageCode),
+                     (CatalogTypeKeys.DateFormat, request.DefaultDateFormatPresetKey), (CatalogTypeKeys.NumberFormat, request.DefaultNumberFormatPresetKey),
                  })
         {
             if (reference.FindByKey(type, key) is null)
             {
-                throw new BusinessException(code, 422, "a default is not in the catalogue (Europe is a region: choose a country)");
+                throw UnknownDefault(type);
             }
 
             // Every default must be globally active and enabled for the organization (§4G; PG-043 "Cannot set disabled default").
             if (!state.ResolveReferenceEntry(type, key).IsAvailable)
             {
-                throw new BusinessException(Catalogues.Abstractions.OrganizationCatalogErrorCodes.OrganizationDefaultDisabled, 422, "a default is not available for the organization") { Reason = ErrorReason.Of("CATALOG_TYPE").Code("catalogTypeKey", type) };
+                throw new BusinessException(Codes.OrganizationDefaultDisabled, 422, "a default is not available for the organization");
             }
         }
 
         if (region is { } r && (reference.Find(CatalogTypeKeys.Region, r) is null || state.IsDisabled(CatalogTypeKeys.Region, r)))
         {
-            throw new BusinessException(Catalogues.Abstractions.OrganizationCatalogErrorCodes.OrganizationDefaultDisabled, 422, "the default region is not available for the organization") { Reason = ErrorReason.Of("CATALOG_TYPE").Code("catalogTypeKey", CatalogTypeKeys.Region) };
+            throw new BusinessException(Codes.OrganizationDefaultDisabled, 422, "the default region is not available for the organization");
         }
 
         var after = new CatalogDefaults(request.DefaultCountryCode, region, request.DefaultIanaTimeZoneId, request.DefaultLanguageCode, request.DefaultDateFormatPresetKey, request.DefaultNumberFormatPresetKey);
@@ -126,6 +126,15 @@ public sealed class RegionalSettingsHandlers(
             reason, expected,
             [new CatalogueAuditEntry(AuditActions.OrganizationSettingsUpdated, "organization regional defaults updated", CataloguePolicyHandlers.SettingsAudit(reference, before, after, state.Rows.Setting), "organization_settings", state.Rows.Setting?.OrganizationSettingId)]);
     }
+
+    private static BusinessException UnknownDefault(string type) => type switch
+    {
+        CatalogTypeKeys.Country => new BusinessException("INVALID_COUNTRY", 422, "the default country is not in the catalogue (Europe is a region: choose a country)"),
+        CatalogTypeKeys.TimeZone => new BusinessException("INVALID_TIME_ZONE", 422, "the default time zone is not a supported IANA zone"),
+        CatalogTypeKeys.Language => new BusinessException("INVALID_LANGUAGE", 422, "the default language is not supported"),
+        CatalogTypeKeys.DateFormat => new BusinessException("INVALID_DATE_FORMAT", 422, "the default date format preset is not in the catalogue"),
+        _ => new BusinessException("INVALID_NUMBER_FORMAT", 422, "the default number format preset is not in the catalogue"),
+    };
 
     public static OrganizationSettingsResponse ToResponse(OrganizationSetting? setting) =>
         setting is null

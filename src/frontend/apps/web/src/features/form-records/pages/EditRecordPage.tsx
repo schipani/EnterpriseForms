@@ -1,6 +1,6 @@
-import { presentError, useApi } from "@enterpriseforms/app-runtime";
+import { OperationError, presentError, useApi } from "@enterpriseforms/app-runtime";
 import type { RecordProjectionResponse } from "@enterpriseforms/api-client";
-import { FormLanguageSelector, FormRenderer, UserValue, displayValue, groupPayload, SelectionText, sentinel, sourceLanguageOf, useFormDisplayLanguage, validateAll, withFragment, type ErrorMap, type FormLayout, type GroupValueMap, type RecordGroupPayload, type RendererField, type ValueMap } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, UserValue, unavailableOptionErrors, displayValue, groupPayload, SelectionText, sentinel, sourceLanguageOf, useFormDisplayLanguage, validateAll, withFragment, type ErrorMap, type FormLayout, type GroupValueMap, type RecordGroupPayload, type RendererField, type ValueMap } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
 import { ActionIcons, Button, Dialog, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import { editableTargets, layoutValues, parseProjectionLayout, toGroupInfos, toG
 import { EditLayoutNotice } from "../components/VersionLayoutNotice";
 import { invalidateRecordReadsAfterNewerRevision, recordEditQueryKey, recordSideReads } from "../components/recordCache";
 import { RegionMessage } from "../components/RegionMessage";
+import { useRecordCatalog } from "../components/useRecordCatalog";
 import { lookup, t as text, useText } from "../i18n";
 
 /** The version of the record this editing session is based on: layout, fields and values all come from it (C-31). */
@@ -70,7 +71,9 @@ export function EditRecordPage() {
   const leaving = useRef(false);
   const baseLayout = useMemo(() => (base ? parseProjectionLayout(base.projection).layout : null), [base]);
   const baseFields = useMemo(() => (base ? toRendererFields(base.projection.fields) : undefined), [base]);
-  const display = useFormDisplayLanguage(baseLayout, { fields: baseFields, requested: search.formLang });
+  // Phase C14b: organization availability, dependent choices and stored-value statuses of this edit (presentation; enforced server-side).
+  const { catalog, enabledLanguages } = useRecordCatalog(baseLayout, baseFields, values, groups, base?.projection.record);
+  const display = useFormDisplayLanguage(baseLayout, { fields: baseFields, requested: search.formLang, enabledLanguages });
   const chooseLanguage = (code: string) => void navigate({ to: "/app/records/$formRecordId/edit", params: { formRecordId }, search: { ...(code === display.defaultLanguage ? {} : { formLang: code }) } as never, replace: true });
 
   useEffect(() => {
@@ -118,7 +121,10 @@ export function EditRecordPage() {
     },
     onError: (error) => {
       const presented = presentError(error);
-      if (presented.kind === "conflict") {
+      if (presented.code === "CATALOG_POLICY_CHANGED" || presented.code === "CATALOG_POLICY_PENDING" || presented.code === "CATALOG_INTEGRITY_UNVERIFIED") {
+        // The organization's available options moved on: refresh them (the next save validates against the new policy).
+        void queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      } else if (presented.kind === "conflict") {
         // C12-VF1 F2: the saved record has moved on (someone else saved, the layout changed or it was locked). The other views of the
         // record are refreshed the next time they are shown; this editor and its unsaved changes are untouched.
         void invalidateRecordReadsAfterNewerRevision(queryClient, formRecordId);
@@ -192,7 +198,10 @@ export function EditRecordPage() {
   const lockedNow = presented?.code === "RECORD_NOT_EDITABLE";
   // Phase C9 (D9-5): a new edit layout (a version published, or the version behaviour changed) is not "someone else saved".
   const layoutChanged = presented?.code === "EDIT_LAYOUT_CHANGED";
-  const conflict = presented?.kind === "conflict" && !lockedNow && !layoutChanged;
+  // Phase C14b (OD-C14b-4, m4): the organization's catalogue policy changed or is being applied while saving. Nothing was saved; the
+  // person saves again, which is a NEW request with a new Idempotency-Key (the old key would reproduce the aborted operation).
+  const catalogRetry = presented?.code === "CATALOG_POLICY_CHANGED" || presented?.code === "CATALOG_POLICY_PENDING";
+  const conflict = presented?.kind === "conflict" && !lockedNow && !layoutChanged && !catalogRetry;
   const applyRules = data.permissions.isCompleteProjection;
   const infos = toGroupInfos(data.record.groups);
   const unresolved = report?.conflicts ?? [];
@@ -293,8 +302,10 @@ export function EditRecordPage() {
   const shownErrors: ErrorMap = { ...clientErrors };
   // Server messages are interface-language text (the error code's title): the renderer marks them with the interface language.
   const interfaceErrorKeys = new Set<string>();
-  for (const key of update.isError ? serverFieldKeys : []) {
-    shownErrors[key] = t("formRecords.edit.fieldProblem", { label: labelForKey(layout, fields, key), problem: presented?.title ?? t("formRecords.edit.notAccepted") });
+  // Phase C14b (AC-C14b-05, m2): a refusal's unavailable_options name each held value by cause; the stored value is never cleared.
+  const unavailable = update.isError && update.error instanceof OperationError ? unavailableOptionErrors(update.error.problem) : {};
+  for (const key of update.isError ? [...new Set([...serverFieldKeys, ...Object.keys(unavailable)])] : []) {
+    shownErrors[key] = t("formRecords.edit.fieldProblem", { label: labelForKey(layout, fields, key), problem: unavailable[key] ?? presented?.title ?? t("formRecords.edit.notAccepted") });
     interfaceErrorKeys.add(key);
   }
   const errorEntries = Object.entries(shownErrors).filter(([, message]) => Boolean(message));
@@ -346,6 +357,16 @@ export function EditRecordPage() {
             >
               {t("formRecords.edit.layoutChangedBody")}
             </StatusMessage>
+          ) : catalogRetry ? (
+            <StatusMessage
+              tone="warning"
+              title={presented?.title}
+              actions={
+                <Button size="sm" busy={update.isPending} onClick={submit}>
+                  {t("formRecords.edit.catalogRetry")}
+                </Button>
+              }
+            />
           ) : conflict ? (
             <StatusMessage
               tone="warning"
@@ -427,6 +448,7 @@ export function EditRecordPage() {
           ) : null}
         </div>
         <FormRenderer
+          catalog={catalog}
           layout={layout}
           fields={fields}
           values={values}

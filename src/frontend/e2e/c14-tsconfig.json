@@ -1,10 +1,10 @@
 {
-  "//": "Phase C14 browser specs: type check with `npx tsc -p e2e/c14-tsconfig.json` (the e2e folders have no project of their own).",
+  "//": "Phase C14 and C14b browser specs: type check with `npx tsc -p e2e/c14-tsconfig.json` (the e2e folders have no project of their own).",
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
     "noEmit": true,
     "allowImportingTsExtensions": false
   },
-  "include": ["c14-*.ts", "../e2e-console/c14-*.ts"]
+  "include": ["c14-*.ts", "c14b-*.ts", "../e2e-console/c14-*.ts", "../e2e-console/c14b-*.ts"]
 }

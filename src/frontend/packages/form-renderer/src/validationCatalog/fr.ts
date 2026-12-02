@@ -18,6 +18,8 @@ export const fr: ValidationTranslation = {
   boolean: "{label} doit être coché ou décoché",
   optionUnknown: "{label} doit être l'une des options proposées",
   optionUnavailable: "{label}\u00a0: l'option choisie n'est plus disponible\u202f; choisissez-en une autre",
+  optionDisabledByOrganization: "{label} : l'option choisie a été désactivée par votre organisation ; choisissez-en une autre",
+  numberAmbiguous: "{label} peut être lu comme deux nombres différents ; écrivez-le sans séparateur des milliers, ou avec un chiffre de plus après le séparateur décimal",
   dependentUnavailable: "{label}\u00a0: la sélection n'est pas offerte pour la valeur choisie dans {parent}\u202f; choisissez-en une autre",
   entriesMinimum: { one: "{title} exige au moins {count} entrée", other: "{title} exige au moins {count} entrées" },
   entriesMaximum: { one: "{title} permet au plus {count} entrée", other: "{title} permet au plus {count} entrées" },

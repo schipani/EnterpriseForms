@@ -5574,7 +5574,7 @@
         "tags": [
           "Organizations"
         ],
-        "summary": "Organization regional defaults (country, IANA time zone, language, date and number presets). Any member may read; ETag carries the revision (0 = system default, never saved).",
+        "summary": "Organization regional defaults (country, optional region, IANA time zone, language, date and number presets). Any member may read. Phase C14b: ETag carries the ORGANIZATION_DEFAULTS catalogue head revision (headRevisions lists every head a save validates against); the settings revision stays in organizationSettingRevision.",
         "operationId": "GetOrganizationSettings",
         "responses": {
           "200": {
@@ -5593,7 +5593,7 @@
         "tags": [
           "Organizations"
         ],
-        "summary": "Organization owner only (Authority manage_configuration); reason required; If-Match required (428 missing, 412 stale); values validated against the typed catalog; audited as ORGANIZATION_SETTINGS_UPDATED.",
+        "summary": "Organization owner only (Authority manage_organization_settings; the default language also manage_organization_localization). Phase C14b: an Authority-anchored ORGANIZATION_DEFAULTS head command; If-Match = that head revision (428 missing, 412 stale); expectedHeadRevisions carries the other validated heads; defaults must be enabled for the organization and the region must contain the country; optional reason; defaultRegionId absent/null keeps the stored region, the empty GUID clears it; audited as ORGANIZATION_SETTINGS_UPDATED. 409 CATALOG_POLICY_PENDING, 503 CATALOG_INTEGRITY_UNVERIFIED.",
         "operationId": "UpdateOrganizationSettings",
         "requestBody": {
           "content": {
@@ -5612,6 +5612,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrganizationSettingsResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -6313,7 +6333,7 @@
         "tags": [
           "Organizations"
         ],
-        "summary": "The organization's availability policy of one catalogue type (REGION, COUNTRY, ADMINISTRATIVE_DIVISION, TIME_ZONE, LANGUAGE, DATE_FORMAT, NUMBER_FORMAT, LIST_OPTION with optionListId, FIELD_OPTION). OrganizationOwner only (Authority manage_organization_catalog; LANGUAGE: manage_organization_localization); FIELD_OPTION covers only forms the caller may already read and adds the count of restrictions on unreadable forms. Impact counts follow D9-4. ETag = head revision.",
+        "summary": "The organization's availability policy of one catalogue type (REGION, COUNTRY, ADMINISTRATIVE_DIVISION, TIME_ZONE, LANGUAGE, DATE_FORMAT, NUMBER_FORMAT, LIST_OPTION with optionListId, FIELD_OPTION). OrganizationOwner only (Authority manage_organization_catalog; LANGUAGE: manage_organization_localization); FIELD_OPTION covers only forms the caller may already read and adds the count of restrictions on unreadable forms. Impact counts follow D9-4. ETag = head revision. Filters: search (key or label, case-insensitive), parentKey (region code for COUNTRY, country code for ADMINISTRATIVE_DIVISION), optionListId (required for LIST_OPTION), formDefinitionId (FIELD_OPTION; an unreadable form is 404 like a nonexistent one), status = Enabled | Disabled (omitted: all; any other value is 422 INVALID_REQUEST reason CATALOG_STATUS_FILTER_INVALID), languageCode (label language), cursor/pageSize (1..1000, default 500). FIELD_OPTION lists only options of the current published version (draft-only options cannot be restricted).",
         "operationId": "GetCatalogOptionPolicies",
         "parameters": [
           {
@@ -6561,6 +6581,148 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization/catalog-lists": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "The lists the OrganizationOwner governs: global (seeded) lists and the organization's own lists, each with its organization configuration (list enablement, default item; no configuration = enabled, no default) and counts. OrganizationOwner only (manage_organization_catalog). ETag = ORGANIZATION_DEFAULTS head revision (the If-Match of PUT /organization/list-configurations); listOptionPolicyRevision = LIST_OPTION head.",
+        "operationId": "GetCatalogLists",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogListsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization/list-configurations": {
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Sets one list's organization configuration: enablement and default item (an available item of an enabled list, or none). Disabling never erases item policies or changes bound fields; new bindings of a disabled list are refused. If-Match with the ORGANIZATION_DEFAULTS head revision (428/412); Idempotency-Key required; optional reason; LIST_OPTION in expectedHeadRevisions. Authority-anchored, audited (ORGANIZATION_LIST_DEFAULT_CHANGED).",
+        "operationId": "UpdateListConfiguration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateListConfigurationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogListsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11348,6 +11510,95 @@
           }
         }
       },
+      "CatalogListResponse": {
+        "required": [
+          "optionListId",
+          "optionListName",
+          "listScope",
+          "globalListKey",
+          "itemCount",
+          "isListEnabled",
+          "defaultOptionListItemId",
+          "boundFieldCount"
+        ],
+        "type": "object",
+        "properties": {
+          "optionListId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "optionListName": {
+            "type": "string"
+          },
+          "listScope": {
+            "type": "string"
+          },
+          "globalListKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "itemCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isListEnabled": {
+            "type": "boolean"
+          },
+          "defaultOptionListItemId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "boundFieldCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CatalogListsResponse": {
+        "required": [
+          "policyRevision",
+          "listOptionPolicyRevision",
+          "lists"
+        ],
+        "type": "object",
+        "properties": {
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "listOptionPolicyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogListResponse"
+            }
+          }
+        }
+      },
       "CatalogOptionPoliciesResponse": {
         "required": [
           "catalogTypeKey",
@@ -11542,6 +11793,30 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "optionListName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fieldKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fieldLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -24038,6 +24313,50 @@
           },
           "duplicateDetection": {
             "type": "boolean"
+          }
+        }
+      },
+      "UpdateListConfigurationRequest": {
+        "required": [
+          "optionListId",
+          "isListEnabled",
+          "defaultOptionListItemId"
+        ],
+        "type": "object",
+        "properties": {
+          "optionListId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isListEnabled": {
+            "type": "boolean"
+          },
+          "defaultOptionListItemId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reasonText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedHeadRevisions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
           }
         }
       },

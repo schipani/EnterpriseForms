@@ -18,6 +18,8 @@ export const pt: ValidationTranslation = {
   boolean: "{label} deve estar marcado ou desmarcado",
   optionUnknown: "{label} deve ser uma das opções listadas",
   optionUnavailable: "{label}: a opção selecionada já não está disponível; escolha outra",
+  optionDisabledByOrganization: "{label}: a opção selecionada foi desativada pela sua organização; escolha outra",
+  numberAmbiguous: "{label} pode ser lido como dois números diferentes; escreva-o sem separador de milhares ou com mais um algarismo depois do separador decimal",
   dependentUnavailable: "{label}: a seleção não está disponível para o valor escolhido em {parent}; escolha outra",
   entriesMinimum: { one: "{title} precisa de pelo menos {count} entrada", other: "{title} precisa de pelo menos {count} entradas" },
   entriesMaximum: { one: "{title} permite no máximo {count} entrada", other: "{title} permite no máximo {count} entradas" },

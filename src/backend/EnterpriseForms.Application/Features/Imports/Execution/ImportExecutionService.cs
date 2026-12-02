@@ -1006,7 +1006,7 @@ public sealed class ImportExecutionService(
                     continue;
                 }
 
-                if (command.CommandStatus == SecurityCommandStatus.Rejected && command.RejectionReasonCode == FormRecords.Values.CatalogPolicyCodes.PolicyChanged)
+                if (command.CommandStatus == SecurityCommandStatus.Rejected && FormRecords.Values.CatalogPolicyCodes.IsRetryable(command.RejectionReasonCode ?? string.Empty))
                 {
                     // Phase C14b (OD-C14b-4 A): a catalogue head the validation used advanced; nothing was registered. The job pauses and the
                     // next step validates every unregistered item again against the new state (never a per-item data error).
@@ -1023,7 +1023,7 @@ public sealed class ImportExecutionService(
             catch (AuthorityClientException ex) when (ex.ErrorCode is "STALE_AUTHORIZATION_REVISION" or "AUTHORITY_NOT_READY" && tries < 2)
             {
             }
-            catch (AuthorityClientException ex) when (ex.ErrorCode == FormRecords.Values.CatalogPolicyCodes.PolicyChanged)
+            catch (AuthorityClientException ex) when (FormRecords.Values.CatalogPolicyCodes.IsRetryable(ex.ErrorCode))
             {
                 throw await PauseAsync(context, job, FormRecords.Values.CatalogPolicyCodes.PolicyChanged, cancellationToken, status: 409).ConfigureAwait(false);
             }

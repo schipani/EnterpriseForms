@@ -31,7 +31,8 @@ export {
 } from "./layout";
 export { breakpointForWidth, effectiveSpan, explicitColumn, packElements, packVisibleElements, visibleColumns, type Breakpoint, type PackablePlacement, type PackedCell } from "./packer";
 export { messageTextFor, ruleFieldsOf, ruleStatesFor, validateElement, validateValues, valuesById, type ErrorMap, type RendererField, type RuleContext, type ValueMap } from "./validation";
-export { allowedByParent, cascadeDependentClears, choicesFor, defaultSelection, dependentChoicesFor, dependentViolation, describeSelection, initialValues, selectionParts, type ChoiceOption, type OptionSource, type SelectionPart } from "./options";
+export { allowedByParent, cascadeDependentClears, choicesFor, defaultSelection, dependentChoicesFor, dependentViolation, describeSelection, initialValues, partNotice, selectionParts, type CellStatuses, type ChoiceOption, type OptionSource, type SelectionPart } from "./options";
+export { applyCatalog, withoutUnloadedDependencies, catalogInitialValues, cellStatuses, choicesPending, dependencyRequests, optionKeysForListItems, organizationDefaultFor, unavailableOptionErrors, unavailableOptionsOf, valueStatusKey, valueStatusesOf, type DependencyRequest, type RendererCatalog, type UnavailableOptionEntry } from "./catalog";
 export {
   NATIVE_LANGUAGE_NAMES,
   completeness,
@@ -54,7 +55,7 @@ export {
 } from "./translations";
 export { sha256Hex, sourceDigest } from "./sha256";
 export { VALIDATION_CATALOGS, validationText, type ValidationMessageKey, type ValidationText } from "./validationCatalog";
-export { FormLanguageSelector, useFormDisplayLanguage, useFormDisplayLanguageState, usePreferenceLanguage, type FormDisplayLanguage } from "./FormLanguageSelector";
+export { FormLanguageSelector, enabledFormLanguages, useFormDisplayLanguage, useFormDisplayLanguageState, usePreferenceLanguage, type FormDisplayLanguage } from "./FormLanguageSelector";
 export { InterfaceLabel, RegionLanguageContext, USER_TEXT_ATTRIBUTES, UserValue, contentNode, interfaceAttributes, interfaceNode, listNode, sentinel, useLanguageMarks, useRegionMarks, withFragment } from "./languageMarks";
 export {
   changeInOccurrence,

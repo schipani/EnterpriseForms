@@ -1,5 +1,5 @@
 import { useApi } from "@enterpriseforms/app-runtime";
-import { FormLanguageSelector, FormRenderer, groupPayload, initialGroups, initialValues, tryParseLayout, useFormDisplayLanguageState, validateAll, type GroupValueMap, type RecordGroupPayload, type ValueMap } from "@enterpriseforms/form-renderer";
+import { FormLanguageSelector, FormRenderer, catalogInitialValues, groupPayload, initialGroups, initialValues, tryParseLayout, useFormDisplayLanguageState, validateAll, type GroupValueMap, type RecordGroupPayload, type ValueMap } from "@enterpriseforms/form-renderer";
 import { Button, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
@@ -8,6 +8,7 @@ import { FORM_NAME_SLOT, FormNameMessage } from "../../form-catalog";
 import { ErrorPanel } from "../../support";
 import { RegionMessage } from "../components/RegionMessage";
 import { layoutValues, toGroupInfos, toRendererFields } from "../components/recordModel";
+import { useRecordCatalog } from "../components/useRecordCatalog";
 import { useText } from "../i18n";
 
 /** PG-014 create record from the current published version; the creator becomes the owner in the authority. */
@@ -26,13 +27,18 @@ export function NewRecordPage() {
   const parsedLayout = useMemo(() => (form.data?.currentVersion ? tryParseLayout(form.data.currentVersion.layoutJson) : null), [form.data]);
   const rendererFields = useMemo(() => (form.data ? toRendererFields(form.data.fields) : undefined), [form.data]);
   // Phase C14 (OD-C14-15 B): the form display language of this view (offered from the published layout this page received).
-  const display = useFormDisplayLanguageState(parsedLayout?.ok ? parsedLayout.layout : null, rendererFields);
-  // Repeating sections start with their minimum number of entries (created once, so entries keep their identity while editing).
+  // Phase C14b: organization availability, list defaults and catalogue-dependent choices (presentation; the server enforces them).
+  const startingValues = useMemo(() => (parsedLayout?.ok && rendererFields ? initialValues(parsedLayout.layout, rendererFields) : {}), [parsedLayout, rendererFields]);
+  const { catalog, ready: catalogReady, enabledLanguages } = useRecordCatalog(parsedLayout?.ok ? parsedLayout.layout : null, rendererFields, values ?? startingValues, groups ?? {});
+  // OD-C14b-6: a language the organization disabled is not offered as a new form display language.
+  const display = useFormDisplayLanguageState(parsedLayout?.ok ? parsedLayout.layout : null, rendererFields, enabledLanguages);
+  // Repeating sections start with their minimum number of entries (created once, so entries keep their identity while editing);
+  // they wait for the organization's list defaults so new entries start with them (§4F precedence).
   useEffect(() => {
-    if (groups === null && form.data && parsedLayout?.ok) {
-      setGroups(initialGroups(parsedLayout.layout, toRendererFields(form.data.fields), toGroupInfos(form.data.groups)));
+    if (groups === null && form.data && parsedLayout?.ok && catalogReady) {
+      setGroups(initialGroups(parsedLayout.layout, toRendererFields(form.data.fields), toGroupInfos(form.data.groups), catalog, catalogInitialValues(parsedLayout.layout, toRendererFields(form.data.fields), catalog, initialValues(parsedLayout.layout, toRendererFields(form.data.fields)))));
     }
-  }, [form.data, groups, parsedLayout]);
+  }, [form.data, groups, parsedLayout, catalogReady, catalog]);
   const create = useMutation({
     mutationFn: (payload: { values: Record<string, string>; groups: RecordGroupPayload[] }) => api.records.create(formDefinitionId, { values: payload.values, ownerTeamId: null, groups: payload.groups }).then((r) => r.result),
     onSuccess: async (record) => {
@@ -59,8 +65,9 @@ export function NewRecordPage() {
     );
   }
   const fields = toRendererFields(form.data.fields);
-  // A new record starts with each dropdown's default selection; the server re-validates whatever is sent.
-  const starting = initialValues(parsed.layout, fields);
+  // A new record starts with each dropdown's default — the organization's list default when available and parent-compatible, else
+  // the form's (§4F, AC-C14b-26); nothing is stored until saved and the server re-validates whatever is sent.
+  const starting = catalogInitialValues(parsed.layout, fields, catalog, initialValues(parsed.layout, fields));
   const current = values ?? starting;
   const infos = toGroupInfos(form.data.groups);
   const currentGroups = groups ?? {};
@@ -101,6 +108,7 @@ export function NewRecordPage() {
           groups={currentGroups}
           groupInfos={infos}
           onGroupsChange={setGroups}
+          catalog={catalog}
           onChange={(key, value) => setValues((previous) => ({ ...(previous ?? starting), [key]: value }))}
           renderRelatedList={(element, text) => (
             <p className="text-sm text-muted">

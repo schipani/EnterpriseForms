@@ -18,6 +18,7 @@ using EnterpriseForms.Domain.Features.Organizations;
 using EnterpriseForms.Domain.Features.Organizations.ReferenceCatalog;
 using EnterpriseForms.Domain.Features.UserPreferences;
 using EnterpriseForms.Integrity.Catalogs;
+using Xunit;
 
 namespace EnterpriseForms.Api.ContractTests;
 
@@ -555,9 +556,10 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
         return Task.FromResult(command.View);
     }
 
-    public Task<AuthorityCatalogCommand> FinalizeCommandAsync(DelegatedUserContext? user, Guid commandId, FinalizeOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
+    public Task<AuthorityCatalogCommand> FinalizeCommandAsync(Guid commandId, FinalizeOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
     {
-        Calls.Add("finalize:" + (user is null ? "workload" : "user"));
+        Calls.Add("finalize:workload");
+        Assert.Equal(commandId, request.FinalizeMarkerCommandId);
         if (FailNextFinalize)
         {
             FailNextFinalize = false;
@@ -581,7 +583,7 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
         return Task.FromResult(command.View);
     }
 
-    public Task<AuthorityCatalogCommand> AbandonCommandAsync(DelegatedUserContext? user, Guid commandId, AbandonOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
+    public Task<AuthorityCatalogCommand> AbandonCommandAsync(Guid commandId, AbandonOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
     {
         var command = commands[commandId];
         if (command.View.CommandStateName == OrganizationCatalogCommandStates.Prepared)
@@ -597,7 +599,7 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
         return Task.FromResult(command.View);
     }
 
-    public Task<AuthorityCatalogCommand> BlockCommandAsync(DelegatedUserContext? user, Guid commandId, BlockOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
+    public Task<AuthorityCatalogCommand> BlockCommandAsync(Guid commandId, BlockOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
     {
         Calls.Add("block");
         var command = commands[commandId];
@@ -613,7 +615,7 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
     public Task<AuthorityCatalogCommand> GetCommandAsync(DelegatedUserContext? user, Guid organizationId, Guid commandId, CancellationToken cancellationToken) =>
         commands.TryGetValue(commandId, out var c) ? Task.FromResult(c.View) : throw new AuthorityClientException("NOT_REGISTERED", 404, false);
 
-    public Task<AuthorityCatalogHead> ReportIntegrityMismatchAsync(DelegatedUserContext? user, ReportOrganizationCatalogMismatchRequest request, CancellationToken cancellationToken)
+    public Task<AuthorityCatalogHead> ReportIntegrityMismatchAsync(ReportOrganizationCatalogMismatchRequest request, CancellationToken cancellationToken)
     {
         Reports.Add(request);
         var head = heads[request.OrganizationId][request.CatalogTypeKey];

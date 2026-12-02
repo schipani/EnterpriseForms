@@ -9,6 +9,7 @@ using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Organizations;
 using AuthorityKinds = EnterpriseForms.Application.Common.Authority.OrganizationCatalogCommandKinds;
+using Codes = EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions.OrganizationCatalogErrorCodes;
 
 namespace EnterpriseForms.Application.Features.Organizations.Catalogues.Commands;
 
@@ -102,7 +103,7 @@ public sealed class ListDependencyAndAffinityHandlers(
         var outcome = await executor.ExecuteAsync(context, idempotencyKey, digest, heads, (state, changeId) => Task.FromResult(PlanDependencies(context, state, changeId, request, entries, reason, expected)), cancellationToken).ConfigureAwait(false);
         if (outcome.NoChange)
         {
-            throw new BusinessException(Abstractions.OrganizationCatalogErrorCodes.CatalogNoChange, 422, "the change does not change anything");
+            throw new BusinessException(Codes.CatalogNoChange, 422, "the change does not change anything");
         }
 
         return await HandleAsync(context, new ListDependencyQuery(request.ParentOptionListId, request.ChildOptionListId, null, null, null), cancellationToken).ConfigureAwait(false);
@@ -120,20 +121,20 @@ public sealed class ListDependencyAndAffinityHandlers(
 
         if (parentList.OptionListId == childList.OptionListId)
         {
-            throw new BusinessException(Abstractions.OrganizationCatalogErrorCodes.DependencyScopeInvalid, 422, "parent and child lists must differ") { Reason = ErrorReason.Of("PARENT_AND_CHILD_SAME_LIST") };
+            throw new BusinessException(Codes.DependencyScopeInvalid, 422, "parent and child lists must differ") { Reason = ErrorReason.Of("PARENT_AND_CHILD_SAME_LIST") };
         }
 
         foreach (var e in entries)
         {
             if (state.ListOf(e.ParentOptionListItemId) != parentList.OptionListId || state.ListOf(e.ChildOptionListItemId) != childList.OptionListId)
             {
-                throw new BusinessException(Abstractions.OrganizationCatalogErrorCodes.DependencyScopeInvalid, 422, "a dependency names an item outside the map's lists");
+                throw new BusinessException(Codes.DependencyScopeInvalid, 422, "a dependency names an item outside the map's lists");
             }
         }
 
         if (reference.GlobalDependencies.Any(g => entries.Any(e => e.ParentOptionListItemId == g.ParentOptionListItemId && e.ChildOptionListItemId == g.ChildOptionListItemId)))
         {
-            throw new BusinessException(Abstractions.OrganizationCatalogErrorCodes.DependencyScopeInvalid, 422, "global dependencies are read-only") { Reason = ErrorReason.Of("GLOBAL_DEPENDENCY_READ_ONLY") };
+            throw new BusinessException(Codes.DependencyScopeInvalid, 422, "global dependencies are read-only") { Reason = ErrorReason.Of("GLOBAL_DEPENDENCY_READ_ONLY") };
         }
 
         var inMap = state.Rows.Dependencies.Where(d => state.ListOf(d.ParentOptionListItemId) == parentList.OptionListId && state.ListOf(d.ChildOptionListItemId) == childList.OptionListId).ToList();
@@ -254,7 +255,7 @@ public sealed class ListDependencyAndAffinityHandlers(
         var outcome = await executor.ExecuteAsync(context, idempotencyKey, digest, heads, (state, changeId) => Task.FromResult(PlanAffinities(context, state, changeId, request.CatalogTypeKey, entries, reason, expected)), cancellationToken).ConfigureAwait(false);
         if (outcome.NoChange)
         {
-            throw new BusinessException(Abstractions.OrganizationCatalogErrorCodes.CatalogNoChange, 422, "the change does not change anything");
+            throw new BusinessException(Codes.CatalogNoChange, 422, "the change does not change anything");
         }
 
         return await HandleAsync(context, new OptionAffinityQuery(request.CatalogTypeKey, null, null), cancellationToken).ConfigureAwait(false);

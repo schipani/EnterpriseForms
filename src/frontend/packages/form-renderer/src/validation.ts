@@ -1,4 +1,4 @@
-import { getActiveFormatter } from "@enterpriseforms/ui";
+import { getActiveFormatter, parseLocaleNumber } from "@enterpriseforms/ui";
 import type { FieldElement, FormLayout } from "./layout";
 import { choicesFor, dependentViolation } from "./options";
 import { evaluateRuleStates, splitSelection, type FieldRuleState, type RuleField } from "./rules";
@@ -14,7 +14,13 @@ export interface RendererField {
   applicationEncrypted?: boolean;
   /** Dropdowns: "Single" (default) or "Multiple". Permanent for the field. */
   optionSelectionMode?: string;
-  options: Array<{ fieldOptionId: string; optionKey: string; optionDisplayText: string; optionSortOrder: number; isActive: boolean }>;
+  /**
+   * Phase C14b: `optionListItemId` links a copied option to its list item (copy-on-bind, §3.4); `organizationDisabled` marks an
+   * option the organization disabled (its `isActive` is then false: kept on stored values, never offered anew).
+   */
+  options: Array<{ fieldOptionId: string; optionKey: string; optionDisplayText: string; optionSortOrder: number; isActive: boolean; optionListItemId?: string | null | undefined; organizationDisabled?: boolean | undefined }>;
+  /** Phase C14b: the organization or global list this dropdown is bound to (catalogue-dependent dropdowns and list defaults). */
+  optionListId?: string | null | undefined;
   /** Fields of a repeating section (Phase C3): one value per entry. Permanent for the field. */
   groupDefinitionId?: string | null | undefined;
 }
@@ -171,13 +177,14 @@ function validateOne(element: FieldElement, field: RendererField, raw: string, m
     }
     case "Integer": {
       if (!INTEGER.test(raw)) {
-        return say("wholeNumber");
+        // Phase C14b (§11 #44): an input the number preset cannot read unambiguously is named as such, never reinterpreted.
+        return isAmbiguousNumber(raw, "Integer") ? say("numberAmbiguous") : say("wholeNumber");
       }
       return range(Number(raw), rules, say);
     }
     case "Decimal": {
       if (!DECIMAL.test(raw)) {
-        return say("decimal");
+        return isAmbiguousNumber(raw, "Decimal") ? say("numberAmbiguous") : say("decimal");
       }
       return range(Number(raw), rules, say);
     }
@@ -208,6 +215,9 @@ function validateOne(element: FieldElement, field: RendererField, raw: string, m
         if (!catalog.has(key)) {
           return say("optionUnknown");
         }
+        if (catalog.get(key)!.organizationDisabled === true) {
+          return say("optionDisabledByOrganization");
+        }
         if (!catalog.get(key)!.isActive || choices.find((choice) => choice.optionKey === key)?.isActive === false) {
           return say("optionUnavailable");
         }
@@ -217,6 +227,12 @@ function validateOne(element: FieldElement, field: RendererField, raw: string, m
     default:
       return undefined;
   }
+}
+
+/** Whether a value that is not an invariant number is text the effective number preset reads as ambiguous (`1,234`). */
+function isAmbiguousNumber(raw: string, kind: "Integer" | "Decimal"): boolean {
+  const parsed = parseLocaleNumber(raw, getActiveFormatter().settings.numberLocale, kind);
+  return !parsed.ok && parsed.problem === "ambiguous";
 }
 
 function range(value: number, rules: NonNullable<FieldElement["validation"]>, say: Messages["say"]): string | undefined {

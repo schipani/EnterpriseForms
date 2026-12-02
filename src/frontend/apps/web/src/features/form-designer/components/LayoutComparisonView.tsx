@@ -76,6 +76,7 @@ function ChangeItem({ change }: { change: LayoutChangeResponse }) {
         <span className="break-words font-medium">{change.label}</span>
         <Badge tone="neutral">{targetName(change.target, t)}</Badge>
         {change.changeType === "Moved" ? <Badge tone="neutral">{t("designer.compare.moved")}</Badge> : null}
+        {change.changeType === "Annotated" ? <Badge tone="warning">{t("designer.compare.annotated")}</Badge> : null}
         {change.sectionTitle && change.target !== "Section" ? <span className="text-sm text-muted">{t("designer.compare.inSection", { section: change.sectionTitle })}</span> : null}
       </div>
       {change.details.length > 0 ? (
