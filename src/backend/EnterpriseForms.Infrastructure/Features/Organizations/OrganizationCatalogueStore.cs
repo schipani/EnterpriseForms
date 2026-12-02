@@ -1,0 +1,384 @@
+using System.Data;
+using EnterpriseForms.Application.Features.Organizations.Catalogues.Ports;
+using EnterpriseForms.Domain.Features.Audit;
+using EnterpriseForms.Domain.Features.FormDefinitions;
+using EnterpriseForms.Domain.Features.Identity;
+using EnterpriseForms.Domain.Features.Organizations;
+using EnterpriseForms.Domain.Features.Organizations.ReferenceCatalog;
+using EnterpriseForms.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace EnterpriseForms.Infrastructure.Features.Organizations;
+
+/// <summary>
+/// Phase C14b: the business PostgreSQL adapter of the Organizations catalogue feature. Reads are untrusted inputs to verification (the
+/// Application verifies them against the compiled reference digests and the Authority heads); writes insert row versions and move only the
+/// row-version state columns the schema guard admits (never DELETE, never an edit of a written version). Organization reads take one
+/// REPEATABLE READ snapshot so rows and finalize markers are mutually consistent (CM-1).
+/// </summary>
+public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbContext> contextFactory) : IOrganizationCatalogueStore
+{
+    public async Task<ReferenceCatalogData> LoadReferenceCatalogAsync(CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
+        var globalLists = await context.Set<OptionList>().AsNoTracking().Where(l => l.TenantId == null && l.ListScopeName == OptionListScopes.Global).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var globalListIds = globalLists.Select(l => l.OptionListId).ToList();
+        var data = new ReferenceCatalogData(
+            await context.Set<GeographicRegion>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<Country>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<AdministrativeDivision>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<SupportedLanguage>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<CatalogTimeZone>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<TimeZoneGeographicMapping>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<DateFormatPreset>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<NumberFormatPreset>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<ReferenceCatalogName>().AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<OptionGeographicAffinity>().AsNoTracking().Where(a => a.TenantId == null).ToListAsync(cancellationToken).ConfigureAwait(false),
+            globalLists,
+            await context.Set<OptionListItem>().AsNoTracking().Where(i => globalListIds.Contains(i.OptionListId)).ToListAsync(cancellationToken).ConfigureAwait(false),
+            await context.Set<ListOptionDependency>().AsNoTracking().Where(d => d.TenantId == null).ToListAsync(cancellationToken).ConfigureAwait(false));
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return data;
+    }
+
+    public async Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, IReadOnlyCollection<Guid> markerChangeIds, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
+        var rows = await ReadRowsAsync(context, organizationId, markerChangeIds, tracking: false, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return rows;
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, CatalogFieldOptionFact>> FindFieldOptionsAsync(Guid organizationId, IReadOnlyCollection<Guid> fieldOptionIds, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await FieldOptionFactsAsync(context, organizationId, fieldOptionIds, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<PublishedOptionForm>> LoadPublishedOptionFormsAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var forms = await context.Set<FormDefinition>().AsNoTracking()
+            .Where(f => f.TenantId == organizationId && f.CurrentFormVersionId != null && f.LifecycleStatus != "Deleted")
+            .Select(f => new { f.FormDefinitionId, f.FormDefinitionName, VersionId = f.CurrentFormVersionId!.Value })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var versionIds = forms.Select(f => f.VersionId).ToList();
+        var layouts = await context.Set<FormVersion>().AsNoTracking().Where(v => versionIds.Contains(v.FormVersionId))
+            .Select(v => new { v.FormVersionId, v.FormDefinitionId, v.LayoutJson }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var formIds = forms.Select(f => f.FormDefinitionId).ToList();
+        var options = await (from o in context.Set<FieldOption>().AsNoTracking()
+                             join d in context.Set<FieldDefinition>().AsNoTracking() on o.FieldDefinitionId equals d.FieldDefinitionId
+                             where formIds.Contains(d.FormDefinitionId)
+                             select new CatalogFieldOptionFact(o.FieldOptionId, o.FieldDefinitionId, d.FormDefinitionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, o.IsActive, o.OptionListItemId))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var byForm = options.ToLookup(o => o.FormDefinitionId);
+        var keys = await context.Set<FieldDefinition>().AsNoTracking().Where(d => formIds.Contains(d.FormDefinitionId))
+            .Select(d => new { d.FormDefinitionId, d.FieldDefinitionId, d.FieldKey }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var keysByForm = keys.ToLookup(k => k.FormDefinitionId);
+        return [.. forms.Join(layouts, f => f.VersionId, v => v.FormVersionId, (f, v) => (f, v))
+            .Where(x => x.v.FormDefinitionId == x.f.FormDefinitionId)
+            .Select(x => new PublishedOptionForm(x.f.FormDefinitionId, x.f.FormDefinitionName, x.v.FormVersionId, x.v.LayoutJson, [.. byForm[x.f.FormDefinitionId]], keysByForm[x.f.FormDefinitionId].ToDictionary(k => k.FieldDefinitionId, k => k.FieldKey)))];
+    }
+
+    public async Task<IReadOnlyList<OrganizationCatalogChange>> FindStagedChangesAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await context.Set<OrganizationCatalogChange>().AsNoTracking()
+            .Where(c => c.TenantId == organizationId && c.ChangeStateName == CatalogChangeStates.Staged)
+            .OrderBy(c => c.ChangeStagedOn).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListOrganizationIdsAsync(CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await context.Set<Tenant>().AsNoTracking().OrderBy(t => t.TenantId).Select(t => t.TenantId).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IOrganizationCatalogueScope> BeginScopeAsync(CancellationToken cancellationToken)
+    {
+        var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
+            return new Scope(context, transaction);
+        }
+        catch
+        {
+            await context.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static async Task<OrganizationCatalogRows> ReadRowsAsync(BusinessDbContext context, Guid organizationId, IReadOnlyCollection<Guid> markerChangeIds, bool tracking, CancellationToken cancellationToken)
+    {
+        IQueryable<T> Q<T>() where T : class => tracking ? context.Set<T>() : context.Set<T>().AsNoTracking();
+        var policies = await Q<OrganizationCatalogOptionPolicy>().Where(p => p.TenantId == organizationId && p.RowVersionStateName == CatalogRowVersionStates.Effective).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var configurations = await Q<OrganizationListConfiguration>().Where(c => c.TenantId == organizationId && c.RowVersionStateName == CatalogRowVersionStates.Effective).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var dependencies = await Q<ListOptionDependency>().Where(d => d.TenantId == organizationId && d.RowVersionStateName == CatalogRowVersionStates.Effective).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var affinities = await Q<OptionGeographicAffinity>().Where(a => a.TenantId == organizationId && a.RowVersionStateName == CatalogRowVersionStates.Effective).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var setting = await Q<OrganizationSetting>().FirstOrDefaultAsync(s => s.TenantId == organizationId, cancellationToken).ConfigureAwait(false);
+        var lists = await Q<OptionList>().Where(l => l.TenantId == organizationId).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var listIds = lists.Select(l => l.OptionListId).ToList();
+        var items = await Q<OptionListItem>().Where(i => listIds.Contains(i.OptionListId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var fieldOptionIds = policies.Where(p => p.FieldOptionId != null).Select(p => p.FieldOptionId!.Value).ToList();
+        var fieldOptions = await FieldOptionFactsAsync(context, organizationId, fieldOptionIds, cancellationToken).ConfigureAwait(false);
+        var markerIds = markerChangeIds.ToList();
+        var changes = markerIds.Count == 0 ? [] : await context.Set<OrganizationCatalogChange>().AsNoTracking()
+            .Where(c => c.TenantId == organizationId && markerIds.Contains(c.OrganizationCatalogChangeId))
+            .Select(c => new { c.OrganizationCatalogChangeId, c.ChangeStateName }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return new OrganizationCatalogRows(organizationId, policies, configurations, dependencies, affinities, setting, fieldOptions, lists, items,
+            changes.Where(c => c.ChangeStateName == CatalogChangeStates.Registered).Select(c => c.OrganizationCatalogChangeId).ToHashSet(),
+            changes.ToDictionary(c => c.OrganizationCatalogChangeId, c => c.ChangeStateName));
+    }
+
+    private static async Task<IReadOnlyDictionary<Guid, CatalogFieldOptionFact>> FieldOptionFactsAsync(BusinessDbContext context, Guid organizationId, IReadOnlyCollection<Guid> fieldOptionIds, CancellationToken cancellationToken)
+    {
+        if (fieldOptionIds.Count == 0)
+        {
+            return new Dictionary<Guid, CatalogFieldOptionFact>();
+        }
+
+        var ids = fieldOptionIds.Distinct().ToList();
+        var facts = await (from o in context.Set<FieldOption>().AsNoTracking()
+                           join d in context.Set<FieldDefinition>().AsNoTracking() on o.FieldDefinitionId equals d.FieldDefinitionId
+                           join f in context.Set<FormDefinition>().AsNoTracking() on d.FormDefinitionId equals f.FormDefinitionId
+                           where ids.Contains(o.FieldOptionId) && f.TenantId == organizationId
+                           select new CatalogFieldOptionFact(o.FieldOptionId, o.FieldDefinitionId, d.FormDefinitionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, o.IsActive, o.OptionListItemId))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return facts.ToDictionary(f => f.FieldOptionId);
+    }
+
+    private sealed class Scope(BusinessDbContext context, IDbContextTransaction transaction) : IOrganizationCatalogueScope
+    {
+        private bool committed;
+
+        public Task<OrganizationCatalogChange?> FindChangeByIdempotencyAsync(Guid organizationId, string idempotencyKeyDigest, CancellationToken cancellationToken) =>
+            context.Set<OrganizationCatalogChange>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.IdempotencyKeyDigest == idempotencyKeyDigest, cancellationToken);
+
+        public Task<OrganizationCatalogChange?> FindChangeAsync(Guid organizationId, Guid organizationCatalogChangeId, CancellationToken cancellationToken) =>
+            context.Set<OrganizationCatalogChange>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.OrganizationCatalogChangeId == organizationCatalogChangeId, cancellationToken);
+
+        public async Task<OrganizationCatalogChangeRows?> LoadChangeRowsAsync(Guid organizationId, Guid organizationCatalogChangeId, CancellationToken cancellationToken)
+        {
+            var change = await FindChangeAsync(organizationId, organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            if (change is null)
+            {
+                return null;
+            }
+
+            var id = (Guid?)organizationCatalogChangeId;
+            return new OrganizationCatalogChangeRows(change,
+                await context.Set<OrganizationCatalogOptionPolicy>().Where(p => p.TenantId == organizationId && p.StagedByOrganizationCatalogChangeId == id).ToListAsync(cancellationToken).ConfigureAwait(false),
+                await context.Set<OrganizationListConfiguration>().Where(c => c.TenantId == organizationId && c.StagedByOrganizationCatalogChangeId == id).ToListAsync(cancellationToken).ConfigureAwait(false),
+                await context.Set<ListOptionDependency>().Where(d => d.TenantId == organizationId && d.StagedByOrganizationCatalogChangeId == id).ToListAsync(cancellationToken).ConfigureAwait(false),
+                await context.Set<OptionGeographicAffinity>().Where(a => a.TenantId == organizationId && a.StagedByOrganizationCatalogChangeId == id).ToListAsync(cancellationToken).ConfigureAwait(false),
+                await context.Set<OrganizationSettingCandidate>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.OrganizationCatalogChangeId == organizationCatalogChangeId, cancellationToken).ConfigureAwait(false));
+        }
+
+        public Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            ReadRowsAsync(context, organizationId, [], tracking: true, cancellationToken);
+
+        public async Task StageAsync(OrganizationCatalogChange change, OrganizationCatalogStagedRows rows, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(change);
+            ArgumentNullException.ThrowIfNull(rows);
+            context.Add(change);
+            context.AddRange(rows.Policies);
+            context.AddRange(rows.ListConfigurations);
+            context.AddRange(rows.Dependencies);
+            context.AddRange(rows.Affinities);
+            if (rows.SettingCandidate is not null)
+            {
+                context.Add(rows.SettingCandidate);
+            }
+
+            // Retirement marks (the guard admits setting retired_by on an Effective row; Superseded happens only at the switch).
+            await RetireAsync(context.Set<OrganizationCatalogOptionPolicy>(), change.TenantId, rows.RetiredPolicyIds, p => p.OrganizationCatalogOptionPolicyId, change.OrganizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            await RetireAsync(context.Set<OrganizationListConfiguration>(), change.TenantId, rows.RetiredListConfigurationIds, c => c.OrganizationListConfigurationId, change.OrganizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            await RetireAsync(context.Set<ListOptionDependency>(), change.TenantId, rows.RetiredDependencyIds, d => d.ListOptionDependencyId, change.OrganizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            await RetireAsync(context.Set<OptionGeographicAffinity>(), change.TenantId, rows.RetiredAffinityIds, a => a.OptionGeographicAffinityId, change.OrganizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task SwitchAsync(Guid organizationId, Guid organizationCatalogChangeId, Guid? resolvedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            var change = await FindChangeAsync(organizationId, organizationCatalogChangeId, cancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("catalogue change not found");
+            var id = (Guid?)organizationCatalogChangeId;
+            await TransitionAsync(context.Set<OrganizationCatalogOptionPolicy>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+            await TransitionAsync(context.Set<OrganizationListConfiguration>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+            await TransitionAsync(context.Set<ListOptionDependency>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+            await TransitionAsync(context.Set<OptionGeographicAffinity>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+            var candidate = await context.Set<OrganizationSettingCandidate>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.OrganizationCatalogChangeId == organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            if (candidate is not null && candidate.CandidateStateName == OrganizationSettingCandidateStates.Staged)
+            {
+                var setting = await context.Set<OrganizationSetting>().FirstOrDefaultAsync(s => s.TenantId == organizationId, cancellationToken).ConfigureAwait(false);
+                if (setting is null)
+                {
+                    setting = new OrganizationSetting { OrganizationSettingId = Guid.CreateVersion7(), TenantId = organizationId, OrganizationSettingRevision = 0, SettingCreatedOn = now, SettingCreatedByUserId = candidate.CandidateStagedByUserId };
+                    context.Add(setting);
+                }
+
+                setting.DefaultCountryCode = candidate.DefaultCountryCode;
+                setting.DefaultRegionId = candidate.DefaultRegionId;
+                setting.DefaultIanaTimeZoneId = candidate.DefaultIanaTimeZoneId;
+                setting.DefaultLanguageCode = candidate.DefaultLanguageCode;
+                setting.DefaultDateFormatPresetKey = candidate.DefaultDateFormatPresetKey;
+                setting.DefaultNumberFormatPresetKey = candidate.DefaultNumberFormatPresetKey;
+                setting.OrganizationSettingRevision++;
+                setting.EffectiveOrganizationCatalogChangeId = organizationCatalogChangeId;
+                setting.SettingModifiedOn = now;
+                setting.SettingModifiedByUserId = candidate.CandidateStagedByUserId;
+                candidate.CandidateStateName = OrganizationSettingCandidateStates.Registered;
+                candidate.CandidateResolvedOn = now;
+            }
+
+            if (change.ChangeStateName == CatalogChangeStates.Staged)
+            {
+                change.ChangeStateName = CatalogChangeStates.Registered;
+                change.ChangeResolvedOn = now;
+                change.ChangeResolvedByUserId = resolvedByUserId;
+                change.AuthoritySecurityCommandId ??= organizationCatalogChangeId;
+            }
+
+            // Flush inside the (uncommitted) transaction so the caller's verification read sees exactly what readers will see.
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task AbandonAsync(Guid organizationId, Guid organizationCatalogChangeId, Guid? resolvedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            var change = await FindChangeAsync(organizationId, organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            if (change is null || change.ChangeStateName != CatalogChangeStates.Staged)
+            {
+                return;
+            }
+
+            var id = (Guid?)organizationCatalogChangeId;
+            await AbandonRowsAsync(context.Set<OrganizationCatalogOptionPolicy>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+            await AbandonRowsAsync(context.Set<OrganizationListConfiguration>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+            await AbandonRowsAsync(context.Set<ListOptionDependency>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+            await AbandonRowsAsync(context.Set<OptionGeographicAffinity>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+            var candidate = await context.Set<OrganizationSettingCandidate>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.OrganizationCatalogChangeId == organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            if (candidate is not null && candidate.CandidateStateName == OrganizationSettingCandidateStates.Staged)
+            {
+                candidate.CandidateStateName = OrganizationSettingCandidateStates.Abandoned;
+                candidate.CandidateResolvedOn = now;
+            }
+
+            change.ChangeStateName = CatalogChangeStates.Abandoned;
+            change.ChangeResolvedOn = now;
+            change.ChangeResolvedByUserId = resolvedByUserId;
+        }
+
+        public async Task MarkRecoveryBlockedAsync(Guid organizationId, Guid organizationCatalogChangeId, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            var change = await FindChangeAsync(organizationId, organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            if (change is not null && change.ChangeStateName == CatalogChangeStates.Staged)
+            {
+                change.ChangeStateName = CatalogChangeStates.RecoveryBlocked;
+                change.ChangeResolvedOn = now;
+            }
+        }
+
+        public async Task<bool> InsertOrganizationSettingIfAbsentAsync(Guid organizationId, string defaultCountryCode, Guid? defaultRegionId, string defaultIanaTimeZoneId, string defaultLanguageCode, string defaultDateFormatPresetKey, string defaultNumberFormatPresetKey, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            if (await context.Set<OrganizationSetting>().AnyAsync(s => s.TenantId == organizationId, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            context.Add(new OrganizationSetting
+            {
+                OrganizationSettingId = Guid.CreateVersion7(),
+                TenantId = organizationId,
+                DefaultCountryCode = defaultCountryCode,
+                DefaultRegionId = defaultRegionId,
+                DefaultIanaTimeZoneId = defaultIanaTimeZoneId,
+                DefaultLanguageCode = defaultLanguageCode,
+                DefaultDateFormatPresetKey = defaultDateFormatPresetKey,
+                DefaultNumberFormatPresetKey = defaultNumberFormatPresetKey,
+                OrganizationSettingRevision = 1,
+                SettingCreatedOn = now,
+                SettingCreatedByUserId = Guid.Empty,
+                SettingModifiedOn = now,
+                SettingModifiedByUserId = Guid.Empty,
+            });
+            return true;
+        }
+
+        public void AddAuditEvent(AuditEvent auditEvent) => context.Add(auditEvent);
+
+        public async Task CommitAsync(CancellationToken cancellationToken)
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            committed = true;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (!committed)
+            {
+                await transaction.RollbackAsync().ConfigureAwait(false);
+            }
+
+            await transaction.DisposeAsync().ConfigureAwait(false);
+            await context.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private static async Task RetireAsync<T>(DbSet<T> set, Guid organizationId, IReadOnlyCollection<Guid> ids, Func<T, Guid> key, Guid changeId, CancellationToken cancellationToken)
+            where T : class, ICatalogRowVersion
+        {
+            if (ids.Count == 0)
+            {
+                return;
+            }
+
+            var rows = await set.Where(r => r.TenantId == organizationId && r.RowVersionStateName == CatalogRowVersionStates.Effective).ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var row in rows.Where(r => ids.Contains(key(r))))
+            {
+                if (row.RetiredByOrganizationCatalogChangeId is not null && row.RetiredByOrganizationCatalogChangeId != changeId)
+                {
+                    throw new InvalidOperationException("a catalogue row is already being replaced by another pending change");
+                }
+
+                row.RetiredByOrganizationCatalogChangeId = changeId;
+            }
+        }
+
+        private static async Task TransitionAsync<T>(DbSet<T> set, Guid organizationId, Guid? changeId, DateTimeOffset now, CancellationToken cancellationToken)
+            where T : class, ICatalogRowVersion
+        {
+            foreach (var row in await set.Where(r => r.TenantId == organizationId && (r.StagedByOrganizationCatalogChangeId == changeId || r.RetiredByOrganizationCatalogChangeId == changeId)).ToListAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (row.RowVersionStateName == CatalogRowVersionStates.Staged && row.StagedByOrganizationCatalogChangeId == changeId)
+                {
+                    row.RowVersionStateName = CatalogRowVersionStates.Effective;
+                    row.RowVersionResolvedOn = now;
+                }
+                else if (row.RowVersionStateName == CatalogRowVersionStates.Effective && row.RetiredByOrganizationCatalogChangeId == changeId)
+                {
+                    row.RowVersionStateName = CatalogRowVersionStates.Superseded;
+                }
+            }
+        }
+
+        private static async Task AbandonRowsAsync<T>(DbSet<T> set, Guid organizationId, Guid? changeId, DateTimeOffset now, CancellationToken cancellationToken)
+            where T : class, ICatalogRowVersion
+        {
+            foreach (var row in await set.Where(r => r.TenantId == organizationId && (r.StagedByOrganizationCatalogChangeId == changeId || r.RetiredByOrganizationCatalogChangeId == changeId)).ToListAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (row.RowVersionStateName == CatalogRowVersionStates.Staged && row.StagedByOrganizationCatalogChangeId == changeId)
+                {
+                    row.RowVersionStateName = CatalogRowVersionStates.Abandoned;
+                    row.RowVersionResolvedOn = now;
+                }
+                else if (row.RowVersionStateName == CatalogRowVersionStates.Effective && row.RetiredByOrganizationCatalogChangeId == changeId)
+                {
+                    row.RetiredByOrganizationCatalogChangeId = null;
+                }
+            }
+        }
+    }
+}
