@@ -8,7 +8,8 @@ using EnterpriseForms.Domain.Features.Organizations;
 namespace EnterpriseForms.Application.Features.Organizations.Catalogues.State;
 
 /// <summary>How one requested head was verified.</summary>
-public sealed record VerifiedHead(string HeadKey, AuthorityCatalogHead Head, bool Verified, bool MarkerSelectsCommitted, string? FailureCode);
+/// <remarks><c>ObservedDigestHex</c>: the digest the business rows reproduced (null when they cannot be encoded); carried in mismatch reports.</remarks>
+public sealed record VerifiedHead(string HeadKey, AuthorityCatalogHead Head, bool Verified, bool MarkerSelectsCommitted, string? FailureCode, string? ObservedDigestHex = null);
 
 /// <summary>
 /// Phase C14b: the verified catalogue state of one organization for one request (see <see cref="IOrganizationCatalogState"/>). Only rows of

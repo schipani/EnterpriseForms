@@ -83,19 +83,21 @@ public static class OrganizationEndpoints
         settings.MapGet("/", static async Task<Ok<OrganizationSettingsResponse>> (HttpContext http, RegionalSettingsHandlers handlers, CancellationToken cancellationToken) =>
             {
                 var response = await handlers.GetAsync(BusinessAuthentication.RequireContext(http), cancellationToken).ConfigureAwait(false);
-                http.Response.Headers.ETag = RevisionEtag(response.OrganizationSettingRevision);
+                http.Response.Headers.ETag = RevisionEtag(SettingsEtag(response));
                 return TypedResults.Ok(response);
             })
             .WithName("GetOrganizationSettings")
-            .WithSummary("Organization regional defaults (country, IANA time zone, language, date and number presets). Any member may read; ETag carries the revision (0 = system default, never saved).");
+            .WithSummary("Organization regional defaults (country, optional region, IANA time zone, language, date and number presets). Any member may read. Phase C14b: ETag carries the ORGANIZATION_DEFAULTS catalogue head revision (headRevisions lists every head a save validates against); the settings revision stays in organizationSettingRevision.");
         settings.MapPut("/", static async Task<Ok<OrganizationSettingsResponse>> (UpdateOrganizationSettingsRequest request, HttpContext http, RegionalSettingsHandlers handlers, CancellationToken cancellationToken) =>
             {
                 var response = await handlers.UpdateAsync(BusinessAuthentication.RequireContext(http), request, RequireIfMatch(http), cancellationToken).ConfigureAwait(false);
-                http.Response.Headers.ETag = RevisionEtag(response.OrganizationSettingRevision);
+                http.Response.Headers.ETag = RevisionEtag(SettingsEtag(response));
                 return TypedResults.Ok(response);
             })
             .WithName("UpdateOrganizationSettings")
-            .WithSummary("Organization owner only (Authority manage_configuration); reason required; If-Match required (428 missing, 412 stale); values validated against the typed catalog; audited as ORGANIZATION_SETTINGS_UPDATED.")
+            .WithSummary("Organization owner only (Authority manage_organization_settings; the default language also manage_organization_localization). Phase C14b: an Authority-anchored ORGANIZATION_DEFAULTS head command; If-Match = that head revision (428 missing, 412 stale); expectedHeadRevisions carries the other validated heads; defaults must be enabled for the organization and the region must contain the country; optional reason; defaultRegionId absent/null keeps the stored region, the empty GUID clears it; audited as ORGANIZATION_SETTINGS_UPDATED. 409 CATALOG_POLICY_PENDING, 503 CATALOG_INTEGRITY_UNVERIFIED.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -240,6 +242,10 @@ public static class OrganizationEndpoints
 
         return endpoints;
     }
+
+    /// <summary>Phase C14b: the settings ETag is the ORGANIZATION_DEFAULTS head revision when verified, else the settings revision (a save then fails closed).</summary>
+    private static long SettingsEtag(OrganizationSettingsResponse response) =>
+        response.HeadRevisions is { } heads && heads.TryGetValue("ORGANIZATION_DEFAULTS", out var revision) ? revision : response.OrganizationSettingRevision;
 
     private static string RevisionEtag(long revision) => "\"" + revision.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"";
 

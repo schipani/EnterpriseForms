@@ -46,7 +46,7 @@ public sealed record OrganizationCatalogChangeRows(
     OrganizationSettingCandidate? SettingCandidate);
 
 /// <summary>A form's current published version with its option fields (M10 and the FIELD_OPTION listing).</summary>
-public sealed record PublishedOptionForm(Guid FormDefinitionId, string FormDefinitionName, Guid FormVersionId, string LayoutJson, IReadOnlyList<CatalogFieldOptionFact> LiveOptions);
+public sealed record PublishedOptionForm(Guid FormDefinitionId, string FormDefinitionName, Guid FormVersionId, string LayoutJson, IReadOnlyList<CatalogFieldOptionFact> LiveOptions, IReadOnlyDictionary<Guid, string> FieldKeys);
 
 public interface IOrganizationCatalogueStore
 {
@@ -98,6 +98,13 @@ public interface IOrganizationCatalogueScope : IAsyncDisposable
 
     /// <summary>Marks a committed change RecoveryBlocked (business triage; the Authority holds the authoritative state).</summary>
     Task MarkRecoveryBlockedAsync(Guid organizationId, Guid organizationCatalogChangeId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Creates the organization's <c>organization_settings</c> row from the Authority's committed ORGANIZATION_DEFAULTS body when the
+    /// organization has none (a NEW organization whose defaults head was registered at onboarding). Never overwrites an existing row.
+    /// Returns false when a row already exists.
+    /// </summary>
+    Task<bool> InsertOrganizationSettingIfAbsentAsync(Guid organizationId, string defaultCountryCode, Guid? defaultRegionId, string defaultIanaTimeZoneId, string defaultLanguageCode, string defaultDateFormatPresetKey, string defaultNumberFormatPresetKey, DateTimeOffset now, CancellationToken cancellationToken);
 
     void AddAuditEvent(AuditEvent auditEvent);
 

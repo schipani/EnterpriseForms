@@ -107,7 +107,7 @@ public sealed class OrganizationCatalogStateProvider(
             var expected = markerSelectsCommitted ? head.CommittedPolicyDigestHex : head.PreviousPolicyDigestHex;
             var actual = OrganizationCatalogBodyBuilder.TryDigestHex(key, rows, reference);
             var ok = expected is not null && actual is not null && string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase);
-            result.Add(new VerifiedHead(key, head, ok, markerSelectsCommitted, ok ? null : MismatchCode));
+            result.Add(new VerifiedHead(key, head, ok, markerSelectsCommitted, ok ? null : MismatchCode, actual));
         }
 
         return result;
@@ -147,7 +147,7 @@ public sealed class OrganizationCatalogStateProvider(
         {
             // Independent intake (Authority audit stream); the Authority marks the head RecoveryBlocked. Best effort: the head is
             // already unverified for this request either way.
-            await authority.ReportIntegrityMismatchAsync(user, new ReportOrganizationCatalogMismatchRequest(organizationId, head.HeadKey, head.Head.HeadRevision, null, MismatchCode), cancellationToken).ConfigureAwait(false);
+            await authority.ReportIntegrityMismatchAsync(null, new ReportOrganizationCatalogMismatchRequest(organizationId, head.HeadKey, head.Head.HeadRevision, head.ObservedDigestHex, MismatchCode), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {
