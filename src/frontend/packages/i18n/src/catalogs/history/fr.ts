@@ -1,7 +1,7 @@
 import type { Translation } from "../../catalog";
 import type { en } from "./en";
 
-/** Canadian French record history text. Claude-drafted Development/Test text (GLOSSARY.md); human review required (C19). */
+/** Canadian French record history text. Claude-drafted Development/Test text (GLOSSARY.md); AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "history.changeKind.Created": "Créée",
   "history.changeKind.ProtectionUpdated": "Mise à jour de la protection (système)",

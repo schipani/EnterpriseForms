@@ -166,6 +166,7 @@ public sealed class Program
         // CM-2: trust-on-first-use bootstrap only when the Authority itself runs in Development or Testing (never configurable by a request).
         builder.Services.AddSingleton(AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(builder.Environment.EnvironmentName));
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogReconciliationService>();
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());
         // SEC-BL-01 WP-5a.1: refuse to start before the work loop when D+ would have no durable finding store (Development/Testing).

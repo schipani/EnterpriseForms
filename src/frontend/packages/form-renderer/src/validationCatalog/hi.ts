@@ -1,6 +1,6 @@
 import type { ValidationTranslation } from "./types";
 
-/** Hindi. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** Hindi. Status: Claude-drafted Development/Test text; its human review before production stays with C19 (C-233 covers French only). */
 export const hi: ValidationTranslation = {
   required: "{label} आवश्यक है",
   maxLength: "{label} में अधिकतम {count} वर्ण हो सकते हैं",

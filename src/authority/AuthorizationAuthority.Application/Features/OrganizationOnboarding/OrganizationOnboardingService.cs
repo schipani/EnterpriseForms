@@ -406,6 +406,13 @@ public sealed partial class OrganizationOnboardingService(
         }
 
         var refusal = await InitializeRefusalAsync(c.Scope, c.Request, c.Owners, c.Approvals, c.Now, cancellationToken).ConfigureAwait(false);
+        if (refusal is null && c.Request.InitialOrganizationDefaultsJson is null && !InitialDefaultsOptional)
+        {
+            // Review M-4 (b): outside Development/Testing an organization is never created without its catalogue heads (requests created
+            // before C14b are refused here with a clear code; there is no production bootstrap).
+            refusal = InitialDefaultsRequired();
+        }
+
         IntegrityKeyInspection? inspection = null;
         if (refusal is null)
         {
@@ -956,6 +963,15 @@ public sealed partial class OrganizationOnboardingService(
     private sealed record Draft(string DisplayName, string NormalizedName, IReadOnlyList<DraftOwner> Owners, string Justification,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OrganizationOnboardingInitialDefaults? InitialDefaults = null);
 
+    /// <summary>
+    /// Review M-4 (b): the explicit country and derived defaults are optional only where the Authority runs in Development or Testing (the
+    /// catalogue options decide; without a composed catalogue service they are required).
+    /// </summary>
+    private bool InitialDefaultsOptional => catalogs?.Options.TrustOnFirstUseBootstrapPermitted ?? false;
+
+    private static AuthorityException InitialDefaultsRequired() =>
+        new(OrganizationCatalogErrorCodes.InitialDefaultsRequired, 422, false, "initial_organization_defaults (an explicit country and the derived defaults) are required outside Development and Testing");
+
     /// <summary>Phase C14b (OD-C14b-8): the defaults must form a valid organization-catalog/v1 ORGANIZATION_DEFAULTS body (stored natural keys).</summary>
     private static OrganizationOnboardingInitialDefaults? ValidateDefaults(OrganizationOnboardingInitialDefaults? defaults)
     {
@@ -1045,6 +1061,11 @@ public sealed partial class OrganizationOnboardingService(
         if (owners.Select(o => o.IssuerUri).Distinct(StringComparer.Ordinal).Count() != 1)
         {
             throw new AuthorityException(AuthorityErrorCodes.OrganizationOwnerIssuerMismatch, 400, false, "all initial owners must come from the same identity issuer (the organization has one issuer)");
+        }
+
+        if (input.InitialOrganizationDefaults is null && !InitialDefaultsOptional)
+        {
+            throw InitialDefaultsRequired();
         }
 
         return new Draft(name, normalized, owners, justification, ValidateDefaults(input.InitialOrganizationDefaults));

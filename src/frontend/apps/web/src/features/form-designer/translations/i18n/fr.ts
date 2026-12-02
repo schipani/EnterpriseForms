@@ -1,7 +1,7 @@
 import type { Translation } from "@enterpriseforms/i18n";
 import type { en } from "./en";
 
-/** French interface text of PG-036 and the translation aspects. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** French interface text of PG-036 and the translation aspects. Status: Claude-drafted Development/Test text, AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "translationEditor.page.title": "Traductions",
   "translationEditor.page.intro": "Traduisez les textes du formulaire dans l'une des dix langues de formulaire. Les traductions sont enregistrées avec le brouillon et ne sont visibles qu'après la publication du brouillon.",

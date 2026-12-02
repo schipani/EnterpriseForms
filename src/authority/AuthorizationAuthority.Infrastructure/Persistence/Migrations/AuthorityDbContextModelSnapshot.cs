@@ -2122,11 +2122,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                     b.ToTable("organization_catalog_commands", "authority", t =>
                         {
-                            t.HasCheckConstraint("ck_organization_catalog_command_actor", "((command_kind_name IN ('BOOTSTRAP','ONBOARDING')) = (actor_identity_binding_id IS NULL)) AND ((actor_identity_binding_id IS NULL) = (command_idempotency_key IS NULL)) AND ((actor_identity_binding_id IS NULL) = (actor_authority_user_id IS NULL))");
+                            t.HasCheckConstraint("ck_organization_catalog_command_actor", "((command_kind_name IN ('BOOTSTRAP','ONBOARDING','RECONCILIATION')) = (actor_identity_binding_id IS NULL)) AND ((actor_identity_binding_id IS NULL) = (command_idempotency_key IS NULL)) AND ((actor_identity_binding_id IS NULL) = (actor_authority_user_id IS NULL))");
 
                             t.HasCheckConstraint("ck_organization_catalog_command_digest", "octet_length(command_request_digest) = 32");
 
-                            t.HasCheckConstraint("ck_organization_catalog_command_kind", "command_kind_name IN ('OPTION_POLICY_UPDATE','ORGANIZATION_SETTINGS_UPDATE','LIST_CONFIGURATION_UPDATE','LIST_DEPENDENCY_UPDATE','OPTION_AFFINITY_UPDATE','BOOTSTRAP','ONBOARDING')");
+                            t.HasCheckConstraint("ck_organization_catalog_command_kind", "command_kind_name IN ('OPTION_POLICY_UPDATE','ORGANIZATION_SETTINGS_UPDATE','LIST_CONFIGURATION_UPDATE','LIST_DEPENDENCY_UPDATE','OPTION_AFFINITY_UPDATE','BOOTSTRAP','ONBOARDING','RECONCILIATION')");
 
                             t.HasCheckConstraint("ck_organization_catalog_command_resolution", "(command_state_name IN ('Prepared','Committed')) = (command_resolved_on IS NULL) AND (command_state_name IN ('Prepared','Abandoned')) = (command_committed_on IS NULL) AND command_expires_on > command_prepared_on");
 
@@ -2140,6 +2140,12 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("organization_catalog_head_id");
+
+                    b.Property<string>("BaselineProvenanceName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("baseline_provenance_name");
 
                     b.Property<string>("CatalogTypeKey")
                         .IsRequired()
@@ -2212,7 +2218,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_organization_catalog_head_key", "catalog_type_key IN ('REGION','COUNTRY','ADMINISTRATIVE_DIVISION','TIME_ZONE','LANGUAGE','DATE_FORMAT','NUMBER_FORMAT','LIST_OPTION','FIELD_OPTION','ORGANIZATION_DEFAULTS','LIST_DEPENDENCY','OPTION_AFFINITY')");
 
-                            t.HasCheckConstraint("ck_organization_catalog_head_provenance", "head_provenance_name IN ('Command','Attested','TrustOnFirstUse')");
+                            t.HasCheckConstraint("ck_organization_catalog_head_provenance", "head_provenance_name IN ('Command','Attested','TrustOnFirstUse') AND baseline_provenance_name IN ('Command','Attested','TrustOnFirstUse')");
 
                             t.HasCheckConstraint("ck_organization_catalog_head_revision", "head_revision >= 1");
 

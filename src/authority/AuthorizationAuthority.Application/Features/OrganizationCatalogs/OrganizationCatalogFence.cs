@@ -60,6 +60,12 @@ public static class OrganizationCatalogFence
 
             // The fenced revision must be the committed one. A Prepared candidate changes nothing in force (CM-1/X-1: reads serve the
             // committed state); a write validated before a commit names the previous revision and is refused.
+            if (head.HeadStateName == OrganizationCatalogHeadStates.Committed && head.PreviousPolicyDigest is not null && entry.HeadRevision == head.HeadRevision - 1)
+            {
+                // Review m-1: validated against the previous revision while the head is Committed and not yet Finalized.
+                throw new AuthorityException(OrganizationCatalogErrorCodes.PolicyPending, 409, true, "a catalogue policy the write validated against is being switched; retry after it is finalized");
+            }
+
             if (head.HeadRevision != entry.HeadRevision)
             {
                 throw new AuthorityException(OrganizationCatalogErrorCodes.PolicyChanged, 409, true, "a catalogue policy the write validated against changed; revalidate and retry");

@@ -72,7 +72,7 @@ public static class OrganizationCatalogBodies
     /// every list configuration default item is not disabled; organization list dependencies are acyclic. Mandatory catalogues (country,
     /// zone, date and number presets) therefore always keep at least their enabled default.
     /// </summary>
-    public static void RequireInvariants(IReadOnlyDictionary<string, OrganizationCatalogBodyV1> effective)
+    public static void RequireInvariants(IReadOnlyDictionary<string, OrganizationCatalogBodyV1> effective, IReadOnlyList<ReferenceListDependency>? referenceDependencies = null)
     {
         ArgumentNullException.ThrowIfNull(effective);
         IEnumerable<CatalogOptionPolicyRowV1> Disabled(string type) => effective.TryGetValue(type, out var body) ? (body.OptionPolicies ?? []).Where(p => !p.IsOptionEnabled) : [];
@@ -103,15 +103,20 @@ public static class OrganizationCatalogBodies
             }
         }
 
-        if (effective.TryGetValue(OrganizationCatalogTypeKeys.ListDependency, out var dependencies) && HasCycle(dependencies.ListDependencies ?? []))
+        // Review m-12: the cycle check includes the global (reference) edges the business supplied from the verified reference snapshot.
+        var edges = (effective.TryGetValue(OrganizationCatalogTypeKeys.ListDependency, out var dependencies) ? dependencies.ListDependencies ?? [] : [])
+            .Select(d => (d.ParentOptionListItemId, d.ChildOptionListItemId))
+            .Concat((referenceDependencies ?? []).Where(r => r is not null).Select(r => (r.ParentOptionListItemId, r.ChildOptionListItemId)))
+            .ToList();
+        if (HasCycle(edges))
         {
             throw new AuthorityException(OrganizationCatalogErrorCodes.DependencyCycle, 422, false, "organization list dependencies form a cycle");
         }
     }
 
-    private static bool HasCycle(IReadOnlyList<CatalogListDependencyRowV1> dependencies)
+    private static bool HasCycle(List<(Guid Parent, Guid Child)> dependencies)
     {
-        var children = dependencies.GroupBy(d => d.ParentOptionListItemId).ToDictionary(g => g.Key, g => g.Select(d => d.ChildOptionListItemId).ToList());
+        var children = dependencies.GroupBy(d => d.Parent).ToDictionary(g => g.Key, g => g.Select(d => d.Child).ToList());
         var state = new Dictionary<Guid, int>(); // 1 = on the path, 2 = done
         foreach (var start in children.Keys)
         {

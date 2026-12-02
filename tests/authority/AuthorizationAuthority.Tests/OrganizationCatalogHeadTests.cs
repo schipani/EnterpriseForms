@@ -51,9 +51,9 @@ public sealed class OrganizationCatalogHeadTests
     private Task<OrganizationCatalogCommandView> CommitAsync(OrganizationCatalogCommandView command, Guid? user = null) =>
         Service.CommitAsync(user is { } u ? Actor(u) : null, world.Org, command.OrganizationCatalogCommandId, Guid.CreateVersion7(), Ct);
 
-    private Task<OrganizationCatalogCommandView> FinalizeAsync(OrganizationCatalogCommandView command, string? digest = null) =>
-        Service.FinalizeAsync(null, command.OrganizationCatalogCommandId, new FinalizeOrganizationCatalogCommandRequest(world.Org,
-            command.MovedHeads.Select(h => new CatalogPolicyDigestEntry(h.CatalogTypeKey, digest ?? h.CandidatePolicyDigestHex)).ToList()), Guid.CreateVersion7(), Ct);
+    private Task<OrganizationCatalogCommandView> FinalizeAsync(OrganizationCatalogCommandView command, string? digest = null, Guid? marker = null) =>
+        Service.FinalizeAsync(command.OrganizationCatalogCommandId, new FinalizeOrganizationCatalogCommandRequest(world.Org,
+            command.MovedHeads.Select(h => new CatalogPolicyDigestEntry(h.CatalogTypeKey, digest ?? h.CandidatePolicyDigestHex)).ToList(), marker ?? command.OrganizationCatalogCommandId), Guid.CreateVersion7(), Ct);
 
     private async Task<OrganizationCatalogCommandView> ApplyAsync(Guid user, IReadOnlyList<CatalogPolicyFenceEntry> expected, IReadOnlyList<OrganizationCatalogBody> bodies, string kind = OrganizationCatalogCommandKinds.OptionPolicyUpdate)
     {
@@ -185,7 +185,7 @@ public sealed class OrganizationCatalogHeadTests
         var journalled = Body(journal).GetProperty("moved_heads")[0].GetProperty("committed_body").Deserialize<OrganizationCatalogBody>(CanonicalJson.Options)!;
         Assert.Equal(moved.CandidatePolicyDigestHex, Digest(world.Org, journalled)); // replayable body reproduces the committed digest (G14)
         var fenceOld = await Assert.ThrowsAsync<AuthorityException>(async () => await OrganizationCatalogFence.RequireAsync(await world.Store.BeginScopeAsync(Ct), world.Org, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], Ct));
-        Assert.Equal(OrganizationCatalogErrorCodes.PolicyChanged, fenceOld.ErrorCode);
+        Assert.Equal(OrganizationCatalogErrorCodes.PolicyPending, fenceOld.ErrorCode); // review m-1: the previous revision while Committed
         Assert.Equal(OrganizationCatalogCommandStates.Committed, (await CommitAsync(prepared)).CommandStateName); // idempotent
 
         // Finalize: a wrong digest changes nothing; the committed digests finalize.
@@ -279,7 +279,7 @@ public sealed class OrganizationCatalogHeadTests
     {
         await BootstrapAsync();
         var prepared = await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], [Zones((Vancouver, "America/Vancouver", false))]);
-        var abandoned = await Service.AbandonAsync(null, prepared.OrganizationCatalogCommandId, new AbandonOrganizationCatalogCommandRequest(world.Org, "STAGING_FAILED"), Guid.CreateVersion7(), Ct);
+        var abandoned = await Service.AbandonAsync(prepared.OrganizationCatalogCommandId, new AbandonOrganizationCatalogCommandRequest(world.Org, "STAGING_FAILED"), Guid.CreateVersion7(), Ct);
         Assert.Equal(OrganizationCatalogCommandStates.Abandoned, abandoned.CommandStateName);
         Assert.Null(Head(OrganizationCatalogTypeKeys.TimeZone).PendingCatalogCommandId);
         var commitAbandoned = await Assert.ThrowsAsync<AuthorityException>(() => CommitAsync(prepared));
@@ -288,7 +288,7 @@ public sealed class OrganizationCatalogHeadTests
         // A Committed command can never be abandoned.
         var committed = await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], [Zones((Winnipeg, "America/Winnipeg", false))]);
         await CommitAsync(committed);
-        var refused = await Assert.ThrowsAsync<AuthorityException>(() => Service.AbandonAsync(null, committed.OrganizationCatalogCommandId, new AbandonOrganizationCatalogCommandRequest(world.Org, "LOST"), Guid.CreateVersion7(), Ct));
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => Service.AbandonAsync(committed.OrganizationCatalogCommandId, new AbandonOrganizationCatalogCommandRequest(world.Org, "LOST"), Guid.CreateVersion7(), Ct));
         Assert.Equal(OrganizationCatalogErrorCodes.CommandStateInvalid, refused.ErrorCode);
         await FinalizeAsync(committed);
 
@@ -431,9 +431,15 @@ public sealed class OrganizationCatalogHeadTests
         Assert.Equal(OrganizationCatalogErrorCodes.EntryUnavailable, await RefusalAsync(world.OrganizationOwner, draftOnly, world.FormA));
         var accepted = await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.FieldOption, 1)], [Restrict(published, world.FormA)]);
         Assert.Equal(OrganizationCatalogCommandStates.Prepared, accepted.CommandStateName);
-        await Service.AbandonAsync(null, accepted.OrganizationCatalogCommandId, new AbandonOrganizationCatalogCommandRequest(world.Org, "TEST"), Guid.CreateVersion7(), Ct);
+        await Service.AbandonAsync(accepted.OrganizationCatalogCommandId, new AbandonOrganizationCatalogCommandRequest(world.Org, "TEST"), Guid.CreateVersion7(), Ct);
         world.AddEdge(ResourceTypeNames.FormDefinition, world.FormA, "designer", world.OrganizationOwner);
-        Assert.Equal(OrganizationCatalogCommandStates.Prepared, (await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.FieldOption, 1)], [Restrict(draftOnly, world.FormA)])).CommandStateName);
+        // Review M-3: a designer cannot restrict a draft-only option either (a stated narrowing), nor an option of another form.
+        Assert.Equal(OrganizationCatalogErrorCodes.EntryUnavailable, await RefusalAsync(world.OrganizationOwner, draftOnly, world.FormA));
+        var otherFormOption = Guid.CreateVersion7();
+        world.Store.Publications.Single(p => p.FormDefinitionId == world.FormB).FieldManifestJson =
+            JsonSerializer.Serialize(new[] { new PublishedFieldEntry(Guid.CreateVersion7(), "Option", "Internal", "Standard", "Other", [new PublishedOptionEntry(otherFormOption, "Other")]) }, CanonicalJson.Options);
+        Assert.Equal(OrganizationCatalogErrorCodes.EntryUnavailable, await RefusalAsync(world.OrganizationOwner, otherFormOption, world.FormA));
+        Assert.Equal(OrganizationCatalogCommandStates.Prepared, (await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.FieldOption, 1)], [Restrict(published, world.FormA)])).CommandStateName);
     }
 
     // ---- RecoveryBlocked and mismatch reports ----
@@ -443,10 +449,10 @@ public sealed class OrganizationCatalogHeadTests
     {
         await BootstrapAsync();
         var command = await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], [Zones((Vancouver, "America/Vancouver", false))]);
-        var notCommitted = await Assert.ThrowsAsync<AuthorityException>(() => Service.BlockAsync(null, command.OrganizationCatalogCommandId, new BlockOrganizationCatalogCommandRequest(world.Org, "NEITHER_DIGEST"), Guid.CreateVersion7(), Ct));
+        var notCommitted = await Assert.ThrowsAsync<AuthorityException>(() => Service.BlockAsync(command.OrganizationCatalogCommandId, new BlockOrganizationCatalogCommandRequest(world.Org, "NEITHER_DIGEST", [new(OrganizationCatalogTypeKeys.TimeZone, Convert.ToHexStringLower(new byte[32]))]), Guid.CreateVersion7(), Ct));
         Assert.Equal(OrganizationCatalogErrorCodes.CommandStateInvalid, notCommitted.ErrorCode);
         await CommitAsync(command);
-        var blocked = await Service.BlockAsync(Actor(world.OrganizationOwner), command.OrganizationCatalogCommandId, new BlockOrganizationCatalogCommandRequest(world.Org, "NEITHER_DIGEST"), Guid.CreateVersion7(), Ct);
+        var blocked = await Service.BlockAsync(command.OrganizationCatalogCommandId, new BlockOrganizationCatalogCommandRequest(world.Org, "NEITHER_DIGEST", [new(OrganizationCatalogTypeKeys.TimeZone, Convert.ToHexStringLower(new byte[32]))]), Guid.CreateVersion7(), Ct);
         Assert.Equal(OrganizationCatalogCommandStates.RecoveryBlocked, blocked.CommandStateName);
         Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, Head(OrganizationCatalogTypeKeys.TimeZone).HeadStateName);
         Assert.Contains(world.Store.Journal, j => j.JournalEventKind == OrganizationCatalogService.RecoveryBlockedEvent);
@@ -463,12 +469,12 @@ public sealed class OrganizationCatalogHeadTests
     public async Task AReportedMismatchBlocksTheHeadAndAStaleReportChangesNothing()
     {
         await BootstrapAsync();
-        var stale = await Assert.ThrowsAsync<AuthorityException>(() => Service.ReportMismatchAsync(null,
-            new ReportOrganizationCatalogMismatchRequest(world.Org, OrganizationCatalogTypeKeys.FieldOption, 5, null, "DIGEST_MISMATCH"), Guid.CreateVersion7(), Ct));
+        var stale = await Assert.ThrowsAsync<AuthorityException>(() => Service.ReportMismatchAsync(
+            new ReportOrganizationCatalogMismatchRequest(world.Org, OrganizationCatalogTypeKeys.FieldOption, 5, Convert.ToHexStringLower(new byte[32]), "DIGEST_MISMATCH"), Guid.CreateVersion7(), Ct));
         Assert.Equal(OrganizationCatalogErrorCodes.HeadRevisionStale, stale.ErrorCode);
         Assert.Equal(OrganizationCatalogHeadStates.Finalized, Head(OrganizationCatalogTypeKeys.FieldOption).HeadStateName);
 
-        var head = await Service.ReportMismatchAsync(Actor(world.Other),
+        var head = await Service.ReportMismatchAsync(
             new ReportOrganizationCatalogMismatchRequest(world.Org, OrganizationCatalogTypeKeys.FieldOption, 1, Convert.ToHexStringLower(new byte[32]), "DIGEST_MISMATCH"), Guid.CreateVersion7(), Ct);
         Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, head.HeadStateName);
         var incident = world.Store.Journal.Single(j => j.JournalEventKind == OrganizationCatalogService.RecoveryBlockedEvent);
@@ -483,7 +489,7 @@ public sealed class OrganizationCatalogHeadTests
         var both = await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.TimeZone, 1), At(OrganizationCatalogTypeKeys.OrganizationDefaults, 1)],
             [Zones((Toronto, "America/Toronto", false)), Defaults(zone: "America/Winnipeg")], kind: OrganizationCatalogCommandKinds.OrganizationSettingsUpdate);
         await CommitAsync(both);
-        await Service.ReportMismatchAsync(null, new ReportOrganizationCatalogMismatchRequest(world.Org, OrganizationCatalogTypeKeys.TimeZone, 2, null, "NEITHER_DIGEST"), Guid.CreateVersion7(), Ct);
+        await Service.ReportMismatchAsync(new ReportOrganizationCatalogMismatchRequest(world.Org, OrganizationCatalogTypeKeys.TimeZone, 2, Convert.ToHexStringLower(new byte[32]), "NEITHER_DIGEST"), Guid.CreateVersion7(), Ct);
         Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, Head(OrganizationCatalogTypeKeys.TimeZone).HeadStateName);
         Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, Head(OrganizationCatalogTypeKeys.OrganizationDefaults).HeadStateName);
         Assert.Equal(OrganizationCatalogCommandStates.RecoveryBlocked, world.Store.CatalogCommands.Single(c => c.OrganizationCatalogCommandId == both.OrganizationCatalogCommandId).CommandStateName);
@@ -501,6 +507,9 @@ public sealed class OrganizationCatalogHeadTests
 
         var command = await PrepareAsync(world.OrganizationOwner, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], [Zones((Vancouver, "America/Vancouver", false))]);
         await CommitAsync(command);
+        var pendingSwitch = await Assert.ThrowsAsync<AuthorityException>(() => OrganizationCatalogFence.RequireAsync(scope, world.Org, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], Ct));
+        Assert.Equal((OrganizationCatalogErrorCodes.PolicyPending, 409, true), (pendingSwitch.ErrorCode, pendingSwitch.HttpStatusCode, pendingSwitch.Retryable)); // review m-1
+        await FinalizeAsync(command);
         var advanced = await Assert.ThrowsAsync<AuthorityException>(() => OrganizationCatalogFence.RequireAsync(scope, world.Org, [At(OrganizationCatalogTypeKeys.TimeZone, 1)], Ct));
         Assert.Equal((OrganizationCatalogErrorCodes.PolicyChanged, 409, true), (advanced.ErrorCode, advanced.HttpStatusCode, advanced.Retryable));
         await OrganizationCatalogFence.RequireAsync(scope, world.Org, [At(OrganizationCatalogTypeKeys.TimeZone, 2)], Ct); // validated against the committed rows (marker present)

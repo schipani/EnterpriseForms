@@ -37,7 +37,7 @@ public enum ProtectedAction
     /// <summary>C8 M4 (AC-8): read organization audit (Authority <c>view_audit</c>: Security Auditors). Grants no record content.</summary>
     ViewAudit,
 
-    /// <summary>Phase C14b (§4F <c>organization.settings.view</c>): Authority <c>view_organization_settings</c> (organization owners).</summary>
+    /// <summary>Phase C14b (§4F <c>organization.settings.view</c>): any member of the organization (decided by the Authority from the enabled identity binding).</summary>
     ViewOrganizationSettings,
 
     /// <summary>Phase C14b (§4F <c>organization.settings.manage</c>): Authority <c>manage_organization_settings</c> (organization owners).</summary>

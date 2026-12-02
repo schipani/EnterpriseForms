@@ -16,6 +16,7 @@ public sealed class OrganizationCatalogHeadConfiguration : IEntityTypeConfigurat
         builder.HasKey(e => e.OrganizationCatalogHeadId);
         builder.Property(e => e.CatalogTypeKey).HasMaxLength(40);
         builder.Property(e => e.HeadProvenanceName).HasMaxLength(40);
+        builder.Property(e => e.BaselineProvenanceName).HasMaxLength(40);
         builder.Property(e => e.HeadStateName).HasMaxLength(40);
         builder.HasIndex(e => new { e.OrganizationId, e.CatalogTypeKey }).IsUnique().HasDatabaseName("uq_organization_catalog_head_key");
         builder.HasIndex(e => e.PendingCatalogCommandId).HasDatabaseName("ix_organization_catalog_head_pending_command");
@@ -30,7 +31,7 @@ public sealed class OrganizationCatalogHeadConfiguration : IEntityTypeConfigurat
             t.HasCheckConstraint("ck_organization_catalog_head_committed", "(head_state_name = 'Committed') = (previous_policy_digest IS NOT NULL)");
             t.HasCheckConstraint("ck_organization_catalog_head_revision", "head_revision >= 1");
             t.HasCheckConstraint("ck_organization_catalog_head_state", "head_state_name IN ('Committed','Finalized','RecoveryBlocked')");
-            t.HasCheckConstraint("ck_organization_catalog_head_provenance", "head_provenance_name IN ('Command','Attested','TrustOnFirstUse')");
+            t.HasCheckConstraint("ck_organization_catalog_head_provenance", "head_provenance_name IN ('Command','Attested','TrustOnFirstUse') AND baseline_provenance_name IN ('Command','Attested','TrustOnFirstUse')");
         });
     }
 }
@@ -58,9 +59,9 @@ public sealed class OrganizationCatalogCommandConfiguration : IEntityTypeConfigu
             t.HasCheckConstraint("ck_organization_catalog_command_digest", "octet_length(command_request_digest) = 32");
             t.HasCheckConstraint("ck_organization_catalog_command_state", "command_state_name IN ('Prepared','Committed','Finalized','Abandoned','RecoveryBlocked')");
             t.HasCheckConstraint("ck_organization_catalog_command_kind",
-                "command_kind_name IN ('OPTION_POLICY_UPDATE','ORGANIZATION_SETTINGS_UPDATE','LIST_CONFIGURATION_UPDATE','LIST_DEPENDENCY_UPDATE','OPTION_AFFINITY_UPDATE','BOOTSTRAP','ONBOARDING')");
+                "command_kind_name IN ('OPTION_POLICY_UPDATE','ORGANIZATION_SETTINGS_UPDATE','LIST_CONFIGURATION_UPDATE','LIST_DEPENDENCY_UPDATE','OPTION_AFFINITY_UPDATE','BOOTSTRAP','ONBOARDING','RECONCILIATION')");
             t.HasCheckConstraint("ck_organization_catalog_command_actor",
-                "((command_kind_name IN ('BOOTSTRAP','ONBOARDING')) = (actor_identity_binding_id IS NULL)) AND ((actor_identity_binding_id IS NULL) = (command_idempotency_key IS NULL))"
+                "((command_kind_name IN ('BOOTSTRAP','ONBOARDING','RECONCILIATION')) = (actor_identity_binding_id IS NULL)) AND ((actor_identity_binding_id IS NULL) = (command_idempotency_key IS NULL))"
                 + " AND ((actor_identity_binding_id IS NULL) = (actor_authority_user_id IS NULL))");
             t.HasCheckConstraint("ck_organization_catalog_command_resolution",
                 "(command_state_name IN ('Prepared','Committed')) = (command_resolved_on IS NULL) AND (command_state_name IN ('Prepared','Abandoned')) = (command_committed_on IS NULL)"

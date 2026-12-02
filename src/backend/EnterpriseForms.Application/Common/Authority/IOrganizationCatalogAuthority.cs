@@ -22,15 +22,20 @@ namespace EnterpriseForms.Application.Common.Authority;
 //   3. CommitCommandAsync: the commit point. Everything is re-checked against the issuing user's current permissions; any refusal abandons
 //      the command (and the business discards its staged rows). The heads become Committed and the bodies are journalled (G14).
 //   4. Switch: make the staged rows visible and write the untrusted finalize marker naming the committed command id, in one business
-//      transaction; then FinalizeCommandAsync with the digests of the visible rows.
+//      transaction; then FinalizeCommandAsync (business workload) with the digests of the visible rows and the marker's command id.
 //   Verification rule (CM-1): Finalized -> rows reproduce CommittedPolicyDigestHex. Committed -> rows reproduce CommittedPolicyDigestHex when
 //   the finalize marker names CommittedCommandId, and PreviousPolicyDigestHex otherwise (never both silently). Recovery of a Committed head:
 //   if the switched rows (or rows rebuilt from GetHeadBodyAsync) verify against the committed digest, write the marker and finalize without
-//   operator action; BlockCommandAsync (RecoveryBlocked) only when neither digest verifies. After a lost response, GetCommandAsync decides.
+//   operator action; BlockCommandAsync (RecoveryBlocked) only when neither digest verifies (the Authority ignores a block or mismatch report
+//   whose observed digest is the committed or previous one). After a lost response, GetCommandAsync decides. Finalize, abandon, block and
+//   mismatch are business-workload operations (review M-2); RecoveryBlocked is left only through the operator reconciliation (m13).
+//   Fence while a head is Committed: name PreviousHeadRevision when the previous digest was used (refused CATALOG_POLICY_PENDING until the
+//   switch is finalized), HeadRevision when the committed digest was used.
 // Fences (M5, m4): content Prepare (PrepareContentChangeRequest.CatalogPolicyFence) and the import registration payload carry the committed
 // revisions of the heads validation consulted (FIELD_OPTION and LIST_OPTION whenever an option field is validated; LIST_DEPENDENCY for
 // dependent fields; ORGANIZATION_DEFAULTS when list enablement is consulted; TIME_ZONE for import execution); never OPTION_AFFINITY.
-// Refusals: 409 CATALOG_POLICY_CHANGED (the committed revision is not the fenced one; retryable after revalidation), 409
+// Refusals: 409 CATALOG_POLICY_CHANGED (the committed revision is not the fenced one; retryable after revalidation), 409 CATALOG_POLICY_PENDING
+// (the fenced revision is the previous one of a Committed, not yet Finalized head; retryable), 409
 // CATALOG_RECOVERY_BLOCKED, 409 CATALOG_HEAD_MISSING. Business-only checks (m-2: preferences, designer translations, list binding, publication
 // defaults, export zone) refuse CATALOG_POLICY_PENDING while a head they validate against is Committed and not yet Finalized.
 
@@ -99,6 +104,9 @@ public static class OrganizationCatalogErrorCodes
     public const string SwitchUnverified = "CATALOG_SWITCH_UNVERIFIED";
     public const string CommandStateInvalid = "CATALOG_COMMAND_STATE_INVALID";
     public const string CommandExpired = "CATALOG_COMMAND_EXPIRED";
+    public const string HeadNotBlocked = "CATALOG_HEAD_NOT_BLOCKED";
+    public const string JournalBodyMismatch = "CATALOG_JOURNAL_BODY_MISMATCH";
+    public const string InitialDefaultsRequired = "CATALOG_INITIAL_DEFAULTS_REQUIRED";
 }
 
 /// <summary>One head revision a validating write or a command checked against (a fence entry or a multi-head CAS precondition).</summary>
@@ -109,12 +117,17 @@ public sealed record OrganizationCatalogHeadsQuery(Guid OrganizationId, IReadOnl
 
 public sealed record AuthorityPendingCatalogCommand(Guid OrganizationCatalogCommandId, string CommandStateName, long CandidateHeadRevision, string CandidatePolicyDigestHex, DateTimeOffset PreparedOn, DateTimeOffset ExpiresOn);
 
-/// <summary>One head; see the verification rule above. <c>HeadRevision</c> is the committed revision (the one fences name).</summary>
-public sealed record AuthorityCatalogHead(string CatalogTypeKey, string HeadStateName, long HeadRevision, string? CommittedPolicyDigestHex, Guid? CommittedCommandId, string? PreviousPolicyDigestHex, string? HeadProvenanceName, DateTimeOffset? HeadModifiedOn, AuthorityPendingCatalogCommand? PendingCommand);
+/// <summary>
+/// One head; see the verification rule above. <c>HeadRevision</c> is the committed revision; <c>PreviousHeadRevision</c> the revision of
+/// <c>PreviousPolicyDigestHex</c> (Committed only). <c>BaselineProvenanceName</c>: the sticky provenance of the head's first registration
+/// (TrustOnFirstUse stays visible after later commands); <c>HeadProvenanceName</c>: of its latest registration.
+/// </summary>
+public sealed record AuthorityCatalogHead(string CatalogTypeKey, string HeadStateName, long HeadRevision, string? CommittedPolicyDigestHex, Guid? CommittedCommandId, string? PreviousPolicyDigestHex, string? HeadProvenanceName, DateTimeOffset? HeadModifiedOn, AuthorityPendingCatalogCommand? PendingCommand,
+    long? PreviousHeadRevision = null, string? BaselineProvenanceName = null);
 
 public sealed record AuthorityCatalogHeads(Guid OrganizationId, string DigestScheme, bool Bootstrapped, IReadOnlyList<AuthorityCatalogHead> Heads, Guid CorrelationId);
 
-/// <summary>The committed body of a head (default), or the body a given command wrote for it.</summary>
+/// <summary>The committed body of a head (default), or the body a given command wrote for it. The business workload, or a user holding the head's manage permission.</summary>
 public sealed record OrganizationCatalogHeadBodyQuery(Guid OrganizationId, string CatalogTypeKey, Guid? OrganizationCatalogCommandId = null);
 
 public sealed record AuthorityCatalogHeadBody(string CatalogTypeKey, long HeadRevision, string PolicyDigestHex, OrganizationCatalogBodyV1 Body, Guid OrganizationCatalogCommandId, string CommandStateName, Guid CorrelationId);
@@ -124,7 +137,16 @@ public sealed record AuthorityCatalogHeadBody(string CatalogTypeKey, long HeadRe
 /// rows and the finalize marker); <c>ExpectedHeadRevisions</c> names EVERY head validated against and includes every moved head;
 /// <c>CandidateBodies</c> the complete post-change body of each moved head. Optional reason (≤ 500 characters, journalled only).
 /// </summary>
-public sealed record PrepareOrganizationCatalogCommandRequest(Guid OrganizationId, Guid OrganizationCatalogCommandId, string CommandKindName, IReadOnlyList<CatalogPolicyFenceEntry> ExpectedHeadRevisions, IReadOnlyList<OrganizationCatalogBodyV1> CandidateBodies, string? ChangeReason = null);
+/// <remarks>
+/// <c>ReferenceListDependencies</c> (review m-12): the global list dependency edges of the verified reference snapshot touching the
+/// candidate's list items, so the Authority's cycle check spans organization and global edges. FIELD_OPTION bodies are built from the
+/// business's own rows (form id from field_options → field_definitions, never from the client; review M-3); the Authority restricts only
+/// options of a Registered published version of the named form.
+/// </remarks>
+public sealed record PrepareOrganizationCatalogCommandRequest(Guid OrganizationId, Guid OrganizationCatalogCommandId, string CommandKindName, IReadOnlyList<CatalogPolicyFenceEntry> ExpectedHeadRevisions, IReadOnlyList<OrganizationCatalogBodyV1> CandidateBodies, string? ChangeReason = null,
+    IReadOnlyList<ReferenceListDependency>? ReferenceListDependencies = null);
+
+public sealed record ReferenceListDependency(Guid ParentOptionListItemId, Guid ChildOptionListItemId);
 
 public sealed record AuthorityCatalogCommandHead(string CatalogTypeKey, long PreviousHeadRevision, long CandidateHeadRevision, string PreviousPolicyDigestHex, string CandidatePolicyDigestHex);
 
@@ -133,16 +155,23 @@ public sealed record AuthorityCatalogCommand(Guid OrganizationCatalogCommandId, 
 
 public sealed record CatalogPolicyDigestEntry(string CatalogTypeKey, string PolicyDigestHex);
 
-public sealed record FinalizeOrganizationCatalogCommandRequest(Guid OrganizationId, IReadOnlyList<CatalogPolicyDigestEntry> ObservedDigests);
+/// <summary>Review m-5: <c>FinalizeMarkerCommandId</c> is the command id the business's finalize marker names (must be the committed command).</summary>
+public sealed record FinalizeOrganizationCatalogCommandRequest(Guid OrganizationId, IReadOnlyList<CatalogPolicyDigestEntry> ObservedDigests, Guid FinalizeMarkerCommandId);
 
 /// <summary>Abandon a Prepared command; reason ^[A-Z][A-Z0-9_]{0,63}$.</summary>
 public sealed record AbandonOrganizationCatalogCommandRequest(Guid OrganizationId, string ReasonCode);
 
-/// <summary>A Committed command whose rows verify against neither digest: RecoveryBlocked; reason ^[A-Z][A-Z0-9_]{0,63}$.</summary>
-public sealed record BlockOrganizationCatalogCommandRequest(Guid OrganizationId, string ReasonCode);
+/// <summary>
+/// A Committed command whose rows verify against neither digest: RecoveryBlocked; reason ^[A-Z][A-Z0-9_]{0,63}$; the observed digest of
+/// every moved head (nothing changes when each equals the committed or previous digest).
+/// </summary>
+public sealed record BlockOrganizationCatalogCommandRequest(Guid OrganizationId, string ReasonCode, IReadOnlyList<CatalogPolicyDigestEntry> ObservedDigests);
 
-/// <summary>Visible rows reproduce no acceptable digest of a head: the head becomes RecoveryBlocked; incident on the Authority audit stream.</summary>
-public sealed record ReportOrganizationCatalogMismatchRequest(Guid OrganizationId, string CatalogTypeKey, long ObservedHeadRevision, string? ObservedPolicyDigestHex, string ReasonCode);
+/// <summary>
+/// Visible rows reproduce no acceptable digest of a head: the head becomes RecoveryBlocked; incident on the Authority audit stream. The
+/// observed digest is required; a digest equal to the committed (or, while Committed, the previous) digest changes nothing.
+/// </summary>
+public sealed record ReportOrganizationCatalogMismatchRequest(Guid OrganizationId, string CatalogTypeKey, long ObservedHeadRevision, string ObservedPolicyDigestHex, string ReasonCode);
 
 /// <summary>
 /// CM-2: the business worker's workload identity, once per existing organization, before any catalogue validation for it. The Authority
@@ -165,15 +194,19 @@ public interface IOrganizationCatalogAuthority
     /// <summary>The commit point (the issuing user, or the workload in recovery). Idempotent.</summary>
     Task<AuthorityCatalogCommand> CommitCommandAsync(DelegatedUserContext? user, Guid organizationId, Guid organizationCatalogCommandId, CancellationToken cancellationToken);
 
-    Task<AuthorityCatalogCommand> FinalizeCommandAsync(DelegatedUserContext? user, Guid organizationCatalogCommandId, FinalizeOrganizationCatalogCommandRequest request, CancellationToken cancellationToken);
+    /// <summary>Business workload only.</summary>
+    Task<AuthorityCatalogCommand> FinalizeCommandAsync(Guid organizationCatalogCommandId, FinalizeOrganizationCatalogCommandRequest request, CancellationToken cancellationToken);
 
-    Task<AuthorityCatalogCommand> AbandonCommandAsync(DelegatedUserContext? user, Guid organizationCatalogCommandId, AbandonOrganizationCatalogCommandRequest request, CancellationToken cancellationToken);
+    /// <summary>Business workload only.</summary>
+    Task<AuthorityCatalogCommand> AbandonCommandAsync(Guid organizationCatalogCommandId, AbandonOrganizationCatalogCommandRequest request, CancellationToken cancellationToken);
 
-    Task<AuthorityCatalogCommand> BlockCommandAsync(DelegatedUserContext? user, Guid organizationCatalogCommandId, BlockOrganizationCatalogCommandRequest request, CancellationToken cancellationToken);
+    /// <summary>Business workload only.</summary>
+    Task<AuthorityCatalogCommand> BlockCommandAsync(Guid organizationCatalogCommandId, BlockOrganizationCatalogCommandRequest request, CancellationToken cancellationToken);
 
     Task<AuthorityCatalogCommand> GetCommandAsync(DelegatedUserContext? user, Guid organizationId, Guid organizationCatalogCommandId, CancellationToken cancellationToken);
 
-    Task<AuthorityCatalogHead> ReportIntegrityMismatchAsync(DelegatedUserContext? user, ReportOrganizationCatalogMismatchRequest request, CancellationToken cancellationToken);
+    /// <summary>Business workload only.</summary>
+    Task<AuthorityCatalogHead> ReportIntegrityMismatchAsync(ReportOrganizationCatalogMismatchRequest request, CancellationToken cancellationToken);
 
     /// <summary>Business workload only (no user).</summary>
     Task<AuthorityCatalogHeads> BootstrapHeadsAsync(BootstrapOrganizationCatalogueHeadsRequest request, CancellationToken cancellationToken);

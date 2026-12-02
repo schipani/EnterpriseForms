@@ -15390,7 +15390,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7566-b8ad-fdff7bc1fda2"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Casey Station",
+                            LocalizedDisplayName = "Casey",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-73ad-a585-f5bd54326ee6")
                         },
                         new
@@ -15422,7 +15422,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-76c0-adfd-72eebab457bc"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Mawson Station",
+                            LocalizedDisplayName = "Mawson",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7a3e-8265-1c8bc66b80a9")
                         },
                         new
@@ -15438,7 +15438,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7a18-8234-bcba04feefa2"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Palmer Land",
+                            LocalizedDisplayName = "Palmer",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7900-be2c-ae131d781a85")
                         },
                         new
@@ -15454,7 +15454,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-74e8-9ccd-cb97cea64460"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Rothera Station",
+                            LocalizedDisplayName = "Rothera",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7606-a379-6d7c86812f9b")
                         },
                         new
@@ -15470,7 +15470,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7b28-9490-5747441629aa"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Troll Station",
+                            LocalizedDisplayName = "Troll",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7dab-b517-eb341e7564a2")
                         },
                         new
@@ -15486,7 +15486,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7595-868f-f02d2897b655"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Vostok Station",
+                            LocalizedDisplayName = "Vostok",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7223-be34-1768beab29da")
                         },
                         new
@@ -15710,7 +15710,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7056-b852-46ab5e4bdcea"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Macquarie Island",
+                            LocalizedDisplayName = "Macquarie",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-73a8-92ef-1dfbebf5126d")
                         },
                         new
@@ -15838,7 +15838,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7e4e-a51e-747888c9293e"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Lord Howe Island",
+                            LocalizedDisplayName = "Lord Howe",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7c61-961f-d66df1e4cf18")
                         },
                         new
@@ -16590,7 +16590,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-710e-ad85-fc5a52fcc84b"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Galápagos Islands",
+                            LocalizedDisplayName = "Galapagos",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-758a-8181-66212c96f733")
                         },
                         new
@@ -17086,7 +17086,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-76e8-9021-2ed37585654f"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Chagos Archipelago",
+                            LocalizedDisplayName = "Chagos",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7ac1-8cf9-9ee51ebba9fc")
                         },
                         new
@@ -17534,7 +17534,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7367-b697-329453c1c60c"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Kwajalein Atoll",
+                            LocalizedDisplayName = "Kwajalein",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-74d0-9eb9-a6e0d0c4b306")
                         },
                         new
@@ -17742,7 +17742,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-793c-9b69-510abfc0728a"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Norfolk Island",
+                            LocalizedDisplayName = "Norfolk",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-742c-a1bb-c9bffde3f6b3")
                         },
                         new
@@ -17854,7 +17854,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-719f-b778-5df9a1c67c89"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Chatham Islands",
+                            LocalizedDisplayName = "Chatham",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-76f9-a3d9-c9412b18860a")
                         },
                         new
@@ -18030,7 +18030,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7e19-bddc-9100a10df1f9"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Pitcairn Islands",
+                            LocalizedDisplayName = "Pitcairn",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7c19-8a05-ec2276dba85a")
                         },
                         new
