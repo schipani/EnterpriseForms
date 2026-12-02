@@ -132,7 +132,7 @@ source data (which becomes the seed generator and test oracle, not a second runt
 | `geographic_regions` | `geographic_region_id`, `region_code` unique, `display_sort_order`, `is_region_active` | `NORTH_AMERICA`, `EUROPE`; Europe is a region, never a country |
 | `countries` | `country_id`, `country_code` (ISO 3166-1 alpha-2) unique, `geographic_region_id`, `display_sort_order`, `is_country_active` | §4F top-level choices Canada, Europe (region), Mexico, United States in that order; European countries under Europe |
 | `administrative_divisions` | `administrative_division_id`, `country_id`, `division_code` (ISO 3166-2) unique per country, `division_type_name` (`Province`, `Territory`, `State`, `FederalDistrict`, …), `display_sort_order`, `is_division_active` | All 13 Canadian provinces and territories (CA-AB, CA-BC, CA-MB, CA-NB, CA-NL, CA-NS, CA-NT, CA-NU, CA-ON, CA-PE, CA-QC, CA-SK, CA-YT), US states, DC and territories, Mexican states; European countries without subdivisions initially (extendable) |
-| `reference_catalog_names` | `reference_catalog_name_id`, typed entry reference (region, country, division, time zone), `language_code`, `localized_display_name` | Seeded `en` and `fr` names (for example British Columbia / Colombie-Britannique, Newfoundland and Labrador / Terre-Neuve-et-Labrador); French names are Development/Test text until C19; other languages fall back by the §4F chain; country names may also come from `Intl.DisplayNames`, subdivision names never do |
+| `reference_catalog_names` | `reference_catalog_name_id`, typed entry reference (region, country, division, time zone), `language_code`, `localized_display_name` | Seeded `en` and `fr` names (for example British Columbia / Colombie-Britannique, Newfoundland and Labrador / Terre-Neuve-et-Labrador); French names are AI-drafted and reviewed under the C-233 process (CANADIAN_LANGUAGE_STANDARD.md §9; no human French review; not human-certified); other languages fall back by the §4F chain; country names may also come from `Intl.DisplayNames`, subdivision names never do |
 | `supported_languages` | `supported_language_id`, `language_code` (BCP 47) unique, `native_language_name`, `display_sort_order`, `is_interface_language`, `is_language_active` | The ten; `en` and `fr` interface languages; `FormLanguages.All` and the frontend list become generated from the same seed source |
 | `time_zone_catalog` | `time_zone_catalog_id`, `iana_time_zone_id` unique, `time_zone_sort_order`, `is_time_zone_active` | Display name, offset and abbreviation computed for a reference instant at read time, never stored as identity |
 | `time_zone_geographic_mappings` | `time_zone_geographic_mapping_id`, `time_zone_catalog_id`, `country_id` or `geographic_region_id` (exactly one), `mapping_sort_order` | Generated from the tzdb `zone1970.tab`/`zone.tab` country lists of a pinned, recorded tzdb version; a zone may map to several countries; no inference from `America/*` prefixes |
@@ -531,14 +531,14 @@ The recommended options are included in these figures.
   of G21 including §4.10 as implemented and the OD-C14b-1 amendment.
 - **PRD-5:** RLS on the new business tables (G08); catalogue heads and journal bodies in the recovery inventory (G14).
 - **PRD-1:** provider step-up for catalogue administration in staging and production.
-- **C19:** human Canadian French review of the new strings and seeded French names; NVDA/VoiceOver on PG-043/044/045.
+- **C19:** NVDA/VoiceOver on PG-043/044/045. The new strings and seeded French names follow the C-233 AI linguistic quality process (CANADIAN_LANGUAGE_STANDARD.md §9: fresh-context AI French review, glossary-consistency AI review, automated key/parameter/spelling/English-leak checks); there is no human French review.
 - **C15** follows C14b (C-227).
 
 ## 13. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Seeding ~120 subdivisions, their French names and tzdb mappings introduces data errors | generated from pinned reviewed sources; ISO code validation tests; digest vectors; C19 French review |
+| Seeding ~120 subdivisions, their French names and tzdb mappings introduces data errors | generated from pinned reviewed sources; ISO code validation tests; digest vectors; C-233 AI linguistic review and automated French checks (no human review) |
 | The new Authority head/fence protocol needs correction rounds (as C-188…C-191 did) | L-AUTH first on the critical path, its own AI delta review before dependent lanes integrate; estimate includes one correction cycle |
 | Fail-closed verification makes a catalogue type unavailable when the Authority is down or a row is tampered with | scoped to the affected type; verified snapshot per head revision; runbook |
 | Copy-on-bind leaves forms with old list copies | explicit, audited sync with impact preview (C2 behaviour); availability is resolved through the link, not the copy |
