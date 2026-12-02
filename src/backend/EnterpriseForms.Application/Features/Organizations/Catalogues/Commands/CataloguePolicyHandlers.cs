@@ -106,12 +106,16 @@ public sealed class CataloguePolicyHandlers(
                 break;
             default:
                 var defaultId = DefaultIdOf(state, catalogTypeKey, defaults);
+                // Phase C14b (§3.8): member preference usage per entry (organization administration data: counts only, no member named);
+                // null for types that are never preferences.
+                var preferenceCounts = await store.CountExplicitPreferencesAsync(context.OrganizationId, catalogTypeKey, cancellationToken).ConfigureAwait(false);
                 foreach (var e in reference.EntriesOf(catalogTypeKey).Where(e => query.ParentKey is null || e.ParentKey == query.ParentKey))
                 {
                     var enabled = !state.IsDisabled(catalogTypeKey, e.EntryId);
                     var (label, _) = reference.Label(catalogTypeKey, e.EntryId, language, e.Key);
                     entries.Add(new CatalogOptionPolicyResponse(e.EntryId, e.Key, label, e.DatabaseSortOrder, e.IsGloballyActive, enabled, e.EntryId == defaultId,
-                        Status(e.IsGloballyActive, enabled), ParentKey: e.ParentKey, PolicyModifiedOn: Modified(state, catalogTypeKey, e.EntryId)));
+                        Status(e.IsGloballyActive, enabled), ParentKey: e.ParentKey, PolicyModifiedOn: Modified(state, catalogTypeKey, e.EntryId),
+                        PreferenceReferenceCount: preferenceCounts is null ? null : preferenceCounts.GetValueOrDefault(e.Key)));
                 }
 
                 break;

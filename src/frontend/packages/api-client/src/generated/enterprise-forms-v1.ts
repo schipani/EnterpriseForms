@@ -4225,6 +4225,8 @@ export interface components {
             isActive: boolean;
             /** Format: uuid */
             optionListItemId?: null | string;
+            availabilityStatus?: null | string;
+            unavailableCause?: null | string;
         };
         FieldProtectionAttestationResponse: {
             /** Format: uuid */
@@ -4440,6 +4442,7 @@ export interface components {
             notSearchableFields: components["schemas"]["FieldSearchNotSearchableField"][];
             /** Format: int64 */
             policyRevision: null | number | string;
+            includesUnavailableOptions?: null | boolean;
         };
         FieldSearchCapabilityField: {
             /** Format: uuid */
@@ -4490,6 +4493,7 @@ export interface components {
             /** Format: uuid */
             fieldOptionId: string;
             displayText: string;
+            availabilityStatus?: null | string;
         };
         FieldSearchPageRequest: {
             cursor: null | string;
@@ -5169,6 +5173,8 @@ export interface components {
              * @default 0
              */
             boundFieldCount: number | string;
+            isListEnabled?: null | boolean;
+            listScopeName?: null | string;
         };
         OrganizationMemberDirectoryResponse: {
             source: string;
@@ -11910,6 +11916,7 @@ export interface operations {
         parameters: {
             query: {
                 formDefinitionId: string;
+                includeUnavailable?: boolean;
             };
             header?: never;
             path?: never;
