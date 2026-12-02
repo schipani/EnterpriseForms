@@ -382,7 +382,7 @@ public sealed class C14FormsDesignerTranslationTests
     /// <summary>
     /// R-BF-10 (preserve and escape): in v3 only the root title, section titles and their translations may contain <c>&lt;</c> and
     /// <c>&gt;</c>; every other rule for them is unchanged (length, NFC, no control or format character except ZWJ/ZWNJ in translations).
-    /// Every other layout text keeps the markup refusal, and v1/v2 read exactly as before C14.
+    /// Every other layout text keeps the markup refusal; v1/v2 read as before C14 except that a section title may contain them too.
     /// </summary>
     [Fact]
     public async Task OnlyTitlesAndTheirTranslationsMayContainAngleBracketsInV3()
@@ -391,13 +391,13 @@ public sealed class C14FormsDesignerTranslationTests
         var handlers = world.Handlers();
         var accepted = DraftLayout(
             titleTranslations: $"{{\"fr\":{Text("Accueil <a> & b")}}}",
-            sectionTranslations: $"{{\"fr\":{{\"title\":{Text("Principal <1>")},\"description\":{Text("Au sujet du dossier")}}},\"hi\":{{\"title\":{Text("क्‍ष <x>")}}}}}")
+            sectionTranslations: $"{{\"fr\":{{\"title\":{Text("Principal <1>")},\"description\":{Text("Au sujet du dossier")}}},\"hi\":{{\"title\":{Text("क्\u200Dष <x>")}}}}}")
             .Replace("\"title\":\"Intake\"", "\"title\":\"Intake <2026> & co\"", StringComparison.Ordinal)
             .Replace("\"title\":\"Main\"", "\"title\":\"Main <part>\"", StringComparison.Ordinal);
         await world.SaveAsync(handlers, accepted);
         var draft = FormLayoutCodec.Parse(world.Draft!.LayoutJson);
         Assert.Equal(("Intake <2026> & co", "Accueil <a> & b"), (draft.Title, draft.TitleTranslations!["fr"].Text));
-        Assert.Equal(("Main <part>", "Principal <1>", "क्‍ष <x>"), (draft.Sections[0].Title, draft.Sections[0].Translations!["fr"].Title!.Text, draft.Sections[0].Translations!["hi"].Title!.Text));
+        Assert.Equal(("Main <part>", "Principal <1>", "क्\u200Dष <x>"), (draft.Sections[0].Title, draft.Sections[0].Translations!["fr"].Title!.Text, draft.Sections[0].Translations!["hi"].Title!.Text));
         var published = FormLayoutCodec.Parse((await world.PublishAsync(handlers, "titles with angle brackets")).LayoutJson);
         Assert.Equal(("Intake <2026> & co", "Main <part>", "Principal <1>"), (published.Title, published.Sections[0].Title, published.Sections[0].Translations!["fr"].Title!.Text));
 
@@ -419,39 +419,101 @@ public sealed class C14FormsDesignerTranslationTests
 
         // Every other rule still applies to titles and title translations.
         Assert.Equal("TEXT_INVALID", Reason(DraftLayout().Replace("\"title\":\"Intake\"", $"\"title\":\"<{new string('T', 199)}>\"", StringComparison.Ordinal)));
-        Assert.Equal("TRANSLATION_FORMAT_CHARACTER", Reason(DraftLayout(titleTranslations: $"{{\"fr\":{Text("Accueil ‮<a>")}}}")));
-        Assert.Equal("TRANSLATION_FORMAT_CHARACTER", Reason(DraftLayout(sectionTranslations: $"{{\"fr\":{{\"title\":{Text("Principal‎<1>")}}}}}")));
+        Assert.Equal("TRANSLATION_FORMAT_CHARACTER", Reason(DraftLayout(titleTranslations: $"{{\"fr\":{Text("Accueil \u202E<a>")}}}")));
+        Assert.Equal("TRANSLATION_FORMAT_CHARACTER", Reason(DraftLayout(sectionTranslations: $"{{\"fr\":{{\"title\":{Text("Principal\u200E<1>")}}}}}")));
         Assert.Equal("TRANSLATION_EMPTY", Reason(DraftLayout(titleTranslations: $"{{\"fr\":{Text("  ")}}}")));
         Assert.Equal("TEXT_NOT_NFC", Assert.Throws<BusinessException>(() => FormLayoutCodec.Parse(DraftLayout().Replace("\"title\":\"Intake\"", "\"title\":\"Café <x>\"", StringComparison.Ordinal))).Reason!.ReasonCode);
 
-        // v1/v2 read exactly as before C14: a v2 section title still refuses '<'; a v2 root title is read without any rule.
-        Assert.Equal("TEXT_INVALID", Reason(DraftLayout(schemaVersion: 2).Replace(",\"sourceLanguage\":\"en\"", string.Empty, StringComparison.Ordinal).Replace("\"title\":\"Main\"", "\"title\":\"Main <part>\"", StringComparison.Ordinal)));
-        Assert.Equal("Intake <x>", FormLayoutCodec.Parse(DraftLayout(schemaVersion: 2).Replace(",\"sourceLanguage\":\"en\"", string.Empty, StringComparison.Ordinal).Replace("\"title\":\"Intake\"", "\"title\":\"Intake <x>\"", StringComparison.Ordinal)).Title);
+        // v1/v2: a section title may contain '<' and '>' too (R-BF-10 delta m-1; reading only); a v2 root title is read without any rule;
+        // every other v1/v2 text still refuses '<'.
+        var legacy = DraftLayout(schemaVersion: 2).Replace(",\"sourceLanguage\":\"en\"", string.Empty, StringComparison.Ordinal);
+        Assert.Equal("Main <part>", FormLayoutCodec.Parse(legacy.Replace("\"title\":\"Main\"", "\"title\":\"Main <part>\"", StringComparison.Ordinal)).Sections[0].Title);
+        Assert.Equal("Intake <x>", FormLayoutCodec.Parse(legacy.Replace("\"title\":\"Intake\"", "\"title\":\"Intake <x>\"", StringComparison.Ordinal)).Title);
+        Assert.Equal("TEXT_INVALID", Reason(legacy.Replace("\"label\":\"Full name\"", "\"label\":\"Full <name>\"", StringComparison.Ordinal)));
+        Assert.Equal("TEXT_INVALID", Reason(legacy.Replace("\"About the case\"", "\"About <the> case\"", StringComparison.Ordinal)));
+        Assert.Equal("TEXT_INVALID", Reason(legacy.Replace("\"title\":\"Main\"", $"\"title\":\"<{new string('M', 199)}>\"", StringComparison.Ordinal)));
     }
 
     /// <summary>
-    /// R-BF-10 (preserve and escape), Stage A create route: the published v1 layout's root title is the form name verbatim (the v1 reader has
-    /// always accepted any root title). The v1 reader (unchanged since Stage A) refuses <c>&lt;</c> in a section title, so for such a name the
-    /// section title is omitted and readers show the section key; a plain name gives the same layout as before.
+    /// R-BF-10 (preserve and escape), Stage A create route: the published v1 layout's root and section titles are the form name verbatim,
+    /// byte-identical to the pre-C14 Stage A layout for every name, and every reader accepts it.
     /// </summary>
     [Fact]
-    public void TheStageAPublishedLayoutKeepsTheFormNameAsItsRootTitleAndAlwaysReadsBack()
+    public void TheStageAPublishedLayoutKeepsTheFormNameAsItsTitlesAndAlwaysReadsBack()
     {
         var field = new FieldDefinition { FieldDefinitionId = Guid.CreateVersion7(), FieldKey = "full_name", FieldDisplayName = "Full name" };
         const string name = "A<B> & <script>alert(1)</script> \"q\"";
         var json = Application.Features.FormDefinitions.CreateFormDefinition.CreateFormDefinitionHandler.StageALayoutJson(name, [field]);
         var layout = FormLayoutCodec.Parse(json);
-        Assert.Equal((1, name, "main", "main"), (layout.LayoutSchemaVersion, layout.Title, layout.Sections.Single().Title, layout.Sections.Single().SectionKey));
+        Assert.Equal((1, name, name, "main"), (layout.LayoutSchemaVersion, layout.Title, layout.Sections.Single().Title, layout.Sections.Single().SectionKey));
         Assert.DoesNotContain('<', json);
+        // The pre-C14 bytes: the anonymous Stage A shape with the name in both titles.
+        var preC14 = JsonSerializer.Serialize(new
+        {
+            layoutSchemaVersion = 1,
+            title = name,
+            sections = new[] { new { sectionKey = "main", title = name, gridColumns = 4, elements = new[] { new { kind = "field", fieldDefinitionId = field.FieldDefinitionId, control = "text", label = field.FieldDisplayName, layout = new { columnSpan = 4, startOnNewRow = false } } } } },
+        });
+        Assert.Equal(preC14, json);
         var lifted = FormLayoutCodec.ToCurrentVersion(layout);
-        Assert.Equal(name, FormLayoutCodec.Parse(FormLayoutCodec.Serialize(lifted)).Title);
+        Assert.Equal((name, name), (FormLayoutCodec.Parse(FormLayoutCodec.Serialize(lifted)).Title, FormLayoutCodec.Parse(FormLayoutCodec.Serialize(lifted)).Sections.Single().Title));
 
         var plain = CreateFormDefinitionHandlerLayout("Intake 2026", field);
         Assert.Equal(("Intake 2026", "Intake 2026"), (plain.Title, plain.Sections.Single().Title));
-        Assert.Equal(("Grâce > all", "Grâce > all"), (CreateFormDefinitionHandlerLayout("Grâce > all", field).Title, CreateFormDefinitionHandlerLayout("Grâce > all", field).Sections.Single().Title)); // '>' alone is accepted by v1
 
         static FormLayout CreateFormDefinitionHandlerLayout(string formName, FieldDefinition f) =>
             FormLayoutCodec.Parse(Application.Features.FormDefinitions.CreateFormDefinition.CreateFormDefinitionHandler.StageALayoutJson(formName, [f]));
+    }
+
+    /// <summary>
+    /// R-BF-10 delta m-1: a v1 version written before this fix by the Stage A create route for a name containing <c>&lt;</c> (its section
+    /// title holds the name) failed closed. It now reads, its canonical re-serialization is the same as for any other title (only the
+    /// escaped text differs) and stable, its stored bytes are never rewritten, and it restores and publishes as v3 with the title preserved;
+    /// the lift stays deterministic (<c>SameAsPublished</c>, <c>NO_DRAFT_CHANGES</c>).
+    /// </summary>
+    [Fact]
+    public async Task AStageAV1VersionWithAngleBracketsInItsSectionTitleReadsRestoresAndPublishesWithTheTitlePreserved()
+    {
+        const string name = "A<B> & <script>alert(1)</script> \"q\"";
+        const string placeholder = "PLACEHOLDER TITLE";
+        var world = new C14FormsWorld();
+        var handlers = world.Handlers();
+        await world.SaveAsync(handlers, DraftLayout());
+        var v1 = await world.PublishAsync(handlers, "v1");
+        var stored = world.Versions.Single(v => v.FormVersionId == v1.FormVersionId);
+        var field = world.Catalog.Single(f => f.FieldDefinitionId == NameField);
+        var stageA = Application.Features.FormDefinitions.CreateFormDefinition.CreateFormDefinitionHandler.StageALayoutJson(name, [field]);
+        stored.LayoutSchemaVersion = 1;
+        stored.LayoutJson = stageA;
+
+        // Reads; canonical re-serialization equals that of an ordinary title with only the escaped text replaced, and is stable.
+        var canonical = FormLayoutCodec.Serialize(FormLayoutCodec.Parse(stageA));
+        var ordinary = FormLayoutCodec.Serialize(FormLayoutCodec.Parse(Application.Features.FormDefinitions.CreateFormDefinition.CreateFormDefinitionHandler.StageALayoutJson(placeholder, [field])));
+        Assert.Equal(ordinary.Replace(JsonSerializer.Serialize(placeholder), JsonSerializer.Serialize(name), StringComparison.Ordinal), canonical);
+        Assert.Equal(canonical, FormLayoutCodec.Serialize(FormLayoutCodec.Parse(canonical)));
+        Assert.Equal(1, FormLayoutCodec.Parse(canonical).LayoutSchemaVersion);
+        Assert.DoesNotContain('<', canonical);
+        var presentation = FormLayoutCodec.Parse(FormLayoutCodec.SerializePresentation(FormLayoutCodec.Parse(stageA)));
+        Assert.Equal((name, name), (presentation.Title, presentation.Sections.Single().Title)); // record views, history, exports
+
+        // Restores as v3 with both titles preserved; the restored draft compares equal to the lifted version.
+        await handlers.RestoreToDraftAsync(Context, world.Definition.FormDefinitionId, new RestoreVersionRequest(stored.FormVersionId), CancellationToken.None);
+        var draft = FormLayoutCodec.Parse(world.Draft!.LayoutJson);
+        Assert.Equal((3, name, name), (draft.LayoutSchemaVersion, draft.Title, draft.Sections.Single().Title));
+        Assert.True(FormDesignerHandlers.SameAsPublished(stored, world.Draft.LayoutJson));
+        var lifted = FormLayoutCodec.Serialize(FormLayoutCodec.ToCurrentVersion(FormLayoutCodec.Parse(stored.LayoutJson)));
+        Assert.Equal(lifted, FormLayoutCodec.Serialize(FormLayoutCodec.ToCurrentVersion(FormLayoutCodec.Parse(lifted)))); // idempotent
+        Assert.Equal(stageA, stored.LayoutJson); // never rewritten
+
+        // Publishes as v3 with both titles preserved (publishing adds the catalog snapshot the Stage A layout lacked); publishing the same
+        // draft again changes nothing.
+        var published = await world.PublishAsync(handlers, "restored Stage A version");
+        var version = FormLayoutCodec.Parse(published.LayoutJson);
+        Assert.Equal((3, name, name), (version.LayoutSchemaVersion, version.Title, version.Sections.Single().Title));
+        Assert.DoesNotContain('<', published.LayoutJson);
+        var nothing = await Assert.ThrowsAsync<BusinessException>(() => world.PublishAsync(handlers, "unchanged"));
+        Assert.Equal("NO_DRAFT_CHANGES", nothing.ErrorCode);
+        Assert.Equal(stageA, stored.LayoutJson);
     }
 
     [Fact]

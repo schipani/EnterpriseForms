@@ -9,7 +9,8 @@ namespace EnterpriseForms.Application.Features.FormDefinitions.Layout;
 
 /// <summary>
 /// Phase C14 (WP-0 §3.4): per-parse text rules of the layout codec. For v1 and v2 every source text is read exactly as before C14
-/// (<see cref="FormLayoutCodec.OptionalString"/>; no normalization) and translation properties are refused. For v3:
+/// (<see cref="FormLayoutCodec.OptionalString"/>; no normalization) and translation properties are refused, except that a section title
+/// may contain <c>&lt;</c> and <c>&gt;</c> at every version (R-BF-10; see <see cref="Title"/>). For v3:
 /// <list type="bullet">
 /// <item>every text (source and translation) is NFC — normalized when the layout is request input, refused otherwise (stored v3 text is
 /// always written normalized, so non-NFC text can only come from a BusinessDb rewrite);</item>
@@ -80,18 +81,14 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
     }
 
     /// <summary>
-    /// A section title: v1/v2 exactly as before C14 (<see cref="Text"/>); v3 NFC and the same length rule as every other text, but
-    /// <c>&lt;</c> and <c>&gt;</c> are kept verbatim (R-BF-10, owner disposition 2026-12-01: preserve and escape). The v3 root title uses
-    /// the same rule (the caller reads a v1/v2 root title without any rule, as before C14). A refusal keeps the stable reason
-    /// <c>TEXT_INVALID</c>.
+    /// A section title (R-BF-10, owner disposition 2026-12-01: preserve and escape): a string of at most <paramref name="maxLength"/>
+    /// characters in which <c>&lt;</c> and <c>&gt;</c> are kept verbatim, at every schema version. v1/v2 keep their pre-C14 reading
+    /// otherwise (no normalization; only the markup refusal is lifted, so a Stage A version whose section title is a form name containing
+    /// <c>&lt;</c> reads instead of failing closed; stored bytes are never rewritten). v3 adds NFC. The v3 root title uses the same rule
+    /// (the caller reads a v1/v2 root title without any rule, as before C14). A refusal keeps the stable reason <c>TEXT_INVALID</c>.
     /// </summary>
     public string? Title(JsonElement element, string name, int maxLength)
     {
-        if (!IsVersion3)
-        {
-            return Text(element, name, maxLength);
-        }
-
         if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
         {
             return null;
@@ -102,7 +99,7 @@ internal sealed partial class LayoutReader(int schemaVersion, bool normalizeInpu
             throw Invalid($"{name} must be a string (max {maxLength})", ErrorReason.Of("TEXT_INVALID").Key("property", name).Number("maxLength", maxLength));
         }
 
-        var text = Normalized(value.GetString()!, name);
+        var text = IsVersion3 ? Normalized(value.GetString()!, name) : value.GetString()!;
         return text.Length > maxLength ? throw Invalid($"{name} must be a string (max {maxLength})", ErrorReason.Of("TEXT_INVALID").Key("property", name).Number("maxLength", maxLength)) : text;
     }
 

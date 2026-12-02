@@ -76,7 +76,7 @@ instead of `translations` on its option entries (a draft option snapshot entry m
   may contain `<` and `>` and are kept verbatim; every other v3 source text and translation refuses `<`. A new form's first draft takes
   its root and section titles from the form name verbatim, and lifting a v1/v2 layout to v3 (restore, publish comparison) keeps its root
   title verbatim. Titles are display text only: serialized as JSON escapes and always rendered as escaped text, never as markup. A
-  lifted v1/v2 root title over 200 characters is still refused (TEXT_INVALID). v1/v2 section titles still refuse `<`, as before C14.
+  lifted v1/v2 root title over 200 characters is still refused (TEXT_INVALID). A v1/v2 section title may contain them too (reading only; stored v1/v2 bytes are never rewritten).
 - **Refused in translations:** empty or whitespace-only text (omit the language instead), `<` (except in a title translation), control characters (category Cc), and
   every Unicode format character (category Cf, including the bidirectional controls U+061C, U+200E, U+200F, U+202A–U+202E,
   U+2066–U+2069), **except U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER**, which Arabic and Devanagari text needs.

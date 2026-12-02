@@ -120,19 +120,19 @@ names and legitimate display text are never silently altered.
   the root `title`, every section `title`, `titleTranslations` and section `translations.<lang>.title` may contain `<` and `>`. Every other
   rule for them is unchanged (200 characters, NFC, translations not empty and without control or format characters except ZWJ/ZWNJ).
   Every other layout text (labels, help, placeholders, section descriptions, option labels, related-list labels and their translations)
-  keeps the markup refusal (`TEXT_INVALID`, `TRANSLATION_MARKUP`). v1/v2 are read exactly as before C14 (a v1/v2 root title without any
-  rule; a v1/v2 section title still refusing `<`).
+  keeps the markup refusal (`TEXT_INVALID`, `TRANSLATION_MARKUP`). v1/v2 are read as before C14 (a v1/v2 root title without any rule)
+  except that a v1/v2 section title may now contain `<`/`>` too (delta m-1; reading only, stored bytes and re-serialization unchanged).
 - **No stripping:** `DerivedTitle` is deleted. A new form's first draft (`FormDesignerHandlers.FirstDraftLayout`) takes its root and section
   titles from the form name verbatim (NFC through `ToCurrentVersion`, as before R-BF-10); `ToCurrentVersion` keeps a lifted v1/v2 root
   title verbatim (byte-identical to the pre-R-BF-10 code). The lift stays deterministic: a restored draft compares equal to the lifted
   current version (`SameAsPublished`; publishing it unchanged is `NO_DRAFT_CHANGES`). A v1/v2 root title over 200 characters is still
   refused (TEXT_INVALID, see m-2).
 - **Stage A create route** (`CreateFormDefinitionHandler.StageALayoutJson`, v1): the root title is the form name verbatim (v1 has always
-  accepted any root title). The unchanged v1 reader refuses `<` in a section title, so for a name containing `<` the section title is
-  omitted and readers show the section key (`main`, the pre-existing v1 rule for a section without a title); otherwise the layout is
-  byte-identical to the pre-C14 one. Before C14 such a name produced an unreadable v1 version.
-- **Safety:** titles are display text only. Stored layouts serialize them as JSON escapes (`JavaScriptEncoder.Default`: `<`, `>`,
-  `&`, `"`), never raw markup; no server surface produces HTML; every web surface renders them as React text children or
+  accepted any root title), and so is the section title (delta m-2): the layout is byte-identical to the pre-C14 one for every name. A
+  version written by this route before the fix (on main) for a name containing `<` failed closed with LAYOUT_INVALID; it now reads,
+  restores and publishes as v3 with both titles preserved (delta m-1).
+- **Safety:** titles are display text only. Stored layouts serialize them as JSON escapes (`JavaScriptEncoder.Default`: `\u003C`, `\u003E`,
+  `\u0026`, `\u0022`), never raw markup; no server surface produces HTML; every web surface renders them as React text children or
   attributes (no `dangerouslySetInnerHTML`/`innerHTML` in `apps/` or `packages/`). Exports carry titles only inside `layouts/*.json`
   (JSON, never CSV cells; formula neutralization unchanged). Audit publish metadata carries counts only.
 - **Web client:** the renderer schema (`packages/form-renderer/src/layout.ts`, `titleText`, `translatedText(…, true)`) and the PG-036 check
