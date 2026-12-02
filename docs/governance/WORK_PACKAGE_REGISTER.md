@@ -433,3 +433,11 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 
 **Next permitted step:** conditional integration of PR #106 and PR #105 (owner assignment of 2026-12-01 §10); then the C14b WP-0 design
 (signed design PR, not merged).
+
+## Direct development checkpoint 35 — 2026-12-02 (C14 integrated; C-231)
+
+- **Integrated:** PR #106 (PX-C14-1) as `main` `fd437ddc`; PR #105 (C14) as `main` `efd8b32e`, pinned to `d43398c0` (signed tags `archive/px-c14-1-head-22ae1768`, `archive/c14-final-head-d43398c0`); all fourteen conditions verified. Post-merge CI on `efd8b32e`: `ci` (.NET, frontend, specifications and manifest, Docker Compose profiles) and CodeQL (`Push on main`, four languages) all completed successfully.
+- **Open:** C14 formal acceptance and the items of C14 WP-0 §18.8.
+- **Not done:** formal C10–C14 acceptance, C14b implementation, C15, independent human review, production or Azure change.
+
+**Next permitted step:** C14b WP-0 design (signed design PR, not merged).

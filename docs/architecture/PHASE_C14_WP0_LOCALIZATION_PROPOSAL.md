@@ -982,3 +982,13 @@ C14 formal acceptance; C19 (human Canadian French review, the other eight langua
 and an Arabic RTL form); G21 implementation and PRD-7 independent review; PRD-5 RLS for `form_definition_translations`; MO-2 for the
 browser two-organization case of AC-C14-25; the three open display-text findings; staging (PB-12) and production evidence; independent
 third-party assessment. Not production-ready.
+
+### 18.9 Integration (C-231; owner assignment of 2026-12-01 §10)
+
+The fourteen conditions of §10 were checked before each merge: approved decisions incorporated (§9, §18.4); mandatory Development/Test verification passed (§18.6); acceptance criteria reconciled (§18.5); no unresolved material security or reliability defect; every English regression failure assessed (§18.6); PX-C14-1 resolved with a live check (§18.2); G08 (PRD-5) and G21 recorded; the Canadian language standard documented and enforced (§18.1); both AI delta reviews complete (§18.7); signatures verified (222 commits on PR #105, both commits on PR #106, all `valid`); final CI-equivalent gates passed; hosted CI and CodeQL passed at the exact head `d43398c0` with 0 open code-scanning alerts; strict specification validation and OpenAPI/client drift checks passed; A-24 effective.
+
+- **PR #106** (PX-C14-1) squash-merged into `main` `fd437ddc`, pinned to `22ae1768`; tree identical to the head; signed history in `archive/px-c14-1-head-22ae1768`; post-merge CI and CodeQL on `fd437ddc` passed.
+- `main` merged into `c14/integration` by a signed merge `d43398c0` (no content change: the same fix was already merged from its branch).
+- **PR #105** squash-merged into `main` `efd8b32e`, pinned to `d43398c0`; tree identical to the head; squash commit signature verified; signed history in `archive/c14-final-head-d43398c0`. Post-merge CI on `efd8b32e`: `ci` (.NET, frontend, specifications and manifest, Docker Compose profiles) and CodeQL (`Push on main`, four languages) all completed successfully.
+
+**Status:** C14 is implemented and integrated in Development/Test; **formal acceptance pending**. Open: §18.8. Not production-ready.
