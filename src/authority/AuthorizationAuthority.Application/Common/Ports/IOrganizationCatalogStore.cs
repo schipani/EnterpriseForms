@@ -28,4 +28,7 @@ public interface IOrganizationCatalogStore
     Task<List<OrganizationCatalogHeadRevision>> GetRevisionsOfCommandAsync(Guid organizationCatalogCommandId, CancellationToken cancellationToken);
 
     void AddRevision(OrganizationCatalogHeadRevision revision);
+
+    /// <summary>Review M-3: the field manifests of every Registered publication of a form (C-188 registry; read-only).</summary>
+    Task<List<string>> GetRegisteredFieldManifestsAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken);
 }

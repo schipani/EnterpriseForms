@@ -228,6 +228,10 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public Task<List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision>> GetRevisionsOfCommandAsync(Guid organizationCatalogCommandId, CancellationToken cancellationToken) =>
             Task.FromResult(owner.CatalogRevisions.Where(r => r.OrganizationCatalogCommandId == organizationCatalogCommandId).OrderBy(r => r.CatalogTypeKey, StringComparer.Ordinal).ToList());
 
+        public Task<List<string>> GetRegisteredFieldManifestsAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.Publications.Where(p => p.OrganizationId == organizationId && p.FormDefinitionId == formDefinitionId && p.PublicationStateName == AuthorizationAuthority.Domain.Features.FieldSearch.FormVersionPublicationStates.Registered)
+                .Select(p => p.FieldManifestJson).ToList());
+
         public void AddRevision(AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision revision)
         {
             if (owner.CatalogRevisions.Any(r => r.OrganizationCatalogCommandId == revision.OrganizationCatalogCommandId && r.CatalogTypeKey == revision.CatalogTypeKey))

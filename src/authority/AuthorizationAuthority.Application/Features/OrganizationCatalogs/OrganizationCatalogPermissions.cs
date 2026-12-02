@@ -63,6 +63,14 @@ public static class OrganizationCatalogPermissions
         }
     }
 
+    /// <summary>Review m-3: the permission whose holders (besides the business workload) may read a head's body.</summary>
+    public static string ReadPermission(string key) => key switch
+    {
+        OrganizationCatalogTypeKeys.Language => ManageLocalization,
+        OrganizationCatalogTypeKeys.OrganizationDefaults => ManageSettings,
+        _ => ManageCatalog,
+    };
+
     /// <summary>Evaluates one catalogue permission from the desired-state graph (organization owners only; see the class remarks).</summary>
     public static bool Holds(DesiredStateGraph graph, Guid organizationId, Guid userId, string permission)
     {

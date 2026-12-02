@@ -50,9 +50,9 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_organization_catalog_commands", x => x.organization_catalog_command_id);
-                    table.CheckConstraint("ck_organization_catalog_command_actor", "((command_kind_name IN ('BOOTSTRAP','ONBOARDING')) = (actor_identity_binding_id IS NULL)) AND ((actor_identity_binding_id IS NULL) = (command_idempotency_key IS NULL)) AND ((actor_identity_binding_id IS NULL) = (actor_authority_user_id IS NULL))");
+                    table.CheckConstraint("ck_organization_catalog_command_actor", "((command_kind_name IN ('BOOTSTRAP','ONBOARDING','RECONCILIATION')) = (actor_identity_binding_id IS NULL)) AND ((actor_identity_binding_id IS NULL) = (command_idempotency_key IS NULL)) AND ((actor_identity_binding_id IS NULL) = (actor_authority_user_id IS NULL))");
                     table.CheckConstraint("ck_organization_catalog_command_digest", "octet_length(command_request_digest) = 32");
-                    table.CheckConstraint("ck_organization_catalog_command_kind", "command_kind_name IN ('OPTION_POLICY_UPDATE','ORGANIZATION_SETTINGS_UPDATE','LIST_CONFIGURATION_UPDATE','LIST_DEPENDENCY_UPDATE','OPTION_AFFINITY_UPDATE','BOOTSTRAP','ONBOARDING')");
+                    table.CheckConstraint("ck_organization_catalog_command_kind", "command_kind_name IN ('OPTION_POLICY_UPDATE','ORGANIZATION_SETTINGS_UPDATE','LIST_CONFIGURATION_UPDATE','LIST_DEPENDENCY_UPDATE','OPTION_AFFINITY_UPDATE','BOOTSTRAP','ONBOARDING','RECONCILIATION')");
                     table.CheckConstraint("ck_organization_catalog_command_resolution", "(command_state_name IN ('Prepared','Committed')) = (command_resolved_on IS NULL) AND (command_state_name IN ('Prepared','Abandoned')) = (command_committed_on IS NULL) AND command_expires_on > command_prepared_on");
                     table.CheckConstraint("ck_organization_catalog_command_state", "command_state_name IN ('Prepared','Committed','Finalized','Abandoned','RecoveryBlocked')");
                     table.ForeignKey(
@@ -122,6 +122,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     committed_catalog_command_id = table.Column<Guid>(type: "uuid", nullable: false),
                     previous_policy_digest = table.Column<byte[]>(type: "bytea", nullable: true),
                     head_provenance_name = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
+                    baseline_provenance_name = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                     head_state_name = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                     pending_catalog_command_id = table.Column<Guid>(type: "uuid", nullable: true),
                     head_created_on = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
@@ -133,7 +134,7 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     table.CheckConstraint("ck_organization_catalog_head_committed", "(head_state_name = 'Committed') = (previous_policy_digest IS NOT NULL)");
                     table.CheckConstraint("ck_organization_catalog_head_digest", "octet_length(committed_policy_digest) = 32 AND (previous_policy_digest IS NULL OR octet_length(previous_policy_digest) = 32)");
                     table.CheckConstraint("ck_organization_catalog_head_key", "catalog_type_key IN ('REGION','COUNTRY','ADMINISTRATIVE_DIVISION','TIME_ZONE','LANGUAGE','DATE_FORMAT','NUMBER_FORMAT','LIST_OPTION','FIELD_OPTION','ORGANIZATION_DEFAULTS','LIST_DEPENDENCY','OPTION_AFFINITY')");
-                    table.CheckConstraint("ck_organization_catalog_head_provenance", "head_provenance_name IN ('Command','Attested','TrustOnFirstUse')");
+                    table.CheckConstraint("ck_organization_catalog_head_provenance", "head_provenance_name IN ('Command','Attested','TrustOnFirstUse') AND baseline_provenance_name IN ('Command','Attested','TrustOnFirstUse')");
                     table.CheckConstraint("ck_organization_catalog_head_revision", "head_revision >= 1");
                     table.CheckConstraint("ck_organization_catalog_head_state", "head_state_name IN ('Committed','Finalized','RecoveryBlocked')");
                     table.ForeignKey(
@@ -213,8 +214,8 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 
             // Phase C14b (design §3.7; delta-review M7; re-review CM-1, X-1): the head protocol is enforced by the database too. A head is
             // never deleted; its identity is immutable; its revision only grows, by one, from Finalized to Committed to its pending command,
-            // keeping the previous digest; a pending command is never superseded; a RecoveryBlocked head stays blocked (operator recovery,
-            // m13, is not a runtime path); a head body is immutable; a command moves only Prepared -> Committed | Abandoned and
+            // keeping the previous digest; a pending command is never superseded; a RecoveryBlocked head leaves that state only through the
+            // dual-approved RECONCILIATION command (m13), re-registering its committed digest; a head body is immutable; a command moves only Prepared -> Committed | Abandoned and
             // Committed -> Finalized | RecoveryBlocked, and a terminal command is final. The content operation's catalogue fence is immutable.
             migrationBuilder.Sql("""
                 CREATE FUNCTION authority.guard_organization_catalog_head() RETURNS trigger
@@ -227,8 +228,28 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     IF NEW.organization_catalog_head_id IS DISTINCT FROM OLD.organization_catalog_head_id
                        OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
                        OR NEW.catalog_type_key IS DISTINCT FROM OLD.catalog_type_key
-                       OR NEW.head_created_on IS DISTINCT FROM OLD.head_created_on THEN
-                        RAISE EXCEPTION 'C14b: the identity of an organization catalogue head is immutable' USING ERRCODE = 'check_violation';
+                       OR NEW.head_created_on IS DISTINCT FROM OLD.head_created_on
+                       OR NEW.baseline_provenance_name IS DISTINCT FROM OLD.baseline_provenance_name THEN
+                        RAISE EXCEPTION 'C14b: the identity and baseline provenance of an organization catalogue head are immutable' USING ERRCODE = 'check_violation';
+                    END IF;
+                    IF OLD.head_state_name = 'RecoveryBlocked' THEN
+                        IF NEW.head_state_name = 'RecoveryBlocked' AND NEW.head_revision = OLD.head_revision
+                           AND NEW.committed_policy_digest IS NOT DISTINCT FROM OLD.committed_policy_digest
+                           AND NEW.committed_catalog_command_id IS NOT DISTINCT FROM OLD.committed_catalog_command_id
+                           AND NEW.head_provenance_name IS NOT DISTINCT FROM OLD.head_provenance_name
+                           AND NEW.pending_catalog_command_id IS NULL AND NEW.previous_policy_digest IS NULL THEN
+                            RETURN NEW;
+                        END IF;
+                        -- m13: the only exit is the dual-approved reconciliation, re-registering the same committed digest as a new revision.
+                        IF NEW.head_state_name = 'Committed' AND NEW.head_revision = OLD.head_revision + 1
+                           AND NEW.committed_policy_digest = OLD.committed_policy_digest AND NEW.previous_policy_digest = OLD.committed_policy_digest
+                           AND NEW.pending_catalog_command_id = NEW.committed_catalog_command_id
+                           AND EXISTS (SELECT 1 FROM authority.organization_catalog_commands c
+                                       WHERE c.organization_catalog_command_id = NEW.committed_catalog_command_id AND c.organization_id = NEW.organization_id
+                                         AND c.command_kind_name = 'RECONCILIATION' AND c.command_state_name = 'Committed') THEN
+                            RETURN NEW;
+                        END IF;
+                        RAISE EXCEPTION 'C14b: a RecoveryBlocked head changes only through the separately authorized reconciliation' USING ERRCODE = 'check_violation';
                     END IF;
                     IF NEW.head_revision < OLD.head_revision THEN
                         RAISE EXCEPTION 'C14b: an organization catalogue head revision never decreases' USING ERRCODE = 'check_violation';
@@ -255,9 +276,6 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     END IF;
                     IF OLD.head_state_name = 'Committed' AND NEW.head_state_name = 'Finalized' AND NEW.pending_catalog_command_id IS NOT NULL THEN
                         RAISE EXCEPTION 'C14b: a finalized head has no pending command' USING ERRCODE = 'check_violation';
-                    END IF;
-                    IF OLD.head_state_name = 'RecoveryBlocked' AND (NEW.head_state_name <> 'RecoveryBlocked' OR NEW.head_revision <> OLD.head_revision) THEN
-                        RAISE EXCEPTION 'C14b: a RecoveryBlocked head changes only through the separately authorized recovery' USING ERRCODE = 'check_violation';
                     END IF;
                     RETURN NEW;
                 END

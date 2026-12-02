@@ -40,7 +40,7 @@ public sealed record OrganizationCatalogOptions(bool TrustOnFirstUseBootstrapPer
 /// command, none advances the authorization revision, none signs anything. Decisions and refusals are journalled on the Authority audit
 /// stream (the independent intake) with identifiers, codes and bodies only — never record values.
 /// </summary>
-public sealed partial class OrganizationCatalogService(IAuthorityStore store, TimeProvider clock, OrganizationCatalogOptions? options = null, IFaultInjector? faults = null)
+public sealed partial class OrganizationCatalogService(IAuthorityStore store, TimeProvider clock, OrganizationCatalogOptions? options = null, IFaultInjector? faults = null, ISecurityAlertSink? alerts = null)
 {
     public const string PreparedEvent = "OrganizationCatalogCommandPrepared";
     public const string CommittedEvent = "OrganizationCatalogCommandCommitted";
@@ -59,6 +59,11 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     private const int MaximumReasonLength = 500;
 
     private readonly OrganizationCatalogOptions effectiveOptions = options ?? OrganizationCatalogOptions.Production;
+
+    /// <summary>The deployment configuration this service runs with (onboarding reads it for review M-4 b).</summary>
+    public OrganizationCatalogOptions Options => effectiveOptions;
+
+    public const string StaleCommittedEvent = "OrganizationCatalogCommittedCommandStale";
 
     [GeneratedRegex("^[A-Z][A-Z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex ReasonCodePattern();
@@ -106,7 +111,14 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
         if (actor is not null)
         {
-            await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
+            // Review m-3: bodies (FIELD_OPTION lists form and option ids) are read by the business workload or by a holder of the head's
+            // manage permission only, never by an ordinary member.
+            var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
+            var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
+            if (!OrganizationCatalogPermissions.Holds(graph, state.OrganizationId, bound.AuthorityUserId, OrganizationCatalogPermissions.ReadPermission(query.CatalogTypeKey)))
+            {
+                throw new AuthorityException(OrganizationCatalogErrorCodes.PermissionRequired, 403, false, "the head's manage permission is required to read its body");
+            }
         }
 
         var head = (await scope.OrganizationCatalogs.GetHeadsAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false)).FirstOrDefault(h => h.CatalogTypeKey == query.CatalogTypeKey)
@@ -178,11 +190,12 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             await AbandonExpiredAsync(scope, state, heads.Values.Where(h => expected.ContainsKey(h.CatalogTypeKey)), now, correlationId, cancellationToken).ConfigureAwait(false);
             RequireExpected(heads, expected, ownCommand: null);
 
+            // Review m-4: validate and digest every body before any authorization decision reads its rows.
+            var digests = Digests(state.OrganizationId, heads, candidates);
             var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
             var committed = await CommittedBodiesAsync(scope, heads, cancellationToken).ConfigureAwait(false);
             await AuthorizeAsync(scope, state.OrganizationId, graph, bound.AuthorityUserId, committed, candidates, cancellationToken).ConfigureAwait(false);
-            var digests = Digests(state.OrganizationId, heads, candidates);
-            RequireInvariants(heads, committed, candidates);
+            RequireInvariants(heads, committed, candidates, request.ReferenceListDependencies);
 
             var command = new OrganizationCatalogCommand
             {
@@ -235,6 +248,11 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         }
         catch (AuthorityException refused) when (refused.ErrorCode is not AuthorityErrorCodes.IdempotencyConflict)
         {
+            if (refused.ErrorCode == OrganizationCatalogErrorCodes.CommandPending)
+            {
+                await ReportStaleCommittedAsync(scope, state, request.ExpectedHeadRevisions?.Where(e => e is not null).Select(e => e.CatalogTypeKey).ToList() ?? [], now, correlationId, cancellationToken).ConfigureAwait(false);
+            }
+
             // Refused changes are audited (register #47): identifiers and the code only; nothing of the command was staged.
             AuditJournal.Append(scope, state, RejectedEvent, new
             {
@@ -276,6 +294,14 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         var now = clock.GetUtcNow();
         var revisions = await scope.OrganizationCatalogs.GetRevisionsOfCommandAsync(command.OrganizationCatalogCommandId, cancellationToken).ConfigureAwait(false);
         var heads = (await scope.OrganizationCatalogs.GetHeadsAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false)).ToDictionary(h => h.CatalogTypeKey, StringComparer.Ordinal);
+        if (command.CommandExpiresOn > now)
+        {
+            // Review m-7: a transient gate closure (projection or archive catching up) is retryable and abandons nothing while the
+            // command has not expired.
+            RequireNotQuarantined(state);
+            OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
+        }
+
         try
         {
             if (command.CommandExpiresOn <= now)
@@ -283,8 +309,13 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
                 throw new AuthorityException(OrganizationCatalogErrorCodes.CommandExpired, 409, false, "the prepared command expired; prepare a new one");
             }
 
-            RequireNotQuarantined(state);
-            OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
+            // Review m-7: the issuing identity binding is still enabled (whoever commits: the issuing user or the business workload).
+            var issuer = (await scope.GetIdentityBindingsAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false)).FirstOrDefault(b => b.IdentityBindingId == command.ActorIdentityBindingId);
+            if (issuer is null || !issuer.IdentityBindingEnabled)
+            {
+                throw new AuthorityException(OrganizationCatalogErrorCodes.PermissionRequired, 403, false, "the issuing membership is no longer enabled");
+            }
+
             var expected = (System.Text.Json.JsonSerializer.Deserialize<List<CatalogPolicyFenceEntry>>(command.ValidatedHeadRevisionsJson, CanonicalJson.Options) ?? []).ToDictionary(e => e.CatalogTypeKey, e => e.HeadRevision, StringComparer.Ordinal);
             RequireExpected(heads, expected, command.OrganizationCatalogCommandId);
             var candidates = revisions.ToDictionary(r => r.CatalogTypeKey, r => OrganizationCatalogBodies.Parse(r.PolicyBodyJson), StringComparer.Ordinal);
@@ -312,6 +343,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
                 previous_policy_digest = Convert.ToHexStringLower(head.CommittedPolicyDigest),
                 committed_policy_digest = Convert.ToHexStringLower(revision.PolicyDigest),
                 committed_body = OrganizationCatalogBodies.Normalize(OrganizationCatalogBodies.Parse(revision.PolicyBodyJson)),
+                baseline_provenance = head.BaselineProvenanceName,
             });
             head.PreviousPolicyDigest = head.CommittedPolicyDigest;
             head.CommittedPolicyDigest = revision.PolicyDigest;
@@ -348,13 +380,13 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     /// Finalizes a Committed command (its issuing user or the business workload) once the business's now-visible rows reproduce every
     /// committed digest. Idempotent for a Finalized command. Nothing changes on a digest mismatch (<c>CATALOG_SWITCH_UNVERIFIED</c>).
     /// </summary>
-    public async Task<OrganizationCatalogCommandView> FinalizeAsync(VerifiedActor? actor, Guid commandId, FinalizeOrganizationCatalogCommandRequest request, Guid correlationId, CancellationToken cancellationToken)
+    public async Task<OrganizationCatalogCommandView> FinalizeAsync(Guid commandId, FinalizeOrganizationCatalogCommandRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
-        var command = await RequireOwnCommandAsync(scope, state, actor, commandId, cancellationToken).ConfigureAwait(false);
+        var command = await RequireOwnCommandAsync(scope, state, null, commandId, cancellationToken).ConfigureAwait(false);
         if (command.CommandStateName == OrganizationCatalogCommandStates.Finalized)
         {
             return await CommandViewAsync(scope, command, correlationId, cancellationToken).ConfigureAwait(false);
@@ -367,10 +399,10 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
 
         var moved = await MovedHeadsAsync(scope, state, command, cancellationToken).ConfigureAwait(false);
         var observed = request.ObservedDigests ?? [];
-        if (observed.Count != moved.Count || observed.Any(o => o is null || !DigestHexPattern().IsMatch(o.PolicyDigestHex ?? string.Empty))
+        if (request.FinalizeMarkerCommandId != command.OrganizationCatalogCommandId || observed.Count != moved.Count || observed.Any(o => o is null || !DigestHexPattern().IsMatch(o.PolicyDigestHex ?? string.Empty))
             || moved.Any(m => observed.Count(o => o.CatalogTypeKey == m.Revision.CatalogTypeKey && o.PolicyDigestHex == Convert.ToHexStringLower(m.Revision.PolicyDigest)) != 1))
         {
-            throw new AuthorityException(OrganizationCatalogErrorCodes.SwitchUnverified, 409, false, "the observed digests are not the committed digests of the moved heads");
+            throw new AuthorityException(OrganizationCatalogErrorCodes.SwitchUnverified, 409, false, "the finalize marker or the observed digests are not those of the committed command");
         }
 
         var now = clock.GetUtcNow();
@@ -388,7 +420,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         {
             organization_catalog_command_id = command.OrganizationCatalogCommandId,
             finalized_heads = moved.Select(m => new { catalog_type_key = m.Revision.CatalogTypeKey, head_revision = m.Revision.HeadRevision, policy_digest = Convert.ToHexStringLower(m.Revision.PolicyDigest) }),
-            finalized_by = actor is null ? "Workload" : "User",
+            finalized_by = "Workload",
             correlation_id = correlationId,
         }, clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -399,14 +431,14 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     /// Abandons a Prepared command (its issuing user or the business workload): its candidate was never in force, so abandoning cannot roll
     /// anything back (m-5). A Committed command can never be abandoned. Idempotent for an Abandoned command.
     /// </summary>
-    public async Task<OrganizationCatalogCommandView> AbandonAsync(VerifiedActor? actor, Guid commandId, AbandonOrganizationCatalogCommandRequest request, Guid correlationId, CancellationToken cancellationToken)
+    public async Task<OrganizationCatalogCommandView> AbandonAsync(Guid commandId, AbandonOrganizationCatalogCommandRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         RequireReasonCode(request.ReasonCode);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
-        var command = await RequireOwnCommandAsync(scope, state, actor, commandId, cancellationToken).ConfigureAwait(false);
+        var command = await RequireOwnCommandAsync(scope, state, null, commandId, cancellationToken).ConfigureAwait(false);
         if (command.CommandStateName == OrganizationCatalogCommandStates.Abandoned)
         {
             return await CommandViewAsync(scope, command, correlationId, cancellationToken).ConfigureAwait(false);
@@ -418,7 +450,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         }
 
         var heads = await scope.OrganizationCatalogs.GetHeadsAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
-        AbandonCore(scope, state, command, heads, request.ReasonCode, actor is null ? "AbandonedByWorkload" : "AbandonedByUser", correlationId, clock.GetUtcNow());
+        AbandonCore(scope, state, command, heads, request.ReasonCode, "AbandonedByWorkload", correlationId, clock.GetUtcNow());
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return await CommandViewAsync(scope, command, correlationId, cancellationToken).ConfigureAwait(false);
     }
@@ -427,14 +459,14 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     /// A Committed command whose switched rows verify against neither the committed nor the previous digest (CM-1): the command and its heads
     /// become RecoveryBlocked (fail closed; operator recovery, m13). Idempotent.
     /// </summary>
-    public async Task<OrganizationCatalogCommandView> BlockAsync(VerifiedActor? actor, Guid commandId, BlockOrganizationCatalogCommandRequest request, Guid correlationId, CancellationToken cancellationToken)
+    public async Task<OrganizationCatalogCommandView> BlockAsync(Guid commandId, BlockOrganizationCatalogCommandRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         RequireReasonCode(request.ReasonCode);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
-        var command = await RequireOwnCommandAsync(scope, state, actor, commandId, cancellationToken).ConfigureAwait(false);
+        var command = await RequireOwnCommandAsync(scope, state, null, commandId, cancellationToken).ConfigureAwait(false);
         if (command.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
         {
             return await CommandViewAsync(scope, command, correlationId, cancellationToken).ConfigureAwait(false);
@@ -446,6 +478,20 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         }
 
         var moved = await MovedHeadsAsync(scope, state, command, cancellationToken).ConfigureAwait(false);
+        var observed = request.ObservedDigests ?? [];
+        if (observed.Count != moved.Count || observed.Any(o => o is null || !DigestHexPattern().IsMatch(o.PolicyDigestHex ?? string.Empty)) || moved.Any(m => observed.Count(o => o.CatalogTypeKey == m.Revision.CatalogTypeKey) != 1))
+        {
+            throw Invalid("observed_digests: one lower-case SHA-256 digest per moved head");
+        }
+
+        // Review M-2 (b, c): rows reproducing the committed or the previous digest are not an integrity failure (a switch that raced with
+        // the read): nothing changes. Only a digest matching neither blocks the command.
+        if (moved.All(m => observed.Single(o => o.CatalogTypeKey == m.Revision.CatalogTypeKey).PolicyDigestHex is var digest
+                           && (digest == Convert.ToHexStringLower(m.Head.CommittedPolicyDigest) || (m.Head.PreviousPolicyDigest is { } previous && digest == Convert.ToHexStringLower(previous)))))
+        {
+            return await CommandViewAsync(scope, command, correlationId, cancellationToken).ConfigureAwait(false);
+        }
+
         var now = clock.GetUtcNow();
         foreach (var (_, head) in moved)
         {
@@ -460,10 +506,11 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             organization_catalog_command_id = command.OrganizationCatalogCommandId,
             blocked_head_keys = moved.Select(m => m.Revision.CatalogTypeKey).ToList(),
             reason_code = request.ReasonCode,
-            reported_by = actor is null ? "Workload" : "User",
+            reported_by = "Workload",
             correlation_id = correlationId,
         }, clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        alerts?.Raise(new SecurityAlert("OrganizationCatalogRecoveryBlocked", "Critical", state.OrganizationId, command.OrganizationCatalogCommandId, null, "a catalogue command could not be switched; its heads are RecoveryBlocked", correlationId));
         return await CommandViewAsync(scope, command, correlationId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -472,20 +519,19 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     /// incident goes to the Authority audit stream, the independent intake). The head becomes RecoveryBlocked, and so does its Committed
     /// command if it has one. A report naming another revision is refused as stale and changes nothing.
     /// </summary>
-    public async Task<OrganizationCatalogHeadView> ReportMismatchAsync(VerifiedActor? actor, ReportOrganizationCatalogMismatchRequest request, Guid correlationId, CancellationToken cancellationToken)
+    public async Task<OrganizationCatalogHeadView> ReportMismatchAsync(ReportOrganizationCatalogMismatchRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         RequireKnown(request.CatalogTypeKey);
         RequireReasonCode(request.ReasonCode);
-        if (request.ObservedPolicyDigestHex is not null && !DigestHexPattern().IsMatch(request.ObservedPolicyDigestHex))
+        if (request.ObservedPolicyDigestHex is null || !DigestHexPattern().IsMatch(request.ObservedPolicyDigestHex))
         {
-            throw Invalid("observed_policy_digest_hex: lower-case SHA-256");
+            throw Invalid("observed_policy_digest_hex: a lower-case SHA-256 digest is required");
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
                     ?? throw AuthorityException.NotRegistered("organization is not registered");
-        BoundActor? bound = actor is null ? null : await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
         var head = (await scope.OrganizationCatalogs.GetHeadsAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false)).FirstOrDefault(h => h.CatalogTypeKey == request.CatalogTypeKey)
                    ?? throw HeadMissing();
         if (head.HeadRevision != request.ObservedHeadRevision)
@@ -493,7 +539,11 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             throw new AuthorityException(OrganizationCatalogErrorCodes.HeadRevisionStale, 409, false, "the report names another head revision");
         }
 
-        if (head.HeadStateName != OrganizationCatalogHeadStates.RecoveryBlocked)
+        // Review M-2 (b): a digest equal to the committed digest, or to the previous digest while the head is Committed, is not a
+        // mismatch (no block, no incident).
+        var acceptable = request.ObservedPolicyDigestHex == Convert.ToHexStringLower(head.CommittedPolicyDigest)
+                         || (head.HeadStateName == OrganizationCatalogHeadStates.Committed && head.PreviousPolicyDigest is { } previousDigest && request.ObservedPolicyDigestHex == Convert.ToHexStringLower(previousDigest));
+        if (!acceptable && head.HeadStateName != OrganizationCatalogHeadStates.RecoveryBlocked)
         {
             var now = clock.GetUtcNow();
             if (head.HeadStateName == OrganizationCatalogHeadStates.Committed
@@ -528,11 +578,11 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
                 committed_policy_digest = Convert.ToHexStringLower(head.CommittedPolicyDigest),
                 observed_policy_digest = request.ObservedPolicyDigestHex,
                 reason_code = request.ReasonCode,
-                reported_by_identity_binding_id = bound?.Binding.IdentityBindingId,
-                reported_by = bound is null ? "Workload" : "User",
+                reported_by = "Workload",
                 correlation_id = correlationId,
             }, clock);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            alerts?.Raise(new SecurityAlert("OrganizationCatalogIntegrityMismatch", "Critical", state.OrganizationId, head.OrganizationCatalogHeadId, null, "visible catalogue rows reproduce no acceptable digest; the head is RecoveryBlocked", correlationId));
         }
 
         return await ViewAsync(scope, head, head.CatalogTypeKey, cancellationToken).ConfigureAwait(false);
@@ -564,10 +614,14 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         var heads = await scope.OrganizationCatalogs.GetHeadsAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
         if (heads.Count > 0)
         {
-            var registering = heads.Select(h => h.CommittedCatalogCommandId).Distinct().ToList();
-            var replay = registering.Count == 1 && heads.Count == OrganizationCatalogTypeKeys.All.Count && heads.All(h => h.HeadRevision == 1)
-                && await scope.OrganizationCatalogs.FindCommandAsync(registering[0], cancellationToken).ConfigureAwait(false) is { CommandKindName: OrganizationCatalogCommandKinds.Bootstrap } bootstrap
-                && bootstrap.CommandRequestDigest.AsSpan().SequenceEqual(requestDigest);
+            // Review m-6: an identical bootstrap request returns the original outcome whatever later commands did to the heads.
+            var replay = false;
+            foreach (var first in await scope.OrganizationCatalogs.GetRevisionsAsync(state.OrganizationId, OrganizationCatalogTypeKeys.OrganizationDefaults, 1, cancellationToken).ConfigureAwait(false))
+            {
+                replay |= await scope.OrganizationCatalogs.FindCommandAsync(first.OrganizationCatalogCommandId, cancellationToken).ConfigureAwait(false) is { CommandKindName: OrganizationCatalogCommandKinds.Bootstrap } bootstrap
+                          && bootstrap.CommandRequestDigest.AsSpan().SequenceEqual(requestDigest);
+            }
+
             if (!replay)
             {
                 throw new AuthorityException(OrganizationCatalogErrorCodes.AlreadyBootstrapped, 409, false, "the organization already has catalogue heads");
@@ -681,6 +735,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
                 CommittedPolicyDigest = digests[key],
                 CommittedCatalogCommandId = command.OrganizationCatalogCommandId,
                 HeadProvenanceName = provenances[key],
+                BaselineProvenanceName = provenances[key],
                 HeadStateName = OrganizationCatalogHeadStates.Finalized,
                 HeadCreatedOn = now,
                 HeadModifiedOn = now,
@@ -752,6 +807,22 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             if (head.HeadRevision != revision)
             {
                 throw new AuthorityException(OrganizationCatalogErrorCodes.HeadRevisionStale, 409, false, "an expected head revision is stale");
+            }
+        }
+    }
+
+    /// <summary>Review m-11: a Committed command older than the prepared lifetime that still blocks its heads is a security event and an alert.</summary>
+    private async Task ReportStaleCommittedAsync(IAuthorityScope scope, OrganizationAuthorizationState state, IReadOnlyList<string> keys, DateTimeOffset now, Guid correlationId, CancellationToken cancellationToken)
+    {
+        var heads = await scope.OrganizationCatalogs.GetHeadsAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
+        foreach (var pendingId in heads.Where(h => keys.Contains(h.CatalogTypeKey, StringComparer.Ordinal) && h.HeadStateName == OrganizationCatalogHeadStates.Committed && h.PendingCatalogCommandId is not null)
+                     .Select(h => h.PendingCatalogCommandId!.Value).Distinct().ToList())
+        {
+            if (await scope.OrganizationCatalogs.FindCommandAsync(pendingId, cancellationToken).ConfigureAwait(false) is { CommandStateName: OrganizationCatalogCommandStates.Committed, CommandCommittedOn: { } committedOn } stale
+                && now - committedOn > PreparedLifetime)
+            {
+                AuditJournal.Append(scope, state, StaleCommittedEvent, new { organization_catalog_command_id = stale.OrganizationCatalogCommandId, committed_on = committedOn, correlation_id = correlationId }, clock);
+                alerts?.Raise(new SecurityAlert("OrganizationCatalogCommittedCommandStale", "Warning", state.OrganizationId, stale.OrganizationCatalogCommandId, null, "a committed catalogue command has not been finalized", correlationId));
             }
         }
     }
@@ -842,7 +913,8 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     }
 
     /// <summary>m-4: the cross-head invariants over the committed bodies of every head with this command's candidates applied.</summary>
-    private static void RequireInvariants(Dictionary<string, OrganizationCatalogHead> heads, Dictionary<string, OrganizationCatalogBodyV1> committed, Dictionary<string, OrganizationCatalogBodyV1> candidates)
+    private static void RequireInvariants(Dictionary<string, OrganizationCatalogHead> heads, Dictionary<string, OrganizationCatalogBodyV1> committed, Dictionary<string, OrganizationCatalogBodyV1> candidates,
+        IReadOnlyList<ReferenceListDependency>? referenceDependencies = null)
     {
         if (!candidates.Keys.Any(OrganizationCatalogPermissions.AffectsInvariants))
         {
@@ -860,7 +932,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             effective[key] = candidate;
         }
 
-        OrganizationCatalogBodies.RequireInvariants(effective);
+        OrganizationCatalogBodies.RequireInvariants(effective, referenceDependencies);
     }
 
     private static void RequireNotBlocked(OrganizationCatalogHead head)
@@ -910,7 +982,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         }
 
         changed.AddRange(before.Values.Where(p => !after.ContainsKey(p.CatalogOptionId)).Select(p => (p.CatalogOptionId, p.FormDefinitionId ?? Guid.Empty)));
-        var publishedOptions = new Dictionary<Guid, HashSet<Guid>?>();
+        var publishedOptions = new Dictionary<(Guid FormId, bool Designer), HashSet<Guid>>();
         foreach (var (optionId, formId) in changed)
         {
             var form = formId == Guid.Empty ? null : await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormDefinition, formId, cancellationToken).ConfigureAwait(false);
@@ -921,19 +993,28 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
                 throw EntryUnavailable();
             }
 
-            if (!designer)
+            // Review M-3: for every caller, the option must belong to a Registered publication of the named form (a designer: any of its
+            // registered versions; create_record only: the latest one, m-1). Draft-only options cannot be restricted until published — a
+            // stated narrowing. One non-disclosing code for every failure.
+            if (!publishedOptions.TryGetValue((formId, designer), out var options))
             {
-                if (!publishedOptions.TryGetValue(formId, out var options))
+                if (designer)
+                {
+                    options = (await scope.OrganizationCatalogs.GetRegisteredFieldManifestsAsync(organizationId, formId, cancellationToken).ConfigureAwait(false))
+                        .SelectMany(m => FieldSearchRules.ReadManifest(m)).SelectMany(f => f.Options ?? []).Select(o => o.FieldOptionId).ToHashSet();
+                }
+                else
                 {
                     var publication = await scope.ImportAuthorizations.FindLatestRegisteredPublicationAsync(organizationId, formId, cancellationToken).ConfigureAwait(false);
-                    options = publication is null ? null : FieldSearchRules.ReadManifest(publication.FieldManifestJson).SelectMany(f => f.Options ?? []).Select(o => o.FieldOptionId).ToHashSet();
-                    publishedOptions[formId] = options;
+                    options = publication is null ? [] : FieldSearchRules.ReadManifest(publication.FieldManifestJson).SelectMany(f => f.Options ?? []).Select(o => o.FieldOptionId).ToHashSet();
                 }
 
-                if (options is null || !options.Contains(optionId))
-                {
-                    throw EntryUnavailable();
-                }
+                publishedOptions[(formId, designer)] = options;
+            }
+
+            if (!options.Contains(optionId))
+            {
+                throw EntryUnavailable();
             }
         }
     }
@@ -987,7 +1068,8 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         }
 
         return new OrganizationCatalogHeadView(key, head.HeadStateName, head.HeadRevision, Convert.ToHexStringLower(head.CommittedPolicyDigest), head.CommittedCatalogCommandId,
-            head.PreviousPolicyDigest is { } previous ? Convert.ToHexStringLower(previous) : null, head.HeadProvenanceName, head.HeadModifiedOn, pending);
+            head.PreviousPolicyDigest is { } previous ? Convert.ToHexStringLower(previous) : null, head.HeadProvenanceName, head.HeadModifiedOn, pending,
+            head.PreviousPolicyDigest is null ? null : head.HeadRevision - 1, head.BaselineProvenanceName);
     }
 
     private static async Task<OrganizationCatalogCommandView> CommandViewAsync(IAuthorityScope scope, OrganizationCatalogCommand command, Guid correlationId, CancellationToken cancellationToken)

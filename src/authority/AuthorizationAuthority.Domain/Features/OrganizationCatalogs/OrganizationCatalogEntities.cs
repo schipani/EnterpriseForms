@@ -27,7 +27,14 @@ public sealed class OrganizationCatalogHead
     /// <summary>The digest before the committed command while the head is Committed (not yet finalized); null otherwise.</summary>
     public byte[]? PreviousPolicyDigest { get; set; }
 
+    /// <summary>The provenance of the head's latest registration (Command after any command; see <see cref="BaselineProvenanceName"/>).</summary>
     public string HeadProvenanceName { get; set; } = OrganizationCatalogHeadProvenances.Command;
+
+    /// <summary>
+    /// Review M-1: the provenance of the head's first registration (bootstrap or onboarding), sticky for its lifetime (trigger-enforced).
+    /// A TrustOnFirstUse baseline stays visible after later commands, because their bodies may carry unedited baseline rows.
+    /// </summary>
+    public string BaselineProvenanceName { get; set; } = OrganizationCatalogHeadProvenances.Command;
 
     public string HeadStateName { get; set; } = OrganizationCatalogHeadStates.Finalized;
 
@@ -153,6 +160,15 @@ public static class OrganizationCatalogCommandKinds
 
     /// <summary>Internal: the initial heads of an onboarded organization (OD-C14b-8).</summary>
     public const string Onboarding = "ONBOARDING";
+
+    /// <summary>
+    /// Operator plane (m13): the dual-approved re-registration of a RecoveryBlocked head from the Authority's own journalled committed body.
+    /// The command id is the operation id; it is Committed at creation and is finalized (or blocked again) by the business like any other.
+    /// </summary>
+    public const string Reconciliation = "RECONCILIATION";
+
+    /// <summary>The kinds without an organization member as actor (no identity binding, no idempotency key).</summary>
+    public static readonly IReadOnlySet<string> WithoutMember = new HashSet<string>([Bootstrap, Onboarding, Reconciliation], StringComparer.Ordinal);
 
     public static readonly IReadOnlySet<string> Submittable = new HashSet<string>([OptionPolicyUpdate, OrganizationSettingsUpdate, ListConfigurationUpdate, ListDependencyUpdate, OptionAffinityUpdate], StringComparer.Ordinal);
 }

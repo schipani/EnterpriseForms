@@ -26,20 +26,20 @@ public sealed partial class AuthorityHttpClient : IOrganizationCatalogAuthority
     public Task<AuthorityCatalogCommand> CommitCommandAsync(DelegatedUserContext? user, Guid organizationId, Guid organizationCatalogCommandId, CancellationToken cancellationToken) =>
         SendAsync<AuthorityCatalogCommand>(HttpMethod.Post, $"{OrganizationCatalogs}/commands/{organizationCatalogCommandId:D}/commit", user, new CommandReference(organizationId), null, cancellationToken);
 
-    public Task<AuthorityCatalogCommand> FinalizeCommandAsync(DelegatedUserContext? user, Guid organizationCatalogCommandId, FinalizeOrganizationCatalogCommandRequest request, CancellationToken cancellationToken) =>
-        SendAsync<AuthorityCatalogCommand>(HttpMethod.Post, $"{OrganizationCatalogs}/commands/{organizationCatalogCommandId:D}/finalize", user, request, null, cancellationToken);
+    public Task<AuthorityCatalogCommand> FinalizeCommandAsync(Guid organizationCatalogCommandId, FinalizeOrganizationCatalogCommandRequest request, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityCatalogCommand>(HttpMethod.Post, $"{OrganizationCatalogs}/commands/{organizationCatalogCommandId:D}/finalize", null, request, null, cancellationToken);
 
-    public Task<AuthorityCatalogCommand> AbandonCommandAsync(DelegatedUserContext? user, Guid organizationCatalogCommandId, AbandonOrganizationCatalogCommandRequest request, CancellationToken cancellationToken) =>
-        SendAsync<AuthorityCatalogCommand>(HttpMethod.Post, $"{OrganizationCatalogs}/commands/{organizationCatalogCommandId:D}/abandon", user, request, null, cancellationToken);
+    public Task<AuthorityCatalogCommand> AbandonCommandAsync(Guid organizationCatalogCommandId, AbandonOrganizationCatalogCommandRequest request, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityCatalogCommand>(HttpMethod.Post, $"{OrganizationCatalogs}/commands/{organizationCatalogCommandId:D}/abandon", null, request, null, cancellationToken);
 
-    public Task<AuthorityCatalogCommand> BlockCommandAsync(DelegatedUserContext? user, Guid organizationCatalogCommandId, BlockOrganizationCatalogCommandRequest request, CancellationToken cancellationToken) =>
-        SendAsync<AuthorityCatalogCommand>(HttpMethod.Post, $"{OrganizationCatalogs}/commands/{organizationCatalogCommandId:D}/block", user, request, null, cancellationToken);
+    public Task<AuthorityCatalogCommand> BlockCommandAsync(Guid organizationCatalogCommandId, BlockOrganizationCatalogCommandRequest request, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityCatalogCommand>(HttpMethod.Post, $"{OrganizationCatalogs}/commands/{organizationCatalogCommandId:D}/block", null, request, null, cancellationToken);
 
     public Task<AuthorityCatalogCommand> GetCommandAsync(DelegatedUserContext? user, Guid organizationId, Guid organizationCatalogCommandId, CancellationToken cancellationToken) =>
         SendAsync<AuthorityCatalogCommand>(HttpMethod.Post, $"{OrganizationCatalogs}/commands/{organizationCatalogCommandId:D}/status", user, new CommandReference(organizationId), null, cancellationToken);
 
-    public Task<AuthorityCatalogHead> ReportIntegrityMismatchAsync(DelegatedUserContext? user, ReportOrganizationCatalogMismatchRequest request, CancellationToken cancellationToken) =>
-        SendAsync<AuthorityCatalogHead>(HttpMethod.Post, OrganizationCatalogs + "/mismatches", user, request, null, cancellationToken);
+    public Task<AuthorityCatalogHead> ReportIntegrityMismatchAsync(ReportOrganizationCatalogMismatchRequest request, CancellationToken cancellationToken) =>
+        SendAsync<AuthorityCatalogHead>(HttpMethod.Post, OrganizationCatalogs + "/mismatches", null, request, null, cancellationToken);
 
     public Task<AuthorityCatalogHeads> BootstrapHeadsAsync(BootstrapOrganizationCatalogueHeadsRequest request, CancellationToken cancellationToken) =>
         SendAsync<AuthorityCatalogHeads>(HttpMethod.Post, OrganizationCatalogs + "/bootstrap", null, request, null, cancellationToken);

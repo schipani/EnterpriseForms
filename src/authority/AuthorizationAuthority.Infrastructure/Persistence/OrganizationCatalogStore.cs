@@ -37,4 +37,9 @@ internal sealed class OrganizationCatalogStore(AuthorityDbContext context) : IOr
         context.OrganizationCatalogHeadRevisions.AsNoTracking().Where(r => r.OrganizationCatalogCommandId == organizationCatalogCommandId).OrderBy(r => r.CatalogTypeKey).ToListAsync(cancellationToken);
 
     public void AddRevision(OrganizationCatalogHeadRevision revision) => context.OrganizationCatalogHeadRevisions.Add(revision);
+
+    public Task<List<string>> GetRegisteredFieldManifestsAsync(Guid organizationId, Guid formDefinitionId, CancellationToken cancellationToken) =>
+        context.FormVersionPublications.AsNoTracking()
+            .Where(p => p.OrganizationId == organizationId && p.FormDefinitionId == formDefinitionId && p.PublicationStateName == AuthorizationAuthority.Domain.Features.FieldSearch.FormVersionPublicationStates.Registered)
+            .Select(p => p.FieldManifestJson).ToListAsync(cancellationToken);
 }
