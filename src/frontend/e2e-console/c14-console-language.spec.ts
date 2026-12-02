@@ -2,7 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { en } from "../apps/platform-console/src/i18n/en";
 import { fr } from "../apps/platform-console/src/i18n/fr";
 import { fill } from "../e2e/c14-catalogs";
-import { VIEWPORTS, expectAxeClean, expectFrenchPage, expectInterfaceLanguage, expectNoClippedText, expectNoEnglishInterfaceText, expectNoHorizontalScroll } from "../e2e/c14-support";
+import { VIEWPORTS, expectAxeClean, expectFrenchPage, expectInterfaceLanguage, expectNoClippedText, expectNoEnglishInterfaceText, expectNoFrenchInterfaceText, expectPageAt } from "../e2e/c14-support";
 import { N, OPERATORS, RUN, createOrganization, type OperatorKey } from "./support";
 
 /**
@@ -10,8 +10,10 @@ import { N, OPERATORS, RUN, createOrganization, type OperatorKey } from "./suppo
  * language is the explicit choice of the header switcher (`data-testid="console-language"`), kept per browser in `localStorage`
  * (`ef-console-language`, exactly `en` or `fr`; anything else ignored), shared with the other Console tabs of the browser through the
  * Console-only BroadcastChannel `ef-console-language`; otherwise the browser's language (`fr`/`fr-*` → French, else English). Every
- * Console page renders French with axe clean and no horizontal scroll at 320/768/1440 px and the 200%/400% zoom equivalents, and a
- * server refusal renders from its code in French. Texts come from the Console catalogs. Isolated security-test console only.
+ * Console page renders in French AND in English (AC-C14-15, C14 final closure: the English counterpart of the French matrix) with
+ * axe clean, no horizontal scroll, no clipped text and no catalog text of the other language at 320/768/1440 px and the 200%/400%
+ * zoom equivalents, and a server refusal renders from its code in French. Texts come from the Console catalogs. Isolated
+ * security-test console only.
  */
 
 type ConsoleKey = keyof typeof en;
@@ -130,22 +132,26 @@ const CONSOLE_PAGES: ConsolePage[] = [
 ];
 
 /** Every decision this operator may take on the page (approve, reject, cancel case) opens its dialog, which is checked and closed. */
-async function checkDecisionDialogs(page: Page, label: string): Promise<void> {
-  await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.common.yourJustification"))) }).fill("Vérifié auprès du propriétaire par téléphone.");
+async function checkDecisionDialogs(page: Page, label: string, language: "en" | "fr" = "fr"): Promise<void> {
+  await page.getByRole("textbox", { name: new RegExp(escape(t(language, "console.common.yourJustification"))) }).fill(language === "fr" ? "Vérifié auprès du propriétaire par téléphone." : "Verified with the owner by telephone.");
   let opened = 0;
   for (const key of ["console.decision.approve", "console.decision.reject", "console.recoveryDetail.cancelCase"] as const) {
-    const button = page.getByRole("button", { name: t("fr", key), exact: true });
+    const button = page.getByRole("button", { name: t(language, key), exact: true });
     if ((await button.count()) === 0 || !(await button.first().isEnabled())) {
       continue;
     }
     await button.first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(t("fr", "console.decision.syntheticNotice"))).toBeVisible();
-    await expectNoEnglishInterfaceText(page, `${label}: ${key} dialog`, dialog);
+    await expect(dialog.getByText(t(language, "console.decision.syntheticNotice"))).toBeVisible();
+    if (language === "fr") {
+      await expectNoEnglishInterfaceText(page, `${label}: ${key} dialog`, dialog);
+    } else {
+      await expectNoFrenchInterfaceText(page, `${label}: ${key} dialog`, dialog);
+    }
     await expectAxeClean(page, `${label}: ${key} dialog`, '[role="dialog"]');
     await expectNoClippedText(page, `${label}: ${key} dialog`);
-    await dialog.getByRole("button", { name: new RegExp(`^(?:${escape(t("fr", "console.common.goBack"))}|${escape(t("fr", "console.common.cancel"))})$`) }).click();
+    await dialog.getByRole("button", { name: new RegExp(`^(?:${escape(t(language, "console.common.goBack"))}|${escape(t(language, "console.common.cancel"))})$`) }).click();
     await expect(dialog).toBeHidden();
     opened++;
   }
@@ -220,40 +226,43 @@ test.describe("C14 Platform Console language", () => {
   });
 
   /**
-   * Every Console page in French at every size (VIEWPORTS: 1440/768/320 px, 200% = 720 px, 400% = 320 x 256 px): French, no English
-   * catalog text, axe, no horizontal scroll, no clipped text. The detail pages also open the approve and reject decision dialogs
-   * (with the synthetic-evidence notice) at every size and check them the same way, then close them without deciding.
+   * Every Console page in French and in English at every size (VIEWPORTS: 1440/768/320 px, 200% = 720 px, 400% = 320 x 256 px): the
+   * page's language, no catalog text of the other language, axe, no horizontal scroll, no clipped text. The detail pages also open the
+   * approve and reject decision dialogs (with the synthetic-evidence notice) at every size and check them the same way, then close
+   * them without deciding. English uses the stored Console choice `en` in a French browser, so the choice (not the browser) decides.
    */
-  for (const item of CONSOLE_PAGES) {
-    test(`${item.label} in French at every size and zoom (AC-C14-15, -21)`, async ({ browser }) => {
-      test.setTimeout(420_000);
-      const data = await ensureConsoleData(browser);
-      const { context, page } = await consoleBrowser(browser, { locale: "en-CA", stored: "fr" });
-      try {
-        if (item.signedIn) {
-          await signIn(page, "dana", "fr");
+  for (const [language, name] of [["fr", "French"], ["en", "English"]] as const) {
+    for (const item of CONSOLE_PAGES) {
+      test(`${item.label} in ${name} at every size and zoom (AC-C14-15, -21)`, async ({ browser }) => {
+        test.setTimeout(420_000);
+        const data = await ensureConsoleData(browser);
+        const { context, page } = await consoleBrowser(browser, { locale: language === "fr" ? "en-CA" : "fr-CA", stored: language });
+        try {
+          if (item.signedIn) {
+            await signIn(page, "dana", language);
+          }
+          for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.goto(item.path(data));
+            const heading = page.getByRole("heading", { level: 1 }).first();
+            await expect(heading).toBeVisible();
+            if (item.heading) {
+              await expect(page.getByRole("heading", { level: 1, name: t(language, item.heading) })).toBeVisible();
+            }
+            if (item.ready) {
+              await expect(page.getByTestId(item.ready)).toBeVisible();
+            }
+            const at = `${item.label} (${language}) @ ${viewport.name}`;
+            await expectPageAt(page, language, at);
+            if (item.dialogs) {
+              await checkDecisionDialogs(page, at, language);
+            }
+          }
+        } finally {
+          await context.close();
         }
-        for (const viewport of VIEWPORTS) {
-          await page.setViewportSize({ width: viewport.width, height: viewport.height });
-          await page.goto(item.path(data));
-          const heading = page.getByRole("heading", { level: 1 }).first();
-          await expect(heading).toBeVisible();
-          if (item.heading) {
-            await expect(page.getByRole("heading", { level: 1, name: t("fr", item.heading) })).toBeVisible();
-          }
-          if (item.ready) {
-            await expect(page.getByTestId(item.ready)).toBeVisible();
-          }
-          const at = `${item.label} @ ${viewport.name}`;
-          await checkFrench(page, at);
-          if (item.dialogs) {
-            await checkDecisionDialogs(page, at);
-          }
-        }
-      } finally {
-        await context.close();
-      }
-    });
+      });
+    }
   }
 
   test("a refusal from the Authority renders from its code in French, never by its English detail (AC-C14-21)", async ({ browser }) => {
@@ -308,9 +317,3 @@ function escape(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-async function checkFrench(page: Page, label: string): Promise<void> {
-  await expectFrenchPage(page, label);
-  await expectAxeClean(page, label);
-  await expectNoHorizontalScroll(page, label);
-  await expectNoClippedText(page, label);
-}

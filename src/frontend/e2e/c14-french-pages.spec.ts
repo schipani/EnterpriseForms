@@ -3,18 +3,21 @@ import type { Persona } from "./support";
 import { frenchFor, frenchForTemplate, hasMessage, messagePattern, text } from "./c14-catalogs";
 import {
   VIEWPORTS,
+  choose,
   createMultilingualForm,
   createRecord,
   expectAxeClean,
-  expectFrenchPageAt,
   expectInterfaceLanguage,
-  expectNoClippedText,
   expectNoEnglishInterfaceText,
-  expectNoHorizontalScroll,
+  expectNoFrenchInterfaceText,
+  expectPageAt,
+  formRegion,
   openPage,
+  openRecord,
   personaSession,
   run,
   setLanguagePreference,
+  tabTo,
   userIdOf,
   type Json,
   type PersonaSession,
@@ -24,11 +27,12 @@ import {
  * Phase C14 French web application (AC-C14-01, -03, -04, -06, -15; WP-0 §3.8/§11): with an Explicit French preference EVERY
  * migrated page renders French — `<html lang="fr">`, no English catalog text left, accessible names in French — and passes axe
  * (WCAG 2.2 AA) with no horizontal scrolling and no clipped or overlapping text, at 1440/768/320 px and at the 200% (720 px) and
- * 400% (320 x 256 px) zoom equivalents (`VIEWPORTS`). One test per page (a failure of one page never hides another). English: the
- * same full matrix (axe, overflow, clipping, `<html lang="en">`) on a representative set — dashboard, My Records, the record
- * workspace, the forms catalog, the designer, the Language page and People — beside the existing English specs (pb14, c10–c13),
- * which remain the English regression. Keyboard operation and focus of a dialog, and a server refusal rendered from its code and
- * reason, are checked in French.
+ * 400% (320 x 256 px) zoom equivalents (`VIEWPORTS`). One test per page (a failure of one page never hides another). English
+ * (AC-C14-15, C14 final closure): the SAME page list at the same sizes with the same checks — `<html lang="en">`, no French catalog
+ * text left (the mirror of the French scan), axe, overflow, clipping — so every page the French matrix covers is also covered in
+ * English; the existing English specs (pb14, c10–c13) remain the English regression. Keyboard operation and focus of a dialog, and a
+ * server refusal rendered from its code and reason, are checked in French; PG-036 and the form-language selector are operated by
+ * keyboard in English.
  *
  * Setup (once per worker, on first use): the designer publishes one synthetic form with French translations and a French form
  * name; the clerk creates a record. Every persona's language preference is restored to OrganizationDefault in `finally`.
@@ -92,23 +96,17 @@ async function inLanguage(browser: Browser, persona: Persona, language: "en" | "
 
 const inFrench = (browser: Browser, persona: Persona, body: (session: PersonaSession) => Promise<void>) => inLanguage(browser, persona, "fr", body);
 
-/** All five sizes with every check, in the given interface language. */
-async function fullMatrix(page: Page, path: string, label: string, language: "en" | "fr", prepare?: (page: Page) => Promise<void>): Promise<void> {
+type Language = "en" | "fr";
+
+/** All five sizes with every check (language, no other-language catalog text, axe, overflow, clipping), in the given language. */
+async function fullMatrix(page: Page, path: string, label: string, language: Language, prepare?: (page: Page, language: Language) => Promise<void>): Promise<void> {
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openPage(page, path);
     if (prepare) {
-      await prepare(page);
+      await prepare(page, language);
     }
-    const at = `${label} (${language}) @ ${viewport.name}`;
-    if (language === "fr") {
-      await expectFrenchPageAt(page, at);
-    } else {
-      await expectInterfaceLanguage(page, "en");
-      await expectAxeClean(page, at);
-      await expectNoHorizontalScroll(page, at);
-      await expectNoClippedText(page, at);
-    }
+    await expectPageAt(page, language, `${label} (${language}) @ ${viewport.name}`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 }
@@ -117,14 +115,14 @@ const waitForFormRegion = async (page: Page) => {
   await expect(page.locator("[data-form-language]").first()).toBeVisible({ timeout: 60_000 });
 };
 
-type PageCase = { persona: Persona; label: string; path: () => string; prepare?: (page: Page) => Promise<void>; english?: boolean };
+type PageCase = { persona: Persona; label: string; path: () => string; prepare?: (page: Page, language: Language) => Promise<void> };
 
 /** Every migrated web page (Phase C14 §10 lanes L-WEB-1…3, L-PG036 and the shell), by the persona that can open it. */
 const PAGES: PageCase[] = [
   // Clerk: dashboard, records, record workspace and its tabs, sharing, search, data movement, personal pages.
-  { persona: "clerk", label: "dashboard", path: () => "/app/dashboard", english: true },
-  { persona: "clerk", label: "My Records", path: () => "/app/records", english: true },
-  { persona: "clerk", label: "record details", path: () => `/app/records/${ids.record}`, prepare: waitForFormRegion, english: true },
+  { persona: "clerk", label: "dashboard", path: () => "/app/dashboard" },
+  { persona: "clerk", label: "My Records", path: () => "/app/records" },
+  { persona: "clerk", label: "record details", path: () => `/app/records/${ids.record}`, prepare: waitForFormRegion },
   { persona: "clerk", label: "record edit", path: () => `/app/records/${ids.record}/edit`, prepare: waitForFormRegion },
   { persona: "clerk", label: "new record", path: () => `/app/forms/${ids.form}/records/new`, prepare: waitForFormRegion },
   { persona: "clerk", label: "record sharing and access tab", path: () => `/app/records/${ids.record}?tab=sharing` },
@@ -132,15 +130,15 @@ const PAGES: PageCase[] = [
     persona: "clerk",
     label: "record history tab",
     path: () => `/app/records/${ids.record}?tab=history`,
-    // AC-C14-06: change kinds are rendered from codes.
-    prepare: async (page) => {
-      await expect(page.getByText(text("fr", "history.changeKind.Created")).first()).toBeVisible();
+    // AC-C14-06: change kinds are rendered from codes, in the interface language.
+    prepare: async (page, language) => {
+      await expect(page.getByText(text(language, "history.changeKind.Created")).first()).toBeVisible();
     },
   },
   { persona: "clerk", label: "record activity tab", path: () => `/app/records/${ids.record}?tab=activity` },
   { persona: "clerk", label: "record sharing page", path: () => `/app/records/${ids.record}/sharing` },
   { persona: "clerk", label: "records search", path: () => `/app/records?form=${ids.form}` },
-  { persona: "clerk", label: "forms catalog", path: () => "/app/forms", english: true },
+  { persona: "clerk", label: "forms catalog", path: () => "/app/forms" },
   { persona: "clerk", label: "export builder", path: () => "/app/exports/new" },
   { persona: "clerk", label: "import center", path: () => "/app/imports/new" },
   { persona: "clerk", label: "My jobs", path: () => "/app/jobs" },
@@ -152,16 +150,16 @@ const PAGES: PageCase[] = [
   { persona: "clerk", label: "welcome", path: () => "/app/welcome" },
   { persona: "clerk", label: "My profile", path: () => "/app/user" },
   { persona: "clerk", label: "regional preferences", path: () => "/app/user/regional" },
-  { persona: "clerk", label: "Language preference", path: () => "/app/user/language", english: true },
+  { persona: "clerk", label: "Language preference", path: () => "/app/user/language" },
   { persona: "clerk", label: "text size", path: () => "/app/user/text-size" },
   { persona: "clerk", label: "no permission", path: () => "/app/no-permission" },
   // Designer: the designer, a new form and PG-036 (also covered in c14-pg036-translations.spec.ts).
-  { persona: "designer", label: "designer", path: () => `/app/forms/${ids.form}/design`, english: true },
+  { persona: "designer", label: "designer", path: () => `/app/forms/${ids.form}/design` },
   { persona: "designer", label: "new form", path: () => "/app/forms/new" },
   { persona: "designer", label: "form translations (PG-036)", path: () => `/app/forms/${ids.form}/translations` },
   // Owner: organization administration.
   { persona: "owner", label: "organization overview", path: () => "/app/organization" },
-  { persona: "owner", label: "People", path: () => "/app/organization/users", english: true },
+  { persona: "owner", label: "People", path: () => "/app/organization/users" },
   { persona: "owner", label: "teams", path: () => "/app/organization/teams" },
   { persona: "owner", label: "organization regional settings", path: () => "/app/organization/regional" },
   { persona: "owner", label: "organization language", path: () => "/app/organization/language" },
@@ -179,27 +177,80 @@ const PAGES: PageCase[] = [
 
 /**
  * Expected run time (one worker, as configured): about 45 s per page and language (sign-in, five sizes of load + axe + scans),
- * so ≈ 43 French pages × 45 s ≈ 32 min plus 7 English pages ≈ 5 min, plus the three focused tests ≈ 2 min: ≈ 40 min.
+ * so ≈ 43 pages × 2 languages × 45 s ≈ 65 min, plus the five focused tests ≈ 4 min: ≈ 70 min. Run one language with
+ * `--grep " in French at "` or `--grep " in English at "`.
  */
-test.describe("C14 French web application pages: every page at every size", () => {
-  for (const item of PAGES) {
-    test(`${item.label} in French at 1440/768/320 px and 200%/400% zoom (axe, overflow, clipping, no English)`, async ({ browser }) => {
-      test.setTimeout(300_000);
-      await ensureSetup(browser);
-      await inFrench(browser, item.persona, async ({ page }) => fullMatrix(page, item.path(), item.label, "fr", item.prepare));
-    });
-  }
-});
+for (const [language, name] of [["fr", "French"], ["en", "English"]] as const) {
+  test.describe(`C14 ${name} web application pages: every page at every size`, () => {
+    for (const item of PAGES) {
+      test(`${item.label} in ${name} at 1440/768/320 px and 200%/400% zoom (axe, overflow, clipping, no ${language === "fr" ? "English" : "French"})`, async ({ browser }) => {
+        test.setTimeout(300_000);
+        await ensureSetup(browser);
+        await inLanguage(browser, item.persona, language, async ({ page }) => fullMatrix(page, item.path(), item.label, language, item.prepare));
+      });
+    }
+  });
+}
 
-test.describe("C14 English web application pages: representative set at every size", () => {
-  for (const item of PAGES.filter((candidate) => candidate.english)) {
-    test(`${item.label} in English at 1440/768/320 px and 200%/400% zoom (axe, overflow, clipping)`, async ({ browser }) => {
-      test.setTimeout(300_000);
-      await ensureSetup(browser);
-      const prepare = item.label === "record history tab" ? undefined : item.prepare;
-      await inLanguage(browser, item.persona, "en", async ({ page }) => fullMatrix(page, item.path(), item.label, "en", prepare));
+test.describe("C14 English web application: keyboard operation of PG-036 and the form-language selector (AC-C14-15)", () => {
+  test("PG-036 in English: Tab reaches the target language, the keyboard chooses French and a translation is typed", async ({ browser }) => {
+    test.setTimeout(180_000);
+    await ensureSetup(browser);
+    await inLanguage(browser, "designer", "en", async ({ page }) => {
+      await openPage(page, `/app/forms/${ids.form}/translations`);
+      await expectInterfaceLanguage(page, "en");
+      const target = page.getByLabel(text("en", "translationEditor.language.target"), { exact: true });
+      await page.locator("main").focus().catch(() => undefined);
+      await tabTo(page, target, 200);
+      await expect(target).toBeFocused();
+      // Choose French with the keyboard only: a native select takes typed letters; a combobox opens with Enter and takes arrows + Enter.
+      if ((await target.evaluate((element) => element.tagName)) === "SELECT") {
+        await page.keyboard.type("Fr");
+        await expect(target).toHaveValue("fr");
+      } else {
+        await page.keyboard.press("Enter");
+        const french = page.getByRole("option", { name: /^Français/ }).first();
+        await expect(french).toBeVisible();
+        for (let i = 0; i < 12 && !(await french.evaluate((element) => element.hasAttribute("data-highlighted") || element === document.activeElement)); i++) {
+          await page.keyboard.press("ArrowDown");
+        }
+        await page.keyboard.press("Enter");
+        await expect(target).toContainText("Français");
+      }
+      // A translation input is reached by Tab and takes typed text (nothing is saved).
+      const input = page.locator("li[data-translation-row]").first().getByRole("textbox").first();
+      await tabTo(page, input, 200);
+      await page.keyboard.press("Control+A");
+      await page.keyboard.type("Pages");
+      await expect(input).toHaveValue("Pages");
+      await expectNoFrenchInterfaceText(page, "PG-036 in English after keyboard editing");
+      await expectAxeClean(page, "PG-036 in English after keyboard editing");
     });
-  }
+  });
+
+  test("the form-language selector in English: Tab reaches it, an arrow key switches the form to French, the URL keeps it", async ({ browser }) => {
+    test.setTimeout(180_000);
+    await ensureSetup(browser);
+    await inLanguage(browser, "clerk", "en", async ({ page }) => {
+      const region = await openRecord(page, ids.record);
+      await expectInterfaceLanguage(page, "en");
+      await expect(region).toHaveAttribute("lang", "en");
+      const select = page.locator("[data-form-language-selector] select").first();
+      await page.locator("main").focus().catch(() => undefined);
+      await tabTo(page, select);
+      await expect(select).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(select).toHaveValue("fr");
+      await expect(formRegion(page)).toHaveAttribute("lang", "fr");
+      await expect(page).toHaveURL(/[?&]formLang=fr(&|$)/);
+      await expect(formRegion(page).getByText("Objet").first()).toBeVisible();
+      // The interface around the French form stays English.
+      await expectInterfaceLanguage(page, "en");
+      await expectNoFrenchInterfaceText(page, "record with a French form under the English interface");
+      await choose(page, select, { value: "en", name: /^English/ });
+      await expect(formRegion(page)).toHaveAttribute("lang", "en");
+    });
+  });
 });
 
 test.describe("C14 French web application: names, dialogs and refusals", () => {

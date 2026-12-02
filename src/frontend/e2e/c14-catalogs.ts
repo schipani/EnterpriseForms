@@ -408,44 +408,58 @@ export function frenchForTemplate(englishTemplate: RegExp, params: Params = {}):
   return new RegExp(`^(?:${[...new Set(alternatives)].join("|")})$`);
 }
 
-let untranslated: Set<string> | null = null;
+const onlyTexts: Partial<Record<InterfaceLanguage, ReadonlySet<string>>> = {};
 
 /**
- * English catalog texts that must not appear in a French page: literal (parameter-free) English messages whose French text
- * differs and that are not themselves a French text of another entry, with at least one letter and three characters.
+ * Catalog texts of `language` that must not appear in a page of the OTHER interface language: literal (parameter-free) messages whose
+ * other-language text differs and that are not themselves a text of the other language elsewhere, with at least one letter and three
+ * characters.
  */
-export function englishOnlyTexts(): ReadonlySet<string> {
-  if (untranslated) {
-    return untranslated;
+function textsOnlyIn(language: InterfaceLanguage): ReadonlySet<string> {
+  const cached = onlyTexts[language];
+  if (cached) {
+    return cached;
   }
-  const { en, fr } = interfaceCatalogs();
-  const frenchValues = new Set<string>();
-  for (const message of fr.values()) {
+  const catalogs = interfaceCatalogs();
+  const own = catalogs[language];
+  const other = catalogs[language === "en" ? "fr" : "en"];
+  const otherValues = new Set<string>();
+  for (const message of other.values()) {
     for (const value of stringValues(message)) {
-      frenchValues.add(normalizeSpace(value));
+      otherValues.add(normalizeSpace(value));
     }
   }
   const result = new Set<string>();
-  for (const [key, message] of en) {
-    const translated = fr.get(key);
-    if (translated === undefined) {
+  for (const [key, message] of own) {
+    const counterpart = other.get(key);
+    if (counterpart === undefined) {
       continue;
     }
-    const enValues = stringValues(message);
-    const frValues = stringValues(translated);
-    enValues.forEach((value, index) => {
-      const english = normalizeSpace(value);
-      if (english.includes("{") || english.length < 3 || !/\p{L}/u.test(english)) {
+    const ownValues = stringValues(message);
+    const counterpartValues = stringValues(counterpart);
+    ownValues.forEach((value, index) => {
+      const shown = normalizeSpace(value);
+      if (shown.includes("{") || shown.length < 3 || !/\p{L}/u.test(shown)) {
         return;
       }
-      if (normalizeSpace(frValues[index] ?? "") === english || frenchValues.has(english)) {
+      if (normalizeSpace(counterpartValues[index] ?? "") === shown || otherValues.has(shown)) {
         return;
       }
-      result.add(english);
+      result.add(shown);
     });
   }
-  untranslated = result;
+  onlyTexts[language] = result;
   return result;
+}
+
+/** English catalog texts that must not appear in a French page (see `textsOnlyIn`). */
+export function englishOnlyTexts(): ReadonlySet<string> {
+  return textsOnlyIn("en");
+}
+
+/** French catalog texts that must not appear in an English page (AC-C14-15 English matrix; the mirror of `englishOnlyTexts`). */
+export function frenchOnlyTexts(): ReadonlySet<string> {
+  return textsOnlyIn("fr");
 }
 
 export function normalizeSpace(value: string): string {
