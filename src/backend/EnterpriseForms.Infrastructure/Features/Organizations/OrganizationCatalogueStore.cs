@@ -281,6 +281,32 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
             }
         }
 
+        public async Task<bool> InsertOrganizationSettingIfAbsentAsync(Guid organizationId, string defaultCountryCode, Guid? defaultRegionId, string defaultIanaTimeZoneId, string defaultLanguageCode, string defaultDateFormatPresetKey, string defaultNumberFormatPresetKey, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            if (await context.Set<OrganizationSetting>().AnyAsync(s => s.TenantId == organizationId, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            context.Add(new OrganizationSetting
+            {
+                OrganizationSettingId = Guid.CreateVersion7(),
+                TenantId = organizationId,
+                DefaultCountryCode = defaultCountryCode,
+                DefaultRegionId = defaultRegionId,
+                DefaultIanaTimeZoneId = defaultIanaTimeZoneId,
+                DefaultLanguageCode = defaultLanguageCode,
+                DefaultDateFormatPresetKey = defaultDateFormatPresetKey,
+                DefaultNumberFormatPresetKey = defaultNumberFormatPresetKey,
+                OrganizationSettingRevision = 1,
+                SettingCreatedOn = now,
+                SettingCreatedByUserId = Guid.Empty,
+                SettingModifiedOn = now,
+                SettingModifiedByUserId = Guid.Empty,
+            });
+            return true;
+        }
+
         public void AddAuditEvent(AuditEvent auditEvent) => context.Add(auditEvent);
 
         public async Task CommitAsync(CancellationToken cancellationToken)

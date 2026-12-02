@@ -84,7 +84,9 @@ public sealed class CataloguePolicyHandlers(
                 foreach (var form in candidateForms.Where(f => access[f.FormDefinitionId] != FormReadAccess.None))
                 {
                     var published = FormReadability.PublishedOptionIds(form);
-                    foreach (var o in form.LiveOptions.Where(o => access[form.FormDefinitionId] == FormReadAccess.Design || published.Contains(o.FieldOptionId)))
+                    // Only options of the registered published version can be restricted (draft-only options are not policy targets; the
+                    // Authority refuses them). A create_record-only caller also sees nothing else (M1).
+                    foreach (var o in form.LiveOptions.Where(o => published.Contains(o.FieldOptionId)))
                     {
                         var enabled = !state.IsDisabled(catalogTypeKey, o.FieldOptionId);
                         entries.Add(new CatalogOptionPolicyResponse(o.FieldOptionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, o.IsActive, enabled, false,
@@ -203,8 +205,9 @@ public sealed class CataloguePolicyHandlers(
             var access = await readability.GetManyAsync(context, fieldFacts.Values.Select(f => f.FormDefinitionId), cancellationToken).ConfigureAwait(false);
             foreach (var id in fieldOptionIds)
             {
+                // Form ids come from the organization's own rows, never from the request; only published options can be restricted.
                 if (!fieldFacts.TryGetValue(id, out var fact) || access.GetValueOrDefault(fact.FormDefinitionId) == FormReadAccess.None
-                    || (access[fact.FormDefinitionId] == FormReadAccess.CreateRecordOnly && !FormReadability.PublishedOptionIds(forms.FirstOrDefault(f => f.FormDefinitionId == fact.FormDefinitionId)).Contains(id)))
+                    || !FormReadability.PublishedOptionIds(forms.FirstOrDefault(f => f.FormDefinitionId == fact.FormDefinitionId)).Contains(id))
                 {
                     throw CatalogueErrors.EntryUnavailable();
                 }

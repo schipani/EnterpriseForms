@@ -121,6 +121,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<GetRecordActivityHandler>();
         services.AddSingleton<BrandingHandlers>();
         services.AddSingleton<RegionalSettingsHandlers>();
+        EnterpriseForms.Infrastructure.Features.Organizations.OrganizationCatalogueRegistration.AddOrganizationCatalogues(services); // Phase C14b (lane L-BE-CAT)
         services.AddSingleton<EnterpriseForms.Application.Features.UserPreferences.PreferenceHandlers>();
         services.AddSingleton<OrganizationOverviewHandler>();
         services.AddSingleton<TeamDirectoryHandlers>();

@@ -222,7 +222,7 @@ public sealed class CatalogueCommandExecutor(
         // 6. Finalize (left to recovery on failure; the change is committed and switched).
         try
         {
-            await authority.FinalizeCommandAsync(user, changeId, new FinalizeOrganizationCatalogCommandRequest(context.OrganizationId, observed), cancellationToken).ConfigureAwait(false);
+            await authority.FinalizeCommandAsync(null, changeId, new FinalizeOrganizationCatalogCommandRequest(context.OrganizationId, observed), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {
@@ -235,6 +235,8 @@ public sealed class CatalogueCommandExecutor(
     }
 
     /// <summary>
+    /// Finalize, abandon, block and mismatch reports are business-workload calls (no delegated user): they record what the business
+    /// observed, never a user's decision.
     /// The switch of a committed command: in one business transaction, make its staged rows current, set the marker, add the audit
     /// entries, and verify every moved head's rows against the committed digest before committing. Returns the observed digests, or null
     /// when the rows do not verify (the command is then blocked at the Authority and marked RecoveryBlocked locally).
@@ -274,7 +276,7 @@ public sealed class CatalogueCommandExecutor(
         // Neither the staged candidate nor the switched rows reproduce the committed digest: RecoveryBlocked (CM-1), never repaired.
         try
         {
-            await authority.BlockCommandAsync(context?.ToDelegatedUser(), changeId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCH_UNVERIFIED"), cancellationToken).ConfigureAwait(false);
+            await authority.BlockCommandAsync(null, changeId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCH_UNVERIFIED"), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {
@@ -388,7 +390,7 @@ public sealed class CatalogueCommandExecutor(
     {
         try
         {
-            await authority.AbandonCommandAsync(user, commandId, new AbandonOrganizationCatalogCommandRequest(organizationId, reasonCode), cancellationToken).ConfigureAwait(false);
+            await authority.AbandonCommandAsync(null, commandId, new AbandonOrganizationCatalogCommandRequest(organizationId, reasonCode), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {
