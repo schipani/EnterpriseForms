@@ -104,7 +104,7 @@ export const fr = {
   "console.owner.error.method": "Choisissez comment le propriétaire a été vérifié.",
 
   "console.signIn.heading": "Se connecter à la Console de plateforme",
-  "console.signIn.intro": "La Console de plateforme est destinée aux opérateurs de plateforme qui examinent et approuvent les demandes d'adhésion des organisations. C'est un site distinct de l'application d'affaires ; elle ne partage aucune session avec celle-ci.",
+  "console.signIn.intro": "La Console de plateforme est destinée aux opérateurs de plateforme qui examinent et approuvent les demandes d'adhésion des organisations. C'est un site distinct de l'application métier ; elle ne partage aucune session avec celle-ci.",
   "console.signIn.signedOut": "Déconnecté",
   "console.signIn.notice.sessionEnded": "Votre session a pris fin ou a expiré. Connectez-vous de nouveau pour continuer.",
   "console.signIn.notice.accessEnded": "Votre accès d'opérateur n'est plus valide ; la session a donc pris fin. Connectez-vous de nouveau ou communiquez avec un autre opérateur.",

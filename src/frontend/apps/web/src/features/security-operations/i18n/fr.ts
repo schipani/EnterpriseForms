@@ -30,11 +30,11 @@ export const fr = {
   "securityOperations.home.lead": "Barrière d'autorisation, commandes de sécurité non résolues, livraison aux archives et couverture du chiffrement de cette organisation.",
   "securityOperations.home.whatTitle": "Ce que montre cette page",
   "securityOperations.home.overviewStatement":
-    "État opérationnel lu dans les enregistrements validés de l'autorité d'autorisation. Il ne s'agit pas d'une preuve vérifiée de façon indépendante ni d'un résultat de conformité ou de certification.",
+    "État opérationnel lu dans les enregistrements validés de l'Autorité d'autorisation. Il ne s'agit pas d'une preuve vérifiée de façon indépendante ni d'un résultat de conformité ou de certification.",
   "securityOperations.home.sectionsAuthorized": "Chaque section est autorisée séparément ; une section à laquelle vous n'avez pas accès l'indique.",
   "securityOperations.home.refreshSection": "Actualiser : {section}",
   "securityOperations.home.loadingSection": "Chargement : {section}",
-  "securityOperations.home.notAvailableToRole": "Non disponible pour votre rôle. L'autorité d'autorisation décide de l'accès à chaque section.",
+  "securityOperations.home.notAvailableToRole": "Non disponible pour votre rôle. L'Autorité d'autorisation décide de l'accès à chaque section.",
   "securityOperations.home.liveCheckUnavailable":
     "Réservé aux administrateurs de la sécurité. Ce widget utilise la vérification d'autorisation en direct du service d'autorisation, qui ne peut pas confirmer l'accès pour le moment — par exemple lorsque la barrière d'autorisation de l'organisation est fermée. Il n'est pas affiché à partir d'un état en cache ou validé.",
 
@@ -151,7 +151,7 @@ export const fr = {
   "securityOperations.coverage.retiredRetained": "Fiches retirées / historique conservé",
   "securityOperations.coverage.incompleteBecause": "Incomplète parce que",
   "securityOperations.coverageState.Missing": "Aucune attestation",
-  "securityOperations.coverageState.Missing.explanation": "Cette décision de protection n'a pas encore d'attestation de l'autorité.",
+  "securityOperations.coverageState.Missing.explanation": "Cette décision de protection n'a pas encore d'attestation de l'Autorité.",
   "securityOperations.coverageState.StaleOrganizationWide": "Possiblement périmée (à l'échelle de l'organisation)",
   "securityOperations.coverageState.StaleOrganizationWide.explanation":
     "Du contenu a changé quelque part dans l'organisation après cette attestation. Ce formulaire n'a peut-être pas changé ; la comparaison porte sur toute l'organisation et ne vérifie pas ce formulaire.",
@@ -237,10 +237,10 @@ export const fr = {
   "securityOperations.incidents.lead":
     "Problèmes de vérification observés par l'application en traitant des demandes : écarts d'intégrité, fiches en quarantaine et pannes de vérification.",
   "securityOperations.incidents.noPermissionBody":
-    "Les incidents de sécurité sont réservés aux administrateurs de la sécurité. L'accès est décidé par l'autorité d'autorisation indépendante.",
+    "Les incidents de sécurité sont réservés aux administrateurs de la sécurité. L'accès est décidé par l'Autorité d'autorisation indépendante.",
   "securityOperations.incidents.limitsTitle": "Ce que cette liste peut et ne peut pas vous dire",
   "securityOperations.incidents.limitsBody":
-    "Les incidents sont consignés lorsqu'une demande rencontre un problème de vérification ; il ne s'agit pas d'une analyse de toutes les données, et une liste vide ne prouve donc pas que chaque fiche a été vérifiée. Une fiche dont la vérification a échoué reste en quarantaine par l'autorité d'autorisation et n'est jamais affichée ici ; résoudre un incident ne rétablit pas l'accès à cette fiche.",
+    "Les incidents sont consignés lorsqu'une demande rencontre un problème de vérification ; il ne s'agit pas d'une analyse de toutes les données, et une liste vide ne prouve donc pas que chaque fiche a été vérifiée. Une fiche dont la vérification a échoué reste en quarantaine par l'Autorité d'autorisation et n'est jamais affichée ici ; résoudre un incident ne rétablit pas l'accès à cette fiche.",
   "securityOperations.incidents.cardTitle": "Incidents",
 
   // Incident detail page

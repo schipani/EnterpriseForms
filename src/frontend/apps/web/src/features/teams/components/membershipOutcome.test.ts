@@ -83,8 +83,8 @@ describe("membership outcome wording (C14: codes in the outcome, wording from th
   it("renders the same outcomes in Canadian French, and a server error by its code (never its English detail)", () => {
     setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
     const fr = textIn("fr");
-    expect(outcomeDetailText(detailOf(classifyOperation(operation("Rejected", { rejectionReasonCode: "FORBIDDEN" })))!, fr)).toBe("L'autorité d'autorisation a refusé la modification (FORBIDDEN)");
-    expect(outcomeDetailText(detailOf(classifyOperation(operation("NotCommitted")))!, fr)).toMatch(/^L'autorité d'autorisation n'a jamais reçu la modification\u202f;/);
+    expect(outcomeDetailText(detailOf(classifyOperation(operation("Rejected", { rejectionReasonCode: "FORBIDDEN" })))!, fr)).toBe("L'Autorité d'autorisation a refusé la modification (FORBIDDEN)");
+    expect(outcomeDetailText(detailOf(classifyOperation(operation("NotCommitted")))!, fr)).toMatch(/^L'Autorité d'autorisation n'a jamais reçu la modification\u202f;/);
     const serverError = outcomeDetailText(detailOf(classifyError(failure(422, "SELF_MEMBERSHIP_FORBIDDEN")))!, fr);
     expect(serverError).toContain("(SELF_MEMBERSHIP_FORBIDDEN)");
     expect(serverError).not.toContain("d SELF_MEMBERSHIP_FORBIDDEN"); // the problem's English detail is never shown

@@ -155,7 +155,7 @@ export const fr = {
   "presentation.authority.attestationIncompleteReason.OLD_FORM_REMAINING": "Des fiches contiennent encore des valeurs sous l'ancienne forme",
   "presentation.authority.attestationIncompleteReason.ENVELOPE_ISSUES": "Des fiches présentent des problèmes d'enveloppe de chiffrement",
   "presentation.authority.attestationIncompleteReason.SEARCH_APPROVAL_ACTIVE": "Une approbation de recherche est active",
-  "presentation.statement.RECORD_ACTIVITY_LOCAL_PROJECTION": "Projection d'audit locale (ADR-SEC-2026-10-16-01). Le journal indépendant de l'Autorité d'autorisation constitue la preuve de sécurité fiable\u202f; les ID de commande figurant dans les métadonnées des événements y renvoient.",
+  "presentation.statement.RECORD_ACTIVITY_LOCAL_PROJECTION": "Projection d'audit locale (ADR-SEC-2026-10-16-01). Le journal indépendant de l'Autorité d'autorisation constitue la preuve de sécurité fiable\u202f; les Identifiant de commande figurant dans les métadonnées des événements y renvoient.",
   "presentation.statement.DASHBOARD_RECORD_SCOPE": "Les nombres couvrent chaque fiche de premier niveau que vous pouvez découvrir (métadonnées de liste de la projection métier ; l'ouverture d'une fiche la vérifie)",
   "presentation.statement.TEAM_DIRECTORY_BUSINESS_PROJECTION": "Projection métier des commandes d'équipe de l'Autorité",
   "presentation.statement.MEMBER_COUNT_SIGNED_IN_PROJECTION": "Projection métier : identités qui se sont connectées à cette organisation",

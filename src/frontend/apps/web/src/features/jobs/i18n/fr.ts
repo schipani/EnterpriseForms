@@ -139,7 +139,7 @@ export const fr = {
   // ---- PG-026 carte d'importation ----
   "jobs.importCard.itemsInFile": { one: "{count} fiche dans le fichier", other: "{count} fiches dans le fichier" },
   "jobs.importCard.reviewRequired": "Des doublons possibles demandent votre choix avant que vous puissiez approuver.",
-  "jobs.importCard.notApproved": "Rien n'a encore été importé. Continuez dans le Centre d'importation pour faire la correspondance, exécuter la simulation et approuver.",
+  "jobs.importCard.notApproved": "Rien n'a encore été importé. Continuez dans le Centre d'importation pour effectuer la mise en correspondance, exécuter la simulation et approuver.",
   "jobs.importCard.continueInCenter": "Continuer dans le Centre d'importation",
   "jobs.importCard.progressLabel": "Fiches importées",
   "jobs.importCard.approvalExpires": "L'approbation expire le {time}.",
@@ -160,8 +160,8 @@ export const fr = {
   "jobs.importCard.cancelTitle": "Annuler cette importation ?",
   "jobs.importCard.cancelDescription": "Son approbation est retirée immédiatement et le traitement s'arrête à la fiche suivante. Les fiches déjà importées restent ; rien n'est annulé rétroactivement.",
   "jobs.importCard.resumeTitle": "Reprendre cette importation ici ?",
-  "jobs.importCard.resumeDescription": "L'approbation passe à cette session ; la session qui l'a approuvée ne peut plus la poursuivre. Les fiches, la correspondance et la simulation restent exactement telles qu'approuvées.",
-  "jobs.importCard.stepUpHelp": "Reprendre une importation exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement et en test locaux ; ailleurs, l'autorité refuse tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
+  "jobs.importCard.resumeDescription": "L'approbation passe à cette session ; la session qui l'a approuvée ne peut plus la poursuivre. Les fiches, la mise en correspondance et la simulation restent exactement telles qu'approuvées.",
+  "jobs.importCard.stepUpHelp": "Reprendre une importation exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement et en test locaux ; ailleurs, l'Autorité refuse tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
 
   // ---- PG-026 carte d'exportation ----
   "jobs.exportCard.title": "Exportation {format}",
@@ -214,10 +214,10 @@ export const fr = {
   "jobs.exportCard.cancelDescription": "Son autorisation est retirée immédiatement et son fichier chiffré est supprimé. Une étape déjà en cours s'arrête à sa prochaine vérification.",
   "jobs.exportCard.resumeTitle": "Reprendre cette exportation ici ?",
   "jobs.exportCard.resumeDescription": "L'exportation passe à cette session ; la session qui l'a lancée ne peut plus la poursuivre. Le service d'autorisation vérifie que ce que vous pouvez exporter n'a pas changé.",
-  "jobs.exportCard.resumeStepUpHelp": "Reprendre une exportation exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement et en test locaux ; ailleurs, l'autorité refuse tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
+  "jobs.exportCard.resumeStepUpHelp": "Reprendre une exportation exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement et en test locaux ; ailleurs, l'Autorité refuse tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
   "jobs.exportCard.downloadTitle": "Télécharger cette exportation ?",
   "jobs.exportCard.downloadDescription": "Chaque partie est vérifiée avant l'envoi du premier octet, et l'accès est vérifié de nouveau pendant le téléchargement. Le fichier téléchargé n'est pas chiffré sur votre appareil.",
-  "jobs.exportCard.downloadStepUpHelp": "Chaque téléchargement exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement et en test locaux ; ailleurs, l'autorité refuse le téléchargement tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
+  "jobs.exportCard.downloadStepUpHelp": "Chaque téléchargement exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement et en test locaux ; ailleurs, l'Autorité refuse le téléchargement tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
   "jobs.signingKeys.loading": "Chargement des clés de signature…",
   "jobs.signingKeys.failed": "Les clés de signature n'ont pas pu être chargées. Actualisez la carte pour réessayer.",
   "jobs.signingKeys.none": "Aucune clé de signature n'est publiée dans cet environnement.",

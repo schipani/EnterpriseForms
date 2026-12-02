@@ -140,7 +140,7 @@ export const fr = {
   "exports.before.includesWithDocuments": { one: "Cette exportation comprend {count} fiche et {documents} ({size}).", other: "Cette exportation comprend {count} fiches et {documents} ({size})." },
   "exports.create.title": "Créer l'exportation",
   "exports.create.stepUp": "Confirmer avec l'authentification renforcée réservée au développement",
-  "exports.create.stepUpHelp": "Les exportations nécessitent une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement local et en test ; ailleurs, l'autorité refuse l'exportation tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
+  "exports.create.stepUpHelp": "Les exportations nécessitent une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement local et en test ; ailleurs, l'Autorité refuse l'exportation tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
   "exports.create.chooseField": "Choisissez au moins un champ, ou exportez tous les champs lisibles.",
   "exports.create.submit": "Créer l'exportation",
   "exports.preview.title": "Aperçu",

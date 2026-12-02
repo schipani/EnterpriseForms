@@ -9,7 +9,7 @@ export const fr = {
   "support.error.backToDashboard": "Retour au tableau de bord",
   "support.error.signInAgain": "Se connecter de nouveau",
   "support.error.tryAgain": "Réessayer",
-  "support.error.accessDenied": "L'autorité d'autorisation a refusé cette demande. Rien n'a été modifié.",
+  "support.error.accessDenied": "L'Autorité d'autorisation a refusé cette demande. Rien n'a été modifié.",
   "support.error.code": "Code {code}",
   "support.error.codeWithCorrelation": "Code {code} · identifiant de corrélation {correlationId}",
 
@@ -18,7 +18,7 @@ export const fr = {
   "support.status.notFoundBody": "Le lien est peut-être périmé, ou l'élément n'est peut-être pas visible pour vous.",
   "support.status.noPermissionTitle": "Aucune autorisation",
   "support.status.noPermissionHeading": "Vous n'êtes pas autorisé à consulter ceci",
-  "support.status.noPermissionBody": "L'accès est décidé par l'autorité d'autorisation indépendante. Demandez l'accès au propriétaire de la fiche ou au propriétaire de votre organisation.",
+  "support.status.noPermissionBody": "L'accès est décidé par l'Autorité d'autorisation indépendante. Demandez l'accès au propriétaire de la fiche ou au propriétaire de votre organisation.",
   "support.status.goToDashboard": "Aller au tableau de bord",
 
   "support.notifications.pageTitle": "Notifications et tâches",

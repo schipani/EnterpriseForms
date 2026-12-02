@@ -35,6 +35,6 @@ export const fr = {
   "shell.session.signOutUnconfirmed": "La déconnexion n'a pas pu être confirmée.",
   "shell.session.trySignOutAgain": "Essayer de nouveau de se déconnecter",
   "shell.session.expiredTitle": "Votre session a pris fin",
-  "shell.session.expiredBody": "Connectez-vous de nouveau pour continuer. Les modifications non enregistrées de cette page sont conservées jusqu'à ce que vous la quittiez ; les téléversements en cours ont été arrêtés et peuvent être repris depuis le centre de téléversement.",
+  "shell.session.expiredBody": "Connectez-vous de nouveau pour continuer. Les modifications non enregistrées de cette page sont conservées jusqu'à ce que vous la quittiez ; les téléversements en cours ont été arrêtés et peuvent être repris depuis le Centre de téléversement.",
   "shell.session.signInAgain": "Se connecter de nouveau",
 } as const satisfies Translation<typeof en>;

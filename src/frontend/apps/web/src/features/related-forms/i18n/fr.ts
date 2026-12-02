@@ -25,7 +25,7 @@ export const fr = {
   "relatedForms.actions.view": "Afficher",
   "relatedForms.actions.remove": "Retirer de la liste",
   "relatedForms.unlink.title": "Retirer cette fiche de la liste ({name})",
-  "relatedForms.unlink.description": "La fiche enfant et son historique sont conservés ; seul le lien avec cette fiche parente est supprimé par l'autorité.",
+  "relatedForms.unlink.description": "La fiche enfant et son historique sont conservés ; seul le lien avec cette fiche parente est supprimé par l'Autorité.",
   "relatedForms.unlink.cancel": "Annuler",
   "relatedForms.unlink.confirm": "Retirer de la liste",
   "relatedForms.unlink.reason": "Motif",
