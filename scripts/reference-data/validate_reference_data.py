@@ -35,6 +35,8 @@ def names_ok(name, rows):
             v = r.get("names", {}).get(lang)
             if not isinstance(v, str) or not v.strip() or v != v.strip():
                 err("%s: %s missing/blank/untrimmed %s name" % (name, list(r.values())[0], lang))
+            elif any(ch in v for ch in "↑∅↓"):
+                err("%s: %s %s name contains a CLDR marker (%r)" % (name, list(r.values())[0], lang, v))
 
 
 def unique(name, rows, key):
