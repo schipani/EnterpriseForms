@@ -177,6 +177,68 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public void AddDownloadAuthorization(ExportDownloadAuthorization downloadAuthorization) => owner.ExportDownloadAuthorizations.Add(downloadAuthorization);
     }
 
+    /// <summary>Phase C14b: organization catalogue heads, commands and head bodies (tracked by reference; unique keys enforced on add).</summary>
+    public List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead> CatalogHeads { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand> CatalogCommands { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision> CatalogRevisions { get; } = [];
+
+    private InMemoryOrganizationCatalogStore? catalogs;
+
+    public IOrganizationCatalogStore CatalogStore => catalogs ??= new InMemoryOrganizationCatalogStore(this);
+
+    private sealed class InMemoryOrganizationCatalogStore(InMemoryAuthorityStore owner) : IOrganizationCatalogStore
+    {
+        public Task<List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead>> GetHeadsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.CatalogHeads.Where(h => h.OrganizationId == organizationId).ToList());
+
+        public void AddHead(AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead head)
+        {
+            if (owner.CatalogHeads.Any(h => h.OrganizationId == head.OrganizationId && h.CatalogTypeKey == head.CatalogTypeKey))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_organization_catalog_head_key");
+            }
+
+            owner.CatalogHeads.Add(head);
+        }
+
+        public Task<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand?> FindCommandAsync(Guid organizationCatalogCommandId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.CatalogCommands.FirstOrDefault(c => c.OrganizationCatalogCommandId == organizationCatalogCommandId));
+
+        public Task<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand?> FindCommandByIdempotencyKeyAsync(Guid organizationId, string idempotencyKey, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.CatalogCommands.FirstOrDefault(c => c.OrganizationId == organizationId && c.CommandIdempotencyKey == idempotencyKey));
+
+        public void AddCommand(AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand command)
+        {
+            if (owner.CatalogCommands.Any(c => c.OrganizationCatalogCommandId == command.OrganizationCatalogCommandId))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint PK_organization_catalog_commands");
+            }
+
+            owner.CatalogCommands.Add(command);
+        }
+
+        public Task<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision?> FindRevisionAsync(Guid organizationCatalogCommandId, string catalogTypeKey, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.CatalogRevisions.FirstOrDefault(r => r.OrganizationCatalogCommandId == organizationCatalogCommandId && r.CatalogTypeKey == catalogTypeKey));
+
+        public Task<List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision>> GetRevisionsAsync(Guid organizationId, string catalogTypeKey, long headRevision, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.CatalogRevisions.Where(r => r.OrganizationId == organizationId && r.CatalogTypeKey == catalogTypeKey && r.HeadRevision == headRevision).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision>> GetRevisionsOfCommandAsync(Guid organizationCatalogCommandId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.CatalogRevisions.Where(r => r.OrganizationCatalogCommandId == organizationCatalogCommandId).OrderBy(r => r.CatalogTypeKey, StringComparer.Ordinal).ToList());
+
+        public void AddRevision(AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision revision)
+        {
+            if (owner.CatalogRevisions.Any(r => r.OrganizationCatalogCommandId == revision.OrganizationCatalogCommandId && r.CatalogTypeKey == revision.CatalogTypeKey))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_organization_catalog_head_revision_command_key");
+            }
+
+            owner.CatalogRevisions.Add(revision);
+        }
+    }
+
     /// <summary>Phase C13 WP1: import authorizations and their approved items (tracked by reference; unique keys enforced on add).</summary>
     public List<ImportAuthorization> ImportAuthorizations { get; } = [];
 
@@ -359,6 +421,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public IExportAuthorizationStore Exports => s.ExportStore;
 
         public IImportAuthorizationStore ImportAuthorizations => s.ImportStore;
+
+        public IOrganizationCatalogStore OrganizationCatalogs => s.CatalogStore;
 
         public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
 

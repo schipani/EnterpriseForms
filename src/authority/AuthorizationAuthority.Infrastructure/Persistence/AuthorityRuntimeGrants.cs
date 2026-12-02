@@ -10,7 +10,9 @@ namespace AuthorizationAuthority.Infrastructure.Persistence;
 public static class AuthorityRuntimeGrants
 {
     /// <summary>R-53 (C-148): tables the runtime may only read and insert (no UPDATE, no DELETE). E3-M2e (L-8): the data-key ledger. C-188 (D-H7): field-to-form bindings.</summary>
-    public static readonly string[] InsertOnlyTables = ["content_item_identities", "content_data_key_bindings", "field_form_bindings"];
+    public static readonly string[] InsertOnlyTables = ["content_item_identities", "content_data_key_bindings", "field_form_bindings",
+        // Phase C14b: the journalled body of every catalogue head revision (immutable, replayable).
+        "organization_catalog_head_revisions"];
 
     private static readonly string[] AppendOnlyTables =
     [
@@ -34,6 +36,9 @@ public static class AuthorityRuntimeGrants
         // Phase C13 WP1: import authorizations and items (revocation, rebind, the single expiry extension and the once-only registration and
         // first-content stamps are updates, guarded by triggers; never deleted by the runtime).
         "import_authorizations", "import_authorization_items",
+        // Phase C14b: catalogue heads (revision, registered digest, pending pointer and state are updates) and commands (resolution
+        // stamps are updates), guarded by triggers; never deleted by the runtime.
+        "organization_catalog_heads", "organization_catalog_commands",
     ];
 
     /// <summary>

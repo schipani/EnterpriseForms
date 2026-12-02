@@ -192,4 +192,9 @@ public sealed record ImportedRecordRegistration(
 /// number; an item already registered under the same authorization is idempotent success. The resource is the organization.
 /// <c>SessionDigestBase64</c> is never journaled.
 /// </summary>
-public sealed record RegisterImportedRecordsPayload(Guid ImportAuthorizationId, int AttemptNumber, string SessionDigestBase64, IReadOnlyList<ImportedRecordRegistration> Items);
+/// <remarks>
+/// Phase C14b (OD-C14b-4 A, delta-review M5): <c>CatalogPolicyFence</c> names the organization catalogue head revisions the import execution
+/// validated against (option heads and the interpretation TIME_ZONE); refused with 409 <c>CATALOG_POLICY_CHANGED</c> when one advanced. Each
+/// imported record's content Prepare carries its own fence as well.
+/// </remarks>
+public sealed record RegisterImportedRecordsPayload(Guid ImportAuthorizationId, int AttemptNumber, string SessionDigestBase64, IReadOnlyList<ImportedRecordRegistration> Items, IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null);
