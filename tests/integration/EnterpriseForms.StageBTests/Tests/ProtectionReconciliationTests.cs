@@ -110,6 +110,28 @@ public sealed class ProtectionReconciliationTests(StageBFixture fixture)
 
     private static string ReconciliationState(JsonElement status) => status.TryGetProperty("reconciliation", out var r) && r.ValueKind == JsonValueKind.Object ? r.GetProperty("state").GetString()! : string.Empty;
 
+    /// <summary>
+    /// The reconciliation state assertion (unchanged check) with its evidence in the failure message: the reconciliation's last error code,
+    /// the attestation's incomplete reason and the migration's state and last error code, so a failure says why it ended (C-235).
+    /// </summary>
+    private static void AssertReconciliationState(string expected, JsonElement status, string? extraEvidence = null)
+    {
+        var actual = ReconciliationState(status);
+        Assert.True(actual == expected, $"reconciliation state: expected \"{expected}\", actual \"{actual}\"; {StateEvidence(status)}{(extraEvidence is null ? string.Empty : "; " + extraEvidence)}");
+    }
+
+    private static string StateEvidence(JsonElement status)
+    {
+        static string Text(JsonElement parent, string name) =>
+            parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? (value.ValueKind == JsonValueKind.String ? value.GetString() ?? "null" : value.GetRawText()) : "absent";
+
+        var reconciliation = status.TryGetProperty("reconciliation", out var r) ? r : default;
+        var attestation = reconciliation.ValueKind == JsonValueKind.Object && reconciliation.TryGetProperty("attestation", out var a) ? a : default;
+        var migration = status.TryGetProperty("migration", out var m) ? m : default;
+        return $"reconciliation.lastErrorCode={Text(reconciliation, "lastErrorCode")}, attestation.incompleteReason={Text(attestation, "incompleteReason")}, "
+               + $"migration.migrationState={Text(migration, "migrationState")}, migration.lastErrorCode={Text(migration, "lastErrorCode")}";
+    }
+
     private static bool Terminal(JsonElement status) => ReconciliationState(status) is "Complete" or "Incomplete" or "Unavailable" or "Superseded";
 
     private static JsonElement Attestation(JsonElement status) => Reconciliation(status).GetProperty("attestation");
@@ -282,7 +304,7 @@ public sealed class ProtectionReconciliationTests(StageBFixture fixture)
 INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string_values, to_jsonb(v) || jsonb_build_object('field_string_value_id', '{Guid.CreateVersion7():D}', 'content_change_operation_id', '{head.OperationId:D}'))).* FROM field_string_values v WHERE v.form_record_id = '{target:D}' AND v.field_definition_id = '{w.NoteId:D}' LIMIT 1;");
 
         var done = await VerifyAndWaitAsync(w, "after a suspected rollback");
-        Assert.Equal("Incomplete", ReconciliationState(done));
+        AssertReconciliationState("Incomplete", done);
         Assert.False(done.GetProperty("authorityReconciledComplete").GetBoolean());
         Assert.Equal(1, Int(Attestation(done), "quarantinedRecordCount"));
         Assert.Equal("Completed", MigrationState(done)); // verify-only never touches the migration
@@ -325,7 +347,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
         }
 
         var resumed = await WaitStatusAsync(w, s => Terminal(s) && Reconciliation(s).GetProperty("mode").GetString() == "VerifyOnly");
-        Assert.Equal("Complete", ReconciliationState(resumed));
+        AssertReconciliationState("Complete", resumed);
         // Every record is verified again (first round), never vouched for by the census the completion reconciliation left behind.
         Assert.True(Int(Reconciliation(resumed), "censusVerifiedRecordCount") == 12, Reconciliation(resumed).GetRawText());
         Assert.Equal(0, Int(Reconciliation(resumed), "censusReusedRecordCount"));
@@ -338,7 +360,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             fixture.Stack.Unpause("worker");
             fixture.Stack.Compose("restart worker", 120);
         });
-        Assert.Equal("Complete", ReconciliationState(restarted));
+        AssertReconciliationState("Complete", restarted);
         Assert.Equal("12", Observer($"SELECT count(*) FROM protection_census_results WHERE scoping_security_command_id = '{CommandOf(w):D}';"));
     }
 
@@ -368,7 +390,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
         await Task.WhenAll(edits);
         // An edit that landed after the attestation is caught by the next verification, which must again be complete.
         done = await VerifyAndWaitAsync(w, "after concurrent edits");
-        Assert.Equal("Complete", ReconciliationState(done));
+        AssertReconciliationState("Complete", done);
         Assert.Equal(20, Int(Attestation(done), "compliantRecordCount"));
         Assert.Equal(0, Int(Attestation(done), "notYetCensusedRecordCount"));
         // The attestation covers exactly the heads that are current now.
@@ -527,7 +549,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
                 fixture.Stack.Unpause("worker");
             }
 
-            Assert.Equal("Complete", ReconciliationState(await WaitReconciliationAsync(w, unaffected)));
+            AssertReconciliationState("Complete", await WaitReconciliationAsync(w, unaffected));
 
             fixture.Stack.Pause("worker");
             Guid superseded;
@@ -596,7 +618,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             Recreate("worker", ("WORKER_TESTING_KEY_PROVIDER", null));
         }
 
-        Assert.Equal("Complete", ReconciliationState(await WaitReconciliationAsync(w, id)));
+        AssertReconciliationState("Complete", await WaitReconciliationAsync(w, id));
     }
 
     /// <summary>
@@ -619,7 +641,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             var done = await WaitStatusAsync(limited, s => MigrationState(s) is "Failed" or "Completed");
             Assert.Equal("Failed", MigrationState(done));
             Assert.Equal("RECONCILIATION_INCOMPLETE:RECONCILIATION_LIMIT", done.GetProperty("migration").GetProperty("lastErrorCode").GetString());
-            Assert.Equal("Incomplete", ReconciliationState(done));
+            AssertReconciliationState("Incomplete", done);
             Assert.False(done.GetProperty("authorityReconciledComplete").GetBoolean());
             Assert.Equal(JsonValueKind.Null, Reconciliation(done).GetProperty("attestation").ValueKind); // nothing partial attested
 
@@ -664,7 +686,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             var row = ReconciliationRow(id);
             // The expired snapshot is never accepted: the reconciliation renewed the catalogue (round 2 or later) and finished on a
             // different, live snapshot. Later rounds reuse only what this reconciliation verified; the attestation is still re-derived.
-            Assert.Equal("Complete", ReconciliationState(renewed));
+            AssertReconciliationState("Complete", renewed, "row (state|last_error_code|round_count)=" + row);
             Assert.Equal(160, Int(Attestation(renewed), "compliantRecordCount"));
             var firstRound = fixture.Stack.AttackerSql($"SELECT first_round_snapshot_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{id:D}';").Trim();
             Assert.Equal("160", Observer($"SELECT count(*) FROM protection_census_results WHERE scoping_security_command_id = '{CommandOf(large):D}' AND census_outcome_name = 'Verified' AND census_verified_on >= (SELECT snapshot_issued_on FROM search_catalogue_snapshots WHERE search_catalogue_snapshot_id = '{firstRound}');")); // every record verified within this reconciliation
@@ -725,7 +747,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
         await w.S.WaitGateReadyAsync(TimeSpan.FromSeconds(120));
         var id = await RequestIdAsync(w, "after the archive outage");
         var after = await WaitReconciliationAsync(w, id, TimeSpan.FromSeconds(240));
-        Assert.Equal("Complete", ReconciliationState(after));
+        AssertReconciliationState("Complete", after);
         var attestationId = Attestation(after).GetProperty("attestationId").GetGuid();
         Assert.Equal(attestationsBefore + 1, AttestationCount(w));
         Assert.NotEqual(string.Empty, Observer($"SELECT archive_delivery_state FROM security_journal_entries WHERE journal_event_kind = 'ProtectionReconciliationAttested' AND journal_event_body_json LIKE '%{attestationId:D}%';"));
@@ -782,7 +804,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
         Assert.Equal(0, AuthorityOracle.RowsInAcceptedHeads(fixture.Stack, "field_string_values", w.NoteId, [target]).Values); // the barrier: only ciphertext was accepted
         var id = await RequestIdAsync(w, "after a change");
         var done = await WaitReconciliationAsync(w, id);
-        Assert.Equal("Complete", ReconciliationState(done));
+        AssertReconciliationState("Complete", done);
         Assert.Equal(3, Int(Reconciliation(done), "censusVerifiedRecordCount"));
         Assert.Equal("1", Observer($"SELECT count(*) FROM protection_census_results WHERE form_record_id = '{target:D}' AND committed_operation_id = '{after.OperationId:D}' AND census_outcome_name = 'Verified';"));
     }
@@ -823,7 +845,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             {
                 var started = Stopwatch.StartNew();
                 var done = await VerifyAndWaitAsync(w, "benchmark run " + run.ToString(CultureInfo.InvariantCulture), TimeSpan.FromMinutes(10));
-                Assert.Equal("Complete", ReconciliationState(done));
+                AssertReconciliationState("Complete", done);
                 runs.Add(started.Elapsed.TotalSeconds);
             }
 
@@ -837,7 +859,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
                 fixture.Stack.Compose("restart worker", 120);
             });
             recovery.Stop();
-            Assert.Equal("Complete", ReconciliationState(recovered));
+            AssertReconciliationState("Complete", recovered);
             runs.Sort();
             results.Add(new
             {
