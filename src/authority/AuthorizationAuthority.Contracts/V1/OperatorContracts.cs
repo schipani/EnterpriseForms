@@ -54,6 +54,17 @@ public static class FaultNames
 
     /// <summary>IX-5a, testing only: terminate after the access projection applied a journal event and compared-and-set its checkpoint, before the transaction commits (crash-recovery proof).</summary>
     public const string CrashBeforeAccessProjectionCommit = "CrashBeforeAccessProjectionCommit";
+
+    /// <summary>
+    /// Phase C14b, testing only: terminate after an organization catalogue command was committed by the Authority (heads Committed, bodies
+    /// journalled), before the response is sent — the business sees a transport failure and must recover from the command status.
+    /// </summary>
+    public const string CrashAfterCatalogCommandCommit = "CrashAfterCatalogCommandCommit";
+
+    /// <summary>Every fault name the operator fault-injection route accepts (None disarms).</summary>
+    public static readonly IReadOnlySet<string> Accepted = new HashSet<string>(
+        [None, CrashAfterJournalCommit, CrashAfterProjectionWrite, CrashAfterContentHeadCommit, CrashAfterPrepareCommit, PauseBeforeContentCommit, CrashAfterSearchIndexDerivation, CrashBeforeAccessProjectionCommit, CrashAfterCatalogCommandCommit],
+        StringComparer.Ordinal);
 }
 
 /// <summary>Testing only: state of the fault injector (armed fault and number of operations currently held at a pause point).</summary>

@@ -268,6 +268,41 @@ public sealed class OrganizationCatalogReviewFixTests : IDisposable
         Assert.Equal(OrganizationCatalogCommandStates.Prepared, (await PrepareAsync([At(OrganizationCatalogTypeKeys.ListDependency, 1)], [body], OrganizationCatalogCommandKinds.ListDependencyUpdate)).CommandStateName);
     }
 
+    // ---- fault point CrashAfterCatalogCommandCommit ----
+
+    private sealed class ThrowingFaultInjector(string faultName) : AuthorizationAuthority.Application.Common.Ports.IFaultInjector
+    {
+        public void CrashIfArmed(string name)
+        {
+            if (string.Equals(name, faultName, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("crash: " + name);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TheCatalogueCommitCrashPointFiresAfterTheCommitAndIsArmableOnlyInTesting()
+    {
+        Assert.True(AuthorizationAuthority.Infrastructure.Faults.FaultInjectionGate.Accepts(FaultNames.CrashAfterCatalogCommandCommit));
+        Assert.False(AuthorizationAuthority.Infrastructure.Faults.FaultInjectionGate.Accepts("organization-catalog-command:after-commit"));
+        Assert.True(AuthorizationAuthority.Infrastructure.Faults.FaultInjectionGate.Enabled(true, "Testing"));
+        foreach (var environment in new[] { "Development", "Staging", "Production" })
+        {
+            Assert.False(AuthorizationAuthority.Infrastructure.Faults.FaultInjectionGate.Enabled(true, environment));
+        }
+
+        Assert.False(AuthorizationAuthority.Infrastructure.Faults.FaultInjectionGate.Enabled(false, "Testing")); // no Testing crash injector composed
+
+        await BootstrapAsync();
+        var command = await PrepareAsync([At(OrganizationCatalogTypeKeys.TimeZone, 1)], [Zones((Vancouver, "America/Vancouver", false))]);
+        var crashing = new OrganizationCatalogService(world.Store, world.Clock, OrganizationCatalogOptions.ForEnvironment("Testing"), new ThrowingFaultInjector(FaultNames.CrashAfterCatalogCommandCommit));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => crashing.CommitAsync(null, world.Org, command.OrganizationCatalogCommandId, Guid.CreateVersion7(), Ct));
+        // The crash point lies after the commit: the Authority's state is Committed and the command status tells the business so.
+        Assert.Equal(OrganizationCatalogCommandStates.Committed, (await Service.GetCommandAsync(null, world.Org, command.OrganizationCatalogCommandId, Guid.CreateVersion7(), Ct)).CommandStateName);
+        Assert.Equal(OrganizationCatalogHeadStates.Committed, Head(OrganizationCatalogTypeKeys.TimeZone).HeadStateName);
+    }
+
     // ---- operator reconciliation (m13, AC-C14b-02) ----
 
     private async Task<OrganizationCatalogCommandView> BlockedTimeZoneAsync()

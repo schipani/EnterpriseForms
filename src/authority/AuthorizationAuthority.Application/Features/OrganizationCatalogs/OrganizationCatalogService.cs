@@ -51,7 +51,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     public const string BootstrappedEvent = "OrganizationCatalogHeadsRegistered";
 
     /// <summary>Testing-only crash point after the commit transaction (fault injection; no-op elsewhere).</summary>
-    public const string CrashAfterCommandCommit = "organization-catalog-command:after-commit";
+    public const string CrashAfterCommandCommit = FaultNames.CrashAfterCatalogCommandCommit;
 
     /// <summary>How long a Prepared command may wait for its commit.</summary>
     public static readonly TimeSpan PreparedLifetime = TimeSpan.FromMinutes(15);
