@@ -86,7 +86,11 @@ test.describe("Phase C6 M3 restore an earlier version", () => {
     await owner.post(`/api/v1/form-records/${submittedRecord}/submit`, { expectedContentRevision: 2, expectedStatus: "Draft" });
     archivedRecord = await twoVersions("archived");
     await owner.post(`/api/v1/form-records/${archivedRecord}/archive`, { expectedContentRevision: 2, expectedStatus: "Draft", reason: "restore e2e" });
-    await owner.post(`/api/v1/form-records/${draftRecord}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Contributor", fieldKeys: ["case_title"] });
+    // Phase C10 made a share a human share command that needs the step-up (the development-only stand-in here, as the share dialog sends).
+    // The record's content commit may still be settling, so the share is retried until the Authority accepts it.
+    await expect(async () => {
+      await owner.post(`/api/v1/form-records/${draftRecord}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Contributor", fieldKeys: ["case_title"], useDevelopmentStepUp: true });
+    }).toPass({ timeout: 60_000 });
     await signOut(page);
   });
 

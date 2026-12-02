@@ -73,7 +73,11 @@ test.describe("Phase C6 M1 record lifecycle", () => {
       reference = ((projection["summary"] as Json)["recordReference"] as string) ?? "";
       expect(reference).not.toBe("");
     }).toPass({ timeout: 60_000 });
-    await owner.post(`/api/v1/form-records/${recordId}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["case_title"] });
+    // Phase C10 made a share a human share command that needs the step-up (the development-only stand-in here, as the share dialog sends).
+    // The record's content commit may still be settling, so the share is retried until the Authority accepts it.
+    await expect(async () => {
+      await owner.post(`/api/v1/form-records/${recordId}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["case_title"], useDevelopmentStepUp: true });
+    }).toPass({ timeout: 60_000 });
     await signOut(page);
   });
 
