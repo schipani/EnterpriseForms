@@ -7,8 +7,6 @@ import { useLayoutEffect } from "react";
 
 /** Query keys shared with the user-preferences feature (the shell may not import a feature implementation, only its public entry). */
 export const REGIONAL_PREFERENCES_KEY = ["regional-preferences"] as const;
-export const DATE_FORMATS_KEY = ["catalog", "date-formats"] as const;
-export const NUMBER_FORMATS_KEY = ["catalog", "number-formats"] as const;
 
 /**
  * Feeds the single client formatter (C8 M3): the signed-in user's regional preferences, the active organization's defaults

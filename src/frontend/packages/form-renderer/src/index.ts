@@ -30,7 +30,7 @@ export {
   type TranslationTextProblem,
 } from "./layout";
 export { breakpointForWidth, effectiveSpan, explicitColumn, packElements, packVisibleElements, visibleColumns, type Breakpoint, type PackablePlacement, type PackedCell } from "./packer";
-export { messageTextFor, ruleFieldsOf, ruleStatesFor, validateElement, validateValues, valuesById, type ErrorMap, type RendererField, type RuleContext, type ValueMap } from "./validation";
+export { messageTextFor, readUnparsedNumber, ruleFieldsOf, ruleStatesFor, unparsedNumberValue, validateElement, validateValues, valuesById, type ErrorMap, type RendererField, type RuleContext, type ValueMap } from "./validation";
 export { allowedByParent, cascadeDependentClears, choicesFor, defaultSelection, dependentChoicesFor, dependentViolation, describeSelection, initialValues, partNotice, selectionParts, type CellStatuses, type ChoiceOption, type OptionSource, type SelectionPart } from "./options";
 export { applyCatalog, withoutUnloadedDependencies, catalogInitialValues, cellStatuses, choicesPending, dependencyRequests, optionKeysForListItems, organizationDefaultFor, unavailableOptionErrors, unavailableOptionsOf, valueStatusKey, valueStatusesOf, type DependencyRequest, type RendererCatalog, type UnavailableOptionEntry } from "./catalog";
 export {

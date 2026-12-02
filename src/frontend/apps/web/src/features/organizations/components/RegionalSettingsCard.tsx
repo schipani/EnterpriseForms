@@ -1,11 +1,11 @@
-import type { CountryCatalogResponse, OrganizationSettingsResponse, UpdateOrganizationSettingsRequest } from "@enterpriseforms/api-client";
+import type { OrganizationSettingsResponse, UpdateOrganizationSettingsRequest } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
 import { Badge, Button, Card, CatalogOptionPicker, FormattingPreview, LoadingBlock, RadioGroup, StatusMessage, TextArea, resolveFormatting, useFormatter, type CatalogPickerOption, type FormattingSettings } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "../../support";
-import { LanguageName, countryLabel, pickerOptions, presetLabel, sortedLanguages, storedKeyStatus, timeZoneOptionLabel, useCatalog } from "../../user-preferences";
+import { CATALOG_STALE_TIME, LanguageName, countryLabel, pickerOptions, presetLabel, sortedLanguages, storedKeyStatus, timeZoneOptionLabel, useCatalog } from "../../user-preferences";
 import { ORGANIZATION_DEFAULTS_HEAD, useCatalogueApi } from "../api/catalogueApi";
 import { useText } from "../i18n";
 import { CatalogWriteProblem } from "./catalogues/CatalogWriteProblem";
@@ -14,7 +14,6 @@ import { availabilityText, useOrganizationKey } from "./catalogues/catalogText";
 type Draft = { country: string; zone: string; language: string; date: string; number: string; region: string | null };
 
 const NO_REGION = "none";
-const MAX_PAGES = 20;
 
 /** The heads an organization settings save validates against (WP-0 §3.6, multi-head CAS M6). */
 const SETTINGS_HEADS = [ORGANIZATION_DEFAULTS_HEAD, "REGION", "COUNTRY", "TIME_ZONE", "LANGUAGE", "DATE_FORMAT", "NUMBER_FORMAT"] as const;
@@ -42,27 +41,15 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
   const queryClient = useQueryClient();
   const canManage = session.hasCapability("organization.manage");
   const settings = useQuery({ queryKey: ["organization", organization, "settings"], queryFn: ({ signal }) => api.regional.settings(signal).then((r) => r.result) });
-  const countries = useQuery({
-    queryKey: ["catalog", "countries", organization, language],
-    queryFn: async ({ signal }) => {
-      const first = (await api.catalogue.page<CountryCatalogResponse>("catalog.countries", { languageCode: language }, signal)).result;
-      let options = first.effectiveOptions ?? null;
-      let cursor = first.nextCursor ?? null;
-      for (let page = 0; options && cursor && page < MAX_PAGES; page += 1) {
-        const next = (await api.catalogue.page<CountryCatalogResponse>("catalog.countries", { languageCode: language, cursor }, signal)).result;
-        options = [...options, ...(next.effectiveOptions ?? [])];
-        cursor = next.nextCursor ?? null;
-      }
-      return { ...first, effectiveOptions: options, nextCursor: null };
-    },
-    staleTime: 60_000,
-  });
+  // Review M-7: one query path per catalogue key (whole catalogue, organization in the key, finite freshness), shared with every
+  // other reader. The server orders zones by the organization's country tier (organizationContext); the client never re-sorts.
+  const countries = useCatalog("countries");
   const zones = useCatalog("timeZones");
   const languages = useCatalog("languages");
   const dates = useCatalog("dateFormats");
   const numbers = useCatalog("numberFormats");
   // Regions are new in C14b: an older server or a failure leaves the card usable without the region picker.
-  const regions = useQuery({ queryKey: ["catalog", "regions", organization, language], queryFn: ({ signal }) => catalogueApi.lookup("REGION", { languageCode: language }, signal), staleTime: 60_000, retry: false, enabled: area === "regional" });
+  const regions = useQuery({ queryKey: ["catalog", organization, "regions", language], queryFn: ({ signal }) => catalogueApi.lookup("REGION", { languageCode: language }, signal), staleTime: CATALOG_STALE_TIME, retry: false, enabled: area === "regional" });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reason, setReason] = useState("");
   const [saved, setSaved] = useState(false);

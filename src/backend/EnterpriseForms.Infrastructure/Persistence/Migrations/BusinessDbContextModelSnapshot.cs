@@ -14830,7 +14830,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7d7e-a2c5-3240f8980eda"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Knox [Indiana]",
+                            LocalizedDisplayName = "Knox (Indiana)",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7f2b-85cc-57f15745601b")
                         },
                         new
@@ -14846,7 +14846,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-747d-9f0e-652cfd77ff40"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Marengo [Indiana]",
+                            LocalizedDisplayName = "Marengo (Indiana)",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7a64-9137-e298db5a1375")
                         },
                         new
@@ -14862,7 +14862,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7ffe-b12e-dd79e7200645"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Petersburg [Indiana]",
+                            LocalizedDisplayName = "Petersburg (Indiana)",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7957-9fd9-1b02406404ba")
                         },
                         new
@@ -14878,7 +14878,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7367-b297-e24ba8ec3f68"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Tell City [Indiana]",
+                            LocalizedDisplayName = "Tell City (Indiana)",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7a4b-aa69-d10b9cfe58cc")
                         },
                         new
@@ -14894,7 +14894,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7396-8878-f71146ac6b3f"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Vevay [Indiana]",
+                            LocalizedDisplayName = "Vevay (Indiana)",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7a24-a43d-396ebdffd450")
                         },
                         new
@@ -14910,7 +14910,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7f25-a73f-9a5ffb6e0b6a"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Vincennes [Indiana]",
+                            LocalizedDisplayName = "Vincennes (Indiana)",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-72ef-b780-65e2de51e68b")
                         },
                         new
@@ -14926,7 +14926,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-79b8-8ecc-7f483d202c0e"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Winamac [Indiana]",
+                            LocalizedDisplayName = "Winamac (Indiana)",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7d0d-b996-9aa9a7766b8d")
                         },
                         new
@@ -14974,7 +14974,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-74a4-86b3-ec92a2bc1cd9"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Monticello [Kentucky]",
+                            LocalizedDisplayName = "Monticello (Kentucky)",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7feb-ba11-1f31ca8ba4aa")
                         },
                         new
@@ -15118,7 +15118,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7146-8705-ba7bd4f4a4e3"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Bahia de Banderas",
+                            LocalizedDisplayName = "Bahía de Banderas",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-78ad-be9e-fd8ef52745ec")
                         },
                         new
@@ -15134,7 +15134,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7e8f-8bdf-a6059f6a6fd4"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Ciudad Juarez",
+                            LocalizedDisplayName = "Ciudad Juárez",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7edf-828b-5e8e79fd9571")
                         },
                         new
@@ -15182,7 +15182,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7fa1-956e-f9d8ef3579b6"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Mazatlan",
+                            LocalizedDisplayName = "Mazatlán",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7763-8ce1-9c1a369393a3")
                         },
                         new
@@ -15198,7 +15198,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7c5b-9a48-c46346d340cd"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Merida",
+                            LocalizedDisplayName = "Mérida",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-70e7-97ff-1af2891f4f6c")
                         },
                         new
@@ -15230,7 +15230,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-72f5-b117-7d54e45d95c0"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Busingen",
+                            LocalizedDisplayName = "Büsingen",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7446-ae8c-d7fcc64f5625")
                         },
                         new
@@ -15358,7 +15358,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7c12-b523-da54f3cdc75c"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Tirane",
+                            LocalizedDisplayName = "Tirana",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-76e2-91e9-810c606e5233")
                         },
                         new
@@ -15534,7 +15534,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-715e-bc38-f0ab8f12f351"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Cordoba",
+                            LocalizedDisplayName = "Córdoba",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7f11-9985-58de400cd5b5")
                         },
                         new
@@ -15598,7 +15598,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-75c1-9938-a6631ab721fb"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Rio Gallegos",
+                            LocalizedDisplayName = "Río Gallegos",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7c30-beb8-3c544c7347be")
                         },
                         new
@@ -15662,7 +15662,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7f58-a888-08c7ecb33143"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Tucuman",
+                            LocalizedDisplayName = "Tucumán",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7d4d-becc-a47acabed4c3")
                         },
                         new
@@ -15710,7 +15710,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7056-b852-46ab5e4bdcea"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Macquarie",
+                            LocalizedDisplayName = "Île Macquarie",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-73a8-92ef-1dfbebf5126d")
                         },
                         new
@@ -15838,7 +15838,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7e4e-a51e-747888c9293e"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Lord Howe",
+                            LocalizedDisplayName = "Île Lord Howe",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7c61-961f-d66df1e4cf18")
                         },
                         new
@@ -15998,7 +15998,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7954-b61f-620237d9abc7"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Araguaina",
+                            LocalizedDisplayName = "Araguaína",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7fd0-9fbf-27b0d75caaa1")
                         },
                         new
@@ -16030,7 +16030,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7757-a940-921d43894c80"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Belem",
+                            LocalizedDisplayName = "Belém",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-75e9-a493-93decc72fbab")
                         },
                         new
@@ -16078,7 +16078,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-796f-95e9-2887e75dcff9"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Cuiaba",
+                            LocalizedDisplayName = "Cuiabá",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7421-885f-70cc794a3cdb")
                         },
                         new
@@ -16094,7 +16094,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-796e-a5ae-407800d0b5e2"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Eirunepe",
+                            LocalizedDisplayName = "Eirunepé",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7205-b0e9-68ef27becd1c")
                         },
                         new
@@ -16126,7 +16126,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7610-bb90-109d98e45d2d"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Maceio",
+                            LocalizedDisplayName = "Maceió",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-703c-925b-6bdf66238cc8")
                         },
                         new
@@ -16142,7 +16142,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7a64-bc31-a52c76e3f243"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Manaos",
+                            LocalizedDisplayName = "Manaus",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-714d-880f-9cd4e7c4b6fa")
                         },
                         new
@@ -16222,7 +16222,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7c5f-8463-7085efad293f"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Santarem",
+                            LocalizedDisplayName = "Santarém",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-72cb-a797-25a8f5b7c3f3")
                         },
                         new
@@ -16238,7 +16238,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-73d1-8542-229bcaaa81ff"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Sao Paulo",
+                            LocalizedDisplayName = "São Paulo",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7460-b49a-dc1e5b094952")
                         },
                         new
@@ -16430,7 +16430,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7eda-b58c-ed1dfdaecfa5"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Bogota",
+                            LocalizedDisplayName = "Bogotá",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7e9b-8229-13a5a352ff7c")
                         },
                         new
@@ -16590,7 +16590,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-710e-ad85-fc5a52fcc84b"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Galapagos",
+                            LocalizedDisplayName = "Îles Galápagos",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-758a-8181-66212c96f733")
                         },
                         new
@@ -16702,7 +16702,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7fa6-b3d1-08433d1224ca"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Faroe",
+                            LocalizedDisplayName = "Féroé",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7976-8c47-54f88bd4a84e")
                         },
                         new
@@ -17070,7 +17070,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-70ad-9a8a-3d85811e96d8"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Kolkata",
+                            LocalizedDisplayName = "Calcutta",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7c14-bac4-34b033f2780b")
                         },
                         new
@@ -17086,7 +17086,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-76e8-9021-2ed37585654f"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Chagos",
+                            LocalizedDisplayName = "Archipel des Chagos",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7ac1-8cf9-9ee51ebba9fc")
                         },
                         new
@@ -17294,7 +17294,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7869-b2ae-56920f9943f0"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Alma Ata",
+                            LocalizedDisplayName = "Almaty",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-75e1-ae42-7670f471ee8f")
                         },
                         new
@@ -17326,7 +17326,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7edd-aa6a-12fa59f13e42"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Aktioubinsk",
+                            LocalizedDisplayName = "Aktobe",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-76f1-b60d-ee08c4c6dc4d")
                         },
                         new
@@ -17358,7 +17358,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-71f6-9477-3287d6959432"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Ouralsk",
+                            LocalizedDisplayName = "Oral",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7c12-b0b5-661e77b1c713")
                         },
                         new
@@ -17390,7 +17390,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7084-9ee9-700f3b946fc8"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Kzyl Orda",
+                            LocalizedDisplayName = "Kyzylorda",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7394-b3d4-4c9ea21cb76a")
                         },
                         new
@@ -17534,7 +17534,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7367-b697-329453c1c60c"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Kwajalein",
+                            LocalizedDisplayName = "Atoll de Kwajalein",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-74d0-9eb9-a6e0d0c4b306")
                         },
                         new
@@ -17550,7 +17550,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7e3f-9427-1f56b6c7b838"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Yangon",
+                            LocalizedDisplayName = "Rangoun",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7d0d-995d-f56791cae816")
                         },
                         new
@@ -17598,7 +17598,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7642-bd23-48688684c6b2"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Macau",
+                            LocalizedDisplayName = "Macao",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7e3c-a188-64258b5bb3ed")
                         },
                         new
@@ -17726,7 +17726,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7fd4-92fa-e58741a2f00b"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Noumea",
+                            LocalizedDisplayName = "Nouméa",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-76a7-84ea-d99082e155d4")
                         },
                         new
@@ -17742,7 +17742,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-793c-9b69-510abfc0728a"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Norfolk",
+                            LocalizedDisplayName = "Île Norfolk",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-742c-a1bb-c9bffde3f6b3")
                         },
                         new
@@ -17790,7 +17790,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7a8f-a505-0202323e18d7"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Kathmandu",
+                            LocalizedDisplayName = "Katmandou",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7daf-8d60-b8f79372ff07")
                         },
                         new
@@ -17854,7 +17854,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-719f-b778-5df9a1c67c89"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Chatham",
+                            LocalizedDisplayName = "Îles Chatham",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-76f9-a3d9-c9412b18860a")
                         },
                         new
@@ -17918,7 +17918,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7d8e-bfce-3b6ea1b7212d"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Marquises",
+                            LocalizedDisplayName = "Îles Marquises",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7804-9de2-cdcb35991517")
                         },
                         new
@@ -18030,7 +18030,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7e19-bddc-9100a10df1f9"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Pitcairn",
+                            LocalizedDisplayName = "Îles Pitcairn",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7c19-8a05-ec2276dba85a")
                         },
                         new
@@ -18110,7 +18110,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7f06-a8fe-4e512d580a5a"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Asuncion",
+                            LocalizedDisplayName = "Asunción",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7062-aad8-ce0eb1c9974a")
                         },
                         new
@@ -18702,7 +18702,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7794-94f1-c88944c70545"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Sao Tome",
+                            LocalizedDisplayName = "São Tomé",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-79ac-9091-6ecc04f91350")
                         },
                         new
@@ -18766,7 +18766,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-781f-aaa2-b3dade649634"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Ndjamena",
+                            LocalizedDisplayName = "N'Djamena",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7b19-b863-f9aaa3f2c1c6")
                         },
                         new
@@ -19006,7 +19006,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             ReferenceCatalogNameId = new Guid("01a2340d-0c00-7a44-a7d9-723ce4e4d926"),
                             CatalogTypeKey = "TIME_ZONE",
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "Ho Chi Minh",
+                            LocalizedDisplayName = "Hô-Chi-Minh-Ville",
                             TimeZoneCatalogId = new Guid("01a2340d-0c00-7a70-9e51-ed4b93d6295b")
                         },
                         new
@@ -19231,7 +19231,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             CatalogTypeKey = "DATE_FORMAT",
                             DateFormatPresetId = new Guid("01a2340d-0c00-7667-9ec4-dac1733c4e1c"),
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "2026-11-03, format 24 heures"
+                            LocalizedDisplayName = "2026-11-03, horloge de 24 heures"
                         },
                         new
                         {
@@ -19247,7 +19247,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             CatalogTypeKey = "DATE_FORMAT",
                             DateFormatPresetId = new Guid("01a2340d-0c00-77c8-acb8-a940c8e289df"),
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "2026-11-03, format 12 heures"
+                            LocalizedDisplayName = "2026-11-03, horloge de 12 heures"
                         },
                         new
                         {
@@ -19263,7 +19263,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             CatalogTypeKey = "DATE_FORMAT",
                             DateFormatPresetId = new Guid("01a2340d-0c00-7c27-9d77-f216f4272c45"),
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "03/11/2026, format 24 heures"
+                            LocalizedDisplayName = "03/11/2026, horloge de 24 heures"
                         },
                         new
                         {
@@ -19279,7 +19279,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             CatalogTypeKey = "DATE_FORMAT",
                             DateFormatPresetId = new Guid("01a2340d-0c00-71c8-a519-e1fbe9a0f397"),
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "11/03/2026, format 12 heures"
+                            LocalizedDisplayName = "11/03/2026, horloge de 12 heures"
                         },
                         new
                         {
@@ -19295,7 +19295,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             CatalogTypeKey = "DATE_FORMAT",
                             DateFormatPresetId = new Guid("01a2340d-0c00-771a-a4b6-ac475ccbe2dc"),
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "03 nov. 2026, format 24 heures"
+                            LocalizedDisplayName = "03 Nov 2026, horloge de 24 heures"
                         },
                         new
                         {
@@ -19311,7 +19311,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             CatalogTypeKey = "DATE_FORMAT",
                             DateFormatPresetId = new Guid("01a2340d-0c00-7fad-99ab-87e5c2957171"),
                             LanguageCode = "fr",
-                            LocalizedDisplayName = "3 nov. 2026, format 12 heures"
+                            LocalizedDisplayName = "Nov 3, 2026, horloge de 12 heures"
                         },
                         new
                         {

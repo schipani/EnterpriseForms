@@ -12,7 +12,7 @@ import type { FieldRuleState } from "./rules";
 import { splitSelection } from "./rules";
 import { createFormText, defaultFormDisplayLanguage, offeredFormLanguages, sourceLanguageOf, type FormTextResolver, type ShownText } from "./translations";
 import { usePreferenceLanguage } from "./FormLanguageSelector";
-import { ruleStatesFor, type ErrorMap, type RendererField, type ValueMap } from "./validation";
+import { readUnparsedNumber, ruleStatesFor, unparsedNumberValue, type ErrorMap, type RendererField, type ValueMap } from "./validation";
 import { validationText } from "./validationCatalog";
 
 export interface FormRendererProps {
@@ -153,7 +153,19 @@ export function FormRenderer({ layout: layoutProp, fields: fieldsProp, values, e
     const parent = fields.find((field) => field.fieldKey === fieldKey);
     return parent !== undefined && layout.sections.some((section) => section.elements.some((element) => element.kind === "field" && element.optionDependency?.parentFieldDefinitionId === parent.fieldDefinitionId && choicesPending(catalog, element, scopeValues[fieldKey] ?? "")));
   };
-  const scopeOf = (recheck: Recheck): ValueMap => (recheck.entry ? occurrenceScopeValues(values, currentGroups[recheck.entry.groupKey]?.[recheck.entry.index] ?? { formRecordGroupId: null, clientKey: "", values: {} }) : values);
+  // An entry is found again by its stable client key: entries removed or reordered while choices load are never confused (N-14).
+  const entryOf = (entry: NonNullable<Recheck["entry"]>) => {
+    const entries = currentGroups[entry.groupKey] ?? [];
+    const index = entries.findIndex((candidate) => candidate.clientKey === entry.clientKey);
+    return index < 0 ? undefined : { index, state: entries[index]! };
+  };
+  const scopeOf = (recheck: Recheck): ValueMap => {
+    if (!recheck.entry) {
+      return values;
+    }
+    const found = entryOf(recheck.entry);
+    return found ? occurrenceScopeValues(values, found.state) : values;
+  };
   function queueRecheck(recheck: Recheck, scope: ValueMap) {
     if (catalog && parentPending(recheck.fieldKey, scope)) {
       setRechecks((current) => [...current, recheck]);
@@ -171,9 +183,10 @@ export function FormRenderer({ layout: layoutProp, fields: fieldsProp, values, e
     for (const recheck of resolved) {
       if (recheck.entry) {
         const section = layout.sections.find((candidate) => candidate.repeat && (groupKeyFor(infos, candidate.repeat.groupDefinitionId) ?? candidate.repeat.groupDefinitionId) === recheck.entry!.groupKey);
-        const entry = currentGroups[recheck.entry.groupKey]?.[recheck.entry.index];
-        if (section && entry) {
-          const result = changeInOccurrence(layout, section, fields, values, currentGroups, recheck.entry.groupKey, recheck.entry.index, recheck.fieldKey, entry.values[recheck.fieldKey] ?? "");
+        const found = entryOf(recheck.entry);
+        // A removed entry is simply dropped: nothing to check.
+        if (section && found) {
+          const result = changeInOccurrence(layout, section, fields, values, currentGroups, recheck.entry.groupKey, found.index, recheck.fieldKey, found.state.values[recheck.fieldKey] ?? "");
           setGroups(result.groups);
           announceCleared(result.clearedFieldKeys);
         }
@@ -237,7 +250,7 @@ export function FormRenderer({ layout: layoutProp, fields: fieldsProp, values, e
                 announceCleared(result.clearedFieldKeys);
                 const entry = result.groups[groupKey]?.[index];
                 if (entry) {
-                  queueRecheck({ fieldKey, entry: { groupKey, index } }, occurrenceScopeValues(values, entry));
+                  queueRecheck({ fieldKey, entry: { groupKey, clientKey: entry.clientKey } }, occurrenceScopeValues(values, entry));
                 }
               }}
               renderRelatedList={renderRelatedList}
@@ -859,12 +872,13 @@ export function fromLocalDateTimeInput(local: string, timeZone: string): LocalEn
 }
 
 /** A parent dropdown change whose dependent choices were still being fetched (Phase C14b). */
-type Recheck = { fieldKey: string; entry: { groupKey: string; index: number } | null };
+type Recheck = { fieldKey: string; entry: { groupKey: string; clientKey: string } | null };
 
 /**
  * Integer and decimal input in the effective number preset (Phase C14b, OD-C14b-7, §11 #44): the person types `1 234,5` in fr-CA
  * or `1,234.5` in en-CA; the value handed on is the invariant wire form (`1234.5`). Input that the preset cannot read strictly —
- * including an ambiguous `1,234` — is handed on unchanged, so validation names it and nothing is reinterpreted. A stored value is
+ * including an ambiguous `1,234`, or `1.234` in de-DE — is handed on as an UNPARSED value (`unparsedNumberValue`) that can never
+ * match an invariant number, so validation names it, submission is blocked and nothing is reinterpreted (B-1). A stored value is
  * shown with the preset's decimal separator and no grouping, so the text always parses back to the same number.
  */
 function NumberControl({ common, kind, value, placeholder, onChange }: { common: { label: ReactNode; helpText: ReactNode | undefined; note: ReactNode | undefined; error: ReactNode | undefined; required: boolean; disabled: boolean }; kind: "Integer" | "Decimal"; value: string; placeholder: string | undefined; onChange: (value: string) => void }) {
@@ -872,7 +886,7 @@ function NumberControl({ common, kind, value, placeholder, onChange }: { common:
   const locale = settings.numberLocale;
   const [text, setText] = useState(() => formatNumberForInput(value, locale));
   const parsed = parseLocaleNumber(text, locale, kind);
-  const represents = parsed.ok ? sameInvariantNumber(parsed.value, value) || (parsed.value === "" && value === "") : text === value;
+  const represents = parsed.ok ? sameInvariantNumber(parsed.value, value) || (parsed.value === "" && value === "") : unparsedNumberValue(parsed.problem, text) === value;
   useEffect(() => {
     if (!represents) {
       setText(formatNumberForInput(value, locale));
@@ -887,12 +901,12 @@ function NumberControl({ common, kind, value, placeholder, onChange }: { common:
       inputMode={kind === "Integer" ? "numeric" : "decimal"}
       autoComplete="off"
       placeholder={placeholder}
-      value={represents ? text : formatNumberForInput(value, locale)}
+      value={represents ? text : (readUnparsedNumber(value)?.typed ?? formatNumberForInput(value, locale))}
       onChange={(event) => {
         const next = event.target.value;
         setText(next);
         const result = parseLocaleNumber(next, locale, kind);
-        onChange(result.ok ? result.value : next);
+        onChange(result.ok ? result.value : unparsedNumberValue(result.problem, next));
       }}
     />
   );

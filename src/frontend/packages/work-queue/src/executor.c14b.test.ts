@@ -95,4 +95,19 @@ describe("no same-key automatic retry of catalogue-policy refusals (C14b)", () =
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(calls).toBe(1);
   });
+  it("N-2: 503 CATALOG_INTEGRITY_UNVERIFIED is fail-closed, not transient: a keyed write is not replayed with its key", async () => {
+    const keys: string[] = [];
+    const events: OperationEvent[] = [];
+    const executor = new OperationExecutor(
+      (e) => events.push(e),
+      async (_url, init) => {
+        keys.push((init.headers as Record<string, string>)["Idempotency-Key"]!);
+        return jsonResponse(503, { title: "CATALOG_INTEGRITY_UNVERIFIED", status: 503, retryable: true });
+      },
+    );
+    executor.handle(write("op-5", "idem-c14b-0005"));
+    expect(await settle(events, (e) => e.type === "failed")).toMatchObject({ errorCode: "CATALOG_INTEGRITY_UNVERIFIED", status: 503, final: true });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(keys).toEqual(["idem-c14b-0005"]);
+  });
 });

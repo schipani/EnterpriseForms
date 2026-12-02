@@ -3,6 +3,7 @@ import type { UserPreferencesResponse } from "@enterpriseforms/api-client";
 import { unavailableOptionsOf } from "@enterpriseforms/form-renderer";
 import { Button, CatalogOptionPicker, Card, FormattingPreview, LoadingBlock, RadioGroup, StatusMessage, availabilityStatusText, readBrowserEnvironment, resolveFormattingWithNotices, type FormattingNotice, type FormattingSetting, type RegionalPreferenceInput } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "../../support";
@@ -183,9 +184,14 @@ export function RegionalPreferencesCard({ area = "regional" }: { area?: "regiona
   const numberStatus = draft.number === "Explicit" ? (statusOf("numberFormat") ?? storedKeyStatus(numberList, draft.numberKey)) : undefined;
   const languageStatus = draft.language === "Explicit" ? (statusOf("language") ?? storedKeyStatus(languageList, draft.languageCode)) : undefined;
   const errorFor = (setting: FormattingSetting, status: string | undefined) => (status || blocked[setting] ? t("userPreferences.availability.blocked") : undefined);
-  const held: Array<[FormattingSetting, string | undefined]> = regional ? [["timeZone", zoneStatus], ["dateFormat", dateStatus], ["numberFormat", numberStatus]] : [["language", languageStatus]];
+  // Review M-1: every save rewrites all four settings, so a disabled value held on the OTHER page blocks this page's save too. It is
+  // checked here as well and shown with the setting named and a link to the page that holds it — never a silent failure.
+  const held: Array<[FormattingSetting, string | undefined]> = [["timeZone", zoneStatus], ["dateFormat", dateStatus], ["numberFormat", numberStatus], ["language", languageStatus]];
+  const onThisPage = (setting: FormattingSetting) => areaSettings.includes(setting);
+  const otherPageSettings = held.filter(([setting, status]) => !onThisPage(setting) && (status !== undefined || blocked[setting] === true)).map(([setting]) => setting);
   const presented = save.isError ? presentError(save.error) : null;
   const pending = presented?.code === "CATALOG_POLICY_PENDING";
+  // The refusal is shown by the fields that hold it (this page) or by the other-page message; the generic panel otherwise.
   const refusedForAvailability = presented?.code === "ORGANIZATION_OPTION_DISABLED" && Object.keys(blocked).length > 0;
   // The organization's language is shown by its native name, in its own language and direction (AC-C14-26).
   const organizationLanguage = sentenceWith((slot) => t("userPreferences.regional.mode.organization", { value: slot }), <LanguageName code={org.defaultLanguageCode} nativeName={nativeName(org.defaultLanguageCode)} withInterfaceName={false} />);
@@ -197,13 +203,37 @@ export function RegionalPreferencesCard({ area = "regional" }: { area?: "regiona
   const dateOptions = pickerOptions(dateList, dateList.presets.map((p) => ({ key: p.dateFormatPresetKey, serverLabel: p.presetDisplayName })), (key) => datePreset(key));
   const numberOptions = pickerOptions(numberList, numberList.presets.map((p) => ({ key: p.numberFormatPresetKey, serverLabel: p.presetDisplayName })), (key) => numberPreset(key));
   const enabledLanguages = new Set(pickerOptions(languageList, languageEntries.map((l) => ({ key: l.languageCode, serverLabel: l.nativeLanguageName })), (key) => key).map((option) => option.value));
-  const languageChoices = languageEntries.filter((l) => enabledLanguages.has(l.languageCode) || (draft.language === "Explicit" && l.languageCode === draft.languageCode));
+  // Review N-4: the server's order (`effectiveOptions`), never a client re-sort; a saved disabled language is kept after them, marked.
+  const languageOrder = pickerOptions(languageList, languageEntries.map((l) => ({ key: l.languageCode, serverLabel: l.nativeLanguageName })), (key) => key).map((option) => option.value);
+  const languageChoices = [
+    ...languageOrder.map((code) => languageEntries.find((l) => l.languageCode === code)).filter((entry): entry is (typeof languageEntries)[number] => entry !== undefined),
+    ...languageEntries.filter((l) => !enabledLanguages.has(l.languageCode) && draft.language === "Explicit" && l.languageCode === draft.languageCode),
+  ];
   const noticeText = (notice: FormattingNotice) => (notice.source === "Explicit" ? t("userPreferences.availability.explicitDisabled", { setting: settingName(notice.setting) }) : t("userPreferences.availability.browserDisabled", { setting: settingName(notice.setting) }));
 
   return (
     <div className={regional ? "grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]" : "grid min-w-0 grid-cols-1 items-start gap-4"}>
       <Card title={<span id="regional-preferences-heading">{regional ? t("userPreferences.regional.title") : t("userPreferences.language.title")}</span>} aria-labelledby="regional-preferences-heading">
         <p className="text-sm text-muted">{regional ? t("userPreferences.regional.intro") : t("userPreferences.language.intro")}</p>
+        {otherPageSettings.length > 0 ? (
+          <StatusMessage
+            tone="warning"
+            title={t("userPreferences.availability.blocked")}
+            actions={
+              <Link to={regional ? "/app/user/language" : "/app/user/regional"}>
+                <Button size="sm" variant="secondary">
+                  {t("userPreferences.availability.otherPageLink", { page: regional ? t("userPreferences.language.title") : t("userPreferences.regional.title") })}
+                </Button>
+              </Link>
+            }
+          >
+            {otherPageSettings.map((setting) => (
+              <p key={setting} className="m-0">
+                {t("userPreferences.availability.otherPage", { setting: settingName(setting) })}
+              </p>
+            ))}
+          </StatusMessage>
+        ) : null}
         {notices.map((notice) => (
           <StatusMessage key={`${notice.setting}-${notice.source}`} tone="warning" announce={false}>
             {noticeText(notice)}
