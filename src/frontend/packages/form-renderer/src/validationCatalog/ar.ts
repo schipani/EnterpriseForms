@@ -22,6 +22,8 @@ export const ar: ValidationTranslation = {
   boolean: "يجب أن يكون «{label}» محددًا أو غير محدد",
   optionUnknown: "يجب أن يكون «{label}» أحد الخيارات المدرجة",
   optionUnavailable: "«{label}»: الخيار المحدد لم يعد متاحًا؛ اختر خيارًا آخر",
+  optionDisabledByOrganization: "«{label}»: عطّلت مؤسستك الخيار المحدد؛ اختر خيارًا آخر",
+  numberAmbiguous: "يمكن قراءة «{label}» كرقمين مختلفين؛ اكتبه دون فاصل الآلاف أو مع رقم إضافي بعد الفاصل العشري",
   dependentUnavailable: "«{label}»: الاختيار غير متاح للقيمة المختارة في «{parent}»؛ اختر خيارًا آخر",
   entriesMinimum: "الحد الأدنى لعدد الإدخالات في «{title}» هو {count}",
   entriesMaximum: "الحد الأقصى لعدد الإدخالات في «{title}» هو {count}",

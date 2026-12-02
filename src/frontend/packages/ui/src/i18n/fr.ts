@@ -8,7 +8,6 @@ export const fr = {
   "uiCatalogue.picker.loadMore": "Afficher plus de choix",
   "uiCatalogue.picker.loadingMore": "Chargement d'autres choix",
   "uiCatalogue.picker.loaded": { one: "{count} choix chargé ; d'autres sont offerts.", other: "{count} choix chargés ; d'autres sont offerts." },
-  "uiCatalogue.picker.historicalOption": "{label} ({status})",
   "uiCatalogue.instruction.DisabledByOrganization": "Votre organisation a désactivé ce choix. La valeur enregistrée est conservée ; choisissez une option disponible avant d'enregistrer des modifications.",
   "uiCatalogue.instruction.DeactivatedByDesigner": "Ce choix n'est plus disponible. La valeur enregistrée est conservée ; choisissez une option disponible avant d'enregistrer des modifications.",
   "uiCatalogue.instruction.IncompatibleWithParent": "Ce choix ne correspond pas à la valeur parente sélectionnée. La valeur enregistrée est conservée ; choisissez une option compatible avant d'enregistrer des modifications.",

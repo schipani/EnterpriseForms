@@ -11,7 +11,6 @@ export const en = {
   "uiCatalogue.picker.loadMore": "Show more choices",
   "uiCatalogue.picker.loadingMore": "Loading more choices",
   "uiCatalogue.picker.loaded": { one: "{count} choice loaded; more are available.", other: "{count} choices loaded; more are available." },
-  "uiCatalogue.picker.historicalOption": "{label} ({status})",
   "uiCatalogue.instruction.DisabledByOrganization": "Your organization has disabled this choice. The saved value is kept; choose an available option before saving changes.",
   "uiCatalogue.instruction.DeactivatedByDesigner": "This choice is no longer available. The saved value is kept; choose an available option before saving changes.",
   "uiCatalogue.instruction.IncompatibleWithParent": "This choice does not fit the selected parent value. The saved value is kept; choose a compatible option before saving changes.",

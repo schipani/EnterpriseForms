@@ -199,7 +199,7 @@ export function CatalogOptionPicker({
               <RadixSelect.Content position="popper" sideOffset={4} className="z-50 max-h-96 min-w-[var(--radix-select-trigger-width)] overflow-auto rounded-control border border-input bg-surface p-1 shadow-lg">
                 <RadixSelect.Viewport>
                   {showHistorical ? (
-                    <RadixSelect.Item value={value} disabled textValue={t("uiCatalogue.picker.historicalOption", { label: historical.textValue ?? (typeof historical.label === "string" ? historical.label : value), status: statusText })} className={itemClass}>
+                    <RadixSelect.Item value={value} disabled textValue={`${historical.textValue ?? (typeof historical.label === "string" ? historical.label : value)} (${statusText})`} className={itemClass}>
                       <RadixSelect.ItemText>
                         {historical.label}{" "}
                         <span {...langAttributes(language)}>({statusText})</span>
