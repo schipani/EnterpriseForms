@@ -90,7 +90,7 @@ export const fr = {
   "organizations.recovery.objectionRecorded": "Opposition enregistrée",
   "organizations.recovery.objectionRecordedBody": "Votre opposition a été enregistrée. La récupération est bloquée.",
   "organizations.recovery.objectionRecordedWithCase": "Votre opposition a été enregistrée. La récupération est bloquée. (Dossier {reference}.)",
-  "organizations.recovery.intro": "Les opérateurs de la plateforme ont ouvert un dossier de récupération des propriétaires de cette organisation. Si vous ne le reconnaissez pas, opposez-vous : une opposition bloque le rétablissement, et les opérateurs doivent enquêter avant tout nouveau dossier.",
+  "organizations.recovery.intro": "Les opérateurs de la plateforme ont ouvert un dossier de récupération des propriétaires de cette organisation. Si vous ne le reconnaissez pas, opposez-vous : une opposition bloque la récupération, et les opérateurs doivent enquêter avant tout nouveau dossier.",
   "organizations.recovery.reference": "Référence",
   "organizations.recovery.justification": "Justification",
   "organizations.recovery.waitingPeriodEnds": "Fin de la période d'attente",

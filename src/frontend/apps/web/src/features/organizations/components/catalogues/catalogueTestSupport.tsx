@@ -7,6 +7,12 @@ import type { CatalogOptionPoliciesResponse, CatalogOptionPolicyResponse, Catalo
 
 /** Test support of the C14b catalogue screens (vitest only; never imported by application code). */
 
+// jsdom lacks the pointer and scrolling APIs Radix Select uses (as in the Platform Console tests).
+Element.prototype.hasPointerCapture = () => false;
+Element.prototype.setPointerCapture = () => undefined;
+Element.prototype.releasePointerCapture = () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
+
 export function renderWithClient(node: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return { client, ...render(<QueryClientProvider client={client}>{node}</QueryClientProvider>) };

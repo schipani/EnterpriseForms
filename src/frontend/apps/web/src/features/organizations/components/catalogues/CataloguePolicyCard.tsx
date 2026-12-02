@@ -65,7 +65,7 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
   const organization = useOrganizationKey();
   const queryClient = useQueryClient();
   const headingId = useId();
-  const reasonId = useId();
+
   const cardTitle = title ?? catalogTypeText(catalogTypeKey, language);
 
   const [search, setSearch] = useState("");
@@ -340,7 +340,6 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
                   />
                 ) : null}
                 <TextArea
-                  id={reasonId}
                   label={t("organizations.catalogs.review.reason")}
                   helpText={t("organizations.catalogs.review.reasonHelp")}
                   required
@@ -355,7 +354,7 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
                 />
                 {apply.isError ? <CatalogWriteProblem error={apply.error} onReload={reload} onRetry={submit} /> : null}
                 <div className="flex flex-wrap gap-2">
-                  <Button busy={apply.isPending} disabled={pending.length === 0} onClick={submit}>
+                  <Button busy={apply.isPending || (needsReplacement && settings.isFetching)} disabled={pending.length === 0} onClick={submit}>
                     {t("organizations.catalogs.review.apply", { count: pending.length })}
                   </Button>
                   <Button variant="secondary" onClick={() => {

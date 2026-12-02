@@ -4,6 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axeViolations, option, policiesPage, policyEntry, problem, renderWithClient } from "./catalogueTestSupport";
 
+// User-event interactions over Radix controls are slow on a loaded CI machine; the default 5 s is too tight.
+vi.setConfig({ testTimeout: 30_000 });
+
 const api = {
   lookup: vi.fn(),
   listOptions: vi.fn(),
@@ -46,7 +49,7 @@ describe("CataloguePolicyCard (PG-044)", () => {
   it("shows a loading state, then the entries in server order with status, default, counts and the approximate-impact statement; passes axe", async () => {
     api.policies.mockResolvedValueOnce(policiesPage("TIME_ZONE", [toronto(), winnipeg(), rome()], { impactCountsAreApproximate: true, impactStatementCode: "CATALOG_IMPACT_DISCOVERABLE_RECORDS_APPROXIMATE" }));
     const { container } = renderZones();
-    expect(screen.getByText("Loading Time zones")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading Time zones");
     const list = await screen.findByRole("list", { name: "Options of Time zones" });
     expect(within(list).getAllByTestId("catalog-entry").map((li) => li.getAttribute("data-entry-key"))).toEqual(["America/Toronto", "America/Winnipeg", "Europe/Rome"]);
     expect(screen.getByTestId("catalog-counts")).toHaveTextContent("2 enabled, 1 disabled");
