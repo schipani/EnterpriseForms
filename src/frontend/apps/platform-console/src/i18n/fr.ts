@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Platform Console interface text — Canadian French (Phase C14 §3.2). Claude-drafted Development/Test text following
- * `packages/i18n/GLOSSARY.md`; a human Canadian French language review is mandatory before any production use (C19).
+ * `packages/i18n/GLOSSARY.md`; it is AI-reviewed with automated checks (C-233), not human-certified.
  */
 export const fr = {
   "console.shell.documentTitle": "{page} — Console de plateforme",

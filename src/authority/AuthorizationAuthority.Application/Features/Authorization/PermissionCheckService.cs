@@ -46,10 +46,20 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             var snapshot = await verifier.PinAsync(scope, state, organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
 
             var checks = new List<SpiceDbCheck>(requests.Count);
+            var checkIndex = new int[requests.Count];
             var registryDenied = new bool[requests.Count];
             for (var i = 0; i < requests.Count; i++)
             {
+                if (IsMembershipDecision(requests[i]))
+                {
+                    // Phase C14b: organization.settings.view is membership itself — the enabled identity binding ActorResolver just
+                    // required in this organization (a disabled or absent binding never reaches this point). No SpiceDB check.
+                    checkIndex[i] = -1;
+                    continue;
+                }
+
                 var (check, requiresRegistry, registryType) = MapCheck(requests[i], bound.AuthorityUserId);
+                checkIndex[i] = checks.Count;
                 checks.Add(check);
                 if (requiresRegistry)
                 {
@@ -58,7 +68,7 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
                 }
             }
 
-            var outcomes = await verifier.CheckBulkAsync(snapshot, checks, cancellationToken).ConfigureAwait(false);
+            var outcomes = checks.Count == 0 ? [] : await verifier.CheckBulkAsync(snapshot, checks, cancellationToken).ConfigureAwait(false);
 
             // Verify: the head marker after the decision and the authoritative state; if the state moved, the outcome may be stale — retry or fail closed.
             if (!await verifier.CompleteAsync(snapshot, "check", cancellationToken).ConfigureAwait(false))
@@ -75,10 +85,11 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
                     contentRevision = (await scope.FindContentHeadAsync(organizationId, requests[i].Resource.ResourceId, false, cancellationToken).ConfigureAwait(false))?.CommittedContentRevision;
                 }
 
-                var allowed = !registryDenied[i] && outcomes[i] == SpiceDbCheckOutcome.Allowed;
+                var outcome = checkIndex[i] < 0 ? SpiceDbCheckOutcome.Allowed : outcomes[checkIndex[i]];
+                var allowed = !registryDenied[i] && outcome == SpiceDbCheckOutcome.Allowed;
                 decisions.Add(new PermissionDecision(
                     allowed,
-                    allowed ? null : registryDenied[i] ? AuthorityErrorCodes.ResourceNotRegistered : outcomes[i] == SpiceDbCheckOutcome.Unknown ? "CONDITIONAL_TREATED_AS_DENY" : AuthorityErrorCodes.Forbidden,
+                    allowed ? null : registryDenied[i] ? AuthorityErrorCodes.ResourceNotRegistered : outcome == SpiceDbCheckOutcome.Unknown ? "CONDITIONAL_TREATED_AS_DENY" : AuthorityErrorCodes.Forbidden,
                     state.AuthorizationRevision,
                     state.ProjectionAppliedRevision,
                     contentRevision,
@@ -191,6 +202,12 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
         return new DiscoverResponse(page, state.AuthorizationRevision, next);
     }
 
+    /// <summary>Phase C14b: <c>organization.settings.view</c> on the caller's organization is any member (the enabled identity binding).</summary>
+    internal static bool IsMembershipDecision(PermissionCheckRequest request) =>
+        request.RequestedAction == RequestedAction.ViewOrganizationSettings
+        && request.Resource.ResourceKind == ResourceKind.Organization
+        && request.Resource.ResourceId == request.OrganizationId;
+
     internal static (SpiceDbCheck Check, bool RequiresRegistry, string? RegistryType) MapCheck(PermissionCheckRequest request, Guid userId)
     {
         var subject = userId.ToString("D");
@@ -212,7 +229,7 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
             (ResourceKind.Organization, RequestedAction.DesignForm) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "create_form", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.ViewAudit) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "view_audit", ResourceTypeNames.User, subject), false, null),
             // Phase C14b (§3.8): organization catalogue and settings permissions, organization owners only (as manage_configuration).
-            (ResourceKind.Organization, RequestedAction.ViewOrganizationSettings) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "view_organization_settings", ResourceTypeNames.User, subject), false, null),
+            // ViewOrganizationSettings is membership (IsMembershipDecision), decided without SpiceDB.
             (ResourceKind.Organization, RequestedAction.ManageOrganizationSettings) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_settings", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.ManageOrganizationCatalog) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_catalog", ResourceTypeNames.User, subject), false, null),
             (ResourceKind.Organization, RequestedAction.ManageOrganizationLocalization) => (new SpiceDbCheck(ResourceTypeNames.Organization, id, "manage_organization_localization", ResourceTypeNames.User, subject), false, null),

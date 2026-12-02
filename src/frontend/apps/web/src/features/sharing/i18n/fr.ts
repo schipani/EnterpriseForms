@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French interface text of the sharing feature (glossary: packages/i18n/GLOSSARY.md). Claude-drafted Development/Test text;
- * a human Canadian French language review is required before production use (C14 §3.2, C19).
+ * it is AI-reviewed with automated checks (C-233), not human-certified.
  */
 export const fr = {
   "sharing.common.yes": "Oui",

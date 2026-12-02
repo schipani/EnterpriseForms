@@ -1,7 +1,7 @@
 import type { Translation } from "../../catalog";
 import type { en } from "./en";
 
-/** Canadian French presentation codes. Claude-drafted Development/Test text (GLOSSARY.md); human review required (C19). */
+/** Canadian French presentation codes. Claude-drafted Development/Test text (GLOSSARY.md); AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "presentation.statement.SECURITY_COMMANDS_UNRESOLVED_LIST": "Commandes non résolues seulement, de la plus ancienne à la plus récente, {listLimit} au maximum\u202f; type, état, révision et heures seulement (les commandes refusées et effectives figurent dans la chronologie des commandes de sécurité)",
   "presentation.statement.SECURITY_ARCHIVE_LOCAL_RECEIPTS_ONLY": "État de livraison des flux du journal de l'Autorité vers l'archive configurée\u202f; hors production, l'archive n'est pas immuable et «\u00a0Ancré\u00a0» signifie seulement qu'un reçu d'archive local a été consigné",
