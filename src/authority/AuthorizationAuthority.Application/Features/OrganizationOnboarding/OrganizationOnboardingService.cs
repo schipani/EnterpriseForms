@@ -43,7 +43,8 @@ public sealed partial class OrganizationOnboardingService(
     IIntegrityMacProvider macProvider,
     ISpiceDbProjection spiceDb,
     ISecurityAlertSink alerts,
-    TimeProvider clock)
+    TimeProvider clock,
+    AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService? catalogs = null)
 {
     public const int StatementVersion = 1;
     public const int DefaultPageSize = 15;
@@ -127,6 +128,7 @@ public sealed partial class OrganizationOnboardingService(
                 CreateRequestDigest = digest,
                 RequestCreatedOn = now,
                 RequestExpiresOn = now + policy.PendingApprovalWindow,
+                InitialOrganizationDefaultsJson = draft.InitialDefaults is null ? null : CanonicalJson.Serialize(draft.InitialDefaults),
             };
             request.IntegrityKeyName = IntegrityKeyNaming.ProviderKeyName(request.ReservedOrganizationId, IntegrityKeyPurposes.RowIntegrityV1);
             var owners = draft.Owners.Select((o, i) => new OrganizationOnboardingOwner
@@ -404,6 +406,13 @@ public sealed partial class OrganizationOnboardingService(
         }
 
         var refusal = await InitializeRefusalAsync(c.Scope, c.Request, c.Owners, c.Approvals, c.Now, cancellationToken).ConfigureAwait(false);
+        if (refusal is null && c.Request.InitialOrganizationDefaultsJson is null && !InitialDefaultsOptional)
+        {
+            // Review M-4 (b): outside Development/Testing an organization is never created without its catalogue heads (requests created
+            // before C14b are refused here with a clear code; there is no production bootstrap).
+            refusal = InitialDefaultsRequired();
+        }
+
         IntegrityKeyInspection? inspection = null;
         if (refusal is null)
         {
@@ -517,6 +526,15 @@ public sealed partial class OrganizationOnboardingService(
             approval_assurance = platformPolicy.Assurance,
             correlation_id = c.CorrelationId,
         }, clock);
+
+        // Phase C14b (OD-C14b-8): the organization's catalogue heads from the approved explicit country and derived defaults, in this
+        // transaction. Without defaults the organization has no heads and its catalogue lookups fail closed (there is no production bootstrap).
+        if (c.Request.InitialOrganizationDefaultsJson is { } defaultsJson)
+        {
+            var defaults = System.Text.Json.JsonSerializer.Deserialize<OrganizationOnboardingInitialDefaults>(defaultsJson, CanonicalJson.Options)
+                           ?? throw new InvalidOperationException("stored initial organization defaults are empty");
+            (catalogs ?? throw new InvalidOperationException("the organization catalogue service is not composed")).RegisterOnboardingHeads(c.Scope, state, ToDefaultsRow(defaults), c.CorrelationId);
+        }
 
         c.Request.OnboardingStateName = OrganizationOnboardingStates.Initialized;
         c.Request.OnboardingInitializedOn = now;
@@ -932,7 +950,8 @@ public sealed partial class OrganizationOnboardingService(
             request.OrganizationDisplayName, request.OrganizationNormalizedName, request.IdentityIssuerUri,
             owners.OrderBy(o => o.OwnerOrdinalNumber).Select(o => new OrganizationOnboardingOwnerStatement(o.ReservedAuthorityUserId, o.OwnerIssuerUri, o.OwnerSubjectIdentifier, o.OwnerDisplayNameHint, o.OwnerVerificationMethodName, o.OwnerVerificationReferenceText)).ToList(),
             owners.Count, request.IntegrityKeyName, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(request.RequestReasonText))), request.CreatedByPlatformOperatorId,
-            request.RequestCreatedOn, request.RequestExpiresOn);
+            request.RequestCreatedOn, request.RequestExpiresOn,
+            request.InitialOrganizationDefaultsJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<OrganizationOnboardingInitialDefaults>(request.InitialOrganizationDefaultsJson, CanonicalJson.Options));
         var json = CanonicalJson.Serialize(statement);
         return (json, CanonicalJson.Digest(json));
     }
@@ -941,7 +960,41 @@ public sealed partial class OrganizationOnboardingService(
 
     private sealed record DraftOwner(string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string VerificationMethod, string VerificationReference);
 
-    private sealed record Draft(string DisplayName, string NormalizedName, IReadOnlyList<DraftOwner> Owners, string Justification);
+    private sealed record Draft(string DisplayName, string NormalizedName, IReadOnlyList<DraftOwner> Owners, string Justification,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OrganizationOnboardingInitialDefaults? InitialDefaults = null);
+
+    /// <summary>
+    /// Review M-4 (b): the explicit country and derived defaults are optional only where the Authority runs in Development or Testing (the
+    /// catalogue options decide; without a composed catalogue service they are required).
+    /// </summary>
+    private bool InitialDefaultsOptional => catalogs?.Options.TrustOnFirstUseBootstrapPermitted ?? false;
+
+    private static AuthorityException InitialDefaultsRequired() =>
+        new(OrganizationCatalogErrorCodes.InitialDefaultsRequired, 422, false, "initial_organization_defaults (an explicit country and the derived defaults) are required outside Development and Testing");
+
+    /// <summary>Phase C14b (OD-C14b-8): the defaults must form a valid organization-catalog/v1 ORGANIZATION_DEFAULTS body (stored natural keys).</summary>
+    private static OrganizationOnboardingInitialDefaults? ValidateDefaults(OrganizationOnboardingInitialDefaults? defaults)
+    {
+        if (defaults is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            EnterpriseForms.Integrity.Catalogs.OrganizationCatalogDigestV1.Encode(Guid.CreateVersion7(), new EnterpriseForms.Integrity.Catalogs.OrganizationCatalogBodyV1(
+                EnterpriseForms.Integrity.Catalogs.OrganizationCatalogTypeKeys.OrganizationDefaults, OrganizationDefaults: ToDefaultsRow(defaults)));
+        }
+        catch (EnterpriseForms.Integrity.IntegrityFormatException)
+        {
+            throw AuthorityException.Invalid("initial_organization_defaults: a country code, an optional region id, an IANA time zone, a language and two preset keys (1..64 printable ASCII characters)");
+        }
+
+        return defaults;
+    }
+
+    internal static EnterpriseForms.Integrity.Catalogs.CatalogOrganizationDefaultsRowV1 ToDefaultsRow(OrganizationOnboardingInitialDefaults defaults) =>
+        new(defaults.DefaultCountryCode, defaults.DefaultRegionId, defaults.DefaultIanaTimeZoneId, defaults.DefaultLanguageCode, defaults.DefaultDateFormatPresetKey, defaults.DefaultNumberFormatPresetKey);
 
     private Draft Validate(OrganizationOnboardingCreateRequest input)
     {
@@ -1010,7 +1063,12 @@ public sealed partial class OrganizationOnboardingService(
             throw new AuthorityException(AuthorityErrorCodes.OrganizationOwnerIssuerMismatch, 400, false, "all initial owners must come from the same identity issuer (the organization has one issuer)");
         }
 
-        return new Draft(name, normalized, owners, justification);
+        if (input.InitialOrganizationDefaults is null && !InitialDefaultsOptional)
+        {
+            throw InitialDefaultsRequired();
+        }
+
+        return new Draft(name, normalized, owners, justification, ValidateDefaults(input.InitialOrganizationDefaults));
     }
 
     public static string NormalizeName(string name) =>

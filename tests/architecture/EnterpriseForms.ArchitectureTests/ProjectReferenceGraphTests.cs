@@ -24,7 +24,8 @@ public sealed class ProjectReferenceGraphTests
         ["AuthorizationAuthority.Infrastructure"] = ["AuthorizationAuthority.Application", "AuthorizationAuthority.Domain"],
         ["AuthorizationAuthority.Api"] = ["AuthorizationAuthority.Application", "AuthorizationAuthority.Infrastructure", "AuthorizationAuthority.Contracts"],
         // C8 M2 Stage 3: the separately deployed Platform Console BFF consumes only the Authority's published wire contract.
-        ["EnterpriseForms.PlatformConsole"] = ["AuthorizationAuthority.Contracts"],
+        // C14b (OD-C14b-8 A): plus the pure Domain, for the compiled reference catalogue only (PlatformConsoleBoundaryTests pins the use).
+        ["EnterpriseForms.PlatformConsole"] = ["AuthorizationAuthority.Contracts", "EnterpriseForms.Domain"],
     };
 
     [Fact]

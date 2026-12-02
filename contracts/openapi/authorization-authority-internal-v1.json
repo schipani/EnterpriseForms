@@ -2144,6 +2144,413 @@
         }
       }
     },
+    "/internal/v1/organization-catalogs/heads": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "Batched read of the organization's catalogue heads (all twelve or the named keys): state (Finalized, Committed, RecoveryBlocked, Missing), committed revision, Authority-computed committed digest and command, the previous digest while Committed (readers without the finalize marker verify against it), provenance and any pending command. A bound member or the business workload alone. Read-only.",
+        "operationId": "GetOrganizationCatalogHeads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationCatalogHeadsQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogHeads"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/head-body": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "The committed canonical body of a head, or the body a named command wrote for it, for the business switch and journal-based recovery. A bound member or the business workload alone. Read-only.",
+        "operationId": "GetOrganizationCatalogHeadBody",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationCatalogHeadBodyQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogHeadBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/commands": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "Prepare (delegated user; organization owner: manage_organization_catalog / _localization / _settings per moved head, from the Authority's own desired state). Multi-head CAS over every head the change validated against; a pending, RecoveryBlocked or missing head refuses (never superseded). The Authority recomputes each candidate digest from the complete body, checks the cross-head invariants and, for FIELD_OPTION, that every changed row's form is directly readable (create_record-only callers: options of the latest registered published version only). Stores the candidates; no head moves. Idempotency-Key bound to the canonical request and actor. Refusals are journalled.",
+        "operationId": "PrepareOrganizationCatalogCommand",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareOrganizationCatalogCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogCommandView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/commands/{commandId}/commit": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "The commit point (the issuing user or the business workload). Every Prepare check is repeated against the issuing user's current permissions and the current heads; any refusal abandons the command. Then every moved head advances atomically to Committed and the bodies are journalled. Idempotent.",
+        "operationId": "CommitOrganizationCatalogCommand",
+        "parameters": [
+          {
+            "name": "commandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationCatalogCommandReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogCommandView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/commands/{commandId}/finalize": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "The business switched and its visible rows reproduce every committed digest (the issuing user or the business workload). Idempotent; a mismatch changes nothing (409 CATALOG_SWITCH_UNVERIFIED).",
+        "operationId": "FinalizeOrganizationCatalogCommand",
+        "parameters": [
+          {
+            "name": "commandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinalizeOrganizationCatalogCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogCommandView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/commands/{commandId}/abandon": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "Abandons a Prepared command (never a Committed one; its candidate was never in force). The issuing user or the business workload. Idempotent.",
+        "operationId": "AbandonOrganizationCatalogCommand",
+        "parameters": [
+          {
+            "name": "commandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbandonOrganizationCatalogCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogCommandView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/commands/{commandId}/block": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "A Committed command whose switched rows verify against neither the committed nor the previous digest: the command and its heads become RecoveryBlocked (fail closed until the separately authorized operator recovery). Journalled on the audit stream.",
+        "operationId": "BlockOrganizationCatalogCommand",
+        "parameters": [
+          {
+            "name": "commandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockOrganizationCatalogCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogCommandView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/commands/{commandId}/status": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "The command's state (the issuing user or the business workload): how the business learns whether the Authority committed after a lost response. Read-only.",
+        "operationId": "GetOrganizationCatalogCommand",
+        "parameters": [
+          {
+            "name": "commandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationCatalogCommandReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogCommandView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/mismatches": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "Visible business rows reproduce no acceptable digest of a head: the head (and its Committed command) becomes RecoveryBlocked and an integrity incident is journalled on the Authority audit stream. A bound member or the business workload alone.",
+        "operationId": "ReportOrganizationCatalogMismatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportOrganizationCatalogMismatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogHeadView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/organization-catalogs/bootstrap": {
+      "post": {
+        "tags": [
+          "OrganizationCatalogs"
+        ],
+        "summary": "Business workload only (CM-2). Registers all twelve heads of an existing organization, accepted only while it has none: the nine policy heads as the empty set (provenance Command, no business data); ORGANIZATION_DEFAULTS, and LIST_DEPENDENCY / OPTION_AFFINITY when rows exist, as TrustOnFirstUse only where the Authority's deployment permits it (Development/Testing; 403 CATALOG_BOOTSTRAP_NOT_PERMITTED elsewhere). An identical replay returns the heads; otherwise 409 CATALOG_ALREADY_BOOTSTRAPPED.",
+        "operationId": "BootstrapOrganizationCatalogueHeads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapOrganizationCatalogueHeadsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogHeads"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/operator/organizations/{organizationId}/catalog-heads/reconciliation": {
+      "post": {
+        "tags": [
+          "Operator"
+        ],
+        "summary": "m13: reconciliation of a RecoveryBlocked catalogue head. dry_run previews the head, its committed revision and digest and the statement to approve; execution needs two ES256 approvals from distinct registered approvers (OPERATOR_DUAL_CONTROL_UNAVAILABLE where approvals are not available). The Authority re-registers the head from its own stored committed body (never business data) as a new Committed revision of a RECONCILIATION command, which the business then finalizes after verifying its rebuilt rows (or blocks again). Single-use operation id; journaled and alerted.",
+        "operationId": "ReconcileOrganizationCatalogHead",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationCatalogReconciliationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCatalogReconciliationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/operator/organizations": {
       "post": {
         "tags": [
@@ -4323,6 +4730,22 @@
   },
   "components": {
     "schemas": {
+      "AbandonOrganizationCatalogCommandRequest": {
+        "required": [
+          "organization_id",
+          "reason_code"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason_code": {
+            "type": "string"
+          }
+        }
+      },
       "ApproveImportRequest": {
         "required": [
           "organization_id",
@@ -4604,6 +5027,29 @@
           }
         }
       },
+      "BlockOrganizationCatalogCommandRequest": {
+        "required": [
+          "organization_id",
+          "reason_code",
+          "observed_digests"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "observed_digests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogPolicyDigestEntry"
+            }
+          }
+        }
+      },
       "BootstrapIdentity": {
         "required": [
           "authority_user_id",
@@ -4628,6 +5074,42 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "BootstrapOrganizationCatalogueHeadsRequest": {
+        "required": [
+          "organization_id",
+          "organization_defaults_body"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_defaults_body": {
+            "$ref": "#/components/schemas/OrganizationCatalogBody"
+          },
+          "list_dependency_body": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrganizationCatalogBody"
+              }
+            ]
+          },
+          "option_affinity_body": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrganizationCatalogBody"
+              }
+            ]
           }
         }
       },
@@ -4715,6 +5197,211 @@
           },
           "canonical_bytes_base64": {
             "type": "string"
+          }
+        }
+      },
+      "CatalogListConfigurationRow": {
+        "required": [
+          "organization_list_configuration_id",
+          "option_list_id",
+          "is_list_enabled",
+          "default_option_list_item_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_list_configuration_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "option_list_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_list_enabled": {
+            "type": "boolean"
+          },
+          "default_option_list_item_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CatalogListDependencyRow": {
+        "required": [
+          "list_option_dependency_id",
+          "parent_option_list_item_id",
+          "child_option_list_item_id",
+          "dependency_sort_order"
+        ],
+        "type": "object",
+        "properties": {
+          "list_option_dependency_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parent_option_list_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "child_option_list_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dependency_sort_order": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CatalogOptionAffinityRow": {
+        "required": [
+          "option_geographic_affinity_id",
+          "catalog_type_key",
+          "catalog_option_id",
+          "country_id",
+          "geographic_region_id",
+          "affinity_priority"
+        ],
+        "type": "object",
+        "properties": {
+          "option_geographic_affinity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "catalog_option_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "country_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "geographic_region_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "affinity_priority": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CatalogOptionPolicyRow": {
+        "required": [
+          "catalog_option_id",
+          "is_option_enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "catalog_option_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_option_enabled": {
+            "type": "boolean"
+          },
+          "catalog_option_key": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "form_definition_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CatalogOrganizationDefaultsRow": {
+        "required": [
+          "default_country_code",
+          "default_region_id",
+          "default_iana_time_zone_id",
+          "default_language_code",
+          "default_date_format_preset_key",
+          "default_number_format_preset_key"
+        ],
+        "type": "object",
+        "properties": {
+          "default_country_code": {
+            "type": "string"
+          },
+          "default_region_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "default_iana_time_zone_id": {
+            "type": "string"
+          },
+          "default_language_code": {
+            "type": "string"
+          },
+          "default_date_format_preset_key": {
+            "type": "string"
+          },
+          "default_number_format_preset_key": {
+            "type": "string"
+          }
+        }
+      },
+      "CatalogPolicyDigestEntry": {
+        "required": [
+          "catalog_type_key",
+          "policy_digest_hex"
+        ],
+        "type": "object",
+        "properties": {
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "policy_digest_hex": {
+            "type": "string"
+          }
+        }
+      },
+      "CatalogPolicyFenceEntry": {
+        "required": [
+          "catalog_type_key",
+          "head_revision"
+        ],
+        "type": "object",
+        "properties": {
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -6284,6 +6971,30 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "FinalizeOrganizationCatalogCommandRequest": {
+        "required": [
+          "organization_id",
+          "observed_digests",
+          "finalize_marker_command_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observed_digests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogPolicyDigestEntry"
+            }
+          },
+          "finalize_marker_command_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -8213,6 +8924,534 @@
           }
         }
       },
+      "OrganizationCatalogBody": {
+        "required": [
+          "catalog_type_key"
+        ],
+        "type": "object",
+        "properties": {
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "option_policies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionPolicyRow"
+            }
+          },
+          "option_affinities": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionAffinityRow"
+            }
+          },
+          "list_configurations": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogListConfigurationRow"
+            }
+          },
+          "list_dependencies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogListDependencyRow"
+            }
+          },
+          "organization_defaults": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogOrganizationDefaultsRow"
+              }
+            ]
+          }
+        }
+      },
+      "OrganizationCatalogCommandHead": {
+        "required": [
+          "catalog_type_key",
+          "previous_head_revision",
+          "candidate_head_revision",
+          "previous_policy_digest_hex",
+          "candidate_policy_digest_hex"
+        ],
+        "type": "object",
+        "properties": {
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "previous_head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "candidate_head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "previous_policy_digest_hex": {
+            "type": "string"
+          },
+          "candidate_policy_digest_hex": {
+            "type": "string"
+          }
+        }
+      },
+      "OrganizationCatalogCommandReference": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OrganizationCatalogCommandView": {
+        "required": [
+          "organization_catalog_command_id",
+          "organization_id",
+          "command_kind_name",
+          "command_state_name",
+          "moved_heads",
+          "validated_head_revisions",
+          "prepared_on",
+          "expires_on",
+          "committed_on",
+          "resolved_on",
+          "resolution_reason_code",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_catalog_command_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command_kind_name": {
+            "type": "string"
+          },
+          "command_state_name": {
+            "type": "string"
+          },
+          "moved_heads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationCatalogCommandHead"
+            }
+          },
+          "validated_head_revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogPolicyFenceEntry"
+            }
+          },
+          "prepared_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "committed_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "resolved_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "resolution_reason_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OrganizationCatalogHeadBody": {
+        "required": [
+          "catalog_type_key",
+          "head_revision",
+          "policy_digest_hex",
+          "body",
+          "organization_catalog_command_id",
+          "command_state_name",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "policy_digest_hex": {
+            "type": "string"
+          },
+          "body": {
+            "$ref": "#/components/schemas/OrganizationCatalogBody"
+          },
+          "organization_catalog_command_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command_state_name": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OrganizationCatalogHeadBodyQuery": {
+        "required": [
+          "organization_id",
+          "catalog_type_key"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "organization_catalog_command_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "OrganizationCatalogHeads": {
+        "required": [
+          "organization_id",
+          "digest_scheme",
+          "bootstrapped",
+          "heads",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest_scheme": {
+            "type": "string"
+          },
+          "bootstrapped": {
+            "type": "boolean"
+          },
+          "heads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationCatalogHeadView"
+            }
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OrganizationCatalogHeadsQuery": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_type_keys": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OrganizationCatalogHeadView": {
+        "required": [
+          "catalog_type_key",
+          "head_state_name",
+          "head_revision",
+          "committed_policy_digest_hex",
+          "committed_command_id",
+          "previous_policy_digest_hex",
+          "head_provenance_name",
+          "head_modified_on",
+          "pending_command"
+        ],
+        "type": "object",
+        "properties": {
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "head_state_name": {
+            "type": "string"
+          },
+          "head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "committed_policy_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "committed_command_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "previous_policy_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "head_provenance_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "head_modified_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "pending_command": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PendingCatalogCommand"
+              }
+            ]
+          },
+          "previous_head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "baseline_provenance_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OrganizationCatalogReconciliationRequest": {
+        "required": [
+          "operation_id",
+          "confirm_organization_id",
+          "catalog_type_key",
+          "justification",
+          "incident_reference",
+          "dry_run"
+        ],
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirm_organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "incident_reference": {
+            "type": "string"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "approvals": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OrganizationCatalogReconciliationResponse": {
+        "required": [
+          "dry_run",
+          "eligible",
+          "refusal_code",
+          "operation_id",
+          "operation_kind",
+          "organization_id",
+          "catalog_type_key",
+          "head_state_name",
+          "head_revision",
+          "committed_policy_digest_hex",
+          "approval_statement_json",
+          "approval_statement_sha256",
+          "approval_assurance",
+          "approval_assurance_mode",
+          "reconciled_head_revision",
+          "replayed",
+          "correlation_id"
+        ],
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "refusal_code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation_kind": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "head_state_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "committed_policy_digest_hex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approval_statement_json": {
+            "type": "string"
+          },
+          "approval_statement_sha256": {
+            "type": "string"
+          },
+          "approval_assurance": {
+            "type": "string"
+          },
+          "approval_assurance_mode": {
+            "type": "string"
+          },
+          "reconciled_head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "correlation_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "OrganizationDirectoryDetail": {
         "required": [
           "summary",
@@ -8723,6 +9962,16 @@
           "dry_run": {
             "type": "boolean",
             "default": false
+          },
+          "initial_organization_defaults": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrganizationOnboardingInitialDefaults"
+              }
+            ]
           }
         }
       },
@@ -9193,6 +10442,41 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "OrganizationOnboardingInitialDefaults": {
+        "required": [
+          "default_country_code",
+          "default_region_id",
+          "default_iana_time_zone_id",
+          "default_language_code",
+          "default_date_format_preset_key",
+          "default_number_format_preset_key"
+        ],
+        "type": "object",
+        "properties": {
+          "default_country_code": {
+            "type": "string"
+          },
+          "default_region_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "default_iana_time_zone_id": {
+            "type": "string"
+          },
+          "default_language_code": {
+            "type": "string"
+          },
+          "default_date_format_preset_key": {
+            "type": "string"
+          },
+          "default_number_format_preset_key": {
+            "type": "string"
           }
         }
       },
@@ -10977,6 +12261,45 @@
           }
         }
       },
+      "PendingCatalogCommand": {
+        "required": [
+          "organization_catalog_command_id",
+          "command_state_name",
+          "candidate_head_revision",
+          "candidate_policy_digest_hex",
+          "prepared_on",
+          "expires_on"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_catalog_command_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command_state_name": {
+            "type": "string"
+          },
+          "candidate_head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "candidate_policy_digest_hex": {
+            "type": "string"
+          },
+          "prepared_on": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "PendingFormVersionPublication": {
         "required": [
           "form_version_id",
@@ -12509,6 +13832,15 @@
             "items": {
               "$ref": "#/components/schemas/StagedContentItem"
             }
+          },
+          "catalog_policy_fence": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogPolicyFenceEntry"
+            }
           }
         }
       },
@@ -12559,6 +13891,56 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "PrepareOrganizationCatalogCommandRequest": {
+        "required": [
+          "organization_id",
+          "organization_catalog_command_id",
+          "command_kind_name",
+          "expected_head_revisions",
+          "candidate_bodies"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_catalog_command_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command_kind_name": {
+            "type": "string"
+          },
+          "expected_head_revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogPolicyFenceEntry"
+            }
+          },
+          "candidate_bodies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationCatalogBody"
+            }
+          },
+          "change_reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reference_list_dependencies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReferenceListDependency"
+            }
           }
         }
       },
@@ -13361,6 +14743,56 @@
           }
         }
       },
+      "ReferenceListDependency": {
+        "required": [
+          "parent_option_list_item_id",
+          "child_option_list_item_id"
+        ],
+        "type": "object",
+        "properties": {
+          "parent_option_list_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "child_option_list_item_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ReportOrganizationCatalogMismatchRequest": {
+        "required": [
+          "organization_id",
+          "catalog_type_key",
+          "observed_head_revision",
+          "observed_policy_digest_hex",
+          "reason_code"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_type_key": {
+            "type": "string"
+          },
+          "observed_head_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "observed_policy_digest_hex": {
+            "type": "string"
+          },
+          "reason_code": {
+            "type": "string"
+          }
+        }
+      },
       "RequestedAction": {
         "enum": [
           "Discover",
@@ -13376,7 +14808,11 @@
           "ManageOrganization",
           "AdministerSecurity",
           "QueryFields",
-          "ViewAudit"
+          "ViewAudit",
+          "ViewOrganizationSettings",
+          "ManageOrganizationSettings",
+          "ManageOrganizationCatalog",
+          "ManageOrganizationLocalization"
         ]
       },
       "ResourceKind": {
@@ -16400,6 +17836,9 @@
     },
     {
       "name": "Exports"
+    },
+    {
+      "name": "OrganizationCatalogs"
     },
     {
       "name": "Operator"

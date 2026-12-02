@@ -58,7 +58,16 @@ public sealed record OrganizationOnboardingStatement(
     string RequestReasonSha256,
     Guid CreatedByPlatformOperatorId,
     DateTimeOffset RequestCreatedOn,
-    DateTimeOffset RequestExpiresOn);
+    DateTimeOffset RequestExpiresOn,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OrganizationOnboardingInitialDefaults? InitialOrganizationDefaults = null);
+
+/// <summary>
+/// Phase C14b (OD-C14b-8, design §3.12): the explicit country (optional region) and the derived defaults reviewed in the Platform Console's
+/// editable preview. Part of the frozen statement both approvers sign (omitted from it when absent, so statements of requests without
+/// defaults are unchanged); at initialization the Authority registers the organization's catalogue heads from it (ORGANIZATION_DEFAULTS
+/// with these defaults, every other head the empty set). Natural keys as stored in the business organization settings.
+/// </summary>
+public sealed record OrganizationOnboardingInitialDefaults(string DefaultCountryCode, Guid? DefaultRegionId, string DefaultIanaTimeZoneId, string DefaultLanguageCode, string DefaultDateFormatPresetKey, string DefaultNumberFormatPresetKey);
 
 public sealed record OrganizationOnboardingOwnerStatement(Guid AuthorityUserId, string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string VerificationMethod, string VerificationReference);
 
@@ -67,7 +76,8 @@ public sealed record OrganizationOnboardingOwnerStatement(Guid AuthorityUserId, 
 public sealed record OrganizationOnboardingOwnerInput(string? IssuerUri, string? SubjectIdentifier, string? DisplayNameHint, string? VerificationMethod, string? VerificationReference);
 
 /// <summary>Create (no evidence: creating grants nothing; approvals carry evidence). <c>DryRun</c> validates and reports conflicts without storing.</summary>
-public sealed record OrganizationOnboardingCreateRequest(string? IdempotencyKey, string? OrganizationDisplayName, IReadOnlyList<OrganizationOnboardingOwnerInput>? InitialOwners, string? Justification, bool DryRun = false);
+/// <remarks>Phase C14b (OD-C14b-8): <c>InitialOrganizationDefaults</c> — the explicit country and derived defaults; without them the organization has no catalogue heads and its catalogue lookups fail closed.</remarks>
+public sealed record OrganizationOnboardingCreateRequest(string? IdempotencyKey, string? OrganizationDisplayName, IReadOnlyList<OrganizationOnboardingOwnerInput>? InitialOwners, string? Justification, bool DryRun = false, OrganizationOnboardingInitialDefaults? InitialOrganizationDefaults = null);
 
 /// <summary>Approve, withdraw, reject, cancel or initialize: the reviewed statement digest, the operator's own justification and evidence.</summary>
 public sealed record OrganizationOnboardingDecisionRequest(string? ExpectedStatementSha256, string? Justification, string? EvidenceKind, string? Evidence, bool DryRun = false);

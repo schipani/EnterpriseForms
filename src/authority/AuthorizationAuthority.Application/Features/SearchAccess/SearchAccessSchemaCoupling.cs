@@ -18,7 +18,14 @@ namespace AuthorizationAuthority.Application.Features.SearchAccess;
 public static class SearchAccessSchemaCoupling
 {
     /// <summary>SHA-256 (lower-case hex) of the <c>authority.schema.zed</c> this derivation mirrors (LF line endings).</summary>
-    public const string MirroredSchemaSha256Hex = "baa3cb924d80f1ae717cc859adce17b7b8afbc9d3ecfd804f06ab30fbcd76f0d";
+    /// <remarks>
+    /// Upgrade note (Phase C14b, accepted by the orchestrator 2026-12-02): the schema gained the organization catalogue permissions
+    /// (<c>manage_organization_settings</c>, <c>manage_organization_catalog</c>, <c>manage_organization_localization</c>), which do not
+    /// change the Tier 2 derivation. The digest therefore changed: after the upgrade every existing Tier 2 search-access checkpoint was
+    /// derived under another digest, is treated as not ready (fail closed) and is rebuilt; Tier 2 counts as verified again only after a
+    /// complete M2 following the rebuild.
+    /// </remarks>
+    public const string MirroredSchemaSha256Hex = "e9559f3cfb508aacb821d66ed6d80cf9f7163be9c74da2cf6c8be6f2955ad358";
 
     public static byte[] MirroredSchemaDigest { get; } = Convert.FromHexString(MirroredSchemaSha256Hex);
 

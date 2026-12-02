@@ -506,6 +506,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("candidate_manifest_root");
 
+                    b.Property<string>("CatalogPolicyFenceJson")
+                        .HasColumnType("text")
+                        .HasColumnName("catalog_policy_fence_json");
+
                     b.Property<int?>("CommitAcceptanceRuleVersion")
                         .HasColumnType("integer")
                         .HasColumnName("commit_acceptance_rule_version");
@@ -2029,6 +2033,265 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.ToTable("integrity_key_registrations", "authority");
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand", b =>
+                {
+                    b.Property<Guid>("OrganizationCatalogCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_catalog_command_id");
+
+                    b.Property<Guid?>("ActorAuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_authority_user_id");
+
+                    b.Property<Guid?>("ActorIdentityBindingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_identity_binding_id");
+
+                    b.Property<DateTimeOffset?>("CommandCommittedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("command_committed_on");
+
+                    b.Property<DateTimeOffset>("CommandExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("command_expires_on");
+
+                    b.Property<string>("CommandIdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("command_idempotency_key");
+
+                    b.Property<string>("CommandKindName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("command_kind_name");
+
+                    b.Property<DateTimeOffset>("CommandPreparedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("command_prepared_on");
+
+                    b.Property<string>("CommandReasonText")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("command_reason_text");
+
+                    b.Property<byte[]>("CommandRequestDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("command_request_digest");
+
+                    b.Property<DateTimeOffset?>("CommandResolvedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("command_resolved_on");
+
+                    b.Property<string>("CommandStateName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("command_state_name");
+
+                    b.Property<Guid>("CorrelationIdentifier")
+                        .HasColumnType("uuid")
+                        .HasColumnName("correlation_identifier");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("ResolutionReasonCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("resolution_reason_code");
+
+                    b.Property<string>("ValidatedHeadRevisionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("validated_head_revisions_json");
+
+                    b.HasKey("OrganizationCatalogCommandId");
+
+                    b.HasIndex("ActorIdentityBindingId");
+
+                    b.HasIndex("OrganizationId", "CommandIdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_organization_catalog_command_idempotency")
+                        .HasFilter("command_idempotency_key IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "CommandStateName")
+                        .HasDatabaseName("ix_organization_catalog_command_state");
+
+                    b.ToTable("organization_catalog_commands", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_organization_catalog_command_actor", "((command_kind_name IN ('BOOTSTRAP','ONBOARDING','RECONCILIATION')) = (actor_identity_binding_id IS NULL)) AND ((actor_identity_binding_id IS NULL) = (command_idempotency_key IS NULL)) AND ((actor_identity_binding_id IS NULL) = (actor_authority_user_id IS NULL))");
+
+                            t.HasCheckConstraint("ck_organization_catalog_command_digest", "octet_length(command_request_digest) = 32");
+
+                            t.HasCheckConstraint("ck_organization_catalog_command_kind", "command_kind_name IN ('OPTION_POLICY_UPDATE','ORGANIZATION_SETTINGS_UPDATE','LIST_CONFIGURATION_UPDATE','LIST_DEPENDENCY_UPDATE','OPTION_AFFINITY_UPDATE','BOOTSTRAP','ONBOARDING','RECONCILIATION')");
+
+                            t.HasCheckConstraint("ck_organization_catalog_command_resolution", "(command_state_name IN ('Prepared','Committed')) = (command_resolved_on IS NULL) AND (command_state_name IN ('Prepared','Abandoned')) = (command_committed_on IS NULL) AND command_expires_on > command_prepared_on");
+
+                            t.HasCheckConstraint("ck_organization_catalog_command_state", "command_state_name IN ('Prepared','Committed','Finalized','Abandoned','RecoveryBlocked')");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead", b =>
+                {
+                    b.Property<Guid>("OrganizationCatalogHeadId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_catalog_head_id");
+
+                    b.Property<string>("BaselineProvenanceName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("baseline_provenance_name");
+
+                    b.Property<string>("CatalogTypeKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("catalog_type_key");
+
+                    b.Property<Guid>("CommittedCatalogCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("committed_catalog_command_id");
+
+                    b.Property<byte[]>("CommittedPolicyDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("committed_policy_digest");
+
+                    b.Property<DateTimeOffset>("HeadCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("head_created_on");
+
+                    b.Property<DateTimeOffset>("HeadModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("head_modified_on");
+
+                    b.Property<string>("HeadProvenanceName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("head_provenance_name");
+
+                    b.Property<long>("HeadRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("head_revision");
+
+                    b.Property<string>("HeadStateName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("head_state_name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid?>("PendingCatalogCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pending_catalog_command_id");
+
+                    b.Property<byte[]>("PreviousPolicyDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("previous_policy_digest");
+
+                    b.HasKey("OrganizationCatalogHeadId");
+
+                    b.HasIndex("CommittedCatalogCommandId")
+                        .HasDatabaseName("ix_organization_catalog_head_committed_command");
+
+                    b.HasIndex("PendingCatalogCommandId")
+                        .HasDatabaseName("ix_organization_catalog_head_pending_command");
+
+                    b.HasIndex("OrganizationId", "CatalogTypeKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_organization_catalog_head_key");
+
+                    b.ToTable("organization_catalog_heads", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_organization_catalog_head_committed", "(head_state_name = 'Committed') = (previous_policy_digest IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_organization_catalog_head_digest", "octet_length(committed_policy_digest) = 32 AND (previous_policy_digest IS NULL OR octet_length(previous_policy_digest) = 32)");
+
+                            t.HasCheckConstraint("ck_organization_catalog_head_key", "catalog_type_key IN ('REGION','COUNTRY','ADMINISTRATIVE_DIVISION','TIME_ZONE','LANGUAGE','DATE_FORMAT','NUMBER_FORMAT','LIST_OPTION','FIELD_OPTION','ORGANIZATION_DEFAULTS','LIST_DEPENDENCY','OPTION_AFFINITY')");
+
+                            t.HasCheckConstraint("ck_organization_catalog_head_provenance", "head_provenance_name IN ('Command','Attested','TrustOnFirstUse') AND baseline_provenance_name IN ('Command','Attested','TrustOnFirstUse')");
+
+                            t.HasCheckConstraint("ck_organization_catalog_head_revision", "head_revision >= 1");
+
+                            t.HasCheckConstraint("ck_organization_catalog_head_state", "head_state_name IN ('Committed','Finalized','RecoveryBlocked')");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision", b =>
+                {
+                    b.Property<Guid>("OrganizationCatalogHeadRevisionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_catalog_head_revision_id");
+
+                    b.Property<string>("CatalogTypeKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("catalog_type_key");
+
+                    b.Property<string>("DigestSchemeName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("digest_scheme_name");
+
+                    b.Property<long>("HeadRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("head_revision");
+
+                    b.Property<Guid>("OrganizationCatalogCommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_catalog_command_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("PolicyBodyJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("policy_body_json");
+
+                    b.Property<byte[]>("PolicyDigest")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("policy_digest");
+
+                    b.Property<DateTimeOffset>("RevisionCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revision_created_on");
+
+                    b.HasKey("OrganizationCatalogHeadRevisionId");
+
+                    b.HasIndex("OrganizationCatalogCommandId", "CatalogTypeKey")
+                        .IsUnique()
+                        .HasDatabaseName("uq_organization_catalog_head_revision_command_key");
+
+                    b.HasIndex("OrganizationId", "CatalogTypeKey", "HeadRevision")
+                        .HasDatabaseName("ix_organization_catalog_head_revision_number");
+
+                    b.ToTable("organization_catalog_head_revisions", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_organization_catalog_head_revision_digest", "octet_length(policy_digest) = 32");
+
+                            t.HasCheckConstraint("ck_organization_catalog_head_revision_key", "catalog_type_key IN ('REGION','COUNTRY','ADMINISTRATIVE_DIVISION','TIME_ZONE','LANGUAGE','DATE_FORMAT','NUMBER_FORMAT','LIST_OPTION','FIELD_OPTION','ORGANIZATION_DEFAULTS','LIST_DEPENDENCY','OPTION_AFFINITY')");
+
+                            t.HasCheckConstraint("ck_organization_catalog_head_revision_number", "head_revision >= 1");
+
+                            t.HasCheckConstraint("ck_organization_catalog_head_revision_scheme", "digest_scheme_name = 'organization-catalog/v1'");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Organizations.AuthorityResource", b =>
                 {
                     b.Property<Guid>("AuthorityResourceId")
@@ -2739,6 +3002,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")
                         .HasColumnName("identity_issuer_uri");
+
+                    b.Property<string>("InitialOrganizationDefaultsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("initial_organization_defaults_json");
 
                     b.Property<Guid?>("InitializedByPlatformOperatorId")
                         .HasColumnType("uuid")
@@ -6205,6 +6472,65 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_integrity_key_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.IdentityBinding", null)
+                        .WithMany()
+                        .HasForeignKey("ActorIdentityBindingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_organization_catalog_command_binding");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_catalog_command_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand", null)
+                        .WithMany()
+                        .HasForeignKey("CommittedCatalogCommandId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_catalog_head_committed_command");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_catalog_head_org");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand", null)
+                        .WithMany()
+                        .HasForeignKey("PendingCatalogCommandId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_organization_catalog_head_pending_command");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationCatalogCommandId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_catalog_head_revision_command");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_catalog_head_revision_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.Organizations.AuthorityResource", b =>

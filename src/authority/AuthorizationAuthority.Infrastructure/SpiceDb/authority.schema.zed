@@ -24,6 +24,14 @@ definition organization {
     permission administer_security = system_administrator
     permission create_form = designer
     permission view_audit = security_auditor
+    // Phase C14b (design §3.8; CLAUDE.md §4F keys organization.settings.manage / .catalog.manage / .localization.manage): organization
+    // catalogue, settings and localization administration, organization owners only, exactly as manage_configuration. System
+    // administrators, designers and security auditors receive none of them; they confer no record, form-design or cross-tenant authority.
+    // organization.settings.view is any member of the organization: membership is the Authority's enabled identity binding, which is not
+    // a SpiceDB relation, so the Authority decides view_organization_settings from the binding itself (no permission here).
+    permission manage_organization_settings = organization_owner
+    permission manage_organization_catalog = organization_owner
+    permission manage_organization_localization = organization_owner
 }
 
 definition form_definition {
