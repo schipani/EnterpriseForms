@@ -100,15 +100,6 @@ public sealed class C14TextAuditCoverageTests
         }
     }
 
-    /// <summary>Writes the expected rows to the file named by C14_HANDOFF_ROWS (a generator for the handoff list; never runs in CI).</summary>
-    [Fact(Explicit = true)]
-    public void WriteExpectedRows()
-    {
-        var path = Environment.GetEnvironmentVariable("C14_HANDOFF_ROWS") ?? Path.Combine(Path.GetTempPath(), "c14-handoff-rows.md");
-        File.WriteAllLines(path, [ActionsSection, .. ExpectedActionRows(), string.Empty, KeysSection, .. ExpectedKeyRows().Select(k => k.Row), string.Empty, PresentationSection,
-            .. PresentationCodes.Select(p => $"| `{p.Code}` | {p.Kind} | {p.English} | L-BE-TEXT |")]);
-    }
-
     private static IEnumerable<string> ExpectedActionRows() =>
         AuditEventCatalog.Entries.Values.OrderBy(e => e.Action, StringComparer.Ordinal).Select(e => $"| `{e.Action}` | {Escape(e.Label)} | {Escape(e.Description)} | L-BE-TEXT (Audit) |");
 

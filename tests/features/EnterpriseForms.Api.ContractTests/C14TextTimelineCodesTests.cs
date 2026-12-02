@@ -29,11 +29,6 @@ public sealed class C14TextTimelineCodesTests
         Assert.True(SecurityCommandTimelineCatalog.DetailKeys.Count > 100, "the timeline catalog lists suspiciously few detail keys");
     }
 
-    [Fact(Explicit = true)]
-    public void WriteExpectedRows() =>
-        File.WriteAllLines(Environment.GetEnvironmentVariable("C14_HANDOFF_ROWS") ?? Path.Combine(Path.GetTempPath(), "c14-timeline-rows.md"),
-            Expected.Select(e => $"| `{e.Value}` | {e.Kind} | {e.English} | L-BE-TEXT |"));
-
     [Theory]
     [InlineData("{\"contentRevision\":3,\"sharedEdit\":true}", "record content revision committed", true)]
     [InlineData("{\"contentRevision\":3}", UpdateFormRecordHandler.SharedEditAuditDescription, true)]
