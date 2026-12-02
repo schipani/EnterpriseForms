@@ -89,10 +89,13 @@ test.describe("Phase C6 M2 record history", () => {
     let shareKey = newIdempotencyKey();
     await expect(async () => {
       const response = await owner.postWithKey(`/api/v1/form-records/${recordId}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["case_title"], useDevelopmentStepUp: true }, shareKey);
-      if (response.status() >= 400 && response.status() < 500) {
+      const body = await response.text();
+      // A refusal commits nothing and takes a new key, except IDEMPOTENCY_CONFLICT: a command already exists under this key, so the
+      // key is kept (the test then fails on the conflict) and a second share can never be created.
+      if (response.status() >= 400 && response.status() < 500 && !body.includes("IDEMPOTENCY_CONFLICT")) {
         shareKey = newIdempotencyKey();
       }
-      expect(response.status(), `${response.url()} → ${response.status()}: ${await response.text()}`).toBe(201);
+      expect(response.status(), `${response.url()} → ${response.status()}: ${body}`).toBe(201);
     }).toPass({ timeout: 60_000 });
     await publish([field(title, "Case title", true)], 1); // Legacy code leaves the form
     await signOut(page);

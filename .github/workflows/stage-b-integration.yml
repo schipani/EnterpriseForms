@@ -320,7 +320,7 @@ jobs:
         working-directory: infrastructure/docker
         run: |
           mkdir -p ../../artifacts/stage-b/logs
-          for s in authority api worker clamav business-migrate; do
+          for s in authority api worker clamav business-migrate platform-console; do
             docker compose -f compose.yaml -f compose.security-test.yaml --env-file .env logs --no-color $s > ../../artifacts/stage-b/logs/$s.log 2>&1 || true
           done
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

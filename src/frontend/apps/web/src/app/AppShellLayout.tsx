@@ -37,7 +37,7 @@ function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
       frame = 0;
       const y = window.scrollY;
       const root = header.current;
-      const menuOpen = root !== null && root.querySelector('[aria-expanded="true"]') !== null;
+      const menuOpen = root !== null && root.querySelector('[aria-haspopup="menu"][aria-expanded="true"]') !== null;
       if (menuWasOpen && !menuOpen) {
         // A header menu has just closed: wait for its focus return before applying the threshold.
         awaitingFocus = true;
