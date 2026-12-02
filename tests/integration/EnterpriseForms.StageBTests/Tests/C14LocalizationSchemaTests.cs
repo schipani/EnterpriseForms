@@ -31,12 +31,13 @@ public sealed class C14LocalizationSchemaTests(StageBFixture fixture)
     public void TheC14MigrationIsAppliedLastAndOnlyOnTheBusinessDatabase()
     {
         var business = MigrationIds(Business, "public.\"__EFMigrationsHistory\"");
-        Assert.Equal(Migration, business[^1]);
-        Assert.Equal("20261130004939_BusinessC13ImportLedgerEvidence", business[^2]);
+        // C14b (WP-A2) adds BusinessC14bOrganizationCatalogues after it: C14's migration directly follows C13's evidence migration.
+        Assert.Equal(Migration, business[business.IndexOf("20261130004939_BusinessC13ImportLedgerEvidence") + 1]);
+        Assert.All(business.SkipWhile(id => id != Migration).Skip(1), id => Assert.Contains("C14b", id, StringComparison.Ordinal));
 
         // C14 adds no Authority migration (OD-C14-10 A: translations do not join the Authority's registered field entries).
         var authority = MigrationIds(s => fixture.Stack.AuthorityObserverSql(s).Trim(), "authority.ef_migrations_history");
-        Assert.DoesNotContain(authority, id => id.Contains("C14", StringComparison.Ordinal));
+        Assert.DoesNotContain(authority, id => id.Contains("C14", StringComparison.Ordinal) && !id.Contains("C14b", StringComparison.Ordinal));
         C14LocalizationHarness.Note("business migrations: " + business.Count + ", last " + business[^1] + "; authority last " + authority[^1]);
     }
 

@@ -70,15 +70,15 @@ public static class CatalogTypedReferences
     }
 
     /// <summary>
-    /// The SQL CHECK that the database applies to a table holding these columns: the key is in <paramref name="allowedKeys"/>, exactly one
-    /// reference column is set, and it is the column of the key.
+    /// The SQL CHECK that the database applies to a table holding the reference columns of <paramref name="allowedKeys"/> (a table maps
+    /// only those columns): the key is one of them, exactly one reference column is set, and it is the column of the key.
     /// </summary>
     public static string CheckConstraintSql(IReadOnlyList<string> allowedKeys)
     {
         ArgumentNullException.ThrowIfNull(allowedKeys);
         var keys = string.Join(",", allowedKeys.Select(k => $"'{k}'"));
-        var columns = string.Join(", ", CatalogTypeKeys.All.Select(k => CatalogTypeKeys.ReferenceColumns[k]));
-        var matches = string.Join(" AND ", CatalogTypeKeys.All.Select(k => $"(catalog_type_key = '{k}') = ({CatalogTypeKeys.ReferenceColumns[k]} IS NOT NULL)"));
+        var columns = string.Join(", ", allowedKeys.Select(k => CatalogTypeKeys.ReferenceColumns[k]));
+        var matches = string.Join(" AND ", allowedKeys.Select(k => $"(catalog_type_key = '{k}') = ({CatalogTypeKeys.ReferenceColumns[k]} IS NOT NULL)"));
         return $"catalog_type_key IN ({keys}) AND num_nonnulls({columns}) = 1 AND {matches}";
     }
 

@@ -60,6 +60,12 @@ public sealed class AdministrativeDivision
     public bool IsDivisionActive { get; set; } = true;
 }
 
+/// <summary>The division types of <see cref="AdministrativeDivision.DivisionTypeName"/> (closed set; extend by migration).</summary>
+public static class AdministrativeDivisionTypes
+{
+    public static readonly IReadOnlyList<string> All = ["Province", "Territory", "State", "FederalDistrict", "FederalEntity", "OutlyingArea", "Region"];
+}
+
 /// <summary>One of the supported BCP 47 languages (form languages; <c>en</c> and <c>fr</c> are interface languages).</summary>
 public sealed class SupportedLanguage
 {
