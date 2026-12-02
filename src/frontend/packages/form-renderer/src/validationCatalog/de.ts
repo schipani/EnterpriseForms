@@ -1,6 +1,6 @@
 import type { ValidationTranslation } from "./types";
 
-/** German. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** German. Status: Claude-drafted Development/Test text; its human review before production stays with C19 (C-233 covers French only). */
 export const de: ValidationTranslation = {
   required: "{label} ist erforderlich",
   maxLength: "{label} darf höchstens {count} Zeichen enthalten",

@@ -1,7 +1,7 @@
 import type { Translation } from "../../catalog";
 import type { en } from "./en";
 
-/** Canadian French app shell text. Claude-drafted Development/Test text (GLOSSARY.md); human review required (C19). */
+/** Canadian French app shell text. Claude-drafted Development/Test text (GLOSSARY.md); AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "shell.link.skipToMain": "Passer au contenu principal",
   "shell.brand.productName": "Enterprise Forms",

@@ -1,7 +1,7 @@
 import type { Translation } from "@enterpriseforms/i18n";
 import type { en } from "./en";
 
-/** French interface text of the form renderer. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** French interface text of the form renderer. Status: Claude-drafted Development/Test text, AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "formRenderer.entries.countWithMinimum": { one: "{current} sur un maximum de {count} entrée (au moins {minimum}).", other: "{current} sur un maximum de {count} entrées (au moins {minimum})." },
   "formRenderer.entries.countPlain": { one: "{current} sur un maximum de {count} entrée.", other: "{current} sur un maximum de {count} entrées." },

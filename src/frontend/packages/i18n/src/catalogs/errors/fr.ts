@@ -2,8 +2,7 @@ import type { Translation } from "../../catalog";
 import type { en } from "./en";
 
 /**
- * Canadian French error messages. Claude-drafted Development/Test text following packages/i18n/GLOSSARY.md; a human Canadian
- * French language review is required before production use (C19). U+00A0 precedes « : » and sits inside « », U+202F precedes « ; ? ! ».
+ * Canadian French error messages. Claude-drafted Development/Test text following packages/i18n/GLOSSARY.md; it is AI-reviewed with automated checks (C-233), not human-certified. U+00A0 precedes « : » and sits inside « », U+202F precedes « ; ? ! ».
  */
 export const fr = {
   "errors.generic.requestFailed": "La requête a échoué",
