@@ -250,6 +250,8 @@ export const designerFr = {
   "designer.addField.noLists": "Aucune liste pour l'instant — créez-en une sous Champs → Listes d'options",
   "designer.addField.chooseList": "Choisissez une liste",
   "designer.addField.listChoice": "{name} ({count} choix)",
+  "designer.addField.listDisabled": "{name} (désactivée par l'organisation)",
+  "designer.addField.listDisabledHelp": "Les listes que votre organisation a désactivées ne peuvent pas être ajoutées à un formulaire. Les champs qui les utilisent déjà continuent de fonctionner.",
   "designer.addField.listHelp": "La liste est copiée dans le champ. Les modifications ultérieures de la liste n'atteignent ce champ que lorsque vous le synchronisez, et les versions publiées ne changent jamais.",
   "designer.addField.options": "Options (une par ligne)",
   "designer.addField.optionsHelp": "Un choix par ligne ; les clés sont dérivées et restent stables. Vous pourrez ajouter, renommer, réordonner et désactiver des choix plus tard dans les propriétés du champ.",

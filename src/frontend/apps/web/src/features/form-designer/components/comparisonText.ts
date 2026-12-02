@@ -92,6 +92,9 @@ export function describeDetail(detail: LayoutChangeDetailResponse, text: Designe
       return text("designer.compare.detail.optionRemoved", { option: q(detail.subject) });
     case "OptionDeactivated":
       return text("designer.compare.detail.optionDeactivated", { option: q(detail.subject) });
+    case "OptionDisabledByOrganization":
+      // D9-9b: current organization availability of an option of the compared versions (snapshots are unchanged).
+      return text("designer.compare.detail.optionDisabledByOrganization", { option: q(detail.subject) });
     case "OptionReactivated":
       return text("designer.compare.detail.optionReactivated", { option: q(detail.subject) });
     case "OptionOrder":
