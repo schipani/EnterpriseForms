@@ -111,7 +111,7 @@ const safeText = (max: number) => z.string().max(max).refine((text) => !/[<>]/.t
 /**
  * The layout title and section titles (R-BF-10, owner disposition 2026-12-01: preserve and escape): a title is derived from the
  * form name, which may contain `<` and `>`, and is kept verbatim. It is display text only, always rendered as text (React
- * escaping), never as markup. The server keeps v1/v2 section titles free of `<` as before C14.
+ * escaping), never as markup. Accepted at every schema version, as on the server (a Stage A v1 section title is the form name).
  */
 const titleText = (max: number) => z.string().max(max);
 

@@ -132,10 +132,9 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
 
     /// <summary>
     /// The Stage A published v1 layout: one section of text fields. The root title is the form name verbatim (R-BF-10, owner disposition
-    /// 2026-12-01: preserve and escape; the v1 reader has always accepted any root title). The section title is the name too, except when
-    /// the name contains <c>&lt;</c>, which the v1 reader (unchanged since Stage A) refuses in a section title: the section title is then
-    /// omitted and readers show the section key (<c>main</c>), the v1 rule for a section without a title, so the stored version always reads
-    /// back. Neither the stored form name nor the root title is altered.
+    /// 2026-12-01: preserve and escape; the v1 reader has always accepted any root title), and so is the section title: every reader
+    /// accepts <c>&lt;</c> and <c>&gt;</c> in section titles, so the stored version reads back for every valid name. The bytes are those of
+    /// the pre-C14 Stage A layout for every name.
     /// </summary>
     internal static string StageALayoutJson(string formDefinitionName, IEnumerable<FieldDefinition> fields)
     {
@@ -149,7 +148,7 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
                 new
                 {
                     sectionKey = "main",
-                    title = formDefinitionName.Contains('<', StringComparison.Ordinal) ? null : formDefinitionName,
+                    title = formDefinitionName,
                     gridColumns = 4,
                     elements = fields.Select(f => new { kind = "field", fieldDefinitionId = f.FieldDefinitionId, control = "text", label = f.FieldDisplayName, layout = new { columnSpan = 4, startOnNewRow = false } }).ToArray(),
                 },

@@ -120,7 +120,7 @@ describe("translation model", () => {
     expect(nameTranslationProblems([{ languageCode: "ar", formDefinitionName: "استمارة", formDefinitionDescription: "سطر\nسطر", sourceChanged: false, refreshSourceDigest: false }]).size).toBe(0);
     // R-BF-10: like the source name and description, a translation may contain angle brackets; the other rules are unchanged.
     expect(nameTranslationProblems([{ languageCode: "fr", formDefinitionName: "Accueil <b> & co", formDefinitionDescription: "<i>Ouvre</i>\nun dossier", sourceChanged: false, refreshSourceDigest: false }]).size).toBe(0);
-    expect(nameTranslationProblems([{ languageCode: "fr", formDefinitionName: "Accueil <b>‮", formDefinitionDescription: "<i>‎</i>", sourceChanged: false, refreshSourceDigest: false }]).get("fr")).toEqual({ name: "invisible", description: "invisible" });
+    expect(nameTranslationProblems([{ languageCode: "fr", formDefinitionName: "Accueil <b>\u202E", formDefinitionDescription: "<i>\u200E</i>", sourceChanged: false, refreshSourceDigest: false }]).get("fr")).toEqual({ name: "invisible", description: "invisible" });
     expect(nameTranslationProblems([{ languageCode: "fr", formDefinitionName: `<${"n".repeat(200)}>`, formDefinitionDescription: "", sourceChanged: false, refreshSourceDigest: false }]).get("fr")).toEqual({ name: "tooLong" });
     expect(nameTranslationsRequest({ nameSourceLanguage: "en", revision: "3", entries: [{ languageCode: "fr", formDefinitionName: " Accueil ", formDefinitionDescription: "", sourceChanged: true, refreshSourceDigest: true }] })).toEqual({ nameSourceLanguage: "en", translations: [{ languageCode: "fr", formDefinitionName: "Accueil", formDefinitionDescription: null, refreshSourceDigest: true }] });
   });

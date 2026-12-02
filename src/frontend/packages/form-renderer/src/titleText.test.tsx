@@ -60,7 +60,7 @@ describe("titles with angle brackets (R-BF-10)", () => {
     expect(translationTextProblem("Accueil <a>", 200)).toBe("markup");
     expect(translationTextProblem("Accueil <a>", 200, { allowAngleBrackets: true })).toBeNull();
     // Every other rule still applies to a title translation.
-    expect(translationTextProblem("Accueil ‮<a>", 200, { allowAngleBrackets: true })).toBe("invisible");
+    expect(translationTextProblem("Accueil \u202E<a>", 200, { allowAngleBrackets: true })).toBe("invisible");
     expect(translationTextProblem(" ", 200, { allowAngleBrackets: true })).toBe("empty");
     expect(translationTextProblem("<".repeat(201), 200, { allowAngleBrackets: true })).toBe("tooLong");
   });
@@ -78,6 +78,22 @@ describe("titles with angle brackets (R-BF-10)", () => {
     const { container } = render(<FormRenderer layout={layout()} fields={fields} values={{}} displayLanguage="fr" breakpoint="desktop" />);
     expect(container.querySelector("legend")!.textContent).toBe("Principal <1>");
     expect([...container.querySelector("legend")!.querySelectorAll("*")].every((node) => node.tagName === "SPAN" && node.childElementCount === 0)).toBe(true);
+  });
+
+  it("reads and renders a Stage A v1 layout whose titles are a form name with markup characters, as literal text", () => {
+    // The pre-C14 Stage A shape: both titles are the form name.
+    const stageA = JSON.stringify({
+      layoutSchemaVersion: 1,
+      title: TITLE,
+      sections: [{ sectionKey: "main", title: TITLE, gridColumns: 4, elements: [{ kind: "field", fieldDefinitionId: NAME, control: "text", label: "Given name", layout: { columnSpan: 4, startOnNewRow: false } }] }],
+    });
+    const parsed = parseLayout(stageA);
+    expect([parsed.layoutSchemaVersion, parsed.title, parsed.sections[0]!.title]).toEqual([1, TITLE, TITLE]);
+    const { container } = render(<FormRenderer layout={parsed} fields={fields} values={{}} breakpoint="desktop" />);
+    expect(container.querySelector("legend")!.textContent).toBe(TITLE);
+    expect(container.querySelector("script, b")).toBeNull();
+    // Other v1 texts still refuse markup.
+    expect(formLayoutSchema.safeParse(JSON.parse(stageA.replace('"label":"Given name"', '"label":"Given <name>"'))).success).toBe(false);
   });
 
   it("lists the titles as translatable texts unchanged", () => {
