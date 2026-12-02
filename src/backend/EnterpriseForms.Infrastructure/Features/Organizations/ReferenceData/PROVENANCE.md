@@ -93,11 +93,16 @@ has no English exemplar city (it omits cities identical to the IANA segment) the
 underscores replaced by spaces; this applies to 263 of 283 appended zones. The 20 appended zones with a CLDR English exemplar are:
 Atlantic/Canary, Antarctica/Casey, Antarctica/Mawson, Antarctica/Palmer, Antarctica/Rothera, Antarctica/Troll, Antarctica/Vostok,
 Antarctica/Macquarie, Australia/Lord_Howe, Pacific/Easter, Pacific/Galapagos, Indian/Chagos, Asia/Aqtau, Asia/Qostanay,
-Asia/Qyzylorda, Pacific/Kwajalein, Pacific/Norfolk, Pacific/Chatham, Pacific/Marquesas, Pacific/Pitcairn. French names fall back to the
-English name where CLDR `fr` has no exemplar city (16 zones): America/Atikokan, America/Indiana/Indianapolis,
-America/Kentucky/Louisville, America/Argentina/Buenos_Aires, America/Argentina/Catamarca, America/Argentina/Cordoba,
-America/Argentina/Jujuy, America/Argentina/Mendoza, Atlantic/Faroe, America/Nuuk, Asia/Kolkata, Pacific/Kanton, Asia/Yangon,
-Asia/Kathmandu, Europe/Kyiv, Asia/Ho_Chi_Minh. Appended names are the city only (no "Time (...)" wording); the picker shows offsets and
+Asia/Qyzylorda, Pacific/Kwajalein, Pacific/Norfolk, Pacific/Chatham, Pacific/Marquesas, Pacific/Pitcairn. French (Canada) names: CLDR `fr` marks 184 of the appended zones with the inheritance marker `↑↑↑` (inherit from the parent
+locale chain `fr` to `root`; `fr_CA` adds nothing) and has no entry at all for 16 more. For `exemplarCity` the `root` value is the IANA
+city segment with underscores replaced by spaces, so these 200 names (184 marker-inherited plus 16 absent) are resolved to that
+segment; the other 83 appended zones use a real CLDR `fr` exemplar city. The 16 absent ones are America/Atikokan,
+America/Indiana/Indianapolis, America/Kentucky/Louisville, America/Argentina/Buenos_Aires, America/Argentina/Catamarca,
+America/Argentina/Cordoba, America/Argentina/Jujuy, America/Argentina/Mendoza, Atlantic/Faroe, America/Nuuk, Asia/Kolkata,
+Pacific/Kanton, Asia/Yangon, Asia/Kathmandu, Europe/Kyiv, Asia/Ho_Chi_Minh. No `en` name was marker-inherited (0); the 263 `en`
+fallbacks above are absent entries resolved the same way. The validator rejects any name containing a CLDR marker (`↑`, `∅`,
+`↓`). All other names (countries, languages, divisions) had no markers.
+Appended names are the city only (no "Time (...)" wording); the picker shows offsets and
 abbreviations computed at read time.
 
 ## Judgement calls and French names the generator is not certain of (for the AI linguistic review)
