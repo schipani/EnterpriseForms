@@ -11,6 +11,12 @@ const RETRYABLE_STATUS = new Set([408, 425, 429, 502, 503, 504]);
  */
 const NON_RETRYABLE_CODES = new Set(["EXPORT_LIMIT_REACHED"]);
 const MAX_RETRIES = 3;
+/**
+ * Phase C14b (OD-C14b-4, m4): refusals of a command that the server decided — the organization's catalogue policy changed or is being
+ * applied while it was validated. They are retryable BY THE CALLER (`retryable` stays true) but never automatically: replaying the same
+ * Idempotency-Key would reproduce the aborted operation, so the page resubmits as a new request with a new key.
+ */
+const CALLER_RETRY_ONLY_CODES = new Set(["CATALOG_POLICY_CHANGED", "CATALOG_POLICY_PENDING"]);
 
 /**
  * Executes scheduled operations with same-origin credentials. Runs identically inside the Dedicated Web Worker and in
@@ -102,7 +108,7 @@ export class OperationExecutor {
     try {
       const executed = await this.execute(operation, controller.signal);
       const outcome = executed.type === "failed" && executed.errorCode === "CANCELLED" && timedOut ? { ...executed, errorCode: "TIMEOUT" } : executed;
-      const retrying = outcome.type === "failed" && outcome.retryable && this.canRetry(operation);
+      const retrying = outcome.type === "failed" && outcome.retryable && this.canRetry(operation, outcome);
       // A failure that will not be retried (retries exhausted, or an unsafe write) is final, so the caller is settled
       // instead of waiting forever; `retryable` still tells the UI whether the error was transient.
       this.emit(outcome.type === "failed" && !retrying ? { ...outcome, final: true } : outcome);
@@ -127,15 +133,19 @@ export class OperationExecutor {
     }
   }
 
-  private canRetry(operation: ApiOperation): boolean {
+  private canRetry(operation: ApiOperation, outcome: OperationFailure): boolean {
     const attempts = this.attempts.get(operation.operationId) ?? 0;
-    if (attempts >= MAX_RETRIES) {
+    if (attempts >= MAX_RETRIES || CALLER_RETRY_ONLY_CODES.has(outcome.errorCode)) {
       return false;
     }
     if (operation.method === "GET") {
       return true;
     }
-    return operation.idempotencyKey !== undefined;
+    // A write is replayed with its own Idempotency-Key only after a transport or availability failure (no answer, or a transient
+    // status). A retryable refusal the server decided (for example a 409 with `retryable: true`) is surfaced to the caller, who
+    // resubmits as a new request with a new key: the same key would reproduce the refused operation (Phase C14b).
+    const transient = outcome.status === 0 || RETRYABLE_STATUS.has(outcome.status);
+    return operation.idempotencyKey !== undefined && transient;
   }
 
   private async execute(operation: ApiOperation, signal: AbortSignal): Promise<OperationSuccess | OperationFailure> {
