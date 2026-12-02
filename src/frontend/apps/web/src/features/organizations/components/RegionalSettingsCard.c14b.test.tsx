@@ -50,7 +50,7 @@ describe("RegionalSettingsCard with organization catalogues (PG-043, C14b)", () 
     const user = userEvent.setup();
     const { container } = renderWithClient(<RegionalSettingsCard />);
     await screen.findByRole("combobox", { name: /Default country/ });
-    expect(regional.timeZones).toHaveBeenCalledWith(true);
+    expect(regional.timeZones).toHaveBeenCalledWith(true, expect.anything());
     await user.click(screen.getByRole("combobox", { name: /Default time zone/ }));
     const listbox = await screen.findByRole("listbox");
     expect(within(listbox).getAllByRole("option").map((o) => o.textContent)).toEqual(["Central Time (Winnipeg) · America/Winnipeg", "Eastern Time (Toronto) · America/Toronto"]);
