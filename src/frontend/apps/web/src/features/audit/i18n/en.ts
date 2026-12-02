@@ -97,7 +97,7 @@ export const en = {
   "audit.explorer.columnRecord": "Record ID",
   "audit.explorer.columnCategory": "Category",
   "audit.explorer.columnActions": "Actions",
-  "audit.explorer.notInCatalog": "Not in catalog",
+  "audit.explorer.notInCatalog": "Not in catalogue",
   "audit.explorer.openEvent": "Open event {action} recorded {time}",
 
   "audit.event.title": "Audit event",
@@ -105,7 +105,7 @@ export const en = {
   "audit.event.noPermission": "Audit events are available to Security Auditors.",
   "audit.event.loading": "Loading audit event",
   "audit.event.unverifiedTitle": "Not independently verified",
-  "audit.event.unrecognizedTitle": "Action not in the redaction catalog",
+  "audit.event.unrecognizedTitle": "Action not in the redaction catalogue",
   "audit.event.unrecognizedBody": "Only the event envelope is shown. The action may have been forged or written by a newer version of the application.",
   "audit.event.eventCard": "Event",
   "audit.event.action": "Action",

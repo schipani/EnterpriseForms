@@ -56,7 +56,7 @@ export const fr = {
   "identity.login.developmentTitle": "Connexion de développement (identités synthétiques)",
   "identity.login.developmentOnlyTitle": "Développement seulement",
   "identity.login.developmentOnlyBody":
-    "Ces personas sont créés par le plan opérateur de l'autorité et n'existent qu'en Development/Testing. Le serveur refuse ce mode de connexion dans tout autre environnement ; ce n'est donc pas un contournement en production.",
+    "Ces personas sont créés par le plan opérateur de l'Autorité et n'existent qu'en Development/Testing. Le serveur refuse ce mode de connexion dans tout autre environnement ; ce n'est donc pas un contournement en production.",
   "identity.login.loadingPersonas": "Chargement des personas",
   "identity.login.member": "membre",
   "identity.login.signInAs": "Se connecter en tant que {name}",
@@ -64,7 +64,7 @@ export const fr = {
 
   // People directory
   "identity.people.title": "Personnes",
-  "identity.people.lead": "Toutes les personnes de cette organisation, telles que l'autorité d'autorisation les connaît.",
+  "identity.people.lead": "Toutes les personnes de cette organisation, telles que l'Autorité d'autorisation les connaît.",
   "identity.people.updatedAt": "Mis à jour à {time}",
   "identity.people.refresh": "Actualiser",
   "identity.people.refreshLabel": "Actualiser Personnes",
@@ -77,7 +77,7 @@ export const fr = {
   "identity.people.dismiss": "Fermer",
   "identity.people.changesUnavailableTitle": "Les modifications ne sont pas disponibles dans cet environnement",
   "identity.people.changesUnavailableBody":
-    "Les modifications d'appartenance et de rôle exigent une nouvelle confirmation par clé d'accès (authentification renforcée), qui n'est pas encore disponible (PB-08). L'autorité d'autorisation refuse ici toute modification.",
+    "Les modifications d'appartenance et de rôle exigent une nouvelle confirmation par clé d'accès (authentification renforcée), qui n'est pas encore disponible (PB-08). L'Autorité d'autorisation refuse ici toute modification.",
   "identity.people.loading": "Chargement des personnes",
   "identity.people.cardTitle": "Personnes ({count})",
   "identity.people.rolesUnavailableTitle": "Rôles non disponibles",
@@ -149,7 +149,7 @@ export const fr = {
   "identity.change.EnableOwner": "réactiver son appartenance",
   "identity.change.approveTitle": "Approuver : {change} ({name})",
   "identity.change.approveDescription":
-    "Proposé par : {proposer}. Votre approbation à titre de deuxième propriétaire de l'organisation l'exécute maintenant. L'autorité d'autorisation revérifie à ce moment la proposition, la personne qui l'a faite et chaque règle.",
+    "Proposé par : {proposer}. Votre approbation à titre de deuxième propriétaire de l'organisation l'exécute maintenant. L'Autorité d'autorisation revérifie à ce moment la proposition, la personne qui l'a faite et chaque règle.",
   "identity.change.approveConfirm": "Approuver et appliquer",
   "identity.change.grantDesignerTitle": "Nommer concepteur : {name}",
   "identity.change.grantDesignerDescription": "Les concepteurs peuvent créer et concevoir des formulaires. Le rôle ne donne aucun accès aux fiches.",
@@ -190,14 +190,14 @@ export const fr = {
   "identity.change.reasonSelect": "Sélectionnez un motif",
   "identity.change.note": "Note (facultative)",
   "identity.change.noteCount": "{length} / {limit}",
-  "identity.change.reasonHelp": "Enregistré avec la modification par l'autorité d'autorisation (de 3 à 500 caractères).",
+  "identity.change.reasonHelp": "Enregistré avec la modification par l'Autorité d'autorisation (de 3 à 500 caractères).",
   "identity.change.reassignRecords": "Réattribuer les fiches de {name}",
   "identity.change.stepUpHelp":
     "Un substitut synthétique d'une confirmation par clé d'accès, qui n'existe qu'en développement et en test locaux. Il ne prouve rien au sujet de la personne et ne peut jamais être activé en préproduction ni en production.",
   "identity.change.stepUpUnavailable":
-    "Les modifications d'appartenance et de rôle exigent une nouvelle confirmation par clé d'accès (authentification renforcée), qui n'est pas encore disponible (PB-08). L'autorité d'autorisation refuse ici toute modification.",
+    "Les modifications d'appartenance et de rôle exigent une nouvelle confirmation par clé d'accès (authentification renforcée), qui n'est pas encore disponible (PB-08). L'Autorité d'autorisation refuse ici toute modification.",
   "identity.change.unavailableOther":
-    "Les modifications d'appartenance et de rôle ne sont pas disponibles dans cet environnement. L'autorité d'autorisation refuse ici toute modification.",
+    "Les modifications d'appartenance et de rôle ne sont pas disponibles dans cet environnement. L'Autorité d'autorisation refuse ici toute modification.",
   "identity.change.doneApproved": "Approuvé : {change} pour {name}.",
   "identity.change.doneGrantDesigner": "Nouveau concepteur : {name}.",
   "identity.change.doneRevokeDesigner": "N'est plus concepteur : {name}.",
@@ -232,7 +232,7 @@ export const fr = {
   "identity.profile.optional": "Facultatif.",
   "identity.profile.verifiedIdentity": "Identité vérifiée",
   "identity.profile.managedElsewhere":
-    "Votre identité vérifiée, vos rôles dans l'organisation et votre appartenance sont gérés par l'autorité d'autorisation et ne peuvent pas être modifiés dans un profil.",
+    "Votre identité vérifiée, vos rôles dans l'organisation et votre appartenance sont gérés par l'Autorité d'autorisation et ne peuvent pas être modifiés dans un profil.",
   "identity.profile.save": "Enregistrer le profil",
   "identity.profile.myTitle": "Mon profil",
   "identity.profile.myLead": "Comment votre nom apparaît aux personnes de cette organisation.",
@@ -365,6 +365,6 @@ export const fr = {
   "identity.request.replacesValue": "Une demande antérieure ({id})",
   "identity.request.replacedBy": "Remplacée par",
   "identity.request.replacedByValue": "Une demande plus récente ({id})",
-  "identity.request.requestId": "ID de la demande",
+  "identity.request.requestId": "Identifiant de la demande",
   "identity.people.sourceFrame": "Source : {source}. La présence est informative (elle n'a jamais d'effet sur l'accès) et s'actualise environ une fois par minute. Être membre ne signifie pas pouvoir se connecter : la véritable connexion Microsoft Entra arrivera avec PB-08.",
 } as const satisfies Translation<typeof en>;

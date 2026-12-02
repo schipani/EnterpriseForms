@@ -17,12 +17,12 @@ export const fr = {
   "teams.common.members": "Membres",
   "teams.common.source": "Source",
   "teams.common.sourceStatement":
-    "projection d'affaires des commandes d'équipe de l'autorité (RegisterTeam, AddTeamMember, RemoveTeamMember) ; ne confère aucune autorisation",
+    "projection métier des commandes d'équipe de l'Autorité (RegisterTeam, AddTeamMember, RemoveTeamMember) ; ne confère aucune autorisation",
 
   // Directory (PG-048)
   "teams.directory.title": "Équipes",
   "teams.directory.lead":
-    "Les équipes regroupent des personnes pour la propriété des fiches et l'accès aux formulaires. L'adhésion qui confère un accès existe uniquement dans l'autorité d'autorisation ; ce répertoire en est la projection.",
+    "Les équipes regroupent des personnes pour la propriété des fiches et l'accès aux formulaires. L'adhésion qui confère un accès existe uniquement dans l'Autorité d'autorisation ; ce répertoire en est la projection.",
   "teams.directory.refresh": "Actualiser les équipes",
   "teams.directory.create": "Créer une équipe",
   "teams.directory.loading": "Chargement des équipes",
@@ -34,10 +34,10 @@ export const fr = {
   "teams.directory.team": "Équipe",
   "teams.directory.status": "État",
   "teams.directory.createdPending":
-    "L'autorité d'autorisation a validé l'équipe, mais ne l'a pas encore rendue effective. Elle apparaîtra dès que l'autorité la déclarera effective ; actualisez pour vérifier.",
+    "L'Autorité d'autorisation a validé l'équipe, mais ne l'a pas encore rendue effective. Elle apparaîtra dès que l'Autorité la déclarera effective ; actualisez pour vérifier.",
   "teams.create.title": "Créer une équipe",
   "teams.create.description":
-    "Inscrit l'équipe auprès de l'autorité d'autorisation (une commande de sécurité consignée). Les membres sont ajoutés ensuite à partir de la page de l'équipe.",
+    "Inscrit l'équipe auprès de l'Autorité d'autorisation (une commande de sécurité consignée). Les membres sont ajoutés ensuite à partir de la page de l'équipe.",
 
   // Detail (PG-049)
   "teams.detail.fallbackTitle": "Équipe",
@@ -49,9 +49,9 @@ export const fr = {
   "teams.detail.cardTeam": "Équipe",
   "teams.detail.cardMembers": { one: "Membres ({count})", other: "Membres ({count})" },
   "teams.detail.ownerNote":
-    "Les membres de l'équipe propriétaire d'une fiche détenue par une équipe ont les autorisations de propriétaire de cette fiche. Ajouter une personne ici est une commande de sécurité de l'autorité ; cela n'accorde jamais de droits de conception de formulaires.",
+    "Les membres de l'équipe propriétaire d'une fiche détenue par une équipe ont les autorisations de propriétaire de cette fiche. Ajouter une personne ici est une commande de sécurité de l'Autorité ; cela n'accorde jamais de droits de conception de formulaires.",
   "teams.detail.rosterNote":
-    "Cette liste des membres est la copie d'affichage de l'organisation. L'accès est toujours décidé par l'autorité d'autorisation, et une modification faite ailleurs peut prendre un moment avant d'apparaître ici.",
+    "Cette liste des membres est la copie d'affichage de l'organisation. L'accès est toujours décidé par l'Autorité d'autorisation, et une modification faite ailleurs peut prendre un moment avant d'apparaître ici.",
   "teams.detail.manageNote": "Seul un propriétaire de l'organisation ou un administrateur de la sécurité peut ajouter ou retirer des membres.",
 
   // Operations in running text
@@ -61,28 +61,28 @@ export const fr = {
 
   // Pending operations
   "teams.pending.checkNow": "Vérifier maintenant",
-  "teams.pending.local": "L'autorité d'autorisation n'a pas encore confirmé {action}.",
+  "teams.pending.local": "L'Autorité d'autorisation n'a pas encore confirmé {action}.",
   "teams.pending.checksStopped": "Les vérifications automatiques de l'état sont arrêtées ; utilisez Vérifier maintenant.",
   "teams.pending.checksAutomatic": "Cette page vérifie l'état automatiquement.",
   "teams.pending.localTail":
-    "La liste des membres ne change qu'après que l'autorité a déclaré la modification effective, et le serveur termine la modification même si vous fermez cette page.",
-  "teams.pending.server": "L'autorité d'autorisation n'a pas encore confirmé {action}. Le serveur la termine sans que personne ait à la répéter.",
+    "La liste des membres ne change qu'après que l'Autorité a déclaré la modification effective, et le serveur termine la modification même si vous fermez cette page.",
+  "teams.pending.server": "L'Autorité d'autorisation n'a pas encore confirmé {action}. Le serveur la termine sans que personne ait à la répéter.",
   "teams.pending.serverSlow":
-    "L'autorité d'autorisation n'a pas encore confirmé {action} (cela prend plus de temps que prévu). Le serveur la termine sans que personne ait à la répéter.",
+    "L'Autorité d'autorisation n'a pas encore confirmé {action} (cela prend plus de temps que prévu). Le serveur la termine sans que personne ait à la répéter.",
 
   // Outcomes
   "teams.outcome.effective": "Effective",
   "teams.outcome.rejected": "Refusée",
   "teams.outcome.attention": "Intervention requise",
   "teams.outcome.failed": "Échec",
-  "teams.outcome.effectiveText": "L'autorité d'autorisation a confirmé {action} ; la liste des membres ci-dessous est lue sur le serveur.",
+  "teams.outcome.effectiveText": "L'Autorité d'autorisation a confirmé {action} ; la liste des membres ci-dessous est lue sur le serveur.",
   "teams.outcome.attentionText": "{detail} ({action}). Un administrateur peut vérifier de nouveau ci-dessous.",
   "teams.outcome.failedText": "{detail} ({action}). Rien n'a été modifié.",
-  "teams.outcome.authorityRefused": "L'autorité d'autorisation a refusé la modification ({code})",
+  "teams.outcome.authorityRefused": "L'Autorité d'autorisation a refusé la modification ({code})",
   "teams.outcome.authorityRefusedNoCode": "refusée",
-  "teams.outcome.authorityFailed": "L'autorité d'autorisation n'a pas pu terminer la modification ; un opérateur doit enquêter",
+  "teams.outcome.authorityFailed": "L'Autorité d'autorisation n'a pas pu terminer la modification ; un opérateur doit enquêter",
   "teams.outcome.notCommitted":
-    "L'autorité d'autorisation n'a jamais reçu la modification ; elle n'est pas renvoyée — lancez une nouvelle modification si elle est encore souhaitée",
+    "L'Autorité d'autorisation n'a jamais reçu la modification ; elle n'est pas renvoyée — lancez une nouvelle modification si elle est encore souhaitée",
   "teams.outcome.unconfirmed": "Le serveur n'a pas pu confirmer la modification ({code}) ; rien n'a été modifié dans la liste des membres",
   "teams.outcome.checkFailed": "vérification échouée",
   "teams.outcome.neverReached": "La demande n'a jamais atteint le serveur ; rien n'a été envoyé ni modifié",
@@ -91,9 +91,9 @@ export const fr = {
   // Needs attention (server operations)
   "teams.attention.item": "{action} : {reason}",
   "teams.attention.lateCommit":
-    "l'autorité l'a acceptée après qu'elle a été déclarée non reçue ; la liste des membres peut différer de celle de l'autorité jusqu'à la prochaine modification visant cette personne.",
-  "teams.attention.authorityFailed": "l'autorité n'a pas pu la terminer ; un opérateur doit enquêter.",
-  "teams.attention.notCommitted": "l'autorité ne l'a jamais reçue ; elle n'est pas renvoyée.",
+    "l'Autorité l'a acceptée après qu'elle a été déclarée non reçue ; la liste des membres peut différer de celle de l'Autorité jusqu'à la prochaine modification visant cette personne.",
+  "teams.attention.authorityFailed": "l'Autorité n'a pas pu la terminer ; un opérateur doit enquêter.",
+  "teams.attention.notCommitted": "l'Autorité ne l'a jamais reçue ; elle n'est pas renvoyée.",
   "teams.attention.unconfirmed": "le serveur n'a pas pu la confirmer ({code}) ; la liste des membres n'a pas été modifiée.",
   "teams.attention.checkAgain": "Vérifier de nouveau",
   "teams.attention.markReviewed": "Marquer comme examinée",
@@ -101,7 +101,7 @@ export const fr = {
   // Dialogs
   "teams.add.title": "Ajouter un membre",
   "teams.add.description":
-    "Choisissez une personne vue dans cette organisation. L'adhésion est une commande consignée de l'autorité d'autorisation et prend effet dès que l'autorité la déclare effective.",
+    "Choisissez une personne vue dans cette organisation. L'adhésion est une commande consignée de l'Autorité d'autorisation et prend effet dès que l'Autorité la déclare effective.",
   "teams.add.person": "Personne",
   "teams.add.choose": "Choisir une personne",
   "teams.remove.title": "Retirer {name} de l'équipe {team}",
@@ -110,7 +110,7 @@ export const fr = {
   "teams.remove.confirm": "Retirer le membre",
   "teams.rename.title": "Renommer l'équipe",
   "teams.rename.description":
-    "Modifie seulement le nom affiché de l'équipe. L'adhésion et les autorisations dans l'autorité d'autorisation sont inchangées. La modification est auditée.",
+    "Modifie seulement le nom affiché de l'équipe. L'adhésion et les autorisations dans l'Autorité d'autorisation sont inchangées. La modification est auditée.",
   "teams.rename.save": "Enregistrer le nom",
 
   // Roster
@@ -119,7 +119,7 @@ export const fr = {
   "teams.roster.name": "Nom",
   "teams.roster.presence": "Présence",
   "teams.roster.memberSince": "Membre depuis",
-  "teams.roster.command": "Commande de l'autorité",
+  "teams.roster.command": "Commande de l'Autorité",
   "teams.roster.effective": "Effective",
   "teams.roster.unverified": "Ligne de projection non vérifiée",
   "teams.roster.actions": "Actions",

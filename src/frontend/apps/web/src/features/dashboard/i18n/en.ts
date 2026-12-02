@@ -81,7 +81,7 @@ export const en = {
 
   "dashboard.uploads.title": "Upload activity",
   "dashboard.uploads.description": "Your own uploads and their processing outcome, newest first.",
-  "dashboard.uploads.fullPage": "Upload Center",
+  "dashboard.uploads.fullPage": "Upload Centre",
   "dashboard.uploads.fileName": "File name",
   "dashboard.uploads.fileNamePlaceholder": "Search file names",
   "dashboard.uploads.noun": "uploads",

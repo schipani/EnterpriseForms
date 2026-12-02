@@ -175,11 +175,11 @@ describe("organizations in French", () => {
       },
     });
     withClient(<OwnerRecoveryNotice />);
-    expect(await screen.findByRole("heading", { name: "Dossier de rétablissement des propriétaires en cours" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Dossier de récupération des propriétaires en cours" })).toBeInTheDocument();
     expect(screen.getByText("2 sur 3")).toBeInTheDocument();
     expect(screen.getByText("Both owners left the company.")).toBeInTheDocument();
     expect(screen.getByText("Robin Replacement").tagName).toBe("BDI");
-    await user.click(screen.getByRole("button", { name: "S'opposer à ce rétablissement" }));
+    await user.click(screen.getByRole("button", { name: "S'opposer à cette récupération" }));
     const reason = screen.getByRole("textbox", { name: /Pourquoi vous opposez-vous/ });
     await user.type(reason, "x");
     expect(screen.getByText(/^1 caractère sur 500\./)).toBeInTheDocument();

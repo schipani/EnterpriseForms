@@ -344,7 +344,7 @@ export const fr = {
   "formRecords.restore.checking": "Comparaison de la version {version} avec la fiche actuelle",
   "formRecords.restore.versionHeading": "Version {version}",
   "formRecords.restore.savedBy": "Enregistrée le {time} par {actor}",
-  "formRecords.restore.authorityNote": "Le numéro de version, l'heure et la personne proviennent de l'autorité d'autorisation, qui vient de vérifier le contenu enregistré de cette version. La fiche actuelle est la version {current} ; la restauration crée la version {next}.",
+  "formRecords.restore.authorityNote": "Le numéro de version, l'heure et la personne proviennent de l'Autorité d'autorisation, qui vient de vérifier le contenu enregistré de cette version. La fiche actuelle est la version {current} ; la restauration crée la version {next}.",
   "formRecords.restore.sectionsCaption": "Entrées des sections avant et après la restauration",
   "formRecords.restore.section": "Section",
   "formRecords.restore.noLongerInForm": "Ne fait plus partie du formulaire",

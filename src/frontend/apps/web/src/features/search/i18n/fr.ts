@@ -49,9 +49,9 @@ export const fr = {
   "search.advanced.tryAgain": "Réessayer",
   "search.advanced.unavailableTitle": "La recherche avancée par champ n'est pas encore disponible",
   "search.advanced.unavailable.TRUSTED_SEARCH_NOT_ENABLED":
-    "La recherche dans les fiches est désactivée tant que l'autorité d'autorisation ne peut pas vérifier que les résultats sont complets et que seuls des champs approuvés sont interrogés. Aucune recherche n'est effectuée ici. Pour trouver une fiche, utilisez Rechercher des fiches ci-dessus avec sa référence ou son identifiant.",
+    "La recherche dans les fiches est désactivée tant que l'Autorité d'autorisation ne peut pas vérifier que les résultats sont complets et que seuls des champs approuvés sont interrogés. Aucune recherche n'est effectuée ici. Pour trouver une fiche, utilisez Rechercher des fiches ci-dessus avec sa référence ou son identifiant.",
   "search.advanced.unavailable.FORM_PUBLICATION_PENDING":
-    "Une nouvelle version de ce formulaire a été publiée, mais elle n'est pas encore enregistrée auprès de l'autorité d'autorisation\u202f; aucun de ses champs ne peut donc faire l'objet d'une recherche d'ici là. Un concepteur du formulaire peut relancer l'enregistrement. Pour trouver une fiche, utilisez Rechercher des fiches ci-dessus avec sa référence ou son identifiant.",
+    "Une nouvelle version de ce formulaire a été publiée, mais elle n'est pas encore enregistrée auprès de l'Autorité d'autorisation\u202f; aucun de ses champs ne peut donc faire l'objet d'une recherche d'ici là. Un concepteur du formulaire peut relancer l'enregistrement. Pour trouver une fiche, utilisez Rechercher des fiches ci-dessus avec sa référence ou son identifiant.",
   "search.advanced.unavailable.other": "La recherche dans les fiches de ce formulaire n'est pas disponible. Pour trouver une fiche, utilisez Rechercher des fiches ci-dessus avec sa référence ou son identifiant.",
   "search.advanced.composeOnly":
     "Vous pouvez choisir des champs approuvés et des conditions pour voir ce qui peut être recherché, mais aucune recherche n'est effectuée tant que la recherche fiable n'est pas activée.",
@@ -87,7 +87,7 @@ export const fr = {
     "La recherche dans les fiches reste désactivée tant que les résultats ne peuvent pas être vérifiés de façon indépendante comme complets. Aucune recherche n'a été effectuée\u202f; il ne s'agit donc pas d'une liste de fiches correspondantes.",
   "search.failure.publicationPendingTitle": "Ce formulaire ne peut pas faire l'objet d'une recherche pour le moment",
   "search.failure.publicationPendingBody":
-    "Une nouvelle version de ce formulaire n'est pas encore enregistrée auprès de l'autorité d'autorisation\u202f; aucune recherche n'a donc été effectuée — il ne s'agit pas d'une liste de fiches correspondantes. Un concepteur du formulaire peut relancer l'enregistrement.",
+    "Une nouvelle version de ce formulaire n'est pas encore enregistrée auprès de l'Autorité d'autorisation\u202f; aucune recherche n'a donc été effectuée — il ne s'agit pas d'une liste de fiches correspondantes. Un concepteur du formulaire peut relancer l'enregistrement.",
   "search.failure.busyTitle": "La recherche est occupée",
   "search.failure.busyBody": "Trop de recherches vérifiées sont en cours\u202f; celle-ci n'a donc pas été lancée. Vos conditions sont conservées — réessayez dans un instant.",
   "search.failure.indexNotReadyTitle": "L'index de recherche n'est pas prêt",
@@ -127,19 +127,19 @@ export const fr = {
   "search.failure.otherBody": "La recherche n'a pas pu être effectuée. Aucun résultat n'est affiché.",
 
   "search.resultBasis.indexedEmpty":
-    "La recherche était complète pour les fiches auxquelles vous avez accès, évaluée sur le contenu que l'autorité d'autorisation a accepté en dernier pour chaque fiche.",
+    "La recherche était complète pour les fiches auxquelles vous avez accès, évaluée sur le contenu que l'Autorité d'autorisation a accepté en dernier pour chaque fiche.",
   "search.resultBasis.verifiedEmpty": "La recherche était complète et vérifiée pour les fiches auxquelles vous avez accès.",
 
   "search.field.encryptedNotSearchable": "Chiffré pour la confidentialité — recherche impossible.",
   "search.field.noLongerInForm": "Ne figure plus dans le formulaire",
   "search.field.titleNoLongerInForm": "{field} (ne figure plus dans le formulaire)",
-  "search.field.loading": "Lecture des paramètres de recherche auprès de l'autorité d'autorisation",
+  "search.field.loading": "Lecture des paramètres de recherche auprès de l'Autorité d'autorisation",
   "search.field.notAvailableTitle": "Les paramètres de recherche ne vous sont pas accessibles",
   "search.field.notAvailableBody": "Les paramètres de recherche sont affichés aux concepteurs de ce formulaire et aux administrateurs de la sécurité.",
   "search.field.intro":
-    "Les champs utilisables dans la recherche avancée sont déterminés par l'autorité d'autorisation, champ par champ, pour la dernière version publiée de ce formulaire. La recherche elle-même n'est pas encore activée.",
+    "Les champs utilisables dans la recherche avancée sont déterminés par l'Autorité d'autorisation, champ par champ, pour la dernière version publiée de ce formulaire. La recherche elle-même n'est pas encore activée.",
   "search.field.publishFirstTitle": "Publiez d'abord ce formulaire",
-  "search.field.publishFirstBody": "Seuls les champs d'une version publiée enregistrée auprès de l'autorité d'autorisation peuvent être approuvés pour la recherche.",
+  "search.field.publishFirstBody": "Seuls les champs d'une version publiée enregistrée auprès de l'Autorité d'autorisation peuvent être approuvés pour la recherche.",
   "search.field.notInVersionTitle": "Absent de la version publiée",
   "search.field.notInVersionBody": "Ce champ ne fait pas partie de la version publiée {version}. Publiez le formulaire pour l'inclure.",
   "search.field.retainedNotInLatest": "La dernière version publiée n'inclut pas ce champ.",
@@ -178,7 +178,7 @@ export const fr = {
     "La politique de protection des données de l'organisation n'autorise pas les approbations de recherche. Le propriétaire de l'organisation peut modifier ce réglage dans les paramètres de l'organisation.",
   "search.eligibility.OrganizationPolicyMissing.label": "Aucune politique de l'organisation",
   "search.eligibility.OrganizationPolicyMissing.detail":
-    "L'organisation n'a publié aucune politique de protection des données auprès de l'autorité d'autorisation\u202f; aucun champ ne peut donc être approuvé.",
+    "L'organisation n'a publié aucune politique de protection des données auprès de l'Autorité d'autorisation\u202f; aucun champ ne peut donc être approuvé.",
   "search.eligibility.ProtectionPending.label": "Modification de la protection en cours",
   "search.eligibility.ProtectionPending.detail":
     "La protection de ce champ est en cours de modification. Il ne peut pas être approuvé avant la fin de la modification et une nouvelle publication du formulaire.",
@@ -203,7 +203,7 @@ export const fr = {
   "search.approval.retainedHelp": "Les recherches trouveront la dernière valeur conservée de ce champ pour chaque fiche. Les révisions antérieures ne sont jamais interrogées.",
   "search.approval.unavailableTitle": "L'approbation n'est pas disponible dans cet environnement",
   "search.approval.unavailableBody":
-    "L'approbation d'un champ pour la recherche exige une nouvelle confirmation par clé d'accès (authentification renforcée), qui n'est pas encore disponible (PB-08). D'ici là, l'autorité d'autorisation refuse toute approbation ici.",
+    "L'approbation d'un champ pour la recherche exige une nouvelle confirmation par clé d'accès (authentification renforcée), qui n'est pas encore disponible (PB-08). D'ici là, l'Autorité d'autorisation refuse toute approbation ici.",
   "search.approval.allowedConditions": "Conditions autorisées",
   "search.approval.reference": "Référence d'approbation",
   "search.approval.referenceHelp": "Désigne la décision de gouvernance qui a approuvé la recherche dans ce champ (1 à 200 caractères).",
@@ -213,7 +213,7 @@ export const fr = {
   "search.approval.approveRetained": "Approuver les valeurs conservées",
   "search.approval.approve": "Approuver pour la recherche",
 
-  "search.searchers.loading": "Lecture des accès de recherche auprès de l'autorité d'autorisation",
+  "search.searchers.loading": "Lecture des accès de recherche auprès de l'Autorité d'autorisation",
   "search.searchers.title": "Qui peut rechercher des valeurs de champ",
   "search.searchers.titleCount": "Qui peut rechercher des valeurs de champ ({count})",
   "search.searchers.hidden": "Seuls les administrateurs de la sécurité peuvent voir ou modifier qui peut interroger les champs approuvés de ce formulaire.",
@@ -238,7 +238,7 @@ export const fr = {
   "search.exporters.title": "Qui peut exporter des fiches",
   "search.exporters.titleCount": "Qui peut exporter des fiches ({count})",
   "search.exporters.hidden": "Seuls les administrateurs de la sécurité peuvent voir ou modifier qui peut exporter les fiches de ce formulaire.",
-  "search.exporters.loading": "Lecture de l'autorisation d'exportation auprès de l'autorité d'autorisation",
+  "search.exporters.loading": "Lecture de l'autorisation d'exportation auprès de l'Autorité d'autorisation",
   "search.exporters.intro":
     "L'exportation exige cette autorisation sur chaque formulaire exporté, en plus de l'accès en lecture à chaque élément exporté. Lire, posséder ou concevoir des fiches ne permet jamais de les exporter.",
   "search.exporters.caption": "Personnes qui peuvent exporter les fiches de ce formulaire",
@@ -251,7 +251,7 @@ export const fr = {
   "search.exporters.choosePerson": "Choisissez une personne",
   "search.exporters.developmentStepUp": "Confirmer avec l'authentification renforcée réservée au développement",
   "search.exporters.developmentStepUpHelp":
-    "La modification de l'autorisation d'exportation exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement et en test locaux\u202f; ailleurs, l'autorité refuse la modification tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
+    "La modification de l'autorisation d'exportation exige une nouvelle confirmation par clé d'accès. Ce substitut synthétique n'existe qu'en développement et en test locaux\u202f; ailleurs, l'Autorité refuse la modification tant que l'authentification renforcée par clé d'accès n'est pas disponible.",
   "search.exporters.grant": "Accorder l'autorisation d'exportation",
   "search.exporters.granted": "Personne autorisée à exporter les fiches de ce formulaire qu'elle peut lire : {name}.",
   "search.exporters.revoked": "Personne qui ne peut plus exporter les fiches de ce formulaire : {name}.",
@@ -268,7 +268,7 @@ export const fr = {
   "search.approvals.adminsOnlyBody": "L'approbation de champs pour la recherche avancée relève des administrateurs de la sécurité.",
   "search.approvals.lead":
     "Choisissez quels champs Publics ou Internes en texte clair de chaque formulaire publié peuvent être utilisés dans la recherche avancée, et qui peut les interroger. L'approbation d'un champ ne donne jamais accès à des fiches : les recherches ne portent toujours que sur les fiches qu'une personne peut déjà trouver.",
-  "search.approvals.loading": "Lecture des approbations de recherche auprès de l'autorité d'autorisation",
+  "search.approvals.loading": "Lecture des approbations de recherche auprès de l'Autorité d'autorisation",
   "search.approvals.notPermittedTitle": "Les approbations de recherche ne sont pas autorisées par la politique de l'organisation",
   "search.approvals.notPermittedBody":
     "Le propriétaire de l'organisation peut autoriser les approbations de recherche pour les champs Publics ou Internes en texte clair dans les paramètres de l'organisation. D'ici là, aucun champ ne peut être approuvé.",
@@ -276,8 +276,8 @@ export const fr = {
   "search.approvals.unavailableBody":
     "L'approbation d'un champ exige une nouvelle confirmation par clé d'accès (authentification renforcée), qui n'est pas encore disponible (PB-08). Vous pouvez examiner les formulaires et leurs champs, mais toute approbation est refusée.",
   "search.approvals.formsTitle": "Formulaires publiés ({count})",
-  "search.approvals.formsCaption": "Formulaires publiés enregistrés auprès de l'autorité d'autorisation",
-  "search.approvals.formsEmpty": "Aucun formulaire publié n'est encore enregistré auprès de l'autorité d'autorisation. Les formulaires sont enregistrés lors de leur publication.",
+  "search.approvals.formsCaption": "Formulaires publiés enregistrés auprès de l'Autorité d'autorisation",
+  "search.approvals.formsEmpty": "Aucun formulaire publié n'est encore enregistré auprès de l'Autorité d'autorisation. Les formulaires sont enregistrés lors de leur publication.",
   "search.approvals.columnForm": "Formulaire",
   "search.approvals.columnVersion": "Version publiée",
   "search.approvals.columnEligible": "Peuvent être approuvés",
@@ -290,5 +290,5 @@ export const fr = {
   "search.approvals.review": "Examiner les champs",
   "search.approvals.formHeading": "{form} — version publiée {version}",
   "search.approvals.close": "Fermer",
-  "search.approvals.loadingFields": "Lecture des champs du formulaire auprès de l'autorité d'autorisation",
+  "search.approvals.loadingFields": "Lecture des champs du formulaire auprès de l'Autorité d'autorisation",
 } as const satisfies Translation<typeof en>;

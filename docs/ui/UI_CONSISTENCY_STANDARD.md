@@ -149,3 +149,7 @@ All browser tests ran on the isolated security-test stack. Playwright started it
 - manual browser-zoom review at 200 % and 400 % by a person (automated 320 px reflow covers the 400 % layout width);
 - the remaining Playwright specs (encryption, record history, restore, lifecycle, sessions and others), which exercise the same shared components but were not re-run here;
 - hosted CI workflows (not dispatched).
+
+## 6. Interface text language (added 2026-12-01, owner decision C-229)
+
+All interface text follows the permanent Canadian language standard, `docs/governance/CANADIAN_LANGUAGE_STANDARD.md`: Canadian English and Canadian French catalogue values (identical keys and parameters), the terminology of `src/frontend/packages/i18n/GLOSSARY.md`, and no spelling change to keys, codes, routes, ARIA roles or other technical identifiers. CI runs `scripts/ci/check_canadian_spelling.py` on the English catalogues.

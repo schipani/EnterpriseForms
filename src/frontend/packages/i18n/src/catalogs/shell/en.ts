@@ -34,6 +34,6 @@ export const en = {
   "shell.session.signOutUnconfirmed": "Sign-out could not be confirmed.",
   "shell.session.trySignOutAgain": "Try signing out again",
   "shell.session.expiredTitle": "Your session has ended",
-  "shell.session.expiredBody": "Sign in again to continue. Unsaved edits on this page are kept until you leave it; uploads in progress were stopped and can be resumed from the Upload Center.",
+  "shell.session.expiredBody": "Sign in again to continue. Unsaved edits on this page are kept until you leave it; uploads in progress were stopped and can be resumed from the Upload Centre.",
   "shell.session.signInAgain": "Sign in again",
 } as const satisfies Catalog;

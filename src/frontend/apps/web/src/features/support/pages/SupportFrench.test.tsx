@@ -58,7 +58,7 @@ describe("support in French", () => {
     expect(screen.getByText("Code STORE_UNAVAILABLE · identifiant de corrélation c-1")).toBeInTheDocument();
     unmount();
     render(<ErrorPanel error={new OperationError({ type: "failed", operationId: "o-2", status: 403, errorCode: "FORBIDDEN", retryable: false })} />);
-    expect(screen.getByText("L'autorité d'autorisation a refusé cette demande. Rien n'a été modifié.")).toBeInTheDocument();
+    expect(screen.getByText("L'Autorité d'autorisation a refusé cette demande. Rien n'a été modifié.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Retour au tableau de bord" })).toBeInTheDocument();
     expect(screen.getByText("Code FORBIDDEN")).toBeInTheDocument();
   });

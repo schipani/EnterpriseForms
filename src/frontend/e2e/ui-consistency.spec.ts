@@ -43,7 +43,7 @@ const pages: Array<[string, string]> = [
   ["Forms", "/app/forms"],
   ["New form", "/app/forms/new"],
   ["Activity", "/app/activity"],
-  ["Upload Center", "/app/uploads"],
+  ["Upload Centre", "/app/uploads"],
   ["Preferences", "/app/user/regional"],
   ["Organization overview", "/app/organization"],
   ["People", "/app/organization/users"],

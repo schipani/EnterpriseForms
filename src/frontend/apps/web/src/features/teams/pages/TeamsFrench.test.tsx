@@ -67,7 +67,7 @@ describe("teams in Canadian French (C14)", () => {
     expect(screen.getByRole("button", { name: "Actualiser les équipes" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Créer une équipe" })).toBeInTheDocument();
     expect(screen.getByText("Équipes (2)")).toBeInTheDocument();
-    expect(screen.getByText(/^Source : projection d'affaires des commandes d'équipe/)).toBeInTheDocument();
+    expect(screen.getByText(/^Source : projection métier des commandes d'équipe/)).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Équipes" });
     expect(within(table).getByRole("columnheader", { name: "État" })).toBeInTheDocument();
     expect(within(table).getByText("Active")).toBeInTheDocument();

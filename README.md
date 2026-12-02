@@ -20,6 +20,7 @@
 - Default to approved near-black action buttons; organization branding/color/font tokens must pass accessibility validation with manual WCAG 2.2 AA-targeted review.
 - Working sequence: Stage A Docker Level 2 security proof → Stage B complete Accused/AccusedAddress/documents workflow → PB-14 gallery + 3 representative UIs signoff before **broad screen expansion** → import/export/offboarding and remaining required features → Azure staging + independent security proof → production authorization.
 - Internal sample code/SQL/test plans remain **references**, not evidence of executing, deploying or testing a working product.
+- Human-readable product text and user-facing documentation follow the permanent Canadian language standard (owner decision C-229): Canadian English and Canadian French, with `en` and `fr` text for every new user-facing feature; technical identifiers keep their spelling. See `docs/governance/CANADIAN_LANGUAGE_STANDARD.md` and `src/frontend/packages/i18n/GLOSSARY.md`; CI runs `scripts/ci/check_canadian_spelling.py`.
 
 ## Phase 0 unresolved required engineering outputs
 
