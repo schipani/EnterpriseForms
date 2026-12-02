@@ -57,6 +57,7 @@ public sealed partial class FormDesignerHandlers
         string? blockedCode = null;
         string? blocked = null;
         ErrorReason? blockedReason = null;
+        Dictionary<Guid, FieldOption> catalogOptions;
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             definition = await scope.FindFormDefinitionAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false) ?? throw new BusinessException("NOT_FOUND", 404, "form definition not found");
@@ -92,6 +93,23 @@ public sealed partial class FormDesignerHandlers
                 blockedReason = ex.Reason;
             }
 
+            // Phase C14b (§3.6, §3.9): publication's organization-availability checks block the preview exactly as they would block publishing.
+            if (blockedCode is null)
+            {
+                try
+                {
+                    await ValidateCatalogueAvailabilityForPublicationAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
+                }
+                catch (BusinessException ex) when (ex.HttpStatusCode == 422)
+                {
+                    blockedCode = ex.ErrorCode;
+                    blocked = ex.Message;
+                    blockedReason = ex.Reason;
+                }
+            }
+
+            catalogOptions = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(o => o.FieldOptionId);
+
             snapshot = await SnapshotForPublishAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
             if (blockedCode is null && currentVersion is not null && SameAsPublished(currentVersion, snapshot.Canonical))
             {
@@ -101,11 +119,15 @@ public sealed partial class FormDesignerHandlers
         }
 
         var published = FormLayoutCodec.Parse(snapshot.Canonical);
-        var comparison = FormLayoutComparison.Compare(currentVersion is null ? null : FormLayoutCodec.Parse(currentVersion.LayoutJson), published);
+        var previous = currentVersion is null ? null : FormLayoutCodec.Parse(currentVersion.LayoutJson);
+        var comparison = FormLayoutComparison.Compare(previous, published);
         var records = await PublishRecordImpactAsync(context, definition, cancellationToken).ConfigureAwait(false);
+        // Phase C14b (D9-9b, §3.9): current organization availability annotates the compared options and adds notices (snapshots unchanged).
+        var availability = await CatalogueAvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
+        var notices = Notices(comparison).Concat(Catalogues.FormDesignerCatalogueRules.Notices(published, catalogOptions, availability)).ToList();
         // Phase C14 (AC-C14-11, OD-C14-6 A): the draft's source language and per-language completeness; missing translations never block publishing.
         return new PublishImpactResponse(formDefinitionId, draftRevision, currentVersion?.VersionNumber, nextNumber, definition.VersionBehavior, blockedCode is null, blockedCode, blocked,
-            ToResponse(comparison), Notices(comparison), records, PublishDataStatement, published.EffectiveSourceLanguage,
+            Catalogues.FormDesignerCatalogueRules.Annotate(ToResponse(comparison), [previous, published], catalogOptions, availability), notices, records, PublishDataStatement, published.EffectiveSourceLanguage,
             LayoutTranslationInventory.Completeness(published).Select(c => new TranslationCompletenessResponse(c.LanguageCode, c.TranslatedTextCount, c.TranslatableTextCount)).ToList(),
             PublishDataStatementCode, blockedReason?.ToResponse());
     }
@@ -130,7 +152,11 @@ public sealed partial class FormDesignerHandlers
 
         var (fromLayout, fromSide) = await LoadSideAsync(scope, context, formDefinitionId, fromReference, cancellationToken).ConfigureAwait(false);
         var (toLayout, toSide) = await LoadSideAsync(scope, context, formDefinitionId, toReference, cancellationToken).ConfigureAwait(false);
-        return new VersionComparisonResponse(formDefinitionId, fromSide, toSide, ToResponse(FormLayoutComparison.Compare(fromLayout, toLayout)));
+        // Phase C14b (D9-9b): options of either version that the organization disables now are annotated (OptionDisabledByOrganization).
+        var catalogOptions = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(o => o.FieldOptionId);
+        var availability = await CatalogueAvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
+        return new VersionComparisonResponse(formDefinitionId, fromSide, toSide,
+            Catalogues.FormDesignerCatalogueRules.Annotate(ToResponse(FormLayoutComparison.Compare(fromLayout, toLayout)), [fromLayout, toLayout], catalogOptions, availability));
     }
 
     private static Guid? ParseReference(string? reference, string name)

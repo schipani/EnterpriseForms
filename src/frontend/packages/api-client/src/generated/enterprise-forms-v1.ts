@@ -2074,9 +2074,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Organization regional defaults (country, IANA time zone, language, date and number presets). Any member may read; ETag carries the revision (0 = system default, never saved). */
+        /** Organization regional defaults (country, optional region, IANA time zone, language, date and number presets). Any member may read. Phase C14b: ETag carries the ORGANIZATION_DEFAULTS catalogue head revision (headRevisions lists every head a save validates against); the settings revision stays in organizationSettingRevision. */
         get: operations["GetOrganizationSettings"];
-        /** Organization owner only (Authority manage_configuration); reason required; If-Match required (428 missing, 412 stale); values validated against the typed catalog; audited as ORGANIZATION_SETTINGS_UPDATED. */
+        /** Organization owner only (Authority manage_organization_settings; the default language also manage_organization_localization). Phase C14b: an Authority-anchored ORGANIZATION_DEFAULTS head command; If-Match = that head revision (428 missing, 412 stale); expectedHeadRevisions carries the other validated heads; defaults must be enabled for the organization and the region must contain the country; optional reason; defaultRegionId absent/null keeps the stored region, the empty GUID clears it; audited as ORGANIZATION_SETTINGS_UPDATED. 409 CATALOG_POLICY_PENDING, 503 CATALOG_INTEGRITY_UNVERIFIED. */
         put: operations["UpdateOrganizationSettings"];
         post?: never;
         delete?: never;
@@ -2246,7 +2246,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The organization's availability policy of one catalogue type (REGION, COUNTRY, ADMINISTRATIVE_DIVISION, TIME_ZONE, LANGUAGE, DATE_FORMAT, NUMBER_FORMAT, LIST_OPTION with optionListId, FIELD_OPTION). OrganizationOwner only (Authority manage_organization_catalog; LANGUAGE: manage_organization_localization); FIELD_OPTION covers only forms the caller may already read and adds the count of restrictions on unreadable forms. Impact counts follow D9-4. ETag = head revision. */
+        /** The organization's availability policy of one catalogue type (REGION, COUNTRY, ADMINISTRATIVE_DIVISION, TIME_ZONE, LANGUAGE, DATE_FORMAT, NUMBER_FORMAT, LIST_OPTION with optionListId, FIELD_OPTION). OrganizationOwner only (Authority manage_organization_catalog; LANGUAGE: manage_organization_localization); FIELD_OPTION covers only forms the caller may already read and adds the count of restrictions on unreadable forms. Impact counts follow D9-4. ETag = head revision. Filters: search (key or label, case-insensitive), parentKey (region code for COUNTRY, country code for ADMINISTRATIVE_DIVISION), optionListId (required for LIST_OPTION), formDefinitionId (FIELD_OPTION; an unreadable form is 404 like a nonexistent one), status = Enabled | Disabled (omitted: all; any other value is 422 INVALID_REQUEST reason CATALOG_STATUS_FILTER_INVALID), languageCode (label language), cursor/pageSize (1..1000, default 500). FIELD_OPTION lists only options of the current published version (draft-only options cannot be restricted). */
         get: operations["GetCatalogOptionPolicies"];
         /** Enables or disables entries of one type for the organization (disabling is never deleting; stored values and snapshots are untouched). If-Match with the type's head revision (428 missing, 412 stale); Idempotency-Key required; reason required; other validated heads in expectedHeadRevisions. A configured default can be disabled only with its replacement (ORGANIZATION_DEFAULT_DISABLED); mandatory catalogues never become empty and English stays enabled (CATALOG_WOULD_BE_EMPTY); a required field may not be left without an option (REQUIRED_FIELD_WOULD_HAVE_NO_OPTION). Authority-anchored, atomic, audited. */
         put: operations["UpdateCatalogOptionPolicies"];
@@ -2268,6 +2268,40 @@ export interface paths {
         put?: never;
         /** One atomic command over several catalogue types and defaults: a list of {catalogTypeKey, entryId, isOptionEnabled}, a reason, the expected revision of every moved or validated head (expectedHeadRevisions; a stale head is 412) and optional default replacements. Idempotency-Key required. All or nothing; same refusals as the single-type update. */
         post: operations["BulkUpdateCatalogOptionPolicies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/catalog-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The lists the OrganizationOwner governs: global (seeded) lists and the organization's own lists, each with its organization configuration (list enablement, default item; no configuration = enabled, no default) and counts. OrganizationOwner only (manage_organization_catalog). ETag = ORGANIZATION_DEFAULTS head revision (the If-Match of PUT /organization/list-configurations); listOptionPolicyRevision = LIST_OPTION head. */
+        get: operations["GetCatalogLists"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/list-configurations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sets one list's organization configuration: enablement and default item (an available item of an enabled list, or none). Disabling never erases item policies or changes bound fields; new bindings of a disabled list are refused. If-Match with the ORGANIZATION_DEFAULTS head revision (428/412); Idempotency-Key required; optional reason; LIST_OPTION in expectedHeadRevisions. Authority-anchored, audited (ORGANIZATION_LIST_DEFAULT_CHANGED). */
+        put: operations["UpdateListConfiguration"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3475,6 +3509,27 @@ export interface components {
             /** Format: uuid */
             optionListId?: null | string;
         };
+        CatalogListResponse: {
+            /** Format: uuid */
+            optionListId: string;
+            optionListName: string;
+            listScope: string;
+            globalListKey: null | string;
+            /** Format: int32 */
+            itemCount: number | string;
+            isListEnabled: boolean;
+            /** Format: uuid */
+            defaultOptionListItemId: null | string;
+            /** Format: int32 */
+            boundFieldCount: number | string;
+        };
+        CatalogListsResponse: {
+            /** Format: int64 */
+            policyRevision: number | string;
+            /** Format: int64 */
+            listOptionPolicyRevision: number | string;
+            lists: components["schemas"]["CatalogListResponse"][];
+        };
         CatalogOptionPoliciesResponse: {
             catalogTypeKey: string;
             catalogVersion: string;
@@ -3522,6 +3577,10 @@ export interface components {
             formBindingCount?: null | number | string;
             /** Format: date-time */
             policyModifiedOn?: null | string;
+            optionListName?: null | string;
+            formName?: null | string;
+            fieldKey?: null | string;
+            fieldLabel?: null | string;
         };
         CatalogOptionResponse: {
             /** Format: uuid */
@@ -6566,6 +6625,17 @@ export interface components {
             /** Format: uuid */
             ownerTeamId: null | string;
             duplicateDetection: boolean;
+        };
+        UpdateListConfigurationRequest: {
+            /** Format: uuid */
+            optionListId: string;
+            isListEnabled: boolean;
+            /** Format: uuid */
+            defaultOptionListItemId: null | string;
+            reasonText?: null | string;
+            expectedHeadRevisions?: null | {
+                [key: string]: number | string;
+            };
         };
         UpdateListDependenciesRequest: {
             /** Format: uuid */
@@ -10470,6 +10540,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Precondition Failed */
             412: {
                 headers: {
@@ -10490,6 +10569,15 @@ export interface operations {
             };
             /** @description Precondition Required */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11018,6 +11106,131 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetCatalogLists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogListsResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateListConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateListConfigurationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogListsResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

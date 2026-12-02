@@ -57,9 +57,18 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 {
                     // OPT-4G1 (C-222), CLAUDE.md §4G: field path, historical option id and reason for each stored selection that is no
                     // longer available. Built only for fields in the caller's effective editable scope, which the caller can read.
+                    // Phase C14b (m2): `reason` stays literally ORGANIZATION_OPTION_DISABLED; the additive `cause` says why
+                    // (DISABLED_BY_ORGANIZATION, DESIGNER_DEACTIVATED or INCOMPATIBLE_WITH_PARENT).
                     problem.Extensions["unavailable_options"] = unavailable.UnavailableOptions
-                        .Select(o => new Dictionary<string, string>(StringComparer.Ordinal) { ["field_key"] = o.FieldPath, ["field_option_id"] = o.FieldOptionId.ToString("D"), ["reason"] = unavailable.ErrorCode })
+                        .Select(o => new Dictionary<string, string>(StringComparer.Ordinal) { ["field_key"] = o.FieldPath, ["field_option_id"] = o.FieldOptionId.ToString("D"), ["reason"] = unavailable.ErrorCode, ["cause"] = o.Cause })
                         .ToList();
+                }
+
+                if (Application.Features.FormRecords.Values.CatalogPolicyCodes.IsRetryable(ex.ErrorCode))
+                {
+                    // Phase C14b (OD-C14b-4 A, §3.7): a catalogue head the write validated against advanced or is still being applied:
+                    // nothing was committed; the client revalidates and retries.
+                    problem.Extensions["retryable"] = true;
                 }
 
                 break;

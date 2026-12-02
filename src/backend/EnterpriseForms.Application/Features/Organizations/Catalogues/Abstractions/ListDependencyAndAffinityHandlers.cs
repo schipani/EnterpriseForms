@@ -31,3 +31,15 @@ public interface IUpdateOptionAffinitiesHandler
 {
     Task<OptionAffinitiesResponse> HandleAsync(RequestContext context, UpdateOptionAffinitiesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken);
 }
+
+/// <summary><c>GET /api/v1/organization/catalog-lists</c>: the global and organization lists with their configuration (ETag = ORGANIZATION_DEFAULTS head revision).</summary>
+public interface IGetCatalogListsHandler
+{
+    Task<CatalogListsResponse> HandleAsync(RequestContext context, CancellationToken cancellationToken);
+}
+
+/// <summary><c>PUT /api/v1/organization/list-configurations</c>: one list's enablement and default item (If-Match: ORGANIZATION_DEFAULTS head).</summary>
+public interface IUpdateListConfigurationHandler
+{
+    Task<CatalogListsResponse> HandleAsync(RequestContext context, UpdateListConfigurationRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken);
+}

@@ -48,7 +48,8 @@ public sealed class ImportJobHandlers(
     ImportSourceStore sources,
     ISecurityIncidentRecorder incidents,
     TimeProvider clock,
-    ImportOptions options)
+    ImportOptions options,
+    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null)
 {
     public const int PageSize = 25;
 
@@ -259,6 +260,12 @@ public sealed class ImportJobHandlers(
         finally
         {
             CryptographicOperations.ZeroMemory(seed);
+        }
+
+        // Phase C14b (WP-0 §3.6, m5): the interpretation time zone must be enabled for the organization (server-side, not only the picker).
+        if (availabilitySource is not null)
+        {
+            Planning.ImportPlanner.RequireEnabledZone(mapping.Presets.TimeZone, await availabilitySource.GetAsync(context, cancellationToken).ConfigureAwait(false));
         }
 
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);

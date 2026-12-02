@@ -19,7 +19,7 @@ namespace EnterpriseForms.Application.Features.Exports;
 /// scope, permission and step-up is the Authority's (WP1 port); the business validates the request shape, binds the Idempotency-Key, applies the
 /// per-user open-job limit under an advisory lock and keeps job state as a hint.
 /// </summary>
-public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorizationAuthority authority, IExportRecordSource source, TimeProvider clock, ExportOptions options)
+public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorizationAuthority authority, IExportRecordSource source, TimeProvider clock, ExportOptions options, ExportTimeZoneGuard? timeZoneGuard = null)
 {
     public const int PageSize = 25;
 
@@ -34,6 +34,12 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
     {
         ArgumentNullException.ThrowIfNull(context);
         var scope = ExportScope.From(request);
+        // Phase C14b (m5): a disabled presentation zone is refused server-side (the guard is always registered in the composition root).
+        if (timeZoneGuard is not null)
+        {
+            await timeZoneGuard.RequireEnabledAsync(context, scope.TimeZone, cancellationToken).ConfigureAwait(false);
+        }
+
         var session = ExportJobLifecycle.RequireSession(context);
         AuthorityExportScopeResolution resolution;
         try
@@ -72,6 +78,12 @@ public sealed class ExportJobHandlers(IBusinessStore store, IExportAuthorization
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
         var scope = ExportScope.From(request);
+        // Phase C14b (m5): a disabled presentation zone is refused server-side (the guard is always registered in the composition root).
+        if (timeZoneGuard is not null)
+        {
+            await timeZoneGuard.RequireEnabledAsync(context, scope.TimeZone, cancellationToken).ConfigureAwait(false);
+        }
+
         var session = ExportJobLifecycle.RequireSession(context);
         var digest = scope.Digest();
         ExportJob job;

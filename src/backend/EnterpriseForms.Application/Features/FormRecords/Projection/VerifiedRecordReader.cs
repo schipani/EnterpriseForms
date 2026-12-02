@@ -77,10 +77,28 @@ public sealed record VerifiedRecord(
 
     public Task<FormRecordResponse> ToRecordResponseAsync(Guid organizationId, CancellationToken cancellationToken) => ToRecordResponseAsync(organizationId, "Verified", cancellationToken);
 
-    public async Task<FormRecordResponse> ToRecordResponseAsync(Guid organizationId, string integrityStatus, CancellationToken cancellationToken) =>
-        new(Header.FormRecordId, organizationId, Header.FormDefinitionId, IsComplete ? Header.RecordStatus : "(partial)",
-            Verification.CommittedContentRevision, Verification.CommittedOperationId, Verification.AuthorizationRevision, IsComplete, await ToValueResponsesAsync(cancellationToken).ConfigureAwait(false), integrityStatus,
-            IsComplete ? RecordGroupProjection.Build(Groups, Layout, Occurrences) : []);
+    public Task<FormRecordResponse> ToRecordResponseAsync(Guid organizationId, string integrityStatus, CancellationToken cancellationToken) =>
+        ToRecordResponseAsync(organizationId, integrityStatus, null, cancellationToken);
+
+    /// <summary>
+    /// Phase C14b (WP-0 §3.6, m3, M4): with <paramref name="availability"/>, each released option value of a field inside the caller's
+    /// projection carries its current <c>availabilityStatus</c>; the types whose head could not be verified carry no status and are listed
+    /// in <c>catalogIntegrityUnverifiedTypes</c>. Stored values are returned unchanged either way.
+    /// </summary>
+    public async Task<FormRecordResponse> ToRecordResponseAsync(Guid organizationId, string integrityStatus, OptionAvailability? availability, CancellationToken cancellationToken)
+    {
+        var values = await ToValueResponsesAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string>? unverified = null;
+        if (availability is { IsOrganizationScoped: true })
+        {
+            values = RecordAvailabilityProjection.Annotate(this, values, availability);
+            unverified = RecordAvailabilityProjection.UnverifiedTypes(this, availability) is { Count: > 0 } types ? types : null;
+        }
+
+        return new(Header.FormRecordId, organizationId, Header.FormDefinitionId, IsComplete ? Header.RecordStatus : "(partial)",
+            Verification.CommittedContentRevision, Verification.CommittedOperationId, Verification.AuthorizationRevision, IsComplete, values, integrityStatus,
+            IsComplete ? RecordGroupProjection.Build(Groups, Layout, Occurrences) : [], unverified);
+    }
 }
 
 /// <summary>Occurrence lists of a record for the wire: every repeating section placed in the layout (empty lists included, so a client knows the group key) plus any section no longer placed that still holds entries.</summary>
@@ -105,8 +123,19 @@ public static class RecordGroupProjection
 /// authority VerifyRecordProjection (complete leaf index, every signature, root, gate, archive receipt) → release only
 /// the authorized subset. Local candidate_state, owner columns, share and link rows are never consulted.
 /// </summary>
-public sealed class VerifiedRecordReader(IBusinessStore store, IAuthorizationAuthorityClient authority, RecordCandidateStager stager, Encryption.IFieldEncryptionService encryption, SecurityOperations.Incidents.ISecurityIncidentRecorder incidents)
+public sealed class VerifiedRecordReader(IBusinessStore store, IAuthorizationAuthorityClient authority, RecordCandidateStager stager, Encryption.IFieldEncryptionService encryption, SecurityOperations.Incidents.ISecurityIncidentRecorder incidents, IOptionAvailabilitySource? availabilitySource = null)
 {
+    /// <summary>
+    /// Phase C14b (WP-0 §3.6, §3.7.3): the organization's effective option availability for this request (one batched head read). The
+    /// write paths validate against it and fence their content commit with its head revisions; the projections report statuses from it.
+    /// Without a configured source (unit fixtures) it is designer deactivation only.
+    /// </summary>
+    public Task<OptionAvailability> AvailabilityAsync(RequestContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return availabilitySource is null ? Task.FromResult(OptionAvailability.DesignerOnly) : availabilitySource.GetAsync(context, cancellationToken);
+    }
+
     /// <summary>Verified read; the layout is the edit layout for <see cref="ProtectedAction.Edit"/> and the view layout otherwise (Phase C9).</summary>
     public Task<VerifiedRecord> ReadAsync(RequestContext context, Guid formRecordId, ProtectedAction action, CancellationToken cancellationToken) =>
         ReadCoreAsync(context, formRecordId, action, action == ProtectedAction.Edit ? RecordLayoutPurpose.Edit : RecordLayoutPurpose.View, null, cancellationToken);

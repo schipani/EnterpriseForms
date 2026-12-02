@@ -44,6 +44,22 @@ public static class OrganizationCatalogErrorCodes
     /// <summary>422 (delta review M9): a translation in, or a form source language set to, a language the organization disabled.</summary>
     public const string LanguageDisabledByOrganization = "LANGUAGE_DISABLED_BY_ORGANIZATION";
 
+    /// <summary>422 (WP-A2 rule): English is the translation fallback of every form and cannot be disabled (§4G, WP-0 §3.10).</summary>
+    public const string FallbackLanguageRequired = "FALLBACK_LANGUAGE_REQUIRED";
+
+    /// <summary>422 (WP-A2 rule): the organization's default region does not contain its default country.</summary>
+    public const string DefaultRegionMismatch = "DEFAULT_REGION_MISMATCH";
+
+    /// <summary>422 (WP-A2 rule): a policy names a catalogue entry through a reference that does not match its catalogue type.</summary>
+    public const string PolicyReferenceInvalid = "POLICY_REFERENCE_INVALID";
+
+    /// <summary>422: an entry id is unknown, of another organization, or (FIELD_OPTION) of a form the caller may not read — one code for all (no existence signal).</summary>
+    public const string CatalogEntryUnavailable = "CATALOG_ENTRY_UNAVAILABLE";
+
+    /// <summary>422: the request changes nothing (every entry already has the requested state).</summary>
+    public const string CatalogNoChange = "CATALOG_NO_CHANGE";
+
+
     /// <summary>The HTTP status of each code.</summary>
     public static IReadOnlyDictionary<string, int> HttpStatusByCode { get; } = new Dictionary<string, int>(StringComparer.Ordinal)
     {
@@ -57,5 +73,10 @@ public static class OrganizationCatalogErrorCodes
         [ListDisabledByOrganization] = 422,
         [CatalogPolicyPending] = 409,
         [LanguageDisabledByOrganization] = 422,
+        [FallbackLanguageRequired] = 422,
+        [DefaultRegionMismatch] = 422,
+        [PolicyReferenceInvalid] = 422,
+        [CatalogEntryUnavailable] = 422,
+        [CatalogNoChange] = 422,
     };
 }

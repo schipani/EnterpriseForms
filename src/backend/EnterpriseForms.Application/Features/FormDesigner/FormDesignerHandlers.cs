@@ -25,7 +25,8 @@ namespace EnterpriseForms.Application.Features.FormDesigner;
 /// <param name="fieldSearchPolicy">C-188 BF-1: the Authority's configuration view of the form (pending publication, registered version), used
 /// by registration status and recovery; optional so hosts and tests without it keep working (those two operations then answer 503).</param>
 /// <param name="faults">Testing-only fault seam (C-188 BF-1 publication checkpoints); <see cref="NoWriteFaults"/> elsewhere.</param>
-public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, AuthorityCommandAwaiter awaiter, TimeProvider clock, FormRecords.Encryption.IFieldEncryptionService encryption, IFieldSearchPolicyAuthority? fieldSearchPolicy = null, IWriteFaultInjector? faults = null, FormPublicationAbandonmentAttestor? abandonmentAttestor = null)
+public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, AuthorityCommandAwaiter awaiter, TimeProvider clock, FormRecords.Encryption.IFieldEncryptionService encryption, IFieldSearchPolicyAuthority? fieldSearchPolicy = null, IWriteFaultInjector? faults = null, FormPublicationAbandonmentAttestor? abandonmentAttestor = null,
+    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null, Organizations.Catalogues.Reference.IReferenceCatalogSnapshotProvider? referenceCatalog = null)
 {
     [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$")]
     private static partial Regex KeyPattern();
@@ -182,6 +183,13 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         }
 
         var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.DesignForm), cancellationToken).ConfigureAwait(false);
+        if (decision.Allowed && !string.Equals(sourceLanguage, FormLanguages.English, StringComparison.Ordinal))
+        {
+            // Phase C14b (M9): a new form's source language cannot be a language the organization disabled.
+            Catalogues.FormDesignerCatalogueRules.RequireTranslationLanguages(new Dictionary<(string, string), string>(), new Dictionary<(string, string), string>(), null, sourceLanguage,
+                await CatalogueAvailabilityAsync(context, cancellationToken).ConfigureAwait(false));
+        }
+
         if (!decision.Allowed)
         {
             throw new BusinessException("FORBIDDEN", 403, "designer role required");
@@ -380,12 +388,16 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         if (request.FieldDataType == FieldDataTypes.Option && request.OptionListId is { } optionListId)
         {
             // Bind a shared list: copy its items (stable ids of their own) so published versions and stored values never depend on later list edits.
-            if (await scope.FindOptionListAsync(context.OrganizationId, optionListId, cancellationToken).ConfigureAwait(false) is not { LifecycleStatus: "Active" })
+            // Phase C14b (OD-C14b-2/3 A): a global list is read from the verified reference snapshot (never the live rows); a list the
+            // organization disabled cannot be newly bound (m11). Existing bindings are unaffected.
+            var global = await GlobalListAsync(optionListId, cancellationToken).ConfigureAwait(false);
+            if (global is null && await scope.FindOptionListAsync(context.OrganizationId, optionListId, cancellationToken).ConfigureAwait(false) is not { LifecycleStatus: "Active" })
             {
                 throw new BusinessException("NOT_FOUND", 404, "option list not found");
             }
 
-            var items = await scope.GetOptionListItemsAsync(optionListId, cancellationToken).ConfigureAwait(false);
+            Catalogues.FormDesignerCatalogueRules.RequireListBindable(optionListId, await CatalogueAvailabilityAsync(context, cancellationToken).ConfigureAwait(false));
+            var items = global is { } globalList ? globalList.Items : await scope.GetOptionListItemsAsync(optionListId, cancellationToken).ConfigureAwait(false);
             if (items.Count == 0)
             {
                 throw new BusinessException("INVALID_REQUEST", 422, "the option list has no items") { Reason = ErrorReason.Of("OPTION_LIST_EMPTY") };
@@ -1196,8 +1208,10 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             throw new BusinessException("INVALID_REQUEST", 422, "this field does not use a shared option list") { Reason = ErrorReason.Of("FIELD_NOT_LIST_BOUND") };
         }
 
-        var list = await scope.FindOptionListAsync(context.OrganizationId, listId, cancellationToken).ConfigureAwait(false) ?? throw new BusinessException("NOT_FOUND", 404, "option list not found");
-        var items = await scope.GetOptionListItemsAsync(list.OptionListId, cancellationToken).ConfigureAwait(false);
+        // Phase C14b: a global list syncs from the verified reference snapshot (a newly seeded subdivision reaches the field only this way).
+        var global = await GlobalListAsync(listId, cancellationToken).ConfigureAwait(false);
+        var list = global?.List ?? await scope.FindOptionListAsync(context.OrganizationId, listId, cancellationToken).ConfigureAwait(false) ?? throw new BusinessException("NOT_FOUND", 404, "option list not found");
+        var items = global?.Items ?? await scope.GetOptionListItemsAsync(list.OptionListId, cancellationToken).ConfigureAwait(false);
         var existing = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).Where(o => o.FieldDefinitionId == fieldDefinitionId).ToList();
         var added = new List<string>();
         var relabeled = new List<string>();
@@ -1249,10 +1263,23 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
         // Phase C14: request input is read with NFC normalization of v3 texts; v1/v2 input is upgraded to v3 (normalized) before it is stored.
         var layout = FormLayoutCodec.ToCurrentVersion(FormLayoutCodec.ParseInput(request.LayoutJson));
-        var canonical = CanonicalCurrent(layout);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         await ValidateLayoutReferencesAsync(scope, context, formDefinitionId, layout, cancellationToken, draftSave: true).ConfigureAwait(false);
         var draft = await scope.FindDraftAsync(formDefinitionId, cancellationToken).ConfigureAwait(false);
+        // Phase C14b (M9, §3.4): translations and the source language against the organization's enabled languages (retained ones never
+        // block), then the seeded names of newly placed global-list dropdowns are copied into the draft's option translations.
+        var availability = await CatalogueAvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
+        var stored = draft is null ? null : FormLayoutCodec.Parse(draft.LayoutJson);
+        Catalogues.FormDesignerCatalogueRules.RequireTranslationLanguages(Catalogues.FormDesignerCatalogueRules.TranslationTexts(stored), Catalogues.FormDesignerCatalogueRules.TranslationTexts(layout),
+            stored?.EffectiveSourceLanguage, layout.EffectiveSourceLanguage, availability);
+        if (stored is not null || layout.Elements.Any())
+        {
+            var catalogFields = (await scope.GetFieldDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).ToDictionary(f => f.FieldDefinitionId);
+            var catalogOptions = (await scope.GetFieldOptionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false)).GroupBy(o => o.FieldDefinitionId).ToDictionary(g => g.Key, g => g.ToList());
+            layout = await SeedGlobalListTranslationsAsync(stored ?? layout with { Sections = [] }, layout, catalogFields, catalogOptions, availability, cancellationToken).ConfigureAwait(false);
+        }
+
+        var canonical = CanonicalCurrent(layout);
         var now = clock.GetUtcNow();
         if (draft is null)
         {
@@ -1311,6 +1338,8 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         {
             throw new BusinessException("LAYOUT_INVALID", 422, "a published version needs at least one element") { Reason = ErrorReason.Of("LAYOUT_EMPTY") };
         }
+
+        await ValidateCatalogueAvailabilityForPublicationAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
 
         // Snapshot: an element without its own label takes the catalog name as it is now, so the immutable version never
         // changes when the catalog name is edited later. Phase C9 M2: the publish-impact preview uses the same snapshot.

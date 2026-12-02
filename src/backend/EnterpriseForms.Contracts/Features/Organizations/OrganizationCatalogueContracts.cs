@@ -181,6 +181,9 @@ public sealed record CatalogOptionsResponse(
 /// discover, never value counts of Confidential or Restricted fields; <see cref="CatalogOptionPoliciesResponse.ImpactCountsAreApproximate"/>).
 /// <see cref="FormDefinitionId"/>/<see cref="FieldDefinitionId"/> only for <c>FIELD_OPTION</c> entries of forms the caller may already read;
 /// <see cref="OptionListId"/> only for <c>LIST_OPTION</c>.
+/// Phase C14b additive (PG-044 needs): <see cref="OptionListName"/> (LIST_OPTION: the list's name); <see cref="FormName"/>,
+/// <see cref="FieldKey"/> and <see cref="FieldLabel"/> (FIELD_OPTION only, forms the caller may already read; the label is the current
+/// published version's source-language label). Form name translations are not served here.
 /// </summary>
 public sealed record CatalogOptionPolicyResponse(
     Guid CatalogOptionId,
@@ -198,7 +201,11 @@ public sealed record CatalogOptionPolicyResponse(
     int? RecordReferenceCount = null,
     int? PreferenceReferenceCount = null,
     int? FormBindingCount = null,
-    DateTimeOffset? PolicyModifiedOn = null);
+    DateTimeOffset? PolicyModifiedOn = null,
+    string? OptionListName = null,
+    string? FormName = null,
+    string? FieldKey = null,
+    string? FieldLabel = null);
 
 /// <summary>
 /// A page of an organization's policy entries for one catalogue type. <see cref="PolicyRevision"/> is the head revision, also served as
@@ -323,3 +330,33 @@ public sealed record OptionAffinityEntryRequest(Guid CatalogOptionId, string? Co
 /// other heads validated against (M6).
 /// </summary>
 public sealed record UpdateOptionAffinitiesRequest(string CatalogTypeKey, IReadOnlyList<OptionAffinityEntryRequest> Affinities, string ReasonText, IReadOnlyDictionary<string, long>? ExpectedHeadRevisions = null);
+
+/// <summary>
+/// One list the OrganizationOwner governs (PG-044 "organization lists"): a global (seeded) list or one of the organization's own lists, with
+/// the organization's configuration (<c>organization_list_configurations</c>: list-level enablement and default item; no row = enabled, no
+/// default). <see cref="BoundFieldCount"/> counts fields of forms with a current published version whose options were copied from this list.
+/// </summary>
+public sealed record CatalogListResponse(
+    Guid OptionListId,
+    string OptionListName,
+    string ListScope,
+    string? GlobalListKey,
+    int ItemCount,
+    bool IsListEnabled,
+    Guid? DefaultOptionListItemId,
+    int BoundFieldCount);
+
+/// <summary>
+/// <c>GET /organization/catalog-lists</c>: every list the organization governs. <see cref="PolicyRevision"/> is the
+/// <c>ORGANIZATION_DEFAULTS</c> head revision (the ETag and the If-Match of <c>PUT /organization/list-configurations</c>);
+/// <see cref="ListOptionPolicyRevision"/> the <c>LIST_OPTION</c> head revision (item availability, <c>…/catalog-options/LIST_OPTION/policies</c>).
+/// </summary>
+public sealed record CatalogListsResponse(long PolicyRevision, long ListOptionPolicyRevision, IReadOnlyList<CatalogListResponse> Lists);
+
+/// <summary>
+/// <c>PUT /organization/list-configurations</c> (If-Match: <c>ORGANIZATION_DEFAULTS</c> head revision; Idempotency-Key required): sets one list's
+/// enablement and default item. <see cref="DefaultOptionListItemId"/> null keeps no default; it must be an available item of the list (a disabled
+/// list or item cannot be the default). Disabling a list hides it from pickers and new bindings but never erases per-item policies or changes
+/// fields already bound. <see cref="ReasonText"/> optional plain text; <see cref="ExpectedHeadRevisions"/> the other validated heads (LIST_OPTION; M6).
+/// </summary>
+public sealed record UpdateListConfigurationRequest(Guid OptionListId, bool IsListEnabled, Guid? DefaultOptionListItemId, string? ReasonText = null, IReadOnlyDictionary<string, long>? ExpectedHeadRevisions = null);
