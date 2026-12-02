@@ -9,8 +9,8 @@
     },
     {
       "path": "CLAUDE.md",
-      "sha256": "a4b93735875baf5220a7dd4595e8de0fe7865398d1239ad20d6a56e9bdf488c9",
-      "bytes": 288275
+      "sha256": "1307eac1a2f5c3e286efd3d12d923aecc11cda8020d2f31acfdfd65a78ca2a61",
+      "bytes": 288479
     },
     {
       "path": "ENTERPRISE_SECURITY_REDUNDANCY_AUDIT.md",
@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "40c46df6ef8210bf12a78fcec1371ccb147c33ced5cbd852e2ba6eabc52a738a",
-      "bytes": 22555
+      "sha256": "80f555f7794506888f85579b76c9a9efb11557271a89656c647fc0106596a1f7",
+      "bytes": 22660
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -309,13 +309,13 @@
     },
     {
       "path": "docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md",
-      "sha256": "322cff947aa11ba5258a844039f7230deaa7ac57eb8c611eaad369d2e8c1ac38",
-      "bytes": 69685
+      "sha256": "dff0b4d9f873f36a6bfaa5611d28bc5d4edd252fef6b7b835668db47d0574136",
+      "bytes": 122007
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
-      "sha256": "1bc59f8f65b9a0923030247ca762d63d14c1ce347915e739632df2483ebca419",
-      "bytes": 115792
+      "sha256": "5c47ab39a8e55d1d336533437fdadb95badf1988b680787592bce271b89bdfa5",
+      "bytes": 116881
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -579,8 +579,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "3a9a7730644504b75c2912c40ffd1414893a8b3232e6a6f6217d5208bbe4396e",
-      "bytes": 420651
+      "sha256": "99f553a7598664409ed6b2e82b4d48ea7525c89c8fb6a505540c135fa9dece15",
+      "bytes": 425771
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -654,8 +654,8 @@
     },
     {
       "path": "docs/governance/CANADIAN_LANGUAGE_STANDARD.md",
-      "sha256": "5920db2666db9c658250c53eee7b2ee41bfb814a6d76e3116b303a559c935c2c",
-      "bytes": 12148
+      "sha256": "632bbe3ae6571099dc23beba8179674546f324a53bff87f58d4e7e3c443145be",
+      "bytes": 15007
     },
     {
       "path": "docs/governance/PB12_RELEASE_EVIDENCE_SCHEMA.json",
@@ -674,8 +674,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "b05814a8007cbc3bfab3dc7f0c721279adf6dfa4eb3e5b07a5306d227d442453",
-      "bytes": 63467
+      "sha256": "66ffd787430151db7fc41baa04395e8b3f9101bdcae5bc8f5292ef94bb2ebbbf",
+      "bytes": 66149
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",
