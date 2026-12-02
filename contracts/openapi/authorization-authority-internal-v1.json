@@ -9754,13 +9754,13 @@
             "type": "boolean",
             "default": false
           },
-          "defaults": {
+          "initial_organization_defaults": {
             "oneOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/OrganizationOnboardingDefaults"
+                "$ref": "#/components/schemas/OrganizationOnboardingInitialDefaults"
               }
             ]
           }
@@ -9980,56 +9980,6 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
-          }
-        }
-      },
-      "OrganizationOnboardingDefaults": {
-        "required": [
-          "country_code",
-          "region_id",
-          "iana_time_zone_id",
-          "language_code",
-          "date_format_preset_key",
-          "number_format_preset_key"
-        ],
-        "type": "object",
-        "properties": {
-          "country_code": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "region_id": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "iana_time_zone_id": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "language_code": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "date_format_preset_key": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "number_format_preset_key": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -10283,6 +10233,41 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "OrganizationOnboardingInitialDefaults": {
+        "required": [
+          "default_country_code",
+          "default_region_id",
+          "default_iana_time_zone_id",
+          "default_language_code",
+          "default_date_format_preset_key",
+          "default_number_format_preset_key"
+        ],
+        "type": "object",
+        "properties": {
+          "default_country_code": {
+            "type": "string"
+          },
+          "default_region_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "default_iana_time_zone_id": {
+            "type": "string"
+          },
+          "default_language_code": {
+            "type": "string"
+          },
+          "default_date_format_preset_key": {
+            "type": "string"
+          },
+          "default_number_format_preset_key": {
+            "type": "string"
           }
         }
       },
