@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AuthorityDbContext))]
-    [Migration("20261202122453_AuthorityC14bOrganizationCatalogueHeads")]
+    [Migration("20261202124648_AuthorityC14bOrganizationCatalogueHeads")]
     partial class AuthorityC14bOrganizationCatalogueHeads
     {
         /// <inheritdoc />
@@ -2999,6 +2999,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")
                         .HasColumnName("identity_issuer_uri");
+
+                    b.Property<string>("InitialOrganizationDefaultsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("initial_organization_defaults_json");
 
                     b.Property<Guid?>("InitializedByPlatformOperatorId")
                         .HasColumnType("uuid")

@@ -12,6 +12,13 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddColumn<string>(
+                name: "initial_organization_defaults_json",
+                schema: "authority",
+                table: "organization_onboarding_requests",
+                type: "text",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
                 name: "catalog_policy_fence_json",
                 schema: "authority",
                 table: "content_change_operations",
@@ -352,6 +359,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
             migrationBuilder.DropTable(
                 name: "organization_catalog_commands",
                 schema: "authority");
+
+            migrationBuilder.DropColumn(
+                name: "initial_organization_defaults_json",
+                schema: "authority",
+                table: "organization_onboarding_requests");
 
             migrationBuilder.DropColumn(
                 name: "catalog_policy_fence_json",

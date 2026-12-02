@@ -37,6 +37,9 @@ public sealed class OrganizationOnboardingRequest
     /// <summary>The canonical statement both approving operators sign (stored as text, never jsonb, so its digest is stable).</summary>
     public string OnboardingStatementJson { get; set; } = string.Empty;
 
+    /// <summary>Phase C14b (OD-C14b-8): canonical JSON of the explicit country and derived defaults (part of the frozen statement), or null.</summary>
+    public string? InitialOrganizationDefaultsJson { get; set; }
+
     public byte[] OnboardingStatementSha256 { get; set; } = [];
 
     /// <summary>Provider key name the custody step must create (org-&lt;id&gt;-row-integrity-v1).</summary>

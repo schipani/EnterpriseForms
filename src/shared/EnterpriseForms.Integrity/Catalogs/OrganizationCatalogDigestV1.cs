@@ -95,7 +95,7 @@ public sealed record OrganizationCatalogBodyV1(
 
 /// <summary>
 /// Phase C14b: canonical digest <c>organization-catalog/v1</c> of one organization catalogue head (design §3.7; G21 §4.3.2/§4.10
-/// encoding rules; normative description in <c>docs/dynamic-forms/organization-catalog-format.md</c>; vectors in
+/// encoding rules; independent Python reference <c>scripts/integrity/organization_catalog_v1.py</c>; vectors in
 /// <c>trust_authority/organization-catalog-v1.test-vectors.json</c>). Computed identically by the Authority (which holds the head) and
 /// by the business (which recomputes it over its stored rows on every lookup and every validating save). Ids, flags, sort orders and
 /// codes only — never display text. Unkeyed: the anchor is the Authority-held value. Every malformed body is refused
