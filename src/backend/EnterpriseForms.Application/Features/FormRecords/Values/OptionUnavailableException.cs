@@ -1,4 +1,5 @@
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Organizations;
 
 namespace EnterpriseForms.Application.Features.FormRecords.Values;
@@ -16,22 +17,18 @@ public sealed record UnavailableOptionReference(string FieldPath, Guid FieldOpti
     public static UnavailableOptionReference For(string fieldPath, Domain.Features.FormDefinitions.FieldOption option, CatalogAvailabilityStatus status)
     {
         ArgumentNullException.ThrowIfNull(option);
-        return new UnavailableOptionReference(fieldPath, option.FieldOptionId, option.OptionKey, OptionUnavailableCauses.Of(status));
+        return new UnavailableOptionReference(fieldPath, option.FieldOptionId, option.OptionKey, OptionUnavailableCauseCodes.Of(status));
     }
 }
 
-/// <summary>Phase C14b (m2): the <c>cause</c> of an <c>unavailable_options</c> entry (stable identifiers).</summary>
-public static class OptionUnavailableCauses
+/// <summary>Phase C14b (m2): the <c>cause</c> of an <c>unavailable_options</c> entry for an effective status (codes: <see cref="OptionUnavailableCauses"/>).</summary>
+public static class OptionUnavailableCauseCodes
 {
-    public const string DisabledByOrganization = "DISABLED_BY_ORGANIZATION";
-    public const string DesignerDeactivated = "DESIGNER_DEACTIVATED";
-    public const string IncompatibleWithParent = "INCOMPATIBLE_WITH_PARENT";
-
     public static string Of(CatalogAvailabilityStatus status) => status switch
     {
-        CatalogAvailabilityStatus.DisabledByOrganization => DisabledByOrganization,
-        CatalogAvailabilityStatus.IncompatibleWithParent => IncompatibleWithParent,
-        _ => DesignerDeactivated,
+        CatalogAvailabilityStatus.DisabledByOrganization => OptionUnavailableCauses.DisabledByOrganization,
+        CatalogAvailabilityStatus.IncompatibleWithParent => OptionUnavailableCauses.IncompatibleWithParent,
+        _ => OptionUnavailableCauses.DesignerDeactivated,
     };
 }
 

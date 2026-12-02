@@ -392,7 +392,12 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         {
             try
             {
-                return await RecordCandidateStager.CatalogFenced(() => authority.CommitContentChangeAsync(context.ToDelegatedUser(), operationId, new CommitContentChangeRequest(context.OrganizationId, formRecordId, staged.Items), cancellationToken)).ConfigureAwait(false);
+                return await RecordCandidateStager.CatalogFenced(() => authority.CommitContentChangeAsync(context.ToDelegatedUser(), operationId, new CommitContentChangeRequest(context.OrganizationId, formRecordId, staged.Items), cancellationToken), abandonOnPolicyChanged: true).ConfigureAwait(false);
+            }
+            catch (RecordCandidateStager.CatalogFenceAbandonedException)
+            {
+                // Phase C14b (OD-C14b-4 A): the earlier attempt was validated against a catalogue head that has since advanced; the Authority
+                // refused (and aborted) it. This request validated again against the current state above, so its own operation follows.
             }
             catch (AuthorityClientException ex) when (IsAbandonedOperation(ex.ErrorCode))
             {

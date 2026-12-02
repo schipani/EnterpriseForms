@@ -1,20 +1,21 @@
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
+using EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions;
 using EnterpriseForms.Domain.Features.FormDefinitions;
 using EnterpriseForms.Domain.Features.Organizations;
 
 namespace EnterpriseForms.Application.Features.FormRecords.Values;
 
-/// <summary>How a catalogue head was observed for one validation (Phase C14b, WP-0 §3.7.3).</summary>
+/// <summary>How a catalogue head was observed (fixtures of <see cref="OptionAvailability.ForOrganization"/>; WP-0 §3.7.3).</summary>
 public enum CatalogHeadVerification
 {
-    /// <summary>The organization's headed rows reproduce the Authority's committed digest: the state the fence names.</summary>
+    /// <summary>The organization's headed rows reproduce the digest the Authority designates; the head is finalized.</summary>
     Verified,
 
     /// <summary>
     /// The head is <c>Committed</c> but not <c>Finalized</c> and the rows still reproduce the previous digest (the last finalized state):
-    /// readable (reads serve the last finalized state), but a validating write refuses with <c>CATALOG_POLICY_PENDING</c> (§3.7.2).
+    /// readable, but a fence or a business-only check refuses with <c>CATALOG_POLICY_PENDING</c> (§3.7.2).
     /// </summary>
     Pending,
 
@@ -22,71 +23,52 @@ public enum CatalogHeadVerification
     Unverified,
 }
 
-/// <summary>One head observed by a validation: its key, the committed revision a fence would name, and how it verified.</summary>
+/// <summary>One head of a fixture state: its key, the committed revision a fence names, and how it verified.</summary>
 public sealed record CatalogHeadObservation(string HeadKey, long HeadRevision, CatalogHeadVerification Verification);
 
 /// <summary>
 /// Phase C14b (WP-0 §3.2, §3.4, §3.6, §3.7.3): the effective option availability of one organization, as the one OPT-4G1 validator
-/// (<see cref="FieldValueCodec"/>, <c>CandidateBuilder</c>, <c>SharedFieldWriteBuilder</c>) and the record projections consume it.
-/// Immutable; built once per request (or import step) from the verified catalogue state. Effective availability of a field option =
-/// designer-active AND not disabled by a <c>FIELD_OPTION</c> overlay AND (list-bound) its list item available (globally active and not
-/// disabled by a <c>LIST_OPTION</c> policy) AND, for a dependent field, compatible with its parent through the relational list
-/// dependencies (global plus the organization's own, minus disabled items). An overlay only narrows: nothing here can make a
-/// designer-deactivated option available (OD-C14b-9 (c)). Stored values are never changed by anything here.
+/// (<see cref="FieldValueCodec"/>, <c>CandidateBuilder</c>, <c>SharedFieldWriteBuilder</c>), the import validation, the designer checks and
+/// the record projections consume it. A thin adapter over the verified <see cref="IOrganizationCatalogState"/> of lane L-BE-CAT's
+/// effective-availability provider (one batched head read per request): effective availability of a field option = designer-active AND not
+/// disabled by a <c>FIELD_OPTION</c> overlay AND (list-bound) its list item available AND, for a dependent field, a child of the parent's
+/// list item under the effective dependencies. An overlay only narrows (OD-C14b-9 (c)); stored values are never changed by anything here.
 /// </summary>
 public sealed class OptionAvailability
 {
-    private static readonly IReadOnlySet<Guid> NoIds = new HashSet<Guid>();
+    /// <summary>Every head a write path, designer check or import of this lane consults (one batched read; never OPTION_AFFINITY).</summary>
+    public static readonly IReadOnlyList<string> ConsultedHeads =
+        [CatalogTypeKeys.FieldOption, CatalogTypeKeys.ListOption, CatalogHeadKeys.ListDependency, CatalogHeadKeys.OrganizationDefaults, CatalogTypeKeys.Language, CatalogTypeKeys.TimeZone];
 
-    private readonly IReadOnlySet<Guid> disabledFieldOptionIds;
-    private readonly IReadOnlySet<Guid> unavailableListItemIds;
-    private readonly IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> childItemsByParentItem;
-    private readonly IReadOnlySet<Guid> disabledOptionListIds;
-    private readonly IReadOnlySet<string> disabledLanguageCodes;
-    private readonly IReadOnlySet<string> disabledTimeZoneIds;
-    private readonly IReadOnlyDictionary<string, CatalogHeadObservation> heads;
+    private readonly IOrganizationCatalogState? state;
 
-    private OptionAvailability(
-        IReadOnlySet<Guid> disabledFieldOptionIds,
-        IReadOnlySet<Guid> unavailableListItemIds,
-        IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> childItemsByParentItem,
-        IReadOnlySet<Guid> disabledOptionListIds,
-        IReadOnlySet<string> disabledLanguageCodes,
-        IReadOnlySet<string> disabledTimeZoneIds,
-        IReadOnlyDictionary<string, CatalogHeadObservation> heads,
-        bool organizationScoped)
-    {
-        this.disabledFieldOptionIds = disabledFieldOptionIds;
-        this.unavailableListItemIds = unavailableListItemIds;
-        this.childItemsByParentItem = childItemsByParentItem;
-        this.disabledOptionListIds = disabledOptionListIds;
-        this.disabledLanguageCodes = disabledLanguageCodes;
-        this.disabledTimeZoneIds = disabledTimeZoneIds;
-        this.heads = heads;
-        IsOrganizationScoped = organizationScoped;
-    }
+    private OptionAvailability(IOrganizationCatalogState? state) => this.state = state;
 
     /// <summary>
-    /// Designer deactivation only (the pre-C14b OPT-4G1 behaviour): no organization policy, no relational dependency, no fence. Used by
-    /// unit fixtures and by the paths that copy rows verbatim; every user write path passes the organization's availability (a source
-    /// scan test pins that), so this is never the effective availability of a user write.
+    /// Designer deactivation only (the pre-C14b OPT-4G1 behaviour): no organization policy, no relational dependency, no fence. Used by unit
+    /// fixtures and when no availability source is configured; every user write path in the composed application receives the
+    /// organization's availability (the composition registers the source; a source scan test pins that every write call site passes it).
     /// </summary>
-    public static OptionAvailability DesignerOnly { get; } = new(NoIds, NoIds, new Dictionary<Guid, IReadOnlySet<Guid>>(), NoIds,
-        new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, CatalogHeadObservation>(StringComparer.Ordinal), organizationScoped: false);
+    public static OptionAvailability DesignerOnly { get; } = new(null);
 
-    /// <summary>Whether this availability was built for an organization (false only for <see cref="DesignerOnly"/>).</summary>
-    public bool IsOrganizationScoped { get; }
+    /// <summary>Whether this availability is an organization's (false only for <see cref="DesignerOnly"/>).</summary>
+    public bool IsOrganizationScoped => state is not null;
 
-    /// <summary>The heads observed (one per head key).</summary>
-    public IReadOnlyCollection<CatalogHeadObservation> Heads => heads.Values.ToList();
+    /// <summary>The adapter over a verified organization state (production path).</summary>
+    public static OptionAvailability FromState(IOrganizationCatalogState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return new OptionAvailability(state);
+    }
 
+    /// <summary>A fixture state (tests): the same semantics as the provider's state, from explicit sets.</summary>
     /// <param name="disabledFieldOptionIds"><c>FIELD_OPTION</c> overlay rows with <c>is_option_enabled = false</c>.</param>
-    /// <param name="unavailableListItemIds">List items not available to the organization: globally inactive (global lists) or disabled by a <c>LIST_OPTION</c> policy.</param>
+    /// <param name="unavailableListItemIds">List items globally inactive or disabled by a <c>LIST_OPTION</c> policy.</param>
     /// <param name="dependencyEdges">Every effective dependency edge (global plus the organization's own), parent list item → child list item.</param>
-    /// <param name="disabledOptionListIds">Lists the organization disabled (<c>organization_list_configurations.is_list_enabled = false</c>).</param>
-    /// <param name="disabledLanguageCodes">Languages disabled by a <c>LANGUAGE</c> policy (BCP 47 codes).</param>
-    /// <param name="disabledTimeZoneIds">IANA zones disabled by a <c>TIME_ZONE</c> policy, or not in the verified reference catalogue.</param>
-    /// <param name="heads">The heads observed, one per head key.</param>
+    /// <param name="disabledOptionListIds">Lists the organization disabled (<c>is_list_enabled = false</c>).</param>
+    /// <param name="disabledLanguageCodes">Languages disabled by a <c>LANGUAGE</c> policy.</param>
+    /// <param name="disabledTimeZoneIds">IANA zones disabled by a <c>TIME_ZONE</c> policy.</param>
+    /// <param name="heads">The heads, one per head key; a key not listed is unverified.</param>
     public static OptionAvailability ForOrganization(
         IEnumerable<Guid> disabledFieldOptionIds,
         IEnumerable<Guid> unavailableListItemIds,
@@ -94,43 +76,26 @@ public sealed class OptionAvailability
         IEnumerable<Guid> disabledOptionListIds,
         IEnumerable<string> disabledLanguageCodes,
         IEnumerable<string> disabledTimeZoneIds,
-        IEnumerable<CatalogHeadObservation> heads)
-    {
-        ArgumentNullException.ThrowIfNull(disabledFieldOptionIds);
-        ArgumentNullException.ThrowIfNull(unavailableListItemIds);
-        ArgumentNullException.ThrowIfNull(dependencyEdges);
-        ArgumentNullException.ThrowIfNull(disabledOptionListIds);
-        ArgumentNullException.ThrowIfNull(disabledLanguageCodes);
-        ArgumentNullException.ThrowIfNull(disabledTimeZoneIds);
-        ArgumentNullException.ThrowIfNull(heads);
-        var unavailable = unavailableListItemIds.ToHashSet();
-        // "minus disabled ones" (§3.4): an edge whose parent or child item is unavailable allows nothing.
-        var children = dependencyEdges
-            .Where(e => !unavailable.Contains(e.ParentOptionListItemId) && !unavailable.Contains(e.ChildOptionListItemId))
-            .GroupBy(e => e.ParentOptionListItemId)
-            .ToDictionary(g => g.Key, g => (IReadOnlySet<Guid>)g.Select(e => e.ChildOptionListItemId).ToHashSet());
-        var observed = new Dictionary<string, CatalogHeadObservation>(StringComparer.Ordinal);
-        foreach (var head in heads)
-        {
-            if (!CatalogHeadKeys.IsKnown(head.HeadKey) || !observed.TryAdd(head.HeadKey, head))
-            {
-                throw new ArgumentException("each head is observed once and must be a known head key", nameof(heads));
-            }
-        }
+        IEnumerable<CatalogHeadObservation> heads) =>
+        new(new FixtureCatalogState(disabledFieldOptionIds, unavailableListItemIds, dependencyEdges, disabledOptionListIds, disabledLanguageCodes, disabledTimeZoneIds, heads));
 
-        return new OptionAvailability(disabledFieldOptionIds.ToHashSet(), unavailable, children, disabledOptionListIds.ToHashSet(),
-            disabledLanguageCodes.ToHashSet(StringComparer.Ordinal), disabledTimeZoneIds.ToHashSet(StringComparer.Ordinal), observed, organizationScoped: true);
-    }
-
-    /// <summary>
-    /// The availability of a field option without the parent check (designer deactivation wins as the reported reason, then the
-    /// organization's narrowing).
-    /// </summary>
+    /// <summary>The availability of a field option without the parent check (designer deactivation wins as the reported reason).</summary>
     public CatalogAvailabilityStatus StatusOf(FieldOption option)
     {
         ArgumentNullException.ThrowIfNull(option);
-        var listItemAvailable = option.OptionListItemId is not { } item || !unavailableListItemIds.Contains(item);
-        return CatalogAvailabilityRules.Resolve(globallyActive: true, organizationEnabled: !disabledFieldOptionIds.Contains(option.FieldOptionId), designerActive: option.IsActive, listItemAvailable: listItemAvailable);
+        if (state is null)
+        {
+            return option.IsActive ? CatalogAvailabilityStatus.Available : CatalogAvailabilityStatus.DeactivatedByDesigner;
+        }
+
+        var resolution = state.ResolveFieldOption(new FieldOptionAvailabilityRequest(option.FieldOptionId, option.IsActive, option.OptionListItemId));
+        if (resolution.IntegrityUnverified)
+        {
+            // A write never gets here (it required the heads first); a read omits the status of an unverified type (m3).
+            throw new BusinessException(CatalogPolicyCodes.IntegrityUnverified, 503, "this organization catalogue could not be verified; nothing that depends on it was changed");
+        }
+
+        return resolution.Status;
     }
 
     /// <summary>Whether a new selection of <paramref name="option"/> is allowed (parent compatibility is checked separately).</summary>
@@ -138,82 +103,83 @@ public sealed class OptionAvailability
 
     /// <summary>
     /// Relational dependent selection (§3.4): the child option is allowed for the parent's stored option when both are list-bound and the
-    /// effective dependencies (global plus the organization's, minus unavailable items) contain the edge. A missing parent selection or an
-    /// unbound option allows nothing (fail closed).
+    /// effective dependencies (global plus the organization's) contain the edge. A missing parent selection or an unbound option allows
+    /// nothing (fail closed). Without an organization (designer only) nothing is relationally constrained.
     /// </summary>
     public bool IsCompatibleWithParent(FieldOption child, FieldOption? parent)
     {
         ArgumentNullException.ThrowIfNull(child);
-        return parent?.OptionListItemId is { } parentItem && child.OptionListItemId is { } childItem
-               && childItemsByParentItem.TryGetValue(parentItem, out var allowed) && allowed.Contains(childItem);
+        if (state is null)
+        {
+            return true;
+        }
+
+        return parent?.OptionListItemId is { } parentItem && child.OptionListItemId is { } childItem && state.IsDependencyAllowed(parentItem, childItem);
     }
 
+    /// <summary>Whether any effective dependency maps an item of the parent list to an item of the child list (publish-time binding check, §3.4).</summary>
+    public bool HasDependencyMap(Guid parentOptionListId, Guid childOptionListId) => state is null || state.HasDependencyMap(parentOptionListId, childOptionListId);
+
     /// <summary>Whether the organization keeps the list enabled for new bindings (§3.2, m11).</summary>
-    public bool IsListEnabled(Guid optionListId) => !disabledOptionListIds.Contains(optionListId);
+    public bool IsListEnabled(Guid optionListId) => state is null || state.IsListEnabled(optionListId);
 
     /// <summary>Whether the language may be newly used (translations, source language; M9). <c>en</c> is always enabled.</summary>
-    public bool IsLanguageEnabled(string languageCode) => string.Equals(languageCode, "en", StringComparison.Ordinal) || !disabledLanguageCodes.Contains(languageCode);
+    public bool IsLanguageEnabled(string languageCode) =>
+        state is null || string.Equals(languageCode, "en", StringComparison.Ordinal) || state.ResolveReferenceEntry(CatalogTypeKeys.Language, languageCode).IsAvailable;
 
     /// <summary>Whether the IANA zone may be used for a new interpretation (imports, m5).</summary>
-    public bool IsTimeZoneEnabled(string ianaTimeZoneId) => !disabledTimeZoneIds.Contains(ianaTimeZoneId);
+    public bool IsTimeZoneEnabled(string ianaTimeZoneId) => state is null || state.ResolveReferenceEntry(CatalogTypeKeys.TimeZone, ianaTimeZoneId).IsAvailable;
 
-    /// <summary>Whether a read may report availability statuses of this head's type (m3: verified or pending, never unverified).</summary>
-    public bool IsReadable(string headKey) => !IsOrganizationScoped || (heads.TryGetValue(headKey, out var head) && head.Verification != CatalogHeadVerification.Unverified);
+    /// <summary>Whether a read may report availability statuses of this head's type (m3: verified, never unverified).</summary>
+    public bool IsReadable(string headKey) => state is null || state.IsVerified(headKey);
 
     /// <summary>Head keys whose availability could not be verified for a read (m3: statuses of these types are omitted).</summary>
     public IReadOnlyList<string> UnverifiedTypes(params string[] headKeys) =>
-        IsOrganizationScoped ? headKeys.Where(k => !IsReadable(k)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList() : [];
+        state is null ? [] : headKeys.Where(k => !state.IsVerified(k)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
 
     /// <summary>
-    /// Fails a validating save closed unless every named head verified at its committed revision: an unverified head refuses with
-    /// <c>CATALOG_INTEGRITY_UNVERIFIED</c> (503), a head committed but not finalized with <c>CATALOG_POLICY_PENDING</c> (409, retryable).
-    /// Business-only checks (m-2) call this as well, so they refuse while a head they validate against is pending.
+    /// A validating write (record content, import) needs these heads verified and its validation current: <c>CATALOG_INTEGRITY_UNVERIFIED</c>
+    /// (503) for an unverified head, <c>CATALOG_POLICY_PENDING</c> (409, retryable) when the rows are still the previous state of a head the
+    /// Authority already committed (such a commit would be fenced out anyway).
     /// </summary>
     public void RequireCurrent(params string[] headKeys)
     {
         ArgumentNullException.ThrowIfNull(headKeys);
-        if (!IsOrganizationScoped)
+        if (state is not null && headKeys.Length > 0)
         {
-            return;
-        }
-
-        foreach (var key in headKeys)
-        {
-            if (!heads.TryGetValue(key, out var head) || head.Verification == CatalogHeadVerification.Unverified)
-            {
-                throw new BusinessException(CatalogPolicyCodes.IntegrityUnverified, 503, "this organization catalogue could not be verified; nothing that depends on it was changed");
-            }
-        }
-
-        if (headKeys.Any(k => heads[k].Verification == CatalogHeadVerification.Pending))
-        {
-            throw new BusinessException(CatalogPolicyCodes.PolicyPending, 409, "another change to these available options is still being applied; try again shortly");
+            _ = state.Fence(headKeys);
         }
     }
 
     /// <summary>
-    /// The commit fence of a record content commit or an import execution commit (OD-C14b-4 A; §3.7.3): the committed revisions of the
-    /// named heads, each required current (<see cref="RequireCurrent"/>). Empty for <see cref="DesignerOnly"/>.
+    /// The business-only checks (re-review m-2: designer translations and source language, list binding, publication defaults): unverified
+    /// fails closed (503); a head Committed but not Finalized refuses with <c>CATALOG_POLICY_PENDING</c> (409, retryable).
+    /// </summary>
+    public void RequireSettled(params string[] headKeys)
+    {
+        ArgumentNullException.ThrowIfNull(headKeys);
+        if (state is not null && headKeys.Length > 0)
+        {
+            state.RequireSettledForBusinessOnlyCheck(headKeys);
+        }
+    }
+
+    /// <summary>
+    /// The commit fence of a record content commit or an import execution commit (OD-C14b-4 A; §3.7.3): the committed revisions of the named
+    /// heads (each required current, as <see cref="RequireCurrent"/>). Empty for <see cref="DesignerOnly"/>. Never OPTION_AFFINITY.
     /// </summary>
     public IReadOnlyList<CatalogPolicyFenceEntry> Fence(params string[] headKeys)
     {
         ArgumentNullException.ThrowIfNull(headKeys);
-        if (!IsOrganizationScoped || headKeys.Length == 0)
-        {
-            return [];
-        }
-
-        var keys = headKeys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        RequireCurrent(keys);
-        return keys.Select(k => new CatalogPolicyFenceEntry(k, heads[k].HeadRevision)).ToList();
+        return state is null || headKeys.Length == 0 ? [] : state.Fence(headKeys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
     }
 
     /// <summary>
-    /// The fence set of a record write over this form (§3.7.3, M5): <c>FIELD_OPTION</c> and <c>LIST_OPTION</c> when the form has a
-    /// dropdown field, plus <c>LIST_DEPENDENCY</c> when a field declares a relational <c>optionDependency</c>. Never <c>OPTION_AFFINITY</c>.
+    /// The fence set of a record write over a form (§3.7.3, M5): <c>FIELD_OPTION</c> and <c>LIST_OPTION</c> when the form has a dropdown
+    /// field, plus <c>LIST_DEPENDENCY</c> when a field declares a relational <c>optionDependency</c>. Never <c>OPTION_AFFINITY</c>.
     /// </summary>
     public static string[] RecordFenceHeads(bool hasOptionField, bool hasDependentField) =>
-        !hasOptionField ? [] : hasDependentField ? [CatalogTypeKeys.FieldOption, CatalogTypeKeys.ListOption, CatalogHeadKeys.ListDependency] : [CatalogTypeKeys.FieldOption, CatalogTypeKeys.ListOption];
+        !hasOptionField ? [] : hasDependentField ? [.. CatalogFenceSets.DependentOptionFields] : [.. CatalogFenceSets.OptionFields];
 
     /// <summary>The record fence heads of a write over <paramref name="fields"/> with <paramref name="layout"/> (any dropdown field of the form, placed or carried).</summary>
     public static string[] RecordFenceHeads(FormLayout layout, IEnumerable<FieldDefinition> fields)
@@ -225,6 +191,121 @@ public sealed class OptionAvailability
 
     /// <summary>The commit fence of a record write over <paramref name="fields"/> with <paramref name="layout"/> (§3.7.3).</summary>
     public IReadOnlyList<CatalogPolicyFenceEntry> RecordFence(FormLayout layout, IEnumerable<FieldDefinition> fields) => Fence(RecordFenceHeads(layout, fields));
+
+    /// <summary>A fixture <see cref="IOrganizationCatalogState"/> with the provider's semantics (tests of the write paths).</summary>
+    private sealed class FixtureCatalogState : IOrganizationCatalogState
+    {
+        private readonly HashSet<Guid> disabledFieldOptionIds;
+        private readonly HashSet<Guid> unavailableListItemIds;
+        private readonly HashSet<(Guid, Guid)> edges;
+        private readonly HashSet<Guid> disabledOptionListIds;
+        private readonly HashSet<string> disabledLanguageCodes;
+        private readonly HashSet<string> disabledTimeZoneIds;
+        private readonly Dictionary<string, CatalogHeadObservation> heads;
+
+        public FixtureCatalogState(IEnumerable<Guid> disabledFieldOptionIds, IEnumerable<Guid> unavailableListItemIds, IEnumerable<(Guid, Guid)> dependencyEdges, IEnumerable<Guid> disabledOptionListIds,
+            IEnumerable<string> disabledLanguageCodes, IEnumerable<string> disabledTimeZoneIds, IEnumerable<CatalogHeadObservation> heads)
+        {
+            this.disabledFieldOptionIds = [.. disabledFieldOptionIds];
+            this.unavailableListItemIds = [.. unavailableListItemIds];
+            edges = [.. dependencyEdges];
+            this.disabledOptionListIds = [.. disabledOptionListIds];
+            this.disabledLanguageCodes = new HashSet<string>(disabledLanguageCodes, StringComparer.Ordinal);
+            this.disabledTimeZoneIds = new HashSet<string>(disabledTimeZoneIds, StringComparer.Ordinal);
+            this.heads = heads.ToDictionary(h => h.HeadKey, StringComparer.Ordinal);
+        }
+
+        public Guid OrganizationId => Guid.Empty;
+
+        public string CatalogVersion => "fixture";
+
+        public IReadOnlyCollection<string> VerifiedHeadKeys => heads.Values.Where(h => h.Verification != CatalogHeadVerification.Unverified).Select(h => h.HeadKey).ToList();
+
+        public IReadOnlyCollection<string> UnverifiedHeadKeys => CatalogHeadKeys.All.Where(k => !IsVerified(k)).ToList();
+
+        public bool IsVerified(string headKey) => heads.TryGetValue(headKey, out var head) && head.Verification != CatalogHeadVerification.Unverified;
+
+        public long HeadRevision(string headKey) => IsVerified(headKey) ? heads[headKey].HeadRevision : throw Unverified();
+
+        public bool IsCommittedNotFinalized(string headKey) => heads.TryGetValue(headKey, out var head) && head.Verification == CatalogHeadVerification.Pending;
+
+        public void RequireVerified(params string[] headKeys)
+        {
+            if (headKeys.Any(k => !IsVerified(k)))
+            {
+                throw Unverified();
+            }
+        }
+
+        public void RequireSettledForBusinessOnlyCheck(params string[] headKeys)
+        {
+            RequireVerified(headKeys);
+            if (headKeys.Any(IsCommittedNotFinalized))
+            {
+                throw Pending();
+            }
+        }
+
+        public IReadOnlyList<CatalogPolicyFenceEntry> Fence(IEnumerable<string> headKeys)
+        {
+            var keys = headKeys.ToArray();
+            RequireSettledForBusinessOnlyCheck(keys); // fixture heads are pending only while their rows are the previous state
+            return keys.Select(k => new CatalogPolicyFenceEntry(k, heads[k].HeadRevision)).ToList();
+        }
+
+        public OptionAvailabilityResolution ResolveFieldOption(FieldOptionAvailabilityRequest request)
+        {
+            if (!IsVerified(CatalogTypeKeys.FieldOption) || (request.OptionListItemId is not null && !IsVerified(CatalogTypeKeys.ListOption)))
+            {
+                return new OptionAvailabilityResolution(CatalogAvailabilityStatus.DisabledByOrganization, OptionUnavailabilityCause.None, true, CatalogTypeKeys.FieldOption);
+            }
+
+            if (!request.IsDesignerActive)
+            {
+                return new OptionAvailabilityResolution(CatalogAvailabilityStatus.DeactivatedByDesigner, OptionUnavailabilityCause.DesignerDeactivated);
+            }
+
+            if (disabledFieldOptionIds.Contains(request.FieldOptionId) || (request.OptionListItemId is { } item && unavailableListItemIds.Contains(item)))
+            {
+                return new OptionAvailabilityResolution(CatalogAvailabilityStatus.DisabledByOrganization, OptionUnavailabilityCause.DisabledByOrganization);
+            }
+
+            return request.ParentOptionListItemId is { } parent && (request.OptionListItemId is not { } child || !edges.Contains((parent, child)))
+                ? new OptionAvailabilityResolution(CatalogAvailabilityStatus.IncompatibleWithParent, OptionUnavailabilityCause.IncompatibleWithParent)
+                : new OptionAvailabilityResolution(CatalogAvailabilityStatus.Available, OptionUnavailabilityCause.None);
+        }
+
+        public OptionAvailabilityResolution ResolveListItem(Guid optionListItemId) => unavailableListItemIds.Contains(optionListItemId)
+            ? new OptionAvailabilityResolution(CatalogAvailabilityStatus.DisabledByOrganization, OptionUnavailabilityCause.DisabledByOrganization)
+            : new OptionAvailabilityResolution(CatalogAvailabilityStatus.Available, OptionUnavailabilityCause.None);
+
+        public bool IsDependencyAllowed(Guid parentOptionListItemId, Guid childOptionListItemId) => edges.Contains((parentOptionListItemId, childOptionListItemId));
+
+        public IReadOnlyList<Guid> AllowedChildren(Guid parentOptionListItemId) => edges.Where(e => e.Item1 == parentOptionListItemId).Select(e => e.Item2).ToList();
+
+        public bool HasDependencyMap(Guid parentOptionListId, Guid childOptionListId) => false;
+
+        public bool IsListEnabled(Guid optionListId) => !disabledOptionListIds.Contains(optionListId);
+
+        public Guid? ListDefaultItemId(Guid optionListId) => null;
+
+        public OptionAvailabilityResolution ResolveReferenceEntry(string catalogTypeKey, string naturalKey)
+        {
+            var disabled = catalogTypeKey switch
+            {
+                CatalogTypeKeys.Language => disabledLanguageCodes.Contains(naturalKey),
+                CatalogTypeKeys.TimeZone => disabledTimeZoneIds.Contains(naturalKey),
+                _ => false,
+            };
+            return disabled
+                ? new OptionAvailabilityResolution(CatalogAvailabilityStatus.DisabledByOrganization, OptionUnavailabilityCause.DisabledByOrganization)
+                : new OptionAvailabilityResolution(CatalogAvailabilityStatus.Available, OptionUnavailabilityCause.None);
+        }
+
+        private static BusinessException Unverified() => new(CatalogPolicyCodes.IntegrityUnverified, 503, "this organization catalogue could not be verified");
+
+        private static BusinessException Pending() => new(CatalogPolicyCodes.PolicyPending, 409, "another change to these available options is still being applied; try again shortly");
+    }
 }
 
 /// <summary>

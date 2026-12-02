@@ -16,6 +16,9 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
 {
     public sealed record CandidateInput(FormRecordRevision Header, IReadOnlyList<ISignedContentRow> Rows);
 
+    /// <summary>Phase C14b: an earlier attempt's operation was refused by the catalogue fence at commit and is abandoned (internal signal).</summary>
+    public sealed class CatalogFenceAbandonedException(Exception inner) : Exception("the earlier operation was validated against an older catalogue policy", inner);
+
     /// <param name="currentItems">The verified current snapshot, which the Authority binds to its accepted head (share-scoped writes pass it; otherwise it is read here, R-53).</param>
     /// <param name="preserveSchemaVersions">Share-scoped writes copy rows verbatim, so each keeps the signed schema version it was accepted under (D15).</param>
     /// <param name="catalogFence">
@@ -106,12 +109,18 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
     /// 409 <c>CATALOG_POLICY_CHANGED</c> (revalidate against the new state and retry); a blocked or missing head fails the write closed
     /// with 503 <c>CATALOG_INTEGRITY_UNVERIFIED</c>. Nothing was committed in either case.
     /// </summary>
-    public static async Task<T> CatalogFenced<T>(Func<Task<T>> call)
+    /// <param name="abandonOnPolicyChanged">True for the commit of an EARLIER attempt's staged operation: a fence refusal means that operation
+    /// is abandoned (<see cref="CatalogFenceAbandonedException"/>) and the caller continues with its own, freshly validated operation.</param>
+    public static async Task<T> CatalogFenced<T>(Func<Task<T>> call, bool abandonOnPolicyChanged = false)
     {
         ArgumentNullException.ThrowIfNull(call);
         try
         {
             return await call().ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.PolicyChanged && abandonOnPolicyChanged)
+        {
+            throw new CatalogFenceAbandonedException(ex);
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.PolicyChanged)
         {
