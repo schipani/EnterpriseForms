@@ -16,7 +16,8 @@ const MAX_RETRIES = 3;
  * applied while it was validated. They are retryable BY THE CALLER (`retryable` stays true) but never automatically: replaying the same
  * Idempotency-Key would reproduce the aborted operation, so the page resubmits as a new request with a new key.
  */
-const CALLER_RETRY_ONLY_CODES = new Set(["CATALOG_POLICY_CHANGED", "CATALOG_POLICY_PENDING"]);
+// CATALOG_INTEGRITY_UNVERIFIED (503) is fail-closed, not transient (review N-2): replaying it with the same key cannot change the answer.
+const CALLER_RETRY_ONLY_CODES = new Set(["CATALOG_POLICY_CHANGED", "CATALOG_POLICY_PENDING", "CATALOG_INTEGRITY_UNVERIFIED"]);
 
 /**
  * Executes scheduled operations with same-origin credentials. Runs identically inside the Dedicated Web Worker and in

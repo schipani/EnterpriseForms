@@ -1,5 +1,5 @@
-import { useApi, type AppRuntime } from "@enterpriseforms/app-runtime";
-import type { CatalogOptionResponse, CatalogOptionsResponse, DateFormatCatalogResponse, LanguageCatalogResponse, NumberFormatCatalogResponse, TimeZoneCatalogResponse } from "@enterpriseforms/api-client";
+import { useApi, useSession, type AppRuntime } from "@enterpriseforms/app-runtime";
+import type { CatalogOptionResponse, CatalogOptionsResponse, CountryCatalogResponse, DateFormatCatalogResponse, LanguageCatalogResponse, NumberFormatCatalogResponse, TimeZoneCatalogResponse } from "@enterpriseforms/api-client";
 import type { CatalogPickerOption, FormattingAvailability } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 
@@ -13,13 +13,13 @@ import { useQuery } from "@tanstack/react-query";
  * ≤ 321 zones, 10 languages, 6 date and 7 number presets).
  */
 
-export type CatalogKind = "timeZones" | "languages" | "dateFormats" | "numberFormats";
+export type CatalogKind = "timeZones" | "languages" | "dateFormats" | "numberFormats" | "countries";
 
-type CatalogResponse = TimeZoneCatalogResponse | LanguageCatalogResponse | DateFormatCatalogResponse | NumberFormatCatalogResponse;
+type CatalogResponse = TimeZoneCatalogResponse | LanguageCatalogResponse | DateFormatCatalogResponse | NumberFormatCatalogResponse | CountryCatalogResponse;
 
 type Api = AppRuntime["api"];
 
-const ENDPOINT = { timeZones: "catalog.timeZones", languages: "catalog.languages", dateFormats: "catalog.dateFormats", numberFormats: "catalog.numberFormats" } as const;
+const ENDPOINT = { timeZones: "catalog.timeZones", languages: "catalog.languages", dateFormats: "catalog.dateFormats", numberFormats: "catalog.numberFormats", countries: "catalog.countries" } as const;
 
 /** At most this many follow-up pages are read (a safety bound; the catalogues fit in a few pages). */
 const MAX_PAGES = 40;
@@ -36,15 +36,32 @@ export async function readWholeCatalog<T extends CatalogResponse>(api: Api, firs
   return { ...first, effectiveOptions: options, nextCursor: cursor };
 }
 
-/** Query keys of the catalogue reads (shared with the app shell's formatting sync). */
-export const CATALOG_QUERY_KEYS: Record<CatalogKind, readonly unknown[]> = {
-  timeZones: ["catalog", "time-zones", "organization"],
-  languages: ["catalog", "languages"],
-  dateFormats: ["catalog", "date-formats"],
-  numberFormats: ["catalog", "number-formats"],
-};
+const KEY_NAMES: Record<CatalogKind, string> = { timeZones: "time-zones", languages: "languages", dateFormats: "date-formats", numberFormats: "number-formats", countries: "countries" };
 
-export type CatalogResponseOf<K extends CatalogKind> = K extends "timeZones" ? TimeZoneCatalogResponse : K extends "languages" ? LanguageCatalogResponse : K extends "dateFormats" ? DateFormatCatalogResponse : NumberFormatCatalogResponse;
+/**
+ * The ONE query key of a whole catalogue (review M-7, design §8): every reader of a catalogue uses `useCatalog`, so a key always
+ * holds the same shape (every page) with the same freshness, and the key names the active organization so nothing is shared
+ * across organizations. The organization's policy revision is part of the response (`policyRevision`), not of this key: the key of
+ * the read that discovers the revision cannot contain it; reads that depend on a revision put it in their own keys, and every
+ * refusal that reports a changed or pending policy invalidates `["catalog"]`.
+ */
+export function catalogQueryKey(kind: CatalogKind, organizationId: string | null | undefined): readonly unknown[] {
+  return ["catalog", organizationId ?? "none", KEY_NAMES[kind]];
+}
+
+/** Catalogue freshness: organization-governed, so never cached forever (review M-7); every write revalidates server-side anyway. */
+export const CATALOG_STALE_TIME = 60_000;
+
+/** The active organization of the session, or null (outside a session provider, e.g. a component test). */
+export function useActiveOrganizationId(): string | null {
+  try {
+    return useSession().session?.organizationId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export type CatalogResponseOf<K extends CatalogKind> = K extends "timeZones" ? TimeZoneCatalogResponse : K extends "languages" ? LanguageCatalogResponse : K extends "dateFormats" ? DateFormatCatalogResponse : K extends "countries" ? CountryCatalogResponse : NumberFormatCatalogResponse;
 
 async function readFirst(api: Api, kind: CatalogKind, signal?: AbortSignal): Promise<CatalogResponse> {
   switch (kind) {
@@ -54,6 +71,8 @@ async function readFirst(api: Api, kind: CatalogKind, signal?: AbortSignal): Pro
       return (await api.regional.languages(signal)).result;
     case "dateFormats":
       return (await api.regional.dateFormats(signal)).result;
+    case "countries":
+      return (await api.regional.countries(signal)).result;
     default:
       return (await api.regional.numberFormats(signal)).result;
   }
@@ -62,10 +81,11 @@ async function readFirst(api: Api, kind: CatalogKind, signal?: AbortSignal): Pro
 /** One catalogue (whole, all pages) as a React Query read. Every write revalidates server-side; the cache is advisory only. */
 export function useCatalog<K extends CatalogKind>(kind: K, options: { enabled?: boolean } = {}) {
   const api = useApi();
+  const organizationId = useActiveOrganizationId();
   return useQuery<CatalogResponseOf<K>>({
-    queryKey: CATALOG_QUERY_KEYS[kind],
+    queryKey: catalogQueryKey(kind, organizationId),
     queryFn: async ({ signal }) => (await readWholeCatalog(api, await readFirst(api, kind, signal), kind, signal)) as CatalogResponseOf<K>,
-    staleTime: 60_000,
+    staleTime: CATALOG_STALE_TIME,
     enabled: options.enabled ?? true,
   });
 }

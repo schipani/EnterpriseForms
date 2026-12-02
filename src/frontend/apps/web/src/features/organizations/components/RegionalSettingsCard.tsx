@@ -10,6 +10,7 @@ import { ORGANIZATION_DEFAULTS_HEAD, useCatalogueApi, type CatalogOptionResponse
 import { useText } from "../i18n";
 import { CatalogWriteProblem } from "./catalogues/CatalogWriteProblem";
 import { availabilityText, useOrganizationKey } from "./catalogues/catalogText";
+import { CATALOG_STALE_TIME, useCatalog } from "../../user-preferences";
 
 type Draft = { country: string; zone: string; language: string; date: string; number: string; region: string | null };
 
@@ -46,14 +47,15 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
   const queryClient = useQueryClient();
   const canManage = session.hasCapability("organization.manage");
   const settings = useQuery({ queryKey: ["organization", "settings"], queryFn: () => api.regional.settings().then((r) => r.result) });
-  const countries = useQuery({ queryKey: ["catalog", "countries"], queryFn: () => api.regional.countries().then((r) => r.result), staleTime: Infinity });
-  // The server orders zones by the organization's country tier (organizationContext); the client never re-sorts (WP-0 §3.5).
-  const zones = useQuery({ queryKey: ["catalog", "time-zones", "organization"], queryFn: () => api.regional.timeZones(true).then((r) => r.result), staleTime: Infinity });
-  const languages = useQuery({ queryKey: ["catalog", "languages"], queryFn: () => api.regional.languages().then((r) => r.result), staleTime: Infinity });
-  const dates = useQuery({ queryKey: ["catalog", "date-formats"], queryFn: () => api.regional.dateFormats().then((r) => r.result), staleTime: Infinity });
-  const numbers = useQuery({ queryKey: ["catalog", "number-formats"], queryFn: () => api.regional.numberFormats().then((r) => r.result), staleTime: Infinity });
+  // Review M-7: one query path per catalogue key (whole catalogue, organization in the key, finite freshness), shared with every
+  // other reader. The server orders zones by the organization's country tier (organizationContext); the client never re-sorts.
+  const countries = useCatalog("countries");
+  const zones = useCatalog("timeZones");
+  const languages = useCatalog("languages");
+  const dates = useCatalog("dateFormats");
+  const numbers = useCatalog("numberFormats");
   // Regions are new in C14b: an older server or a failure leaves the card usable without the region picker.
-  const regions = useQuery({ queryKey: ["catalog", "regions", organization, language], queryFn: ({ signal }) => catalogueApi.lookup("REGION", { languageCode: language }, signal), staleTime: Infinity, retry: false, enabled: area === "regional" });
+  const regions = useQuery({ queryKey: ["catalog", organization, "regions", language], queryFn: ({ signal }) => catalogueApi.lookup("REGION", { languageCode: language }, signal), staleTime: CATALOG_STALE_TIME, retry: false, enabled: area === "regional" });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reason, setReason] = useState("");
   const [saved, setSaved] = useState(false);

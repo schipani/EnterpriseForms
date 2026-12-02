@@ -85,10 +85,12 @@ export const fr = {
   "userPreferences.availability.setting.dateFormat": "format de date et d'heure",
   "userPreferences.availability.setting.numberFormat": "format de nombre",
   "userPreferences.availability.setting.language": "langue",
-  "userPreferences.availability.explicitDisabled": "Votre organisation a désactivé ce paramètre ({setting}). Il reste enregistré et la valeur par défaut de l'organisation est utilisée entre-temps. Choisissez-en un autre pour enregistrer des modifications.",
+  "userPreferences.availability.explicitDisabled": "Votre organisation a désactivé la valeur que vous aviez choisie ({setting}). Elle reste enregistrée ; la valeur par défaut de l'organisation est utilisée entre-temps. Choisissez-en une autre pour enregistrer des modifications.",
   "userPreferences.availability.browserDisabled": "Le paramètre de votre navigateur ({setting}) n'est pas offert dans votre organisation ; la valeur par défaut de l'organisation est donc utilisée. Votre choix de suivre le navigateur reste enregistré.",
   "userPreferences.availability.blocked": "Choisissez une option disponible : votre organisation a désactivé celle qui est enregistrée.",
   "userPreferences.availability.pending": "Votre organisation applique une modification des options offertes. Réessayez dans un instant.",
   "userPreferences.availability.retry": "Réessayer",
   "userPreferences.availability.storedValue": "Choix enregistré",
+  "userPreferences.availability.otherPage": "Votre organisation a désactivé la valeur que vous aviez choisie sur une autre page ({setting}). Chaque enregistrement la comprend ; rien ne peut donc être enregistré ici tant qu'elle n'est pas remplacée sur cette page.",
+  "userPreferences.availability.otherPageLink": "Ouvrir la page {page}",
 } as const satisfies Translation<typeof en>;

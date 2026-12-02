@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
+import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -17,6 +18,10 @@ const regional = { preferences: vi.fn(), updatePreferences: vi.fn(), timeZones: 
 vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
   useApi: () => ({ regional }),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }));
 
 const { RegionalPreferencesCard } = await import("./RegionalPreferencesCard");
@@ -140,8 +145,35 @@ describe("personal settings under organization availability (§4G)", () => {
     const spanish = await screen.findByRole("radio", { name: /Español/ });
     expect(spanish).toBeDisabled();
     expect(screen.getByText(/Désactivé par l'organisation/)).toBeInTheDocument();
-    expect(screen.getByText(/Votre organisation a désactivé ce paramètre \(langue\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Votre organisation a désactivé la valeur que vous aviez choisie \(langue\)/)).toBeInTheDocument();
     const result = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(result.violations.map((violation) => violation.id)).toEqual([]);
+  });
+
+  it("M-1: a disabled value held on the OTHER page is shown here, named, with a link, and blocks the save visibly", async () => {
+    const user = userEvent.setup();
+    regional.preferences.mockResolvedValue({ result: preferences({ languagePreferenceMode: "Explicit", languageCode: "es", languageAvailabilityStatus: "DisabledByOrganization" }) });
+    renderCard("regional");
+    expect(await screen.findByText(/Your organization has disabled the language you chose on another page/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Language" })).toHaveAttribute("href", "/app/user/language");
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+    expect(regional.updatePreferences).not.toHaveBeenCalled();
+  });
+
+  it("M-1: a refusal for the other page's setting is never silent", async () => {
+    const user = userEvent.setup();
+    regional.preferences.mockResolvedValue({ result: preferences() });
+    regional.updatePreferences.mockRejectedValueOnce(new OperationError({ type: "failed", operationId: "op-3", status: 422, errorCode: "ORGANIZATION_OPTION_DISABLED", retryable: false, problem: { title: "ORGANIZATION_OPTION_DISABLED", reason: "PREFERENCE_VALUE_DISABLED", unavailable_options: [{ field_key: "languageCode", field_option_id: "", reason: "ORGANIZATION_OPTION_DISABLED" }] } as never }));
+    renderCard("regional");
+    await user.click(await screen.findByRole("button", { name: "Save preferences" }));
+    expect(await screen.findByText(/Your organization has disabled the language you chose on another page/)).toBeInTheDocument();
+  });
+
+  it("N-4: the language page lists languages in the server's order, not by the legacy sort", async () => {
+    regional.languages.mockResolvedValueOnce({ result: { catalogVersion: "t", languages: [{ languageCode: "en", languageDisplayName: "English", nativeLanguageName: "English", displaySortOrder: 1 }, { languageCode: "fr", languageDisplayName: "French", nativeLanguageName: "Français", displaySortOrder: 2 }], policyRevision: 1, effectiveOptions: [option("fr", "Français", 0), option("en", "English", 1)], nextCursor: null } });
+    regional.preferences.mockResolvedValue({ result: preferences({ languagePreferenceMode: "Explicit", languageCode: "fr" }) });
+    renderCard("language");
+    const group = await screen.findByRole("group", { name: "My language" });
+    expect(within(group).getAllByRole("radio").map((radio) => (radio as HTMLInputElement).value)).toEqual(["fr", "en"]);
   });
 });

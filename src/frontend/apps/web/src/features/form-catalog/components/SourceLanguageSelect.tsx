@@ -3,6 +3,7 @@ import { SUPPORTED_LANGUAGES, langAttributes } from "@enterpriseforms/i18n";
 import { fieldLabelClass, helpTextClass, inputClass } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
+import { useCatalog } from "../../user-preferences";
 
 export type LanguageChoice = { code: string; nativeName: string };
 
@@ -36,7 +37,8 @@ export function languageChoicesFrom(catalog: ReadonlyArray<{ languageCode: strin
 export function SourceLanguageSelect({ label, helpText, value, onChange }: { label: string; helpText?: string; value: string; onChange: (code: string) => void }) {
   const api = useApi();
   const id = useId();
-  const catalog = useQuery({ queryKey: ["catalog", "languages"], queryFn: () => api.regional.languages().then((r) => r.result), staleTime: Infinity });
+  // Review M-7: the one shared catalogue read (whole catalogue, organization in the key, finite freshness).
+  const catalog = useCatalog("languages");
   const choices = languageChoicesFrom(catalog.data?.languages);
   return (
     <div className="flex flex-col gap-1">
