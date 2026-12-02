@@ -2,8 +2,9 @@
 
 Design: `docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md` (§6 acceptance criteria, §11 required targeted verification).
 Group: `localization` in `stage-b-groups.json` (11 classes, 23 tests). Every class runs alone (`-Class`); release-testing only (C-131),
-on a fresh isolated security-test stack. Authored by verification lane L-SB; the tests have **not been run by the lane** (no Docker in the
-lane brief): the orchestrator runs them and records the results. Nothing here is a production or certification claim.
+on a fresh isolated security-test stack. Authored by verification lane L-SB; the tests were **not run by the lane** (no Docker in the
+lane brief). The orchestrator ran all 11 classes with 28 regression classes (39 classes, 191/191 tests passed at `97ae42cd`; backend
+unchanged to the PR head); results are recorded in WP-0 §17. Nothing here is a production or certification claim.
 
 ## Map from the brief and §11 to the tests
 
@@ -27,7 +28,7 @@ lane brief): the orchestrator runs them and records the results. Nothing here is
 | 7 | Unhandled 500 has no exception text | — (contract) | **Not covered in Stage B:** the stack has no Testing-only hook that raises an unhandled exception (`X-Testing-Fault` raises a business 503 `TESTING_FAULT_INJECTED`). Covered by `C14TextProblemDetailsTests`. Not added as a skipped test (the CI skip allowlist forbids unreviewed skips) |
 | 8 | Language preference persistence through `/api/v1/me/preferences`; one person in two organizations; OrganizationDefault re-resolves per organization; Explicit never overwritten by an organization change; separate revisions; ten languages valid, regional tags refused | `C14LanguagePreferenceTests` | The second organization binds the same issuer/subject through the operator bootstrap |
 | 9 | Deterministic exports: identical record values, field manifest and layout bytes whatever the requester's language; source labels in manifest and CSV header; values unaltered; layout without `sourceDigest` | `C14ExportLabelTests.ExportsKeepSourceLabels…` | |
-| 9 | Manifest records `labelLanguage` = the form's source language (OD-C14-8 A) | `C14ExportLabelTests.TheExportManifestRecordsTheLabelLanguage…` | **Expected to fail on `c14/integration` `0d7c9684`:** no backend code writes `labelLanguage` (request filed in `docs/architecture/c14-handoff/requests-l-sb.md`) |
+| 9 | Manifest records `labelLanguage` = the form's source language (OD-C14-8 A) | `C14ExportLabelTests.TheExportManifestRecordsTheLabelLanguage…` | The request filed in `docs/architecture/c14-handoff/requests-l-sb.md` was implemented (`ExportGenerationService` writes `labelLanguage`); the test passed in the orchestrator's run |
 | 10 | Sharing regression on a v3 form (field scope, revocation, other organization) | `C14RegressionTests.SharingAndRevocation…` | |
 | 10 | Search regression on a v3 form (stored values only, a label is not a search term, refusals unchanged) | `C14RegressionTests.FieldSearchOnAMultilingualForm…` | Same transient-code tolerance as row 3 |
 

@@ -109,7 +109,7 @@ test.describe("Phase C6 activity log for field-scoped users", () => {
     );
     await page.getByRole("tab", { name: "Details" }).click();
     await page.getByRole("tab", { name: "Activity" }).click();
-    await expect(page.getByText("The request failed")).toBeVisible();
+    await expect(page.getByText("The request could not be processed")).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await expect(page.getByText("Activity isn't available for this record")).toHaveCount(0);
   });
