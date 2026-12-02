@@ -30,8 +30,10 @@ public static class FieldDataTypes
 /// </summary>
 public static class FieldValueCodec
 {
-    public static FieldValueRowBase CreateRow(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId) =>
-        CreateRowCore(field, element, options, wireValue, tenantId, formRecordId, fieldValueItemId, now, actorUserId, requireAvailableOption: true);
+    /// <param name="availability">Phase C14b: the organization's effective option availability (§3.2); null = designer deactivation only
+    /// (<see cref="OptionAvailability.DesignerOnly"/>, unit fixtures). Every user write path passes the organization's availability.</param>
+    public static FieldValueRowBase CreateRow(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId, OptionAvailability? availability = null) =>
+        CreateRowCore(field, element, options, wireValue, tenantId, formRecordId, fieldValueItemId, now, actorUserId, availability ?? OptionAvailability.DesignerOnly);
 
     /// <summary>
     /// OPT-4G1 (C-222): re-encodes a value that is already stored (carry-forward of an unchanged value, a protection migration,
@@ -41,9 +43,10 @@ public static class FieldValueCodec
     /// selection always goes through <see cref="CreateRow"/>.
     /// </summary>
     public static FieldValueRowBase CreateStoredRow(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId) =>
-        CreateRowCore(field, element, options, wireValue, tenantId, formRecordId, fieldValueItemId, now, actorUserId, requireAvailableOption: false);
+        CreateRowCore(field, element, options, wireValue, tenantId, formRecordId, fieldValueItemId, now, actorUserId, requireAvailable: null);
 
-    private static FieldValueRowBase CreateRowCore(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId, bool requireAvailableOption)
+    /// <param name="requireAvailable">The availability a new selection must satisfy; null for a stored value that is re-encoded as is.</param>
+    private static FieldValueRowBase CreateRowCore(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, string wireValue, Guid tenantId, Guid formRecordId, Guid fieldValueItemId, DateTimeOffset now, Guid actorUserId, OptionAvailability? requireAvailable)
     {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(options);
@@ -58,7 +61,7 @@ public static class FieldValueCodec
             FieldDataTypes.DateTime => new FieldDateTimeValue { FieldDateTimeValueId = Guid.CreateVersion7(), DateTimeValue = ValidateDateTime(field, validation, wireValue) },
             FieldDataTypes.Guid => new FieldGuidValue { FieldGuidValueId = Guid.CreateVersion7(), GuidValue = ValidateGuid(field, wireValue) },
             FieldDataTypes.Boolean => new FieldBooleanValue { FieldBooleanValueId = Guid.CreateVersion7(), BooleanValue = ValidateBoolean(field, wireValue) },
-            FieldDataTypes.Option => new FieldOptionValue { FieldOptionValueId = Guid.CreateVersion7(), FieldOptionId = ValidateOption(field, options, wireValue, requireAvailableOption) },
+            FieldDataTypes.Option => new FieldOptionValue { FieldOptionValueId = Guid.CreateVersion7(), FieldOptionId = ValidateOption(field, options, wireValue, requireAvailable) },
             _ => throw new BusinessException("INVALID_REQUEST", 422, $"field '{field.FieldKey}' of type {field.FieldDataType} does not accept values") { Reason = ErrorReason.Of("FIELD_ACCEPTS_NO_VALUES").Key("fieldKey", field.FieldKey).Code("dataType", field.FieldDataType) },
         };
         row.TenantId = tenantId;
@@ -76,7 +79,7 @@ public static class FieldValueCodec
         field.FieldDataType == FieldDataTypes.Option && field.OptionSelectionMode == OptionSelectionModes.Multiple;
 
     /// <summary>One typed row per selected option of a multi-select field; every key must name an active option of the field and appear once.</summary>
-    public static List<FieldValueRowBase> CreateSelectionRows(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, IReadOnlyList<string> keys, Guid tenantId, Guid formRecordId, DateTimeOffset now, Guid actorUserId, Func<string, Guid>? existingItemIds = null)
+    public static List<FieldValueRowBase> CreateSelectionRows(FieldDefinition field, LayoutElement? element, IReadOnlyList<FieldOption> options, IReadOnlyList<string> keys, Guid tenantId, Guid formRecordId, DateTimeOffset now, Guid actorUserId, Func<string, Guid>? existingItemIds = null, OptionAvailability? availability = null)
     {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(keys);
@@ -84,7 +87,7 @@ public static class FieldValueCodec
         foreach (var key in keys)
         {
             var itemId = existingItemIds?.Invoke(key) ?? Guid.CreateVersion7();
-            rows.Add(CreateRow(field, element, options, key, tenantId, formRecordId, itemId, now, actorUserId));
+            rows.Add(CreateRow(field, element, options, key, tenantId, formRecordId, itemId, now, actorUserId, availability));
         }
 
         return rows;
@@ -305,7 +308,13 @@ public static class FieldValueCodec
         _ => throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' must be true or false") { Reason = ErrorReason.Of("BOOLEAN_REQUIRED").Key("fieldKey", field.FieldKey) },
     };
 
-    private static Guid ValidateOption(FieldDefinition field, IReadOnlyList<FieldOption> options, string value, bool requireAvailable)
+    /// <summary>
+    /// The one availability validator (OPT-4G1, C-222; Phase C14b WP-0 §3.2): the key must name an option of the field; a new selection
+    /// must also be effectively available — designer-active AND not disabled by the organization (a <c>FIELD_OPTION</c> overlay, or the
+    /// <c>LIST_OPTION</c> policy of the list item it was copied from). The refusal names only the caller's own field, with the cause.
+    /// Parent compatibility of a dependent field is checked by the record write with the whole scope (it needs the parent's value).
+    /// </summary>
+    private static Guid ValidateOption(FieldDefinition field, IReadOnlyList<FieldOption> options, string value, OptionAvailability? requireAvailable)
     {
         var option = options.FirstOrDefault(o => o.FieldDefinitionId == field.FieldDefinitionId && o.OptionKey == value);
         if (option is null)
@@ -313,9 +322,10 @@ public static class FieldValueCodec
             throw new BusinessException("VALIDATION_FAILED", 422, $"field '{field.FieldKey}' has no option '{value}'") { Reason = ErrorReason.Of("OPTION_UNKNOWN").Key("fieldKey", field.FieldKey), FieldKeys = [field.FieldKey] };
         }
 
-        if (requireAvailable && !option.IsActive)
+        if (requireAvailable is not null && requireAvailable.StatusOf(option) is var status && status != Domain.Features.Organizations.CatalogAvailabilityStatus.Available)
         {
-            throw new BusinessException(OptionUnavailableException.Code, 422, $"option '{value}' of field '{field.FieldKey}' is no longer available") { FieldKeys = [field.FieldKey] };
+            // OPT-4G1 shape unchanged (code and field key of the caller's own submission); Phase C14b adds the cause as the reason.
+            throw new BusinessException(OptionUnavailableException.Code, 422, $"option '{value}' of field '{field.FieldKey}' is no longer available") { FieldKeys = [field.FieldKey], Reason = OptionUnavailableException.ReasonFor(OptionUnavailableCauseCodes.Of(status)) };
         }
 
         return option.FieldOptionId;

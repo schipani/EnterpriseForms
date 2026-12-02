@@ -65,14 +65,16 @@ public sealed class UpdateFormRecordHandler(VerifiedRecordReader reader, IBusine
         var header = CandidateBuilder.CloneHeader(verified.Header);
         var currentValues = verified.AllRows.OfType<FieldValueRowBase>().ToList();
         var groupInput = new CandidateBuilder.GroupInput(verified.Groups, verified.AllRows.OfType<FormRecordGroupRevision>().ToList(), RecordGroupWrites.From(request.Groups));
-        var applied = await CandidateBuilder.ApplyValuesDetailedAsync(currentValues, request.Values, verified.Layout, verified.Fields, verified.Options, null, context.OrganizationId, formRecordId, now, context.LocalUserId, verified.OptionsById, verified.Encryption, cancellationToken, groups: groupInput).ConfigureAwait(false);
+        // Phase C14b (WP-0 §3.6): validated against the organization's effective availability; the commit is fenced on its head revisions.
+        var availability = await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
+        var applied = await CandidateBuilder.ApplyValuesDetailedAsync(currentValues, request.Values, verified.Layout, verified.Fields, verified.Options, null, context.OrganizationId, formRecordId, now, context.LocalUserId, verified.OptionsById, verified.Encryption, cancellationToken, groups: groupInput, availability: availability).ConfigureAwait(false);
         var candidateValues = applied.Rows;
         var rows = new List<ISignedContentRow>(candidateValues);
         rows.AddRange(applied.Occurrences);
         rows.AddRange(verified.AllRows.OfType<Domain.Features.Documents.FileAttachmentVersion>().Select(a => CandidateBuilder.CloneAttachment(a)));
         CandidateBuilder.EnsureWithinCeiling(rows.Count + 1);
 
-        var accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(header, rows), idempotencyKey, cancellationToken).ConfigureAwait(false);
+        var accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(header, rows), idempotencyKey, cancellationToken, catalogFence: availability.RecordFence(verified.Layout, verified.Fields)).ConfigureAwait(false);
         await RecordAcceptedAsync(context, formRecordId, verified, accepted, now, request.Values.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList(), "owner",
             new { clearedByRule = applied.ClearedByRuleFieldKeys, groupChanges = RecordGroupWrites.AuditOf(applied.GroupChanges) }, cancellationToken).ConfigureAwait(false);
 
@@ -97,12 +99,13 @@ public sealed class UpdateFormRecordHandler(VerifiedRecordReader reader, IBusine
         }
 
         var now = clock.GetUtcNow();
-        var built = await SharedFieldWriteBuilder.BuildAsync(verified, request.Values, request.Groups, context.OrganizationId, formRecordId, now, context.LocalUserId, cancellationToken).ConfigureAwait(false);
+        var availability = await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
+        var built = await SharedFieldWriteBuilder.BuildAsync(verified, request.Values, request.Groups, context.OrganizationId, formRecordId, now, context.LocalUserId, cancellationToken, availability).ConfigureAwait(false);
         AcceptedContentRevision accepted;
         try
         {
             accepted = await stager.StageAndCommitAsync(context, verified.Head, new RecordCandidateStager.CandidateInput(built.Header, built.Rows), idempotencyKey, cancellationToken,
-                currentItems: verified.ObservedItems, preserveSchemaVersions: true).ConfigureAwait(false);
+                currentItems: verified.ObservedItems, preserveSchemaVersions: true, catalogFence: availability.RecordFence(verified.Layout, verified.Fields)).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == "CONTRIBUTOR_WRITES_DISABLED")
         {

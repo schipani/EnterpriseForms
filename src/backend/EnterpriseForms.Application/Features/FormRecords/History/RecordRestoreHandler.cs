@@ -66,7 +66,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
             // Dry run of the exact write the restore would make (nothing is staged): current form rules, all-or-nothing.
             try
             {
-                await ApplyAsync(context, formRecordId, current, plan, cancellationToken).ConfigureAwait(false);
+                await ApplyAsync(context, formRecordId, current, plan, await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
             }
             catch (BusinessException ex) when (ex.HttpStatusCode is 403 or 422)
             {
@@ -131,9 +131,11 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         }
 
         CandidateBuilder.ApplyResult applied;
+        // Phase C14b (WP-0 §3.6): restoring a value that is now unavailable (designer or organization) is a change and is refused.
+        var availability = await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
         try
         {
-            applied = await ApplyAsync(context, formRecordId, current, plan, cancellationToken).ConfigureAwait(false);
+            applied = await ApplyAsync(context, formRecordId, current, plan, availability, cancellationToken).ConfigureAwait(false);
         }
         catch (BusinessException ex) when (ex.HttpStatusCode is 403 or 422)
         {
@@ -149,7 +151,7 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
         AcceptedContentRevision accepted;
         try
         {
-            accepted = await stager.StageAndCommitAsync(context, current.Head, new RecordCandidateStager.CandidateInput(header, rows), stagerKey, cancellationToken).ConfigureAwait(false);
+            accepted = await stager.StageAndCommitAsync(context, current.Head, new RecordCandidateStager.CandidateInput(header, rows), stagerKey, cancellationToken, catalogFence: availability.RecordFence(current.Layout, current.Fields)).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == "FIELD_PROTECTION_CHANGED")
         {
@@ -239,9 +241,9 @@ public sealed class RecordRestoreHandler(VerifiedRecordReader reader, IBusinessS
     }
 
     /// <summary>The complete owner write of the restore (validates; protects every value under the current policy; never stages).</summary>
-    private Task<CandidateBuilder.ApplyResult> ApplyAsync(RequestContext context, Guid formRecordId, VerifiedRecord current, RestorePlanner.RestorePlan plan, CancellationToken cancellationToken) =>
+    private Task<CandidateBuilder.ApplyResult> ApplyAsync(RequestContext context, Guid formRecordId, VerifiedRecord current, RestorePlanner.RestorePlan plan, Values.OptionAvailability availability, CancellationToken cancellationToken) =>
         CandidateBuilder.ApplyValuesDetailedAsync(current.AllRows.OfType<FieldValueRowBase>().ToList(), plan.Values, current.Layout, current.Fields, current.Options, null, context.OrganizationId, formRecordId, clock.GetUtcNow(), context.LocalUserId, current.OptionsById, current.Encryption, cancellationToken,
-            groups: new CandidateBuilder.GroupInput(current.Groups, current.Occurrences, plan.GroupWrites.Count == 0 ? null : plan.GroupWrites));
+            groups: new CandidateBuilder.GroupInput(current.Groups, current.Occurrences, plan.GroupWrites.Count == 0 ? null : plan.GroupWrites), availability: availability);
 
     private async Task<Dictionary<Guid, string>> NamesAsync(RequestContext context, CancellationToken cancellationToken)
     {

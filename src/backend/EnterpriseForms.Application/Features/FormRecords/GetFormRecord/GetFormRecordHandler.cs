@@ -20,7 +20,9 @@ public sealed class GetFormRecordHandler(VerifiedRecordReader reader, IBusinessS
         ArgumentNullException.ThrowIfNull(context);
         var verified = await reader.ReadAsync(context, formRecordId, ProtectedAction.Read, cancellationToken).ConfigureAwait(false);
         await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Record, AuditActions.RecordViewed, "verified record read", formRecordId, "Success", new { complete = verified.IsComplete, contentRevision = verified.Head.CommittedContentRevision }, cancellationToken).ConfigureAwait(false);
-        return await verified.ToRecordResponseAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        // Phase C14b (§3.6, m3): stored values unchanged; statuses only for values in the caller's projection, none for an unverified type.
+        var availability = await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
+        return await verified.ToRecordResponseAsync(context.OrganizationId, "Verified", availability, cancellationToken).ConfigureAwait(false);
     }
 }
 
@@ -101,8 +103,9 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
         }
 
         var version = verified.LayoutVersion;
+        var availability = await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
         return new RecordProjectionResponse(
-            await verified.ToRecordResponseAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false),
+            await verified.ToRecordResponseAsync(context.OrganizationId, "Verified", availability, cancellationToken).ConfigureAwait(false),
             verified.Definition.FormDefinitionName,
             new FormVersionResponse(version.FormVersionId, version.VersionNumber, version.LayoutSchemaVersion, FormLayoutCodec.SerializePresentation(layout), version.ChangeReason, version.RestoredFromFormVersionId, version.PublishedOn, version.PublishedByUserId),
             fields,
