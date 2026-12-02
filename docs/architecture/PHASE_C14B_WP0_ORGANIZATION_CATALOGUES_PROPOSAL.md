@@ -347,7 +347,9 @@ need that type fail closed (`CATALOG_INTEGRITY_UNVERIFIED`, §3.7).
 This section follows the authority-first protocol of `trust_authority/CROSS_SYSTEM_CONSISTENCY_PROTOCOL.md`, the C-188…C-191 lessons (a
 pending change is never superseded; uncertainty fails closed) and the principles of the fresh-context AI review of G21 of 2026-12-02 (B1
 recovery from the Authority only, B2 verify before change, M1 journaled bodies, M2 enforcement state from the Authority, M3 independent
-incident intake, M7 Authority-computed digests). It does **not** adopt G21 §4.3.3 as written (its BusinessDb-inferred recovery and G21-OD-03).
+incident intake, M7 Authority-computed digests). It is consistent with the corrected G21 §4.3.3 (2026-12-02; the earlier
+BusinessDb-inferred recovery and the original G21-OD-03 recommendation were withdrawn there); this section's "resolve" is G21's "finalize"
+(G21 §4.10). Designer list content is covered by G21's option-list heads (G21 §4.12), not by these heads.
 
 #### 3.7.1 Heads and what they cover (M5)
 
@@ -756,8 +758,8 @@ The recommended options are included in these figures.
 ## 12. Production and later-milestone dependencies
 
 - **G21 implementation (G21-TC) and PRD-7:** verification of `field_options` and list content (closes the §4 residual); independent review
-  of G21 including §4.10 as implemented, the OD-C14b-1 amendment, the C14b §3.7 protocol (which deliberately differs from G21 §4.3.3 as
-  written) and the option-list template gap (G21 review M4a).
+  of G21 including §4.10 as implemented, the OD-C14b-1 amendment, the C14b §3.7 protocol (aligned with the corrected G21 §4.3.3
+  and §4.10) and the option-list template gap (G21 review M4a).
 - **PRD-5:** RLS on the new business tables (G08); catalogue heads and journal bodies in the recovery inventory (G14).
 - **PRD-1:** provider step-up for catalogue administration in staging and production.
 - **C19:** NVDA/VoiceOver on PG-043/044/045. The new strings and seeded French names follow the C-233 AI linguistic quality process (CANADIAN_LANGUAGE_STANDARD.md §9: fresh-context AI French review, glossary-consistency AI review, automated key/parameter/spelling/English-leak checks); there is no human French review.

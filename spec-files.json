@@ -309,8 +309,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md",
-      "sha256": "dff0b4d9f873f36a6bfaa5611d28bc5d4edd252fef6b7b835668db47d0574136",
-      "bytes": 122007
+      "sha256": "2760f28196c10963930411e8d768073a9177ee01cffdf341f98338569b8ce1e3",
+      "bytes": 122227
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
@@ -899,8 +899,8 @@
     },
     {
       "path": "docs/security/G21_SIGNED_FORM_METADATA_DESIGN.md",
-      "sha256": "9ee62e9ff575a4b8dabdbdc3d75b437670fd87fb74c586d9f163e7859f8e052f",
-      "bytes": 59860
+      "sha256": "ef63b81b78b5ea5f64601b32db650301ab21291d5c77a5d60beae3acd24bdf63",
+      "bytes": 118808
     },
     {
       "path": "docs/security/G22_SESSION_CSRF_HOTFIX.md",
