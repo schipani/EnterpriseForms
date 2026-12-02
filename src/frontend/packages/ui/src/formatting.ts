@@ -115,41 +115,114 @@ function numberLocaleFor(catalogs: FormattingCatalogs | undefined, key: string |
   return catalogs?.numberPresets.find((p) => p.numberFormatPresetKey === key)?.intlLocaleTag;
 }
 
+/** The four independently resolved settings (CLAUDE.md §4E/§4F). */
+export type FormattingSetting = "timeZone" | "dateFormat" | "numberFormat" | "language";
+
 /**
- * Resolves the four settings. `preferences` null means "no row": every mode is OrganizationDefault. A value that is not valid
- * (an unknown key, a zone this runtime cannot format) never wins: resolution falls through to the next source.
+ * Organization availability of the formatting choices (Phase C14b, CLAUDE.md §4G). Each set holds the organization-enabled
+ * values of one setting (IANA zone ids, date and number preset keys, language codes); an absent set means no availability
+ * information (nothing is restricted). `explicitStatuses` are the server's availability statuses of the user's stored Explicit
+ * values (`UserPreferencesResponse.*AvailabilityStatus`).
  */
-export function resolveFormatting(input: {
+export type FormattingAvailability = {
+  timeZones?: ReadonlySet<string> | undefined;
+  dateFormatPresetKeys?: ReadonlySet<string> | undefined;
+  numberFormatPresetKeys?: ReadonlySet<string> | undefined;
+  languages?: ReadonlySet<string> | undefined;
+  explicitStatuses?: Partial<Record<FormattingSetting, string | null | undefined>> | undefined;
+};
+
+/**
+ * A setting whose chosen value cannot be used because the organization disabled it (§4G): an Explicit value, or the value the
+ * browser reports under BrowserDefault. The stored mode and value are unchanged; formatting uses the organization default meanwhile.
+ */
+export type FormattingNotice = { setting: FormattingSetting; source: "Explicit" | "BrowserDefault"; status: string };
+
+const isUnavailable = (status: string | null | undefined) => status !== null && status !== undefined && status !== "" && status !== "Available";
+
+type ResolveInput = {
   preferences?: RegionalPreferenceInput | null | undefined;
   organization?: OrganizationRegionalDefaults | null | undefined;
   catalogs?: FormattingCatalogs | undefined;
   browser?: BrowserEnvironment | undefined;
-}): FormattingSettings {
+  availability?: FormattingAvailability | undefined;
+};
+
+/**
+ * Resolves the four settings. `preferences` null means "no row": every mode is OrganizationDefault. A value that is not valid
+ * (an unknown key, a zone this runtime cannot format) never wins: resolution falls through to the next source.
+ */
+export function resolveFormatting(input: ResolveInput): FormattingSettings {
+  return resolveFormattingWithNotices(input).settings;
+}
+
+/**
+ * `resolveFormatting` plus the notices of Phase C14b (§4G, WP-0 §3.6): an Explicit value the organization disabled, or a
+ * BrowserDefault that resolves to a disabled zone, preset or language, is not used — the organization default formats meanwhile —
+ * and a notice names the setting. The stored preference is never changed here. A browser locale is "disabled" for date or number
+ * formatting when the catalogue has presets of that locale tag and none of them is enabled; a locale no preset describes is not a
+ * catalogue choice and keeps the browser behaviour.
+ */
+export function resolveFormattingWithNotices(input: ResolveInput): { settings: FormattingSettings; notices: FormattingNotice[] } {
   const preferences = input.preferences ?? null;
   const org = input.organization ?? null;
   const browser = input.browser ?? readBrowserEnvironment();
   const browserLocale = browser.languages[0] ?? FALLBACK_SETTINGS.numberLocale;
+  const availability = input.availability;
+  const notices: FormattingNotice[] = [];
+  const explicitDisabled = (setting: FormattingSetting, value: string | null | undefined, enabled: ReadonlySet<string> | undefined) =>
+    isUnavailable(availability?.explicitStatuses?.[setting]) || (enabled !== undefined && value !== null && value !== undefined && !enabled.has(value));
+  const explicitStatus = (setting: FormattingSetting) => {
+    const status = availability?.explicitStatuses?.[setting];
+    return isUnavailable(status) ? (status as string) : "DisabledByOrganization";
+  };
+  const note = (setting: FormattingSetting, source: FormattingNotice["source"], status: string) => notices.push({ setting, source, status });
 
   const orgZone = isValidTimeZone(org?.defaultIanaTimeZoneId) ? org.defaultIanaTimeZoneId : undefined;
   const timeZone = ((): string => {
     const mode = preferences?.timeZonePreferenceMode ?? "OrganizationDefault";
     if (mode === "Explicit" && isValidTimeZone(preferences?.ianaTimeZoneId)) {
+      if (explicitDisabled("timeZone", preferences.ianaTimeZoneId, availability?.timeZones)) {
+        note("timeZone", "Explicit", explicitStatus("timeZone"));
+        return orgZone ?? FALLBACK_SETTINGS.timeZone;
+      }
       return preferences.ianaTimeZoneId;
     }
     if (mode === "BrowserDefault" && isValidTimeZone(browser.timeZone)) {
+      if (availability?.timeZones !== undefined && !availability.timeZones.has(browser.timeZone)) {
+        note("timeZone", "BrowserDefault", "DisabledByOrganization");
+        return orgZone ?? FALLBACK_SETTINGS.timeZone;
+      }
       return browser.timeZone;
     }
     return orgZone ?? (isValidTimeZone(browser.timeZone) ? browser.timeZone : FALLBACK_SETTINGS.timeZone);
   })();
+
+  // A browser locale is a disabled catalogue choice when presets of that tag exist and none is enabled.
+  const browserPresetDisabled = (presets: ReadonlyArray<{ key: string; intlLocaleTag: string }>, enabled: ReadonlySet<string> | undefined) => {
+    if (enabled === undefined) {
+      return false;
+    }
+    const matching = presets.filter((preset) => preset.intlLocaleTag.toLowerCase() === browserLocale.toLowerCase());
+    return matching.length > 0 && !matching.some((preset) => enabled.has(preset.key));
+  };
 
   const orgDate = specFor(input.catalogs, org?.defaultDateFormatPresetKey);
   const datePreset = ((): DatePresetSpec => {
     const mode = preferences?.dateFormatPreferenceMode ?? "OrganizationDefault";
     const explicit = mode === "Explicit" ? specFor(input.catalogs, preferences?.dateFormatPresetKey) : undefined;
     if (explicit) {
+      if (explicitDisabled("dateFormat", preferences?.dateFormatPresetKey, availability?.dateFormatPresetKeys)) {
+        note("dateFormat", "Explicit", explicitStatus("dateFormat"));
+        return orgDate ?? FALLBACK_SETTINGS.datePreset;
+      }
       return explicit;
     }
     if (mode === "BrowserDefault") {
+      if (browserPresetDisabled((input.catalogs?.datePresets ?? []).map((p) => ({ key: p.dateFormatPresetKey, intlLocaleTag: p.intlLocaleTag })), availability?.dateFormatPresetKeys)) {
+        note("dateFormat", "BrowserDefault", "DisabledByOrganization");
+        return orgDate ?? FALLBACK_SETTINGS.datePreset;
+      }
       return { intlLocaleTag: browserLocale, monthStyle: "2-digit", hourCycle: browserHourCycle(browserLocale) };
     }
     return orgDate ?? FALLBACK_SETTINGS.datePreset;
@@ -160,26 +233,44 @@ export function resolveFormatting(input: {
     const mode = preferences?.numberFormatPreferenceMode ?? "OrganizationDefault";
     const explicit = mode === "Explicit" ? numberLocaleFor(input.catalogs, preferences?.numberFormatPresetKey) : undefined;
     if (explicit) {
+      if (explicitDisabled("numberFormat", preferences?.numberFormatPresetKey, availability?.numberFormatPresetKeys)) {
+        note("numberFormat", "Explicit", explicitStatus("numberFormat"));
+        return orgNumber ?? FALLBACK_SETTINGS.numberLocale;
+      }
       return explicit;
     }
     if (mode === "BrowserDefault") {
+      if (browserPresetDisabled((input.catalogs?.numberPresets ?? []).map((p) => ({ key: p.numberFormatPresetKey, intlLocaleTag: p.intlLocaleTag })), availability?.numberFormatPresetKeys)) {
+        note("numberFormat", "BrowserDefault", "DisabledByOrganization");
+        return orgNumber ?? FALLBACK_SETTINGS.numberLocale;
+      }
       return browserLocale;
     }
     return orgNumber ?? FALLBACK_SETTINGS.numberLocale;
   })();
 
+  const orgLanguage = SUPPORTED_LANGUAGES.includes(org?.defaultLanguageCode as (typeof SUPPORTED_LANGUAGES)[number]) ? (org!.defaultLanguageCode as string) : FALLBACK_SETTINGS.language;
   const language = ((): string => {
     const mode = preferences?.languagePreferenceMode ?? "OrganizationDefault";
     if (mode === "Explicit" && SUPPORTED_LANGUAGES.includes(preferences?.languageCode as (typeof SUPPORTED_LANGUAGES)[number])) {
+      if (explicitDisabled("language", preferences?.languageCode, availability?.languages)) {
+        note("language", "Explicit", explicitStatus("language"));
+        return orgLanguage;
+      }
       return preferences!.languageCode as string;
     }
     if (mode === "BrowserDefault") {
-      return supportedLanguageFor(browser.languages);
+      const matched = supportedLanguageFor(browser.languages);
+      if (availability?.languages !== undefined && !availability.languages.has(matched)) {
+        note("language", "BrowserDefault", "DisabledByOrganization");
+        return orgLanguage;
+      }
+      return matched;
     }
-    return SUPPORTED_LANGUAGES.includes(org?.defaultLanguageCode as (typeof SUPPORTED_LANGUAGES)[number]) ? (org!.defaultLanguageCode as string) : FALLBACK_SETTINGS.language;
+    return orgLanguage;
   })();
 
-  return { timeZone, datePreset, numberLocale, language };
+  return { settings: { timeZone, datePreset, numberLocale, language }, notices };
 }
 
 export type InstantStyle = "dateTime" | "date" | "time";
@@ -420,3 +511,149 @@ export const formattingLanguageSource: LanguageSource = {
   formatNumber: (value) => active.number(value),
   formatInstant: (value) => active.instant(value),
 };
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Locale-aware numeric input (Phase C14b, OD-C14b-7, CLAUDE.md §11 #44): strict and unambiguous. Stored and wire values stay
+// invariant (`-1234.5`); only what a person types and sees in an input follows the effective number preset.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The separators and digit grouping of a number locale, derived from `Intl.NumberFormat#formatToParts` (never hand-written). */
+export type NumberSeparators = {
+  group: string;
+  decimal: string;
+  /** Size of the group nearest the decimal separator (3 almost everywhere) and of the groups before it (2 in en-IN). */
+  primaryGroupSize: number;
+  secondaryGroupSize: number;
+};
+
+const separatorCache = new Map<string, NumberSeparators>();
+
+export function numberSeparators(locale: string): NumberSeparators {
+  const cached = separatorCache.get(locale);
+  if (cached) {
+    return cached;
+  }
+  let parts: Intl.NumberFormatPart[];
+  try {
+    parts = new Intl.NumberFormat(locale, { useGrouping: true, numberingSystem: "latn", maximumFractionDigits: 1 }).formatToParts(123456789.5);
+  } catch {
+    parts = new Intl.NumberFormat(FALLBACK_SETTINGS.numberLocale, { useGrouping: true, maximumFractionDigits: 1 }).formatToParts(123456789.5);
+  }
+  const integers = parts.filter((part) => part.type === "integer").map((part) => part.value);
+  const primary = integers.length > 1 ? integers[integers.length - 1]!.length : 3;
+  const result: NumberSeparators = {
+    group: parts.find((part) => part.type === "group")?.value ?? ",",
+    decimal: parts.find((part) => part.type === "decimal")?.value ?? ".",
+    primaryGroupSize: primary,
+    secondaryGroupSize: integers.length > 2 ? integers[integers.length - 2]!.length : primary,
+  };
+  separatorCache.set(locale, result);
+  return result;
+}
+
+export type NumberParseResult =
+  | { ok: true; value: string }
+  /** `invalid`: not a number in this preset; `ambiguous`: a single "," or "." followed by exactly three digits could mean two numbers. */
+  | { ok: false; problem: "invalid" | "ambiguous" };
+
+const SPACE_LIKE = /[    ]/g;
+const isSpaceLike = (character: string) => character === " " || character === " " || character === " " || character === " ";
+
+/**
+ * Parses what a person typed into a number input under a number locale, strictly (§11 #44):
+ * - only ASCII digits, an optional leading minus (`-` or `−`), the locale's decimal separator and its digit-group separator;
+ *   a space-like group separator (fr-CA, fr-FR) also accepts an ordinary space, and a typographic apostrophe group accepts `'`;
+ * - digit groups must sit exactly where the locale puts them (`1,234,567`; `12,34,567` in en-IN); a misplaced group is invalid;
+ * - the input is AMBIGUOUS — and refused — when its only separator is a single "," or "." followed by exactly three digits after
+ *   one to three leading digits (`1,234`, `1.234`, `123,456`): read with another preset it would be a different number. Nothing is
+ *   ever reinterpreted silently; write it without the separator, or with another digit after the decimal separator;
+ * - `kind: "Integer"` refuses a decimal part. The result is the invariant wire form (`-1234.5`), or "" for empty input.
+ */
+export function parseLocaleNumber(input: string, locale: string, kind: "Integer" | "Decimal" = "Decimal"): NumberParseResult {
+  const separators = numberSeparators(locale);
+  let text = input.trim().replace(/−/g, "-");
+  if (text === "") {
+    return { ok: true, value: "" };
+  }
+  const group = isSpaceLike(separators.group) ? " " : separators.group === "’" ? "'" : separators.group;
+  if (group === " ") {
+    text = text.replace(SPACE_LIKE, " ");
+  } else if (group === "'") {
+    text = text.replace(/’/g, "'");
+  }
+  const decimal = separators.decimal;
+  const negative = text.startsWith("-");
+  const body = negative ? text.slice(1) : text;
+  const allowed = new Set(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", group, decimal]);
+  if (body === "" || [...body].some((character) => !allowed.has(character))) {
+    return { ok: false, problem: "invalid" };
+  }
+  // Ambiguity first: a lone "," or "." with three digits after it reads differently under another preset.
+  const separatorsUsed = [...body].filter((character) => character === group || character === decimal);
+  const lone = separatorsUsed.length === 1 ? separatorsUsed[0] : undefined;
+  if (lone === "," || lone === ".") {
+    const [before = "", after = ""] = body.split(lone);
+    if (/^[1-9]\d{0,2}$/.test(before) && /^\d{3}$/.test(after)) {
+      return { ok: false, problem: "ambiguous" };
+    }
+  }
+  const pieces = body.split(decimal);
+  if (pieces.length > 2) {
+    return { ok: false, problem: "invalid" };
+  }
+  const integerPart = pieces[0]!;
+  const fractionPart = pieces.length === 2 ? pieces[1]! : undefined;
+  if (integerPart === "" || (fractionPart !== undefined && !/^\d+$/.test(fractionPart))) {
+    return { ok: false, problem: "invalid" };
+  }
+  let digits = integerPart;
+  if (integerPart.includes(group)) {
+    const groups = integerPart.split(group);
+    const first = groups[0]!;
+    const last = groups[groups.length - 1]!;
+    const middle = groups.slice(1, -1);
+    const firstLimit = groups.length > 2 ? separators.secondaryGroupSize : separators.primaryGroupSize;
+    const wellPlaced = last.length === separators.primaryGroupSize && middle.every((piece) => piece.length === separators.secondaryGroupSize) && first.length >= 1 && first.length <= firstLimit && !first.startsWith("0");
+    if (!wellPlaced || !/^\d+$/.test(groups.join(""))) {
+      return { ok: false, problem: "invalid" };
+    }
+    digits = groups.join("");
+  } else if (!/^\d+$/.test(integerPart)) {
+    return { ok: false, problem: "invalid" };
+  }
+  if (kind === "Integer" && fractionPart !== undefined) {
+    return { ok: false, problem: "invalid" };
+  }
+  return { ok: true, value: `${negative ? "-" : ""}${digits}${fractionPart !== undefined ? `.${fractionPart}` : ""}` };
+}
+
+/**
+ * The text an input shows for an invariant wire number under a locale: the locale's decimal separator and NO digit grouping, so
+ * what is shown parses back to the same value unambiguously. Anything that is not an invariant number is returned unchanged.
+ */
+export function formatNumberForInput(value: string, locale: string): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
+  if (!match) {
+    return value;
+  }
+  const { decimal } = numberSeparators(locale);
+  // A lone separator with exactly three digits after one to three digits would read as ambiguous: one trailing zero (the same
+  // number) keeps the shown text unambiguous.
+  const fraction = match[3] !== undefined && match[3].length === 3 && /^[1-9]\d{0,2}$/.test(match[2]!) ? `${match[3]}0` : match[3];
+  return `${match[1]}${match[2]}${fraction !== undefined ? `${decimal}${fraction}` : ""}`;
+}
+
+/** Whether two invariant number strings denote the same number (`4.794` and `4.7940`). */
+export function sameInvariantNumber(left: string, right: string): boolean {
+  const normalize = (value: string) => {
+    const match = /^(-?)0*(\d*?)(?:\.(\d*?)0*)?$/.exec(value);
+    if (!match) {
+      return value;
+    }
+    const integer = match[2] === "" ? "0" : match[2]!;
+    const fraction = match[3] ?? "";
+    const zero = integer === "0" && fraction === "";
+    return `${zero ? "" : match[1]}${integer}${fraction ? `.${fraction}` : ""}`;
+  };
+  return normalize(left) === normalize(right);
+}
