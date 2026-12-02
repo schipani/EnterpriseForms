@@ -80,4 +80,15 @@ export const fr = {
   "userPreferences.preset.number.de-de": "1.234,56 (Allemagne)",
   "userPreferences.preset.number.fr-fr": "1 234,56 (France)",
   "userPreferences.preset.number.en-in": "1,23,456.78 (groupement indien)",
+  // Phase C14b : disponibilité des paramètres personnels selon l'organisation (§4G)
+  "userPreferences.availability.setting.timeZone": "fuseau horaire",
+  "userPreferences.availability.setting.dateFormat": "format de date et d'heure",
+  "userPreferences.availability.setting.numberFormat": "format de nombre",
+  "userPreferences.availability.setting.language": "langue",
+  "userPreferences.availability.explicitDisabled": "Votre organisation a désactivé ce paramètre ({setting}). Il reste enregistré et la valeur par défaut de l'organisation est utilisée entre-temps. Choisissez-en un autre pour enregistrer des modifications.",
+  "userPreferences.availability.browserDisabled": "Le paramètre de votre navigateur ({setting}) n'est pas offert dans votre organisation ; la valeur par défaut de l'organisation est donc utilisée. Votre choix de suivre le navigateur reste enregistré.",
+  "userPreferences.availability.blocked": "Choisissez une option disponible : votre organisation a désactivé celle qui est enregistrée.",
+  "userPreferences.availability.pending": "Votre organisation applique une modification des options offertes. Réessayez dans un instant.",
+  "userPreferences.availability.retry": "Réessayer",
+  "userPreferences.availability.storedValue": "Choix enregistré",
 } as const satisfies Translation<typeof en>;
