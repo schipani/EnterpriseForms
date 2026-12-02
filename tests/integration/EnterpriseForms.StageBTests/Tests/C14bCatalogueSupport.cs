@@ -381,6 +381,78 @@ internal sealed class C14bCatalogue(StageBScenario scenario)
         return parts.ToString();
     }
 
+    // ------------------------------------------------------------------ catalogue-bound dependent selectors (OD-C14b-3 A)
+
+    public sealed record DependentForm(Guid FormId, Guid Title, Guid Country, Guid Province, Guid? GroupId, Guid? GroupProvince);
+
+    /// <summary>Adds an Option field bound to a list (copy-on-bind); returns the raw response.</summary>
+    public Task<HttpResult> AddListFieldRawAsync(Guid formId, string key, Guid optionListId, Guid? groupId = null) =>
+        Fixture.Api.PostAsync($"/api/v1/form-definitions/{formId:D}/fields", S.Token(S.Designer), new
+        {
+            fieldKey = key, fieldDisplayName = key, fieldDescription = string.Empty, fieldDataType = "Option", options = (object?)null, fieldClassification = (string?)null,
+            fieldProtectionMode = (string?)null, optionSelectionMode = "Single", optionListId, groupDefinitionId = groupId,
+        });
+
+    public async Task<Guid> AddListFieldAsync(Guid formId, string key, Guid optionListId, Guid? groupId = null)
+    {
+        var added = await AddListFieldRawAsync(formId, key, optionListId, groupId);
+        Assert.True(added.Status == HttpStatusCode.Created, $"bind {key} failed: " + added.Body);
+        return added.Root.GetProperty("fieldDefinitionId").GetGuid();
+    }
+
+    /// <summary>
+    /// A published layout-v3 form: <c>case_title</c> (text), <c>country</c> bound to the global "countries" list and <c>province</c> bound to
+    /// "Canadian provinces and territories" with <c>optionDependency</c> on <c>country</c>; with <paramref name="inGroup"/> also a repeating
+    /// "addresses" group whose <c>address_province</c> depends on the top-level country (a descendant occurrence, m10).
+    /// </summary>
+    public async Task<DependentForm> DependentFormAsync(string name, bool inGroup = false)
+    {
+        var formId = await S.CreateFormAsync(name + " " + S.Name, S.Clerk);
+        var title = await S.AddFieldAsync(formId, "case_title", "Case title", "String");
+        var country = await AddListFieldAsync(formId, "country", GlobalListId("countries"));
+        var province = await AddListFieldAsync(formId, "province", GlobalListId("administrative_divisions_ca"));
+        Guid? groupId = null;
+        Guid? groupProvince = null;
+        var sections = new List<string>
+        {
+            StageBScenario.Section("main", "Main", StageBScenario.Field(title, "text", "Case title", 4), StageBScenario.Field(country, "select", "Country", 2), StageBScenario.Field(province, "select", "Province", 2)),
+        };
+        if (inGroup)
+        {
+            var group = await Fixture.Api.PostAsync($"/api/v1/form-definitions/{formId:D}/groups", S.Token(S.Designer), new { groupKey = "addresses", groupDisplayName = "Addresses" });
+            Assert.True(group.Status == HttpStatusCode.Created, group.Body);
+            groupId = group.Root.GetProperty("groupDefinitionId").GetGuid();
+            groupProvince = await AddListFieldAsync(formId, "address_province", GlobalListId("administrative_divisions_ca"), groupId);
+            sections.Add($$"""{"sectionKey":"addresses","title":"Addresses","gridColumns":4,"repeat":{"groupDefinitionId":"{{groupId:D}}","minOccurrences":0,"maxOccurrences":5,"allowAdd":true,"allowRemove":true,"allowReorder":true},"elements":[{{StageBScenario.Field(groupProvince.Value, "select", "Province", 4)}}]}""");
+        }
+
+        var layout = C14LocalizationHarness.V3(StageBScenario.Layout(name, [.. sections]), alter: root =>
+        {
+            foreach (var element in root["sections"]!.AsArray().SelectMany(s => s!["elements"]!.AsArray()).Select(e => e!.AsObject()))
+            {
+                var id = (string?)element["fieldDefinitionId"];
+                if (id == province.ToString("D") || (groupProvince is { } gp && id == gp.ToString("D")))
+                {
+                    element["optionDependency"] = new JsonObject { ["parentFieldDefinitionId"] = country.ToString("D") };
+                }
+            }
+        });
+        await S.SaveDraftAsync(formId, layout);
+        await S.PublishAsync(formId, name + " v1");
+        await SetLatestAsync(formId);
+        return new DependentForm(formId, title, country, province, groupId, groupProvince);
+    }
+
+    public static object[] Addresses(params (Guid? Id, string Province)[] entries) =>
+        [new { groupKey = "addresses", occurrences = entries.Select(e => new { formRecordGroupId = e.Id, values = new Dictionary<string, string> { ["address_province"] = e.Province } }).ToArray() }];
+
+    /// <summary>Enables or resets (null) the Testing-only contributor-write switch of the security-test stack.</summary>
+    public async Task SetContributorWritesAsync(bool? enabled)
+    {
+        var result = await Fixture.Authority.OperatorAsync(HttpMethod.Post, "/internal/v1/operator/testing/contributor-writes", new { enabled });
+        Assert.True(result.IsSuccess, result.Body);
+    }
+
     /// <summary>Asserts an RFC 9457 refusal with the code in <c>title</c> and no exception text.</summary>
     public static void AssertRefused(HttpResult result, HttpStatusCode status, string code)
     {
