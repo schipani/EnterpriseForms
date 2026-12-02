@@ -945,7 +945,7 @@ a named milestone or a manual review.
   - `people-administration` "an owner change is only a proposal…" did not show the just-recorded proposal within 20 s. One diagnostic
     rerun of both files at `cb71eb8c` passed 5/5. However, the proposal test then only checked the proposal the first run had recorded,
     so it does **not** prove the first case. Recorded as an open, not reproduced observation on a path C14 did not change (the dialog's
-    mutation, its invalidation and the proposals query are as on `main`). No further reruns (bounded).
+    mutation, its invalidation and the proposals query are as on `main`; C14's only backend change on this path adds typed `reason` codes to refusals, and the proposals list reads the Authority roster live, without a cache). Assessed as not a C14 product regression; any pre-existing intermittent cause stays an open observation. No further reruns (bounded).
 - **C14 browser specs (`2761278d`):** 112 passed, 1 failed, 1 skipped (two-organization gate). The failure (`c14-organization-language`)
   was a test synchronization defect: its English baseline was indistinguishable from the browser fallback, so the server-side change could
   race the tab's first preference read. The baseline is now French, which only a completed read can produce. Passed (1 skipped) at
