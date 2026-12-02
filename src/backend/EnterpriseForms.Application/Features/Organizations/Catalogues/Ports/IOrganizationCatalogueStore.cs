@@ -56,6 +56,16 @@ public interface IOrganizationCatalogueStore
     /// <summary>The organization's Effective headed rows and the requested markers, in one repeatable-read snapshot.</summary>
     Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, IReadOnlyCollection<Guid> markerChangeIds, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The organization's own option lists and their items — the part of <see cref="OrganizationCatalogRows"/> no catalogue head covers (C2 list
+    /// content, unsigned until G21). Read on every request even when the verified head-covered rows come from the verified-state cache.
+    /// </summary>
+    async Task<(IReadOnlyList<OptionList> Lists, IReadOnlyList<OptionListItem> Items)> LoadOrganizationListsAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        var rows = await LoadOrganizationRowsAsync(organizationId, [], cancellationToken).ConfigureAwait(false);
+        return (rows.OrganizationLists, rows.OrganizationListItems);
+    }
+
     /// <summary>Field options of the organization's forms (tenant ownership through the form definition), with their form.</summary>
     Task<IReadOnlyDictionary<Guid, CatalogFieldOptionFact>> FindFieldOptionsAsync(Guid organizationId, IReadOnlyCollection<Guid> fieldOptionIds, CancellationToken cancellationToken);
 
@@ -116,6 +126,9 @@ public interface IOrganizationCatalogueScope : IAsyncDisposable
     Task<bool> InsertOrganizationSettingIfAbsentAsync(Guid organizationId, string defaultCountryCode, Guid? defaultRegionId, string defaultIanaTimeZoneId, string defaultLanguageCode, string defaultDateFormatPresetKey, string defaultNumberFormatPresetKey, DateTimeOffset now, CancellationToken cancellationToken);
 
     void AddAuditEvent(AuditEvent auditEvent);
+
+    /// <summary>Writes the pending changes inside the (uncommitted) transaction so later reads of this scope see them.</summary>
+    Task FlushAsync(CancellationToken cancellationToken);
 
     Task CommitAsync(CancellationToken cancellationToken);
 }

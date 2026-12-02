@@ -305,7 +305,8 @@ public sealed class CataloguePolicyHandlers(
 
                 newConfigurations.Add(new OrganizationListConfiguration
                 {
-                    OrganizationListConfigurationId = Guid.CreateVersion7(),
+                    // Deterministic per change (review M-1): the id is in the canonical body, so a retried Prepare must be byte-identical.
+                    OrganizationListConfigurationId = CatalogueCommandExecutor.StagedRowId(changeId, "organization_list_configurations", item.OptionListId.ToString("N")),
                     TenantId = context.OrganizationId,
                     OptionListId = item.OptionListId,
                     DefaultOptionListItemId = item.OptionListItemId,

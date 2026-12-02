@@ -1,3 +1,4 @@
+using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Ports;
@@ -85,7 +86,21 @@ public sealed class OrganizationCatalogState : IOrganizationCatalogState
     public bool IsVerified(string headKey) => heads.TryGetValue(headKey, out var h) && h.Verified && (Reference?.IsTypeVerified(headKey) ?? false);
 
     public long HeadRevision(string headKey) =>
-        IsVerified(headKey) ? heads[headKey].Head.HeadRevision : throw CatalogueErrors.IntegrityUnverified(headKey);
+        IsVerified(headKey) ? heads[headKey].Head.HeadRevision : throw UnverifiedError(headKey);
+
+    /// <summary>
+    /// The refusal for an unverified head (review minor): an Authority outage is <c>AUTHORITY_UNAVAILABLE</c> and a new organization whose rows
+    /// are still being materialized <c>AUTHORITY_NOT_READY</c> (both 503, retryable, no incident); everything else (mismatch, RecoveryBlocked,
+    /// not bootstrapped, unverified reference) is <c>CATALOG_INTEGRITY_UNVERIFIED</c>.
+    /// </summary>
+    public BusinessException UnverifiedError(string headKey) =>
+        heads.TryGetValue(headKey, out var h) && h.FailureCode == OrganizationCatalogStateProvider.SourceUnavailableCode ? CatalogueErrors.AuthorityUnavailable()
+        : heads.TryGetValue(headKey, out var n) && n.FailureCode == OrganizationCatalogStateProvider.NotMaterializedCode ? CatalogueErrors.AuthorityNotReady()
+        : CatalogueErrors.IntegrityUnverified(headKey);
+
+    /// <summary>The Prepared command pending on the head, if any (a retry of the same attempt may continue its own command).</summary>
+    public Guid? PendingCommandId(string headKey) =>
+        heads.TryGetValue(headKey, out var h) ? h.Head.PendingCommand?.OrganizationCatalogCommandId : null;
 
     public bool IsCommittedNotFinalized(string headKey) =>
         heads.TryGetValue(headKey, out var h) && h.Head.HeadStateName == OrganizationCatalogHeadStates.Committed;
@@ -101,7 +116,7 @@ public sealed class OrganizationCatalogState : IOrganizationCatalogState
         {
             if (!IsVerified(key))
             {
-                throw CatalogueErrors.IntegrityUnverified(key);
+                throw UnverifiedError(key);
             }
         }
     }

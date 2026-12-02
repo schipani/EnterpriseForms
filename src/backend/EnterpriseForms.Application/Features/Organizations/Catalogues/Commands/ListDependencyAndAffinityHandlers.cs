@@ -326,7 +326,8 @@ public sealed class ListDependencyAndAffinityHandlers(
 
     private static ListOptionDependency NewDependency(RequestContext context, Guid changeId, ListDependencyEntryRequest entry, long revision, DateTimeOffset now) => new()
     {
-        ListOptionDependencyId = Guid.CreateVersion7(),
+        // Deterministic per change (review M-1): the id is in the canonical body, so a retried Prepare must be byte-identical.
+        ListOptionDependencyId = CatalogueCommandExecutor.StagedRowId(changeId, "list_option_dependencies", entry.ParentOptionListItemId.ToString("N") + "/" + entry.ChildOptionListItemId.ToString("N")),
         ParentOptionListItemId = entry.ParentOptionListItemId,
         ChildOptionListItemId = entry.ChildOptionListItemId,
         TenantId = context.OrganizationId,
@@ -342,7 +343,8 @@ public sealed class ListDependencyAndAffinityHandlers(
     {
         var affinity = new OptionGeographicAffinity
         {
-            OptionGeographicAffinityId = Guid.CreateVersion7(),
+            OptionGeographicAffinityId = CatalogueCommandExecutor.StagedRowId(changeId, "option_geographic_affinities",
+                string.Join("/", type, wanted.Entry.ToString("N"), wanted.Country?.ToString("N") ?? "-", wanted.Region?.ToString("N") ?? "-")),
             TenantId = context.OrganizationId,
             AffinityCountryId = wanted.Country,
             AffinityGeographicRegionId = wanted.Region,

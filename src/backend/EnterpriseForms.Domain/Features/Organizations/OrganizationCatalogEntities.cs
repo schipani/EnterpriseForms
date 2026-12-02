@@ -183,6 +183,16 @@ public sealed class OrganizationListConfiguration : ICatalogRowVersion
 {
     public Guid OrganizationListConfigurationId { get; set; }
 
+    /// <summary>
+    /// Review B-3: the identifier the canonical body (and so the Authority digest) carries for this configuration when it differs from the row
+    /// version's own id. Null for every ordinarily staged version (the body then carries <see cref="OrganizationListConfigurationId"/>); set
+    /// only by a rebuild from an Authority body, which stages a FRESH row version (new id) that must reproduce the body's identifier exactly.
+    /// </summary>
+    public Guid? CanonicalOrganizationListConfigurationId { get; set; }
+
+    /// <summary>The identifier the canonical body carries for this configuration.</summary>
+    public Guid DigestOrganizationListConfigurationId => CanonicalOrganizationListConfigurationId ?? OrganizationListConfigurationId;
+
     public Guid TenantId { get; set; }
 
     Guid? ICatalogRowVersion.TenantId => TenantId;
@@ -217,6 +227,12 @@ public sealed class ListOptionDependency : ICatalogRowVersion
 {
     public Guid ListOptionDependencyId { get; set; }
 
+    /// <summary>Review B-3: see <see cref="OrganizationListConfiguration.CanonicalOrganizationListConfigurationId"/>.</summary>
+    public Guid? CanonicalListOptionDependencyId { get; set; }
+
+    /// <summary>The identifier the canonical body carries for this dependency.</summary>
+    public Guid DigestListOptionDependencyId => CanonicalListOptionDependencyId ?? ListOptionDependencyId;
+
     public Guid ParentOptionListItemId { get; set; }
 
     public Guid ChildOptionListItemId { get; set; }
@@ -248,6 +264,12 @@ public sealed class ListOptionDependency : ICatalogRowVersion
 public sealed class OptionGeographicAffinity : ICatalogTypedReference, ICatalogRowVersion
 {
     public Guid OptionGeographicAffinityId { get; set; }
+
+    /// <summary>Review B-3: see <see cref="OrganizationListConfiguration.CanonicalOrganizationListConfigurationId"/>.</summary>
+    public Guid? CanonicalOptionGeographicAffinityId { get; set; }
+
+    /// <summary>The identifier the canonical body carries for this affinity.</summary>
+    public Guid DigestOptionGeographicAffinityId => CanonicalOptionGeographicAffinityId ?? OptionGeographicAffinityId;
 
     public Guid? TenantId { get; set; }
 

@@ -88,7 +88,8 @@ public sealed class ListConfigurationHandlers(
         var now = clock.GetUtcNow();
         var replacement = new OrganizationListConfiguration
         {
-            OrganizationListConfigurationId = Guid.CreateVersion7(),
+            // Deterministic per change (review M-1): the id is in the canonical body, so a retried Prepare must be byte-identical.
+            OrganizationListConfigurationId = CatalogueCommandExecutor.StagedRowId(changeId, "organization_list_configurations", list.OptionListId.ToString("N")),
             TenantId = context.OrganizationId,
             OptionListId = list.OptionListId,
             DefaultOptionListItemId = request.DefaultOptionListItemId,

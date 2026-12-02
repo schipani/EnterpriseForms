@@ -366,8 +366,11 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
                 candidate.CandidateStateName = OrganizationSettingCandidateStates.Registered;
             }
 
-            var change = work.Changes.Single(c => c.OrganizationCatalogChangeId == id);
-            change.ChangeStateName = CatalogChangeStates.Registered;
+            if (work.Changes.FirstOrDefault(c => c.OrganizationCatalogChangeId == id) is { ChangeStateName: CatalogChangeStates.Staged } change)
+            {
+                change.ChangeStateName = CatalogChangeStates.Registered;
+            }
+
             return Task.CompletedTask;
         }
 
@@ -417,6 +420,8 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
         }
 
         public void AddAuditEvent(AuditEvent auditEvent) => work.Audit.Add(auditEvent);
+
+        public Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task CommitAsync(CancellationToken cancellationToken)
         {
@@ -622,6 +627,18 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
     {
         Calls.Add("block");
         var command = commands[commandId];
+        if (command.View.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
+        {
+            return Task.FromResult(command.View);
+        }
+
+        // As the Authority (review M-2 b, c): observed digests equal to the committed or previous digest change nothing.
+        if (command.View.MovedHeads.All(m => request.ObservedDigests.Single(o => o.CatalogTypeKey == m.CatalogTypeKey).PolicyDigestHex is var d
+                && (d == m.CandidatePolicyDigestHex || d == m.PreviousPolicyDigestHex)))
+        {
+            return Task.FromResult(command.View);
+        }
+
         foreach (var moved in command.View.MovedHeads)
         {
             heads[request.OrganizationId][moved.CatalogTypeKey].State = OrganizationCatalogHeadStates.RecoveryBlocked;

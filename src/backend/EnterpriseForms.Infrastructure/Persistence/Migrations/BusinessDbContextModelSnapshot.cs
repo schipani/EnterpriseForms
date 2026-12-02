@@ -6053,6 +6053,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("list_option_dependency_id");
 
+                    b.Property<Guid?>("CanonicalListOptionDependencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_list_option_dependency_id");
+
                     b.Property<Guid>("ChildOptionListItemId")
                         .HasColumnType("uuid")
                         .HasColumnName("child_option_list_item_id");
@@ -7192,6 +7196,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("affinity_revision");
 
+                    b.Property<Guid?>("CanonicalOptionGeographicAffinityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_option_geographic_affinity_id");
+
                     b.Property<string>("CatalogTypeKey")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -7770,6 +7778,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("organization_list_configuration_id");
+
+                    b.Property<Guid?>("CanonicalOrganizationListConfigurationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_organization_list_configuration_id");
 
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uuid")
