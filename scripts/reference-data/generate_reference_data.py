@@ -160,8 +160,46 @@ for ccs, z in Z:
 for ccs, z in Z1970:
     for c in ccs:
         src.setdefault((z, c), set()).add("zone1970.tab")
+# ---- full IANA set: 38 existing zones first, then every canonical zone.tab/zone1970.tab zone --------------------------------
+import xml.etree.ElementTree as ET
+
+
+def exemplars(name):
+    out = {}
+    for z in ET.parse(os.path.join(RAW, name)).getroot().iter("zone"):
+        e = z.find("exemplarCity")
+        if e is not None and e.get("alt") is None and e.text:
+            out[z.get("type")] = e.text
+    return out
+
+
+EX_EN, EX_FR = exemplars("main_en.xml"), exemplars("main_fr.xml")
+cat_index = {c[0]: i for i, c in enumerate(COUNTRIES)}
+first_cc = {}
+for ccs, z in Z1970 + Z:  # zone1970 first listing wins, zone.tab only fills zones zone1970 does not carry
+    first_cc.setdefault(z, ccs[0])
+# zone1970.tab (canonical zones, no aliases) plus zone.tab zones of catalogue countries that zone1970.tab merged away (needed so
+# every mapping row has a catalogue zone; Atikokan, Creston, Blanc-Sablon, Busingen are tzdb links listed by zone.tab)
+extra = {z for _, z in Z1970} | {z for ccs, z in Z if any(c in catcc for c in ccs)}
+extra = sorted(z for z in extra if z not in zids)
+extra.sort(key=lambda z: ((cat_index[first_cc[z]], z) if first_cc.get(z) in cat_index else (100 + ord(first_cc[z][0]) * 100 + ord(first_cc[z][1]), z)))
+fallback_en, fallback_fr = [], []
+EXTRA_ZONES = []
+for i, z in enumerate(extra):
+    seg = z.split("/")[-1].replace("_", " ")
+    en = EX_EN.get(z)
+    if not en:
+        en = seg
+        fallback_en.append(z)
+    fr = EX_FR.get(z)
+    if not fr:
+        fr = en
+        fallback_fr.append(z)
+    EXTRA_ZONES.append((z, nfc(en), nfc(fr), [], 100 + i))
+ALL_ZONES = ZONES + EXTRA_ZONES
+all_zids = {z[0] for z in ALL_ZONES}
 mappings, notes = [], []
-for zid, en, fr, primary, order in ZONES:
+for zid, en, fr, primary, order in ALL_ZONES:
     pairs = sorted(c for (z, c) in src if z == zid and c in catcc)
     ordered = [c for c in primary if c in pairs] + [c for c in pairs if c not in primary]
     for p in primary:
@@ -176,7 +214,7 @@ gaps, gaps1970 = {}, {}
 for rows, target in ((Z, gaps), (Z1970, gaps1970)):
     for ccs, z in rows:
         for c in ccs:
-            if c in catcc and z not in zids:
+            if c in catcc and z not in all_zids:
                 target.setdefault(c, set()).add(z)
 
 # ---- languages -------------------------------------------------------------------------------------------------------
@@ -239,7 +277,7 @@ for c, en, reg, o in COUNTRIES:
 regions = [{"region_code": r, "legacy_region_code": l, "display_sort_order": o,
             "top_level_choice_order": 2 if r == "EUROPE" else None, "names": {"en": en, "fr": nfc(fr)}}
            for r, l, o, en, fr in REGIONS]
-zones = [{"iana_time_zone_id": i, "time_zone_sort_order": o, "names": {"en": en, "fr": nfc(fr)}} for i, en, fr, _, o in ZONES]
+zones = [{"iana_time_zone_id": i, "time_zone_sort_order": o, "names": {"en": en, "fr": nfc(fr)}} for i, en, fr, _, o in ALL_ZONES]
 
 
 def dump(name, rows):
@@ -258,14 +296,11 @@ dump("supported_languages.json", languages)
 dump("date_format_presets.json", date_presets)
 dump("number_format_presets.json", num_presets)
 dump("option_geographic_affinities.json", affinities)
-with open(os.path.join(OUT, "time_zone_gaps.json"), "w", encoding="utf-8", newline="\n") as f:
-    f.write(json.dumps({"informational_not_a_seed_table": True, "notes": notes,
-                        "zone_tab_zones_of_catalogue_countries_missing_from_catalogue": {c: sorted(v) for c, v in sorted(gaps.items())},
-                        "zone1970_tab_zones_of_catalogue_countries_missing_from_catalogue": {c: sorted(v) for c, v in sorted(gaps1970.items())}},
-                       ensure_ascii=False, indent=2) + "\n")
 print({k: len(v) for k, v in [("regions", regions), ("countries", countries), ("divisions", divisions), ("zones", zones),
                               ("mappings", mappings), ("languages", languages), ("date", date_presets),
                               ("number", num_presets), ("affinities", affinities)]})
 print("notes:", notes)
 print("gaps zone.tab:", {c: len(v) for c, v in gaps.items()})
 print("gaps zone1970:", {c: len(v) for c, v in gaps1970.items()})
+print("CLDR en fallbacks (%d):" % len(fallback_en), ", ".join(fallback_en))
+print("CLDR fr fallbacks to en name (%d):" % len(fallback_fr), ", ".join(fallback_fr))

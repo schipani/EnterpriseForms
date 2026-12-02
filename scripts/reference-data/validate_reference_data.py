@@ -110,8 +110,32 @@ sorted_by("divisions", divs, lambda d: ([c["country_code"] for c in countries].i
 
 zone_ids = {z["iana_time_zone_id"] for z in zones}
 unique("zones", zones, ["iana_time_zone_id"])
-if len(zones) != 38:
-    err("expected 38 zones")
+if len(zones) != 321:
+    err("expected 321 zones (38 existing + 283 tzdb 2026f), got %d" % len(zones))
+if len({z["time_zone_sort_order"] for z in zones}) != len(zones):
+    err("zone sort orders not unique")
+EXISTING = ("America/Toronto America/Winnipeg America/Edmonton America/Vancouver America/Halifax America/St_Johns America/Regina "
+            "America/Whitehorse America/Iqaluit America/New_York America/Chicago America/Denver America/Phoenix America/Los_Angeles "
+            "America/Anchorage Pacific/Honolulu America/Mexico_City America/Monterrey America/Cancun America/Chihuahua America/Tijuana "
+            "Europe/London Europe/Dublin Europe/Lisbon Europe/Paris Europe/Berlin Europe/Rome Europe/Madrid Europe/Amsterdam "
+            "Europe/Brussels Europe/Zurich Europe/Vienna Europe/Stockholm Europe/Oslo Europe/Copenhagen Europe/Warsaw Europe/Helsinki").split()
+for i, zid in enumerate(EXISTING, 1):
+    if not any(z["iana_time_zone_id"] == zid and z["time_zone_sort_order"] == i for z in zones):
+        err("existing zone %s must keep sort order %d" % (zid, i))
+if not any(z["iana_time_zone_id"] == "Etc/UTC" and z["time_zone_sort_order"] == 99 for z in zones):
+    err("Etc/UTC must keep sort order 99")
+if any(z["time_zone_sort_order"] < 100 for z in zones if z["iana_time_zone_id"] not in EXISTING + ["Etc/UTC"]):
+    err("appended zones must have sort order >= 100")
+CANADIAN = ("America/Atikokan America/Blanc-Sablon America/Cambridge_Bay America/Creston America/Dawson America/Dawson_Creek "
+            "America/Edmonton America/Fort_Nelson America/Glace_Bay America/Goose_Bay America/Halifax America/Inuvik America/Iqaluit "
+            "America/Moncton America/Rankin_Inlet America/Regina America/Resolute America/St_Johns America/Swift_Current "
+            "America/Toronto America/Vancouver America/Whitehorse America/Winnipeg").split()
+mapped = {(m["iana_time_zone_id"], m["country_code"]) for m in maps}
+for zid in CANADIAN:
+    if zid not in zone_ids:
+        err("Canadian tzdb zone %s missing from catalogue" % zid)
+    if (zid, "CA") not in mapped:
+        err("Canadian tzdb zone %s not mapped to CA" % zid)
 sorted_by("zones", zones, lambda z: (z["time_zone_sort_order"], z["iana_time_zone_id"]))
 for z in zones:
     if not re.fullmatch(r"[A-Za-z]+(/[A-Za-z0-9_+\-]+)+", z["iana_time_zone_id"]):
@@ -127,7 +151,7 @@ for m in maps:
 sorted_by("mappings", maps, lambda m: ([z["iana_time_zone_id"] for z in zones].index(m["iana_time_zone_id"]),
                                        m["mapping_sort_order"]))
 for z in zones:
-    if z["iana_time_zone_id"] != "Etc/UTC" and not any(m["iana_time_zone_id"] == z["iana_time_zone_id"] and m["is_regional_catalog_country"] for m in maps):
+    if z["iana_time_zone_id"] in EXISTING and not any(m["iana_time_zone_id"] == z["iana_time_zone_id"] and m["is_regional_catalog_country"] for m in maps):
         err("zone %s has no mapping to its RegionalCatalog country" % z["iana_time_zone_id"])
 
 unique("languages", langs, ["language_code"])

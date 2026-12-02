@@ -12,14 +12,14 @@ stable identifiers. No raw downloads are committed.
 
 | Source | Version / URL | SHA-256 of the file used | Licence |
 |---|---|---|---|
-| IANA tz database release (tarball) | `2026f`; `https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz` (identical to `tzdata-latest.tar.gz` on 2026-12-02; `version` file reads `2026f`) | tarball `01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d` | Public domain |
+| IANA tz database release (tarball; `backward` file used only to identify links) | `2026f`; `https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz` (identical to `tzdata-latest.tar.gz` on 2026-12-02; `version` file reads `2026f`) | tarball `01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d` | Public domain |
 | `zone.tab` (inside the tarball) | 2026f | `e2e8e31c4e10f44576c79345e76060591dbb3eef6ce14e006afc8a373caa9593` | Public domain |
 | `zone1970.tab` (inside the tarball) | 2026f | `5f23781702bf51408ff1581daa109ab3b9257fb433b1554e579d92172892c0cf` | Public domain |
 | CLDR `common/subdivisions/en.xml` | tag `release-49`; `https://raw.githubusercontent.com/unicode-org/cldr/release-49/common/subdivisions/en.xml` | `637705773cb923d63bf71abaf05e6246fd853ef98f143bd9796b11d2c5ac10c0` | Unicode License v3 |
 | CLDR `common/subdivisions/fr.xml` | `release-49` | `6b8127e03bff045e95517b77b2f74b5c9484761e4389693afe41eb477c45e765` | Unicode License v3 |
 | CLDR `common/subdivisions/fr_CA.xml` | `release-49` | `f9c0c46fdd47b9d9f2dc7fc11b76fb162920a09181fdec445b063b6107f95a6f` | Unicode License v3 |
-| CLDR `common/main/en.xml` (language names) | `release-49` | `f8cbf26964d0e349fc96d9e5a56292edcbaab25c8e64177ca4f111773dfb79cf` | Unicode License v3 |
-| CLDR `common/main/fr.xml` (country and language names) | `release-49` | `7aa6b2f783d3223fb7e8fd1b4e0f3782d9731f2f91f829e93747e20ac7b3c268` | Unicode License v3 |
+| CLDR `common/main/en.xml` (language names, exemplar cities) | `release-49` | `f8cbf26964d0e349fc96d9e5a56292edcbaab25c8e64177ca4f111773dfb79cf` | Unicode License v3 |
+| CLDR `common/main/fr.xml` (country, language and exemplar-city names) | `release-49` | `7aa6b2f783d3223fb7e8fd1b4e0f3782d9731f2f91f829e93747e20ac7b3c268` | Unicode License v3 |
 | CLDR `common/main/fr_CA.xml` | `release-49` | `344e8bb7b992579be44a400b00917ab496c1f1ca9d15201626112dc39a25351f` | Unicode License v3 |
 | CLDR `LICENSE` (Unicode License v3 text) | `release-49` | `65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804` | n/a |
 | `RegionalCatalog.cs` (keys, codes, sort orders, English names and preset texts) | repository `main` `919b6394`, version `2026.11.1` | n/a (in repository) | Project |
@@ -41,12 +41,11 @@ and `python -I scripts/reference-data/validate_reference_data.py`. The output is
 | `geographic_regions.json` | 2 | `NORTH_AMERICA` (1), `EUROPE` (2); `legacy_region_code` keeps `NorthAmerica`/`Europe` |
 | `countries.json` | 19 | codes, region and `display_sort_order` exactly as `RegionalCatalog` (CA 1, US 2, MX 3, GB 4 ... PL 19) |
 | `administrative_divisions.json` | 102 | CA 13, US 57 (50 states, DC, AS, GU, MP, PR, VI, UM), MX 32; no European divisions |
-| `time_zone_catalog.json` | 38 | existing zone ids and sort orders (1-37, `Etc/UTC` 99) |
-| `time_zone_geographic_mappings.json` | 43 | per zone and catalogue country, with `source_name` and `is_regional_catalog_country` |
+| `time_zone_catalog.json` | 321 | the 38 existing zones with their exact sort orders (1-37, `Etc/UTC` 99), then 283 appended tzdb 2026f zones (sort orders 100-382; rule below) |
+| `time_zone_geographic_mappings.json` | 93 | 87 zones x catalogue country, with `source_name` and `is_regional_catalog_country` (37 rows) |
 | `supported_languages.json` | 10 | `FormLanguages.All` order; `en`, `fr` flagged `is_interface_language` |
 | `date_format_presets.json` / `number_format_presets.json` | 6 / 7 | existing keys, locale tags and options |
 | `option_geographic_affinities.json` | 12 | global rows only (below) |
-| `time_zone_gaps.json` | n/a | informational report, NOT a seed table (do not load or digest) |
 
 ## Rules and decisions
 
@@ -60,7 +59,7 @@ and `python -I scripts/reference-data/validate_reference_data.py`. The output is
 - **Top-level order (section 4F):** country `display_sort_order` is preserved from `RegionalCatalog` (Canada, United States, Mexico),
   so the section 4F top-level order (Canada, Europe region, Mexico, United States) is carried separately in
   `top_level_choice_order` (CA 1, EUROPE 2, MX 3, US 4; null elsewhere). WP-A decides how the resolver uses it.
-- **Zone to country mapping:** the union of `zone.tab` and `zone1970.tab` country lists, restricted to the 19 catalogue countries;
+- **Zone to country mapping:** the union of `zone.tab` and `zone1970.tab` country lists, restricted to the 19 catalogue countries (all appended zones included);
   `source_name` is `zone.tab`, `zone1970.tab` or `zone.tab+zone1970.tab`. No inference from `America/*` or `Europe/*` prefixes.
   Mapping order puts the `RegionalCatalog` country first. Results that go beyond the existing single-country list (consumers should
   decide whether to keep them): `America/Phoenix` also maps to CA (zone1970 merges the Creston-area rule), `Europe/Berlin` also to
@@ -72,17 +71,34 @@ and `python -I scripts/reference-data/validate_reference_data.py`. The output is
 - **Names:** English country names, zone names, preset names come from `RegionalCatalog`; French country names are CLDR `fr`
   (identical in `fr_CA`); French language names are CLDR `fr` with the first letter capitalised for list display.
 
-## Gaps (tzdb zones of catalogue countries not in the 38-zone catalogue; nothing was added silently)
+## Full IANA zone set (CLAUDE.md section 4E: full supported IANA set)
 
-Full lists are in `time_zone_gaps.json`. `zone.tab` counts: CA 14 (for example `America/Moncton`, `America/Glace_Bay`,
-`America/Goose_Bay`, `America/Swift_Current`, `America/Rankin_Inlet`, `America/Cambridge_Bay`, `America/Inuvik`,
-`America/Dawson`, `America/Dawson_Creek`, `America/Fort_Nelson`, `America/Creston`, `America/Atikokan`, `America/Blanc-Sablon`,
-`America/Resolute`), US 22 (Detroit, Indiana, Kentucky, North Dakota, Boise, Juneau, Sitka, Nome, Yakutat, Metlakatla, Adak,
-Menominee), MX 7 (`Merida`, `Mazatlan`, `Hermosillo`, `Matamoros`, `Ojinaga`, `Ciudad_Juarez`, `Bahia_Banderas`), ES 2
-(`Africa/Ceuta`, `Atlantic/Canary`), PT 2 (`Atlantic/Azores`, `Atlantic/Madeira`), DE 1 (`Europe/Busingen`). `zone1970.tab`
-differs only because it merges zones with identical post-1970 history (CA 13, US 22, MX 7, ES 2, PT 2). Every one of the 38
-catalogue zones is present in tzdb and maps to its `RegionalCatalog` country. Several catalogue zones are tzdb links in zone1970
-(for example `Europe/Amsterdam`, `Europe/Oslo`, `Europe/Stockholm`, `Europe/Copenhagen`); they are mapped from `zone.tab`.
+The catalogue holds 321 zones: the 38 existing zones (keys, sort orders and hand-written names unchanged), then every other canonical
+zone of tzdb 2026f `zone1970.tab` (all countries; it lists no backward-compatibility aliases) plus the zones `zone.tab` lists for the
+19 catalogue countries that `zone1970.tab` merges away (`America/Atikokan`, `America/Blanc-Sablon`, `America/Creston`,
+`Europe/Busingen`, ...), which are needed so every mapping row refers to a catalogue zone and every Canadian `zone.tab` zone is
+present. Those four are links in tzdb's `backward` file; they are included deliberately and are the only link-type zones. `Etc/UTC` was
+already present. Appended zones get `time_zone_sort_order` 100, 101, ... by (country of first listing, IANA id): the first country of
+the zone's `zone1970.tab` row (else its `zone.tab` country); catalogue countries first in catalogue order (CA, US, MX, GB, IE, FR, ...),
+then every other country by alphabetical ISO code; IANA id breaks ties. Existing orders are never changed.
+
+Mappings: every zone in `zone.tab` or `zone1970.tab`, restricted to the 19 catalogue countries, is mapped (`source_name` records which
+file). Zones of other countries have no mapping (they fall in the second ordering tier). The extra multi-country tzdb facts
+(Berlin, Brussels, Zurich, Phoenix) are kept; `is_regional_catalog_country` marks the 37 rows that equal the original single-country
+list. No tzdb zone of a catalogue country is missing from the catalogue (the earlier gap report is gone; `time_zone_gaps.json` was
+removed).
+
+Appended zone names are CLDR release-49 `timeZoneNames` exemplar cities (`common/main/en.xml`, `fr.xml`; `fr_CA` inherits `fr`). Where CLDR
+has no English exemplar city (it omits cities identical to the IANA segment) the English name is the IANA city segment with
+underscores replaced by spaces; this applies to 263 of 283 appended zones. The 20 appended zones with a CLDR English exemplar are:
+Atlantic/Canary, Antarctica/Casey, Antarctica/Mawson, Antarctica/Palmer, Antarctica/Rothera, Antarctica/Troll, Antarctica/Vostok,
+Antarctica/Macquarie, Australia/Lord_Howe, Pacific/Easter, Pacific/Galapagos, Indian/Chagos, Asia/Aqtau, Asia/Qostanay,
+Asia/Qyzylorda, Pacific/Kwajalein, Pacific/Norfolk, Pacific/Chatham, Pacific/Marquesas, Pacific/Pitcairn. French names fall back to the
+English name where CLDR `fr` has no exemplar city (16 zones): America/Atikokan, America/Indiana/Indianapolis,
+America/Kentucky/Louisville, America/Argentina/Buenos_Aires, America/Argentina/Catamarca, America/Argentina/Cordoba,
+America/Argentina/Jujuy, America/Argentina/Mendoza, Atlantic/Faroe, America/Nuuk, Asia/Kolkata, Pacific/Kanton, Asia/Yangon,
+Asia/Kathmandu, Europe/Kyiv, Asia/Ho_Chi_Minh. Appended names are the city only (no "Time (...)" wording); the picker shows offsets and
+abbreviations computed at read time.
 
 ## Judgement calls and French names the generator is not certain of (for the AI linguistic review)
 
