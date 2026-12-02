@@ -185,6 +185,12 @@ public sealed class AuthorityClientException(string errorCode, int httpStatusCod
     public int HttpStatusCode { get; } = httpStatusCode;
 
     public bool Retryable { get; } = retryable;
+
+    /// <summary>
+    /// C14 (AC-C14-04/-06): true for the Rejected outcome of a security command (<see cref="AuthorityCommandAwaiter"/>): the command under
+    /// its key was rejected, so nothing was granted under it. Callers test this flag, never the exception's message text.
+    /// </summary>
+    public bool CommandRejected { get; init; }
 }
 
 /// <summary>The verified end-user context forwarded to the authority: the raw assertion is forwarded unchanged; no claims are re-asserted by the business API.</summary>

@@ -146,7 +146,7 @@ public sealed class ChangeTeamMembershipHandler(IBusinessStore store, IAuthoriza
         switch (operation.OperationStateName)
         {
             case AuthorityCommandOperationStates.Rejected:
-                throw new AuthorityClientException(operation.RejectionReasonCode ?? "COMMAND_REJECTED", 422, false, "security command rejected: " + operation.RejectionReasonCode);
+                throw new AuthorityClientException(operation.RejectionReasonCode ?? "COMMAND_REJECTED", 422, false, "security command rejected: " + operation.RejectionReasonCode) { CommandRejected = true };
             case AuthorityCommandOperationStates.NotCommitted:
                 throw new BusinessException("OPERATION_NOT_COMMITTED", 409, "the Authority never received this request; it is not sent again — start a new change");
             case AuthorityCommandOperationStates.AuthorityFailed:

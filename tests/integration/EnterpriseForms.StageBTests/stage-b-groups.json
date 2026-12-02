@@ -26,7 +26,7 @@
     {
       "name": "localization",
       "title": "Localization and Multilingual Forms (Phase C14 focused Stage B; WP-0 §11; release-testing only, C-131)",
-      "classes": ["C14LocalizationSchemaTests", "C14LocalizationUpgradeTests", "C14FormTranslationTests", "C14LayoutIntegrityTests", "C14VersionComparisonTests", "C14TranslationProjectionTests", "C14NameTranslationTests", "C14ProblemDetailsTests", "C14LanguagePreferenceTests", "C14ExportLabelTests", "C14RegressionTests"]
+      "classes": ["C14LocalizationSchemaTests", "C14LocalizationUpgradeTests", "C14FormTranslationTests", "C14LayoutIntegrityTests", "C14VersionComparisonTests", "C14TranslationProjectionTests", "C14NameTranslationTests", "C14ProblemDetailsTests", "C14LanguagePreferenceTests", "C14ExportLabelTests", "C14RegressionTests", "C14ProjectionLeakTests", "C14UnalteredContentTests", "C14OrganizationPreferenceIsolationTests"]
     },
     {
       "name": "administration-membership",
