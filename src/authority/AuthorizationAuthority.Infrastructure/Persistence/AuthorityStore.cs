@@ -40,16 +40,35 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
     public async Task<IAuthorityScope> BeginScopeAsync(CancellationToken cancellationToken)
     {
         var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
-        return new AuthorityScope(context, transaction, wakeup, alerts, policy, receipts);
+        try
+        {
+            var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
+            return new AuthorityScope(context, transaction, wakeup, alerts, policy, receipts);
+        }
+        catch
+        {
+            // PX-C14-1: BeginTransactionAsync opens the connection before it can fail (Npgsql checks an already cancelled token only
+            // after renting a pooled connection), and no caller owns the context yet; without this the connection was never returned.
+            await context.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     public async Task<IAuthorityScope> BeginReadOnlySnapshotScopeAsync(CancellationToken cancellationToken)
     {
         var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
-        await context.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", cancellationToken).ConfigureAwait(false);
-        return new AuthorityScope(context, transaction, null, alerts, policy, receipts);
+        try
+        {
+            var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
+            await context.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", cancellationToken).ConfigureAwait(false);
+            return new AuthorityScope(context, transaction, null, alerts, policy, receipts);
+        }
+        catch
+        {
+            // PX-C14-1: as above; disposing the context also rolls back a transaction that began before SET TRANSACTION READ ONLY failed.
+            await context.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     public async Task<IReadOnlyList<Guid>> GetOrganizationsWithPendingWorkAsync(CancellationToken cancellationToken)
@@ -1170,20 +1189,32 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
 
         public async ValueTask DisposeAsync()
         {
-            if (!committed)
+            try
             {
-                try
+                if (!committed)
                 {
-                    await transaction.RollbackAsync().ConfigureAwait(false);
-                }
-                catch (InvalidOperationException)
-                {
-                    // already completed by the provider
+                    try
+                    {
+                        await transaction.RollbackAsync().ConfigureAwait(false);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // already completed by the provider
+                    }
                 }
             }
-
-            await transaction.DisposeAsync().ConfigureAwait(false);
-            await context.DisposeAsync().ConfigureAwait(false);
+            finally
+            {
+                // PX-C14-1: a rollback failure (for example a broken connection) still propagates, but never keeps the connection.
+                try
+                {
+                    await transaction.DisposeAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    await context.DisposeAsync().ConfigureAwait(false);
+                }
+            }
         }
     }
 }
