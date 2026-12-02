@@ -21,8 +21,19 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
     public async Task<IBusinessScope> BeginScopeAsync(CancellationToken cancellationToken)
     {
         var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        return new BusinessScope(context, transaction, clock);
+        try
+        {
+            var transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return new BusinessScope(context, transaction, clock);
+        }
+        catch
+        {
+            // PX-C14-1: BeginTransactionAsync opens the connection before it can fail (an already cancelled request token is checked
+            // only after a pooled connection has been rented), and no caller owns the context yet. Without this the connection was
+            // never returned to the pool and accumulated until PostgreSQL refused connections (53300).
+            await context.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     private sealed class BusinessScope(BusinessDbContext context, IDbContextTransaction transaction, TimeProvider clock) : IBusinessScope
@@ -1326,19 +1337,31 @@ ON CONFLICT (tenant_id, target_form_definition_id, duplicate_key_kind_name, dupl
 
         public async ValueTask DisposeAsync()
         {
-            if (!committed)
+            try
             {
-                try
+                if (!committed)
                 {
-                    await transaction.RollbackAsync().ConfigureAwait(false);
-                }
-                catch (InvalidOperationException)
-                {
+                    try
+                    {
+                        await transaction.RollbackAsync().ConfigureAwait(false);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
                 }
             }
-
-            await transaction.DisposeAsync().ConfigureAwait(false);
-            await context.DisposeAsync().ConfigureAwait(false);
+            finally
+            {
+                // PX-C14-1: a rollback failure (for example a broken connection) still propagates, but never keeps the connection.
+                try
+                {
+                    await transaction.DisposeAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    await context.DisposeAsync().ConfigureAwait(false);
+                }
+            }
         }
     }
 }
