@@ -1,8 +1,10 @@
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
 import { ActionIcons, Badge, Button, Card, EmptyState, LoadingBlock, Select, StatusMessage, TextArea, VisuallyHidden } from "@enterpriseforms/ui";
+import { useApi } from "@enterpriseforms/app-runtime";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "../../../support";
+import { readListOptions } from "../../../user-preferences";
 import { useText } from "../../i18n";
 import { newIdempotencyKey, useCatalogueApi, type ListOptionDependencyResponse, type UpdateListDependenciesRequest } from "../../api/catalogueApi";
 import { CatalogWriteProblem } from "./CatalogWriteProblem";
@@ -11,7 +13,6 @@ import { PreviewList } from "./PickerPreview";
 
 const PAGE_SIZE = 200;
 const MAX_PAGES = 50;
-const ITEM_PAGE_SIZE = 300;
 
 type OrganizationRow = { parentItemId: string; parentLabel: string; childItemId: string; childLabel: string; childAvailabilityStatus: string };
 
@@ -44,6 +45,7 @@ async function readAllDependencies(api: ReturnType<typeof useCatalogueApi>, pare
  */
 export function ListDependencyEditor() {
   const api = useCatalogueApi();
+  const sharedApi = useApi();
   const t = useText();
   const language = useRenderedLanguage();
   const organization = useOrganizationKey();
@@ -62,6 +64,9 @@ export function ListDependencyEditor() {
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [previewParent, setPreviewParent] = useState<string | undefined>(undefined);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const headingRef = useRef<HTMLSpanElement>(null);
+  const addHeadingRef = useRef<HTMLHeadingElement>(null);
+  const savedRef = useRef<HTMLDivElement>(null);
   const idempotency = useRef<{ payload: string; key: string; reusable: boolean } | null>(null);
 
   const maps = useQuery({ queryKey: ["organization", organization, "list-dependency-maps", language], queryFn: ({ signal }) => api.listDependencies({ languageCode: language }, signal) });
@@ -71,14 +76,15 @@ export function ListDependencyEditor() {
     queryFn: ({ signal }) => readAllDependencies(api, map!.parentOptionListId, map!.childOptionListId, language, signal),
     enabled: map !== undefined,
   });
+  // Every enabled item of each list (all pages, shared client): disabled items cannot be newly associated.
   const parentItems = useQuery({
-    queryKey: ["catalog", "list-items", organization, map?.parentOptionListId, language],
-    queryFn: ({ signal }) => api.listOptions(map!.parentOptionListId, { languageCode: language, includeUnavailable: true, pageSize: ITEM_PAGE_SIZE }, signal),
+    queryKey: ["catalog", "list-items", organization, map?.parentOptionListId, "enabled"],
+    queryFn: ({ signal }) => readListOptions(sharedApi, map!.parentOptionListId, undefined, signal),
     enabled: map !== undefined,
   });
   const childItems = useQuery({
-    queryKey: ["catalog", "list-items", organization, map?.childOptionListId, language],
-    queryFn: ({ signal }) => api.listOptions(map!.childOptionListId, { languageCode: language, includeUnavailable: true, pageSize: ITEM_PAGE_SIZE }, signal),
+    queryKey: ["catalog", "list-items", organization, map?.childOptionListId, "enabled"],
+    queryFn: ({ signal }) => readListOptions(sharedApi, map!.childOptionListId, undefined, signal),
     enabled: map !== undefined,
   });
 
@@ -95,11 +101,20 @@ export function ListDependencyEditor() {
   }, [dependencies.data, sourceKey, loadedFrom]);
 
   useEffect(() => {
-    if (focusTarget) {
-      buttons.current.get(focusTarget)?.focus();
-      setFocusTarget(null);
+    if (!focusTarget) {
+      return;
     }
-  }, [focusTarget, rows]);
+    if (focusTarget === "heading") {
+      headingRef.current?.focus();
+    } else if (focusTarget === "add") {
+      addHeadingRef.current?.focus();
+    } else if (focusTarget === "saved") {
+      savedRef.current?.focus();
+    } else {
+      buttons.current.get(focusTarget)?.focus();
+    }
+    setFocusTarget(null);
+  }, [focusTarget, rows, saved]);
 
   const globalRows = useMemo(() => (dependencies.data?.dependencies ?? []).filter((d) => d.dependencyScope === "Global"), [dependencies.data]);
   const original = useMemo(() => (dependencies.data?.dependencies ?? []).filter((d) => d.dependencyScope !== "Global").map((d) => `${d.parentOptionListItemId}>${d.childOptionListItemId}`), [dependencies.data]);
@@ -112,7 +127,7 @@ export function ListDependencyEditor() {
         childOptionListId: map!.childOptionListId,
         dependencies: sortOrders(rows ?? []),
         reasonText: reason.trim(),
-        ...(parentItems.data?.policyRevision !== null && parentItems.data?.policyRevision !== undefined ? { expectedHeadRevisions: { LIST_OPTION: parentItems.data.policyRevision } } : {}),
+        ...(parentItems.data?.policyRevision !== null && parentItems.data?.policyRevision !== undefined ? { expectedHeadRevisions: { LIST_OPTION: Number(parentItems.data.policyRevision) } } : {}),
       };
       const revision = dependencies.data!.revision;
       const payload = JSON.stringify([revision, request]);
@@ -126,6 +141,8 @@ export function ListDependencyEditor() {
       setSaved(true);
       setReason("");
       setLoadedFrom(null);
+      // The save section disappears: focus moves to the confirmation (WCAG 2.4.3, review M-3).
+      setFocusTarget("saved");
       await Promise.all([queryClient.invalidateQueries({ queryKey: ["organization", organization, "list-dependencies"] }), queryClient.invalidateQueries({ queryKey: ["organization", organization, "list-dependency-maps"] }), queryClient.invalidateQueries({ queryKey: ["catalog"] })]);
     },
     onError: (error) => {
@@ -139,13 +156,14 @@ export function ListDependencyEditor() {
     idempotency.current = null;
     save.reset();
     setLoadedFrom(null);
+    setFocusTarget("heading");
     void queryClient.invalidateQueries({ queryKey: ["organization", organization, "list-dependencies"] });
   };
 
   const submit = () => {
     const missing = reason.trim().length === 0;
     setReasonMissing(missing);
-    if (!missing && dirty) {
+    if (!missing && dirty && dependencies.data?.complete === true) {
       save.mutate();
     }
   };
@@ -173,6 +191,11 @@ export function ListDependencyEditor() {
   };
 
   const remove = (row: OrganizationRow) => {
+    const siblings = (rows ?? []).filter((r) => r.parentItemId === row.parentItemId);
+    const index = siblings.indexOf(row);
+    // Focus moves to the next row's Remove button, else the previous one, else the "Add an association" heading (WCAG 2.4.3).
+    const neighbour = siblings[index + 1] ?? siblings[index - 1];
+    setFocusTarget(neighbour ? `${neighbour.parentItemId}>${neighbour.childItemId}:remove` : "add");
     setSaved(false);
     setRows((current) => (current ?? []).filter((r) => r !== row));
     setAnnouncement(t("organizations.dependencies.editor.removed", { label: row.childLabel }));
@@ -215,7 +238,11 @@ export function ListDependencyEditor() {
 
   return (
     <Card
-      title={<span id={headingId}>{t("organizations.dependencies.editor.title")}</span>}
+      title={
+        <span id={headingId} ref={headingRef} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-focus">
+          {t("organizations.dependencies.editor.title")}
+        </span>
+      }
       aria-labelledby={headingId}
       actions={
         <Button size="sm" variant="ghost" icon={ActionIcons.refresh} busy={maps.isFetching || dependencies.isFetching} aria-label={t("organizations.catalogs.card.refresh", { title: t("organizations.dependencies.editor.title") })} onClick={() => void Promise.all([maps.refetch(), map ? dependencies.refetch() : Promise.resolve()])}>
@@ -256,7 +283,11 @@ export function ListDependencyEditor() {
               <ErrorPanel error={dependencies.error} onRetry={() => void dependencies.refetch()} />
             ) : (
               <>
-                {!dependencies.data.complete ? <StatusMessage tone="warning" title={t("organizations.dependencies.editor.tooLarge")} /> : null}
+                {!dependencies.data.complete ? (
+                  <StatusMessage tone="warning" title={t("organizations.dependencies.editor.tooLarge")}>
+                    <p className="m-0">{t("organizations.dependencies.editor.tooLargeBody")}</p>
+                  </StatusMessage>
+                ) : null}
                 {parents.length === 0 ? <p className="m-0 text-sm">{t("organizations.dependencies.editor.none")}</p> : null}
                 <ul className="m-0 flex list-none flex-col gap-4 p-0" aria-label={t("organizations.dependencies.editor.listLabel")}>
                   {parents.map((parent) => {
@@ -286,7 +317,7 @@ export function ListDependencyEditor() {
                                 <Button size="sm" variant="secondary" disabled={index === own.length - 1} ref={(el) => void (el ? buttons.current.set(`${id}:down`, el) : buttons.current.delete(`${id}:down`))} aria-label={t("organizations.dependencies.editor.moveDownNamed", { label: row.childLabel })} onClick={() => move(row, 1)}>
                                   {t("organizations.dependencies.editor.moveDown")}
                                 </Button>
-                                <Button size="sm" variant="ghost" icon={ActionIcons.delete} aria-label={t("organizations.dependencies.editor.removeNamed", { label: row.childLabel })} onClick={() => remove(row)}>
+                                <Button size="sm" variant="ghost" icon={ActionIcons.delete} ref={(el) => void (el ? buttons.current.set(`${id}:remove`, el) : buttons.current.delete(`${id}:remove`))} aria-label={t("organizations.dependencies.editor.removeNamed", { label: row.childLabel })} onClick={() => remove(row)}>
                                   {t("organizations.dependencies.editor.remove")}
                                 </Button>
                               </li>
@@ -301,7 +332,7 @@ export function ListDependencyEditor() {
                   <span aria-live="polite">{announcement}</span>
                 </VisuallyHidden>
                 <section className="flex flex-col gap-3 rounded-control border border-border p-3" aria-labelledby={`${headingId}-add`}>
-                  <h3 id={`${headingId}-add`} className="m-0 text-base font-semibold">
+                  <h3 id={`${headingId}-add`} ref={addHeadingRef} tabIndex={-1} className="m-0 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-focus">
                     {t("organizations.dependencies.editor.addTitle")}
                   </h3>
                   {parentItems.isError ? <ErrorPanel error={parentItems.error} onRetry={() => void parentItems.refetch()} /> : null}
@@ -328,7 +359,7 @@ export function ListDependencyEditor() {
                     }} />
                     {save.isError ? <CatalogWriteProblem error={save.error} onReload={reload} onRetry={submit} /> : null}
                     <div className="flex flex-wrap gap-2">
-                      <Button busy={save.isPending} icon={ActionIcons.save} onClick={submit}>
+                      <Button busy={save.isPending} icon={ActionIcons.save} disabled={!dependencies.data.complete} onClick={submit}>
                         {t("organizations.dependencies.editor.save")}
                       </Button>
                       <Button variant="secondary" onClick={reload}>
@@ -337,7 +368,11 @@ export function ListDependencyEditor() {
                     </div>
                   </section>
                 ) : null}
-                {saved ? <StatusMessage tone="success" title={t("organizations.dependencies.editor.saved")} /> : null}
+                {saved ? (
+                  <div ref={savedRef} tabIndex={-1} className="outline-none" data-testid="dependencies-saved">
+                    <StatusMessage tone="success" title={t("organizations.dependencies.editor.saved")} />
+                  </div>
+                ) : null}
                 <section className="flex flex-col gap-3" aria-labelledby={`${headingId}-preview`}>
                   <h3 id={`${headingId}-preview`} className="m-0 text-base font-semibold">
                     {t("organizations.dependencies.preview.title")}

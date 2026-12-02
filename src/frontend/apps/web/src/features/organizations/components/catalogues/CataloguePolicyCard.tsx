@@ -44,6 +44,8 @@ export interface CataloguePolicyCardProps {
    * server's order and no entry ever moves.
    */
   groupOf?: ((entry: CatalogOptionPolicyResponse) => { key: string; heading: ReactNode }) | undefined;
+  /** Receives the loaded entries (for example to build a filter from the forms the server returned). */
+  onEntries?: ((entries: CatalogOptionPolicyResponse[]) => void) | undefined;
 }
 
 type DraftEntry = { entry: CatalogOptionPolicyResponse; enabled: boolean };
@@ -61,7 +63,7 @@ function isLocked(catalogTypeKey: CatalogTypeKey, entry: CatalogOptionPolicyResp
  * A configured default can only be disabled together with its replacement, which is offered here and sent in the same bulk command.
  * Every decision (permission, availability, counts, emptiness, required fields) is the server's; the card only presents it.
  */
-export function CataloguePolicyCard({ catalogTypeKey, title, description, filter = {}, filterControl, filterPrompt, entryContext, preview, notices, groupOf }: CataloguePolicyCardProps) {
+export function CataloguePolicyCard({ catalogTypeKey, title, description, filter = {}, filterControl, filterPrompt, entryContext, preview, notices, groupOf, onEntries }: CataloguePolicyCardProps) {
   const api = useCatalogueApi();
   const sharedApi = useApi();
   const t = useText();
@@ -102,11 +104,14 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
     enabled,
   });
 
-  const pages = policies.data?.pages ?? [];
+  const pages = useMemo(() => policies.data?.pages ?? [], [policies.data]);
   const first = pages[0];
   const revision = first ? Number(first.policyRevision) : null;
   const revisionDrift = pages.some((page) => Number(page.policyRevision) !== revision);
   const entries = useMemo(() => pages.flatMap((page) => page.policies), [pages]);
+  useEffect(() => {
+    onEntries?.(entries);
+  }, [entries, onEntries]);
 
   const pending = [...draft.values()].filter((d) => d.enabled !== d.entry.isOptionEnabled);
   const disablesDefault = catalogTypeKey !== "FIELD_OPTION" && pending.some((d) => !d.enabled && d.entry.isDefault);

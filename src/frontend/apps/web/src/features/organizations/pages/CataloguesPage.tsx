@@ -13,6 +13,7 @@ import {
   SubdivisionPolicyCard,
   TimeZonePolicyCard,
 } from "../components/catalogues/CatalogueCards";
+import { ListConfigurationCard } from "../components/catalogues/ListConfigurationCard";
 import { ListDependencyEditor } from "../components/catalogues/ListDependencyEditor";
 import { useText } from "../i18n";
 
@@ -50,6 +51,7 @@ export function CataloguesPage() {
           <LanguagePolicyCard />
           <DateFormatPolicyCard />
           <NumberFormatPolicyCard />
+          <ListConfigurationCard />
           <ListOptionPolicyCard />
           <FieldOptionPolicyCard />
         </div>

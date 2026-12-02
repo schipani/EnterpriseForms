@@ -52,7 +52,7 @@ describe("CataloguePolicyCard (PG-044)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading Time zones");
     const list = await screen.findByRole("list", { name: "Options of Time zones" });
     expect(within(list).getAllByTestId("catalog-entry").map((li) => li.getAttribute("data-entry-key"))).toEqual(["America/Toronto", "America/Winnipeg", "Europe/Rome"]);
-    expect(screen.getByTestId("catalog-counts")).toHaveTextContent("2 enabled, 1 disabled");
+    expect(screen.getByTestId("catalog-counts")).toHaveTextContent("Enabled: 2; disabled: 1");
     expect(screen.getByText(/Counts cover only records you can discover and are approximate/)).toBeInTheDocument();
     const first = within(list).getAllByTestId("catalog-entry")[0]!;
     expect(first).toHaveTextContent("Organization default");
@@ -276,6 +276,64 @@ describe("CataloguePolicyCard (PG-044)", () => {
     });
     expect(await screen.findByRole("button", { name: "Désactiver : Central Time (Winnipeg)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sélectionner l'option affichée (1)" })).toBeInTheDocument();
-    expect(screen.getByTestId("catalog-counts")).toHaveTextContent("1 activées, 0 désactivées");
+    expect(screen.getByTestId("catalog-counts")).toHaveTextContent(/^Activées\s: 1\s; désactivées\s: 0$/);
+  });
+
+  it("moves focus to the confirmation after Apply and to the card heading after Discard (WCAG 2.4.3)", async () => {
+    api.policies.mockResolvedValue(policiesPage("TIME_ZONE", [winnipeg(), vancouver()]));
+    api.updatePolicies.mockResolvedValue({ results: [], headRevisions: {} });
+    const user = userEvent.setup();
+    renderZones();
+    await user.click(await screen.findByRole("button", { name: "Disable Central Time (Winnipeg)" }));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Time zones"));
+    await user.click(screen.getByRole("button", { name: "Disable Pacific Time (Vancouver)" }));
+    await user.type(screen.getByRole("textbox", { name: /Reason for the change/ }), "r");
+    await user.click(screen.getByRole("button", { name: "Apply 1 change" }));
+    await waitFor(() => expect(screen.getByTestId("catalog-applied")).toHaveFocus());
+  });
+
+  it("binds unapplied changes to the revision they were chosen at: sends that revision, and clears them with a notice when the card shows another", async () => {
+    const entry = winnipeg();
+    api.policies.mockResolvedValue(policiesPage("TIME_ZONE", [entry]));
+    api.updatePolicies.mockRejectedValue(problem(412, "PRECONDITION_FAILED"));
+    const user = userEvent.setup();
+    renderZones();
+    await user.click(await screen.findByRole("button", { name: "Disable Central Time (Winnipeg)" }));
+    await user.type(screen.getByRole("textbox", { name: /Reason for the change/ }), "r");
+    await user.click(screen.getByRole("button", { name: "Apply 1 change" }));
+    await waitFor(() => expect(api.updatePolicies).toHaveBeenCalledTimes(1));
+    expect(api.updatePolicies.mock.calls[0]![2]).toBe(7);
+    // Another owner moved the head: a refresh shows revision 8, and the changes chosen at 7 are dropped rather than sent as of 8.
+    api.policies.mockResolvedValue(policiesPage("TIME_ZONE", [entry], { policyRevision: 8 }));
+    await user.click(screen.getByRole("button", { name: "Refresh Time zones" }));
+    expect(await screen.findByText("Your unapplied changes were cleared")).toBeInTheDocument();
+    expect(screen.queryByTestId("catalog-pending")).not.toBeInTheDocument();
+    expect(api.updatePolicies).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends a default replacement without the ORGANIZATION_DEFAULTS head revision", async () => {
+    const def = toronto();
+    api.policies.mockResolvedValue(policiesPage("TIME_ZONE", [def, winnipeg()]));
+    regional.settings.mockRejectedValue(problem(503, "SERVICE_UNAVAILABLE"));
+    const user = userEvent.setup();
+    renderZones();
+    await user.click(await screen.findByRole("button", { name: "Disable Eastern Time (Toronto)" }));
+    await user.click(screen.getByRole("combobox", { name: /New organization default/ }));
+    await user.click(await screen.findByRole("option", { name: "Central Time (Winnipeg)" }));
+    await user.type(screen.getByRole("textbox", { name: /Reason for the change/ }), "r");
+    expect(await screen.findByText("The organization defaults could not be read")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply 1 change" })).toBeDisabled();
+    expect(api.bulkUpdatePolicies).not.toHaveBeenCalled();
+  });
+
+  it("also blocks the replacement when the settings response carries no ORGANIZATION_DEFAULTS head", async () => {
+    api.policies.mockResolvedValue(policiesPage("TIME_ZONE", [toronto(), winnipeg()]));
+    regional.settings.mockResolvedValue({ result: { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 4, isSystemDefault: false, catalogVersion: "t" } });
+    const user = userEvent.setup();
+    renderZones();
+    await user.click(await screen.findByRole("button", { name: "Disable Eastern Time (Toronto)" }));
+    expect(await screen.findByText("The organization defaults could not be read")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply 1 change" })).toBeDisabled();
   });
 });

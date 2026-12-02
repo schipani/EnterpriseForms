@@ -80,10 +80,7 @@
       { "status": "justified", "term": "ID", "frenchPattern": "Entra ID", "reason": "Brand name Microsoft Entra ID stays untranslated (glossary row identifier (id))." },
       { "status": "justified", "term": "charger", "catalogue": "apps/web/src/features/form-records/i18n", "key": "formRecords.edit.discardLatest", "reason": "'charger la dernière version' means load (glossary 'loading' = chargement), not upload." },
       { "status": "justified", "term": "charger", "catalogue": "packages/i18n/src/catalogs/errors", "key": "errors.code.OWNER_RECOVERY_PROBATION", "reason": "Reflexive idiom 'se charger de' (to take care of), unrelated to upload." },
-      { "status": "justified", "term": "retenu", "catalogue": "packages/i18n/src/catalogs/errors", "key": "errors.code.IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT", "reason": "'held' (a duplicate held by a stopped import), not 'withheld by policy'." },
-      { "status": "open-finding", "term": "retenu", "catalogue": "apps/web/src/features/audit/i18n", "key": "audit.event.withheldCard", "reason": "Withheld by policy must read 'Non affiché en vertu de la politique' (glossary). Owner: audit feature lane." },
-      { "status": "open-finding", "term": "ID", "catalogue": "apps/web/src/features/identity/i18n", "key": "identity.approvals.copyId", "reason": "'Copier l'ID': glossary prefers 'identifiant' ('Copier l'identifiant'); the 'ID d'objet' exception covers only the object-ID label. Owner: identity feature lane." },
-      { "status": "open-finding", "term": "rétablissement", "catalogue": "apps/web/src/features/organizations/i18n", "key": "organizations.recovery.intro", "reason": "Glossary: owner recovery = 'récupération des propriétaires'; write 'bloque la récupération'. Owner: organizations feature lane." }
+      { "status": "justified", "term": "retenu", "catalogue": "packages/i18n/src/catalogs/errors", "key": "errors.code.IMPORT_DUPLICATE_HELD_BY_STOPPED_IMPORT", "reason": "'held' (a duplicate held by a stopped import), not 'withheld by policy'." }
     ]
   }
 }

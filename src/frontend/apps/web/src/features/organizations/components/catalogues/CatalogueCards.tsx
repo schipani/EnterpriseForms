@@ -1,11 +1,9 @@
-import { useApi } from "@enterpriseforms/app-runtime";
 import { statementText, useRenderedLanguage } from "@enterpriseforms/i18n";
 import { Select, StatusMessage } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { FormName, formNameOf } from "../../../support";
+import { useCallback, useState } from "react";
 import { useText } from "../../i18n";
-import { useCatalogueApi, type CatalogTypeKey } from "../../api/catalogueApi";
+import { useCatalogueApi, type CatalogOptionPolicyResponse, type CatalogTypeKey } from "../../api/catalogueApi";
 import { CataloguePolicyCard } from "./CataloguePolicyCard";
 import { useOrganizationKey } from "./catalogText";
 
@@ -106,46 +104,27 @@ export function NumberFormatPolicyCard() {
   return <CataloguePolicyCard catalogTypeKey="NUMBER_FORMAT" description={t("organizations.catalogs.numberFormat.description")} />;
 }
 
-/**
- * The lists the OrganizationOwner can govern: the global and organization lists named by the dependency maps, plus the organization's
- * own lists when the caller may read them (designers). Neither source is required: a failure of one leaves the other.
- */
-export function useGovernedLists() {
+/** The lists the OrganizationOwner governs (`GET /organization/catalog-lists`): global and organization lists with their configuration. */
+export function useCatalogLists() {
   const api = useCatalogueApi();
-  const sharedApi = useApi();
   const organization = useOrganizationKey();
-  const language = useRenderedLanguage();
-  const maps = useQuery({ queryKey: ["organization", organization, "list-dependency-maps", language], queryFn: ({ signal }) => api.listDependencies({ languageCode: language }, signal) });
-  const own = useQuery({ queryKey: ["organization", organization, "option-lists"], queryFn: () => sharedApi.optionLists.list().then((r) => r.result), retry: false });
-  const lists = useMemo(() => {
-    const byId = new Map<string, string>();
-    for (const map of maps.data?.maps ?? []) {
-      byId.set(map.parentOptionListId, map.parentListName);
-      byId.set(map.childOptionListId, map.childListName);
-    }
-    for (const list of own.data ?? []) {
-      if (!byId.has(list.optionListId)) {
-        byId.set(list.optionListId, list.optionListName);
-      }
-    }
-    return [...byId.entries()].map(([optionListId, name]) => ({ optionListId, name }));
-  }, [maps.data, own.data]);
-  return { lists, loading: maps.isPending && own.isPending };
+  return useQuery({ queryKey: ["organization", organization, "catalog-lists"], queryFn: ({ signal }) => api.catalogLists(signal) });
 }
 
 /** Items of one organization or global list (`LIST_OPTION`): the list is chosen first. */
 export function ListOptionPolicyCard() {
   const t = useText();
-  const { lists, loading } = useGovernedLists();
+  const lists = useCatalogLists();
   const [listId, setListId] = useState<string | undefined>(undefined);
+  const choices = lists.data?.lists ?? [];
   const control = (
     <Select
       label={t("organizations.catalogs.filter.list")}
       value={listId}
       onValueChange={setListId}
-      placeholder={loading ? t("organizations.catalogs.filter.listsLoading") : t("organizations.catalogs.filter.chooseListPlaceholder")}
-      disabled={lists.length === 0}
-      options={lists.map((l) => ({ value: l.optionListId, label: l.name, textValue: l.name }))}
+      placeholder={lists.isPending ? t("organizations.catalogs.filter.listsLoading") : t("organizations.catalogs.filter.chooseListPlaceholder")}
+      disabled={choices.length === 0}
+      options={choices.map((l) => ({ value: l.optionListId, label: l.optionListName, textValue: l.optionListName }))}
     />
   );
   return (
@@ -154,38 +133,64 @@ export function ListOptionPolicyCard() {
       description={t("organizations.catalogs.list.description")}
       filter={{ optionListId: listId }}
       filterControl={control}
-      filterPrompt={listId ? undefined : loading ? t("organizations.catalogs.filter.listsLoading") : lists.length === 0 ? t("organizations.catalogs.filter.noLists") : t("organizations.catalogs.filter.chooseList")}
+      filterPrompt={listId ? undefined : lists.isPending ? t("organizations.catalogs.filter.listsLoading") : choices.length === 0 ? t("organizations.catalogs.filter.noLists") : t("organizations.catalogs.filter.chooseList")}
       preview={listId ? { optionListId: listId } : false}
     />
   );
 }
 
+/** The label of a field shown to the owner: the server's field label, else its key, else a neutral placeholder. */
+function fieldText(entry: CatalogOptionPolicyResponse, unnamed: string): string {
+  return entry.fieldLabel || entry.fieldKey || unnamed;
+}
+
 /**
  * Field-bound dropdown options (`FIELD_OPTION`, OD-C14b-9 C): an organization overlay that can only narrow, listed only for forms the
- * caller may already read (as returned by the server). Restrictions on forms the caller cannot read are shown as a count only, with
- * guidance; never their forms, fields or options.
+ * caller may already read (as returned by the server). Rows are grouped by form and field (server `formName` and `fieldLabel`), in the
+ * server's order, so options with the same label in different dropdowns are told apart; a form filter narrows the list to one form
+ * (`formDefinitionId`). Restrictions on forms the caller cannot read are shown as a count only, with guidance; never their forms,
+ * fields or options.
  */
 export function FieldOptionPolicyCard() {
   const t = useText();
-  const sharedApi = useApi();
-  const organization = useOrganizationKey();
-  const forms = useQuery({ queryKey: ["organization", organization, "catalog-forms"], queryFn: () => sharedApi.forms.list().then((r) => r.result), retry: false });
-  const formsById = useMemo(() => new Map((forms.data ?? []).map((f) => [f.formDefinitionId, f])), [forms.data]);
+  const [formId, setFormId] = useState<string>(ALL);
+  // The readable forms seen in the server's answers (the filter's choices; the server returns only forms the caller may read).
+  const [forms, setForms] = useState<Map<string, string>>(new Map());
+  const remember = useCallback((entries: CatalogOptionPolicyResponse[]) => {
+    setForms((current) => {
+      let next: Map<string, string> | null = null;
+      for (const entry of entries) {
+        if (entry.formDefinitionId && !current.has(entry.formDefinitionId)) {
+          next ??= new Map(current);
+          next.set(entry.formDefinitionId, entry.formName || t("organizations.catalogs.fieldOption.formUnnamed"));
+        }
+      }
+      return next ?? current;
+    });
+  }, [t]);
+  const formChoices = [...forms.entries()];
+  const control =
+    formChoices.length > 0 ? (
+      <Select
+        label={t("organizations.catalogs.fieldOption.formFilter")}
+        value={formId}
+        onValueChange={setFormId}
+        options={[{ value: ALL, label: t("organizations.catalogs.fieldOption.allForms") }, ...formChoices.map(([id, name]) => ({ value: id, label: name, textValue: name }))]}
+      />
+    ) : null;
+  const unnamedField = t("organizations.catalogs.fieldOption.fieldUnnamed");
   return (
     <CataloguePolicyCard
       catalogTypeKey="FIELD_OPTION"
       description={t("organizations.catalogs.fieldOption.description")}
       preview={false}
-      entryContext={(entry) => {
-        const form = entry.formDefinitionId ? formsById.get(entry.formDefinitionId) : undefined;
-        return form ? (
-          <span>
-            {t("organizations.catalogs.fieldOption.formPrefix")} <FormName source={formNameOf(form)} />
-          </span>
-        ) : (
-          <span>{t("organizations.catalogs.fieldOption.formUnnamed")}</span>
-        );
-      }}
+      filter={{ formDefinitionId: formId !== ALL ? formId : undefined }}
+      filterControl={control}
+      onEntries={remember}
+      groupOf={(entry) => ({
+        key: `${entry.formDefinitionId ?? ""}/${entry.fieldDefinitionId ?? ""}`,
+        heading: t("organizations.catalogs.fieldOption.groupHeading", { form: entry.formName || t("organizations.catalogs.fieldOption.formUnnamed"), field: fieldText(entry, unnamedField) }),
+      })}
       notices={({ unreadableFormRestrictionCount }) =>
         unreadableFormRestrictionCount !== null && unreadableFormRestrictionCount > 0 ? (
           <StatusMessage tone="info" title={t("organizations.catalogs.fieldOption.unreadableTitle", { count: unreadableFormRestrictionCount })}>

@@ -1,12 +1,12 @@
-import type { OrganizationSettingsResponse, UpdateOrganizationSettingsRequest } from "@enterpriseforms/api-client";
+import type { CountryCatalogResponse, OrganizationSettingsResponse, UpdateOrganizationSettingsRequest } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
-import { Badge, Button, Card, FormattingPreview, LoadingBlock, RadioGroup, Select, StatusMessage, SearchableSelect, TextArea, resolveFormatting, useFormatter, type FormattingSettings, type SelectOption } from "@enterpriseforms/ui";
+import { Badge, Button, Card, CatalogOptionPicker, FormattingPreview, LoadingBlock, RadioGroup, StatusMessage, TextArea, resolveFormatting, useFormatter, type CatalogPickerOption, type FormattingSettings } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorPanel } from "../../support";
-import { LanguageName, countryLabel, presetLabel, sortedLanguages, timeZoneOptionLabel } from "../../user-preferences";
-import { ORGANIZATION_DEFAULTS_HEAD, useCatalogueApi, type CatalogOptionResponse } from "../api/catalogueApi";
+import { LanguageName, countryLabel, pickerOptions, presetLabel, sortedLanguages, storedKeyStatus, timeZoneOptionLabel, useCatalog } from "../../user-preferences";
+import { ORGANIZATION_DEFAULTS_HEAD, useCatalogueApi } from "../api/catalogueApi";
 import { useText } from "../i18n";
 import { CatalogWriteProblem } from "./catalogues/CatalogWriteProblem";
 import { availabilityText, useOrganizationKey } from "./catalogues/catalogText";
@@ -14,26 +14,22 @@ import { availabilityText, useOrganizationKey } from "./catalogues/catalogText";
 type Draft = { country: string; zone: string; language: string; date: string; number: string; region: string | null };
 
 const NO_REGION = "none";
+const MAX_PAGES = 20;
 
 /** The heads an organization settings save validates against (WP-0 §3.6, multi-head CAS M6). */
 const SETTINGS_HEADS = [ORGANIZATION_DEFAULTS_HEAD, "REGION", "COUNTRY", "TIME_ZONE", "LANGUAGE", "DATE_FORMAT", "NUMBER_FORMAT"] as const;
 type SettingsHead = (typeof SETTINGS_HEADS)[number];
 
-type Picker = { choices: SelectOption[]; governed: boolean };
-
-/** The choices of one picker: the server's effective options in the server's order, or the pre-C14b list when the server sent none. */
-function choicesOf<T>(effective: CatalogOptionResponse[] | null | undefined, legacy: readonly T[], fromEffective: (option: CatalogOptionResponse) => SelectOption, fromLegacy: (entry: T) => SelectOption): Picker {
-  return Array.isArray(effective) ? { choices: effective.map(fromEffective), governed: true } : { choices: legacy.map(fromLegacy), governed: false };
-}
-
 /**
  * Organization regional defaults (PG-043): the region, country, IANA time zone, language, date and number presets that members use
  * unless they choose their own. Presentation only: nothing here changes stored instants, dates, numbers, permissions, encryption or
- * search. Phase C14b: every picker offers only the options the organization has enabled (`effectiveOptions`), in the server's order (the
- * client never re-sorts, WP-0 §3.5); a current default the organization has since disabled stays visible, marked and not selectable, and
- * must be replaced before saving (the server refuses it, `ORGANIZATION_DEFAULT_DISABLED`). The save is a head command: it carries the
- * expected revisions of the heads it was validated against and an optional, audited reason. Older responses without these fields keep
- * the earlier behaviour. The Authority decides who may save; Security Administrators and others read.
+ * search. Phase C14b: every picker is the shared `CatalogOptionPicker` over the server's `effectiveOptions` (only options the
+ * organization enabled, in the server's order; the client never re-sorts, WP-0 §3.5). The time zone, language, date and number
+ * catalogues are read through the shared `useCatalog` (one fetch path for every reader of those keys, review M-7); countries and regions
+ * through the shared typed client, keyed by organization. A default the organization has since disabled stays visible as a selected,
+ * non-selectable value with its status and must be replaced (the server refuses it, `ORGANIZATION_DEFAULT_DISABLED`). The save is a head
+ * command carrying the expected revisions of the heads it was validated against and an optional, audited reason. Older responses
+ * without these fields keep the earlier behaviour. The Authority decides who may save; Security Administrators and others read.
  */
 export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" | "language" }) {
   const api = useApi();
@@ -45,15 +41,28 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
   const organization = useOrganizationKey();
   const queryClient = useQueryClient();
   const canManage = session.hasCapability("organization.manage");
-  const settings = useQuery({ queryKey: ["organization", "settings"], queryFn: () => api.regional.settings().then((r) => r.result) });
-  const countries = useQuery({ queryKey: ["catalog", "countries"], queryFn: () => api.regional.countries().then((r) => r.result), staleTime: Infinity });
-  // The server orders zones by the organization's country tier (organizationContext); the client never re-sorts (WP-0 §3.5).
-  const zones = useQuery({ queryKey: ["catalog", "time-zones", "organization"], queryFn: () => api.regional.timeZones(true).then((r) => r.result), staleTime: Infinity });
-  const languages = useQuery({ queryKey: ["catalog", "languages"], queryFn: () => api.regional.languages().then((r) => r.result), staleTime: Infinity });
-  const dates = useQuery({ queryKey: ["catalog", "date-formats"], queryFn: () => api.regional.dateFormats().then((r) => r.result), staleTime: Infinity });
-  const numbers = useQuery({ queryKey: ["catalog", "number-formats"], queryFn: () => api.regional.numberFormats().then((r) => r.result), staleTime: Infinity });
+  const settings = useQuery({ queryKey: ["organization", organization, "settings"], queryFn: ({ signal }) => api.regional.settings(signal).then((r) => r.result) });
+  const countries = useQuery({
+    queryKey: ["catalog", "countries", organization, language],
+    queryFn: async ({ signal }) => {
+      const first = (await api.catalogue.page<CountryCatalogResponse>("catalog.countries", { languageCode: language }, signal)).result;
+      let options = first.effectiveOptions ?? null;
+      let cursor = first.nextCursor ?? null;
+      for (let page = 0; options && cursor && page < MAX_PAGES; page += 1) {
+        const next = (await api.catalogue.page<CountryCatalogResponse>("catalog.countries", { languageCode: language, cursor }, signal)).result;
+        options = [...options, ...(next.effectiveOptions ?? [])];
+        cursor = next.nextCursor ?? null;
+      }
+      return { ...first, effectiveOptions: options, nextCursor: null };
+    },
+    staleTime: 60_000,
+  });
+  const zones = useCatalog("timeZones");
+  const languages = useCatalog("languages");
+  const dates = useCatalog("dateFormats");
+  const numbers = useCatalog("numberFormats");
   // Regions are new in C14b: an older server or a failure leaves the card usable without the region picker.
-  const regions = useQuery({ queryKey: ["catalog", "regions", organization, language], queryFn: ({ signal }) => catalogueApi.lookup("REGION", { languageCode: language }, signal), staleTime: Infinity, retry: false, enabled: area === "regional" });
+  const regions = useQuery({ queryKey: ["catalog", "regions", organization, language], queryFn: ({ signal }) => catalogueApi.lookup("REGION", { languageCode: language }, signal), staleTime: 60_000, retry: false, enabled: area === "regional" });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reason, setReason] = useState("");
   const [saved, setSaved] = useState(false);
@@ -96,7 +105,7 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
       setSaved(true);
       setDraft(null);
       setReason("");
-      await Promise.all([queryClient.invalidateQueries({ queryKey: ["organization", "settings"] }), queryClient.invalidateQueries({ queryKey: ["regional-preferences"] }), queryClient.invalidateQueries({ queryKey: ["catalog"] })]);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["organization", organization, "settings"] }), queryClient.invalidateQueries({ queryKey: ["regional-preferences"] }), queryClient.invalidateQueries({ queryKey: ["catalog"] })]);
     },
   });
 
@@ -133,53 +142,41 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
   const regional = area === "regional";
   const disabledStatus = availabilityText("DisabledByOrganization", language);
 
-  // A saved value the organization has since disabled stays visible (marked, not selectable) so nothing is silently replaced.
-  const withCurrent = (picker: Picker, current: string, label: string): Picker & { stale: boolean } =>
-    picker.governed && current && !picker.choices.some((c) => c.value === current)
-      ? { governed: true, choices: [...picker.choices, { value: current, label: t("organizations.regional.disabledValue", { label, status: disabledStatus }), textValue: label, disabled: true }], stale: true }
-      : { ...picker, stale: false };
+  const countryLabelOf = (key: string, serverLabel: string) => countryLabel(key, serverLabel, countryList.effectiveOptions?.find((o) => o.key === key)?.parentKey ?? countryList.countries.find((c) => c.countryCode === key)?.geographicRegionCode, language);
+  const countryOptions = pickerOptions(countryList, countryList.countries.map((c) => ({ key: c.countryCode, serverLabel: c.countryDisplayName })), countryLabelOf);
+  const zoneOptions = pickerOptions(zoneList, zoneList.timeZones.map((z) => ({ key: z.ianaTimeZoneId, serverLabel: z.timeZoneDisplayName, contextPriority: z.contextPriority })), (key, serverLabel) => timeZoneOptionLabel(key, serverLabel, language));
+  const dateOptions = pickerOptions(dateList, dateList.presets.map((p) => ({ key: p.dateFormatPresetKey, serverLabel: p.presetDisplayName })), (key, serverLabel) => presetLabel("date", key, serverLabel, language));
+  const numberOptions = pickerOptions(numberList, numberList.presets.map((p) => ({ key: p.numberFormatPresetKey, serverLabel: p.presetDisplayName })), (key, serverLabel) => presetLabel("number", key, serverLabel, language));
 
-  const countryPicker = withCurrent(
-    choicesOf(countryList.effectiveOptions, countryList.countries, (o) => ({ value: o.key, label: countryLabel(o.key, o.label, o.parentKey, language) }), (c) => ({ value: c.countryCode, label: countryLabel(c.countryCode, c.countryDisplayName, c.geographicRegionCode, language) })),
-    draft.country,
-    countryLabel(draft.country, undefined, undefined, language),
-  );
-  const zonePicker = withCurrent(
-    choicesOf(zoneList.effectiveOptions, zoneList.timeZones, (o) => ({ value: o.key, label: timeZoneOptionLabel(o.key, o.label, language) }), (z) => ({ value: z.ianaTimeZoneId, label: timeZoneOptionLabel(z.ianaTimeZoneId, z.timeZoneDisplayName, language) })),
-    draft.zone,
-    draft.zone,
-  );
-  const datePicker = withCurrent(
-    choicesOf(dateList.effectiveOptions, dateList.presets, (o) => ({ value: o.key, label: presetLabel("date", o.key, o.label, language) }), (p) => ({ value: p.dateFormatPresetKey, label: presetLabel("date", p.dateFormatPresetKey, p.presetDisplayName, language) })),
-    draft.date,
-    presetLabel("date", draft.date, undefined, language),
-  );
-  const numberPicker = withCurrent(
-    choicesOf(numberList.effectiveOptions, numberList.presets, (o) => ({ value: o.key, label: presetLabel("number", o.key, o.label, language) }), (p) => ({ value: p.numberFormatPresetKey, label: presetLabel("number", p.numberFormatPresetKey, p.presetDisplayName, language) })),
-    draft.number,
-    presetLabel("number", draft.number, undefined, language),
-  );
+  // A saved value the organization has since disabled: shown by the shared picker as a selected, non-selectable value with its status.
+  const historical = (options: CatalogPickerOption[], response: Parameters<typeof storedKeyStatus>[0], value: string, label: string) =>
+    options.some((o) => o.value === value) ? undefined : { label, textValue: label, status: storedKeyStatus(response, value) ?? "DisabledByOrganization" };
+  const countryHistorical = historical(countryOptions, countryList, draft.country, countryLabel(draft.country, undefined, undefined, language));
+  const zoneHistorical = historical(zoneOptions, zoneList, draft.zone, draft.zone);
+  const dateHistorical = historical(dateOptions, dateList, draft.date, presetLabel("date", draft.date, undefined, language));
+  const numberHistorical = historical(numberOptions, numberList, draft.number, presetLabel("number", draft.number, undefined, language));
+
+  const regionOptions: CatalogPickerOption[] | null = regionGoverned
+    ? [{ value: NO_REGION, label: t("organizations.regional.noRegion") }, ...(regions.data?.effectiveOptions ?? []).filter((o) => o.availabilityStatus === "Available").map((o) => ({ value: o.id, label: o.label, textValue: o.label, contextReason: o.contextReason, isDefault: o.isDefault }))]
+    : null;
+  const regionValue = draft.region ?? NO_REGION;
+  const regionHistorical = regionOptions && !regionOptions.some((o) => o.value === regionValue) ? { label: t("organizations.regional.unknownRegion"), status: "DisabledByOrganization" } : undefined;
+
+  // Languages: the server's order of the enabled languages (no client sort), or the legacy catalogue order for an older server.
   const languageEntries: { languageCode: string; nativeLanguageName: string; disabled: boolean }[] = Array.isArray(languageList.effectiveOptions)
-    ? languageList.effectiveOptions.map((o) => ({ languageCode: o.key, nativeLanguageName: o.nativeName ?? o.label, disabled: false }))
+    ? languageList.effectiveOptions.filter((o) => o.availabilityStatus === "Available").map((o) => ({ languageCode: o.key, nativeLanguageName: o.nativeName ?? o.label, disabled: false }))
     : sortedLanguages(languageList.languages).map((l) => ({ languageCode: l.languageCode, nativeLanguageName: l.nativeLanguageName, disabled: false }));
   const languageStale = Array.isArray(languageList.effectiveOptions) && !languageEntries.some((l) => l.languageCode === draft.language);
   if (languageStale) {
     const known = languageList.languages.find((l) => l.languageCode === draft.language);
     languageEntries.push({ languageCode: draft.language, nativeLanguageName: known?.nativeLanguageName ?? draft.language, disabled: true });
   }
-  const regionPicker = regionGoverned
-    ? withCurrent(
-        { choices: [{ value: NO_REGION, label: t("organizations.regional.noRegion") }, ...(regions.data?.effectiveOptions ?? []).map((o) => ({ value: o.id, label: o.label, textValue: o.label }))], governed: true },
-        draft.region ?? NO_REGION,
-        t("organizations.regional.unknownRegion"),
-      )
-    : null;
-  const stale = regional ? countryPicker.stale || zonePicker.stale || datePicker.stale || numberPicker.stale || (regionPicker?.stale ?? false) : languageStale;
+  const stale = regional ? Boolean(countryHistorical || zoneHistorical || dateHistorical || numberHistorical || regionHistorical) : languageStale;
 
   const resetFromServer = () => {
     save.reset();
     setDraft(null);
-    void Promise.all([queryClient.invalidateQueries({ queryKey: ["organization", "settings"] }), queryClient.invalidateQueries({ queryKey: ["catalog"] })]);
+    void Promise.all([queryClient.invalidateQueries({ queryKey: ["organization", organization, "settings"] }), queryClient.invalidateQueries({ queryKey: ["catalog"] })]);
   };
 
   return (
@@ -210,18 +207,19 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
         >
           {regional ? (
             <>
-              {regionPicker ? (
-                <Select
+              {regionOptions ? (
+                <CatalogOptionPicker
                   label={t("organizations.regional.region")}
-                  value={draft.region ?? NO_REGION}
+                  value={regionValue}
                   disabled={readOnly}
                   helpText={t("organizations.regional.regionHelp")}
                   onValueChange={(value) => set({ region: value === NO_REGION ? null : value })}
-                  options={regionPicker.choices}
+                  options={regionOptions}
+                  historical={regionHistorical}
                 />
               ) : null}
-              <Select label={t("organizations.regional.country")} value={draft.country} disabled={readOnly} helpText={t("organizations.regional.countryHelp")} onValueChange={(country) => set({ country })} options={countryPicker.choices} />
-              <SearchableSelect
+              <CatalogOptionPicker label={t("organizations.regional.country")} value={draft.country} disabled={readOnly} helpText={t("organizations.regional.countryHelp")} onValueChange={(country) => set({ country })} options={countryOptions} historical={countryHistorical} />
+              <CatalogOptionPicker
                 label={t("organizations.regional.timeZone")}
                 filterLabel={t("organizations.regional.timeZoneFilter")}
                 noMatchText={t("organizations.regional.timeZoneNoMatch")}
@@ -229,10 +227,11 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
                 disabled={readOnly}
                 helpText={t("organizations.regional.timeZoneHelp")}
                 onValueChange={(zone) => set({ zone })}
-                options={zonePicker.choices}
+                options={zoneOptions}
+                historical={zoneHistorical}
               />
-              <Select label={t("organizations.regional.dateFormat")} value={draft.date} disabled={readOnly} onValueChange={(date) => set({ date })} options={datePicker.choices} />
-              <Select label={t("organizations.regional.numberFormat")} value={draft.number} disabled={readOnly} onValueChange={(number) => set({ number })} options={numberPicker.choices} />
+              <CatalogOptionPicker label={t("organizations.regional.dateFormat")} value={draft.date} disabled={readOnly} onValueChange={(date) => set({ date })} options={dateOptions} historical={dateHistorical} />
+              <CatalogOptionPicker label={t("organizations.regional.numberFormat")} value={draft.number} disabled={readOnly} onValueChange={(number) => set({ number })} options={numberOptions} historical={numberHistorical} />
             </>
           ) : (
             // Every language picker lists the languages in the server's order by native name, each marked with its own
