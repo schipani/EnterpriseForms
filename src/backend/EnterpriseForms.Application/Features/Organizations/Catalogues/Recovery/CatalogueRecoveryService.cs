@@ -152,6 +152,17 @@ public sealed class CatalogueRecoveryService(
             return report with { Blocked = report.Blocked + 1 };
         }
 
+        bool hasChange;
+        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            hasChange = await scope.FindChangeAsync(organizationId, commandId, cancellationToken).ConfigureAwait(false) is not null;
+        }
+
+        if (!hasChange)
+        {
+            return await ReconcileWithoutChangeRecordAsync(organizationId, command, rows, reference, report, cancellationToken).ConfigureAwait(false);
+        }
+
         // Not switched: the executor's switch verifies the switched rows against the committed digests before committing, and blocks
         // (RecoveryBlocked) when neither the staged candidate nor the current rows reproduce them.
         var switched = await executor.SwitchAsync(null, commandId, command, reference, [], cancellationToken).ConfigureAwait(false);
@@ -164,28 +175,77 @@ public sealed class CatalogueRecoveryService(
         return report with { Switched = report.Switched + 1, Finalized = report.Finalized + 1 };
     }
 
+    /// <summary>
+    /// A Committed command with NO business change record: either the Authority's operator reconciliation (a RECONCILIATION command that
+    /// re-registered a blocked head from its journaled body) or a hostile edit that removed the record. Decided from Authority state only:
+    /// <list type="number">
+    /// <item>the current rows already reproduce the committed digests → finalize (the marker names the committed command);</item>
+    /// <item>a RECONCILIATION command → rebuild the head's rows from the Authority's committed body (never from business data), stage them
+    /// under a change record whose id is the command id, switch (verified against the committed digests) and finalize; a body that cannot be
+    /// reproduced, or rows that still do not verify, block again;</item>
+    /// <item>otherwise → block with the observed digests (the Authority journals the incident). Each pass acts once; nothing loops.</item>
+    /// </list>
+    /// </summary>
+    private async Task<CatalogueRecoveryReport> ReconcileWithoutChangeRecordAsync(Guid organizationId, AuthorityCatalogCommand command, OrganizationCatalogRows rows, ReferenceCatalogSnapshot reference, CatalogueRecoveryReport report, CancellationToken cancellationToken)
+    {
+        var commandId = command.OrganizationCatalogCommandId;
+        var observed = command.MovedHeads.Select(h => new CatalogPolicyDigestEntry(h.CatalogTypeKey, OrganizationCatalogBodyBuilder.TryDigestHex(h.CatalogTypeKey, rows, reference) ?? State.OrganizationCatalogStateProvider.UnencodableDigest)).ToList();
+        if (command.MovedHeads.All(h => string.Equals(observed.First(o => o.CatalogTypeKey == h.CatalogTypeKey).PolicyDigestHex, h.CandidatePolicyDigestHex, StringComparison.OrdinalIgnoreCase)))
+        {
+            await authority.FinalizeCommandAsync(commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, observed, commandId), cancellationToken).ConfigureAwait(false);
+            return report with { Finalized = report.Finalized + 1 };
+        }
+
+        if (string.Equals(command.CommandKindName, CatalogueRebuild.ReconciliationCommandKind, StringComparison.Ordinal))
+        {
+            var bodies = new Dictionary<string, OrganizationCatalogBodyV1>(StringComparer.Ordinal);
+            foreach (var head in command.MovedHeads)
+            {
+                var body = await authority.GetHeadBodyAsync(null, new OrganizationCatalogHeadBodyQuery(organizationId, head.CatalogTypeKey, commandId), cancellationToken).ConfigureAwait(false);
+                bodies[head.CatalogTypeKey] = body.Body;
+            }
+
+            var now = clock.GetUtcNow();
+            var staged = CatalogueRebuild.Plan(organizationId, commandId, rows, bodies, now);
+            if (staged is not null)
+            {
+                var stagedOk = true;
+                try
+                {
+                    await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+                    await scope.StageAsync(CatalogueRebuild.Change(organizationId, commandId, bodies.Keys, [.. command.MovedHeads.Select(h => (h.CatalogTypeKey, h.PreviousHeadRevision, h.CandidatePolicyDigestHex))], now), staged, cancellationToken).ConfigureAwait(false);
+                    await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // A body row id collides with a retained business row version: the body cannot be reproduced by new versions.
+                    stagedOk = false;
+                }
+
+                if (stagedOk)
+                {
+                    var switched = await executor.SwitchAsync(null, commandId, command, reference, [], cancellationToken).ConfigureAwait(false);
+                    if (switched is null)
+                    {
+                        return report with { Blocked = report.Blocked + 1 };
+                    }
+
+                    await authority.FinalizeCommandAsync(commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, switched, commandId), cancellationToken).ConfigureAwait(false);
+                    return report with { Switched = report.Switched + 1, Finalized = report.Finalized + 1 };
+                }
+            }
+        }
+
+        await authority.BlockCommandAsync(commandId, new BlockOrganizationCatalogCommandRequest(organizationId, "CHANGE_RECORD_MISSING", observed), cancellationToken).ConfigureAwait(false);
+        return report with { Blocked = report.Blocked + 1 };
+    }
+
     private async Task<CatalogueRecoveryReport> BootstrapAsync(Guid organizationId, ReferenceCatalogSnapshot reference, CatalogueRecoveryReport report, CancellationToken cancellationToken)
     {
         var rows = await store.LoadOrganizationRowsAsync(organizationId, [], cancellationToken).ConfigureAwait(false);
-        var request = new BootstrapOrganizationCatalogueHeadsRequest(organizationId,
-            OrganizationCatalogBodyBuilder.Build(CatalogHeadKeys.OrganizationDefaults, rows, reference),
-            rows.Dependencies.Count > 0 ? OrganizationCatalogBodyBuilder.Build(CatalogHeadKeys.ListDependency, rows, reference) : null,
-            rows.Affinities.Count > 0 ? OrganizationCatalogBodyBuilder.Build(CatalogHeadKeys.OptionAffinity, rows, reference) : null);
-        try
-        {
-            await authority.BootstrapHeadsAsync(request, cancellationToken).ConfigureAwait(false);
-            return report with { Bootstrapped = report.Bootstrapped + 1 };
-        }
-        catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.AlreadyBootstrapped)
-        {
-            // Another replica bootstrapped it first: success (idempotent).
-            return report with { Bootstrapped = report.Bootstrapped + 1 };
-        }
-        catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.BootstrapNotPermitted || ex.HttpStatusCode is 403 or 409)
-        {
-            // Production (or an unregistered organization): stays unbootstrapped, every catalogue use fails closed.
-            return report with { BootstrapRefused = report.BootstrapRefused + 1 };
-        }
+        return await CatalogueBootstrap.TryBootstrapAsync(authority, organizationId, rows, reference, cancellationToken).ConfigureAwait(false) == CatalogueBootstrapOutcome.Refused
+            ? report with { BootstrapRefused = report.BootstrapRefused + 1 }
+            : report with { Bootstrapped = report.Bootstrapped + 1 };
     }
 
     private async Task<CatalogueRecoveryReport> MaterializeSettingsAsync(Guid organizationId, AuthorityCatalogHeads heads, CatalogueRecoveryReport report, CancellationToken cancellationToken)

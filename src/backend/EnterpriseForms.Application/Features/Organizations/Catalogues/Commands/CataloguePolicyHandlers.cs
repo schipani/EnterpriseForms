@@ -135,7 +135,9 @@ public sealed class CataloguePolicyHandlers(
             OrganizationCatalogStatementCodes.ImpactDiscoverableRecordsApproximate, unreadable);
     }
 
-    public Task<CatalogPolicyUpdateResponse> HandleAsync(RequestContext context, string catalogTypeKey, UpdateCatalogOptionPoliciesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken)
+    public Task<CatalogPolicyUpdateResponse> HandleAsync(RequestContext context, string catalogTypeKey, UpdateCatalogOptionPoliciesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken) =>
+        executor.AuditRefusalsAsync(context, AuditActions.OrganizationOptionPolicyUpdated, () => UpdateCoreAsync(context, catalogTypeKey, request, expectedPolicyRevision, idempotencyKey, cancellationToken));
+    private Task<CatalogPolicyUpdateResponse> UpdateCoreAsync(RequestContext context, string catalogTypeKey, UpdateCatalogOptionPoliciesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!CatalogTypeKeys.IsKnown(catalogTypeKey))
@@ -150,7 +152,9 @@ public sealed class CataloguePolicyHandlers(
         return HandleAsync(context, bulk, idempotencyKey, cancellationToken);
     }
 
-    public async Task<CatalogPolicyUpdateResponse> HandleAsync(RequestContext context, CatalogPolicyBulkUpdateRequest request, string idempotencyKey, CancellationToken cancellationToken)
+    public Task<CatalogPolicyUpdateResponse> HandleAsync(RequestContext context, CatalogPolicyBulkUpdateRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
+        executor.AuditRefusalsAsync(context, AuditActions.OrganizationOptionPolicyUpdated, () => BulkCoreAsync(context, request, idempotencyKey, cancellationToken));
+    private async Task<CatalogPolicyUpdateResponse> BulkCoreAsync(RequestContext context, CatalogPolicyBulkUpdateRequest request, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);

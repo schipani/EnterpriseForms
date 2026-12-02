@@ -227,7 +227,13 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
 
         public async Task SwitchAsync(Guid organizationId, Guid organizationCatalogChangeId, Guid? resolvedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
         {
-            var change = await FindChangeAsync(organizationId, organizationCatalogChangeId, cancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException("catalogue change not found");
+            // No change record (hostile removal): nothing is switched; the caller's verification then fails and blocks (never throws, never loops).
+            var change = await FindChangeAsync(organizationId, organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            if (change is null)
+            {
+                return;
+            }
+
             var id = (Guid?)organizationCatalogChangeId;
             await TransitionAsync(context.Set<OrganizationCatalogOptionPolicy>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
             await TransitionAsync(context.Set<OrganizationListConfiguration>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);

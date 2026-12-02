@@ -84,7 +84,9 @@ public sealed class ListDependencyAndAffinityHandlers(
         return new ListDependenciesResponse(revision, [], [.. rows.Skip(offset).Take(size)], offset + size < rows.Count ? CatalogCursor.Encode(offset + size, binding) : null);
     }
 
-    public async Task<ListDependenciesResponse> HandleAsync(RequestContext context, UpdateListDependenciesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken)
+    public Task<ListDependenciesResponse> HandleAsync(RequestContext context, UpdateListDependenciesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken) =>
+        executor.AuditRefusalsAsync(context, AuditActions.OrganizationListDependencyUpdated, () => UpdateDependenciesCoreAsync(context, request, expectedPolicyRevision, idempotencyKey, cancellationToken));
+    private async Task<ListDependenciesResponse> UpdateDependenciesCoreAsync(RequestContext context, UpdateListDependenciesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
@@ -231,7 +233,9 @@ public sealed class ListDependencyAndAffinityHandlers(
         return new OptionAffinitiesResponse(query.CatalogTypeKey, revision, [.. rows.Skip(offset).Take(size)], offset + size < rows.Count ? CatalogCursor.Encode(offset + size, binding) : null);
     }
 
-    public async Task<OptionAffinitiesResponse> HandleAsync(RequestContext context, UpdateOptionAffinitiesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken)
+    public Task<OptionAffinitiesResponse> HandleAsync(RequestContext context, UpdateOptionAffinitiesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken) =>
+        executor.AuditRefusalsAsync(context, AuditActions.OrganizationOptionAffinityUpdated, () => UpdateAffinitiesCoreAsync(context, request, expectedPolicyRevision, idempotencyKey, cancellationToken));
+    private async Task<OptionAffinitiesResponse> UpdateAffinitiesCoreAsync(RequestContext context, UpdateOptionAffinitiesRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);

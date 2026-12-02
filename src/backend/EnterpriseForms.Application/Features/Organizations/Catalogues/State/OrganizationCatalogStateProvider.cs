@@ -60,8 +60,22 @@ public sealed class OrganizationCatalogStateProvider(
         var (heads, rows) = first.Value;
         if (!heads.Bootstrapped)
         {
-            await ReportAsync(organizationId, observerUserId, SecurityIncidentTypes.OperationalVerificationFailure, "CATALOG_NOT_BOOTSTRAPPED", cancellationToken).ConfigureAwait(false);
-            return Unverified(organizationId, reference, keys, "CATALOG_NOT_BOOTSTRAPPED");
+            // On-demand bootstrap (business workload identity, idempotent; the worker sweep stays as the background path): a new organization
+            // never waits for the sweep. A refusal (production CATALOG_BOOTSTRAP_NOT_PERMITTED) or an outage keeps the organization fail closed.
+            if (await CatalogueBootstrap.TryBootstrapAsync(authority, organizationId, rows, reference, cancellationToken).ConfigureAwait(false) != CatalogueBootstrapOutcome.Refused)
+            {
+                var again = await ReadAsync(user, organizationId, keys, cancellationToken).ConfigureAwait(false);
+                if (again is not null && again.Value.Heads.Bootstrapped)
+                {
+                    (heads, rows) = again.Value;
+                }
+            }
+
+            if (!heads.Bootstrapped)
+            {
+                await ReportAsync(organizationId, observerUserId, SecurityIncidentTypes.OperationalVerificationFailure, "CATALOG_NOT_BOOTSTRAPPED", cancellationToken).ConfigureAwait(false);
+                return Unverified(organizationId, reference, keys, "CATALOG_NOT_BOOTSTRAPPED");
+            }
         }
 
         var verified = Verify(keys, heads, rows, reference);
