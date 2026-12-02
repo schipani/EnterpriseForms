@@ -207,7 +207,9 @@ public sealed class CatalogueCommandExecutor(
 
                 await AbandonLocallyAsync(context.OrganizationId, changeId, context.LocalUserId, cancellationToken).ConfigureAwait(false);
                 await RecordRefusalAsync(context, plan, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
-                throw CatalogueErrors.FromAuthority(ex, (prepared.MovedHeads.Count > 0 ? prepared.MovedHeads[0].CatalogTypeKey : null));
+                var refusal = CatalogueErrors.FromAuthority(ex, (prepared.MovedHeads.Count > 0 ? prepared.MovedHeads[0].CatalogTypeKey : null));
+                refusal.Data[RefusalAuditedKey] = true;
+                throw refusal;
             }
         }
 
@@ -427,6 +429,35 @@ public sealed class CatalogueCommandExecutor(
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         await scope.AbandonAsync(organizationId, changeId, userId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Marks a refusal that is already audited (no second refusal event).</summary>
+    public const string RefusalAuditedKey = "CatalogueRefusalAudited";
+
+    /// <summary>
+    /// Register #47 / AC-C14b-10: every refusal of a catalogue command — the business permission pre-check (403), request and rule
+    /// validation (422), revision and pending conflicts (409/412/428) — is audited as a refusal outcome of the command's action with codes
+    /// only (no values, labels or reason text). Server failures (5xx: integrity, outages) are not refusals; they raise incidents instead.
+    /// </summary>
+    public async Task<T> AuditRefusalsAsync<T>(RequestContext context, string auditAction, Func<Task<T>> body)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(body);
+        try
+        {
+            return await body().ConfigureAwait(false);
+        }
+        catch (BusinessException ex) when (ex.HttpStatusCode is >= 400 and < 500 && !ex.Data.Contains(RefusalAuditedKey))
+        {
+            ex.Data[RefusalAuditedKey] = true;
+            await using (var scope = await store.BeginScopeAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                scope.AddAuditEvent(Audit(context, context.OrganizationId, new CatalogueAuditEntry(auditAction, "organization catalogue change refused", new { refusalCode = ex.ErrorCode, refusalReasonCode = ex.Reason?.ReasonCode, httpStatus = ex.HttpStatusCode }), "Denied", clock.GetUtcNow()));
+                await scope.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Refused changes are audited as refusal outcomes (register #47), with codes and counts only.</summary>

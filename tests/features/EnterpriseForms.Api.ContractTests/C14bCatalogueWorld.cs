@@ -470,6 +470,25 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
 
     public bool IsBootstrapped(Guid organizationId) => heads.ContainsKey(organizationId);
 
+    /// <summary>Simulates the Authority operator reconciliation: re-registers a head's committed body as a new Committed RECONCILIATION command.</summary>
+    public Guid Reconcile(Guid organizationId, string key)
+    {
+        var head = heads[organizationId][key];
+        var id = Guid.CreateVersion7();
+        var now = world.Clock.GetUtcNow();
+        commands[id] = new Command
+        {
+            View = new AuthorityCatalogCommand(id, organizationId, "RECONCILIATION", OrganizationCatalogCommandStates.Committed,
+                [new AuthorityCatalogCommandHead(key, head.Revision, head.Revision + 1, head.CommittedDigest, head.CommittedDigest)], [], now, now, now, null, null, Guid.CreateVersion7()),
+            Bodies = new Dictionary<string, OrganizationCatalogBodyV1> { [key] = head.Body },
+        };
+        head.PreviousDigest = head.CommittedDigest;
+        head.Revision++;
+        head.State = OrganizationCatalogHeadStates.Committed;
+        head.CommittedCommand = id;
+        return id;
+    }
+
     public Task<AuthorityCatalogHeads> GetHeadsAsync(DelegatedUserContext? user, OrganizationCatalogHeadsQuery query, CancellationToken cancellationToken)
     {
         if (user is not null && user.OrganizationId != query.OrganizationId)

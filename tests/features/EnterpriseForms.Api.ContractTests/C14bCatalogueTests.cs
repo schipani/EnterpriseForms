@@ -224,10 +224,10 @@ public sealed class C14bCatalogueTests
     public async Task NotBootstrappedFailsClosedAndRecoveryBootstrapsUnlessTheAuthorityRefuses()
     {
         var world = new W(bootstrap: false);
+        world.Authority.BootstrapPermitted = false;
         var error = await Assert.ThrowsAsync<BusinessException>(() => ((IGetLanguageCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None));
         Assert.Equal("CATALOG_INTEGRITY_UNVERIFIED", error.ErrorCode);
 
-        world.Authority.BootstrapPermitted = false;
         var refused = await world.Recovery.RunOnceAsync(None);
         Assert.Equal(2, refused.BootstrapRefused);
         Assert.False(world.Authority.IsBootstrapped(W.Organization));
@@ -237,6 +237,94 @@ public sealed class C14bCatalogueTests
         Assert.Equal(2, report.Bootstrapped);
         Assert.NotEmpty((await ((IGetLanguageCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None)).EffectiveOptions!);
         Assert.Equal(0, (await world.Recovery.RunOnceAsync(None)).Bootstrapped);
+    }
+
+    [Fact]
+    public async Task ANewOrganizationIsBootstrappedOnDemandWithoutWaitingForTheSweep()
+    {
+        var world = new W(bootstrap: false);
+        // The first lookup bootstraps synchronously (business workload) and then serves; no recovery pass ran.
+        var languages = await ((IGetLanguageCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None);
+        Assert.NotEmpty(languages.EffectiveOptions!);
+        Assert.True(world.Authority.IsBootstrapped(W.Organization));
+        // A save validates at once too.
+        await world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
+            new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(ReferenceCatalogSeed.Countries.Single(c => c.CountryCode == "DE").CountryId, false)], "reason"), world.Revision(CatalogTypeKeys.Country), "k-30", None);
+        // The sweep then finds nothing to bootstrap for this organization (already bootstrapped counts as success, never a refusal).
+        Assert.Equal(0, (await world.Recovery.RunOnceAsync(None)).BootstrapRefused);
+    }
+
+    [Fact]
+    public async Task ACommittedCommandWhoseChangeRecordWasRemovedIsBlockedOrFinalizedButNeverLoops()
+    {
+        var world = new W();
+        world.Store.CrashAtNextSwitch = true;
+        var germany = ReferenceCatalogSeed.Countries.Single(c => c.CountryCode == "DE").CountryId;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
+            new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(germany, false)], "reason"), world.Revision(CatalogTypeKeys.Country), "k-31", None));
+        // A hostile edit removes the business change record (and with it its staged rows).
+        var change = world.State.Changes.Single(c => c.ChangeStateName == CatalogChangeStates.Staged);
+        world.State.Policies.RemoveAll(p => p.StagedByOrganizationCatalogChangeId == change.OrganizationCatalogChangeId);
+        world.State.Changes.Remove(change);
+        var report = await world.Recovery.RunOnceAsync(None);
+        Assert.Equal(1, report.Blocked);
+        Assert.Equal(0, report.Failures);
+        Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, world.Authority.Heads(W.Organization)[CatalogTypeKeys.Country].State);
+        Assert.Contains(world.Authority.Calls, c => c == "block");
+        var again = await world.Recovery.RunOnceAsync(None);
+        Assert.Equal(0, again.Blocked + again.Failures);
+
+        // When the switched rows already reproduce the committed digest, the missing record does not block: the command is finalized.
+        var other = new W();
+        other.Authority.FailNextFinalize = true;
+        await other.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
+            new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(germany, false)], "reason"), other.Revision(CatalogTypeKeys.Country), "k-32", None);
+        other.State.Changes.RemoveAll(c => true);
+        other.State.Policies.ForEach(p => p.StagedByOrganizationCatalogChangeId = null);
+        var finalized = await other.Recovery.RunOnceAsync(None);
+        Assert.Equal(1, finalized.Finalized);
+        Assert.Equal(OrganizationCatalogHeadStates.Finalized, other.Authority.Heads(W.Organization)[CatalogTypeKeys.Country].State);
+    }
+
+    [Fact]
+    public async Task OperatorReconciliationRebuildsTheHeadedRowsFromTheAuthorityBodyAndServiceResumes()
+    {
+        var world = new W();
+        await world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.TimeZone,
+            new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(W.ZoneId("America/Halifax"), false)], "reason"), world.Revision(CatalogTypeKeys.TimeZone), "k-33", None);
+        // A hostile DBA flips the disabled row to enabled: the type fails closed and the head is blocked.
+        world.State.Policies.Single(p => p.RowVersionStateName == CatalogRowVersionStates.Effective).IsOptionEnabled = true;
+        await Assert.ThrowsAsync<BusinessException>(() => ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None));
+        Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, world.Authority.Heads(W.Organization)[CatalogTypeKeys.TimeZone].State);
+
+        // The Authority's operator reconciliation re-registers the journaled body; the business rebuilds its rows from that body only.
+        world.Authority.Reconcile(W.Organization, CatalogTypeKeys.TimeZone);
+        var report = await world.Recovery.RunOnceAsync(None);
+        Assert.Equal(1, report.Switched);
+        Assert.Equal(1, report.Finalized);
+        Assert.Equal(OrganizationCatalogHeadStates.Finalized, world.Authority.Heads(W.Organization)[CatalogTypeKeys.TimeZone].State);
+        var zones = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None);
+        Assert.DoesNotContain(zones.EffectiveOptions!, o => o.Key == "America/Halifax");
+        Assert.Contains(zones.EffectiveOptions!, o => o.Key == "America/Toronto");
+    }
+
+    [Fact]
+    public async Task RefusedCatalogueCommandsAreAuditedAsRefusalsWithCodesOnly()
+    {
+        var world = new W();
+        var germany = ReferenceCatalogSeed.Countries.Single(c => c.CountryCode == "DE").CountryId;
+        var change = new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(germany, false)], "secret reason text");
+        await Assert.ThrowsAsync<BusinessException>(() => world.Policies.HandleAsync(MemberContext, CatalogTypeKeys.Country, change, world.Revision(CatalogTypeKeys.Country), "k-34", None));
+        await Assert.ThrowsAsync<BusinessException>(() => world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country, change, world.Revision(CatalogTypeKeys.Country) + 3, "k-35", None));
+        await Assert.ThrowsAsync<BusinessException>(() => world.Settings.UpdateAsync(MemberContext, new UpdateOrganizationSettingsRequest("CA", "America/Toronto", "en", "iso-24h", "en-ca"), 1, None));
+        await Assert.ThrowsAsync<BusinessException>(() => world.Dependencies.HandleAsync(OwnerContext, new UpdateListDependenciesRequest(Guid.CreateVersion7(), Guid.CreateVersion7(), [], " "), 1, "k-36", None));
+        var denied = world.State.Audit.Where(a => a.EventOutcome == "Denied").ToList();
+        Assert.Equal(4, denied.Count);
+        Assert.Contains(denied, a => a.EventAction == "ORGANIZATION_OPTION_POLICY_UPDATED" && a.EventMetadataJson.Contains("FORBIDDEN", StringComparison.Ordinal));
+        Assert.Contains(denied, a => a.EventAction == "ORGANIZATION_OPTION_POLICY_UPDATED" && a.EventMetadataJson.Contains("PRECONDITION_FAILED", StringComparison.Ordinal));
+        Assert.Contains(denied, a => a.EventAction == "ORGANIZATION_SETTINGS_UPDATED");
+        Assert.Contains(denied, a => a.EventAction == "ORGANIZATION_LIST_DEPENDENCY_UPDATED" && a.EventMetadataJson.Contains("CATALOG_REASON_INVALID", StringComparison.Ordinal));
+        Assert.All(denied, a => Assert.DoesNotContain("secret", a.EventMetadataJson, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -387,6 +475,23 @@ public sealed class C14bCatalogueTests
         var refused = await Assert.ThrowsAsync<BusinessException>(() => guard.RequireEnabledAsync(MemberContext, "America/Halifax", None));
         Assert.Equal("TIME_ZONE_DISABLED_BY_ORGANIZATION", refused.ErrorCode);
         await guard.RequireEnabledAsync(MemberContext, "America/Toronto", None);
+    }
+
+    [Fact]
+    public void GlobalCatalogueRowsAreGuardedAgainstEveryRoleButTheTableOwner()
+    {
+        var path = Directory.GetFiles(Path.Combine(RepositoryPaths.Root, "src", "backend", "EnterpriseForms.Infrastructure", "Persistence", "Migrations"), "*_BusinessC14bCatalogueGlobalRowGuards.cs").Single();
+        var source = File.ReadAllText(path);
+        foreach (var table in new[] { "option_lists", "option_list_items", "list_option_dependencies", "option_geographic_affinities" })
+        {
+            Assert.Contains($"BEFORE INSERT OR UPDATE OR DELETE ON {table}", source, StringComparison.Ordinal);
+            Assert.Contains($"DROP TRIGGER IF EXISTS trg_{table}_global_row_guard ON {table};", source, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("pg_catalog.pg_has_role(current_user, owner_oid, 'MEMBER')", source, StringComparison.Ordinal);
+        Assert.Contains("RAISE EXCEPTION 'CATALOG_GLOBAL_ROW_IMMUTABLE'", source, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION public.catalog_global_row_write_guard() FROM PUBLIC;", source, StringComparison.Ordinal);
+        Assert.Contains("LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$", source, StringComparison.Ordinal);
     }
 
     [Fact]

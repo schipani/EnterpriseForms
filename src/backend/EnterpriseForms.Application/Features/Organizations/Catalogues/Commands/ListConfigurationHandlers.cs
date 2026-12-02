@@ -47,7 +47,9 @@ public sealed class ListConfigurationHandlers(
         return new CatalogListsResponse(state.HeadRevision(CatalogHeadKeys.OrganizationDefaults), state.HeadRevision(CatalogTypeKeys.ListOption), lists);
     }
 
-    public async Task<CatalogListsResponse> HandleAsync(RequestContext context, UpdateListConfigurationRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken)
+    public Task<CatalogListsResponse> HandleAsync(RequestContext context, UpdateListConfigurationRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken) =>
+        executor.AuditRefusalsAsync(context, AuditActions.OrganizationListDefaultChanged, () => UpdateCoreAsync(context, request, expectedPolicyRevision, idempotencyKey, cancellationToken));
+    private async Task<CatalogListsResponse> UpdateCoreAsync(RequestContext context, UpdateListConfigurationRequest request, long expectedPolicyRevision, string idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);

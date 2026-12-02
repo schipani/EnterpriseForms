@@ -51,7 +51,9 @@ public sealed class RegionalSettingsHandlers(
     }
 
     /// <param name="expectedRevision">If-Match: the <c>ORGANIZATION_DEFAULTS</c> head revision.</param>
-    public async Task<OrganizationSettingsResponse> UpdateAsync(RequestContext context, UpdateOrganizationSettingsRequest request, long expectedRevision, CancellationToken cancellationToken)
+    public Task<OrganizationSettingsResponse> UpdateAsync(RequestContext context, UpdateOrganizationSettingsRequest request, long expectedRevision, CancellationToken cancellationToken) =>
+        executor.AuditRefusalsAsync(context, AuditActions.OrganizationSettingsUpdated, () => UpdateCoreAsync(context, request, expectedRevision, cancellationToken));
+    private async Task<OrganizationSettingsResponse> UpdateCoreAsync(RequestContext context, UpdateOrganizationSettingsRequest request, long expectedRevision, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
