@@ -162,7 +162,7 @@ public sealed class OnboardingDefaultsService
     /// Validates the confirmed defaults against the verified snapshot: every value must be an active catalogue entry (an unknown or inactive
     /// value is refused, never replaced) and a region, when given, must be the country's region.
     /// </summary>
-    public OrganizationOnboardingDefaults Validate(OnboardingDefaultsInput? input)
+    public OrganizationOnboardingInitialDefaults Validate(OnboardingDefaultsInput? input)
     {
         if (input is null)
         {
@@ -196,6 +196,6 @@ public sealed class OnboardingDefaultsService
             throw Invalid("the number format is not an active preset");
         }
 
-        return new OrganizationOnboardingDefaults(country.CountryCode, input.RegionId, input.IanaTimeZoneId, input.LanguageCode, input.DateFormatPresetKey, input.NumberFormatPresetKey);
+        return new OrganizationOnboardingInitialDefaults(country.CountryCode, input.RegionId, input.IanaTimeZoneId, input.LanguageCode, input.DateFormatPresetKey, input.NumberFormatPresetKey);
     }
 }

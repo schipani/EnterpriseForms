@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AuthorityDbContext))]
-    [Migration("20261202124319_AuthorityC14bOnboardingDefaults")]
-    partial class AuthorityC14bOnboardingDefaults
+    [Migration("20261202124648_AuthorityC14bOrganizationCatalogueHeads")]
+    partial class AuthorityC14bOrganizationCatalogueHeads
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -3000,6 +3000,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(512)")
                         .HasColumnName("identity_issuer_uri");
 
+                    b.Property<string>("InitialOrganizationDefaultsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("initial_organization_defaults_json");
+
                     b.Property<Guid?>("InitializedByPlatformOperatorId")
                         .HasColumnType("uuid")
                         .HasColumnName("initialized_by_platform_operator_id");
@@ -3039,11 +3043,6 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("onboarding_closure_reason_name");
-
-                    b.Property<string>("OnboardingDefaultsJson")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("onboarding_defaults_json");
 
                     b.Property<DateTimeOffset?>("OnboardingInitializedOn")
                         .HasColumnType("timestamp with time zone")

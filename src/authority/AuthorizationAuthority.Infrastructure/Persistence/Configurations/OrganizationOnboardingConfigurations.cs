@@ -21,7 +21,6 @@ public sealed class OrganizationOnboardingRequestConfiguration : IEntityTypeConf
         builder.Property(e => e.RequestReasonText).HasMaxLength(500);
         builder.Property(e => e.CreateIdempotencyKey).HasMaxLength(128);
         builder.Property(e => e.IntegrityKeyName).HasMaxLength(128);
-        builder.Property(e => e.OnboardingDefaultsJson).HasMaxLength(1000);
         builder.Property(e => e.OnboardingClosureReasonName).HasMaxLength(40);
         builder.Property(e => e.ClosureJustificationText).HasMaxLength(500);
         builder.Property(e => e.LastInitializationFailureCode).HasMaxLength(80);

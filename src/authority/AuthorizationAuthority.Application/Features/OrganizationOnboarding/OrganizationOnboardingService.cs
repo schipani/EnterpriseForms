@@ -43,12 +43,10 @@ public sealed partial class OrganizationOnboardingService(
     IIntegrityMacProvider macProvider,
     ISpiceDbProjection spiceDb,
     ISecurityAlertSink alerts,
-    TimeProvider clock)
+    TimeProvider clock,
+    AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService? catalogs = null)
 {
     public const int StatementVersion = 1;
-
-    /// <summary>The statement version of requests that carry the operator-approved initial regional defaults (C14b).</summary>
-    public const int StatementVersionWithDefaults = 2;
     public const int DefaultPageSize = 15;
     public const int MaximumPageSize = 50;
     public const string InitializeCommandKind = "InitializeOrganization";
@@ -122,7 +120,6 @@ public sealed partial class OrganizationOnboardingService(
                 ReservedOrganizationId = Guid.CreateVersion7(),
                 OrganizationDisplayName = draft.DisplayName,
                 OrganizationNormalizedName = draft.NormalizedName,
-                OnboardingDefaultsJson = CanonicalJson.Serialize(draft.Defaults),
                 IdentityIssuerUri = draft.Owners[0].IssuerUri,
                 OnboardingStateName = OrganizationOnboardingStates.PendingApproval,
                 RequestReasonText = draft.Justification,
@@ -131,6 +128,7 @@ public sealed partial class OrganizationOnboardingService(
                 CreateRequestDigest = digest,
                 RequestCreatedOn = now,
                 RequestExpiresOn = now + policy.PendingApprovalWindow,
+                InitialOrganizationDefaultsJson = draft.InitialDefaults is null ? null : CanonicalJson.Serialize(draft.InitialDefaults),
             };
             request.IntegrityKeyName = IntegrityKeyNaming.ProviderKeyName(request.ReservedOrganizationId, IntegrityKeyPurposes.RowIntegrityV1);
             var owners = draft.Owners.Select((o, i) => new OrganizationOnboardingOwner
@@ -400,24 +398,6 @@ public sealed partial class OrganizationOnboardingService(
             PlatformStateDelta.Onboarding([c.Request], approvals: closing, evidenceUses: [use]), null));
     }
 
-    /// <summary>
-    /// C14b (OD-C14b-8 A, CM-2): the new organization gets every catalogue head in this transaction (ORGANIZATION_DEFAULTS from the
-    /// approved defaults, the others the empty set; provenance Command). A request without defaults (created before C14b) registers none:
-    /// such an organization is bootstrapped through the worker command and fails closed until then.
-    /// </summary>
-    private void RegisterInitialCatalogueHeads(DecisionContext c, OrganizationAuthorizationState state)
-    {
-        if (c.Request.OnboardingDefaultsJson is null)
-        {
-            return;
-        }
-
-        var d = JsonSerializer.Deserialize<OrganizationOnboardingDefaults>(c.Request.OnboardingDefaultsJson, CanonicalJson.Options)
-                ?? throw new InvalidOperationException("the frozen onboarding defaults are unreadable");
-        new OrganizationCatalogs.OrganizationCatalogService(store, clock).RegisterOnboardingHeads(c.Scope, state,
-            new EnterpriseForms.Integrity.Catalogs.CatalogOrganizationDefaultsRowV1(d.CountryCode!, d.RegionId, d.IanaTimeZoneId!, d.LanguageCode!, d.DateFormatPresetKey!, d.NumberFormatPresetKey!), c.CorrelationId);
-    }
-
     private async Task<(AuthorityException?, DecisionOutcome?)> InitializeBodyAsync(DecisionContext c, CancellationToken cancellationToken)
     {
         if (c.Request.OnboardingStateName == OrganizationOnboardingStates.Initialized)
@@ -460,7 +440,6 @@ public sealed partial class OrganizationOnboardingService(
             OrganizationOnboardingRequestId = c.Request.OrganizationOnboardingRequestId,
         };
         c.Scope.AddOrganization(state);
-        RegisterInitialCatalogueHeads(c, state);
         var bindings = c.Owners.Select(o => new IdentityBinding
         {
             IdentityBindingId = Guid.CreateVersion7(),
@@ -540,6 +519,15 @@ public sealed partial class OrganizationOnboardingService(
             approval_assurance = platformPolicy.Assurance,
             correlation_id = c.CorrelationId,
         }, clock);
+
+        // Phase C14b (OD-C14b-8): the organization's catalogue heads from the approved explicit country and derived defaults, in this
+        // transaction. Without defaults the organization has no heads and its catalogue lookups fail closed (there is no production bootstrap).
+        if (c.Request.InitialOrganizationDefaultsJson is { } defaultsJson)
+        {
+            var defaults = System.Text.Json.JsonSerializer.Deserialize<OrganizationOnboardingInitialDefaults>(defaultsJson, CanonicalJson.Options)
+                           ?? throw new InvalidOperationException("stored initial organization defaults are empty");
+            (catalogs ?? throw new InvalidOperationException("the organization catalogue service is not composed")).RegisterOnboardingHeads(c.Scope, state, ToDefaultsRow(defaults), c.CorrelationId);
+        }
 
         c.Request.OnboardingStateName = OrganizationOnboardingStates.Initialized;
         c.Request.OnboardingInitializedOn = now;
@@ -951,12 +939,12 @@ public sealed partial class OrganizationOnboardingService(
 
     private static (string Json, byte[] Digest) Statement(OrganizationOnboardingRequest request, List<OrganizationOnboardingOwner> owners)
     {
-        var defaults = request.OnboardingDefaultsJson is null ? null : JsonSerializer.Deserialize<OrganizationOnboardingDefaults>(request.OnboardingDefaultsJson, CanonicalJson.Options);
-        var statement = new OrganizationOnboardingStatement(defaults is null ? StatementVersion : StatementVersionWithDefaults, PlatformOperationKinds.OrganizationOnboarding, request.OrganizationOnboardingRequestId, request.ReservedOrganizationId,
+        var statement = new OrganizationOnboardingStatement(StatementVersion, PlatformOperationKinds.OrganizationOnboarding, request.OrganizationOnboardingRequestId, request.ReservedOrganizationId,
             request.OrganizationDisplayName, request.OrganizationNormalizedName, request.IdentityIssuerUri,
             owners.OrderBy(o => o.OwnerOrdinalNumber).Select(o => new OrganizationOnboardingOwnerStatement(o.ReservedAuthorityUserId, o.OwnerIssuerUri, o.OwnerSubjectIdentifier, o.OwnerDisplayNameHint, o.OwnerVerificationMethodName, o.OwnerVerificationReferenceText)).ToList(),
             owners.Count, request.IntegrityKeyName, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(request.RequestReasonText))), request.CreatedByPlatformOperatorId,
-            request.RequestCreatedOn, request.RequestExpiresOn, defaults);
+            request.RequestCreatedOn, request.RequestExpiresOn,
+            request.InitialOrganizationDefaultsJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<OrganizationOnboardingInitialDefaults>(request.InitialOrganizationDefaultsJson, CanonicalJson.Options));
         var json = CanonicalJson.Serialize(statement);
         return (json, CanonicalJson.Digest(json));
     }
@@ -965,7 +953,32 @@ public sealed partial class OrganizationOnboardingService(
 
     private sealed record DraftOwner(string IssuerUri, string SubjectIdentifier, string DisplayNameHint, string VerificationMethod, string VerificationReference);
 
-    private sealed record Draft(string DisplayName, string NormalizedName, IReadOnlyList<DraftOwner> Owners, string Justification, OrganizationOnboardingDefaults Defaults);
+    private sealed record Draft(string DisplayName, string NormalizedName, IReadOnlyList<DraftOwner> Owners, string Justification,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OrganizationOnboardingInitialDefaults? InitialDefaults = null);
+
+    /// <summary>Phase C14b (OD-C14b-8): the defaults must form a valid organization-catalog/v1 ORGANIZATION_DEFAULTS body (stored natural keys).</summary>
+    private static OrganizationOnboardingInitialDefaults? ValidateDefaults(OrganizationOnboardingInitialDefaults? defaults)
+    {
+        if (defaults is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            EnterpriseForms.Integrity.Catalogs.OrganizationCatalogDigestV1.Encode(Guid.CreateVersion7(), new EnterpriseForms.Integrity.Catalogs.OrganizationCatalogBodyV1(
+                EnterpriseForms.Integrity.Catalogs.OrganizationCatalogTypeKeys.OrganizationDefaults, OrganizationDefaults: ToDefaultsRow(defaults)));
+        }
+        catch (EnterpriseForms.Integrity.IntegrityFormatException)
+        {
+            throw AuthorityException.Invalid("initial_organization_defaults: a country code, an optional region id, an IANA time zone, a language and two preset keys (1..64 printable ASCII characters)");
+        }
+
+        return defaults;
+    }
+
+    internal static EnterpriseForms.Integrity.Catalogs.CatalogOrganizationDefaultsRowV1 ToDefaultsRow(OrganizationOnboardingInitialDefaults defaults) =>
+        new(defaults.DefaultCountryCode, defaults.DefaultRegionId, defaults.DefaultIanaTimeZoneId, defaults.DefaultLanguageCode, defaults.DefaultDateFormatPresetKey, defaults.DefaultNumberFormatPresetKey);
 
     private Draft Validate(OrganizationOnboardingCreateRequest input)
     {
@@ -1034,66 +1047,8 @@ public sealed partial class OrganizationOnboardingService(
             throw new AuthorityException(AuthorityErrorCodes.OrganizationOwnerIssuerMismatch, 400, false, "all initial owners must come from the same identity issuer (the organization has one issuer)");
         }
 
-        return new Draft(name, normalized, owners, justification, ValidateDefaults(input.Defaults));
+        return new Draft(name, normalized, owners, justification, ValidateDefaults(input.InitialOrganizationDefaults));
     }
-
-    /// <summary>
-    /// C14b (OD-C14b-8 A): the explicit country and the confirmed defaults are required for every new request. The Authority holds no copy of
-    /// the reference catalogues, so it checks form only (the Platform Console validates the values against the verified reference snapshot);
-    /// the values are frozen in the statement both approvers sign.
-    /// </summary>
-    internal static OrganizationOnboardingDefaults ValidateDefaults(OrganizationOnboardingDefaults? input)
-    {
-        static AuthorityException Bad(string detail) => new(AuthorityErrorCodes.OrganizationDefaultsInvalid, 400, false, detail);
-        if (input is null)
-        {
-            throw Bad("an explicit country and the initial regional defaults of the organization are required");
-        }
-
-        var country = input.CountryCode?.Trim() ?? string.Empty;
-        if (!CountryCodePattern().IsMatch(country))
-        {
-            throw Bad("the country must be an ISO 3166-1 alpha-2 code (two upper-case letters)");
-        }
-
-        var zone = input.IanaTimeZoneId?.Trim() ?? string.Empty;
-        if (!IanaZonePattern().IsMatch(zone))
-        {
-            throw Bad("the time zone must be an IANA time zone identifier");
-        }
-
-        var language = input.LanguageCode?.Trim() ?? string.Empty;
-        if (!LanguageCodePattern().IsMatch(language))
-        {
-            throw Bad("the language must be a supported language code");
-        }
-
-        var dateKey = input.DateFormatPresetKey?.Trim() ?? string.Empty;
-        var numberKey = input.NumberFormatPresetKey?.Trim() ?? string.Empty;
-        if (!PresetKeyPattern().IsMatch(dateKey) || !PresetKeyPattern().IsMatch(numberKey))
-        {
-            throw Bad("the date and number format presets must be preset keys");
-        }
-
-        if (input.RegionId == Guid.Empty)
-        {
-            throw Bad("the region, when given, must be a region identifier");
-        }
-
-        return new OrganizationOnboardingDefaults(country, input.RegionId, zone, language, dateKey, numberKey);
-    }
-
-    [GeneratedRegex("^[A-Z]{2}$", RegexOptions.CultureInvariant)]
-    private static partial Regex CountryCodePattern();
-
-    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$", RegexOptions.CultureInvariant)]
-    private static partial Regex IanaZonePattern();
-
-    [GeneratedRegex("^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$", RegexOptions.CultureInvariant)]
-    private static partial Regex LanguageCodePattern();
-
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{1,39}$", RegexOptions.CultureInvariant)]
-    private static partial Regex PresetKeyPattern();
 
     public static string NormalizeName(string name) =>
         WhitespaceRun().Replace(name.Normalize(NormalizationForm.FormKC).ToLowerInvariant(), " ").Trim();

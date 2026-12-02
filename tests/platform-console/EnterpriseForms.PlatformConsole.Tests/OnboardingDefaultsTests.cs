@@ -66,9 +66,9 @@ public sealed class OnboardingDefaultsTests
     public void AValidSelectionIsAcceptedAndAnyOtherCanadianZoneIsSelectable()
     {
         var chosen = Service.Validate(Canada(s => new OnboardingDefaultsInput("CA", null, "America/Vancouver", "fr", "dmy-24h", "fr-ca")));
-        Assert.Equal(("CA", null, "America/Vancouver", "fr", "dmy-24h", "fr-ca"), (chosen.CountryCode, chosen.RegionId, chosen.IanaTimeZoneId, chosen.LanguageCode, chosen.DateFormatPresetKey, chosen.NumberFormatPresetKey));
+        Assert.Equal(("CA", null, "America/Vancouver", "fr", "dmy-24h", "fr-ca"), (chosen.DefaultCountryCode, chosen.DefaultRegionId, chosen.DefaultIanaTimeZoneId, chosen.DefaultLanguageCode, chosen.DefaultDateFormatPresetKey, chosen.DefaultNumberFormatPresetKey));
         var region = Service.Reference().Countries.Single(c => c.CountryCode == "CA").RegionId;
-        Assert.Equal(region, Service.Validate(Canada(s => new OnboardingDefaultsInput("CA", region, s.IanaTimeZoneId, s.LanguageCode, s.DateFormatPresetKey, s.NumberFormatPresetKey))).RegionId);
+        Assert.Equal(region, Service.Validate(Canada(s => new OnboardingDefaultsInput("CA", region, s.IanaTimeZoneId, s.LanguageCode, s.DateFormatPresetKey, s.NumberFormatPresetKey))).DefaultRegionId);
     }
 
     [Theory]
@@ -161,9 +161,9 @@ public sealed class OnboardingDefaultsTests
         var ok = await browser.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", Create(good));
         Assert.Equal(HttpStatusCode.OK, ok.Status);
         Assert.True(factory.Authority.OnboardingCreates.TryDequeue(out var forwarded));
-        var defaults = JsonDocument.Parse(forwarded!).RootElement.GetProperty("defaults");
-        Assert.Equal(("CA", "America/Toronto", "en", "iso-24h", "en-ca"), (defaults.GetProperty("country_code").GetString(), defaults.GetProperty("iana_time_zone_id").GetString(), defaults.GetProperty("language_code").GetString(),
-            defaults.GetProperty("date_format_preset_key").GetString(), defaults.GetProperty("number_format_preset_key").GetString()));
+        var defaults = JsonDocument.Parse(forwarded!).RootElement.GetProperty("initial_organization_defaults");
+        Assert.Equal(("CA", "America/Toronto", "en", "iso-24h", "en-ca"), (defaults.GetProperty("default_country_code").GetString(), defaults.GetProperty("default_iana_time_zone_id").GetString(), defaults.GetProperty("default_language_code").GetString(),
+            defaults.GetProperty("default_date_format_preset_key").GetString(), defaults.GetProperty("default_number_format_preset_key").GetString()));
 
         // Missing, unknown and inactive values never reach the Authority.
         Assert.Equal("ORGANIZATION_DEFAULTS_INVALID", (await browser.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", Create(null))).Body.Code());
