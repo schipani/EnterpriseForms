@@ -1,7 +1,10 @@
 # Phase C14b WP-0 — Organization Catalogues and Availability Policies
 
-**Status (2026-12-02, C-232): PROPOSED; design only; owner decisions OD-C14b-1…9 open (§9); not approved; not implemented; the design PR
-is not to be merged.**
+**Status (2026-12-02, C-232; amended C-234): OD-C14b-1…9 RESOLVED under owner-delegated authority (owner assignment of 2026-12-02 §4–§5;
+§9 and §15); design approved within that delegated authority subject to the fresh-context AI delta review (§16); not implemented; not an
+independent human review and not a formal acceptance.**
+- Original status (C-232): proposed; owner decisions open; not to be merged. Superseded by the owner assignment of 2026-12-02, which
+  delegates the nine decisions and authorizes conditional integration of this design PR.
 - Authorized by the owner assignment of 2026-12-01 §11 ("C14 final closure, Canadian language standards, integration and C14b WP-0
   design"), after the C14 integration (C-231; `main` `efd8b32e`, closeout `919b6394`).
 - Corrected after one fresh-context AI design review (§14: one blocking, twelve material and eight minor findings, all incorporated); not
@@ -114,7 +117,8 @@ table and endpoints (their save becomes an Authority-anchored command, §3.7).
 7. Integrity (G21 §4.10 principles): Authority anchor, no business-only digests, fail closed, ids not text; global facts verified against
    the signed build.
 8. Authorization unchanged: availability is not an access right; it never grants or widens access; OrganizationOwner gains no record,
-   design or cross-tenant authority from catalogue management (OD-C14b-9 governs the one read it may need).
+   design or cross-tenant authority from catalogue management (OD-C14b-9 C: field-option policies only over forms the caller may
+   already read; no new read).
 9. Preferences: `BrowserDefault` is never silently replaced by organization values; an organization change never overwrites an Explicit
    choice; the stored mode is preserved when a browser value is disabled.
 10. C14 behaviour: multilingual forms, the §4F fallback chain, code-keyed problems and stable identifiers unchanged; every new string has
@@ -168,8 +172,18 @@ source data (which becomes the seed generator and test oracle, not a second runt
   everything enabled.
 - **Catalogue types (closed set, `catalog_type_key`):** `REGION`, `COUNTRY`, `ADMINISTRATIVE_DIVISION`, `TIME_ZONE`, `LANGUAGE`,
   `DATE_FORMAT`, `NUMBER_FORMAT`, `LIST_OPTION` (items of global and organization lists, §3.3), `FIELD_OPTION` (field-bound dropdown options;
-  §4G names them; management per OD-C14b-9). A disabled `REGION` disappears from region pickers and cannot be an organization's default
-  region; its countries keep their own policies (disabling a region does not cascade).
+  §4G names them; management per OD-C14b-9 C, below). A disabled `REGION` disappears from region pickers and cannot be an organization's
+  default region; its countries keep their own policies (disabling a region does not cascade).
+- **`FIELD_OPTION` policy overlay (OD-C14b-9 C, owner boundary of 2026-12-02 §5).** A `FIELD_OPTION` row is an organization policy
+  *overlay*, never an edit of the form definition, a draft or a published version: (a) it may be created, changed or listed only for forms
+  the caller may **already read** under existing form grants (use or design); forms the caller cannot read are neither listed nor counted,
+  and a request naming one is refused exactly like a nonexistent id (no existence signal); (b) it requires `manage_organization_catalog` on
+  the organization, checked by the Authority; (c) it can only **narrow**: effective availability = designer-active AND organization-enabled,
+  so an overlay can never re-enable an option the designer deactivated (enabling such an option only removes the organization's own
+  restriction; the designer's deactivation still applies); (d) published snapshots, `FieldOptionId`s, option keys and record values are
+  never touched; (e) audited, `If-Match`/head-revision protected and Authority-headed (`FIELD_OPTION` head, §3.7) with the same recovery
+  semantics as every other type; (f) it grants no form-design authority and no access to protected form metadata beyond what the existing
+  read grant already shows. Options of forms the owner cannot read remain controlled by designers or through the lists they are bound to.
 - **Organization defaults:** in `organization_settings` (country, region, zone, language, date, number) and in
   `organization_list_configurations` (`organization_list_configuration_id`, `tenant_id`, `option_list_id`, `default_option_list_item_id`,
   `is_list_enabled`, `list_configuration_revision`). `is_list_enabled = false` hides a list from new bindings and pickers but never erases
@@ -371,7 +385,7 @@ which also registers the organization's initial `ORGANIZATION_DEFAULTS` head.
   data; counts follow D9-4 (§3.8).
 - Error texts are code-keyed (C14): no label, value or hidden field name in a refusal; `unavailable_options` and `availabilityStatus` stay
   inside the caller's projection; the contributor closure covers dependency parents.
-- OrganizationOwner reads no design metadata beyond OD-C14b-9's choice; no record content.
+- OrganizationOwner reads no design metadata beyond what its existing form read grants already show (OD-C14b-9 C); no record content.
 - Audit carries ids, codes, counts and the owner's reason text (classified Internal; length-bounded, NFC, no markup); no record values.
 
 ## 5. Schema and API summary
@@ -442,6 +456,10 @@ idempotency keys on batch commands; cursor paging; TanStack Query keys include o
 recorded in the seed; no new runtime dependency (tzdb mapping data and subdivision names generated at build time from pinned, reviewed copies).
 
 ## 9. Owner decisions (genuine; recommendations marked)
+
+**Resolved 2026-12-02 under owner-delegated authority (C-234; rationale, rejected alternatives and consequences in §15):** 1 **A**, 2 **A**,
+3 **A**, 4 **A**, 5 **A**, 6 **A**, 7 **A**, 8 **A**, 9 **C** with the owner's explicit boundary (§3.2 `FIELD_OPTION` overlay). The table below
+is the original question record (C-232), kept unchanged.
 
 | OD | Question | Options | Recommendation | Binding requirement / security consequence | Estimated elapsed difference |
 |---|---|---|---|---|---|
@@ -568,3 +586,34 @@ OPT-4G1 record and the code it claims to reuse. Result: **1 blocking, 12 materia
 | Minors (D9-9a wording; invariant 2 vs AC-13; import zone; identifier spelling; SpiceDB names; PB-09 budget and fail-closed scope; `effectiveSortOrder`; `…localization` scope) | All corrected (§1.1, §2, §3.5–§3.8, §7) |
 
 The corrections were not re-reviewed by a further review loop.
+
+## 15. Owner-delegated decision record (C-234; owner assignment of 2026-12-02 §4–§5)
+
+The owner, unavailable during this assignment, delegated OD-C14b-1…9 to the orchestrating Claude Code session within a fixed priority order:
+(1) binding security and integrity, (2) tenant isolation and authorization, (3) historical data and immutable evidence, (4) approved
+functional requirements, (5) reuse, (6) minimal architectural complexity, (7) consistency across write paths, (8) Canadian English and
+French, (9) effort only when the preceding are equal. These are **owner-delegated design decisions made by an AI session**: not an
+independent human review, not a security assessment, not a formal acceptance. No option narrows a binding requirement, adds a privilege
+or authorizes a production change.
+
+| OD | Decision | Rationale (priority order) | Rejected alternatives | Security / functional implications | Implementation and verification consequences |
+|---|---|---|---|---|---|
+| 1 | **A** relational seeded reference tables; digests compiled into the build; every consumer on the verified in-memory snapshot | Only A satisfies §4F (database-defined sort order, extendable by migration) and §11 #49 (4); trust anchor stays the signed build (1) | B (code catalogue only): fails #49/§4F | Hostile edits of reference rows are detected at load and never served; fail closed per type (`CATALOG_INTEGRITY_UNVERIFIED`); G21 §4.10 placement amended (PRD-7 reviews it) | Seed generator + digests + cross-language vectors; loader verification tests; hostile-row Stage B (AC-02, AC-25) |
+| 2 | **A** evolve C2 option lists into the §4F list catalogue | §4F forbids silent duplication (4); reuse of lists, sync and copy-on-bind (5, 6) | B (new list tables): two list systems, binding migration, two designer UIs | No second store to keep consistent; list *content* stays designer-edited and unsigned until G21 (stated residual §4) | Global-list columns on `option_lists`; dependencies; list configurations; migration upgrade test (AC-20) |
+| 3 | **A** copy-on-bind; record stores `FieldOptionId`; layout v3 `optionDependency` | Keeps record storage, encryption, search, export, Merkle leaf kinds unchanged (1, 3, 6); meets dependent selectors (4) | B (catalogue-reference storage type): new value tables and Merkle leaf kinds; C (no catalogue-bound fields): fails §4F/#49/#50 | Historical values never rewritten; contributor eligibility closure covers dependency parents (no hidden-parent inference) | Validator extension, publish checks, closure negative test (AC-13, AC-18) |
+| 4 | **A** Authority commit fence on head revisions; preferences keep the stated residual | Only A resists a hostile BusinessDb (1); §4G "protected from race conditions" (4) | B (business-side lock): the lock lives in the compromised store | Record and import commits validated against an older head are refused (`CATALOG_POLICY_CHANGED`, retryable); preference residual documented, never hidden | New Authority protocol on the critical path with its own AI delta review; race Stage B (AC-11) |
+| 5 | **A** search pickers keep organization-disabled options in a separate "No longer available" group | Finding historical records chooses no new value (4); §4G's exclusion targets new selections; preserves search semantics (3) | B (exclude): makes records holding disabled values unfindable | No disclosure beyond the caller's projection; no new value can be saved through search | Search-builder vitest + contract (AC-08) |
+| 6 | **A** disabled form language removed from new display-language selections; rendering via the §4F fallback chain | §4G "does not appear in new pickers" (4); stored translations retained unchanged (3) | B (readers keep it): contradicts §4G | Readers may see the fallback language; translations never deleted; re-enable restores | AC-17 contract/vitest/Playwright |
+| 7 | **A** include §11 #44 (strict locale-aware numeric input; 12h/24h tests) | #44 was PARTIAL with no owning milestone; number presets are C14b catalogues (4, 7) | B (C16): leaves a binding requirement unowned | Ambiguous numeric input is refused rather than misread (no data corruption) | AC-24 vitest/Playwright |
+| 8 | **A** explicit country at organization onboarding with editable preview | §2.1 binding: "requires an explicit country and validated defaults, with an editable preview" (4) | B (C19): defers a binding requirement | Onboarding registers the organization's initial `ORGANIZATION_DEFAULTS` head | AC-23 Console vitest/Playwright |
+| 9 | **C** with the owner's boundary: organization-wide policies for reference catalogues and lists; `FIELD_OPTION` as an Authority-headed policy overlay limited to forms the caller may already read | §4G names field-bound dropdown options (4); C adds no new metadata read and no design authority (1, 2); overlay preserves published immutability (3) | A (lists only): narrows §4G without the owner's explicit acceptance; B (every form): adds a design-metadata read to the OrganizationOwner role | Overlay can only narrow (designer-active AND organization-enabled); unreadable forms are invisible and uncountable; no form-design privilege | PG-044 field-option section scoped to readable forms; negative tests: unreadable form id refused like a nonexistent id, overlay cannot re-enable a designer-deactivated option, no design authority (AC-15, AC-18) |
+
+Outside delegated authority and therefore **not** decided here: production deployment, production keys, repository protections, formal
+acceptance, independent security review, removal of any functional scope.
+
+### 15.1 Language-review supersession (C-233)
+
+The owner's decision of 2026-12-02 removes the mandatory human Canadian French linguistic review. Seeded French reference names and every
+new `fr` string are assured by the AI linguistic review and automated checks of `docs/governance/CANADIAN_LANGUAGE_STANDARD.md` §9 (not human
+certification). The human review of the renderer validation messages in the other eight form languages (C14) is **not** covered by C-233 and
+stays with C19, as do NVDA/VoiceOver and every other human obligation.
