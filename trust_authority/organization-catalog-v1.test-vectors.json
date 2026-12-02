@@ -1,0 +1,477 @@
+{
+  "scheme": "organization-catalog/v1",
+  "description": "Phase C14b organization catalogue head digests (design section 3.7; G21 section 4.10). Encoding: see scripts/integrity/organization_catalog_v1.py and EnterpriseForms.Integrity.Catalogs.OrganizationCatalogDigestV1. Bodies use the wire shape (snake_case); null and absent sections are empty. Unkeyed SHA-256: the anchor is the Authority-held head.",
+  "generator": "scripts/integrity/generate_organization_catalog_vectors.py",
+  "cases": [
+    {
+      "caseId": "OCV1-EMPTY-TIME-ZONE",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "TIME_ZONE"
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000001000954494d455f5a4f4e4500000001000f6f7074696f6e5f706f6c696369657300000000",
+        "digestHex": "988759406c0ce49fabe0b12727e5500a5541ae66d6541f52a876b6cfbfe5224f"
+      }
+    },
+    {
+      "caseId": "OCV1-EMPTY-TIME-ZONE-OTHER-ORGANIZATION",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000002",
+      "body": {
+        "catalog_type_key": "TIME_ZONE"
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000002000954494d455f5a4f4e4500000001000f6f7074696f6e5f706f6c696369657300000000",
+        "digestHex": "68df401538f08836c56517fd663d80438ad29c3c0346c7bdb7ea13e5fb1f49bb"
+      }
+    },
+    {
+      "caseId": "OCV1-EMPTY-ORGANIZATION-DEFAULTS-NO-SETTINGS-ROW",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "ORGANIZATION_DEFAULTS"
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f007000800000000000000100154f5247414e495a4154494f4e5f44454641554c54530000000200156f7267616e697a6174696f6e5f64656661756c74730000000000136c6973745f636f6e66696775726174696f6e7300000000",
+        "digestHex": "488f6275b7249b549b0a818c77d1f50858b0f239b90e8a2e47823ae67069fdb4"
+      }
+    },
+    {
+      "caseId": "OCV1-TIME-ZONE-POLICIES-UNSORTED-INPUT",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "TIME_ZONE",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000030",
+            "is_option_enabled": false,
+            "catalog_option_key": "America/Vancouver"
+          },
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000010",
+            "is_option_enabled": true,
+            "catalog_option_key": "America/Toronto"
+          },
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000020",
+            "is_option_enabled": false,
+            "catalog_option_key": "America/Winnipeg"
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000001000954494d455f5a4f4e4500000001000f6f7074696f6e5f706f6c696369657300000003000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000100012636174616c6f675f6f7074696f6e5f6b6579080000000f416d65726963612f546f726f6e746f001169735f6f7074696f6e5f656e61626c65640101000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000200012636174616c6f675f6f7074696f6e5f6b65790800000010416d65726963612f57696e6e69706567001169735f6f7074696f6e5f656e61626c65640100000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000300012636174616c6f675f6f7074696f6e5f6b65790800000011416d65726963612f56616e636f75766572001169735f6f7074696f6e5f656e61626c65640100",
+        "digestHex": "6a581b8948bcab99ae81cd58ae533d3ec7f293d3edea4327b49b4132bc722eea"
+      }
+    },
+    {
+      "caseId": "OCV1-TIME-ZONE-POLICIES-SORTED-INPUT",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "TIME_ZONE",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000010",
+            "is_option_enabled": true,
+            "catalog_option_key": "America/Toronto"
+          },
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000020",
+            "is_option_enabled": false,
+            "catalog_option_key": "America/Winnipeg"
+          },
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000030",
+            "is_option_enabled": false,
+            "catalog_option_key": "America/Vancouver"
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000001000954494d455f5a4f4e4500000001000f6f7074696f6e5f706f6c696369657300000003000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000100012636174616c6f675f6f7074696f6e5f6b6579080000000f416d65726963612f546f726f6e746f001169735f6f7074696f6e5f656e61626c65640101000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000200012636174616c6f675f6f7074696f6e5f6b65790800000010416d65726963612f57696e6e69706567001169735f6f7074696f6e5f656e61626c65640100000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000300012636174616c6f675f6f7074696f6e5f6b65790800000011416d65726963612f56616e636f75766572001169735f6f7074696f6e5f656e61626c65640100",
+        "digestHex": "6a581b8948bcab99ae81cd58ae533d3ec7f293d3edea4327b49b4132bc722eea"
+      }
+    },
+    {
+      "caseId": "OCV1-LANGUAGE-FRENCH-DISABLED",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "LANGUAGE",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000041",
+            "is_option_enabled": false,
+            "catalog_option_key": "fr"
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f007000800000000000000100084c414e475541474500000001000f6f7074696f6e5f706f6c696369657300000001000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000410012636174616c6f675f6f7074696f6e5f6b657908000000026672001169735f6f7074696f6e5f656e61626c65640100",
+        "digestHex": "1f035a22479647745a285668180be889d45866904bd4b6f854d3233aa9298311"
+      }
+    },
+    {
+      "caseId": "OCV1-ADMINISTRATIVE-DIVISION",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "ADMINISTRATIVE_DIVISION",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000051",
+            "is_option_enabled": false,
+            "catalog_option_key": "CA-QC"
+          },
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000052",
+            "is_option_enabled": true,
+            "catalog_option_key": "CA-ON"
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000001001741444d494e4953545241544956455f4449564953494f4e00000001000f6f7074696f6e5f706f6c696369657300000002000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000510012636174616c6f675f6f7074696f6e5f6b6579080000000543412d5143001169735f6f7074696f6e5f656e61626c65640100000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000520012636174616c6f675f6f7074696f6e5f6b6579080000000543412d4f4e001169735f6f7074696f6e5f656e61626c65640101",
+        "digestHex": "158384f4b3955bfb21e521f32f4e0fe7ef0b9fd2438b462f099132c441b72d7e"
+      }
+    },
+    {
+      "caseId": "OCV1-LIST-OPTION",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "LIST_OPTION",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000061",
+            "is_option_enabled": false
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000001000b4c4953545f4f5054494f4e00000001000f6f7074696f6e5f706f6c696369657300000001000000020011636174616c6f675f6f7074696f6e5f6964070192a5d42f0070008000000000000061001169735f6f7074696f6e5f656e61626c65640100",
+        "digestHex": "e5670ef547156901bc6e4a3048fbc1070defbe2650ecc3c283940f3a6b6b3122"
+      }
+    },
+    {
+      "caseId": "OCV1-FIELD-OPTION",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "FIELD_OPTION",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000072",
+            "is_option_enabled": false,
+            "form_definition_id": "0192a5d4-2f00-7000-8000-00000000007f"
+          },
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000071",
+            "is_option_enabled": true,
+            "form_definition_id": "0192a5d4-2f00-7000-8000-00000000007f"
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000001000c4649454c445f4f5054494f4e00000001000f6f7074696f6e5f706f6c696369657300000002000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000710012666f726d5f646566696e6974696f6e5f6964070192a5d42f007000800000000000007f001169735f6f7074696f6e5f656e61626c65640101000000030011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000720012666f726d5f646566696e6974696f6e5f6964070192a5d42f007000800000000000007f001169735f6f7074696f6e5f656e61626c65640100",
+        "digestHex": "e005f2bc6176f88e84d0f1c77f0ffe6232214d22ba8884f57216fe884e03b389"
+      }
+    },
+    {
+      "caseId": "OCV1-ORGANIZATION-DEFAULTS-WITH-LIST-CONFIGURATIONS",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "ORGANIZATION_DEFAULTS",
+        "organization_defaults": {
+          "default_country_code": "CA",
+          "default_region_id": null,
+          "default_iana_time_zone_id": "America/Toronto",
+          "default_language_code": "en",
+          "default_date_format_preset_key": "iso-24h",
+          "default_number_format_preset_key": "en-ca"
+        },
+        "list_configurations": [
+          {
+            "organization_list_configuration_id": "0192a5d4-2f00-7000-8000-000000000082",
+            "option_list_id": "0192a5d4-2f00-7000-8000-00000000008a",
+            "is_list_enabled": false,
+            "default_option_list_item_id": null
+          },
+          {
+            "organization_list_configuration_id": "0192a5d4-2f00-7000-8000-000000000081",
+            "option_list_id": "0192a5d4-2f00-7000-8000-00000000008b",
+            "is_list_enabled": true,
+            "default_option_list_item_id": "0192a5d4-2f00-7000-8000-00000000008c"
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f007000800000000000000100154f5247414e495a4154494f4e5f44454641554c54530000000200156f7267616e697a6174696f6e5f64656661756c74730000000100000006001464656661756c745f636f756e7472795f636f646508000000024341001e64656661756c745f646174655f666f726d61745f7072657365745f6b6579080000000769736f2d323468001964656661756c745f69616e615f74696d655f7a6f6e655f6964080000000f416d65726963612f546f726f6e746f001564656661756c745f6c616e67756167655f636f64650800000002656e002064656661756c745f6e756d6265725f666f726d61745f7072657365745f6b65790800000005656e2d6361001164656661756c745f726567696f6e5f69640000136c6973745f636f6e66696775726174696f6e730000000200000004001b64656661756c745f6f7074696f6e5f6c6973745f6974656d5f6964070192a5d42f007000800000000000008c000f69735f6c6973745f656e61626c65640101000e6f7074696f6e5f6c6973745f6964070192a5d42f007000800000000000008b00226f7267616e697a6174696f6e5f6c6973745f636f6e66696775726174696f6e5f6964070192a5d42f007000800000000000008100000004001b64656661756c745f6f7074696f6e5f6c6973745f6974656d5f696400000f69735f6c6973745f656e61626c65640100000e6f7074696f6e5f6c6973745f6964070192a5d42f007000800000000000008a00226f7267616e697a6174696f6e5f6c6973745f636f6e66696775726174696f6e5f6964070192a5d42f0070008000000000000082",
+        "digestHex": "944f9b3d604ac6997b5a3bfc2be81777d63219058b4dc220f952ecc27c7da14b"
+      }
+    },
+    {
+      "caseId": "OCV1-ORGANIZATION-DEFAULTS-WITH-REGION",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "ORGANIZATION_DEFAULTS",
+        "organization_defaults": {
+          "default_country_code": "FR",
+          "default_region_id": "0192a5d4-2f00-7000-8000-000000000091",
+          "default_iana_time_zone_id": "Europe/Paris",
+          "default_language_code": "fr",
+          "default_date_format_preset_key": "dmy-24h",
+          "default_number_format_preset_key": "fr-fr"
+        }
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f007000800000000000000100154f5247414e495a4154494f4e5f44454641554c54530000000200156f7267616e697a6174696f6e5f64656661756c74730000000100000006001464656661756c745f636f756e7472795f636f646508000000024652001e64656661756c745f646174655f666f726d61745f7072657365745f6b65790800000007646d792d323468001964656661756c745f69616e615f74696d655f7a6f6e655f6964080000000c4575726f70652f5061726973001564656661756c745f6c616e67756167655f636f646508000000026672002064656661756c745f6e756d6265725f666f726d61745f7072657365745f6b6579080000000566722d6672001164656661756c745f726567696f6e5f6964070192a5d42f007000800000000000009100136c6973745f636f6e66696775726174696f6e7300000000",
+        "digestHex": "d17bbfcf8455cc949f632d0448ddd75ce34b31ca4e61b956d85e4c7515c58506"
+      }
+    },
+    {
+      "caseId": "OCV1-LIST-DEPENDENCY",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "LIST_DEPENDENCY",
+        "list_dependencies": [
+          {
+            "list_option_dependency_id": "0192a5d4-2f00-7000-8000-0000000000a2",
+            "parent_option_list_item_id": "0192a5d4-2f00-7000-8000-0000000000a8",
+            "child_option_list_item_id": "0192a5d4-2f00-7000-8000-0000000000a9",
+            "dependency_sort_order": 2
+          },
+          {
+            "list_option_dependency_id": "0192a5d4-2f00-7000-8000-0000000000a1",
+            "parent_option_list_item_id": "0192a5d4-2f00-7000-8000-0000000000a8",
+            "child_option_list_item_id": "0192a5d4-2f00-7000-8000-0000000000aa",
+            "dependency_sort_order": -1
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000001000f4c4953545f444550454e44454e43590000000100116c6973745f646570656e64656e63696573000000020000000400196368696c645f6f7074696f6e5f6c6973745f6974656d5f6964070192a5d42f00700080000000000000aa0015646570656e64656e63795f736f72745f6f7264657202ffffffff00196c6973745f6f7074696f6e5f646570656e64656e63795f6964070192a5d42f00700080000000000000a1001a706172656e745f6f7074696f6e5f6c6973745f6974656d5f6964070192a5d42f00700080000000000000a80000000400196368696c645f6f7074696f6e5f6c6973745f6974656d5f6964070192a5d42f00700080000000000000a90015646570656e64656e63795f736f72745f6f72646572020000000200196c6973745f6f7074696f6e5f646570656e64656e63795f6964070192a5d42f00700080000000000000a2001a706172656e745f6f7074696f6e5f6c6973745f6974656d5f6964070192a5d42f00700080000000000000a8",
+        "digestHex": "d96da6966d4e86272d4ffa7abd262af22978b6146b6ef0d4613afc31ff04fda7"
+      }
+    },
+    {
+      "caseId": "OCV1-OPTION-AFFINITY",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "OPTION_AFFINITY",
+        "option_affinities": [
+          {
+            "option_geographic_affinity_id": "0192a5d4-2f00-7000-8000-0000000000b2",
+            "catalog_type_key": "NUMBER_FORMAT",
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-0000000000b8",
+            "country_id": "0192a5d4-2f00-7000-8000-0000000000b9",
+            "geographic_region_id": null,
+            "affinity_priority": 0
+          },
+          {
+            "option_geographic_affinity_id": "0192a5d4-2f00-7000-8000-0000000000b1",
+            "catalog_type_key": "LIST_OPTION",
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-0000000000ba",
+            "country_id": null,
+            "geographic_region_id": "0192a5d4-2f00-7000-8000-0000000000bb",
+            "affinity_priority": 1
+          }
+        ]
+      },
+      "expected": {
+        "canonicalBytesHex": "0026456e7465727072697365466f726d732f4f7267616e697a6174696f6e436174616c6f672f76310192a5d41f0070008000000000000001000f4f5054494f4e5f414646494e4954590000000100116f7074696f6e5f616666696e697469657300000002000000060011616666696e6974795f7072696f7269747902000000010011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000ba0010636174616c6f675f747970655f6b6579080000000b4c4953545f4f5054494f4e000a636f756e7472795f696400001467656f677261706869635f726567696f6e5f6964070192a5d42f00700080000000000000bb001d6f7074696f6e5f67656f677261706869635f616666696e6974795f6964070192a5d42f00700080000000000000b1000000060011616666696e6974795f7072696f7269747902000000000011636174616c6f675f6f7074696f6e5f6964070192a5d42f00700080000000000000b80010636174616c6f675f747970655f6b6579080000000d4e554d4245525f464f524d4154000a636f756e7472795f6964070192a5d42f00700080000000000000b9001467656f677261706869635f726567696f6e5f696400001d6f7074696f6e5f67656f677261706869635f616666696e6974795f6964070192a5d42f00700080000000000000b2",
+        "digestHex": "0071103616853453dde346a076d51d6c6cd320d8692d22aff5fb28e9d2063672"
+      }
+    }
+  ],
+  "negativeCases": [
+    {
+      "caseId": "OCV1-NEG-UNKNOWN-TYPE",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "CURRENCY"
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-DUPLICATE-OPTION",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "LIST_OPTION",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "is_option_enabled": false
+          },
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "is_option_enabled": true
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-REFERENCE-WITHOUT-KEY",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "COUNTRY",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "is_option_enabled": false
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-LIST-OPTION-WITH-KEY",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "LIST_OPTION",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "is_option_enabled": false,
+            "catalog_option_key": "x"
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-FIELD-OPTION-WITHOUT-FORM",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "FIELD_OPTION",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "is_option_enabled": false
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-DUPLICATE-KEY",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "COUNTRY",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "is_option_enabled": false,
+            "catalog_option_key": "CA"
+          },
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000002",
+            "is_option_enabled": true,
+            "catalog_option_key": "CA"
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-NON-ASCII-KEY",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "COUNTRY",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "is_option_enabled": false,
+            "catalog_option_key": "Québec"
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-SECTION-OF-ANOTHER-TYPE",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "LIST_DEPENDENCY",
+        "option_policies": [
+          {
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "is_option_enabled": false
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-SELF-DEPENDENCY",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "LIST_DEPENDENCY",
+        "list_dependencies": [
+          {
+            "list_option_dependency_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "parent_option_list_item_id": "0192a5d4-2f00-7000-8000-000000000002",
+            "child_option_list_item_id": "0192a5d4-2f00-7000-8000-000000000002",
+            "dependency_sort_order": 1
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-AFFINITY-BOTH-GEOGRAPHIES",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "OPTION_AFFINITY",
+        "option_affinities": [
+          {
+            "option_geographic_affinity_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "catalog_type_key": "COUNTRY",
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000002",
+            "country_id": "0192a5d4-2f00-7000-8000-000000000003",
+            "geographic_region_id": "0192a5d4-2f00-7000-8000-000000000004",
+            "affinity_priority": 0
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-AFFINITY-TO-FIELD-OPTION",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "OPTION_AFFINITY",
+        "option_affinities": [
+          {
+            "option_geographic_affinity_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "catalog_type_key": "FIELD_OPTION",
+            "catalog_option_id": "0192a5d4-2f00-7000-8000-000000000002",
+            "country_id": "0192a5d4-2f00-7000-8000-000000000003",
+            "geographic_region_id": null,
+            "affinity_priority": 0
+          }
+        ]
+      },
+      "expected": "refused"
+    },
+    {
+      "caseId": "OCV1-NEG-DUPLICATE-LIST-CONFIGURATION",
+      "organizationId": "0192a5d4-1f00-7000-8000-000000000001",
+      "body": {
+        "catalog_type_key": "ORGANIZATION_DEFAULTS",
+        "list_configurations": [
+          {
+            "organization_list_configuration_id": "0192a5d4-2f00-7000-8000-000000000001",
+            "option_list_id": "0192a5d4-2f00-7000-8000-000000000009",
+            "is_list_enabled": true,
+            "default_option_list_item_id": null
+          },
+          {
+            "organization_list_configuration_id": "0192a5d4-2f00-7000-8000-000000000002",
+            "option_list_id": "0192a5d4-2f00-7000-8000-000000000009",
+            "is_list_enabled": false,
+            "default_option_list_item_id": null
+          }
+        ]
+      },
+      "expected": "refused"
+    }
+  ]
+}

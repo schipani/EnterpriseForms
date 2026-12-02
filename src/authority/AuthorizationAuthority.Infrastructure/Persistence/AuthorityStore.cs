@@ -251,6 +251,10 @@ public sealed class AuthorityStore(IDbContextFactory<AuthorityDbContext> context
 
         public IImportAuthorizationStore ImportAuthorizations => imports ??= new ImportAuthorizationStore(context);
 
+        private OrganizationCatalogStore? organizationCatalogs;
+
+        public IOrganizationCatalogStore OrganizationCatalogs => organizationCatalogs ??= new OrganizationCatalogStore(context);
+
         public async Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken)
         {
             lockedOrganizationId = organizationId; // diagnostics of a refused content write only

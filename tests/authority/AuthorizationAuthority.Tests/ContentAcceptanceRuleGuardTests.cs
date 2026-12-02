@@ -242,6 +242,19 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // Phase C14b: the organization catalogue heads, commands and bodies with their guards (not SECURITY DEFINER), and the immutable
+        // catalogue fence of a content operation; no content acceptance floor.
+        Assert.Equal("20261202122453_AuthorityC14bOrganizationCatalogueHeads", ids[^1]);
+        var catalogues = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261202122453_AuthorityC14bOrganizationCatalogueHeads.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, catalogues, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", catalogues, StringComparison.Ordinal);
+        foreach (var guard in new[] { "guard_organization_catalog_head", "guard_organization_catalog_head_revision", "guard_organization_catalog_command", "guard_content_operation_catalog_fence" })
+        {
+            Assert.Contains($"REVOKE ALL ON FUNCTION authority.{guard}() FROM PUBLIC;", catalogues, StringComparison.Ordinal);
+        }
+
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C13 WP1: the import authorization tables and their two update guards (not SECURITY DEFINER); no content acceptance floor.
         Assert.Equal("20261129173220_AuthorityC13ImportAuthorizations", ids[^1]);
         var imports = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261129173220_AuthorityC13ImportAuthorizations.cs"));

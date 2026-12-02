@@ -99,6 +99,10 @@ public static partial class CommandPlanner
             throw new AuthorityException(ImportErrorCodes.BatchInvalid, 422, false, $"a batch names one authorization, an attempt number 1..1000 and 1..{ImportRules.MaximumBatchItems} distinct items");
         }
 
+        // Phase C14b (OD-C14b-4 A): the catalogue heads the import execution validated against are still in force (organization lock held).
+        var catalogFence = OrganizationCatalogs.OrganizationCatalogFence.Normalize(payload.CatalogPolicyFence);
+        await OrganizationCatalogs.OrganizationCatalogFence.RequireAsync(scope, organizationId, catalogFence, cancellationToken).ConfigureAwait(false);
+
         var sessionDigest = ImportRules.SessionDigest(payload.SessionDigestBase64);
         var authorization = await scope.ImportAuthorizations.FindAsync(payload.ImportAuthorizationId, cancellationToken).ConfigureAwait(false);
         if (authorization is null || authorization.OrganizationId != organizationId || authorization.RequestedByAuthorityUserId != actor.AuthorityUserId)
@@ -140,7 +144,7 @@ public static partial class CommandPlanner
         var plan = new CommandPlan
         {
             NormalizedPayloadJson = CanonicalJson.Serialize(new RegisterImportedRecordsJournalPayload(authorization.ImportAuthorizationId, authorization.ImportJobId, payload.AttemptNumber,
-                items.Select(i => new RegisterImportedRecordsJournalItem(i.FormRecordId, i.FormDefinitionId, i.FormVersionId, i.ParentFormRecordId, i.FormRelationshipDefinitionId, i.OwnerTeamId)).ToList())),
+                items.Select(i => new RegisterImportedRecordsJournalItem(i.FormRecordId, i.FormDefinitionId, i.FormVersionId, i.ParentFormRecordId, i.FormRelationshipDefinitionId, i.OwnerTeamId)).ToList(), catalogFence)),
         };
         foreach (var item in items)
         {
@@ -181,7 +185,8 @@ public static partial class CommandPlanner
     private static AuthorityException ItemNotApproved() => new(ImportErrorCodes.ItemNotApproved, 409, false, "a batch item is not an approved item of this import authorization");
 
     /// <summary>The journalled payload: identifiers only (never the session digest, item paths or candidate digests).</summary>
-    private sealed record RegisterImportedRecordsJournalPayload(Guid ImportAuthorizationId, Guid ImportJobId, int AttemptNumber, IReadOnlyList<RegisterImportedRecordsJournalItem> Items);
+    private sealed record RegisterImportedRecordsJournalPayload(Guid ImportAuthorizationId, Guid ImportJobId, int AttemptNumber, IReadOnlyList<RegisterImportedRecordsJournalItem> Items,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null);
 
     private sealed record RegisterImportedRecordsJournalItem(Guid FormRecordId, Guid FormDefinitionId, Guid FormVersionId, Guid? ParentFormRecordId, Guid? FormRelationshipDefinitionId, Guid? OwnerTeamId);
 }
