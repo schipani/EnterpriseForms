@@ -308,6 +308,44 @@ describe("PX-C14-3: the compact bar's primary links never run under the Notifica
     expect(fullHeaderEl()).toHaveAttribute("inert");
   });
 
+  it("keeps the full header expanded while its account menu is open, so closing the menu returns focus to a live trigger", async () => {
+    const flushFrames = () =>
+      act(() => {
+        for (const frame of frames.splice(0)) {
+          frame(0);
+        }
+      });
+    render(
+      <AppShellLayout>
+        <button type="button">in the page</button>
+      </AppShellLayout>,
+    );
+    const user = userEvent.setup();
+    const trigger = within(fullHeaderEl()).getByRole("button", { name: /Account menu for Avery Owner/ });
+    trigger.focus();
+    scrollTo(200); // past the threshold while the trigger has the focus: the header stays
+    expect(compactBar()).toHaveAttribute("data-active", "false");
+    // Enter opens the menu; its content is in a portal outside the header and takes the focus (focusout from the header).
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    expect(fullHeaderEl().contains(document.activeElement)).toBe(false);
+    flushFrames();
+    expect(compactBar()).toHaveAttribute("data-active", "false"); // the open header menu holds the header
+    expect(fullHeaderEl()).not.toHaveAttribute("inert");
+    // Escape closes the menu and returns the focus to its trigger, which is still live (not inert, not hidden).
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    flushFrames();
+    expect(compactBar()).toHaveAttribute("data-active", "false");
+    expect(fullHeaderEl()).not.toHaveAttribute("inert");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    // Focus moves on into the page: now the threshold applies again.
+    act(() => screen.getByRole("button", { name: "in the page" }).focus());
+    flushFrames();
+    expect(compactBar()).toHaveAttribute("data-active", "true");
+  });
+
   it("keeps the links inline when they fit (the default without layout)", () => {
     render(
       <AppShellLayout>

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { text, type InterfaceLanguage } from "./c14-catalogs";
+import { messagePattern, text, type InterfaceLanguage } from "./c14-catalogs";
 import { VIEWPORTS, expectInterfaceLanguage, openPage, personaSession, setLanguagePreference, type Viewport } from "./c14-support";
 
 /**
@@ -18,7 +18,9 @@ import { VIEWPORTS, expectInterfaceLanguage, openPage, personaSession, setLangua
  *    (bounding boxes), and every target is at least 24 x 24 CSS px;
  *  - axe (WCAG 2.0/2.1/2.2 A and AA, and `target-size` on its own) reports nothing for the shell;
  *  - Tab visits the shell's targets in order with a visible focus indicator, each at least partly on screen;
- *  - when the compact bar's links are in the Menu button, the Menu offers every security destination (nothing is removed).
+ *  - when the compact bar's links are in the Menu button, the Menu offers every security destination (nothing is removed);
+ *  - the account menu opened from the full header after scrolling keeps the header expanded while it is open, and closing it returns
+ *    the focus to its trigger, which is still live (the header is never collapsed under an open header menu, WCAG 2.4.3).
  * Language independent: names come from the interface catalogues. Runs only on the isolated Testing stack (Playwright config, global
  * setup and `signInAs` refuse anything else); the persona's language preference is restored to the organization default afterwards.
  */
@@ -147,6 +149,11 @@ async function expectSecurityLinksClearOfNotifications(scope: Locator, language:
   return shown;
 }
 
+/** Lets the shell's scroll, focus and menu handlers (each applied in the next animation frame) run. */
+async function nextFrames(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
 async function makeScrollable(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
   await page.addStyleTag({ content: "main { min-height: 2400px; }" });
@@ -168,6 +175,8 @@ async function checkShell(page: Page, language: InterfaceLanguage, viewport: Vie
 
   // 1. The full header at the top of the page: logo, Notifications, account menu, then the wrapping primary navigation.
   const header = page.getByTestId("app-header");
+  const compactBar = page.getByTestId("compact-header");
+  await makeScrollable(page);
   await expect(header.getByRole("navigation", { name: text(language, "shell.nav.primary") })).toBeVisible();
   expect(await expectSecurityLinksClearOfNotifications(header, language, `${at} full header`), `${at}: security links in the full header`).toBeGreaterThanOrEqual(2);
   expectNoOverlappingTargets(await visibleTargets(header), `${at} full header`);
@@ -175,11 +184,30 @@ async function checkShell(page: Page, language: InterfaceLanguage, viewport: Vie
   // On a short screen (400% zoom) the full header is taller than the viewport: tabbing to its lower links scrolls the page, and the
   // header must stay expanded while it holds the focus (the focused link is never collapsed away).
   await expectKeyboardFocusVisible(page, header, `${at} full header`);
-  await expect(page.getByTestId("compact-header")).toHaveAttribute("data-active", "false");
+  await expect(compactBar).toHaveAttribute("data-active", "false");
+
+  // The account menu opened from the full header after scrolling past the threshold: its content (in a portal outside the header)
+  // takes the focus, yet the header stays expanded while the menu is open, and Escape returns the focus to its live trigger.
+  const account = header.getByRole("button", { name: messagePattern(language, "shell.menu.account") });
+  await account.focus();
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await nextFrames(page);
+  await expect(compactBar, `${at}: header kept while its trigger has the focus`).toHaveAttribute("data-active", "false");
+  await page.keyboard.press("Enter");
+  const accountMenu = page.getByRole("menu");
+  await expect(accountMenu).toBeVisible();
+  await nextFrames(page);
+  await expect(compactBar, `${at}: header kept while its menu is open`).toHaveAttribute("data-active", "false");
+  await expect(header).not.toHaveAttribute("inert");
+  await page.keyboard.press("Escape");
+  await expect(accountMenu).toHaveCount(0);
+  await expect(account, `${at}: focus returns to the account menu trigger`).toBeFocused();
+  await nextFrames(page);
+  await expect(header).not.toHaveAttribute("inert");
+  await expect(account).toBeFocused();
 
   // 2. The pinned compact bar after scrolling, once focus has left the full header.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await makeScrollable(page);
   const compact = await pinCompactBar(page);
   const inline = await expectSecurityLinksClearOfNotifications(compact, language, `${at} compact bar`);
   expectNoOverlappingTargets(await visibleTargets(compact), `${at} compact bar`);

@@ -16,7 +16,10 @@ const EXPAND_BELOW_PX = 40;
  *
  * PX-C14-3: while keyboard focus is inside the full header it stays expanded. On a short viewport (400% zoom) the full header is taller
  * than the screen, so tabbing to its lower links scrolls the page; collapsing then would make the focused link inert and invisible and
- * lose the keyboard position. Once focus leaves the header the next scroll (or the focus change itself) applies the threshold again.
+ * lose the keyboard position. The same holds while a menu opened from the header is open: its content lives in a portal outside the
+ * header and takes the focus, and on closing it returns the focus to its trigger in the header, which must not have become inert
+ * meanwhile (WCAG 2.4.3). Once focus has left the header and no header menu is open, the next scroll, focus change or menu closing
+ * applies the threshold again.
  */
 function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
   const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.scrollY > COMPACT_AFTER_PX);
@@ -26,8 +29,9 @@ function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
     const evaluate = () => {
       frame = 0;
       const y = window.scrollY;
-      const focusInHeader = header.current?.contains(document.activeElement) ?? false;
-      const next = focusInHeader ? false : current.current ? y > EXPAND_BELOW_PX : y > COMPACT_AFTER_PX;
+      const root = header.current;
+      const holdsHeader = root !== null && (root.contains(document.activeElement) || root.querySelector('[aria-expanded="true"]') !== null);
+      const next = holdsHeader ? false : current.current ? y > EXPAND_BELOW_PX : y > COMPACT_AFTER_PX;
       if (next !== current.current) {
         current.current = next;
         setCompact(next);
@@ -40,12 +44,17 @@ function useCompactHeader(header: RefObject<HTMLElement | null>): boolean {
     };
     evaluate();
     window.addEventListener("scroll", onScroll, { passive: true });
-    // Re-evaluated in the next frame, when the newly focused element is known.
+    // Re-evaluated in the next frame, when the newly focused element is known, and when a header menu opens or closes.
     const element = header.current;
     element?.addEventListener("focusout", onScroll);
+    const menus = typeof MutationObserver === "undefined" ? null : new MutationObserver(onScroll);
+    if (element && menus) {
+      menus.observe(element, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
+    }
     return () => {
       window.removeEventListener("scroll", onScroll);
       element?.removeEventListener("focusout", onScroll);
+      menus?.disconnect();
       if (frame !== 0) {
         window.cancelAnimationFrame(frame);
       }
