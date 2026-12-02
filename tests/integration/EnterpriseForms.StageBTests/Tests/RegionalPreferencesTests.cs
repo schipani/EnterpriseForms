@@ -36,31 +36,35 @@ public sealed class RegionalPreferencesTests(StageBFixture fixture)
         Assert.Equal("America/Toronto", initial.Root.GetProperty("defaultIanaTimeZoneId").GetString());
         Assert.Equal(0, initial.Root.GetProperty("organizationSettingRevision").GetInt64());
         Assert.True(initial.Root.GetProperty("isSystemDefault").GetBoolean());
+        // Phase C14b: the settings ETag is the ORGANIZATION_DEFAULTS catalogue head revision (read from the GET), not the settings revision.
+        var etag = await C14bCatalogue.SettingsETagAsync(s.Token(s.Clerk));
 
         // A member without manage_configuration is refused by the Authority (If-Match present so the refusal is the authorization one).
-        var clerk = await PutSettings(s, s.Clerk, Settings(), "\"0\"");
+        var clerk = await PutSettings(s, s.Clerk, Settings(), etag);
         Assert.Equal(HttpStatusCode.Forbidden, clerk.Status);
 
         Assert.Equal((HttpStatusCode)428, (await PutSettings(s, s.Designer, Settings(), null)).Status);
         Assert.Equal(HttpStatusCode.PreconditionFailed, (await PutSettings(s, s.Designer, Settings(), "\"7\"")).Status);
 
         // Catalog validation: Europe is not a country, EST is not an IANA zone, presets are keys not patterns.
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(country: "EU"), "\"0\"")).Status);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(zone: "EST"), "\"0\"")).Status);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(zone: "UTC-05:00"), "\"0\"")).Status);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(language: "xx"), "\"0\"")).Status);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(date: "yyyy-MM-dd"), "\"0\"")).Status);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(number: "1,234.56"), "\"0\"")).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(country: "EU"), etag)).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(zone: "EST"), etag)).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(zone: "UTC-05:00"), etag)).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(language: "xx"), etag)).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(date: "yyyy-MM-dd"), etag)).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PutSettings(s, s.Designer, Settings(number: "1,234.56"), etag)).Status);
 
-        var saved = await PutSettings(s, s.Designer, Settings(), "\"0\"");
+        var saved = await PutSettings(s, s.Designer, Settings(), etag);
         Assert.True(saved.IsSuccess, saved.Body);
         Assert.Equal(1, saved.Root.GetProperty("organizationSettingRevision").GetInt64());
         Assert.Equal("America/Winnipeg", saved.Root.GetProperty("defaultIanaTimeZoneId").GetString());
         Assert.False(saved.Root.GetProperty("isSystemDefault").GetBoolean());
 
-        // The same stale revision cannot overwrite again.
-        Assert.Equal(HttpStatusCode.PreconditionFailed, (await PutSettings(s, s.Designer, Settings(zone: "America/Edmonton"), "\"0\"")).Status);
-        var second = await PutSettings(s, s.Designer, Settings(zone: "America/Edmonton"), "\"1\"");
+        // The same stale ETag cannot overwrite again; the ETag served after the save can.
+        var next = await C14bCatalogue.SettingsETagAsync(s.Token(s.Clerk));
+        Assert.NotEqual(etag, next);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await PutSettings(s, s.Designer, Settings(zone: "America/Edmonton"), etag)).Status);
+        var second = await PutSettings(s, s.Designer, Settings(zone: "America/Edmonton"), next);
         Assert.True(second.IsSuccess, second.Body);
         Assert.Equal(2, second.Root.GetProperty("organizationSettingRevision").GetInt64());
 
@@ -111,7 +115,7 @@ public sealed class RegionalPreferencesTests(StageBFixture fixture)
         Assert.Equal("OrganizationDefault", foreign.Root.GetProperty("timeZonePreferenceMode").GetString());
 
         // Another organization's owner settings never leak across: changing this organization leaves the other at the system default.
-        Assert.True((await PutSettings(s, s.Designer, Settings(), "\"0\"")).IsSuccess);
+        Assert.True((await PutSettings(s, s.Designer, Settings(), await C14bCatalogue.SettingsETagAsync(s.Token(s.Designer)))).IsSuccess);
         var otherSettings = await fixture.Api.GetAsync("/api/v1/organization/settings", other.Token(other.Clerk));
         Assert.Equal("America/Toronto", otherSettings.Root.GetProperty("defaultIanaTimeZoneId").GetString());
         Assert.True(otherSettings.Root.GetProperty("isSystemDefault").GetBoolean());
