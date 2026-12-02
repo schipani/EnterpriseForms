@@ -534,6 +534,19 @@ attestation, as it can already declare any manifest (OD-3). The mechanism remove
 workload credential, or of a design-permission user, to lift the barrier by submitting `Abandoned` directly. Production key custody
 (Key Vault/Managed HSM, rotation) is not designed here; the local stacks use a synthetic Development/Testing value from `env.example`.
 
+*Note (2026-12-02, C-235; from an AI analysis, not an independent review).* The attestation is only as trustworthy as the BusinessDb
+rows recovery reads. The text above names a compromised business runtime; it did not name the in-model adversary of the Level 2 threat
+model, a **hostile BusinessDb administrator**, who cannot forge the MAC but can choose the rows the honest runtime reads. When a
+committed publication is still pending in the Authority (its resolution was lost), that administrator can delete the committed version
+row (and every row numbered at or above it) before a designer's Retry registration and so obtain a false "never committed" attestation
+and an `Abandoned` resolution. **Impact, bounded:** only the BF-1 search-approval barrier — approvals that registering version N would
+have invalidated stay effective, judged on the N-1 manifest, until the form's next registered publication; no access grant, no
+decryption, no rollback of an Authority head (a registered publication can never be abandoned, and registered numbers only increase).
+**No new capability:** the same administrator already reaches the same end state through the unsigned draft and version rows the
+prepared manifest is built from. A forged row for a never-committed publication is not a vulnerability (only the staged, Authority-
+validated manifest is ever registered). This is an instance of the open OD-3 / G21 residual and closes only with the G21
+implementation (signed form versions and an Authority-verified business head).
+
 **Recovery-blocked state.** A committed pending version whose stored layout no longer has the staged digest is reported as
 `RecoveryBlocked` (registration status and recovery outcome; `FailureReason` `STAGED_VERSION_MISMATCH`). Nothing is registered,
 abandoned, regenerated or discarded; nothing is sent to the Authority; the barrier stays; a new publication is refused

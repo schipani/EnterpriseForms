@@ -28,7 +28,11 @@ namespace AuthorizationAuthority.Application.Features.SecurityCommands;
 /// <para>
 /// Trust boundary (recorded in C9 status §11.8): the key is held by the business API, so a fully compromised business runtime can still
 /// produce an attestation, as it can already declare any manifest (OD-3). The mechanism removes the ability of any other holder of the
-/// business workload credential, or of a design-permission user, to lift the barrier directly.
+/// business workload credential, or of a design-permission user, to lift the barrier directly. C-235 (§11.9 note): the in-model hostile
+/// BusinessDb administrator cannot forge the MAC but can choose the rows the honest coordinator reads, and so obtain a false
+/// non-commitment attestation for a committed publication still pending here. Impact is bounded to the BF-1 search-approval barrier
+/// (approvals stay judged on the previous registered manifest until the next registration; no grant, no decryption, no head rollback,
+/// no new capability beyond the unsigned draft/version rows); it is part of the open OD-3 / G21 residual and closes with G21.
 /// </para>
 /// </summary>
 public sealed class FormPublicationAbandonmentVerifier

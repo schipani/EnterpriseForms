@@ -14,6 +14,13 @@ namespace EnterpriseForms.Application.Features.FormDesigner;
 /// so a holder of those cannot produce an attestation. Without it no attestation is produced and a never-committed staged version stays
 /// pending (fail closed). The message is defined by the Authority's verifier; both sides are pinned to one test vector.
 /// </para>
+/// <para>
+/// Trust boundary (C-235, C9 status §11.9): the attestation states what the BusinessDb rows show. A hostile BusinessDb administrator
+/// cannot forge it but can choose those rows (delete a committed but still pending version) and so obtain a false "never committed"
+/// attestation. Impact is bounded to the BF-1 search-approval barrier (approvals stay judged on the previous registered manifest until the
+/// next registration; no grant, no decryption, no new capability beyond the unsigned draft/version rows); it is part of the open OD-3 /
+/// G21 residual and closes with G21.
+/// </para>
 /// </summary>
 public sealed class FormPublicationAbandonmentAttestor
 {
