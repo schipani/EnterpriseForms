@@ -441,3 +441,10 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** formal C10–C14 acceptance, C14b implementation, C15, independent human review, production or Azure change.
 
 **Next permitted step:** C14b WP-0 design (signed design PR, not merged).
+
+## Direct development checkpoint 36 — 2026-12-02 (C14b WP-0 proposed; C-232)
+
+- **Proposed:** `docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md` (C14b — Organization Catalogues and Availability Policies), corrected after one fresh-context AI design review (one blocking and twelve material findings incorporated); owner decisions OD-C14b-1…9 open; estimate ≈ 50 / 80 / 125 h agent effort, ≈ 20 / 33 / 54 h elapsed.
+- **Not done:** C14b implementation, design approval, merge of the design PR, C15, formal C10–C14 acceptance.
+
+**Next permitted step:** the owner's decisions on OD-C14b-1…9 and C14b design approval; implementation only after a separate authorization.
