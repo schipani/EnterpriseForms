@@ -403,3 +403,15 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
   corrected (fixed revocation reasons, Authority allowlist and fact-based normalization) with Authority unit and contract tests.
 - **Open:** C13 formal acceptance; C16 R14 tooling and the R1 option-C consideration; C19 manual screen-reader review.
 - **Not done:** formal acceptance, independent human review, production or Azure change.
+
+## Direct development checkpoint 33 — 2026-12-01 (C14 implementation consolidated; C-228)
+
+- **Done:** C14 implemented in one consolidated PR (#105, not merged): English/French interface catalogs (web and Platform Console),
+  code-keyed server texts and Problem Details reasons, layout v3 form translations in ten languages, form-name translations, PG-036,
+  form display language, the shared fallback chain, Arabic right-to-left presentation, language marking, literal-text lint rule as an
+  error. Focused Stage B 191/191; frontend gate and .NET gate pass; Playwright as recorded in C14 WP-0 §17.
+- **Open:** owner review of the implementation and its interpretations; deviation R-BF-6 (RLS, G08); G21; PX-C14-1, PX-C14-2,
+  PX-C14-3; the Partial acceptance criteria in §17; C19 human French review and NVDA/VoiceOver.
+- **Not done:** merge, C14 formal acceptance, C14b, C15, independent human review, production or Azure change.
+
+**Next permitted step:** owner review of the C14 PR; C14b only after the owner's decision on C14.

@@ -671,3 +671,127 @@ Reviewed commit `31d1cf90`. **One blocking and nine material findings, all incor
 - **Minors:** C-227's reference to C-226 kept; OD-C14-15 default recorded as I-C14-7; Console language validation, per-browser state and a
   Console-only channel (I-C14-8); RTL designer keyboard-move semantics (§3.4).
 - Estimates revised (§10). The corrections themselves were not re-reviewed by a further loop.
+
+## 17. Implementation record (C-228; Development/Test; not merged; not accepted)
+
+**Scope delivered.** One consolidated implementation on `c14/integration` (PR #105, not merged), built in parallel lanes in separate
+worktrees (L-I18N, L-BE-TEXT, L-BE-FORMS, L-G21, L-WEB-1/2/3, L-CONSOLE, L-PG036, L-SB, L-PW); only the orchestrator merged lane branches.
+Lane requests and handoff lists are kept in `docs/architecture/c14-handoff/`. Delivered: the typed catalog mechanism `@enterpriseforms/i18n`
+(English and French interface for the web application and the Platform Console; French is Development/Test text until the C19 human review);
+code-keyed server texts and Problem Details `reason`/`reason_parameters` for every business, framework, transport, upload, Authority
+pass-through and Console operator error; layout v3 with designer-authored translations in the ten form languages (NFC, bidi controls refused,
+ZWJ/ZWNJ accepted), draft `optionTranslations`, publish freezing, restore round trip and v1/v2 readers; the relational
+`form_definition_translations` table and `/name-translations` endpoint (aggregate `If-Match` token, soft removal, audited without text);
+PG-036 (form translations page); the form display language selector; the §4F fallback chain shared by the renderer and every form-name
+surface (`selectByFallbackChain`); right-to-left Arabic form presentation; language marking (`lang`/`dir`, bidi isolation, user values
+`lang=""`); the ten-language renderer validation catalog; organization/browser/explicit language preference with cross-tab and
+cross-device propagation; export `labelLanguage`; the G21 design document (design only). The literal-text lint rule
+`enterpriseforms/no-literal-interface-text` is an **error** for every in-scope directory, with 0 violations. C14b was not started.
+
+**Interpretations made during implementation (recorded here; the owner may overrule).**
+- **R-BF-10, option (a):** a title derived from the form name (new draft root and first section title) and a v1/v2 root title lifted to v3
+  have `<` and `>` removed (`FormLayoutCodec.DerivedTitle`); an empty result falls back to the section key or the first section's title.
+  Without this, a form whose name contains `<` could never save a draft under v3.
+- **Rule cycle path:** the designer shows a rule cycle with an arrow separator (`A → B → A`) instead of `Intl.ListFormat`, because a cycle
+  is an ordered path, not a list.
+- **PG-036 route:** `/app/forms/$formDefinitionId/translations`, next to the existing `/app/forms/$formDefinitionId/design` (the design text
+  named `/app/designer/:id/translations`).
+- **Console spec location:** `e2e-console/c14-console-language.spec.ts`, following the existing Console test layout (R-PW-1).
+
+**Deviation, open (R-BF-6, G08).** AC-C14-22 and §3.5 ask for `ENABLE`/`FORCE` RLS on `form_definition_translations` with the same tenant
+policies as `form_definitions`. No business table has RLS today (G08 open), so there is no policy to copy, and FORCE RLS without a tenant
+context would block every read. The table instead has a tenant-safe composite foreign key, tenant-scoped store queries, insert-only runtime
+grants with column-scoped UPDATE, no DELETE, and a schema-owned guard trigger. Stage B asserts RLS **parity** with `form_definitions` (neither
+has RLS) and asserts the grants precisely. The literal RLS wording of AC-C14-22 is therefore **not met**; business-database RLS stays a
+cross-cutting G08 decision.
+
+**G21 (design only; gap open).** The G21 design document states the read-time gap: v3 layout translations are inside the registered layout
+digest but are not verified at read time, and `form_definition_translations` rows (and the two new `form_definitions` columns) are unsigned,
+like `form_definitions`. Nothing in C14 closes G21 (AC-C14-16 awaits owner review and the independent review RM-3).
+
+**Pre-existing defect found (PX-C14-1; not fixed in C14).** During the final Playwright runs the business API kept business-database
+connections that were never returned (idle up to two hours; last statement `ROLLBACK`), about 0.6 per browser test, until PostgreSQL refused
+new connections (`53300`, max_connections 100) and sign-in returned `STORE_UNAVAILABLE`. The same growth was observed on `main` on
+2026-11-21 (business-db at 82 connections after about 14 h) and was not investigated then. Aborted sign-ins do not reproduce it; the source
+is not yet identified. It is not a C14 change and is not fixed here (no unrelated work). The final test runs restarted the isolated test
+API before each chunk, as recorded below. It needs its own investigation before any long-running environment.
+
+**Acceptance criteria reconciliation (which tests exist; results are under Verification).**
+
+| AC | Status | Evidence / what is missing |
+|---|---|---|
+| 01 | Covered | Playwright three modes (every page in Explicit mode; BrowserDefault/OrganizationDefault on the shell); vitest |
+| 02 | Covered | Playwright other tab / other device at next focus; Console cross-tab; vitest broadcast |
+| 03 | Covered | lint rule (error; no rule self-test), catalog parity scans, `C14Text*` coverage contract tests, ten-language validation parity |
+| 04 | Partial | framework statuses, antiforgery and unhandled-500 `detail` in contract tests; one live browser refusal; no test that classification never uses display text |
+| 05 | Covered | vitest marking tests; Playwright form region, names outside the region, portal options and validation messages |
+| 06 | Partial | rendering from codes and marked original evidence tested; no test that no path classifies by display text |
+| 07 | Covered | contract `C14FormsDesignerTranslationTests`, `C14FormsLayoutCodecTests`; Stage B `C14FormTranslationTests`; PG-036 Playwright |
+| 08 | Covered | contract freeze and round trip, Arabic/Devanagari vectors; Stage B restore byte for byte, `C14LayoutIntegrityTests` (read-time verification is the G21 gap) |
+| 09 | Partial | contract and Stage B projection tests; no specific leak test for the search builder, comparison page or sharing-scope dialog; history/restore tested as closed |
+| 10 | Partial | vitest chain incl. the Spanish-source case; Playwright; no test of the chain on related-form list labels or historical versions |
+| 11 | Covered | contract comparison, completeness and publish impact; Stage B translation-only publish; vitest D9-9a; PG-036 Playwright |
+| 12 | Covered | contract and Authority NFC tests; Stage B `C14VersionComparisonTests` |
+| 13 | Partial | Stage B export identical across languages, with `labelLanguage`; stored values unchanged; document bytes and audit evidence text not asserted by a C14 test |
+| 14 | Covered | contract legacy vectors and v2→v3 lift; vitest; Stage B upgrade keeps v2 bytes |
+| 15 | Partial | French: 43 web pages and the Console pages at 320/768/1440 px and 200%/400% zoom with axe; English: 7 representative web pages and the earlier Console responsive spec only |
+| 16 | Not automated | owner review of the G21 design; G21 open |
+| 17 | Not done | C19 manual: human French review, NVDA/VoiceOver |
+| 18 | Partial | Playwright Arabic RTL (dir, mirrored grid, tab order, isolated values, axe); logical spacing not asserted |
+| 19 | Covered | contract name-translation tests (If-Match 428/412, soft removal, audit without text, authorized only); Stage B; vitest; Playwright |
+| 20 | Covered | vitest selector and default rule; Playwright EN/FR combinations, source-only form, invalid `formLang` |
+| 21 | Covered | vitest every Console page in French; Console Playwright in French, refusal rendered from its code |
+| 22 | Partial | Stage B fresh schema and upgrade (baseline `d67626f0`), precise grants, naming tests; RLS wording not met (R-BF-6) |
+| 23 | Covered | vitest ten-language catalog; Playwright validation messages and option labels in the form display language |
+| 24 | Covered | vitest; Playwright browser without a supported language; Console follows the browser |
+| 25 | Partial | Stage B one person in two organizations (API level); vitest with mocks; no browser test across two organizations |
+| 26 | Covered | vitest pickers; Playwright native names in catalog order |
+
+**Verification (Development/Test; isolated security-test stack; no production or Azure change).**
+- **Focused Stage B (C-131 authorization):** first run at `c195d4be`, 25 classes: 23 passed, 2 failed (`C14FormTranslationTests` used a wrong
+  restore request field name; `DesignerTests` still expected layout schema 2). Both were test defects, fixed in `6ffb44a9`; the two classes
+  and three others passed on re-run. Final run at `97ae42cd` on a fresh stack: **39 classes (11 C14, 28 regression), 191/191 passed**. The
+  backend is unchanged from `97ae42cd` to the PR head.
+- **Playwright (E2E_PORT 5201, Console 5198; never concurrently with Stage B):** results by run, first runs included:
+  - **Early run (`cd5a9c16`):** C14 web specs 15 passed, 5 failed, 10 did not run; Console 2 passed, 2 failed (spec defects and two
+    product defects, fixed before run F).
+  - **Run F (`e19ec499`):** C14 web 63 passed, 7 failed, 2 did not run; Console timed out (a setup-locator defect in the new Console
+    spec); English regression 110 passed, 73 failed, 4 skipped, 102 did not run, almost all from business-database connection
+    exhaustion (PX-C14-1).
+  - **Run G (`ab6f39b8`):** C14 web 67 passed, 4 failed, 1 did not run. Two product defects found and fixed in `68f467b6` (dropdown
+    options did not carry the form language and direction; PG-036 wrote option translations onto a draft's option snapshot entries,
+    which the server refuses) and one spec defect in `9e09e2c4`.
+  - **Run H (`9e09e2c4`, isolated test API restarted before each chunk because of PX-C14-1):** C14 web **72/72 passed**; Console
+    **51/51 passed**. A defect in the orchestrator's run script re-ran the first 14 regression specs eleven times instead of advancing;
+    their first pass was 75 passed, 3 failed, 4 skipped, 23 did not run. The other 41 regression specs then ran separately: 134 passed,
+    19 failed, 37 did not run.
+  - **Classification of the regression failures.** *Pre-existing, not C14, not fixed here:* `activity-field-scoped`, `record-history`,
+    `record-lifecycle` and `record-restore` create a share without the development step-up that the share endpoint has required since
+    C10 (#88), so their setup fails (PX-C14-2); `organization-administration` "a Security Administrator reads the overview…" fails axe
+    `target-size` because the security navigation links overlap the notifications link at 1440 px, and fails identically on `main`
+    `d67626f0` (PX-C14-3). *Environment:* `c13-pages` hit the per-user import limit left by earlier runs on the same stack;
+    `AUTHORITY_NOT_READY`, a 502 and a missing trace file on the long-running stack; the remaining failures (Add field and Add user
+    dialogs not closing, the Welcome heading not found) all passed when the 12 affected spec files were re-run on a freshly recreated
+    stack. *Caused by C14 behaviour, test corrections in `b95e1a5d`:* `record-lookup` and `activity-field-scoped` expected the old
+    fallback text for a 500 `INTERNAL_ERROR`, which now renders from its code; `regional-preferences` expected a default-language
+    combobox (now a radio group of native names) and did not expect that saving French switches the owner's interface to French at once,
+    which left the shared test organization in French and failed the specs that followed. `dashboard` (no section with rows on a fresh
+    stack) and the Security Home 320 px scroll-region axe check passed on `main` and on the C14 head once the stack held data.
+  - **Final check (`b95e1a5d` specs):** `regional-preferences`, `security-audit`, `dashboard` and `record-lookup` **26/26 passed**.
+  - **Not achieved:** the English regression suite was not green in a single run. The specs blocked by PX-C14-2 were not re-run after the
+    text correction, and the tests in their serial groups did not run. The full English matrix at every size and zoom covers seven
+    representative pages only (AC-C14-15).
+- **Frontend gate:** typecheck and lint pass (0 literal-text violations); vitest 156 files, 1200/1200 tests; build passes (`b95e1a5d`).
+- **.NET gate (`scripts/ci/run_dotnet_tests.py`, Release):** 4671 passed, 0 failed, 223 authorized skips (`6b0bdd09`). The first gate run rejected two `[Fact(Explicit = true)]` handoff-row generators as never run (NotRunnable); they were removed in `6b0bdd09`.
+- **Specifications:** manifest regenerated; strict validation passes.
+
+**AI reviews (four Claude Code subagents with fresh read-only context; not independent human reviews).** Data and integrity: 0 blocking,
+1 material (form-name concurrency token replaced by a row lock), 2 minor (NFC label comparison in the Authority; `<` in derived titles →
+R-BF-10). Errors, audit and authorization: 0 blocking, 0 material, 4 minor (filter display names from codes, explicit assurance modes,
+wording). Accessibility and Console: 0 blocking, 2 material (language marking inside the form region; a wider Playwright size and zoom
+matrix), 8 minor. Completeness: 0 blocking, 3 material (one shared fallback-chain function; validation message language; user values
+`lang=""`), 8 minor. All material findings were fixed; minor findings were fixed or recorded. The fixes were not re-reviewed by a further
+review loop.
+
+**Not done / open.** C14 formal acceptance; C19 manual review (French language, NVDA/VoiceOver); G21 (read-time verification, signed
+translation rows); G08 business-database RLS; PX-C14-1; PX-C14-2 (four regression specs create shares without the development step-up, stale since C10); PX-C14-3 (security navigation links overlap the notifications link at 1440 px, axe `target-size`, also on `main`); the Partial acceptance criteria above; C14b (approved, not started); C15 not begun.
