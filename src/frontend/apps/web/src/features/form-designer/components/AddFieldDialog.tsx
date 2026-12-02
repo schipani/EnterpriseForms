@@ -112,7 +112,7 @@ export function AddFieldDialog({ open, onOpenChange, onSubmit, pending, error, k
     .filter(Boolean)
     .map((line) => ({ optionKey: toKey(line), optionDisplayText: line }));
   // Phase C14b (m11): a list the organization disabled cannot be newly bound (the server refuses with LIST_DISABLED_BY_ORGANIZATION);
-  // it is shown, marked and not selectable. `isListEnabled` is read defensively until the list contract carries it.
+  // it is shown, marked and not selectable (`OptionListResponse.isListEnabled`).
   const chosenDisabled = lists.some((list) => list.optionListId === optionListId && listDisabled(list));
   const valid = !chosenDisabled && KEY.test(effectiveKey) && displayName.trim().length > 0 && (dataType !== "Option" || (useList ? optionListId !== "" : options.length > 0)) && security.allowed;
   return (
@@ -177,6 +177,6 @@ export function AddFieldDialog({ open, onOpenChange, onSubmit, pending, error, k
 }
 
 /** Whether the organization disabled a list for new bindings (Phase C14b, OD-C14b-2/m11). */
-function listDisabled(list: { optionListId: string }): boolean {
-  return (list as { isListEnabled?: boolean | null }).isListEnabled === false;
+function listDisabled(list: { isListEnabled?: boolean | null | undefined }): boolean {
+  return list.isListEnabled === false;
 }

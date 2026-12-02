@@ -252,9 +252,9 @@ function ValueControl({ label, field, text, error, enabled, onChange }: { label:
   const t = useText();
   if (field?.valueType === "Option") {
     // OD-C14b-5 (WP-0 §3.6): options the organization disabled (or a designer deactivated) stay searchable — they find historical
-    // records — but are listed apart, in a "No longer available" group; no new value is chosen here. The capability response's
-    // optional `availabilityStatus` per option drives it (absent from servers that do not send it: one plain list).
-    const statusOf = (option: FieldSearchCapabilityField["options"][number]) => (option as typeof option & { availabilityStatus?: string | null }).availabilityStatus;
+    // records — but are listed apart, in a "No longer available" group; no new value is chosen here. Every option whose
+    // `availabilityStatus` is not Available goes there (an absent status, from a server that does not send it, counts as available).
+    const statusOf = (option: FieldSearchCapabilityField["options"][number]) => option.availabilityStatus;
     const toChoice = (option: FieldSearchCapabilityField["options"][number]) => ({ value: option.fieldOptionId, label: option.displayText });
     const available = field.options.filter((option) => !isUnavailableStatus(statusOf(option))).map(toChoice);
     const unavailable = field.options.filter((option) => isUnavailableStatus(statusOf(option))).map(toChoice);
