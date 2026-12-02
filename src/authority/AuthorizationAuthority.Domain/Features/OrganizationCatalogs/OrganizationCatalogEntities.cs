@@ -76,6 +76,12 @@ public sealed class OrganizationCatalogCommand
 
     public string? CommandReasonText { get; set; }
 
+    /// <summary>
+    /// Review m-12: canonical JSON of the global (reference) list dependency edges the Prepare request supplied, or null. Kept with the
+    /// command so Commit repeats the cycle check over the then-committed organization dependencies plus the same global edges.
+    /// </summary>
+    public string? ReferenceListDependenciesJson { get; set; }
+
     public Guid CorrelationIdentifier { get; set; }
 
     public DateTimeOffset CommandPreparedOn { get; set; }

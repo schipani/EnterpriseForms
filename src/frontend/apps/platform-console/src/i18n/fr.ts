@@ -679,7 +679,7 @@ export const fr = {
   "console.common.checkWarningsCoded": "L'Autorité a signalé les avertissements suivants :",
   "console.onboardingDetail.custodyDetailCoded": "Détail fourni par la garde des clés :",
   "console.onboardingNew.defaults.title": "Valeurs régionales par défaut",
-  "console.onboardingNew.defaults.intro": "Choisissez le pays de l'organisation. La console propose le fuseau horaire, la langue et les formats de date et de nombre ; vous pouvez modifier chaque proposition avant de créer la demande. Les opérateurs qui approuvent voient et signent ces valeurs, et l'organisation démarre avec celles-ci (ses propriétaires pourront les modifier par la suite).",
+  "console.onboardingNew.defaults.intro": "Choisissez le pays de l'organisation. La Console propose le fuseau horaire, la langue et les formats de date et de nombre ; vous pouvez modifier chaque proposition avant de créer la demande. Les opérateurs qui approuvent voient et signent ces valeurs, et l'organisation démarre avec celles-ci (ses propriétaires pourront les modifier par la suite).",
   "console.onboardingNew.defaults.loading": "Chargement du catalogue de référence",
   "console.onboardingNew.defaults.catalogue": "Catalogue de référence {version}, base de données des fuseaux horaires {tzdb} (vérifié).",
   "console.onboardingNew.defaults.proposing": "Préparation de la proposition",
@@ -703,5 +703,5 @@ export const fr = {
   "console.error.organizationDefaultsInvalid.title": "Les valeurs régionales ne sont pas valides",
   "console.error.organizationDefaultsInvalid.message": "Le pays, le fuseau horaire, la langue ou le format choisi n'est pas une entrée active du catalogue de référence, ou les valeurs par défaut sont absentes. Choisissez de nouveau le pays et vérifiez les valeurs.",
   "console.error.catalogueUnverified.title": "Le catalogue de référence n'a pas pu être vérifié",
-  "console.error.catalogueUnverified.message": "Le catalogue de référence de cette version de la console ne correspond pas à ses empreintes compilées ; aucune valeur par défaut ne peut donc être proposée ni acceptée. Ne réessayez pas et signalez le problème à l'équipe de la plateforme.",
+  "console.error.catalogueUnverified.message": "Le catalogue de référence de cette version de la Console ne correspond pas à ses empreintes compilées ; aucune valeur par défaut ne peut donc être proposée ni acceptée. Ne réessayez pas et signalez le problème à l'équipe de la plateforme.",
 } as const satisfies Translation<typeof en>;

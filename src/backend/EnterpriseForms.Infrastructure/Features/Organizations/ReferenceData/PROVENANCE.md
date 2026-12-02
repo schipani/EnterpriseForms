@@ -134,3 +134,13 @@ Uncertain or contestable French names:
    as in `RegionalCatalog`), not with a narrow no-break space.
 10. French language names are CLDR lower-case forms with the first letter capitalised (`Anglais`, `Chinois simplifié`).
 11. Country names `États-Unis`, `Royaume-Uni`, `Pays-Bas` are CLDR `fr`; Canadian usage matches.
+
+## C-233 AI French review overrides (not CLDR)
+
+55 French names were changed by the C-233 AI linguistic review (not an independent human review): 49 in `time_zone_catalog.json`
+(for example `Knox (Indiana)` instead of `Knox [Indiana]`, `Bahía de Banderas`, `Ciudad Juárez`) and 6 in
+`date_format_presets.json` (`..., horloge de 24 heures` and `..., horloge de 12 heures` replace `format 24 heures` and `format 12 heures`; the
+two text-month presets also take the reviewed example text). They are an explicit table in `generate_reference_data.py`
+(`FR_REVIEW_ZONES`, `FR_REVIEW_DATE_PRESETS`: key, value before review, reviewed value), applied after the CLDR and hand-written
+names; the generator asserts each "before" value. Regenerating from the raw CLDR and tzdb inputs listed above reproduces the committed JSON
+byte for byte. The earlier judgement-call list (items 8 and 9) describes the pre-review generated values; the reviewed values win.

@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /** Canadian French interface text of the shared catalogue controls (Phase C14b). */
 export const fr = {
-  "uiCatalogue.picker.unavailableGroup": "N'est plus disponible",
+  "uiCatalogue.picker.unavailableGroup": "Choix qui ne sont plus disponibles",
   "uiCatalogue.picker.organizationDefault": "Valeur par défaut de l'organisation",
   "uiCatalogue.picker.loadMore": "Afficher plus de choix",
   "uiCatalogue.picker.loadingMore": "Chargement d'autres choix",

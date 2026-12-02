@@ -268,6 +268,28 @@ public sealed class OrganizationCatalogReviewFixTests : IDisposable
         Assert.Equal(OrganizationCatalogCommandStates.Prepared, (await PrepareAsync([At(OrganizationCatalogTypeKeys.ListDependency, 1)], [body], OrganizationCatalogCommandKinds.ListDependencyUpdate)).CommandStateName);
     }
 
+    [Fact]
+    public async Task ACycleThroughAGlobalEdgeIsRefusedAtCommit()
+    {
+        await BootstrapAsync();
+        Guid a = Guid.CreateVersion7(), b = Guid.CreateVersion7();
+
+        // X changes the defaults and was prepared with the global edge b → a (no organization dependency yet: no cycle at Prepare).
+        var x = await PrepareAsync([At(OrganizationCatalogTypeKeys.OrganizationDefaults, 1)], [Defaults(zone: "America/Winnipeg")], OrganizationCatalogCommandKinds.OrganizationSettingsUpdate, references: [new ReferenceListDependency(b, a)]);
+        Assert.NotNull(world.Store.CatalogCommands.Single(c => c.OrganizationCatalogCommandId == x.OrganizationCatalogCommandId).ReferenceListDependenciesJson);
+
+        // Y then commits the organization dependency a → b (it did not supply the global edge).
+        var y = await PrepareAsync([At(OrganizationCatalogTypeKeys.ListDependency, 1)],
+            [new OrganizationCatalogBody(OrganizationCatalogTypeKeys.ListDependency, ListDependencies: [new CatalogListDependencyRow(Guid.CreateVersion7(), a, b, 1)])], OrganizationCatalogCommandKinds.ListDependencyUpdate);
+        await CommitAsync(y);
+        await FinalizeAsync(y);
+
+        // X's commit repeats the cycle check over the committed a → b and its own global b → a: refused, X abandoned, nothing moves.
+        Assert.Equal(OrganizationCatalogErrorCodes.DependencyCycle, (await Assert.ThrowsAsync<AuthorityException>(() => CommitAsync(x))).ErrorCode);
+        Assert.Equal(OrganizationCatalogCommandStates.Abandoned, world.Store.CatalogCommands.Single(c => c.OrganizationCatalogCommandId == x.OrganizationCatalogCommandId).CommandStateName);
+        Assert.Equal(1, Head(OrganizationCatalogTypeKeys.OrganizationDefaults).HeadRevision);
+    }
+
     // ---- fault point CrashAfterCatalogCommandCommit ----
 
     private sealed class ThrowingFaultInjector(string faultName) : AuthorizationAuthority.Application.Common.Ports.IFaultInjector
