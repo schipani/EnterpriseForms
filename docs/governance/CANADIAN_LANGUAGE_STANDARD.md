@@ -18,8 +18,9 @@ Canadian English (`en-CA`) and Canadian French (`fr-CA`) are the product languag
    de la langue française (OQLF) and the Translation Bureau of Canada (TERMIUM Plus) conventions.
 3. **Every new user-facing feature ships `en-CA` and `fr-CA` text from the start**, with identical keys and parameters in both
    catalogues. A feature is not complete while its French text is missing.
-4. **French remains Development/Test** until the C19 human Canadian French language review. Claude-drafted French is never
-   described as a human-approved or production translation.
+4. **French quality is assured by the C-233 process (§9):** fresh-context AI linguistic review plus automated checks. There is no
+   mandatory human Canadian French review (C-233, 2026-12-02, superseding the earlier C19 human review). Claude-drafted French is
+   never described as human-reviewed, human-approved or human-certified.
 5. Stable technical identifiers are never renamed to follow this standard (§5).
 
 ## 2. Scope
@@ -139,7 +140,7 @@ The interface language is not a geography, currency, jurisdiction or format pref
   evidence and decision records are not added (they are immutable).
 - **Self-tests:** `python -m unittest scripts/ci/test_check_canadian_spelling.py`.
 - **French:** the C14 catalogue scan tests check key and parameter parity and French typography; the glossary governs
-  terminology until the C19 human review.
+  terminology and §9 (C-233) defines the quality process; there is no human review gate.
 
 ## 8. Acceptance and verification for future work packages
 
@@ -151,5 +152,35 @@ Every work package that adds or changes human-readable text:
 3. updates every test that asserts changed text;
 4. adds any new user-facing document to `scripts/ci/canadian-spelling.json`;
 5. records new terms in the glossary (English, French, the forms to avoid and a note);
-6. labels French as Development/Test pending the C19 human review, and never claims a human-approved translation;
+6. follows the §9 process (C-233) and never claims a human-reviewed, human-approved or human-certified translation;
 7. leaves technical identifiers, codes, routes, keys and user-authored content unchanged (§5).
+
+## 9. Linguistic quality process (owner decision C-233, 2026-12-02)
+
+**Decision.** There is no mandatory human Canadian French linguistic review. C-233 supersedes the earlier mandatory human review
+(OD-C14-9 A "mandatory human review before production (C19)", the human-French part of AC-C14-17, C-229 item 4 and the C19
+roadmap and production-readiness wording). It removes only that gate. It does **not** waive manual NVDA and VoiceOver testing,
+accessibility requirements, independent security review, legal or regulatory obligations, formal product acceptance, production
+authorization or any other human approval. If an external legal or contractual requirement ever mandates human linguistic
+certification, it is recorded as a separate decision (none is known). The owner accepts the residual linguistic-quality limitation.
+
+**Actual assurance level: AI-reviewed plus automated checks. It is not human-certified.** An AI review is not equivalent to human
+linguistic certification and must never be described as human-reviewed, human-approved or human-certified, in the product, the
+documentation or evidence. French is Canadian French (`fr-CA`), not European French. Technical identifiers and immutable historical
+evidence are preserved (§5). No external translation service is used and no protected or user-authored content is sent anywhere.
+
+**Process for every work package that adds or changes French (or English) interface text:**
+
+1. A fresh-context AI linguistic review focused on Canadian French (terminology, register, grammar, typography).
+2. A separate AI consistency review against the approved bilingual glossary (`src/frontend/packages/i18n/GLOSSARY.md`).
+3. Automated translation-key completeness (every `fr` catalogue has exactly the `en` keys).
+4. Automated interpolation-parameter consistency (identical placeholders in `en` and `fr`).
+5. Automated Canadian English spelling enforcement (`scripts/ci/check_canadian_spelling.py`).
+6. Automated detection of unintended English interface text in the French rendering.
+7. Verification of pluralization (`Intl.PluralRules`, French singular for 0 and 1) and regional formatting (dates, numbers, units).
+8. English and French browser verification of the affected pages.
+9. Verification of accessible names and language metadata (`lang`/`dir`) in both languages.
+10. A targeted review of security, privacy, consent, authorization and administrative terminology.
+
+Each work package records which steps ran and their results, labels the reviews as AI reviews, and lists any step not yet
+automated as a known gap (the automated steps with open gaps are tracked in the work package register).

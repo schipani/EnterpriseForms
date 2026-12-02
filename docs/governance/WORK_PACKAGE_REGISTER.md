@@ -411,7 +411,7 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
   form display language, the shared fallback chain, Arabic right-to-left presentation, language marking, literal-text lint rule as an
   error. Focused Stage B 191/191; frontend gate and .NET gate pass; Playwright as recorded in C14 WP-0 §17.
 - **Open:** owner review of the implementation and its interpretations; deviation R-BF-6 (RLS, G08); G21; PX-C14-1, PX-C14-2,
-  PX-C14-3; the Partial acceptance criteria in §17; C19 human French review and NVDA/VoiceOver.
+  PX-C14-3; the Partial acceptance criteria in §17; C19 human French review (superseded by C-233) and NVDA/VoiceOver.
 - **Not done:** merge, C14 formal acceptance, C14b, C15, independent human review, production or Azure change.
 
 **Next permitted step:** owner review of the C14 PR; C14b only after the owner's decision on C14.
@@ -427,7 +427,7 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Verification:** focused Stage B 41/41 over four batches (12 distinct classes); .NET gate 4714/0; frontend gate 1237/1237; Platform Console
   Playwright 63/63; C14 web and targeted Playwright as recorded in C14 WP-0 §18.6 (no single-run regression pass claimed).
 - **Open:** C14 formal acceptance; AC-04/06 three display-text findings (C16); AC-22 RLS (PRD-5); AC-25 browser two-organization case
-  (MO-2); AC-16 owner decision on the G21 design; C19 human French review and NVDA/VoiceOver; G21 implementation and PRD-7; one
+  (MO-2); AC-16 owner decision on the G21 design; C19 human French review (superseded by C-233) and NVDA/VoiceOver; G21 implementation and PRD-7; one
   not-reproduced proposal-list refresh observation; staging and production evidence.
 - **Not done:** formal C10–C14 acceptance, C14b implementation, C15, independent human review, production or Azure change.
 
@@ -448,3 +448,10 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** C14b implementation, design approval, merge of the design PR, C15, formal C10–C14 acceptance.
 
 **Next permitted step:** the owner's decisions on OD-C14b-1…9 and C14b design approval; implementation only after a separate authorization.
+
+## Direct development checkpoint 37 — 2026-12-02 (language quality policy; C-233)
+
+- **Decision:** there is no mandatory human Canadian French linguistic review (owner decision C-233). It supersedes OD-C14-9 A's "mandatory human review before production (C19)", the human-French part of AC-C14-17, C-229 item 4 and the C19 wording. Removed only that gate: manual NVDA/VoiceOver, accessibility, independent security review, legal/regulatory obligations, formal acceptance and production authorization are unchanged.
+- **Done:** `CANADIAN_LANGUAGE_STANDARD.md` §9 (ten-step AI-reviewed plus automated process; not human-certified), active specifications annotated, historical records left unchanged.
+- **Not done:** the missing automated checks listed in the lane report (English-leak static check, glossary Avoid-term scan, plural-form completeness, interpolation-in-French wording); source-file header comments that still say "human review (C19)" (comment-only follow-up).
+- **Next permitted step:** the orchestrator assigns the missing checks to an implementation lane.
