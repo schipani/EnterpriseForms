@@ -11,7 +11,7 @@ import { en as shellEn } from "../packages/i18n/src/catalogs/shell/en";
 import { fr as shellFr } from "../packages/i18n/src/catalogs/shell/fr";
 import { en as uiEn } from "../packages/i18n/src/catalogs/ui/en";
 import { fr as uiFr } from "../packages/i18n/src/catalogs/ui/fr";
-import { englishOnlyTexts, fill, frenchFor, frenchForTemplate, interfaceCatalogFiles, interfaceCatalogs, messagePattern, parseCatalogFile, parseCatalogSource, text } from "./c14-catalogs";
+import { englishOnlyTexts, fill, frenchFor, frenchOnlyTexts, frenchForTemplate, interfaceCatalogFiles, interfaceCatalogs, messagePattern, parseCatalogFile, parseCatalogSource, text } from "./c14-catalogs";
 
 /**
  * The C14 browser specs read their English and French texts from the catalog sources at run time (`c14-catalogs.ts`). This proves the
@@ -93,5 +93,14 @@ export const en = { ...localEn, ...importedEn, "a.two": "Second" } as const sati
     expect(english.has(shellEn["shell.nav.dashboard"])).toBe(true);
     expect(english.has(shellEn["shell.notifications.link"])).toBe(false); // identical in French
     expect([...english].some((value) => value.includes("{"))).toBe(false);
+  });
+
+  it("lists French-only texts, the mirror of the English-only list (English page matrix, AC-C14-15)", () => {
+    const french = frenchOnlyTexts();
+    expect(french.has(shellFr["shell.nav.dashboard"])).toBe(true);
+    expect(french.has(shellFr["shell.notifications.link"])).toBe(false); // identical in English
+    expect([...french].some((value) => value.includes("{"))).toBe(false);
+    const english = englishOnlyTexts();
+    expect([...french].filter((value) => english.has(value))).toEqual([]);
   });
 });

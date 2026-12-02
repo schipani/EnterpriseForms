@@ -12,6 +12,7 @@ import {
   formRegion,
   isBidiIsolated,
   languageOf,
+  inlineSpacing,
   openPage,
   openRecord,
   personaSession,
@@ -32,7 +33,9 @@ import {
  *
  * Setup (through the business API, layout schema v3): the designer publishes three synthetic forms — an English-source form with
  * complete French and Arabic translations except one label (French missing), a source-only form, and a Spanish-source form with an
- * English translation only — plus French form-name translations; the clerk creates one record of each.
+ * English translation only — plus French form-name translations; the clerk creates one record of each. C14 final closure adds: the
+ * §4F chain on RELATED-FORM LIST labels in French with an English fallback (AC-C14-10; its own forms, created in the test) and the
+ * mirrored computed inline spacing of the Arabic form against the same form left-to-right (AC-C14-18 logical spacing).
  */
 
 const bilingualName = `C14 Intake ${run}`;
@@ -361,6 +364,122 @@ test.describe("C14 form display language", () => {
         expect((await languageOf(option)).lang).toBe("fr");
       }
       await page.keyboard.press("Escape");
+    } finally {
+      await close(clerk);
+    }
+  });
+
+  test("related-form list labels follow the chain in French: a translated label in French, an untranslated one in English marked lang=en (AC-C14-10)", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const household = { parent: "", record: "" };
+    const designer = await personaSession(browser, "designer");
+    try {
+      const clerkId = await userIdOf(designer.api, /Casey Clerk/);
+      const child = await createMultilingualForm(designer.api, { name: `C14 Household member ${run}`, sourceLanguage: "en", title: "Household member", sectionTitle: "Member", fields: [{ key: "member_name", name: "Member name", type: "String" }] }, [clerkId]);
+      const parent = await createMultilingualForm(
+        designer.api,
+        {
+          name: `C14 Household ${run}`,
+          sourceLanguage: "en",
+          title: "Household",
+          titleTranslations: { fr: "Ménage" },
+          sectionTitle: "Household",
+          sectionTranslations: { fr: "Ménage" },
+          fields: [{ key: "household_name", name: "Household name", type: "String", translations: { fr: { label: "Nom du ménage" } } }],
+          relatedLists: [
+            { key: "household_members", name: `Members list ${run}`, childFormDefinitionId: child.formDefinitionId, label: "Members", translations: { fr: "Membres", ar: "الأعضاء" } },
+            // No French translation: in French the label falls back to English, marked lang="en".
+            { key: "household_visitors", name: `Visitors list ${run}`, childFormDefinitionId: child.formDefinitionId, label: "Visitors", translations: { ar: "الزوار" } },
+          ],
+        },
+        [clerkId],
+      );
+      household.parent = parent.formDefinitionId;
+    } finally {
+      await designer.context.close();
+    }
+
+    const clerk = await asClerk(browser, "fr");
+    try {
+      household.record = await createRecord(clerk.api, household.parent, { household_name: `Famille ${run}` });
+      const page = clerk.page;
+
+      // Details: the list pointers inside the French form region.
+      const region = await openRecord(page, household.record);
+      await expectInterfaceLanguage(page, "fr");
+      await expect(region).toHaveAttribute("lang", "fr");
+      await expectTextLanguage(formRegion(page).getByText("Membres", { exact: true }).first(), "fr");
+      await expectTextLanguage(formRegion(page).getByText("Visitors", { exact: true }).first(), "en");
+      // The relationship's catalog names are not the labels of this version.
+      await expect(page.getByText(`Members list ${run}`, { exact: true })).toHaveCount(0);
+      await expect(page.getByText(`Visitors list ${run}`, { exact: true })).toHaveCount(0);
+
+      // The Related section: each list title is the chain result, bidi-isolated with the language actually shown.
+      await page.goto(`/app/records/${household.record}?tab=related`);
+      const members = page.locator("main bdi").filter({ hasText: /^Membres$/ }).first();
+      await expect(members).toBeVisible({ timeout: 60_000 });
+      expect(await languageOf(members)).toEqual({ lang: "fr", dir: "ltr" });
+      const visitors = page.locator("main bdi").filter({ hasText: /^Visitors$/ }).first();
+      await expect(visitors).toBeVisible();
+      expect(await languageOf(visitors)).toEqual({ lang: "en", dir: "ltr" });
+      await expectNoEnglishInterfaceText(page, "related lists of a French form");
+      await expectAxeClean(page, "related lists in French");
+
+      // Arabic chosen for the form: both lists have Arabic labels, right-to-left.
+      await page.goto(`/app/records/${household.record}?tab=related&formLang=ar`);
+      const arabic = page.locator("main bdi").filter({ hasText: /^الزوار$/ }).first();
+      await expect(arabic).toBeVisible({ timeout: 60_000 });
+      expect(await languageOf(arabic)).toEqual({ lang: "ar", dir: "rtl" });
+    } finally {
+      await close(clerk);
+    }
+  });
+
+  test("the Arabic form mirrors the computed inline spacing of the same form left-to-right, with no physical text alignment (AC-C14-18)", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const clerk = await asClerk(browser, "en");
+    clerk.page.on("dialog", (dialog) => void dialog.accept());
+    try {
+      const page = clerk.page;
+      const ltr = await openRecord(page, ids.bilingualRecord, "?formLang=en", true);
+      await expect(ltr).toHaveAttribute("dir", "ltr");
+      await expect(ltr.locator('[data-field-key="given_name"] input').first()).toBeVisible();
+      const left = await inlineSpacing(ltr);
+
+      const rtl = await openRecord(page, ids.bilingualRecord, "?formLang=ar", true);
+      await expect(rtl).toHaveAttribute("dir", "rtl");
+      await expect(rtl.locator('[data-field-key="given_name"] input').first()).toBeVisible();
+      const right = await inlineSpacing(rtl);
+
+      // The left-to-right form has inline-start spacing to mirror (at least the required marker's margin-inline-start).
+      expect(left.start.length, "asymmetric inline spacing found in the left-to-right form").toBeGreaterThan(0);
+      // Mirrored: every inline-start spacing of the left-to-right form is an inline-start spacing (on the right) in the Arabic form,
+      // and nothing ends up on the wrong side.
+      expect(right.start, "inline-start spacing of the Arabic form (physical right)").toEqual(left.start);
+      expect(right.end, "inline-end spacing of the Arabic form (physical left)").toEqual(left.end);
+      expect(right.physicalAlignment, "physical text-align (left/right) in the Arabic form").toEqual([]);
+      expect(left.physicalAlignment, "physical text-align (left/right) in the left-to-right form").toEqual([]);
+
+      // The required marker itself: after the label text, i.e. on its left in Arabic, with its margin on the right side.
+      const marker = rtl.locator('[data-field-key="given_name"] label span[aria-hidden="true"]').first();
+      const placement = await marker.evaluate((element) => {
+        // The label's own text (its first non-empty text node outside the marker and the screen-reader text), measured as a range.
+        const walker = document.createTreeWalker(element.closest("label")!, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (element.contains(node) || !(node.textContent ?? "").trim() || node.parentElement?.closest(".sr-only")) {
+            continue;
+          }
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return { markerRight: element.getBoundingClientRect().right, textLeft: range.getBoundingClientRect().left };
+        }
+        return null;
+      });
+      expect(placement, "the Arabic label text was found").not.toBeNull();
+      expect(placement!.markerRight, "the required marker sits at the inline end (to the left) of the Arabic label text").toBeLessThanOrEqual(placement!.textLeft + 1);
+      const margins = await marker.evaluate((element) => ({ left: parseFloat(getComputedStyle(element).marginLeft), right: parseFloat(getComputedStyle(element).marginRight) }));
+      expect(margins.right, "margin-inline-start is on the right in RTL").toBeGreaterThan(0);
+      expect(margins.left).toBe(0);
     } finally {
       await close(clerk);
     }

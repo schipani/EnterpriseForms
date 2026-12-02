@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type APIResponse, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { englishOnlyTexts, interfaceCatalogs, messagePattern, normalizeSpace } from "./c14-catalogs";
+import { englishOnlyTexts, frenchOnlyTexts, interfaceCatalogs, messagePattern, normalizeSpace } from "./c14-catalogs";
 import { assertVerifiedOrigin } from "./isolation";
 import type { Persona } from "./support";
 
@@ -139,9 +139,21 @@ export async function expectInterfaceLanguage(page: Page, language: "en" | "fr")
  * fallback, a native language name) are skipped. Reports each English text with the element it was found in.
  */
 export async function expectNoEnglishInterfaceText(page: Page, label: string, root: Locator = page.locator("body")): Promise<void> {
-  const english = [...englishOnlyTexts()];
-  const found = await root.evaluate((element, candidates: string[]) => {
-    const set = new Set(candidates);
+  await expectNoOtherLanguageText(root, "fr", `${label}: English interface text on a French page`);
+}
+
+/**
+ * The mirror for English pages (AC-C14-15 English matrix): no French catalog text where the English one exists, with the same skips
+ * (form content, bidi-isolated user data, text explicitly marked in another language such as a native language name).
+ */
+export async function expectNoFrenchInterfaceText(page: Page, label: string, root: Locator = page.locator("body")): Promise<void> {
+  await expectNoOtherLanguageText(root, "en", `${label}: French interface text on an English page`);
+}
+
+async function expectNoOtherLanguageText(root: Locator, pageLanguage: "en" | "fr", message: string): Promise<void> {
+  const candidates = [...(pageLanguage === "fr" ? englishOnlyTexts() : frenchOnlyTexts())];
+  const found = await root.evaluate((element, input: { candidates: string[]; pageLanguage: string }) => {
+    const set = new Set(input.candidates);
     const normalize = (value: string) => value.replace(/[\s  ]+/g, " ").trim();
     const skip = (node: Element | null): boolean => {
       if (!node) {
@@ -151,7 +163,7 @@ export async function expectNoEnglishInterfaceText(page: Page, label: string, ro
         return true;
       }
       const marked = node.closest("[lang]");
-      if (marked && !(marked.getAttribute("lang") ?? "").toLowerCase().startsWith("fr")) {
+      if (marked && !(marked.getAttribute("lang") ?? "").toLowerCase().startsWith(input.pageLanguage)) {
         return true;
       }
       return !node.checkVisibility({ visibilityProperty: true });
@@ -178,7 +190,7 @@ export async function expectNoEnglishInterfaceText(page: Page, label: string, ro
         continue;
       }
       const marked = node.closest("[lang]");
-      if (marked && !(marked.getAttribute("lang") ?? "").toLowerCase().startsWith("fr")) {
+      if (marked && !(marked.getAttribute("lang") ?? "").toLowerCase().startsWith(input.pageLanguage)) {
         continue;
       }
       for (const attribute of ["aria-label", "title", "placeholder", "alt"]) {
@@ -189,8 +201,8 @@ export async function expectNoEnglishInterfaceText(page: Page, label: string, ro
       }
     }
     return [...hits];
-  }, english);
-  expect(found, `${label}: English interface text on a French page`).toEqual([]);
+  }, { candidates, pageLanguage });
+  expect(found, message).toEqual([]);
 }
 
 /** French interface: `<html lang="fr">` and no English catalog text. */
@@ -421,6 +433,20 @@ export async function expectFrenchPageAt(page: Page, label: string): Promise<voi
   await expectNoClippedText(page, label);
 }
 
+/** The English counterpart (AC-C14-15): `<html lang="en">`, no French catalog text left, axe, no horizontal scroll, no clipped text. */
+export async function expectEnglishPageAt(page: Page, label: string): Promise<void> {
+  await expectInterfaceLanguage(page, "en");
+  await expectNoFrenchInterfaceText(page, label);
+  await expectAxeClean(page, label);
+  await expectNoHorizontalScroll(page, label);
+  await expectNoClippedText(page, label);
+}
+
+/** The full check of a page at one size in either interface language. */
+export async function expectPageAt(page: Page, language: "en" | "fr", label: string): Promise<void> {
+  await (language === "fr" ? expectFrenchPageAt(page, label) : expectEnglishPageAt(page, label));
+}
+
 /** The form content region (`[data-form-language]`, carrying `lang`/`dir` of the form display language). */
 export function formRegion(page: Page): Locator {
   return page.locator("[data-form-language]").first();
@@ -438,6 +464,48 @@ export async function languageOf(locator: Locator): Promise<{ lang: string | nul
 /** Whether the element (or an ancestor up to the form region) is bidi-isolated (`<bdi>` or `dir="auto"`). */
 export async function isBidiIsolated(locator: Locator): Promise<boolean> {
   return locator.evaluate((element) => element.closest("bdi, [dir=auto]") !== null || (element instanceof HTMLInputElement && element.dir === "auto") || (element instanceof HTMLTextAreaElement && element.dir === "auto"));
+}
+
+/**
+ * Computed inline spacing of every visible element in a form region (AC-C14-18 logical spacing), classified by the side it is on
+ * relative to each element's own inline direction: an element whose physical left margin, padding or border is larger than its right
+ * one has inline-START spacing in a left-to-right element and inline-END spacing in a right-to-left one (and the reverse). Each entry is
+ * `<property>:<difference in px>`; the lists are sorted, so a left-to-right form and its right-to-left mirror give EQUAL lists, while a
+ * physical `ml-*`/`pl-*` in the right-to-left form shows up on the wrong side. `physicalAlignment` lists elements whose computed
+ * `text-align` is a physical `left` or `right` (logical `start`/`end` mirror with the direction).
+ */
+export async function inlineSpacing(region: Locator): Promise<{ start: string[]; end: string[]; physicalAlignment: string[] }> {
+  return region.evaluate((root) => {
+    const start: string[] = [];
+    const end: string[] = [];
+    const physicalAlignment: string[] = [];
+    for (const element of [root, ...Array.from(root.querySelectorAll<HTMLElement>("*"))]) {
+      if (!element.checkVisibility({ visibilityProperty: true }) || element.closest(".sr-only")) {
+        continue;
+      }
+      const style = getComputedStyle(element);
+      const rtl = style.direction === "rtl";
+      const pairs: Array<[string, string, string]> = [
+        ["margin", style.marginLeft, style.marginRight],
+        ["padding", style.paddingLeft, style.paddingRight],
+        ["border", style.borderLeftWidth, style.borderRightWidth],
+      ];
+      for (const [property, leftValue, rightValue] of pairs) {
+        const left = parseFloat(leftValue) || 0;
+        const right = parseFloat(rightValue) || 0;
+        if (Math.abs(left - right) < 0.5) {
+          continue;
+        }
+        const entry = `${property}:${Math.abs(left - right).toFixed(1)}`;
+        // Physical left is the inline start of a left-to-right element and the inline end of a right-to-left one.
+        ((left > right) !== rtl ? start : end).push(entry);
+      }
+      if (/(^|-)(left|right)$/.test(style.textAlign)) {
+        physicalAlignment.push(`${element.tagName.toLowerCase()} text-align:${style.textAlign}`);
+      }
+    }
+    return { start: start.sort(), end: end.sort(), physicalAlignment };
+  });
 }
 
 /** Presses Tab until `target` has focus (bounded); fails if the keyboard never reaches it. */
@@ -536,9 +604,14 @@ export type FormSpec = {
   fields: FieldSpec[];
   /** Form-name translations (`/name-translations`), per language. */
   nameTranslations?: Record<string, string>;
+  /**
+   * Related-form lists (AC-C14-10): each defines a relationship to an existing child form (`POST …/relationships`) and places a
+   * `relatedFormList` element after the fields, with its label and per-language label translations.
+   */
+  relatedLists?: Array<{ key: string; name: string; childFormDefinitionId: string; label: string; translations?: Record<string, string> }>;
 };
 
-export type CreatedForm = { formDefinitionId: string; fieldIds: Record<string, string>; optionIds: Record<string, Record<string, string>> };
+export type CreatedForm = { formDefinitionId: string; fieldIds: Record<string, string>; optionIds: Record<string, Record<string, string>>; relationshipIds: Record<string, string> };
 
 export async function userIdOf(api: Api, displayName: RegExp): Promise<string> {
   const users = (await api.get("/api/v1/users")) as unknown as Array<{ userId: string; displayName: string }>;
@@ -597,6 +670,20 @@ export async function createMultilingualForm(designer: Api, spec: FormSpec, form
     }
     elements.push(element);
   }
+  const relationshipIds: Record<string, string> = {};
+  for (const list of spec.relatedLists ?? []) {
+    const relationship = await designer.post(`/api/v1/form-definitions/${formDefinitionId}/relationships`, { childFormDefinitionId: list.childFormDefinitionId, relationshipDefinitionKey: list.key, relationshipDisplayName: list.name, minimumChildCount: 0, maximumChildCount: 10 });
+    const id = relationship["formRelationshipDefinitionId"] as string;
+    relationshipIds[list.key] = id;
+    elements.push({
+      kind: "relatedFormList",
+      formRelationshipDefinitionId: id,
+      label: list.label,
+      layout: { columnSpan: 4, startOnNewRow: true },
+      summaryFieldKeys: [],
+      ...(list.translations ? { translations: Object.fromEntries(Object.entries(list.translations).map(([language, text]) => [language, { label: { text } }])) } : {}),
+    });
+  }
   const layout: Json = {
     layoutSchemaVersion: 3,
     sourceLanguage: spec.sourceLanguage,
@@ -615,7 +702,7 @@ export async function createMultilingualForm(designer: Api, spec: FormSpec, form
       { "If-Match": `"${String(names["nameTranslationsRevision"])}"` },
     );
   }
-  return { formDefinitionId, fieldIds, optionIds };
+  return { formDefinitionId, fieldIds, optionIds, relationshipIds };
 }
 
 /** A record of `formDefinitionId` (values by field key), waited until its accepted content revision exists. */
