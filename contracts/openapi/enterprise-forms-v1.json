@@ -5729,12 +5729,114 @@
         }
       }
     },
+    "/api/v1/catalog/regions": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Geographic regions (Europe is a region, never a country). Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only).",
+        "operationId": "GetRegionCatalog",
+        "parameters": [
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogOptionsResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/catalog/countries": {
       "get": {
         "tags": [
-          "UserPreferences"
+          "Organizations"
         ],
+        "summary": "Countries: the legacy global list (unchanged) plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only).",
         "operationId": "GetCountryCatalog",
+        "parameters": [
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -5745,6 +5847,99 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/administrative-divisions": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "ISO 3166-2 provinces, territories and states of one country (countryCode, ISO 3166-1 alpha-2). Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only).",
+        "operationId": "GetAdministrativeDivisionCatalog",
+        "parameters": [
+          {
+            "name": "countryCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogOptionsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -5752,9 +5947,9 @@
     "/api/v1/catalog/time-zones": {
       "get": {
         "tags": [
-          "UserPreferences"
+          "Organizations"
         ],
-        "summary": "IANA zones, each once, ordered (organization-country zones first when organizationContext=true, then the persisted order).",
+        "summary": "IANA zones, each once: the legacy list (organization-country zones first when organizationContext=true, then the persisted order) plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only).",
         "operationId": "GetTimeZoneCatalog",
         "parameters": [
           {
@@ -5762,6 +5957,39 @@
             "in": "query",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
             }
           }
         ],
@@ -5775,6 +6003,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -5782,9 +6020,45 @@
     "/api/v1/catalog/languages": {
       "get": {
         "tags": [
-          "UserPreferences"
+          "Organizations"
         ],
+        "summary": "The ten form languages (English is always enabled as the translation fallback): legacy list plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only).",
         "operationId": "GetLanguageCatalog",
+        "parameters": [
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -5795,6 +6069,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -5802,9 +6086,45 @@
     "/api/v1/catalog/date-formats": {
       "get": {
         "tags": [
-          "UserPreferences"
+          "Organizations"
         ],
+        "summary": "Date and time presets: legacy list plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only).",
         "operationId": "GetDateFormatCatalog",
+        "parameters": [
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -5815,6 +6135,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -5822,9 +6152,45 @@
     "/api/v1/catalog/number-formats": {
       "get": {
         "tags": [
-          "UserPreferences"
+          "Organizations"
         ],
+        "summary": "Number presets: legacy list plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only).",
         "operationId": "GetNumberFormatCatalog",
+        "parameters": [
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -5832,6 +6198,766 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NumberFormatCatalogResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lists/{optionListId}/options": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Items of a global list or of the caller's organization list (another organization's list is 404), filtered to the children of parentOptionId when given (global plus organization dependencies, minus disabled ones). Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only).",
+        "operationId": "GetListOptions",
+        "parameters": [
+          {
+            "name": "optionListId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "parentOptionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogOptionsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization/catalog-options/{catalogTypeKey}/policies": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "The organization's availability policy of one catalogue type (REGION, COUNTRY, ADMINISTRATIVE_DIVISION, TIME_ZONE, LANGUAGE, DATE_FORMAT, NUMBER_FORMAT, LIST_OPTION with optionListId, FIELD_OPTION). OrganizationOwner only (Authority manage_organization_catalog; LANGUAGE: manage_organization_localization); FIELD_OPTION covers only forms the caller may already read and adds the count of restrictions on unreadable forms. Impact counts follow D9-4. ETag = head revision.",
+        "operationId": "GetCatalogOptionPolicies",
+        "parameters": [
+          {
+            "name": "catalogTypeKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "parentKey",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "optionListId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "formDefinitionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogOptionPoliciesResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Enables or disables entries of one type for the organization (disabling is never deleting; stored values and snapshots are untouched). If-Match with the type's head revision (428 missing, 412 stale); Idempotency-Key required; reason required; other validated heads in expectedHeadRevisions. A configured default can be disabled only with its replacement (ORGANIZATION_DEFAULT_DISABLED); mandatory catalogues never become empty and English stays enabled (CATALOG_WOULD_BE_EMPTY); a required field may not be left without an option (REQUIRED_FIELD_WOULD_HAVE_NO_OPTION). Authority-anchored, atomic, audited.",
+        "operationId": "UpdateCatalogOptionPolicies",
+        "parameters": [
+          {
+            "name": "catalogTypeKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCatalogOptionPoliciesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPolicyUpdateResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization/catalog-options/bulk-update": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "One atomic command over several catalogue types and defaults: a list of {catalogTypeKey, entryId, isOptionEnabled}, a reason, the expected revision of every moved or validated head (expectedHeadRevisions; a stale head is 412) and optional default replacements. Idempotency-Key required. All or nothing; same refusals as the single-type update.",
+        "operationId": "BulkUpdateCatalogOptionPolicies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogPolicyBulkUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPolicyUpdateResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization/list-dependencies": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Dependent-list maps (without list ids) or one map's parent → child associations (with parentOptionListId and childOptionListId): global rows read-only, the organization's own editable. OrganizationOwner only. ETag = LIST_DEPENDENCY head revision.",
+        "operationId": "GetListDependencies",
+        "parameters": [
+          {
+            "name": "parentOptionListId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "childOptionListId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "languageCode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDependenciesResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Replaces the organization's own associations of one map (global rows unaffected). If-Match with the LIST_DEPENDENCY head revision (428/412); Idempotency-Key and reason required. Cycles (DEPENDENCY_CYCLE) and items of other lists or scopes (DEPENDENCY_SCOPE_INVALID) are refused; stored record values are never changed. Authority-anchored, audited.",
+        "operationId": "UpdateListDependencies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateListDependenciesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDependenciesResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization/option-affinities": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Geographic affinities of one catalogue type: global (seeded, read-only) and the organization's overrides. OrganizationOwner only. ETag = OPTION_AFFINITY head revision. Affinities affect ordering only.",
+        "operationId": "GetOptionAffinities",
+        "parameters": [
+          {
+            "name": "catalogTypeKey",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionAffinitiesResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Replaces the organization's affinity overrides of one type (canonical codes and global rows never change). If-Match with the OPTION_AFFINITY head revision (428/412); Idempotency-Key and reason required. Authority-anchored, audited.",
+        "operationId": "UpdateOptionAffinities",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOptionAffinitiesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionAffinitiesResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -10199,6 +11325,567 @@
           }
         }
       },
+      "CatalogDefaultReplacement": {
+        "required": [
+          "catalogTypeKey",
+          "defaultOptionId"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogTypeKey": {
+            "type": "string"
+          },
+          "defaultOptionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "optionListId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CatalogOptionPoliciesResponse": {
+        "required": [
+          "catalogTypeKey",
+          "catalogVersion",
+          "policyRevision",
+          "policies",
+          "nextCursor",
+          "enabledCount",
+          "disabledCount",
+          "impactCountsAreApproximate"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogTypeKey": {
+            "type": "string"
+          },
+          "catalogVersion": {
+            "type": "string"
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionPolicyResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enabledCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "disabledCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "impactCountsAreApproximate": {
+            "type": "boolean"
+          },
+          "impactStatementCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unreadableFormRestrictionCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CatalogOptionPolicyChange": {
+        "required": [
+          "entryId",
+          "isOptionEnabled"
+        ],
+        "type": "object",
+        "properties": {
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isOptionEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CatalogOptionPolicyResponse": {
+        "required": [
+          "catalogOptionId",
+          "optionKey",
+          "label",
+          "databaseSortOrder",
+          "isGloballyActive",
+          "isOptionEnabled",
+          "isDefault",
+          "availabilityStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogOptionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "optionKey": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "databaseSortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isGloballyActive": {
+            "type": "boolean"
+          },
+          "isOptionEnabled": {
+            "type": "boolean"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "availabilityStatus": {
+            "type": "string"
+          },
+          "parentKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "optionListId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fieldDefinitionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "recordReferenceCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "preferenceReferenceCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "formBindingCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "policyModifiedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "CatalogOptionResponse": {
+        "required": [
+          "id",
+          "key",
+          "label",
+          "databaseSortOrder",
+          "contextPriority",
+          "contextReason",
+          "effectiveSortOrder",
+          "isDefault",
+          "availabilityStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "databaseSortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "contextPriority": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "contextReason": {
+            "type": "string"
+          },
+          "effectiveSortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "availabilityStatus": {
+            "type": "string"
+          },
+          "labelLanguageCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nativeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "intlLocaleTag": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "monthStyle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hourCycle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exampleText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countryCodes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "utcOffsetText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "divisionTypeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "topLevelChoiceSortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CatalogOptionsResponse": {
+        "required": [
+          "catalogTypeKey",
+          "catalogVersion",
+          "policyRevision",
+          "effectiveOptions",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogTypeKey": {
+            "type": "string"
+          },
+          "catalogVersion": {
+            "type": "string"
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "effectiveOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultOptionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "organizationCountryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationRegionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "referenceInstant": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "optionListId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CatalogPolicyBulkUpdateRequest": {
+        "required": [
+          "changes",
+          "reasonText",
+          "expectedHeadRevisions"
+        ],
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogPolicyEntryChange"
+            }
+          },
+          "reasonText": {
+            "type": "string"
+          },
+          "expectedHeadRevisions": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          "defaultReplacements": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogDefaultReplacement"
+            }
+          }
+        }
+      },
+      "CatalogPolicyEntryChange": {
+        "required": [
+          "catalogTypeKey",
+          "entryId",
+          "isOptionEnabled"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogTypeKey": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isOptionEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CatalogPolicyTypeResult": {
+        "required": [
+          "catalogTypeKey",
+          "policyRevision",
+          "changedCount",
+          "enabledCount",
+          "disabledCount"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogTypeKey": {
+            "type": "string"
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "changedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enabledCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "disabledCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "defaultOptionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CatalogPolicyUpdateResponse": {
+        "required": [
+          "results",
+          "headRevisions"
+        ],
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogPolicyTypeResult"
+            }
+          },
+          "headRevisions": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          }
+        }
+      },
       "ChangeVersionBehaviorRequest": {
         "required": [
           "versionBehavior",
@@ -10432,6 +12119,15 @@
               "string"
             ],
             "format": "int32"
+          },
+          "topLevelChoiceSortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -10450,6 +12146,30 @@
             "items": {
               "$ref": "#/components/schemas/CountryCatalogEntry"
             }
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "effectiveOptions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11399,6 +13119,30 @@
             "items": {
               "$ref": "#/components/schemas/DateFormatPresetEntry"
             }
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "effectiveOptions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -13781,6 +15525,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "availabilityStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14350,6 +16100,15 @@
             ],
             "items": {
               "$ref": "#/components/schemas/RecordGroupResponse"
+            }
+          },
+          "catalogIntegrityUnverifiedTypes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
             }
           }
         }
@@ -15054,6 +16813,30 @@
             "items": {
               "$ref": "#/components/schemas/LanguageCatalogEntry"
             }
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "effectiveOptions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -15217,6 +17000,175 @@
             "items": {
               "$ref": "#/components/schemas/LayoutChangeResponse"
             }
+          }
+        }
+      },
+      "ListDependenciesResponse": {
+        "required": [
+          "policyRevision",
+          "maps",
+          "dependencies",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "maps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListDependencyMapResponse"
+            }
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListOptionDependencyResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ListDependencyEntryRequest": {
+        "required": [
+          "parentOptionListItemId",
+          "childOptionListItemId",
+          "dependencySortOrder"
+        ],
+        "type": "object",
+        "properties": {
+          "parentOptionListItemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "childOptionListItemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dependencySortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ListDependencyMapResponse": {
+        "required": [
+          "parentOptionListId",
+          "parentListName",
+          "parentListScope",
+          "childOptionListId",
+          "childListName",
+          "childListScope",
+          "globalDependencyCount",
+          "organizationDependencyCount"
+        ],
+        "type": "object",
+        "properties": {
+          "parentOptionListId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentListName": {
+            "type": "string"
+          },
+          "parentListScope": {
+            "type": "string"
+          },
+          "childOptionListId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "childListName": {
+            "type": "string"
+          },
+          "childListScope": {
+            "type": "string"
+          },
+          "globalDependencyCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "organizationDependencyCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ListOptionDependencyResponse": {
+        "required": [
+          "listOptionDependencyId",
+          "parentOptionListItemId",
+          "parentOptionKey",
+          "parentLabel",
+          "childOptionListItemId",
+          "childOptionKey",
+          "childLabel",
+          "dependencySortOrder",
+          "dependencyScope",
+          "childAvailabilityStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "listOptionDependencyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentOptionListItemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentOptionKey": {
+            "type": "string"
+          },
+          "parentLabel": {
+            "type": "string"
+          },
+          "childOptionListItemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "childOptionKey": {
+            "type": "string"
+          },
+          "childLabel": {
+            "type": "string"
+          },
+          "dependencySortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "dependencyScope": {
+            "type": "string"
+          },
+          "childAvailabilityStatus": {
+            "type": "string"
           }
         }
       },
@@ -15750,6 +17702,30 @@
             "items": {
               "$ref": "#/components/schemas/NumberFormatPresetEntry"
             }
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "effectiveOptions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -15782,6 +17758,127 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "OptionAffinitiesResponse": {
+        "required": [
+          "catalogTypeKey",
+          "policyRevision",
+          "affinities",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogTypeKey": {
+            "type": "string"
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "affinities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionAffinityResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OptionAffinityEntryRequest": {
+        "required": [
+          "catalogOptionId",
+          "countryCode",
+          "regionCode",
+          "affinityPriority"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogOptionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "countryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "regionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "affinityPriority": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "OptionAffinityResponse": {
+        "required": [
+          "optionGeographicAffinityId",
+          "catalogTypeKey",
+          "catalogOptionId",
+          "optionKey",
+          "countryCode",
+          "regionCode",
+          "affinityPriority",
+          "affinityScope"
+        ],
+        "type": "object",
+        "properties": {
+          "optionGeographicAffinityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalogTypeKey": {
+            "type": "string"
+          },
+          "catalogOptionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "optionKey": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "regionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "affinityPriority": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "affinityScope": {
+            "type": "string"
           }
         }
       },
@@ -16441,6 +18538,33 @@
           },
           "catalogVersion": {
             "type": "string"
+          },
+          "defaultRegionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "defaultRegionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "headRevisions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
           }
         }
       },
@@ -21432,6 +23556,30 @@
             "items": {
               "$ref": "#/components/schemas/TimeZoneCatalogEntry"
             }
+          },
+          "policyRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "effectiveOptions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -21604,6 +23752,48 @@
           },
           "organizationColorMode": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateCatalogOptionPoliciesRequest": {
+        "required": [
+          "changes",
+          "reasonText"
+        ],
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogOptionPolicyChange"
+            }
+          },
+          "reasonText": {
+            "type": "string"
+          },
+          "defaultReplacement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogDefaultReplacement"
+              }
+            ]
+          },
+          "expectedHeadRevisions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
           }
         }
       },
@@ -21851,6 +24041,84 @@
           }
         }
       },
+      "UpdateListDependenciesRequest": {
+        "required": [
+          "parentOptionListId",
+          "childOptionListId",
+          "dependencies",
+          "reasonText"
+        ],
+        "type": "object",
+        "properties": {
+          "parentOptionListId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "childOptionListId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListDependencyEntryRequest"
+            }
+          },
+          "reasonText": {
+            "type": "string"
+          },
+          "expectedHeadRevisions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "UpdateOptionAffinitiesRequest": {
+        "required": [
+          "catalogTypeKey",
+          "affinities",
+          "reasonText"
+        ],
+        "type": "object",
+        "properties": {
+          "catalogTypeKey": {
+            "type": "string"
+          },
+          "affinities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OptionAffinityEntryRequest"
+            }
+          },
+          "reasonText": {
+            "type": "string"
+          },
+          "expectedHeadRevisions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          }
+        }
+      },
       "UpdateOptionListRequest": {
         "required": [
           "expectedOptionListRevision",
@@ -21948,6 +24216,33 @@
           },
           "defaultNumberFormatPresetKey": {
             "type": "string"
+          },
+          "defaultRegionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reasonText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedHeadRevisions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
           }
         }
       },
@@ -22561,6 +24856,30 @@
           },
           "organizationDefaults": {
             "$ref": "#/components/schemas/OrganizationSettingsResponse"
+          },
+          "timeZoneAvailabilityStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateFormatAvailabilityStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "numberFormatAvailabilityStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "languageAvailabilityStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

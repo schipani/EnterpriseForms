@@ -167,4 +167,5 @@ export const REASON_PARAMETER_TYPES: Readonly<Record<string, Readonly<Record<str
   "VALIDATION_FAILED.PATTERN_MISMATCH": { "fieldKey": "key" },
   "VALIDATION_FAILED.UUID_FORMAT_INVALID": { "fieldKey": "key" },
   "THEME_CONTRAST_FAILED.CONTRAST_PAIR_BELOW_MINIMUM": { "pairKey": "code", "ratio": "decimal", "required": "decimal", "failedPairCount": "number" },
+  "REQUIRED_FIELD_WOULD_HAVE_NO_OPTION.REQUIRED_FIELD_NAMED": { "formDefinitionId": "id", "fieldKey": "key" },
 };

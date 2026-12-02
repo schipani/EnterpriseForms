@@ -122,23 +122,9 @@ public static class OrganizationEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        var catalog = endpoints.MapGroup(ApiVersions.V1Prefix + "/catalog").WithTags("UserPreferences").WithFeatureOwner("UserPreferences").RequireAuthorization(BusinessAuthentication.Policy);
-        catalog.MapGet("/countries", static Ok<CountryCatalogResponse> () => TypedResults.Ok(CatalogHandlers.Countries())).WithName("GetCountryCatalog");
-        catalog.MapGet("/time-zones", static async Task<Ok<TimeZoneCatalogResponse>> (HttpContext http, bool? organizationContext, RegionalSettingsHandlers settings, CancellationToken cancellationToken) =>
-            {
-                string? country = null;
-                if (organizationContext == true)
-                {
-                    country = (await settings.GetAsync(BusinessAuthentication.RequireContext(http), cancellationToken).ConfigureAwait(false)).DefaultCountryCode;
-                }
-
-                return TypedResults.Ok(CatalogHandlers.TimeZones(country));
-            })
-            .WithName("GetTimeZoneCatalog")
-            .WithSummary("IANA zones, each once, ordered (organization-country zones first when organizationContext=true, then the persisted order).");
-        catalog.MapGet("/languages", static Ok<LanguageCatalogResponse> () => TypedResults.Ok(CatalogHandlers.Languages())).WithName("GetLanguageCatalog");
-        catalog.MapGet("/date-formats", static Ok<DateFormatCatalogResponse> () => TypedResults.Ok(CatalogHandlers.DateFormats())).WithName("GetDateFormatCatalog");
-        catalog.MapGet("/number-formats", static Ok<NumberFormatCatalogResponse> () => TypedResults.Ok(CatalogHandlers.NumberFormats())).WithName("GetNumberFormatCatalog");
+        // Phase C14b: the catalogue lookups (/catalog/*, moved from feature owner UserPreferences with their paths and existing response fields
+        // unchanged) and the organization catalogue policies, list dependencies and affinities are mapped by CatalogueEndpoints.
+        endpoints.MapCatalogueEndpoints();
 
         var policy = endpoints.MapGroup(ApiVersions.V1Prefix + "/organization/security-policy").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
         policy.MapGet("/", static async Task<Ok<OrganizationSecurityPolicyResponse>> (HttpContext http, SecurityPolicyHandlers handlers, CancellationToken cancellationToken) =>

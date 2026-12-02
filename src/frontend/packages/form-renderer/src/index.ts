@@ -18,6 +18,7 @@ export {
   type FormLayout,
   type LayoutElement,
   type LayoutOptionFilter,
+  type LayoutOptionDependency,
   type LayoutRepeat,
   type LayoutPlacement,
   type LayoutSection,

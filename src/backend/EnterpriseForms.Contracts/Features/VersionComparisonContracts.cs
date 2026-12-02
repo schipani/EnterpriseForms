@@ -5,6 +5,7 @@ namespace EnterpriseForms.Contracts.Features;
 
 /// <summary>One changed aspect of an element. <c>Aspect</c> is a stable code (Label, Required, MaxLength, OptionDeactivated, …); <c>Subject</c> names the option it concerns; <c>Tightened</c> marks a rule or limit that is proven to refuse input it accepted before (a replaced rule or pattern is a behaviour change of unknown direction and is not marked).</summary>
 /// <remarks>Phase C14 (D9-9a): translation aspects (TitleTranslation, DescriptionTranslation, LabelTranslation, HelpTextTranslation, PlaceholderTranslation, OptionLabelTranslation) carry the translation's <c>LanguageCode</c>; SourceLanguage carries the before and after codes.</remarks>
+/// <remarks>Phase C14b (D9-9b, WP-0 §3.9): aspect <c>OptionDisabledByOrganization</c> (value kind AVAILABILITY; <c>Subject</c> names the option) annotates an option of the compared versions that the organization currently disables; snapshots are unchanged and partial readers see no annotation outside their projection.</remarks>
 /// <remarks>Phase C14 (§3.3): structured aspects carry <c>ValueKind</c> (BOOLEAN, PRESENCE, AVAILABILITY, PLACEMENT, REPEAT, UPLOAD_POLICY, PROTECTION) with typed <c>BeforeValues</c>/<c>AfterValues</c>; their English <c>Before</c>/<c>After</c> texts are a deprecated fallback.</remarks>
 public sealed record LayoutChangeDetailResponse(string Aspect, string Significance, string? Before, string? After, string? Subject, bool Tightened, string? LanguageCode = null,
     string? ValueKind = null, IReadOnlyDictionary<string, object>? BeforeValues = null, IReadOnlyDictionary<string, object>? AfterValues = null);
@@ -29,7 +30,8 @@ public sealed record VersionComparisonResponse(Guid FormDefinitionId, ComparedLa
 /// <summary>
 /// A publish-impact notice. <c>Code</c>: NEW_REQUIRED_FIELDS, VALIDATION_TIGHTENED, OPTIONS_NO_LONGER_AVAILABLE,
 /// LIMITS_TIGHTENED, ELEMENTS_REMOVED, READ_ONLY_OR_HIDDEN, PROTECTION_CHANGED, REPEATING_SECTIONS_CHANGED, PRESENTATION_ONLY,
-/// NO_CHANGES.
+/// NO_CHANGES; Phase C14b (D9-9b): OPTIONS_DISABLED_BY_ORGANIZATION, DEFAULT_OPTION_UNAVAILABLE, REQUIRED_WITHOUT_AVAILABLE_OPTION (current
+/// organization availability; <c>OrganizationCatalogComparisonCodes</c>).
 /// <c>Severity</c>: Attention (records edited with the new version may need attention) or Information. Notices describe
 /// potential impact on future edits; publishing never deletes or changes stored values.
 /// </summary>

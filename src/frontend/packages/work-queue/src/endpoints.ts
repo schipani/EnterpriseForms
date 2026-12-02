@@ -148,6 +148,18 @@ export const ENDPOINTS = {
   "catalog.languages": { method: "GET", path: "/api/v1/catalog/languages" },
   "catalog.dateFormats": { method: "GET", path: "/api/v1/catalog/date-formats" },
   "catalog.numberFormats": { method: "GET", path: "/api/v1/catalog/number-formats" },
+  // Phase C14b (WP-0 §5): organization catalogues — region and subdivision lookups, list options, and the OrganizationOwner's availability
+  // policies (PG-044), list dependencies (PG-045) and affinity overrides. Writes carry If-Match/expected head revisions and an Idempotency-Key.
+  "catalog.regions": { method: "GET", path: "/api/v1/catalog/regions" },
+  "catalog.administrativeDivisions": { method: "GET", path: "/api/v1/catalog/administrative-divisions" },
+  "lists.options": { method: "GET", path: "/api/v1/lists/{optionListId}/options" },
+  "organization.catalogPolicies": { method: "GET", path: "/api/v1/organization/catalog-options/{catalogTypeKey}/policies" },
+  "organization.updateCatalogPolicies": { method: "PUT", path: "/api/v1/organization/catalog-options/{catalogTypeKey}/policies" },
+  "organization.bulkUpdateCatalogPolicies": { method: "POST", path: "/api/v1/organization/catalog-options/bulk-update" },
+  "organization.listDependencies": { method: "GET", path: "/api/v1/organization/list-dependencies" },
+  "organization.updateListDependencies": { method: "PUT", path: "/api/v1/organization/list-dependencies" },
+  "organization.optionAffinities": { method: "GET", path: "/api/v1/organization/option-affinities" },
+  "organization.updateOptionAffinities": { method: "PUT", path: "/api/v1/organization/option-affinities" },
   "users.list": { method: "GET", path: "/api/v1/users" },
   // C8 M2: directory profiles, shared presence and the paged approval lists.
   "users.myProfile": { method: "GET", path: "/api/v1/users/me/profile" },

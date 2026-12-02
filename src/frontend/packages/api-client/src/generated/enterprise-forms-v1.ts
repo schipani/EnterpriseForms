@@ -2103,6 +2103,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalog/regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Geographic regions (Europe is a region, never a country). Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only). */
+        get: operations["GetRegionCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/countries": {
         parameters: {
             query?: never;
@@ -2110,7 +2127,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Countries: the legacy global list (unchanged) plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only). */
         get: operations["GetCountryCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/administrative-divisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ISO 3166-2 provinces, territories and states of one country (countryCode, ISO 3166-1 alpha-2). Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only). */
+        get: operations["GetAdministrativeDivisionCatalog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2126,7 +2161,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** IANA zones, each once, ordered (organization-country zones first when organizationContext=true, then the persisted order). */
+        /** IANA zones, each once: the legacy list (organization-country zones first when organizationContext=true, then the persisted order) plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only). */
         get: operations["GetTimeZoneCatalog"];
         put?: never;
         post?: never;
@@ -2143,6 +2178,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** The ten form languages (English is always enabled as the translation fallback): legacy list plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only). */
         get: operations["GetLanguageCatalog"];
         put?: never;
         post?: never;
@@ -2159,6 +2195,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Date and time presets: legacy list plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only). */
         get: operations["GetDateFormatCatalog"];
         put?: never;
         post?: never;
@@ -2175,8 +2212,97 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Number presets: legacy list plus effectiveOptions. Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only). */
         get: operations["GetNumberFormatCatalog"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lists/{optionListId}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Items of a global list or of the caller's organization list (another organization's list is 404), filtered to the children of parentOptionId when given (global plus organization dependencies, minus disabled ones). Effective options of the caller's organization: globally active AND organization-enabled AND parent-compatible, ordered by (context priority, database sort order, key); includeUnavailable=true adds the organization-disabled entries as a separate group (record search pickers only). 503 CATALOG_INTEGRITY_UNVERIFIED when the catalogue cannot be verified (fails closed for that type only). */
+        get: operations["GetListOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/catalog-options/{catalogTypeKey}/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organization's availability policy of one catalogue type (REGION, COUNTRY, ADMINISTRATIVE_DIVISION, TIME_ZONE, LANGUAGE, DATE_FORMAT, NUMBER_FORMAT, LIST_OPTION with optionListId, FIELD_OPTION). OrganizationOwner only (Authority manage_organization_catalog; LANGUAGE: manage_organization_localization); FIELD_OPTION covers only forms the caller may already read and adds the count of restrictions on unreadable forms. Impact counts follow D9-4. ETag = head revision. */
+        get: operations["GetCatalogOptionPolicies"];
+        /** Enables or disables entries of one type for the organization (disabling is never deleting; stored values and snapshots are untouched). If-Match with the type's head revision (428 missing, 412 stale); Idempotency-Key required; reason required; other validated heads in expectedHeadRevisions. A configured default can be disabled only with its replacement (ORGANIZATION_DEFAULT_DISABLED); mandatory catalogues never become empty and English stays enabled (CATALOG_WOULD_BE_EMPTY); a required field may not be left without an option (REQUIRED_FIELD_WOULD_HAVE_NO_OPTION). Authority-anchored, atomic, audited. */
+        put: operations["UpdateCatalogOptionPolicies"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/catalog-options/bulk-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One atomic command over several catalogue types and defaults: a list of {catalogTypeKey, entryId, isOptionEnabled}, a reason, the expected revision of every moved or validated head (expectedHeadRevisions; a stale head is 412) and optional default replacements. Idempotency-Key required. All or nothing; same refusals as the single-type update. */
+        post: operations["BulkUpdateCatalogOptionPolicies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/list-dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dependent-list maps (without list ids) or one map's parent → child associations (with parentOptionListId and childOptionListId): global rows read-only, the organization's own editable. OrganizationOwner only. ETag = LIST_DEPENDENCY head revision. */
+        get: operations["GetListDependencies"];
+        /** Replaces the organization's own associations of one map (global rows unaffected). If-Match with the LIST_DEPENDENCY head revision (428/412); Idempotency-Key and reason required. Cycles (DEPENDENCY_CYCLE) and items of other lists or scopes (DEPENDENCY_SCOPE_INVALID) are refused; stored record values are never changed. Authority-anchored, audited. */
+        put: operations["UpdateListDependencies"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/option-affinities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Geographic affinities of one catalogue type: global (seeded, read-only) and the organization's overrides. OrganizationOwner only. ETag = OPTION_AFFINITY head revision. Affinities affect ordering only. */
+        get: operations["GetOptionAffinities"];
+        /** Replaces the organization's affinity overrides of one type (canonical codes and global rows never change). If-Match with the OPTION_AFFINITY head revision (428/412); Idempotency-Key and reason required. Authority-anchored, audited. */
+        put: operations["UpdateOptionAffinities"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3342,6 +3468,137 @@ export interface components {
             /** @default false */
             useDevelopmentStepUp: boolean;
         };
+        CatalogDefaultReplacement: {
+            catalogTypeKey: string;
+            /** Format: uuid */
+            defaultOptionId: string;
+            /** Format: uuid */
+            optionListId?: null | string;
+        };
+        CatalogOptionPoliciesResponse: {
+            catalogTypeKey: string;
+            catalogVersion: string;
+            /** Format: int64 */
+            policyRevision: number | string;
+            policies: components["schemas"]["CatalogOptionPolicyResponse"][];
+            nextCursor: null | string;
+            /** Format: int32 */
+            enabledCount: number | string;
+            /** Format: int32 */
+            disabledCount: number | string;
+            impactCountsAreApproximate: boolean;
+            impactStatementCode?: null | string;
+            /** Format: int32 */
+            unreadableFormRestrictionCount?: null | number | string;
+        };
+        CatalogOptionPolicyChange: {
+            /** Format: uuid */
+            entryId: string;
+            isOptionEnabled: boolean;
+        };
+        CatalogOptionPolicyResponse: {
+            /** Format: uuid */
+            catalogOptionId: string;
+            optionKey: string;
+            label: string;
+            /** Format: int32 */
+            databaseSortOrder: number | string;
+            isGloballyActive: boolean;
+            isOptionEnabled: boolean;
+            isDefault: boolean;
+            availabilityStatus: string;
+            parentKey?: null | string;
+            /** Format: uuid */
+            optionListId?: null | string;
+            /** Format: uuid */
+            formDefinitionId?: null | string;
+            /** Format: uuid */
+            fieldDefinitionId?: null | string;
+            /** Format: int32 */
+            recordReferenceCount?: null | number | string;
+            /** Format: int32 */
+            preferenceReferenceCount?: null | number | string;
+            /** Format: int32 */
+            formBindingCount?: null | number | string;
+            /** Format: date-time */
+            policyModifiedOn?: null | string;
+        };
+        CatalogOptionResponse: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            label: string;
+            /** Format: int32 */
+            databaseSortOrder: number | string;
+            /** Format: int32 */
+            contextPriority: number | string;
+            contextReason: string;
+            /** Format: int32 */
+            effectiveSortOrder: number | string;
+            isDefault: boolean;
+            availabilityStatus: string;
+            labelLanguageCode?: null | string;
+            parentKey?: null | string;
+            nativeName?: null | string;
+            intlLocaleTag?: null | string;
+            monthStyle?: null | string;
+            hourCycle?: null | string;
+            exampleText?: null | string;
+            countryCodes?: null | string[];
+            utcOffsetText?: null | string;
+            divisionTypeName?: null | string;
+            /** Format: int32 */
+            topLevelChoiceSortOrder?: null | number | string;
+        };
+        CatalogOptionsResponse: {
+            catalogTypeKey: string;
+            catalogVersion: string;
+            /** Format: int64 */
+            policyRevision: number | string;
+            effectiveOptions: components["schemas"]["CatalogOptionResponse"][];
+            nextCursor: null | string;
+            /** Format: uuid */
+            defaultOptionId?: null | string;
+            organizationCountryCode?: null | string;
+            organizationRegionCode?: null | string;
+            /** Format: date-time */
+            referenceInstant?: null | string;
+            /** Format: uuid */
+            optionListId?: null | string;
+        };
+        CatalogPolicyBulkUpdateRequest: {
+            changes: components["schemas"]["CatalogPolicyEntryChange"][];
+            reasonText: string;
+            expectedHeadRevisions: {
+                [key: string]: number | string;
+            };
+            defaultReplacements?: null | components["schemas"]["CatalogDefaultReplacement"][];
+        };
+        CatalogPolicyEntryChange: {
+            catalogTypeKey: string;
+            /** Format: uuid */
+            entryId: string;
+            isOptionEnabled: boolean;
+        };
+        CatalogPolicyTypeResult: {
+            catalogTypeKey: string;
+            /** Format: int64 */
+            policyRevision: number | string;
+            /** Format: int32 */
+            changedCount: number | string;
+            /** Format: int32 */
+            enabledCount: number | string;
+            /** Format: int32 */
+            disabledCount: number | string;
+            /** Format: uuid */
+            defaultOptionId?: null | string;
+        };
+        CatalogPolicyUpdateResponse: {
+            results: components["schemas"]["CatalogPolicyTypeResult"][];
+            headRevisions: {
+                [key: string]: number | string;
+            };
+        };
         ChangeVersionBehaviorRequest: {
             versionBehavior: string;
             /** Format: int64 */
@@ -3399,10 +3656,16 @@ export interface components {
             geographicRegionCode: string;
             /** Format: int32 */
             displaySortOrder: number | string;
+            /** Format: int32 */
+            topLevelChoiceSortOrder?: null | number | string;
         };
         CountryCatalogResponse: {
             catalogVersion: string;
             countries: components["schemas"]["CountryCatalogEntry"][];
+            /** Format: int64 */
+            policyRevision?: null | number | string;
+            effectiveOptions?: null | components["schemas"]["CatalogOptionResponse"][];
+            nextCursor?: null | string;
         };
         CreateChildRecordRequest: {
             /** Format: uuid */
@@ -3624,6 +3887,10 @@ export interface components {
         DateFormatCatalogResponse: {
             catalogVersion: string;
             presets: components["schemas"]["DateFormatPresetEntry"][];
+            /** Format: int64 */
+            policyRevision?: null | number | string;
+            effectiveOptions?: null | components["schemas"]["CatalogOptionResponse"][];
+            nextCursor?: null | string;
         };
         DateFormatPresetEntry: {
             dateFormatPresetKey: string;
@@ -4237,6 +4504,7 @@ export interface components {
             legacyPlaintext: boolean;
             /** Format: uuid */
             formRecordGroupId?: null | string;
+            availabilityStatus?: null | string;
         };
         FormAccessResponse: {
             /** Format: uuid */
@@ -4380,6 +4648,7 @@ export interface components {
             values: components["schemas"]["FieldValueResponse"][];
             integrityStatus: string;
             groups?: null | components["schemas"]["RecordGroupResponse"][];
+            catalogIntegrityUnverifiedTypes?: null | string[];
         };
         FormVersionResponse: {
             /** Format: uuid */
@@ -4546,6 +4815,10 @@ export interface components {
         LanguageCatalogResponse: {
             catalogVersion: string;
             languages: components["schemas"]["LanguageCatalogEntry"][];
+            /** Format: int64 */
+            policyRevision?: null | number | string;
+            effectiveOptions?: null | components["schemas"]["CatalogOptionResponse"][];
+            nextCursor?: null | string;
         };
         LayoutChangeDetailResponse: {
             aspect: string;
@@ -4581,6 +4854,51 @@ export interface components {
             presentationChangeCount: number | string;
             hasChanges: boolean;
             changes: components["schemas"]["LayoutChangeResponse"][];
+        };
+        ListDependenciesResponse: {
+            /** Format: int64 */
+            policyRevision: number | string;
+            maps: components["schemas"]["ListDependencyMapResponse"][];
+            dependencies: components["schemas"]["ListOptionDependencyResponse"][];
+            nextCursor: null | string;
+        };
+        ListDependencyEntryRequest: {
+            /** Format: uuid */
+            parentOptionListItemId: string;
+            /** Format: uuid */
+            childOptionListItemId: string;
+            /** Format: int32 */
+            dependencySortOrder: number | string;
+        };
+        ListDependencyMapResponse: {
+            /** Format: uuid */
+            parentOptionListId: string;
+            parentListName: string;
+            parentListScope: string;
+            /** Format: uuid */
+            childOptionListId: string;
+            childListName: string;
+            childListScope: string;
+            /** Format: int32 */
+            globalDependencyCount: number | string;
+            /** Format: int32 */
+            organizationDependencyCount: number | string;
+        };
+        ListOptionDependencyResponse: {
+            /** Format: uuid */
+            listOptionDependencyId: string;
+            /** Format: uuid */
+            parentOptionListItemId: string;
+            parentOptionKey: string;
+            parentLabel: string;
+            /** Format: uuid */
+            childOptionListItemId: string;
+            childOptionKey: string;
+            childLabel: string;
+            /** Format: int32 */
+            dependencySortOrder: number | string;
+            dependencyScope: string;
+            childAvailabilityStatus: string;
         };
         MemberCommandRequest: {
             reason: string;
@@ -4719,6 +5037,10 @@ export interface components {
         NumberFormatCatalogResponse: {
             catalogVersion: string;
             presets: components["schemas"]["NumberFormatPresetEntry"][];
+            /** Format: int64 */
+            policyRevision?: null | number | string;
+            effectiveOptions?: null | components["schemas"]["CatalogOptionResponse"][];
+            nextCursor?: null | string;
         };
         NumberFormatPresetEntry: {
             numberFormatPresetKey: string;
@@ -4727,6 +5049,34 @@ export interface components {
             exampleText: string;
             /** Format: int32 */
             displaySortOrder: number | string;
+        };
+        OptionAffinitiesResponse: {
+            catalogTypeKey: string;
+            /** Format: int64 */
+            policyRevision: number | string;
+            affinities: components["schemas"]["OptionAffinityResponse"][];
+            nextCursor: null | string;
+        };
+        OptionAffinityEntryRequest: {
+            /** Format: uuid */
+            catalogOptionId: string;
+            countryCode: null | string;
+            regionCode: null | string;
+            /** Format: int32 */
+            affinityPriority: number | string;
+        };
+        OptionAffinityResponse: {
+            /** Format: uuid */
+            optionGeographicAffinityId: string;
+            catalogTypeKey: string;
+            /** Format: uuid */
+            catalogOptionId: string;
+            optionKey: string;
+            countryCode: null | string;
+            regionCode: null | string;
+            /** Format: int32 */
+            affinityPriority: number | string;
+            affinityScope: string;
         };
         OptionListItemChange: {
             /** Format: uuid */
@@ -4900,6 +5250,12 @@ export interface components {
             organizationSettingRevision: number | string;
             isSystemDefault: boolean;
             catalogVersion: string;
+            /** Format: uuid */
+            defaultRegionId?: null | string;
+            defaultRegionCode?: null | string;
+            headRevisions?: null | {
+                [key: string]: number | string;
+            };
         };
         OverviewPartStatus: {
             available: boolean;
@@ -6113,6 +6469,10 @@ export interface components {
             catalogVersion: string;
             organizationCountryCode: null | string;
             timeZones: components["schemas"]["TimeZoneCatalogEntry"][];
+            /** Format: int64 */
+            policyRevision?: null | number | string;
+            effectiveOptions?: null | components["schemas"]["CatalogOptionResponse"][];
+            nextCursor?: null | string;
         };
         TransferOwnershipRequest: {
             /** Format: uuid */
@@ -6154,6 +6514,14 @@ export interface components {
             /** Format: double */
             organizationDefaultTextScalePercent: number | string;
             organizationColorMode: string;
+        };
+        UpdateCatalogOptionPoliciesRequest: {
+            changes: components["schemas"]["CatalogOptionPolicyChange"][];
+            reasonText: string;
+            defaultReplacement?: null | components["schemas"]["CatalogDefaultReplacement"];
+            expectedHeadRevisions?: null | {
+                [key: string]: number | string;
+            };
         };
         UpdateFieldDefinitionRequest: {
             fieldDisplayName: string;
@@ -6199,6 +6567,25 @@ export interface components {
             ownerTeamId: null | string;
             duplicateDetection: boolean;
         };
+        UpdateListDependenciesRequest: {
+            /** Format: uuid */
+            parentOptionListId: string;
+            /** Format: uuid */
+            childOptionListId: string;
+            dependencies: components["schemas"]["ListDependencyEntryRequest"][];
+            reasonText: string;
+            expectedHeadRevisions?: null | {
+                [key: string]: number | string;
+            };
+        };
+        UpdateOptionAffinitiesRequest: {
+            catalogTypeKey: string;
+            affinities: components["schemas"]["OptionAffinityEntryRequest"][];
+            reasonText: string;
+            expectedHeadRevisions?: null | {
+                [key: string]: number | string;
+            };
+        };
         UpdateOptionListRequest: {
             /** Format: int64 */
             expectedOptionListRevision: number | string;
@@ -6223,6 +6610,12 @@ export interface components {
             defaultLanguageCode: string;
             defaultDateFormatPresetKey: string;
             defaultNumberFormatPresetKey: string;
+            /** Format: uuid */
+            defaultRegionId?: null | string;
+            reasonText?: null | string;
+            expectedHeadRevisions?: null | {
+                [key: string]: number | string;
+            };
         };
         UpdateRecordExportersRequest: {
             grantUserIds: null | string[];
@@ -6359,6 +6752,10 @@ export interface components {
             /** Format: int64 */
             preferenceRevision: number | string;
             organizationDefaults: components["schemas"]["OrganizationSettingsResponse"];
+            timeZoneAvailabilityStatus?: null | string;
+            dateFormatAvailabilityStatus?: null | string;
+            numberFormatAvailabilityStatus?: null | string;
+            languageAvailabilityStatus?: null | string;
         };
         UserPresenceResponse: {
             /** Format: uuid */
@@ -10164,9 +10561,48 @@ export interface operations {
             };
         };
     };
+    GetRegionCatalog: {
+        parameters: {
+            query?: {
+                languageCode?: string;
+                includeUnavailable?: boolean;
+                cursor?: string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogOptionsResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     GetCountryCatalog: {
         parameters: {
-            query?: never;
+            query?: {
+                languageCode?: string;
+                includeUnavailable?: boolean;
+                cursor?: string;
+                pageSize?: number | string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10182,12 +10618,69 @@ export interface operations {
                     "application/json": components["schemas"]["CountryCatalogResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetAdministrativeDivisionCatalog: {
+        parameters: {
+            query?: {
+                countryCode?: string;
+                languageCode?: string;
+                includeUnavailable?: boolean;
+                cursor?: string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogOptionsResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     GetTimeZoneCatalog: {
         parameters: {
             query?: {
                 organizationContext?: boolean;
+                languageCode?: string;
+                includeUnavailable?: boolean;
+                cursor?: string;
+                pageSize?: number | string;
             };
             header?: never;
             path?: never;
@@ -10204,11 +10697,25 @@ export interface operations {
                     "application/json": components["schemas"]["TimeZoneCatalogResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     GetLanguageCatalog: {
         parameters: {
-            query?: never;
+            query?: {
+                languageCode?: string;
+                includeUnavailable?: boolean;
+                cursor?: string;
+                pageSize?: number | string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10224,11 +10731,25 @@ export interface operations {
                     "application/json": components["schemas"]["LanguageCatalogResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     GetDateFormatCatalog: {
         parameters: {
-            query?: never;
+            query?: {
+                languageCode?: string;
+                includeUnavailable?: boolean;
+                cursor?: string;
+                pageSize?: number | string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10244,11 +10765,25 @@ export interface operations {
                     "application/json": components["schemas"]["DateFormatCatalogResponse"];
                 };
             };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     GetNumberFormatCatalog: {
         parameters: {
-            query?: never;
+            query?: {
+                languageCode?: string;
+                includeUnavailable?: boolean;
+                cursor?: string;
+                pageSize?: number | string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10262,6 +10797,528 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NumberFormatCatalogResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetListOptions: {
+        parameters: {
+            query?: {
+                parentOptionId?: string;
+                languageCode?: string;
+                includeUnavailable?: boolean;
+                cursor?: string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path: {
+                optionListId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogOptionsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetCatalogOptionPolicies: {
+        parameters: {
+            query?: {
+                search?: string;
+                parentKey?: string;
+                optionListId?: string;
+                formDefinitionId?: string;
+                status?: string;
+                languageCode?: string;
+                cursor?: string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path: {
+                catalogTypeKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogOptionPoliciesResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateCatalogOptionPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                catalogTypeKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCatalogOptionPoliciesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPolicyUpdateResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    BulkUpdateCatalogOptionPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPolicyBulkUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPolicyUpdateResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetListDependencies: {
+        parameters: {
+            query?: {
+                parentOptionListId?: string;
+                childOptionListId?: string;
+                languageCode?: string;
+                cursor?: string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDependenciesResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateListDependencies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateListDependenciesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDependenciesResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetOptionAffinities: {
+        parameters: {
+            query: {
+                catalogTypeKey: string;
+                cursor?: string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptionAffinitiesResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateOptionAffinities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOptionAffinitiesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptionAffinitiesResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
