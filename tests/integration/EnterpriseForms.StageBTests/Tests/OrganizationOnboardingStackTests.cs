@@ -33,7 +33,14 @@ public sealed class OrganizationOnboardingStackTests(StageBFixture fixture)
         subjects.Select(s => (object)new { issuerUri = TestIdentity.Issuer, subjectIdentifier = s, displayNameHint = "Owner " + s, verificationMethod = "SupportCallback", verificationReference = "CASE-" + s[..Math.Min(s.Length, 20)] }).ToArray();
 
     private static Task<ConsoleResult> CreateAsync(ConsoleSession session, string name, object[] owners, string? key = null, bool dryRun = false) =>
-        session.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", new { idempotencyKey = key ?? "onb-" + Guid.NewGuid().ToString("N"), organizationDisplayName = name, initialOwners = owners, justification = Justification, dryRun });
+        session.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", new { idempotencyKey = key ?? "onb-" + Guid.NewGuid().ToString("N"), organizationDisplayName = name, initialOwners = owners, justification = Justification, dryRun, defaults = CanadianDefaults });
+
+    /// <summary>
+    /// Phase C14b (OD-C14b-8 A, AC-C14b-23): every onboarding create carries the explicit country and the derived regional defaults (the
+    /// Platform Console validates them against the verified reference snapshot; the Authority requires them outside Development/Testing and
+    /// registers every catalogue head from them). Canada: CA, America/Toronto, English, the en-CA date (iso-24h) and number (en-ca) presets.
+    /// </summary>
+    private static readonly object CanadianDefaults = new { countryCode = "CA", regionId = (Guid?)null, ianaTimeZoneId = "America/Toronto", languageCode = "en", dateFormatPresetKey = "iso-24h", numberFormatPresetKey = "en-ca" };
 
     private static async Task<JsonElement> DetailAsync(ConsoleSession session, Guid requestId)
     {
@@ -213,7 +220,7 @@ public sealed class OrganizationOnboardingStackTests(StageBFixture fixture)
         };
         Assert.Equal("ORGANIZATION_OWNER_IDENTITY_INVALID", (await CreateAsync(dana, name, operatorAsOwner)).Code);
         // The browser cannot supply an organization id, user ids or an operator.
-        var smuggled = await dana.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", new { idempotencyKey = "onb-" + suffix + "-x", organizationDisplayName = name, initialOwners = Owners(subjects), justification = Justification, organizationId = Guid.CreateVersion7() });
+        var smuggled = await dana.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", new { idempotencyKey = "onb-" + suffix + "-x", organizationDisplayName = name, initialOwners = Owners(subjects), justification = Justification, defaults = CanadianDefaults, organizationId = Guid.CreateVersion7() });
         Assert.Equal(HttpStatusCode.BadRequest, smuggled.Status);
 
         var key = "onb-idem-" + suffix;
