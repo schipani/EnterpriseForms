@@ -68,6 +68,6 @@ check and commit is not deterministically reproducible on the stack.
 ## Known gaps of this Stage B set
 
 - `catalogIntegrityUnverifiedTypes` on a record read while a head is blocked (m3) is not asserted in a dedicated test.
-- The reference-row test restarts `api` and `api-secondary`; the worker process is not restarted (it does not serve catalogue lookups).
+- The reference-row test restarts `api` and `api-secondary`; the worker process is not restarted: it does not serve catalogue lookups, and its catalogue recovery pass keeps its own snapshot verified at its start.
 - `CrashAfterCommandCommit` (the Authority's catalogue fault point) is not armable through `/operator/fault-injection` (not in the allowed
   fault list), so the Authority-side crash is simulated by driving prepare/commit directly and placing the business rows by SQL.

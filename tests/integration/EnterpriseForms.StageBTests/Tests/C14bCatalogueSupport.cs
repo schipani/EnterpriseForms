@@ -15,8 +15,8 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// administered AuthorityDb (read-only observer) and from BusinessDb (the hostile administrator's view), never from the API under test alone.
 /// <para>
 /// Catalogue heads of a new Stage B organization: the operator bootstrap of <see cref="StageBScenario.BootstrapAsync"/> registers no heads
-/// (that is the onboarding path, OD-C14b-8). The business API's recovery pass registers them at most one interval later
-/// (<c>CatalogueRecoveryHostedService</c>, 60 s). <see cref="EnsureHeadsAsync"/> therefore sends the SAME typed
+/// (that is the onboarding path, OD-C14b-8). The business worker's recovery pass registers them at most one interval later
+/// (<c>CatalogueRecoveryWorker</c>, 60 s). <see cref="EnsureHeadsAsync"/> therefore sends the SAME typed
 /// <c>BootstrapOrganizationCatalogueHeads</c> command the business workload sends for an organization without settings rows (workload
 /// credential, no user; ORGANIZATION_DEFAULTS body without defaults or list configurations), accepting the Authority's "already bootstrapped"
 /// answer when the recovery pass won the race. AC-C14b-20's own test (<see cref="C14bMigrationTests"/>) waits for the product path instead.

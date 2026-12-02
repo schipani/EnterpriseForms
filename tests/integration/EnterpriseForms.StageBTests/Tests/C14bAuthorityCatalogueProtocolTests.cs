@@ -15,7 +15,7 @@ namespace EnterpriseForms.StageBTests.Tests;
 /// never touches it and the test alone drives bootstrap, prepare, commit, finalize, abandon, block and mismatch as the business workload
 /// (with the owner's delegated assertion where the route needs a user). The guard triggers are exercised by the AuthorityDb administrator
 /// inside rolled-back transactions. The CM-1 crash windows and the RecoveryBlocked/operator reconciliation path use a business organization,
-/// because their outcome is decided by the business recovery pass (<c>CatalogueRecoveryHostedService</c>, every 60 s; waits are bounded).
+/// because their outcome is decided by the business worker's recovery pass (<c>CatalogueRecoveryWorker</c>, every 60 s; waits are bounded).
 /// Release-testing only (C-131).
 /// </summary>
 [Collection(StageBStackCollectionDefinition.Name)]
