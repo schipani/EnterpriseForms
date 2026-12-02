@@ -2997,6 +2997,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(512)")
                         .HasColumnName("identity_issuer_uri");
 
+                    b.Property<string>("InitialOrganizationDefaultsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("initial_organization_defaults_json");
+
                     b.Property<Guid?>("InitializedByPlatformOperatorId")
                         .HasColumnType("uuid")
                         .HasColumnName("initialized_by_platform_operator_id");
