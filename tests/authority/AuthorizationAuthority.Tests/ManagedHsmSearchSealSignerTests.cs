@@ -130,8 +130,22 @@ public sealed class ManagedHsmSearchSealSignerTests : IDisposable
     public async Task EveryHsmFailureFailsClosed(int status)
     {
         var (signer, _, _) = Make(_ => new HttpResponseMessage((HttpStatusCode)status));
-        await Assert.ThrowsAsync<SearchSealUnavailableException>(() => signer.SignAsync(new byte[] { 1, 2, 3 }, Ct));
-        await Assert.ThrowsAsync<SearchSealUnavailableException>(() => signer.GetPublicKeyAsync(KeyName, 1, Ct));
+        var signing = await Assert.ThrowsAsync<SearchSealUnavailableException>(() => signer.SignAsync(new byte[] { 1, 2, 3 }, Ct));
+        var reading = await Assert.ThrowsAsync<SearchSealUnavailableException>(() => signer.GetPublicKeyAsync(KeyName, 1, Ct));
+        // C-235: the provider's answer is a typed status; the throughput diagnostic labels by it, never by the message text.
+        Assert.Equal((int?)status, signing.ProviderStatusCode);
+        Assert.Equal((int?)status, reading.ProviderStatusCode);
+        Assert.Equal(status == 429 ? "THROTTLED" : "UNAVAILABLE", AuthorizationAuthority.Api.Composition.SealThroughputCommand.FailureKind(signing));
+    }
+
+    /// <summary>C-235: the throughput label never reads the message: "429" in a message without a provider status is not throttling.</summary>
+    [Fact]
+    public void TheThroughputFailureLabelUsesTheTypedStatusOnly()
+    {
+        Assert.Equal("UNAVAILABLE", AuthorizationAuthority.Api.Composition.SealThroughputCommand.FailureKind(new SearchSealUnavailableException("no Managed HSM version identifier is configured for seal key version 429")));
+        Assert.Equal("UNAVAILABLE", AuthorizationAuthority.Api.Composition.SealThroughputCommand.FailureKind(new SearchSealUnavailableException("Managed HSM unreachable")));
+        Assert.Equal("THROTTLED", AuthorizationAuthority.Api.Composition.SealThroughputCommand.FailureKind(new SearchSealUnavailableException("throttled") { ProviderStatusCode = 429 }));
+        Assert.Equal("UNAVAILABLE", AuthorizationAuthority.Api.Composition.SealThroughputCommand.FailureKind(new SearchSealUnavailableException("server error") { ProviderStatusCode = 500 }));
     }
 
     [Fact]

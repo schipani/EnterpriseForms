@@ -655,6 +655,10 @@ export const en = {
   "errors.reason.LIMIT_EXCEEDED.FIELD_LIMIT_REACHED": "A form can have at most {maxCount} fields",
   "errors.reason.LIMIT_EXCEEDED.GROUP_LIMIT_REACHED": "A form can have at most {maxCount} repeating groups",
   "errors.reason.LIMIT_EXCEEDED.OPTION_LIMIT_REACHED": "A list can have at most {maxCount} options",
+  "errors.reason.OWNS_RECORDS.OWNS_ACTIVE_RECORDS": {
+    one: "The person directly owns {count} active record; transfer its ownership before disabling the membership",
+    other: "The person directly owns {count} active records; transfer their ownership before disabling the membership",
+  },
   "errors.reason.PRECONDITION_FAILED.NAME_TRANSLATIONS_STALE": "The form name translations changed in the meantime; reload them and try again",
   "errors.reason.PRECONDITION_REQUIRED.NAME_TRANSLATIONS_ETAG_REQUIRED": "Reload the form name translations and try again (the version they are based on is missing)",
   "errors.reason.REASON_REQUIRED.REASON_LENGTH_INVALID": "Give a reason of {minLength} to {maxLength} characters",

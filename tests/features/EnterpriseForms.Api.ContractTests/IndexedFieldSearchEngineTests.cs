@@ -271,7 +271,12 @@ public sealed class IndexedFieldSearchEngineTests
     public async Task QuarantineLimitAndAuthorizationRefusalsNeverFallBack(string code, int status, string expected, string? reason)
     {
         var indexed = new FakeIndexed();
-        indexed.SearchErrors.Enqueue(new AuthorityClientException(code, status, false, code is "SEARCH_FIELD_NOT_ALLOWED" or "SEARCH_OPERATOR_NOT_SUPPORTED" ? "condition 1: the field cannot be searched" : code == "SEARCH_VERIFICATION_LIMIT" ? "results" : null));
+        // C-235: the condition number and the limit kind arrive as the Authority's typed fields; the detail text is never read.
+        indexed.SearchErrors.Enqueue(new AuthorityClientException(code, status, false, code is "SEARCH_FIELD_NOT_ALLOWED" or "SEARCH_OPERATOR_NOT_SUPPORTED" ? "condition 1: the field cannot be searched" : code == "SEARCH_VERIFICATION_LIMIT" ? "items" : null)
+        {
+            ConditionNumber = code is "SEARCH_FIELD_NOT_ALLOWED" or "SEARCH_OPERATOR_NOT_SUPPORTED" ? 1 : null,
+            LimitKind = code == "SEARCH_VERIFICATION_LIMIT" ? "results" : null,
+        });
         var (handler, _, _, observer, v1) = Make(indexed: indexed);
         var failure = await Assert.ThrowsAsync<SearchException>(() => handler.SearchAsync(Context(), Request(), Ct));
         Assert.Equal(expected, failure.ErrorCode);

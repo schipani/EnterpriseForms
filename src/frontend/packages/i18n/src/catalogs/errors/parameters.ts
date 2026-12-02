@@ -137,6 +137,7 @@ export const REASON_PARAMETER_TYPES: Readonly<Record<string, Readonly<Record<str
   "LIMIT_EXCEEDED.FIELD_LIMIT_REACHED": { "maxCount": "number" },
   "LIMIT_EXCEEDED.GROUP_LIMIT_REACHED": { "maxCount": "number" },
   "LIMIT_EXCEEDED.OPTION_LIMIT_REACHED": { "maxCount": "number" },
+  "OWNS_RECORDS.OWNS_ACTIVE_RECORDS": { "count": "number" },
   "REASON_REQUIRED.REASON_LENGTH_INVALID": { "minLength": "number", "maxLength": "number" },
   "RECORD_NOT_EDITABLE.RECORD_STATUS_LOCKED": { "recordStatus": "code" },
   "RESTORE_UNSUPPORTED.SECTION_REMOVED_AND_CHANGED": { "groupKey": "key" },

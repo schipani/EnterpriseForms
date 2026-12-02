@@ -256,9 +256,9 @@ public sealed class FieldSearchIndexedEngine(FieldSearchLimits limits, IIndexedS
 
     private static SearchException MapCommon(AuthorityClientException ex) => ex.ErrorCode switch
     {
-        "SEARCH_FIELD_NOT_ALLOWED" => SearchException.FieldNotAllowed(ConditionNumber(ex.Message)),
-        "SEARCH_OPERATOR_NOT_SUPPORTED" => SearchException.OperatorNotSupported(ConditionNumber(ex.Message)),
-        "SEARCH_VERIFICATION_LIMIT" => SearchException.VerificationLimit(ex.Message is "discoverable" or "items" or "results" or "time" ? ex.Message : "records"),
+        "SEARCH_FIELD_NOT_ALLOWED" => SearchException.FieldNotAllowed(ConditionPosition(ex)),
+        "SEARCH_OPERATOR_NOT_SUPPORTED" => SearchException.OperatorNotSupported(ConditionPosition(ex)),
+        "SEARCH_VERIFICATION_LIMIT" => SearchException.VerificationLimit(ex.LimitKind is "discoverable" or "items" or "results" or "time" ? ex.LimitKind : "records"),
         "SEARCH_SNAPSHOT_CHANGED" => SearchException.SnapshotChanged(),
         "RECORD_QUARANTINED" => SearchException.VerificationUnavailable("RECORD_QUARANTINED", retryable: false),
         "INTEGRITY_QUARANTINE" => SearchException.VerificationUnavailable("RECORD_QUARANTINED", retryable: false), // V1 parity (TrustedScopeVerifier)
@@ -268,19 +268,10 @@ public sealed class FieldSearchIndexedEngine(FieldSearchLimits limits, IIndexedS
         _ => SearchException.VerificationUnavailable("AUTHORITY_UNAVAILABLE", retryable: ex.HttpStatusCode >= 500 || ex.Retryable),
     };
 
-    /// <summary>"condition N: …" → N (1 when absent); only the position is ever echoed, never a value.</summary>
-    private static int ConditionNumber(string detail)
-    {
-        const string Prefix = "condition ";
-        if (detail.StartsWith(Prefix, StringComparison.Ordinal))
-        {
-            var end = detail.IndexOf(':', Prefix.Length);
-            if (end > Prefix.Length && int.TryParse(detail.AsSpan(Prefix.Length, end - Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= FieldSearchLimits.ApprovedMaximumConditions)
-            {
-                return n;
-            }
-        }
-
-        return 1;
-    }
+    /// <summary>
+    /// C-235: the Authority's structured condition position (<c>condition_number</c>), 1 when absent or out of range; the detail text is
+    /// never parsed. Only the position is ever echoed, never a value. The refusal itself is decided by the error code.
+    /// </summary>
+    private static int ConditionPosition(AuthorityClientException ex) =>
+        ex.ConditionNumber is { } n && n is >= 1 and <= FieldSearchLimits.ApprovedMaximumConditions ? n : 1;
 }

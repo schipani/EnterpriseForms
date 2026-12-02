@@ -1018,7 +1018,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                 var readable = !result.Verified ? [] : result.IsCompleteProjection ? result.AuthorizedItems : result.ReadableItems ?? [];
                 results.Add(new BatchVerificationResult(item.FormRecordId, result.Verified, result.FailureReasonCode, result.CommittedContentRevision, result.CommittedOperationId, result.IsCompleteProjection, readable));
             }
-            catch (AuthorityException ex) when (ex.ErrorCode is AuthorityErrorCodes.NotFound or AuthorityErrorCodes.IntegrityQuarantine || (ex.ErrorCode == AuthorityErrorCodes.AuthorityNotReady && ex.Message == "AwaitingArchive") || (ex.ErrorCode == AuthorityErrorCodes.KeyUnavailable && !ex.Retryable))
+            catch (AuthorityException ex) when (ex.ErrorCode is AuthorityErrorCodes.NotFound or AuthorityErrorCodes.IntegrityQuarantine || (ex.ErrorCode == AuthorityErrorCodes.AuthorityNotReady && ex.NotReadyReason == AuthorityNotReadyReasons.AwaitingArchive) || (ex.ErrorCode == AuthorityErrorCodes.KeyUnavailable && !ex.Retryable))
             {
                 var code = ex.ErrorCode switch
                 {
@@ -1282,7 +1282,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         var checkpointJournal = await FindContentJournalForHeadAsync(scope, state.OrganizationId, head, cancellationToken).ConfigureAwait(false);
         if (!await ContentCheckpointReceipts.IsDeliveredAsync(scope, head, checkpointJournal, cancellationToken).ConfigureAwait(false))
         {
-            throw AuthorityException.NotReady("AwaitingArchive"); // E-7: trusted receipt, not the row state
+            throw AuthorityException.AwaitingArchive(); // E-7: trusted receipt, not the row state (C-235: typed reason)
         }
 
         // Target manifest: the current head, or (historic document versions) the accepted manifest of an earlier operation of the

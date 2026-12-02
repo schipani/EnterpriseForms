@@ -122,12 +122,12 @@ public sealed class VaultTransitSearchSealSigner(IHttpClientFactory httpClientFa
             using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                throw new SearchSealUnavailableException("the Vault seal key does not exist");
+                throw new SearchSealUnavailableException("the Vault seal key does not exist") { ProviderStatusCode = 404 };
             }
 
             if (!response.IsSuccessStatusCode)
             {
-                throw new SearchSealUnavailableException($"Vault returned {(int)response.StatusCode} for the seal key");
+                throw new SearchSealUnavailableException($"Vault returned {(int)response.StatusCode} for the seal key") { ProviderStatusCode = (int)response.StatusCode };
             }
 
             return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), cancellationToken: cancellationToken).ConfigureAwait(false);

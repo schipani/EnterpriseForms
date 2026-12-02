@@ -248,6 +248,41 @@ public sealed class MembershipAdministrationTests : IDisposable
         Assert.Equal(AuthorityErrorCodes.MembershipStateConflict, await RefusedAsync(() => RoleAsync(OwnerA, Member, OrganizationRoleNames.Designer, grant: true)));
     }
 
+    /// <summary>
+    /// C-235: the owned-record count is a count of the person's directly owned active records only (not team-owned, not revoked), and
+    /// it is computed only for an enabled owner allowed to administer the member: a non-owner is refused first, without the count.
+    /// </summary>
+    [Fact]
+    public async Task TheOwnedRecordCountCountsDirectActiveRecordsAndOnlyAnOwnerReceivesIt()
+    {
+        var owned = Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7()).ToList();
+        var revoked = Guid.CreateVersion7();
+        var teamOwned = Guid.CreateVersion7();
+        foreach (var id in owned.Append(revoked).Append(teamOwned))
+        {
+            store.Resources.Add(new AuthorityResource { AuthorityResourceId = Guid.CreateVersion7(), OrganizationId = Org, ResourceTypeName = ResourceTypeNames.FormRecord, ResourceEntityId = id, ResourceLifecycleState = id == revoked ? ResourceLifecycleStates.Revoked : ResourceLifecycleStates.Active });
+        }
+
+        foreach (var id in owned.Append(revoked))
+        {
+            store.Edges.Add(Edge(ResourceTypeNames.FormRecord, id, "owner", Member));
+        }
+
+        var teamEdge = Edge(ResourceTypeNames.FormRecord, teamOwned, "owner", Team); // owned through a team, not directly: not counted
+        teamEdge.SubjectTypeName = ResourceTypeNames.Team;
+        teamEdge.SubjectRelationName = "member";
+        store.Edges.Add(teamEdge);
+
+        var byDesigner = await Assert.ThrowsAsync<AuthorityException>(() => MembershipAsync(Designer, Member, enable: false));
+        Assert.NotEqual(AuthorityErrorCodes.OwnsRecords, byDesigner.ErrorCode);
+        Assert.Null(byDesigner.OwnedRecordCount);
+
+        var byOwner = await Assert.ThrowsAsync<AuthorityException>(() => MembershipAsync(OwnerA, Member, enable: false));
+        Assert.Equal(AuthorityErrorCodes.OwnsRecords, byOwner.ErrorCode);
+        Assert.Equal(3, byOwner.OwnedRecordCount);
+        Assert.True(Binding(Member).IdentityBindingEnabled);
+    }
+
     [Fact]
     public async Task DisablingIsRefusedWhileThePersonDirectlyOwnsActiveRecords()
     {
@@ -261,6 +296,7 @@ public sealed class MembershipAdministrationTests : IDisposable
         store.Edges.Add(Edge(ResourceTypeNames.FormRecord, record, "owner", Member));
         var ex = await Assert.ThrowsAsync<AuthorityException>(() => MembershipAsync(OwnerA, Member, enable: false));
         Assert.Equal(AuthorityErrorCodes.OwnsRecords, ex.ErrorCode);
+        Assert.Equal(1, ex.OwnedRecordCount); // C-235: the structured count (the detail text is a diagnostic only)
         Assert.Contains("1 active record", ex.Detail, StringComparison.Ordinal);
         Assert.True(Binding(Member).IdentityBindingEnabled);
         store.Resources.Single(r => r.ResourceEntityId == record).ResourceLifecycleState = ResourceLifecycleStates.Revoked;

@@ -25,4 +25,11 @@ public interface ISearchSealSigner
 }
 
 /// <summary>Thrown when the seal signer cannot sign or answer; the commit that needed it fails closed.</summary>
-public sealed class SearchSealUnavailableException(string detail, Exception? inner = null) : Exception(detail, inner);
+public sealed class SearchSealUnavailableException(string detail, Exception? inner = null) : Exception(detail, inner)
+{
+    /// <summary>
+    /// C-235: the HTTP status the signing provider answered (for example 429 when it throttled), when it answered one; null for
+    /// transport failures, malformed answers and local refusals. Diagnostics read this, never the message text.
+    /// </summary>
+    public int? ProviderStatusCode { get; init; }
+}

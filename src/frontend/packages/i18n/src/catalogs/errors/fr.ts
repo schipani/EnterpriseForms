@@ -652,6 +652,10 @@ export const fr = {
   "errors.reason.LIMIT_EXCEEDED.FIELD_LIMIT_REACHED": "Un formulaire peut avoir au plus {maxCount} champs",
   "errors.reason.LIMIT_EXCEEDED.GROUP_LIMIT_REACHED": "Un formulaire peut avoir au plus {maxCount} groupes répétitifs",
   "errors.reason.LIMIT_EXCEEDED.OPTION_LIMIT_REACHED": "Une liste peut avoir au plus {maxCount} options",
+  "errors.reason.OWNS_RECORDS.OWNS_ACTIVE_RECORDS": {
+    one: "La personne est directement propriétaire de {count} fiche active ; transférez-en la propriété avant de désactiver l'adhésion",
+    other: "La personne est directement propriétaire de {count} fiches actives ; transférez-en la propriété avant de désactiver l'adhésion",
+  },
   "errors.reason.PRECONDITION_FAILED.NAME_TRANSLATIONS_STALE": "Les traductions du nom du formulaire ont changé entre-temps ; rechargez-les et réessayez",
   "errors.reason.PRECONDITION_REQUIRED.NAME_TRANSLATIONS_ETAG_REQUIRED": "Rechargez les traductions du nom du formulaire et réessayez (la version sur laquelle elles reposent est manquante)",
   "errors.reason.REASON_REQUIRED.REASON_LENGTH_INVALID": "Indiquez un motif de {minLength} à {maxLength} caractères",

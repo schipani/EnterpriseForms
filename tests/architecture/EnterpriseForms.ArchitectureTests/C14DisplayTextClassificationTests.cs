@@ -19,9 +19,9 @@ namespace EnterpriseForms.ArchitectureTests;
 /// code in this API) and character-level input validation (<c>Contains('&lt;')</c>) are not findings.
 /// </para>
 /// <para>
-/// Every remaining line is listed in <see cref="Allowlist"/> with its reason: either <b>Justified</b> (not display text, or not a
-/// classification) or <b>OpenFinding</b> (a real classification by message text that needs a contract change beyond this test lane; reported,
-/// kept visible here, and to be removed when fixed). A new finding fails the build; an allowlist entry that no longer matches fails too, so
+/// Every remaining line is listed in <see cref="Allowlist"/> with its reason as <b>Justified</b> (not display text, or not a
+/// classification). The <b>OpenFinding</b> verdict (a real classification by message text, kept visible until fixed) has no entries since
+/// C-235, and a test keeps it at zero. A new finding fails the build; an allowlist entry that no longer matches fails too, so
 /// the list cannot silently go stale.
 /// </para>
 /// </summary>
@@ -67,17 +67,9 @@ public sealed partial class C14DisplayTextClassificationTests
         new("src/authority/AuthorizationAuthority.Application/Features/Journal/Recovery/DPlusRecoveryLedger.cs", "view.Statement.StopSetSha256Hex",
             Verdict.Justified, "Statement is a structured recovery statement object; the comparison is of two SHA-256 digests."),
 
-        // ---- OpenFinding: a real classification by message text; needs a typed field in a contract (reported, not fixed in C14) ----
-        new("src/backend/EnterpriseForms.Application/Features/Search/FieldSearch/FieldSearchIndexedEngine.cs", "SearchException.FieldNotAllowed(ConditionNumber(ex.Message))",
-            Verdict.OpenFinding, "Parses the condition number out of the Authority's problem detail text (\"condition N: …\"); needs a structured condition number in the Authority's indexed-search problem. The error itself is classified by ErrorCode."),
-        new("src/backend/EnterpriseForms.Application/Features/Search/FieldSearch/FieldSearchIndexedEngine.cs", "SearchException.OperatorNotSupported(ConditionNumber(ex.Message))",
-            Verdict.OpenFinding, "As above (condition number parsed from the Authority's detail text)."),
-        new("src/backend/EnterpriseForms.Application/Features/Search/FieldSearch/FieldSearchIndexedEngine.cs", "ex.Message is \"discoverable\" or \"items\" or \"results\" or \"time\" ? ex.Message : \"records\"",
-            Verdict.OpenFinding, "The verification limit kind is read from the Authority's detail text (a code-valued token today); needs a structured limit_kind in the Authority's problem. An unknown text falls back to \"records\" (fail-safe), never to a broader result."),
-        new("src/authority/AuthorizationAuthority.Application/Features/Content/ContentService.cs", "ex.Message == \"AwaitingArchive\"",
-            Verdict.OpenFinding, "AuthorityException.NotReady(\"AwaitingArchive\") carries a sub-code in the message channel and the batch verifier matches it; a code-valued token, not localized text, but it should be a typed reason on the exception."),
-        new("src/authority/AuthorizationAuthority.Api/Composition/SealThroughputCommand.cs", "ex.Message.Contains(\"429\", StringComparison.Ordinal) ? \"THROTTLED\" : \"UNAVAILABLE\"",
-            Verdict.OpenFinding, "Operator-only throughput diagnostic (not a request path): labels a counter as THROTTLED when the seal signer's message mentions HTTP 429; should use a typed status on SearchSealUnavailableException."),
+        // ---- OpenFinding: none. C-235 replaced the last three (indexed-search condition number and limit kind, the Authority's
+        // AwaitingArchive sub-reason, the seal throughput 429 label) by typed fields; CI keeps the open-finding count at zero
+        // (AllowlistHasNoOpenFindings). ----
     ];
 
     private static readonly Regex[] Patterns =
@@ -150,6 +142,11 @@ public sealed partial class C14DisplayTextClassificationTests
             "Decide by a stable code, a typed flag or a structured value instead; if the text is provably not display text, add an allowlist entry with its reason.\n"
             + string.Join("\n", unexpected));
     }
+
+    /// <summary>C-235: no known classification by display text remains; a new one is fixed, never allowlisted as open.</summary>
+    [Fact]
+    public void AllowlistHasNoOpenFindings() =>
+        Assert.DoesNotContain(Allowlist, a => a.Verdict == Verdict.OpenFinding);
 
     [Fact]
     public void EveryAllowlistEntryStillMatchesExactlyOneFinding()

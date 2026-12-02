@@ -132,7 +132,7 @@ public static class IndexedSearchPredicates
 
             if (c.Operator is null || !IndexedSearchVocabulary.AppliesTo(c.ValueType, c.Operator))
             {
-                throw new AuthorityException(IndexedSearchErrorCodes.OperatorNotSupported, 422, false, $"condition {number}: operator not supported");
+                throw new AuthorityException(IndexedSearchErrorCodes.OperatorNotSupported, 422, false, $"condition {number}: operator not supported") { ConditionNumber = number };
             }
 
             if (IndexedSearchVocabulary.IsNullary(c.Operator))
