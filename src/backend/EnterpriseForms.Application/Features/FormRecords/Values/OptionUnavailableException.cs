@@ -51,13 +51,16 @@ public sealed class OptionUnavailableException : BusinessException
         UnavailableOptions = unavailableOptions;
         FieldKeys = unavailableOptions.Select(o => o.FieldPath).Distinct(StringComparer.Ordinal).ToList();
         var causes = unavailableOptions.Select(o => o.Cause).Distinct(StringComparer.Ordinal).ToList();
-        Reason = causes.Count != 1 ? null : causes[0] switch
-        {
-            OptionUnavailableCauses.DisabledByOrganization => ErrorReason.Of("DISABLED_BY_ORGANIZATION"),
-            OptionUnavailableCauses.IncompatibleWithParent => ErrorReason.Of("INCOMPATIBLE_WITH_PARENT"),
-            _ => ErrorReason.Of("DESIGNER_DEACTIVATED"),
-        };
+        Reason = causes.Count != 1 ? null : ReasonFor(causes[0]);
     }
+
+    /// <summary>The problem's reason for one cause (the C14b <c>ORGANIZATION_OPTION_DISABLED</c> reason rows).</summary>
+    public static ErrorReason ReasonFor(string cause) => cause switch
+    {
+        OptionUnavailableCauses.DisabledByOrganization => ErrorReason.Of("DISABLED_BY_ORGANIZATION"),
+        OptionUnavailableCauses.IncompatibleWithParent => ErrorReason.Of("INCOMPATIBLE_WITH_PARENT"),
+        _ => ErrorReason.Of("DESIGNER_DEACTIVATED"),
+    };
 
     public IReadOnlyList<UnavailableOptionReference> UnavailableOptions { get; }
 

@@ -324,7 +324,8 @@ public static class FieldValueCodec
 
         if (requireAvailable is not null && requireAvailable.StatusOf(option) is var status && status != Domain.Features.Organizations.CatalogAvailabilityStatus.Available)
         {
-            throw new OptionUnavailableException([UnavailableOptionReference.For(field.FieldKey, option, status)]);
+            // OPT-4G1 shape unchanged (code and field key of the caller's own submission); Phase C14b adds the cause as the reason.
+            throw new BusinessException(OptionUnavailableException.Code, 422, $"option '{value}' of field '{field.FieldKey}' is no longer available") { FieldKeys = [field.FieldKey], Reason = OptionUnavailableException.ReasonFor(OptionUnavailableCauseCodes.Of(status)) };
         }
 
         return option.FieldOptionId;

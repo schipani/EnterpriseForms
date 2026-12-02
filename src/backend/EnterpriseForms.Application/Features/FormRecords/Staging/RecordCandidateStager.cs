@@ -2,6 +2,7 @@ using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.FormRecords.Integrity;
+using EnterpriseForms.Application.Features.FormRecords.Values;
 using EnterpriseForms.Domain.Features.FormRecords;
 
 namespace EnterpriseForms.Application.Features.FormRecords.Staging;
@@ -124,11 +125,11 @@ public sealed class RecordCandidateStager(IBusinessStore store, IAuthorizationAu
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == OrganizationCatalogErrorCodes.PolicyChanged)
         {
-            throw new BusinessException(Values.CatalogPolicyCodes.PolicyChanged, 409, "your organization changed its available options while this was being saved; review and try again");
+            throw new BusinessException(CatalogPolicyCodes.PolicyChanged, 409, "your organization changed its available options while this was being saved; review and try again");
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode is OrganizationCatalogErrorCodes.RecoveryBlocked or OrganizationCatalogErrorCodes.HeadMissing)
         {
-            throw new BusinessException(Values.CatalogPolicyCodes.IntegrityUnverified, 503, "an organization catalogue this change depends on could not be verified; nothing was changed");
+            throw new BusinessException(CatalogPolicyCodes.IntegrityUnverified, 503, "an organization catalogue this change depends on could not be verified; nothing was changed");
         }
     }
 
