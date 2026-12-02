@@ -62,6 +62,15 @@ public interface IOrganizationCatalogueStore
     /// <summary>Every form of the organization that has a current published version, with its live field options (bounded by the organization's form count).</summary>
     Task<IReadOnlyList<PublishedOptionForm>> LoadPublishedOptionFormsAsync(Guid organizationId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Phase C14b (§3.8 impact counts, organization administration data): per stored natural key (IANA zone id, date or number preset key,
+    /// language code), how many members of the organization hold it as an <c>Explicit</c> preference of <paramref name="catalogTypeKey"/>
+    /// (TIME_ZONE, DATE_FORMAT, NUMBER_FORMAT or LANGUAGE; other types are never preferences). Counts only; no user is named. Null when not
+    /// supported by the store (the counts are then not reported).
+    /// </summary>
+    Task<IReadOnlyDictionary<string, int>?> CountExplicitPreferencesAsync(Guid organizationId, string catalogTypeKey, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<string, int>?>(null);
+
     /// <summary>Changes of the organization still in state <c>Staged</c> (recovery input).</summary>
     Task<IReadOnlyList<OrganizationCatalogChange>> FindStagedChangesAsync(Guid organizationId, CancellationToken cancellationToken);
 

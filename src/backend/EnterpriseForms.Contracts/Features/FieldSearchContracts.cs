@@ -18,7 +18,8 @@ public sealed record FieldSearchCapabilitiesResponse(
     string ConditionJoin,
     IReadOnlyList<FieldSearchCapabilityField> Fields,
     IReadOnlyList<FieldSearchNotSearchableField> NotSearchableFields,
-    long? PolicyRevision);
+    long? PolicyRevision,
+    bool? IncludesUnavailableOptions = null);
 
 /// <summary>
 /// One searchable field: its value type, the operators the server allows for it, and (Option) the selectable option ids.
@@ -35,7 +36,13 @@ public sealed record FieldSearchCapabilityField(
     int? MaximumTextLength,
     bool InCurrentVersion = true);
 
-public sealed record FieldSearchOptionChoice(Guid FieldOptionId, string DisplayText);
+/// <summary>
+/// One selectable option of a searchable dropdown field. Phase C14b (OD-C14b-5 A): <c>AvailabilityStatus</c> is the option's current
+/// availability (<c>OptionAvailabilityStatuses</c>); a search builder shows options that are not <c>Available</c> in a separate "No longer
+/// available" group, for finding records that hold them (no new value is chosen). Null when the organization's option catalogue could not
+/// be verified. With <c>includeUnavailable=false</c> only available options are listed (<c>IncludesUnavailableOptions</c> false; true when every option is listed; null only from servers before C14b).
+/// </summary>
+public sealed record FieldSearchOptionChoice(Guid FieldOptionId, string DisplayText, string? AvailabilityStatus = null);
 
 /// <summary>A field the caller may know about but cannot search; <c>ReasonCode</c> is <c>ENCRYPTED</c> or <c>NOT_APPROVED</c>.</summary>
 public sealed record FieldSearchNotSearchableField(Guid FieldDefinitionId, string DisplayLabel, string ReasonCode);

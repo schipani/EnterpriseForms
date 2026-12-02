@@ -175,7 +175,10 @@ public sealed class PhaseC7FieldSearchTests
         // against the Authority catalogue); names come from the display port. Nothing that queries business records.
         Assert.Equal([typeof(FieldSearchLimits), typeof(IFieldSearchPolicyAuthority), typeof(Application.Features.Search.Verification.TrustedScopeVerifier), typeof(FieldSearchAdmission),
             typeof(IAuthorizationAuthorityClient), typeof(IOpaqueCursorProtector), typeof(Application.Features.FormRecords.Ports.IRecordDisplayDirectory), typeof(TimeProvider), typeof(FieldSearchShadowComparer),
-            typeof(FieldSearchIndexedEngine), typeof(IFieldSearchEngineObserver), typeof(FieldSearchRetryPolicy)], parameters);
+            typeof(FieldSearchIndexedEngine), typeof(IFieldSearchEngineObserver), typeof(FieldSearchRetryPolicy),
+            // Phase C14b (OD-C14b-5 A): the FormRecords availability port reads option definitions and the organization's catalogue state
+            // for the option ids the Authority's capabilities already list - form metadata only, never a record or a value.
+            typeof(Application.Features.FormRecords.Ports.IFieldOptionAvailabilityReader)], parameters);
         Assert.DoesNotContain(parameters, p => p.Namespace == "EnterpriseForms.Application.Common.Persistence");
         // IX-3: the Shadow comparer (optional) reaches only the Authority's indexed query; it reads no business record either.
         var shadow = typeof(FieldSearchShadowComparer).GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToList();

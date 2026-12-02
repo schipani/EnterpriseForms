@@ -85,6 +85,24 @@ public static class RecordAvailabilityProjection
             : availability.UnverifiedTypes(CatalogTypeKeys.FieldOption, CatalogTypeKeys.ListOption);
     }
 
+    /// <summary>
+    /// One option of a field inside the caller's projection with its current availability (status and cause), or without either when the
+    /// option heads could not be verified (m3) or no organization availability applies (fixtures).
+    /// </summary>
+    public static FieldOptionResponse Option(FieldOption option, OptionAvailability availability)
+    {
+        ArgumentNullException.ThrowIfNull(option);
+        ArgumentNullException.ThrowIfNull(availability);
+        var response = new FieldOptionResponse(option.FieldOptionId, option.OptionKey, option.OptionDisplayText, option.OptionSortOrder, option.IsActive);
+        if (!availability.IsOrganizationScoped || !availability.IsReadable(CatalogTypeKeys.FieldOption) || !availability.IsReadable(CatalogTypeKeys.ListOption))
+        {
+            return response;
+        }
+
+        var status = availability.StatusOf(option);
+        return response with { AvailabilityStatus = Wire(status), UnavailableCause = status == CatalogAvailabilityStatus.Available ? null : OptionUnavailableCauseCodes.Of(status) };
+    }
+
     /// <summary>The wire value of a status (<c>OptionAvailabilityStatuses</c>).</summary>
     public static string Wire(CatalogAvailabilityStatus status) => status switch
     {

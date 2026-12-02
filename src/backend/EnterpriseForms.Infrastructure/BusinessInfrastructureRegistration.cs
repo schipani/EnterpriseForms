@@ -64,6 +64,8 @@ public static class BusinessInfrastructureRegistration
         // through this port, over the Organizations feature's effective-availability provider (fails closed when it is not registered).
         services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.Values.IOptionAvailabilitySource>(sp => new EnterpriseForms.Application.Features.FormRecords.Values.OrganizationOptionAvailabilitySource(
             sp.GetRequiredService<EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions.IOrganizationCatalogAvailabilityProvider>()));
+        // Phase C14b (OD-C14b-5 A): field search reads option availability through this FormRecords port (statuses of the options it holds only).
+        services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.Ports.IFieldOptionAvailabilityReader, EnterpriseForms.Application.Features.FormRecords.Ports.FieldOptionAvailabilityReader>();
         services.AddSingleton<ISecurityAdministratorAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IAuditAccessAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-2 (AC-8.3)
         services.AddSingleton<ISecurityCommandTimelineAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-3 (AC-8.2)

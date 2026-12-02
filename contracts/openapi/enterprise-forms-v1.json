@@ -7579,6 +7579,13 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "includeUnavailable",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14470,6 +14477,18 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "availabilityStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unavailableCause": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -15318,6 +15337,12 @@
               "string"
             ],
             "format": "int64"
+          },
+          "includesUnavailableOptions": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -15517,6 +15542,12 @@
           },
           "displayText": {
             "type": "string"
+          },
+          "availabilityStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -18272,6 +18303,18 @@
             ],
             "format": "int32",
             "default": 0
+          },
+          "isListEnabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "listScopeName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

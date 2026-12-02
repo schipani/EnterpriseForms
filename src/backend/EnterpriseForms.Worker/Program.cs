@@ -46,6 +46,8 @@ public sealed class Program
         builder.Services.AddSingleton(reconciliationOptions);
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Teams.MembershipReconciliation.TeamMembershipReconciliationService>();
         builder.Services.AddHostedService<EnterpriseForms.Worker.Features.Teams.TeamMembershipReconciliationWorker>();
+        // Phase C14b (WP-0 §3.7.4, §3.7.6, CM-2): catalogue bootstrap, finalize and abandon run here only, under the worker's Authority workload identity.
+        builder.Services.AddHostedService<EnterpriseForms.Worker.Features.Organizations.CatalogueRecoveryWorker>();
         builder.Build().Run();
     }
 }

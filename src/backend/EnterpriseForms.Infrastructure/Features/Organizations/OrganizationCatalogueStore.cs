@@ -58,6 +58,29 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
         return await FieldOptionFactsAsync(context, organizationId, fieldOptionIds, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<string, int>?> CountExplicitPreferencesAsync(Guid organizationId, string catalogTypeKey, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var preferences = context.Set<Domain.Features.UserPreferences.UserPreference>().AsNoTracking().Where(p => p.TenantId == organizationId);
+        const string Explicit = "Explicit";
+        var keys = catalogTypeKey switch
+        {
+            Domain.Features.Organizations.CatalogTypeKeys.TimeZone => preferences.Where(p => p.TimeZonePreferenceMode == Explicit).Select(p => p.IanaTimeZoneId),
+            Domain.Features.Organizations.CatalogTypeKeys.DateFormat => preferences.Where(p => p.DateFormatPreferenceMode == Explicit).Select(p => p.DateFormatPresetKey),
+            Domain.Features.Organizations.CatalogTypeKeys.NumberFormat => preferences.Where(p => p.NumberFormatPreferenceMode == Explicit).Select(p => p.NumberFormatPresetKey),
+            Domain.Features.Organizations.CatalogTypeKeys.Language => preferences.Where(p => p.LanguagePreferenceMode == Explicit).Select(p => p.LanguageCode),
+            _ => null,
+        };
+        if (keys is null)
+        {
+            return null;
+        }
+
+        var counts = await keys.Where(k => k != null).GroupBy(k => k!).Select(g => new { Key = g.Key, Count = g.Count() }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return counts.ToDictionary(c => c.Key, c => c.Count, StringComparer.Ordinal);
+    }
+
     public async Task<IReadOnlyList<PublishedOptionForm>> LoadPublishedOptionFormsAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
