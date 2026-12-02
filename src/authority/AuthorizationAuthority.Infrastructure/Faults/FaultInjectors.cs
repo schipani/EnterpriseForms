@@ -10,6 +10,17 @@ public sealed class FaultInjectionOptions
     public bool Enabled { get; set; }
 }
 
+/// <summary>
+/// The gate of the operator fault-injection routes: honoured only when the Testing-only crash injector is composed and the Authority host
+/// runs in the Testing environment (Development, Staging and Production refuse), and only for a fault name of <see cref="AuthorizationAuthority.Contracts.V1.FaultNames.Accepted"/>.
+/// </summary>
+public static class FaultInjectionGate
+{
+    public static bool Enabled(bool injectorComposed, string environmentName) => injectorComposed && string.Equals(environmentName, "Testing", StringComparison.Ordinal);
+
+    public static bool Accepts(string? faultName) => faultName is not null && AuthorizationAuthority.Contracts.V1.FaultNames.Accepted.Contains(faultName);
+}
+
 public sealed class NoOpFaultInjector : IFaultInjector
 {
     public void CrashIfArmed(string faultName)
