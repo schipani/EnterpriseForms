@@ -19,12 +19,16 @@ async function ok(response: APIResponse): Promise<Json> {
   return (await response.json()) as Json;
 }
 
+const newIdempotencyKey = () => `e2e-history-${run}-${Math.random().toString(36).slice(2)}`;
+
 async function apiAs(page: Page) {
   const session = (await (await page.request.get("/api/v1/session")).json()) as { csrfToken: string };
-  const headers = () => ({ "X-CSRF-Token": session.csrfToken, "Idempotency-Key": `e2e-history-${run}-${Math.random().toString(36).slice(2)}` });
+  const headers = (idempotencyKey: string = newIdempotencyKey()) => ({ "X-CSRF-Token": session.csrfToken, "Idempotency-Key": idempotencyKey });
   return {
     get: async (path: string) => ok(await page.request.get(path)),
     post: async (path: string, data: unknown) => ok(await page.request.post(path, { data, headers: headers() })),
+    /** The raw response of a POST under a caller-chosen Idempotency-Key (a retried command keeps its key). */
+    postWithKey: (path: string, data: unknown, idempotencyKey: string) => page.request.post(path, { data, headers: headers(idempotencyKey) }),
     put: async (path: string, data: unknown) => ok(await page.request.put(path, { data, headers: headers() })),
     patch: async (path: string, data: unknown) => ok(await page.request.patch(path, { data, headers: headers() })),
   };
@@ -79,9 +83,16 @@ test.describe("Phase C6 M2 record history", () => {
     await expect.poll(() => revisionOf(owner, recordId), { timeout: 60_000 }).toBe(2);
     await owner.post(`/api/v1/form-records/${recordId}/submit`, { expectedContentRevision: 2, expectedStatus: "Draft" });
     // Phase C10 made a share a human share command that needs the step-up (the development-only stand-in here, as the share dialog sends).
-    // The record's content commit may still be settling, so the share is retried until the Authority accepts it.
+    // The record's content commit may still be settling, so the share is retried until the Authority accepts it. One Idempotency-Key
+    // per share: an ambiguous outcome (5xx, a network error, 202 pending) is retried with the same key, so a command the Authority
+    // already accepted is replayed and never created twice; only a refusal (4xx), which commits nothing, is retried under a new key.
+    let shareKey = newIdempotencyKey();
     await expect(async () => {
-      await owner.post(`/api/v1/form-records/${recordId}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["case_title"], useDevelopmentStepUp: true });
+      const response = await owner.postWithKey(`/api/v1/form-records/${recordId}/shares`, { recipientUserId: clerkId, recipientTeamId: null, recipientRole: "Reader", fieldKeys: ["case_title"], useDevelopmentStepUp: true }, shareKey);
+      if (response.status() >= 400 && response.status() < 500) {
+        shareKey = newIdempotencyKey();
+      }
+      expect(response.status(), `${response.url()} → ${response.status()}: ${await response.text()}`).toBe(201);
     }).toPass({ timeout: 60_000 });
     await publish([field(title, "Case title", true)], 1); // Legacy code leaves the form
     await signOut(page);
