@@ -2098,6 +2098,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<string>("ReferenceListDependenciesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("reference_list_dependencies_json");
+
                     b.Property<string>("ResolutionReasonCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")

@@ -209,6 +209,10 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
                 CommandStateName = OrganizationCatalogCommandStates.Prepared,
                 ValidatedHeadRevisionsJson = CanonicalJson.Serialize(expected.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => new CatalogPolicyFenceEntry(e.Key, e.Value)).ToList()),
                 CommandReasonText = request.ChangeReason,
+                ReferenceListDependenciesJson = request.ReferenceListDependencies is { Count: > 0 } references
+                    ? CanonicalJson.Serialize(references.Where(r => r is not null).Select(r => new ReferenceListDependency(r.ParentOptionListItemId, r.ChildOptionListItemId))
+                        .Distinct().OrderBy(r => r.ParentOptionListItemId.ToString("D"), StringComparer.Ordinal).ThenBy(r => r.ChildOptionListItemId.ToString("D"), StringComparer.Ordinal).ToList())
+                    : null,
                 CorrelationIdentifier = correlationId,
                 CommandPreparedOn = now,
                 CommandExpiresOn = now.Add(PreparedLifetime),
@@ -322,7 +326,10 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             var graph = new DesiredStateGraph(await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false));
             var committed = await CommittedBodiesAsync(scope, heads, cancellationToken).ConfigureAwait(false);
             await AuthorizeAsync(scope, state.OrganizationId, graph, command.ActorAuthorityUserId ?? Guid.Empty, committed, candidates, cancellationToken).ConfigureAwait(false);
-            RequireInvariants(heads, committed, candidates);
+            // Review m-12 (backend review): the cycle check at Commit spans the then-committed organization dependencies and the global
+            // edges the command was prepared with.
+            var references = command.ReferenceListDependenciesJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<List<ReferenceListDependency>>(command.ReferenceListDependenciesJson, CanonicalJson.Options);
+            RequireInvariants(heads, committed, candidates, references);
         }
         catch (AuthorityException refused)
         {
