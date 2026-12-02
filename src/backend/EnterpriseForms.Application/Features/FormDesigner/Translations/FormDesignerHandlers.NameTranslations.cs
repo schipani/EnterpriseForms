@@ -207,7 +207,9 @@ public sealed partial class FormDesignerHandlers
     /// <summary>
     /// Validation before any Authority or store access: the ten languages, each listed once; the name follows the form-name rule (trimmed,
     /// 1-200 characters, no control characters) and the description the description limit (2 000; line breaks and tabs allowed); both
-    /// NFC, without <c>&lt;</c>, bidirectional controls or other format characters except ZWNJ/ZWJ (WP-0 §3.4 rules).
+    /// NFC, without bidirectional controls or other format characters except ZWNJ/ZWJ (WP-0 §3.4 rules). Like the source name and
+    /// description, a translation may contain <c>&lt;</c> and <c>&gt;</c> (R-BF-10, owner disposition 2026-12-01: preserve and escape;
+    /// rendered as text on every surface).
     /// </summary>
     private static List<NameTranslationEntry> ValidateNameTranslationRequest(ReplaceFormNameTranslationsRequest request)
     {
@@ -249,7 +251,7 @@ public sealed partial class FormDesignerHandlers
         var name = FormDefinitionNameRules.Normalize(Nfc(text, languageCode));
         if (name is null || !PlainText(name, allowLineBreaks: false))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, "a translated form name is required (max 200, no markup, control, bidirectional or other format characters except ZWNJ/ZWJ)") { Reason = ErrorReason.Of("TRANSLATED_NAME_INVALID").Code("languageCode", languageCode).Number("maxLength", FormDefinitionNameRules.MaximumLength), FieldKeys = [languageCode] };
+            throw new BusinessException("INVALID_REQUEST", 422, "a translated form name is required (max 200, no control, bidirectional or other format characters except ZWNJ/ZWJ)") { Reason = ErrorReason.Of("TRANSLATED_NAME_INVALID").Code("languageCode", languageCode).Number("maxLength", FormDefinitionNameRules.MaximumLength), FieldKeys = [languageCode] };
         }
 
         return name;
@@ -265,7 +267,7 @@ public sealed partial class FormDesignerHandlers
 
         if (description.Length > MaximumDescriptionLength || !PlainText(description, allowLineBreaks: true))
         {
-            throw new BusinessException("INVALID_REQUEST", 422, $"a translated form description has at most {MaximumDescriptionLength} characters and no markup, control, bidirectional or other format characters except ZWNJ/ZWJ") { Reason = ErrorReason.Of("TRANSLATED_DESCRIPTION_INVALID").Code("languageCode", languageCode).Number("maxLength", MaximumDescriptionLength), FieldKeys = [languageCode] };
+            throw new BusinessException("INVALID_REQUEST", 422, $"a translated form description has at most {MaximumDescriptionLength} characters and no control, bidirectional or other format characters except ZWNJ/ZWJ") { Reason = ErrorReason.Of("TRANSLATED_DESCRIPTION_INVALID").Code("languageCode", languageCode).Number("maxLength", MaximumDescriptionLength), FieldKeys = [languageCode] };
         }
 
         return description;
@@ -288,11 +290,16 @@ public sealed partial class FormDesignerHandlers
         }
     }
 
+    /// <summary>
+    /// The character rules of a translated name or description: valid Unicode, no control character (line breaks and tabs only where
+    /// <paramref name="allowLineBreaks"/>), no format character except ZWNJ/ZWJ. <c>&lt;</c> and <c>&gt;</c> are allowed, as in the source
+    /// name and description (R-BF-10).
+    /// </summary>
     private static bool PlainText(string text, bool allowLineBreaks)
     {
         for (var i = 0; i < text.Length; i++)
         {
-            if (text[i] == '<' || !Rune.TryGetRuneAt(text, i, out var rune))
+            if (!Rune.TryGetRuneAt(text, i, out var rune))
             {
                 return false;
             }

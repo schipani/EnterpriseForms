@@ -132,6 +132,11 @@ test.describe("C14 PG-036 form translations", () => {
       await family.fill("Nom‌de famille");
       await expect(row(page, "Family name").getByText(en("translationEditor.problem.invisible"))).toHaveCount(0);
       await family.fill("");
+      // R-BF-10 (owner disposition 2026-12-01: preserve and escape): a title translation may contain angle brackets.
+      const titleInput = row(page, "Witness statement").getByRole("textbox").first();
+      await titleInput.fill("Déclaration <témoin>");
+      await expect(row(page, "Witness statement").getByText(en("translationEditor.problem.markup"))).toHaveCount(0);
+      await titleInput.fill("Déclaration de témoin");
 
       // Completeness for French: the four texts translated so far.
       await expect(page.getByText(messagePattern("en", "translationEditor.completeness.value", { translated: 4 })).first()).toBeVisible();

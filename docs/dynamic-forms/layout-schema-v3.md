@@ -72,12 +72,12 @@ instead of `translations` on its option entries (a draft option snapshot entry m
   request; restore and publish normalize what they write. v1/v2 are never normalized.
 - **Limits.** Translations obey the source limits: 200 characters for titles, labels, placeholders and option labels, 1 000 for section
   descriptions and help text; the v3 root title gains the 200 limit.
-- **Derived titles (R-BF-10).** The v3 root title refuses `<` like every other v3 source text. Where a title is derived rather than
-  edited, `<` and `>` are removed and the rest trimmed (`FormLayoutCodec.DerivedTitle`): a new form's first draft takes its root and
-  section titles from the form name this way (the name itself may keep them), and lifting a v1/v2 layout to v3 (restore, publish
-  comparison) applies it to the root title only. When nothing is left, a section title falls back to its key and the root title to the
-  first section's title, else its key. A lifted v1/v2 root title over 200 characters is still refused (TEXT_INVALID).
-- **Refused in translations:** empty or whitespace-only text (omit the language instead), `<`, control characters (category Cc), and
+- **Titles (R-BF-10, owner disposition 2026-12-01: preserve and escape).** The v3 root title, section titles and their translations
+  may contain `<` and `>` and are kept verbatim; every other v3 source text and translation refuses `<`. A new form's first draft takes
+  its root and section titles from the form name verbatim, and lifting a v1/v2 layout to v3 (restore, publish comparison) keeps its root
+  title verbatim. Titles are display text only: serialized as JSON escapes and always rendered as escaped text, never as markup. A
+  lifted v1/v2 root title over 200 characters is still refused (TEXT_INVALID). v1/v2 section titles still refuse `<`, as before C14.
+- **Refused in translations:** empty or whitespace-only text (omit the language instead), `<` (except in a title translation), control characters (category Cc), and
   every Unicode format character (category Cf, including the bidirectional controls U+061C, U+200E, U+200F, U+202A–U+202E,
   U+2066–U+2069), **except U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER**, which Arabic and Devanagari text needs.
   Direction comes from the language (`ar` → right-to-left), never from embedded controls. Unpaired surrogates are refused.

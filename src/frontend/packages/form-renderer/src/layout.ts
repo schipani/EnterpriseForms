@@ -61,15 +61,17 @@ export type TranslationTextProblem = "empty" | "tooLong" | "markup" | "invisible
  * the source limit, no `<`, no control character (Cc), no unpaired surrogate and no Unicode format character (Cf:
  * bidirectional controls and the like) except U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER, which Arabic and
  * Devanagari text need. Direction comes from the language, never from embedded controls.
+ * `allowAngleBrackets`: a title translation (layout title, section title), which may contain `<` and `>` (R-BF-10, owner
+ * disposition 2026-12-01: preserve and escape); every other rule applies unchanged.
  */
-export function translationTextProblem(text: string, maxLength: number): TranslationTextProblem | null {
+export function translationTextProblem(text: string, maxLength: number, options?: { allowAngleBrackets?: boolean }): TranslationTextProblem | null {
   if (text.trim().length === 0) {
     return "empty";
   }
   if (text.length > maxLength) {
     return "tooLong";
   }
-  if (text.includes("<")) {
+  if (!options?.allowAngleBrackets && text.includes("<")) {
     return "markup";
   }
   for (const character of text) {
@@ -85,17 +87,17 @@ export function translationTextProblem(text: string, maxLength: number): Transla
 }
 
 /** One translated text `{ text, sourceDigest? }` (`sourceDigest`: SHA-256 of the NFC source text at translation time; designer metadata). */
-const translatedText = (maxLength: number) =>
+const translatedText = (maxLength: number, allowAngleBrackets = false) =>
   z
     .object({
-      text: z.string().refine((text) => translationTextProblem(text, maxLength) === null, "The translation is empty, too long or contains characters that are not allowed"),
+      text: z.string().refine((text) => translationTextProblem(text, maxLength, { allowAngleBrackets }) === null, "The translation is empty, too long or contains characters that are not allowed"),
       sourceDigest: z
         .string()
         .regex(/^[0-9a-f]{64}$/)
         .optional(),
     })
     .strict();
-const textMap = (maxLength: number) => z.partialRecord(formLanguage, translatedText(maxLength));
+const textMap = (maxLength: number, allowAngleBrackets = false) => z.partialRecord(formLanguage, translatedText(maxLength, allowAngleBrackets));
 const atLeastOne = (value: Record<string, unknown>) => Object.values(value).some((entry) => entry !== undefined);
 const perLanguage = <T extends z.ZodRawShape>(shape: T) => z.partialRecord(formLanguage, z.object(shape).strict().refine(atLeastOne, "Each language needs at least one text"));
 
@@ -105,6 +107,13 @@ const optionSnapshot = z.object({ fieldOptionId: z.guid(), optionKey: z.string()
 const ruleSchema = ruleConditionSchema.refine((condition) => ruleShapeProblem(condition) === null, "The rule is nested too deeply or has too many conditions");
 
 const safeText = (max: number) => z.string().max(max).refine((text) => !/[<>]/.test(text), "Angle brackets are not permitted in layout text");
+
+/**
+ * The layout title and section titles (R-BF-10, owner disposition 2026-12-01: preserve and escape): a title is derived from the
+ * form name, which may contain `<` and `>`, and is kept verbatim. It is display text only, always rendered as text (React
+ * escaping), never as markup. The server keeps v1/v2 section titles free of `<` as before C14.
+ */
+const titleText = (max: number) => z.string().max(max);
 
 const optionKey = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 
@@ -207,7 +216,7 @@ export const layoutElementSchema = z.discriminatedUnion("kind", [fieldElement, d
 export const layoutSectionSchema = z
   .object({
     sectionKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
-    title: safeText(200).optional(),
+    title: titleText(200).optional(),
     /** Optional section description (C1 designer rebuild); omitted when absent so older layouts are unchanged. */
     description: safeText(1000).optional(),
     /** Present when the section allows multiple entries (omitted otherwise, so older layouts are unchanged). */
@@ -216,7 +225,7 @@ export const layoutSectionSchema = z
     layout: z.object({ columnGap: z.enum(["small", "medium", "large"]).optional(), rowGap: z.enum(["small", "medium", "large"]).optional() }).strict().optional(),
     elements: z.array(layoutElementSchema).max(250),
     /** v3: translations of the section title and description, per form language (repeating sections included). */
-    translations: perLanguage({ title: translatedText(200).optional(), description: translatedText(1000).optional() }).optional(),
+    translations: perLanguage({ title: translatedText(200, true).optional(), description: translatedText(1000).optional() }).optional(),
   })
   .strict();
 export const formLayoutSchema = z
@@ -225,9 +234,9 @@ export const formLayoutSchema = z
     layoutSchemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /** v3: the language of every source text in the layout (one of the ten form languages; `en` when absent). */
     sourceLanguage: formLanguage.optional(),
-    title: safeText(200).default(""),
+    title: titleText(200).default(""),
     /** v3: translations of the layout title, per form language. */
-    titleTranslations: textMap(200).optional(),
+    titleTranslations: textMap(200, true).optional(),
     sections: z.array(layoutSectionSchema).min(1).max(50),
   })
   .strict()

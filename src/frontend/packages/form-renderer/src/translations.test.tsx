@@ -89,7 +89,11 @@ describe("layout schema v3", () => {
     expect(ok(v3({ titleTranslations: { es: { text: "Igual" } } }))).toBe(false);
     expect(ok(v3({ titleTranslations: { ja: { text: "受付" } } as never }))).toBe(false);
     expect(ok(v3({ titleTranslations: { en: { text: " " } } }))).toBe(false);
-    expect(ok(v3({ titleTranslations: { en: { text: "<b>x" } } }))).toBe(false);
+    // Markup stays refused in every translation except a title's (R-BF-10, owner disposition 2026-12-01: preserve and escape).
+    const markupLabel = v3();
+    (markupLabel.sections[0]!.elements[0] as { translations?: unknown }).translations = { en: { label: { text: "<b>x" } } };
+    expect(ok(markupLabel)).toBe(false);
+    expect(ok(v3({ titleTranslations: { en: { text: "<b>x" } } }))).toBe(true);
     expect(ok(v3({ titleTranslations: { en: { text: "abc‮def" } } }))).toBe(false);
     expect(ok(v3({ titleTranslations: { ar: { text: "abc‏def" } } }))).toBe(false);
     expect(ok(v3({ titleTranslations: { hi: { text: "क्‍ष" }, ar: { text: "لا‌م" } } }))).toBe(true);

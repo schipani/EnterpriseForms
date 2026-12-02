@@ -277,6 +277,7 @@ function SectionCard({ section, sectionIndex, props, focusKey, fieldById, relati
               initial={section.title ?? ""}
               maxLength={200}
               selectAll
+              allowAngleBrackets
               onCommit={(value) => {
                 props.onRenamingSectionChange(null);
                 if (value && value !== section.title) {
@@ -723,7 +724,8 @@ function TilePreview({ element, field, relationship }: { element: LayoutElement;
   );
 }
 
-function InlineText({ label, initial, maxLength, selectAll, onCommit, onCancel }: { label: string; initial: string; maxLength: number; selectAll?: boolean; onCommit: (value: string) => void; onCancel: () => void }) {
+/** `allowAngleBrackets`: a section title, which may contain `<` and `>` (R-BF-10, owner disposition 2026-12-01); labels may not. */
+function InlineText({ label, initial, maxLength, selectAll, allowAngleBrackets, onCommit, onCancel }: { label: string; initial: string; maxLength: number; selectAll?: boolean; allowAngleBrackets?: boolean; onCommit: (value: string) => void; onCancel: () => void }) {
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLInputElement | null>(null);
   const done = useRef(false);
@@ -746,7 +748,7 @@ function InlineText({ label, initial, maxLength, selectAll, onCommit, onCancel }
       value={value}
       maxLength={maxLength}
       className="min-h-control-compact w-full min-w-0 rounded-control border border-input bg-surface px-2 text-base font-semibold text-body"
-      onChange={(event) => setValue(event.target.value.replace(/[<>]/g, ""))}
+      onChange={(event) => setValue(allowAngleBrackets ? event.target.value : event.target.value.replace(/[<>]/g, ""))}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();

@@ -80,24 +80,6 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
             CreatedByUserId = context.LocalUserId,
         }).ToList();
 
-        // R-BF-10: the layout titles are derived from the name without '<'/'>' (the name itself keeps them), so the stored version reads back.
-        var sectionTitle = Layout.FormLayoutCodec.DerivedTitle(request.FormDefinitionName, "main");
-        var layout = new
-        {
-            layoutSchemaVersion = 1,
-            title = Layout.FormLayoutCodec.DerivedTitle(request.FormDefinitionName, sectionTitle),
-            sections = new[]
-            {
-                new
-                {
-                    sectionKey = "main",
-                    title = sectionTitle,
-                    gridColumns = 4,
-                    elements = fields.Select(f => new { kind = "field", fieldDefinitionId = f.FieldDefinitionId, control = "text", label = f.FieldDisplayName, layout = new { columnSpan = 4, startOnNewRow = false } }).ToArray(),
-                },
-            },
-        };
-
         var definition = new FormDefinition
         {
             FormDefinitionId = formDefinitionId,
@@ -119,7 +101,7 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
             FormDefinitionId = formDefinitionId,
             VersionNumber = 1,
             LayoutSchemaVersion = 1,
-            LayoutJson = JsonSerializer.Serialize(layout),
+            LayoutJson = StageALayoutJson(request.FormDefinitionName, fields),
             CreatedOn = now,
             CreatedByUserId = context.LocalUserId,
             ChangeReason = "Stage A initial publication",
@@ -146,6 +128,34 @@ public sealed partial class CreateFormDefinitionHandler(IBusinessStore store, Au
         }
 
         return decision.AuthorizationRevision;
+    }
+
+    /// <summary>
+    /// The Stage A published v1 layout: one section of text fields. The root title is the form name verbatim (R-BF-10, owner disposition
+    /// 2026-12-01: preserve and escape; the v1 reader has always accepted any root title). The section title is the name too, except when
+    /// the name contains <c>&lt;</c>, which the v1 reader (unchanged since Stage A) refuses in a section title: the section title is then
+    /// omitted and readers show the section key (<c>main</c>), the v1 rule for a section without a title, so the stored version always reads
+    /// back. Neither the stored form name nor the root title is altered.
+    /// </summary>
+    internal static string StageALayoutJson(string formDefinitionName, IEnumerable<FieldDefinition> fields)
+    {
+        ArgumentNullException.ThrowIfNull(formDefinitionName);
+        var layout = new
+        {
+            layoutSchemaVersion = 1,
+            title = formDefinitionName,
+            sections = new[]
+            {
+                new
+                {
+                    sectionKey = "main",
+                    title = formDefinitionName.Contains('<', StringComparison.Ordinal) ? null : formDefinitionName,
+                    gridColumns = 4,
+                    elements = fields.Select(f => new { kind = "field", fieldDefinitionId = f.FieldDefinitionId, control = "text", label = f.FieldDisplayName, layout = new { columnSpan = 4, startOnNewRow = false } }).ToArray(),
+                },
+            },
+        };
+        return JsonSerializer.Serialize(layout);
     }
 
     /// <summary>Deterministic UUID derived from the idempotency key so a retried create registers the same resource id.</summary>

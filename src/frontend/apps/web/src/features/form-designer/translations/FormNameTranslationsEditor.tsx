@@ -34,19 +34,23 @@ export function nameStateFrom(response: FormNameTranslationsResponse): NameTrans
   };
 }
 
-/** Client mirror of the server's name-translation rules: a name of 1–200 characters and a description of up to 2 000 (line breaks allowed). */
+/**
+ * Client mirror of the server's name-translation rules: a name of 1–200 characters and a description of up to 2 000 (line breaks
+ * allowed). Like the source name and description, a translation may contain `<` and `>` (R-BF-10, owner disposition 2026-12-01:
+ * preserve and escape; rendered as text).
+ */
 export function nameTranslationProblems(entries: readonly NameTranslationDraft[]): Map<FormLanguage, { name?: string; description?: string }> {
   const problems = new Map<FormLanguage, { name?: string; description?: string }>();
   for (const entry of entries) {
     const found: { name?: string; description?: string } = {};
     const name = entry.formDefinitionName.trim();
-    const nameProblem = translationTextProblem(name, 200);
+    const nameProblem = translationTextProblem(name, 200, { allowAngleBrackets: true });
     if (nameProblem) {
       found.name = nameProblem;
     }
     const description = entry.formDefinitionDescription.trim();
     if (description.length > 0) {
-      const descriptionProblem = translationTextProblem(description.replace(/[\n\r\t]/g, " "), 2000);
+      const descriptionProblem = translationTextProblem(description.replace(/[\n\r\t]/g, " "), 2000, { allowAngleBrackets: true });
       if (descriptionProblem) {
         found.description = descriptionProblem;
       }

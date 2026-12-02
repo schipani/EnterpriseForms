@@ -21,7 +21,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const { TranslationsPage } = await import("./TranslationsPage");
-const { completenessByLanguage, draftFromPublished, layoutToSave, translationRows, filterRows, snapshotOptionLabel } = await import("./translationModel");
+const { completenessByLanguage, draftFromPublished, layoutToSave, translationRows, filterRows, snapshotOptionLabel, translationProblems } = await import("./translationModel");
 const { nameTranslationProblems, nameTranslationsRequest } = await import("./FormNameTranslationsEditor");
 const { TranslationDetail, TranslationCompletenessSummary } = await import("./translationAspects");
 
@@ -118,7 +118,20 @@ describe("translation model", () => {
   it("validates and builds the form-name replace request", () => {
     expect(nameTranslationProblems([{ languageCode: "fr", formDefinitionName: " ", formDefinitionDescription: "", sourceChanged: false, refreshSourceDigest: false }]).get("fr")).toEqual({ name: "empty" });
     expect(nameTranslationProblems([{ languageCode: "ar", formDefinitionName: "استمارة", formDefinitionDescription: "سطر\nسطر", sourceChanged: false, refreshSourceDigest: false }]).size).toBe(0);
+    // R-BF-10: like the source name and description, a translation may contain angle brackets; the other rules are unchanged.
+    expect(nameTranslationProblems([{ languageCode: "fr", formDefinitionName: "Accueil <b> & co", formDefinitionDescription: "<i>Ouvre</i>\nun dossier", sourceChanged: false, refreshSourceDigest: false }]).size).toBe(0);
+    expect(nameTranslationProblems([{ languageCode: "fr", formDefinitionName: "Accueil <b>‮", formDefinitionDescription: "<i>‎</i>", sourceChanged: false, refreshSourceDigest: false }]).get("fr")).toEqual({ name: "invisible", description: "invisible" });
+    expect(nameTranslationProblems([{ languageCode: "fr", formDefinitionName: `<${"n".repeat(200)}>`, formDefinitionDescription: "", sourceChanged: false, refreshSourceDigest: false }]).get("fr")).toEqual({ name: "tooLong" });
     expect(nameTranslationsRequest({ nameSourceLanguage: "en", revision: "3", entries: [{ languageCode: "fr", formDefinitionName: " Accueil ", formDefinitionDescription: "", sourceChanged: true, refreshSourceDigest: true }] })).toEqual({ nameSourceLanguage: "en", translations: [{ languageCode: "fr", formDefinitionName: "Accueil", formDefinitionDescription: null, refreshSourceDigest: true }] });
+  });
+
+  it("accepts angle brackets in title translations only (R-BF-10, preserve and escape)", () => {
+    const rows = translationRows(draftLayout(), fields, "fr").map((row) => ({ ...row, value: "Accueil <a> & b" }));
+    const problems = translationProblems(rows);
+    expect(rows.filter((row) => row.text.kind === "title" || row.text.kind === "sectionTitle")).toHaveLength(2);
+    for (const row of rows) {
+      expect(problems.get(row.text.key), row.text.key).toBe(row.text.kind === "title" || row.text.kind === "sectionTitle" ? undefined : "markup");
+    }
   });
 });
 

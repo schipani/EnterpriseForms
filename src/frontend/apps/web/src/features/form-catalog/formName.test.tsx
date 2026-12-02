@@ -130,3 +130,39 @@ describe("one form-name selection (AC-C14-19)", () => {
     }
   });
 });
+
+describe("a form name with markup characters (R-BF-10, preserve and escape)", () => {
+  it("renders the name as literal text: no element is created from it, and plain-text uses get it verbatim", () => {
+    preference("en");
+    const name = 'A<B> & <script>alert(1)</script> "q"';
+    const { container } = render(<FormNameMessage message={`New record: ${FORM_NAME_SLOT}`} form={{ formDefinitionName: name, formNameSourceLanguage: "en" }} />);
+    const shown = container.querySelector("bdi")!;
+    expect(shown.textContent).toBe(name);
+    expect(shown.childElementCount).toBe(0);
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.textContent).toBe(`New record: ${name}`);
+    expect(formNameText({ formDefinitionName: name })).toBe(name);
+  });
+
+  it("renders a translated name and description with markup characters as literal text", () => {
+    preference("fr");
+    const translated: FormNameSource = {
+      formDefinitionName: "Intake",
+      formDefinitionDescription: "Opens a case",
+      formNameSourceLanguage: "en",
+      formNameTranslations: { fr: { formDefinitionName: "Accueil <b>gras</b> & <script>x</script>", formDefinitionDescription: "<i>Ouvre</i> un dossier" } },
+    };
+    const { container } = render(
+      <>
+        <FormName form={translated} />
+        <FormName form={translated} description />
+      </>,
+    );
+    const [name, description] = [...container.querySelectorAll("bdi")];
+    expect(name!.textContent).toBe("Accueil <b>gras</b> & <script>x</script>");
+    expect(description!.textContent).toBe("<i>Ouvre</i> un dossier");
+    expect(container.querySelector("script, b, i")).toBeNull();
+    expect(name).toHaveAttribute("lang", "fr");
+  });
+});
