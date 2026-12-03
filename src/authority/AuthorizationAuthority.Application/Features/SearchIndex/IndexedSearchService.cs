@@ -682,7 +682,7 @@ public sealed partial class IndexedSearchService(
     /// as V1 (the caller's query_fields permission and the organization policy, the field's Active approval and value type, the
     /// approved operator set, the frozen option snapshot), then coverage Complete. Returns the approval id per condition.
     /// </summary>
-    private static Guid[] AuthorizePredicates(IReadOnlyList<PreparedIndexedCondition> conditions, SearchQueryStateFacts facts, bool mayQuery, bool plaintextPermitted, HashSet<Guid> ineffective)
+    internal static Guid[] AuthorizePredicates(IReadOnlyList<PreparedIndexedCondition> conditions, SearchQueryStateFacts facts, bool mayQuery, bool plaintextPermitted, HashSet<Guid> ineffective)
     {
         // C-188: an Active approval that is not effective now (a retained one failing its conditions, or - BF-1 - any approval of a form whose
         // publication is pending registration) is treated exactly like no approval (same denial).
@@ -697,14 +697,14 @@ public sealed partial class IndexedSearchService(
             var c = conditions[i];
             if (!active.TryGetValue(c.FieldDefinitionId, out var list) || list.Count != 1 || list[0].ApprovedFieldDataType != c.ValueType)
             {
-                throw new AuthorityException(IndexedSearchErrorCodes.FieldNotAllowed, 422, false, $"condition {c.Number}: the field cannot be searched");
+                throw new AuthorityException(IndexedSearchErrorCodes.FieldNotAllowed, 422, false, $"condition {c.Number}: the field cannot be searched") { ConditionNumber = c.Number };
             }
 
             var approval = list[0];
             if (!FieldSearchRules.ReadOperators(approval).Contains(c.Operator, StringComparer.Ordinal)
                 || (c.ValueType == "Option" && !FieldSearchRules.ReadOptions(approval).Any(o => o.FieldOptionId == (Guid)c.Value!)))
             {
-                throw new AuthorityException(IndexedSearchErrorCodes.OperatorNotSupported, 422, false, $"condition {c.Number}: the operator is not supported");
+                throw new AuthorityException(IndexedSearchErrorCodes.OperatorNotSupported, 422, false, $"condition {c.Number}: the operator is not supported") { ConditionNumber = c.Number };
             }
 
             result[i] = approval.FieldSearchApprovalId;
@@ -969,7 +969,7 @@ public sealed partial class IndexedSearchService(
         }
     }
 
-    private static AuthorityException Limit(string kind) => new(IndexedSearchErrorCodes.VerificationLimit, 422, false, kind);
+    internal static AuthorityException Limit(string kind) => new(IndexedSearchErrorCodes.VerificationLimit, 422, false, kind) { LimitKind = kind }; // C-235: callers read limit_kind, never the detail
 
     private static AuthorityException Changed(string detail) => new(IndexedSearchErrorCodes.SnapshotChanged, 409, true, detail);
 

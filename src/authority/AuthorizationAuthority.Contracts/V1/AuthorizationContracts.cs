@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AuthorizationAuthority.Contracts.V1;
 
@@ -266,4 +267,22 @@ public static class RecipientRoles
     public const string Manager = "Manager";
 }
 
-public sealed record ErrorResponse(string ErrorCode, Guid CorrelationId, bool Retryable, string? Detail = null);
+/// <summary>
+/// The Authority's error body. <c>Detail</c> is an English diagnostic only: callers decide by <c>ErrorCode</c> and the typed
+/// fields, never by the text (C14 AC-C14-04/-06; C-235). The typed fields are present only on the errors that define them and are
+/// omitted otherwise: <c>ConditionNumber</c> — the 1-based position of the refused condition of an indexed search
+/// (<c>SEARCH_FIELD_NOT_ALLOWED</c>, <c>SEARCH_OPERATOR_NOT_SUPPORTED</c>); <c>LimitKind</c> — which caller-owned quantity hit its
+/// limit (<c>SEARCH_VERIFICATION_LIMIT</c>: discoverable, items, results or time); <c>OwnedRecordCount</c> — how many active records
+/// the person directly owns (<c>OWNS_RECORDS</c>, returned only to an organization owner allowed to administer that member; a count,
+/// never record identifiers); <c>NotReadyReason</c> — why the Authority is not ready (<c>AUTHORITY_NOT_READY</c> from a closed organization
+/// gate or an undelivered content checkpoint: <c>AwaitingProjection</c> or <c>AwaitingArchive</c>).
+/// </summary>
+public sealed record ErrorResponse(
+    string ErrorCode,
+    Guid CorrelationId,
+    bool Retryable,
+    string? Detail = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ConditionNumber = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LimitKind = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? OwnedRecordCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NotReadyReason = null);

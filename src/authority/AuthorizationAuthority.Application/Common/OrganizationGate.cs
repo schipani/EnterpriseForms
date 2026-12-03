@@ -60,7 +60,7 @@ public static class OrganizationGate
             case ProjectionGateState.Quarantined:
                 throw AuthorityException.Quarantined("organization quarantined");
             default:
-                throw AuthorityException.NotReady(gate.ToString());
+                throw AuthorityException.GateClosed(gate.ToString()); // C-235: also as the typed not_ready_reason
         }
     }
 }

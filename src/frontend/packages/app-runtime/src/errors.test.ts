@@ -55,6 +55,40 @@ describe("presentError (Phase C14 §3.3)", () => {
     expect(unknownPair.reasonText).toContain("futurePair");
   });
 
+  it("renders the owned-record count of OWNS_RECORDS with plural forms in Canadian English and French (C-235)", () => {
+    const owns = (count: number) =>
+      presentError(failure(409, "OWNS_RECORDS", { title: "OWNS_RECORDS", detail: "the person directly owns 9 active record(s); transfer their ownership before disabling the membership", reason: "OWNS_ACTIVE_RECORDS", reason_parameters: { count } }));
+    setLanguageSource(fixed("en-CA"));
+    expect(owns(1).reasonText).toBe("The person directly owns 1 active record; transfer its ownership before disabling the membership");
+    expect(owns(3).reasonText).toBe("The person directly owns 3 active records; transfer their ownership before disabling the membership");
+    expect(owns(3)).toMatchObject({ title: "The person still owns records", detail: owns(3).reasonText, detailLanguage: undefined, reasonParameters: { count: 3 } });
+    expect(owns(3).reasonText).not.toContain("9"); // the server's English detail is never shown
+    // A grouped count still selects the plural form (the plural rendering formats it, after selection).
+    setLanguageSource({ ...fixed("fr-CA"), formatNumber: (value) => value.toLocaleString("fr-CA") });
+    expect(owns(1).reasonText).toBe("La personne est directement propriétaire de 1 fiche active ; transférez-en la propriété avant de désactiver l'adhésion");
+    expect(owns(1234).reasonText).toBe(`La personne est directement propriétaire de ${(1234).toLocaleString("fr-CA")} fiches actives ; transférez-en la propriété avant de désactiver l'adhésion`);
+    // French treats 0 as singular (CLDR `one`); the server never sends 0 today, but the rendering is correct if it did.
+    expect(owns(0).reasonText).toBe("La personne est directement propriétaire de 0 fiche active ; transférez-en la propriété avant de désactiver l'adhésion");
+    // Without the structured count (an older Authority, or an idempotent retry of a rejected command), only the code's title shows.
+    const plain = presentError(failure(409, "OWNS_RECORDS", { title: "OWNS_RECORDS", detail: "the person directly owns 2 active record(s)" }));
+    expect(plain).toMatchObject({ title: errorText.textIn("fr")("errors.code.OWNS_RECORDS"), detail: "", reasonText: undefined });
+  });
+
+  it("formats numeric parameters of plain-string messages with grouping; only a pluralCount stays a raw number (C-235)", () => {
+    setLanguageSource({ ...fixed("en-CA"), formatNumber: (value) => value.toLocaleString("en-CA") });
+    const text = errorReasonText("GROUP_OCCURRENCE_COUNT", "ENTRY_COUNT_OUT_OF_RANGE", { groupKey: "addresses", minEntries: 1, maxEntries: 1234, givenEntries: 2000 });
+    expect(text).toContain("1,234");
+    expect(text).toContain("2,000");
+    expect(errorReasonText("OWNS_RECORDS", "OWNS_ACTIVE_RECORDS", { count: 2500 })).toBe("The person directly owns 2,500 active records; transfer their ownership before disabling the membership");
+  });
+
+  it("explains a closed gate by its reason (AUTHORITY_NOT_READY, C-235) and never shows the server's detail", () => {
+    setLanguageSource(fixed("fr-CA"));
+    const archive = presentError(failure(503, "AUTHORITY_NOT_READY", { title: "AUTHORITY_NOT_READY", detail: "the authorization authority is unavailable; try again shortly", reason: "AWAITING_ARCHIVE" }));
+    expect(archive).toMatchObject({ kind: "unavailable", title: errorText.textIn("fr")("errors.code.AUTHORITY_NOT_READY"), reasonText: errorText.textIn("fr")("errors.reason.AUTHORITY_NOT_READY.AWAITING_ARCHIVE") });
+    expect(archive.detail).not.toContain("authorization authority");
+  });
+
   it("names a list filter by its display name (FILTER_VALUE_INVALID)", () => {
     setLanguageSource(fixed("fr"));
     const filter = presentError(failure(400, "INVALID_REQUEST", { title: "INVALID_REQUEST", reason: "FILTER_VALUE_INVALID", reason_parameters: { filter: "recordStatus" } }));

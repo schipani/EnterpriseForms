@@ -91,6 +91,28 @@ public sealed class IndexedSearchQueryTests
         Assert.Equal(AuthorityErrorCodes.InvalidRequest, Code(C(TextField, "equals", "Guid", "a")));                 // value types outside V1
     }
 
+    /// <summary>
+    /// C-235: the indexed-search refusals carry their structured fields (serialized as <c>condition_number</c> / <c>limit_kind</c>), so the
+    /// business API never parses the detail text: the condition position of a field or operator refusal and the kind of a limit.
+    /// </summary>
+    [Fact]
+    public void RefusalsCarryTheConditionNumberAndTheLimitKindAsTypedFields()
+    {
+        var refusedOperator = Assert.Throws<AuthorityException>(() => IndexedSearchPredicates.Prepare([C(TextField, "equals", "String", "abc"), C(TextField, "greaterThan", "String", "a")], Options));
+        Assert.Equal((IndexedSearchErrorCodes.OperatorNotSupported, (int?)2), (refusedOperator.ErrorCode, refusedOperator.ConditionNumber));
+
+        var prepared = IndexedSearchPredicates.Prepare([C(TextField, "equals", "String", "abc"), C(NumberField, "equals", "Integer", "5")], Options);
+        var facts = new SearchQueryStateFacts(1, 1, false, null, 1, [], [], AuthorizationAuthority.Domain.Features.Organizations.ResourceLifecycleStates.Active);
+        var refusedField = Assert.Throws<AuthorityException>(() => IndexedSearchService.AuthorizePredicates([prepared[1]], facts, mayQuery: true, plaintextPermitted: true, []));
+        Assert.Equal((IndexedSearchErrorCodes.FieldNotAllowed, (int?)2), (refusedField.ErrorCode, refusedField.ConditionNumber));
+
+        foreach (var kind in new[] { "discoverable", "items", "results", "time" })
+        {
+            var limit = IndexedSearchService.Limit(kind);
+            Assert.Equal((IndexedSearchErrorCodes.VerificationLimit, 422, kind, (int?)null), (limit.ErrorCode, limit.HttpStatusCode, limit.LimitKind, limit.ConditionNumber));
+        }
+    }
+
     [Fact]
     public void NumbersDatesInstantsBooleansAndOptionsCompareLikeV1()
     {
