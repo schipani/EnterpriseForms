@@ -309,8 +309,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md",
-      "sha256": "0457ff22567760bdfd002ed3e49aea1c87e5a22e75227cfd9c58cf11e5e00648",
-      "bytes": 177280
+      "sha256": "53efb6694203cb5ee5f417f6fba8833578eed67782ce4125c238976d9dffaa39",
+      "bytes": 177621
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
@@ -1619,8 +1619,8 @@
     },
     {
       "path": "trust_authority/COORDINATED_DISASTER_RECOVERY.md",
-      "sha256": "76d4171483645e7ff67589a243155693594bc9487f273743a6582cad6c104b8e",
-      "bytes": 30773
+      "sha256": "2c7eeaabbdc0f5a770060ef6b44b82d1c71345c9f367ce01424c49674818703e",
+      "bytes": 34095
     },
     {
       "path": "trust_authority/CROSS_SYSTEM_CONSISTENCY_PROTOCOL.md",
@@ -1634,8 +1634,8 @@
     },
     {
       "path": "trust_authority/DISASTER_RECOVERY_OPERATOR_RUNBOOK.md",
-      "sha256": "70456602c6132b638009d41f44b0fb1323f98e4a5ca4794b2ddb9038e0171678",
-      "bytes": 7475
+      "sha256": "5bcc06c07f2c48775831f328594e7f43a01cdef0b0cd05fcd90eacad9cc2fc69",
+      "bytes": 8001
     },
     {
       "path": "trust_authority/DISASTER_RECOVERY_TEST_PLAN.md",
