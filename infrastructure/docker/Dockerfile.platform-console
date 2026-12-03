@@ -4,7 +4,7 @@
 # C14b (OD-C14b-8) exception: the pure EnterpriseForms.Domain assembly (no project dependencies, no data access, no keys) is
 # included ONLY for the build-compiled reference catalogue and its digests, used by OnboardingDefaultsService to validate onboarding
 # defaults; architecture tests restrict its use to that service. No business application, infrastructure or Authority logic is included.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/authority/AuthorizationAuthority.Contracts/AuthorizationAuthority.Contracts.csproj src/authority/AuthorizationAuthority.Contracts/
