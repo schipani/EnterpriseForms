@@ -184,6 +184,23 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         // organization's effective option availability (also for a related child record and an import); the content commit is fenced on it.
         var availability = await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
         var catalogFence = availability.RecordFence(layout, fields);
+        if (import?.InterpretationTimeZoneId is { } interpretationZone)
+        {
+            // Stage B fix (WP-0 §3.7.3 fence set: TIME_ZONE for import execution): an imported record's values were interpreted in the
+            // import's zone, so its content commit is also fenced on TIME_ZONE, and the zone is re-checked against that same verified state
+            // (a zone disabled after the step's registration never commits; the step pauses or the item becomes a data error).
+            availability.RequireCurrent(Domain.Features.Organizations.CatalogTypeKeys.TimeZone);
+            if (!availability.IsTimeZoneEnabled(interpretationZone))
+            {
+                throw new BusinessException(OptionUnavailableException.Code, 422, "the import time zone is disabled by your organization; choose an enabled time zone")
+                {
+                    Reason = ErrorReason.Of("DISABLED_BY_ORGANIZATION"),
+                    FieldKeys = ["presets.timeZone"],
+                };
+            }
+
+            catalogFence = availability.Fence([.. OptionAvailability.RecordFenceHeads(layout, fields), Domain.Features.Organizations.CatalogTypeKeys.TimeZone]);
+        }
         var applied = await CandidateBuilder.ApplyValuesDetailedAsync([], values, layout, fields, options, null, context.OrganizationId, formRecordId, now, context.LocalUserId, options.ToDictionary(o => o.FieldOptionId), encryption, cancellationToken, creating: true,
             groups: new CandidateBuilder.GroupInput(groups, [], RecordGroupWrites.From(groupValues)), availability: availability).ConfigureAwait(false);
         var candidateValues = applied.Rows;
@@ -482,4 +499,5 @@ public sealed record ImportedRecordCreation(
     Guid? FormRelationshipDefinitionId,
     Guid RegistrationCommandId,
     long RegistrationAuthorizationRevision,
-    string IdempotencyKey);
+    string IdempotencyKey,
+    string? InterpretationTimeZoneId = null);

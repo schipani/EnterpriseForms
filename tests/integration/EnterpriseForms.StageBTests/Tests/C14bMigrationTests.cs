@@ -136,8 +136,11 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
 
         // Schema-owned guards (triggers enabled; as the administrator, rolled back): payload immutability, forward-only states, global rows.
         string Guarded(string sql) => fixture.Stack.AttackerSql($"BEGIN; {sql} ROLLBACK;", throwOnError: false);
-        // m12 prevention: even the administrator (triggers enabled) cannot change global list rows; a write with the triggers disabled is
-        // DETECTED by the reference digest instead (C14bHostileCatalogueTests.TamperedReferenceAndGlobalListRows…).
+        // m12 prevention: the schema-owned global-row guard refuses every role except the tables' owner (shown with the runtime role, which
+        // holds write grants for organization lists). By design (WP-0 §3.3 m12; migration 20261202190000_BusinessC14bCatalogueGlobalRowGuards)
+        // the owner — the migration identity release migrations use to change the seeds — is not prevented: an owner or administrator write
+        // to global rows is DETECTED by the build-compiled reference digest (C14bHostileCatalogueTests.TamperedReferenceAndGlobalListRows…),
+        // never claimed prevented.
         foreach (var statement in new[]
         {
             "UPDATE option_lists SET option_list_name = 'Hostile' WHERE tenant_id IS NULL;",
@@ -147,8 +150,8 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
             "DELETE FROM list_option_dependencies WHERE tenant_id IS NULL;",
         })
         {
-            var output = Guarded(statement);
-            Assert.True(output.Contains("ERROR", StringComparison.Ordinal), "a guard trigger must refuse a write to a global list row: " + statement + "\n" + output);
+            var output = c.BusinessRuntimeSql(statement);
+            Assert.True(output.Contains("ERROR", StringComparison.Ordinal), "the guard trigger (or a missing grant) must refuse a non-owner write to a global list row: " + statement + "\n" + output);
         }
 
         Assert.Contains("CATALOG_ROW_VERSION_IMMUTABLE", Guarded($"UPDATE organization_catalog_option_policies SET is_option_enabled = true WHERE organization_catalog_option_policy_id = '{policy}';"), StringComparison.Ordinal);

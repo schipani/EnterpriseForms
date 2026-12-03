@@ -119,7 +119,9 @@ public sealed class C14bPolicyRaceTests(StageBFixture fixture)
         var accepted = AuthorityOracle.Heads(fixture.Stack, records).Where(x => x.Value.OperationId is not null).Select(x => $"('{x.Key:D}'::uuid, '{x.Value.OperationId:D}'::uuid)").ToList();
         var holding = accepted.Count == 0 ? 0 : c.BusinessCount($"SELECT count(*) FROM field_option_values WHERE field_option_id = '{closed:D}' AND (form_record_id, content_change_operation_id) IN (VALUES {string.Join(",", accepted)});");
         Assert.Equal(0, holding);
-        Assert.True(h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND row_outcome_code IN ('DataError', 'Invalid', 'Failed');") >= 1, "the racing item is reported, never silently imported");
+        // The racing item is reported with the disabled-option issue: a data error before registration, or (C13 contract) RegisteredNotCommitted
+        // when the create path refused it after registration (the record stays an empty registration).
+        Assert.True(h.BusinessCount($"SELECT count(*) FROM import_job_rows WHERE import_job_id = '{job:D}' AND row_outcome_code IN ('DataError', 'Invalid', 'Failed', 'RegisteredNotCommitted') AND row_issue_codes_json::text LIKE '%ORGANIZATION_OPTION_DISABLED%';") >= 1, "the racing item is reported, never silently imported");
     }
 
     [Fact]

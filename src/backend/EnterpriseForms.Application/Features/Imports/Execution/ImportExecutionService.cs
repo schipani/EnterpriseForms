@@ -1098,7 +1098,8 @@ public sealed class ImportExecutionService(
                 {
                     await records.CreateAsync(context, new ImportedRecordCreation(job.ImportJobId, item.FormDefinitionId, item.FormVersionId, item.Values, item.GroupRequests(),
                         item.Parent is null && job.OwnerSubjectKind == ImportOwnerSubjectKinds.Team ? job.OwnerTeamId : null, item.Parent?.FormRecordId, item.Relationship?.FormRelationshipDefinitionId,
-                        commandId, registration?.AuthorizationRevision ?? check.AuthorizationRevision, item.IdempotencyKey), cancellationToken).ConfigureAwait(false);
+                        commandId, registration?.AuthorizationRevision ?? check.AuthorizationRevision, item.IdempotencyKey,
+                        availabilitySource is null ? null : ImportMappingConfiguration.Parse(job.MappingConfigurationJson).Presets.TimeZone), cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is BusinessException or AuthorityClientException)
                 {
