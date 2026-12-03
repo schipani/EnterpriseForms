@@ -106,8 +106,10 @@ export async function setOrganizationLanguage(ownerApi: Api, languageCode: strin
       defaultLanguageCode: languageCode,
       defaultDateFormatPresetKey: settings["defaultDateFormatPresetKey"],
       defaultNumberFormatPresetKey: settings["defaultNumberFormatPresetKey"],
+      // C14b: the save is a catalogue-head command; the other validated heads are expected at their current revisions.
+      expectedHeadRevisions: Object.fromEntries(Object.entries((settings["headRevisions"] as Record<string, number> | undefined) ?? {}).filter(([key]) => key !== "ORGANIZATION_DEFAULTS")),
     },
-    { "If-Match": `"${String(settings["organizationSettingRevision"])}"` },
+    { "If-Match": `"${String(((settings["headRevisions"] as Record<string, number> | undefined) ?? {})["ORGANIZATION_DEFAULTS"] ?? settings["organizationSettingRevision"])}"` },
   );
 }
 

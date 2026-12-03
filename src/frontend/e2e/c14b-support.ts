@@ -126,7 +126,7 @@ export async function restorePolicies(api: RawApi, snapshot: PolicySnapshot): Pr
   await setAvailability(api, snapshot.catalogType, new Map(snapshot.entries.map((entry) => [entry.catalogOptionId, entry.isOptionEnabled])), `e2e restore ${run}`, snapshot.query);
 }
 
-export type OrganizationSettings = { defaultCountryCode: string; defaultIanaTimeZoneId: string; defaultLanguageCode: string; defaultDateFormatPresetKey: string; defaultNumberFormatPresetKey: string; revision: number; defaultRegionId: string | null };
+export type OrganizationSettings = { defaultCountryCode: string; defaultIanaTimeZoneId: string; defaultLanguageCode: string; defaultDateFormatPresetKey: string; defaultNumberFormatPresetKey: string; revision: number; defaultRegionId: string | null; headRevisions: Record<string, number> };
 
 export async function readSettings(api: RawApi): Promise<OrganizationSettings> {
   const response = await api.get("/api/v1/organization/settings");
@@ -138,13 +138,15 @@ export async function readSettings(api: RawApi): Promise<OrganizationSettings> {
     defaultLanguageCode: String(body["defaultLanguageCode"]),
     defaultDateFormatPresetKey: String(body["defaultDateFormatPresetKey"]),
     defaultNumberFormatPresetKey: String(body["defaultNumberFormatPresetKey"]),
-    revision: Number(body["organizationSettingRevision"]),
+    // If-Match of a settings save is the ORGANIZATION_DEFAULTS catalogue head revision (C14b); the other heads go in expectedHeadRevisions.
+    revision: Number((body["headRevisions"] as Record<string, number> | undefined)?.["ORGANIZATION_DEFAULTS"] ?? body["organizationSettingRevision"]),
+    headRevisions: Object.fromEntries(Object.entries((body["headRevisions"] as Record<string, number> | undefined) ?? {}).map(([key, value]) => [key, Number(value)])),
     defaultRegionId: (body["defaultRegionId"] as string | null) ?? null,
   };
 }
 
 /** Writes the organization defaults (all five values), retrying (bounded) while a catalogue command is pending. */
-export async function writeSettings(api: RawApi, values: Omit<OrganizationSettings, "revision">, reason = `e2e ${run}`): Promise<void> {
+export async function writeSettings(api: RawApi, values: Omit<OrganizationSettings, "revision" | "headRevisions">, reason = `e2e ${run}`): Promise<void> {
   let last = "";
   for (let attempt = 0; attempt < 40; attempt++) {
     const current = await readSettings(api);
@@ -152,7 +154,7 @@ export async function writeSettings(api: RawApi, values: Omit<OrganizationSettin
     if (unchanged) {
       return;
     }
-    const response = await api.put("/api/v1/organization/settings", { ...values, reasonText: reason }, { "If-Match": `"${current.revision}"` });
+    const response = await api.put("/api/v1/organization/settings", { ...values, reasonText: reason, expectedHeadRevisions: Object.fromEntries(Object.entries(current.headRevisions).filter(([key]) => key !== "ORGANIZATION_DEFAULTS")) }, { "If-Match": `"${current.revision}"` });
     if (response.status >= 200 && response.status < 300) {
       return;
     }
@@ -165,10 +167,11 @@ export async function writeSettings(api: RawApi, values: Omit<OrganizationSettin
   throw new Error(`organization settings change failed: ${last}`);
 }
 
-export function withoutRevision(settings: OrganizationSettings): Omit<OrganizationSettings, "revision"> {
+export function withoutRevision(settings: OrganizationSettings): Omit<OrganizationSettings, "revision" | "headRevisions"> {
   const rest: Partial<OrganizationSettings> = { ...settings };
   delete rest.revision;
-  return rest as Omit<OrganizationSettings, "revision">;
+  delete rest.headRevisions;
+  return rest as Omit<OrganizationSettings, "revision" | "headRevisions">;
 }
 
 /** A policy snapshot, the organization defaults and the personas' language, to restore in one call. */
@@ -265,7 +268,7 @@ export async function createList(designer: Api, name: string, items: ListItems):
 /** Replaces the organization's associations of one list map (owner); pairs are `[parentKey, childKey]` in order. */
 export async function setDependencies(owner: RawApi, parent: CreatedList, child: CreatedList, pairs: ReadonlyArray<readonly [string, string]>, reason = `e2e ${run}`): Promise<void> {
   let last = "";
-  for (let attempt = 0; attempt < 40; attempt++) {
+  for (let attempt = 0; attempt < 100; attempt++) {
     const read = await owner.get(`/api/v1/organization/list-dependencies?parentOptionListId=${parent.optionListId}&childOptionListId=${child.optionListId}`);
     expect(read.status, read.text).toBe(200);
     const positions = new Map<string, number>();

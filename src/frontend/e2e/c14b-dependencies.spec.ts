@@ -49,6 +49,8 @@ test.describe("C14b PG-045 dependencies and dependent selectors", () => {
   });
 
   test("the organization list dependency editor shows the associations and marks a disabled child (AC-C14b-13)", async ({ browser }) => {
+    // A dependency write can wait (bounded) behind a catalogue command that is still being applied.
+    test.setTimeout(420_000);
     const designer = await personaSession(browser, "designer", { locale: "en-CA" });
     const owner = await personaSession(browser, "owner", { locale: "en-CA" });
     const ownerApi = await rawApi(owner.page);
