@@ -193,7 +193,15 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
             // Not bootstrapped yet: a catalogue lookup is never answered from an unbootstrapped organization (the bootstrap state comes from
             // the Authority, never BusinessDb). The product either bootstraps on demand before answering (the request's business workload
             // identity, idempotent; the 60 s recovery pass is the background path) or fails closed while it cannot.
-            Assert.Equal(0, c.AuthorityHeadCount());
+            if (c.AuthorityHeadCount() != 0)
+            {
+                // The 60 s recovery pass bootstrapped the organization while its pre-C14b rows were being placed: inconclusive for this
+                // test (designed product behaviour), repeat with a new organization.
+                Assert.True(attempt < 3, "the organization was bootstrapped while its pre-C14b rows were being placed (three attempts)");
+                C14bCatalogue.Note("the organization was bootstrapped while the pre-C14b rows were being placed; retrying with a new organization");
+                continue;
+            }
+
             var early = await c.LookupAsync(s.Clerk, "catalog/time-zones");
             if (early.IsSuccess)
             {
