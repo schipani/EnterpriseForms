@@ -58,6 +58,25 @@ describe("RecordSecurityCard", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  it("says when a record it belongs to protects the record, shows the caller's unlock, and still offers the owner its own passphrase", async () => {
+    securityApi.get.mockResolvedValue(state({ isProtectedByAncestor: true, callerUnlockExpiresOn: "2026-12-03T15:30:00Z" }));
+    const { container } = renderWithClient(<RecordSecurityCard formRecordId={RECORD_ID} />);
+    const card = await screen.findByRole("region", { name: "Record security" });
+    expect(await within(card).findByText("This record is protected by the passphrase of a record it belongs to.")).toBeInTheDocument();
+    expect(within(card).getByText("Disabled")).toBeInTheDocument(); // the record's own challenge
+    expect(within(card).getByText(/^Until /)).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Enable passphrase" })).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("shows no ancestor line for a record without one", async () => {
+    securityApi.get.mockResolvedValue(state({ isProtectedByAncestor: false }));
+    renderWithClient(<RecordSecurityCard formRecordId={RECORD_ID} />);
+    const card = await screen.findByRole("region", { name: "Record security" });
+    expect(await within(card).findByText("Disabled")).toBeInTheDocument();
+    expect(within(card).queryByText("This record is protected by the passphrase of a record it belongs to.")).toBeNull();
+  });
+
   it("enables only with a valid, confirmed passphrase and the step-up, sends the policy version and lifetime, and keeps the secret out of the caches", async () => {
     securityApi.get.mockResolvedValue(state());
     securityApi.configureChallenge.mockResolvedValue(state({ isChallengeEnabled: true, challengeTypeName: "Passphrase", challengePolicyVersion: 4, unlockLifetimeMinutes: 15 }));

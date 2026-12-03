@@ -5875,6 +5875,7 @@ export interface components {
             callerUnlockExpiresOn: null | string;
             /** Format: date-time */
             callerLockedOutUntil: null | string;
+            isProtectedByAncestor: boolean;
         };
         RecordShareListResponse: {
             items: components["schemas"]["RecordShareSummaryResponse"][];

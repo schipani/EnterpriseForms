@@ -101,6 +101,20 @@ describe("UnlockRecordDialog", () => {
     expect(await within(dialog).findByText("Too many attempts. Try again later.")).toBeInTheDocument();
   });
 
+  it("asks to try again in a moment when the server refuses the attempt for its rate (429 or 503 RATE_LIMITED)", async () => {
+    const { onClose } = renderDialog();
+    const dialog = await screen.findByRole("dialog", { name: "Unlock record" });
+    for (const status of [429, 503]) {
+      securityApi.verifyChallenge.mockRejectedValueOnce(problem(status, "RATE_LIMITED"));
+      await userEvent.type(within(dialog).getByLabelText(/^Passphrase/), SECRET);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Unlock" }));
+      expect(await within(dialog).findByText("Too many attempts right now; try again in a moment.")).toBeInTheDocument();
+      expect(within(dialog).queryByText("The passphrase could not be verified. Check it and try again.")).toBeNull();
+      expect(within(dialog).getByLabelText(/^Passphrase/)).toHaveValue("");
+    }
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("cancel closes without sending anything", async () => {
     const { onClose } = renderDialog();
     const dialog = await screen.findByRole("dialog", { name: "Unlock record" });

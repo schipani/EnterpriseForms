@@ -51,7 +51,8 @@ export function RecordChallengeErrorInterceptor({ error, fallback }: { error: un
 }
 
 /**
- * The record's passphrase protection as a summary badge (shown only when the challenge is enabled). Reading the security state also
+ * The record's passphrase protection as a summary badge (shown when the record's own challenge is enabled, or a record it belongs to
+ * protects it). Reading the security state also
  * schedules the purge of the record's cached content at the caller's unlock expiry, so an unlock that outlives a page reload still ends
  * on time in this tab. A failure (for example an older server) shows nothing: the server's content gate decides regardless.
  */
@@ -67,7 +68,7 @@ export function RecordChallengeStatus({ formRecordId }: { formRecordId: string }
       scheduleUnlockExpiry(queryClient, formRecordId, unlockExpiresOn);
     }
   }, [queryClient, formRecordId, unlockExpiresOn]);
-  if (!security.data?.isChallengeEnabled) {
+  if (!security.data?.isChallengeEnabled && !security.data?.isProtectedByAncestor) {
     return null;
   }
   return (

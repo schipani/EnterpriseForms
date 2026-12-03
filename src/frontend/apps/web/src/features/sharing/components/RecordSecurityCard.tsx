@@ -28,6 +28,9 @@ const DEFAULT_LIFETIME_MINUTES = 15;
  *
  * `managersOnly` (the record's locked state): the card shows only once the server says the caller may manage the challenge, so the
  * owner can change or disable the passphrase, or end every unlock, without unlocking the record first; others see nothing extra.
+ *
+ * `isProtectedByAncestor`: the record has no passphrase of its own, but a record it belongs to has one; a short line says so (the
+ * record is then unlocked with that passphrase, from this record), next to the owner's option to add the record's own passphrase.
  */
 export function RecordSecurityCard({ formRecordId, managersOnly = false }: { formRecordId: string; managersOnly?: boolean }) {
   useFormatter();
@@ -64,11 +67,12 @@ export function RecordSecurityCard({ formRecordId, managersOnly = false }: { for
             items={[
               { term: t("sharing.security.termChallenge"), detail: state.isChallengeEnabled ? t("sharing.security.challengeOn") : t("sharing.security.challengeOff") },
               ...(state.isChallengeEnabled && state.unlockLifetimeMinutes ? [{ term: t("sharing.security.termLifetime"), detail: t("sharing.security.lifetimeMinutes", { count: Number(state.unlockLifetimeMinutes) }) }] : []),
-              ...(state.isChallengeEnabled
+              ...(state.isChallengeEnabled || state.isProtectedByAncestor
                 ? [{ term: t("sharing.security.termYourUnlock"), detail: state.callerUnlockExpiresOn ? t("sharing.security.yourUnlockUntil", { time: instant(state.callerUnlockExpiresOn) }) : t("sharing.security.yourUnlockNone") }]
                 : []),
             ]}
           />
+          {state.isProtectedByAncestor ? <StatusMessage tone="info" title={t("sharing.security.protectedByAncestor")} /> : null}
           {lockedOutUntil ? <StatusMessage tone="warning" title={t("sharing.security.lockedOutUntil", { time: instant(lockedOutUntil) })} /> : null}
           <p className="text-sm text-muted">{t("sharing.security.explanation")}</p>
           {state.canManageChallenge ? (

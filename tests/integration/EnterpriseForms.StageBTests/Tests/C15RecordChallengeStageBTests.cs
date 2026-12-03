@@ -58,6 +58,32 @@ public sealed class C15RecordChallengeStageBTests(StageBFixture fixture)
     }
 
     [Fact]
+    public async Task TheOwnerUnlocksAChildOfAChallengedParentFromTheChildWithTheParentsPassphrase()
+    {
+        // C15 review (ancestor unlock): the parent's challenge locks its related child; the child page can unlock it.
+        using var w = await C15ChallengeWorkspace.CreateAsync(fixture, "ancestor");
+        var child = await w.CreateChildRecordAsync();
+        var secret = C15ChallengeWorkspace.Passphrase("ancestor");
+        await w.EnableAsync(secret);
+
+        await w.AssertChildLockedAsync(w.RecordOwner, child);
+        var state = await w.SecurityAsync(w.RecordOwner, child);
+        Assert.True(state.IsSuccess, state.Body);
+        Assert.False(state.Root.GetProperty("isChallengeEnabled").GetBoolean()); // the child has no passphrase of its own
+        Assert.True(state.Root.GetProperty("isProtectedByAncestor").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, state.Root.GetProperty("callerUnlockExpiresOn").ValueKind);
+
+        var unlocked = await w.VerifyAsync(w.RecordOwner, secret, child);
+        Assert.True(unlocked.IsSuccess, unlocked.Body);
+        await w.AssertChildReadsAsync(w.RecordOwner, child);
+        await w.AssertReadsAsync(w.RecordOwner, C15ChallengeWorkspace.FamilyNameKey, C15ChallengeWorkspace.GivenNameKey); // the parent's own unlock
+        var after = await w.SecurityAsync(w.RecordOwner, child);
+        Assert.Equal(unlocked.Root.GetProperty("unlockExpiresOn").GetDateTimeOffset(), after.Root.GetProperty("callerUnlockExpiresOn").GetDateTimeOffset());
+
+        w.AssertSecretsNeverReturned(secret);
+    }
+
+    [Fact]
     public async Task ASharedReaderIsLockedUntilTheCorrectPassphraseAndTheDocumentFollowsTheLock()
     {
         using var w = await C15ChallengeWorkspace.CreateAsync(fixture, "reader");

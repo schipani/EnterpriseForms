@@ -4,16 +4,18 @@ import { useState, type FormEvent } from "react";
 import { ErrorPanel } from "../../support/errorPanel";
 import { useRecordSecurityApi } from "../api/recordSecurityApi";
 import { useText } from "../i18n";
-import { RECORD_CHALLENGE_FAILED, RECORD_CHALLENGE_LOCKED, errorCodeOf, lockedOutUntilOf, refreshRecordContent, scheduleUnlockExpiry } from "./recordChallenge";
+import { RATE_LIMITED, RECORD_CHALLENGE_FAILED, RECORD_CHALLENGE_LOCKED, errorCodeOf, lockedOutUntilOf, refreshRecordContent, scheduleUnlockExpiry } from "./recordChallenge";
 
-type Failure = { kind: "failed" } | { kind: "locked"; until: string | null } | { kind: "other"; error: unknown };
+type Failure = { kind: "failed" } | { kind: "locked"; until: string | null } | { kind: "rateLimited" } | { kind: "other"; error: unknown };
 
 /**
  * Phase C15 (CLAUDE.md §4C.5): the record unlock dialog. The passphrase lives only in this component's state while it is typed; it is
  * cleared as soon as it is submitted (before the answer arrives) and is never put in a URL, browser storage, a query key, query data
  * or a mutation variable (the call is a plain async request, not a TanStack mutation, whose variables would be kept in the mutation
- * cache). A wrong passphrase gets one generic message; a lockout says when the next attempt is possible. On success the record's
- * cached content is fetched again and its purge is scheduled for the unlock's expiry.
+ * cache). A wrong passphrase gets one generic message; a lockout says when the next attempt is possible; the server's short-term rate
+ * refusal (429 or 503 RATE_LIMITED, which costs no attempt) asks to try again in a moment. On success the record's cached content is
+ * fetched again and its purge is scheduled for the unlock's expiry. The text stays generic: when a record it belongs to holds the
+ * passphrase, the server evaluates that one (the record's security section says so).
  */
 export function UnlockRecordDialog({ formRecordId, onClose, onUnlocked }: { formRecordId: string; onClose: () => void; onUnlocked?: (unlockExpiresOn: string) => void }) {
   useFormatter();
@@ -50,6 +52,8 @@ export function UnlockRecordDialog({ formRecordId, onClose, onUnlocked }: { form
           until = await securityApi.get(formRecordId).then((state) => state.callerLockedOutUntil ?? null, () => null);
         }
         setFailure({ kind: "locked", until });
+      } else if (code === RATE_LIMITED) {
+        setFailure({ kind: "rateLimited" });
       } else {
         setFailure({ kind: "other", error });
       }
@@ -97,6 +101,7 @@ export function UnlockRecordDialog({ formRecordId, onClose, onUnlocked }: { form
         {failure?.kind === "locked" ? (
           <StatusMessage tone="warning" title={failure.until ? t("sharing.challenge.lockedOut", { time: getActiveFormatter().instant(failure.until) }) : t("sharing.challenge.lockedOutUnknown")} />
         ) : null}
+        {failure?.kind === "rateLimited" ? <StatusMessage tone="warning" title={t("sharing.challenge.rateLimited")} /> : null}
         {failure?.kind === "other" ? <ErrorPanel error={failure.error} /> : null}
       </form>
     </Dialog>

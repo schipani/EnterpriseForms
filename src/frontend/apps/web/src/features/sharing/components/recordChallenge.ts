@@ -11,6 +11,8 @@ export const RECORD_CHALLENGE_FAILED = "RECORD_CHALLENGE_FAILED";
 export const RECORD_CHALLENGE_LOCKED = "RECORD_CHALLENGE_LOCKED";
 export const RECORD_CHALLENGE_SECRET_INVALID = "RECORD_CHALLENGE_SECRET_INVALID";
 export const RECORD_CHALLENGE_VERSION_CONFLICT = "RECORD_CHALLENGE_VERSION_CONFLICT";
+/** The server's short-term refusal of a verify (429 per-user rate, 503 passphrase hashing saturated); it costs no attempt. */
+export const RATE_LIMITED = "RATE_LIMITED";
 
 /** The passphrase rule of the server (C15 plan item 3): 12 to 256 characters after NFC normalization. */
 export const PASSPHRASE_MINIMUM_LENGTH = 12;

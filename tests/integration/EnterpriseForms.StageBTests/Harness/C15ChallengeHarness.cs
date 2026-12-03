@@ -166,6 +166,8 @@ public sealed class C15ChallengeWorkspace : IDisposable
     public const string GivenNameKey = "given_name";
     public const string FamilyNameKey = "family_name";
     public const string GivenName = "Avery";
+    public const string ChildNoteKey = "child_note";
+    public const string ChildNote = "Synthetic child note";
 
     private readonly List<C15Browser> browsers = [];
 
@@ -242,18 +244,26 @@ public sealed class C15ChallengeWorkspace : IDisposable
             StageBScenario.Field(given, "text", "Given name", 2, validation: new { maxLength = 100 }),
             StageBScenario.Field(family, "text", "Family name", 2, validation: new { maxLength = 100 }),
             JsonSerializer.Serialize(new { kind = "documentCollection", fieldDefinitionId = DocumentFieldId, label = "Case documents", layout = new { columnSpan = 4, startOnNewRow = true }, upload = new { allowMultiple = true, maxFiles = 5, maxFileSizeBytes = 1024 * 1024, allowedContentTypes = new[] { "text/plain", "application/octet-stream" } } })));
-        var detail = await designer.GetAsync($"/api/v1/form-definitions/{FormDefinitionId:D}");
+        await PublishFirstVersionAsync(FormDefinitionId, layout);
+    }
+
+    private async Task PublishFirstVersionAsync(Guid formDefinitionId, string layout)
+    {
+        var designer = OrganizationOwner;
+        var detail = await designer.GetAsync($"/api/v1/form-definitions/{formDefinitionId:D}");
         Assert.True(detail.IsSuccess, detail.Body);
         var draftRevision = detail.Root.GetProperty("draft").ValueKind == JsonValueKind.Object ? detail.Root.GetProperty("draft").GetProperty("draftRevision").GetInt64() : 0;
-        var saved = await designer.PutAsync($"/api/v1/form-definitions/{FormDefinitionId:D}/draft", new { expectedDraftRevision = draftRevision, layoutJson = layout });
+        var saved = await designer.PutAsync($"/api/v1/form-definitions/{formDefinitionId:D}/draft", new { expectedDraftRevision = draftRevision, layoutJson = layout });
         Assert.True(saved.IsSuccess, "save draft failed: " + saved.Body);
-        var published = await designer.PostAsync($"/api/v1/form-definitions/{FormDefinitionId:D}/publish", new { expectedDraftRevision = saved.Root.GetProperty("draftRevision").GetInt64(), expectedCurrentVersionNumber = 0, changeReason = "C15 Stage B" });
+        var published = await designer.PostAsync($"/api/v1/form-definitions/{formDefinitionId:D}/publish", new { expectedDraftRevision = saved.Root.GetProperty("draftRevision").GetInt64(), expectedCurrentVersionNumber = 0, changeReason = "C15 Stage B" });
         Assert.True(published.Status == HttpStatusCode.Created, "publish failed: " + published.Body);
     }
 
-    private async Task<Guid> AddFieldAsync(string key, string name, string dataType)
+    private Task<Guid> AddFieldAsync(string key, string name, string dataType) => AddFieldAsync(FormDefinitionId, key, name, dataType);
+
+    private async Task<Guid> AddFieldAsync(Guid formDefinitionId, string key, string name, string dataType)
     {
-        var added = await OrganizationOwner.PostAsync($"/api/v1/form-definitions/{FormDefinitionId:D}/fields", new { fieldKey = key, fieldDisplayName = name, fieldDescription = string.Empty, fieldDataType = dataType });
+        var added = await OrganizationOwner.PostAsync($"/api/v1/form-definitions/{formDefinitionId:D}/fields", new { fieldKey = key, fieldDisplayName = name, fieldDescription = string.Empty, fieldDataType = dataType });
         Assert.True(added.Status == HttpStatusCode.Created, $"add field {key} failed: " + added.Body);
         return added.Root.GetProperty("fieldDefinitionId").GetGuid();
     }
@@ -272,7 +282,58 @@ public sealed class C15ChallengeWorkspace : IDisposable
         return id;
     }
 
-    public Task<C15Response> ProjectionAsync(C15Browser browser) => browser.GetAsync($"/api/v1/form-records/{RecordId:D}/projection");
+    public Task<C15Response> ProjectionAsync(C15Browser browser, Guid? recordId = null) => browser.GetAsync($"/api/v1/form-records/{recordId ?? RecordId:D}/projection");
+
+    /// <summary>
+    /// C15 review (ancestor unlock): a child form (the clerk its form user), a related-record list from the workspace form to it, and one
+    /// child record of the workspace record, created by the record owner. Call it before enabling a challenge: creating a child needs an
+    /// unlocked edit of the parent.
+    /// </summary>
+    public async Task<Guid> CreateChildRecordAsync()
+    {
+        var created = await OrganizationOwner.PostAsync("/api/v1/form-definitions/designer", new
+        {
+            formDefinitionName = $"C15 challenge child {Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}",
+            formDefinitionDescription = "synthetic C15 Stage B child form",
+            formUserUserIds = new[] { RecordOwner.UserId },
+            formUserTeamIds = Array.Empty<Guid>(),
+        });
+        Assert.True(created.Status == HttpStatusCode.Created, "create child form failed: " + created.Body);
+        var childFormId = created.Root.GetProperty("summary").GetProperty("formDefinitionId").GetGuid();
+        var note = await AddFieldAsync(childFormId, ChildNoteKey, "Note", "String");
+        await PublishFirstVersionAsync(childFormId, StageBScenario.Layout("C15 child", StageBScenario.Section("main", "Note", StageBScenario.Field(note, "text", "Note", 4, validation: new { maxLength = 200 }))));
+
+        var relationship = await OrganizationOwner.PostAsync($"/api/v1/form-definitions/{FormDefinitionId:D}/relationships", new
+        {
+            childFormDefinitionId = childFormId, relationshipDefinitionKey = "c15_child_notes", relationshipDisplayName = "Child notes", minimumChildCount = 0, maximumChildCount = 5,
+        });
+        Assert.True(relationship.Status == HttpStatusCode.Created, "create relationship failed: " + relationship.Body);
+        var child = await RecordOwner.PostAsync($"/api/v1/form-records/{RecordId:D}/related", new
+        {
+            formRelationshipDefinitionId = relationship.Root.GetProperty("formRelationshipDefinitionId").GetGuid(),
+            values = new Dictionary<string, string>(StringComparer.Ordinal) { [ChildNoteKey] = ChildNote },
+        });
+        Assert.True(child.Status == HttpStatusCode.Created, "create child record failed: " + child.Body);
+        var childId = child.Root.GetProperty("formRecordId").GetGuid();
+        await AssertChildReadsAsync(RecordOwner, childId);
+        return childId;
+    }
+
+    /// <summary>Asserts the caller reads the child record's note.</summary>
+    public async Task AssertChildReadsAsync(C15Browser browser, Guid childId)
+    {
+        var projection = await ProjectionAsync(browser, childId);
+        Assert.True(projection.IsSuccess, $"{browser.PersonaKey} could not read the child: {projection.Status} {projection.Body}");
+        Assert.Contains(projection.Root.GetProperty("record").GetProperty("values").EnumerateArray(), v => v.GetProperty("fieldKey").GetString() == ChildNoteKey && v.GetProperty("stringValue").GetString() == ChildNote);
+    }
+
+    /// <summary>Asserts the child record is locked for the caller: 403 RECORD_CHALLENGE_REQUIRED and no note in the body.</summary>
+    public async Task AssertChildLockedAsync(C15Browser browser, Guid childId)
+    {
+        var projection = await ProjectionAsync(browser, childId);
+        Assert.True(projection.Status == HttpStatusCode.Forbidden && projection.ErrorCode == "RECORD_CHALLENGE_REQUIRED", $"{browser.PersonaKey} expected the child locked: {projection.Status} {projection.Body}");
+        Assert.DoesNotContain(ChildNote, projection.Body, StringComparison.Ordinal);
+    }
 
     public static string[] VisibleKeys(C15Response projection) =>
         [.. projection.Root.GetProperty("record").GetProperty("values").EnumerateArray().Select(v => v.GetProperty("fieldKey").GetString()!).Order(StringComparer.Ordinal)];
@@ -361,7 +422,7 @@ public sealed class C15ChallengeWorkspace : IDisposable
 
     // ---- challenge ----
 
-    public Task<C15Response> SecurityAsync(C15Browser browser) => browser.GetAsync($"/api/v1/form-records/{RecordId:D}/security");
+    public Task<C15Response> SecurityAsync(C15Browser browser, Guid? recordId = null) => browser.GetAsync($"/api/v1/form-records/{recordId ?? RecordId:D}/security");
 
     public Task<C15Response> ConfigureAsync(C15Browser browser, string action, string? secret, bool stepUp = true, int? lifetime = null, long? expectedVersion = null) =>
         browser.PutAsync($"/api/v1/form-records/{RecordId:D}/security/challenge", new
@@ -378,7 +439,7 @@ public sealed class C15ChallengeWorkspace : IDisposable
         return enabled;
     }
 
-    public Task<C15Response> VerifyAsync(C15Browser browser, string secret) => browser.PostAsync($"/api/v1/form-records/{RecordId:D}/challenge/verify", new { challengeSecret = secret });
+    public Task<C15Response> VerifyAsync(C15Browser browser, string secret, Guid? recordId = null) => browser.PostAsync($"/api/v1/form-records/{recordId ?? RecordId:D}/challenge/verify", new { challengeSecret = secret });
 
     public Task<C15Response> RevokeUnlocksAsync(C15Browser browser, bool stepUp = true) => browser.PostAsync($"/api/v1/form-records/{RecordId:D}/challenge/revoke-unlocks", new { useDevelopmentStepUp = stepUp });
 
