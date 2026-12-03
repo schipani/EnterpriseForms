@@ -1,5 +1,5 @@
 import type { FieldDefinitionResponse, StrengthenFieldProtectionRequest, VersionBehavior } from "@enterpriseforms/api-client";
-import { useApi } from "@enterpriseforms/app-runtime";
+import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { DesignerCanvas, GRID_OPERATION_LABEL, addEmptyRow, appendRow, carryEmptyRows, columnSlotFor, droppedPositions, duplicateSection, elementKey, emptyCells, emptyRowsSignature, findElement, findOptionFilterCycle, findRuleCycle, insertSection, locateField, moveSection, newSectionKey, nextEmptyCell, placeAtCell, placedIds, planGridOperation, refusalMessage, removeFromGrid, sectionGrid, selectionAfter, setSectionRepeat, updateElement, type DesignerSelection, type GridOperation, type GridOperationPlan } from "@enterpriseforms/form-designer";
 import { ConditionSummary, FormRenderer, emptyLayout, sourceLanguageOf, initialValues, serializeLayout, tryParseLayout, type Breakpoint, type FieldElement, type FormLayout, type RendererField } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
@@ -58,6 +58,7 @@ const RELATIONSHIP_LIFECYCLE_KEY: Readonly<Record<string, PlainTextKey>> = {
 export function DesignerPage() {
   useFormatter();
   const t = useText();
+  const session = useSession();
   const { formDefinitionId } = useParams({ from: "/app/forms/$formDefinitionId/design" });
   const api = useApi();
   const queryClient = useQueryClient();
@@ -399,6 +400,8 @@ export function DesignerPage() {
   }
   const form = detail.data;
   const canDesign = form.summary.canDesign;
+  // G21-F-01: changing the version behaviour also needs the organization owner (the server decides; this only explains the disabled control).
+  const canChangeBehavior = canDesign && session.hasCapability("organization.manage");
   const openRename = () => setRenameTarget({ formDefinitionId, formDefinitionName: form.summary.formDefinitionName, formDefinitionRevision: form.summary.formDefinitionRevision, formNameSourceLanguage: form.summary.formNameSourceLanguage });
   // The source name (what Rename edits) is shown with its own language; elsewhere the name follows the §4F chain (FormName).
   const sourceNameAttributes = form.summary.formNameSourceLanguage ? langAttributes(form.summary.formNameSourceLanguage) : { dir: "auto" as const };
@@ -891,12 +894,19 @@ export function DesignerPage() {
                   variant="secondary"
                   icon={ActionIcons.edit}
                   aria-label={t("designer.behavior.submit")}
+                  disabled={!canChangeBehavior}
+                  aria-describedby={canChangeBehavior ? undefined : "designer-behavior-owner-hint"}
                   onClick={() => setBehaviorTarget({ formDefinitionId, formDefinitionName: form.summary.formDefinitionName, formDefinitionRevision: form.summary.formDefinitionRevision, versionBehavior: currentBehavior })}
                 >
                   {t("designer.settings.change")}
                 </Button>
               ) : null}
               <span className="basis-full text-muted">{behaviorCopy.summary}</span>
+              {canDesign && !canChangeBehavior ? (
+                <span id="designer-behavior-owner-hint" className="basis-full text-muted">
+                  {t("designer.settings.recordLayoutOwnerOnly")}
+                </span>
+              ) : null}
             </dd>
             <dt className="font-medium">{t("designer.settings.description")}</dt>
             <dd>

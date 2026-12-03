@@ -1085,7 +1085,9 @@ Playwright tests are run only by the orchestrator, never against the development
 Pre-existing findings recorded for PRD-7 (not introduced by G21 and not changed by this document):
 - **G21-F-01:** changing a form's version behaviour requires only design permission (`FormDesignerHandlers.VersionBehavior.cs:37`), and the
   Authority models no separate publish or archive permission; CLAUDE.md §4B requires explicit permission for publishing and version
-  behaviour. G21's permission map (§4.3.3) makes the distinction enforceable once the permissions exist.
+  behaviour. G21's permission map (§4.3.3) makes the distinction enforceable once the permissions exist. **Fixed** in `c4e51f9c` by
+  requiring organization administration (Authority `ManageOrganization`) in addition to design for the change; a dedicated publish
+  permission remains part of the G21 permission map.
 - **G21-F-02:** publication recovery's `Abandoned` resolution relies on a business observation of BusinessDb
   (`FormPublicationAbandonmentAttestor.cs:7-16`); open item B1-C191 (under verification, §4.2.1).
 

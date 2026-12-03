@@ -904,8 +904,8 @@
     },
     {
       "path": "docs/security/G21_SIGNED_FORM_METADATA_DESIGN.md",
-      "sha256": "0679053015ee7765b14740d19c69ac40fc8a4b61b0b5576e64ae231ac5370f18",
-      "bytes": 127009
+      "sha256": "59904746ad961eefefe6a73f6855e2f135a50d9a30cc2f57d95ca7d12b885145",
+      "bytes": 127220
     },
     {
       "path": "docs/security/G22_SESSION_CSRF_HOTFIX.md",

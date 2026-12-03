@@ -1,4 +1,5 @@
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.FormRecords.ListRecords;
 using EnterpriseForms.Contracts.Features;
@@ -10,7 +11,7 @@ namespace EnterpriseForms.Application.Features.FormDesigner;
 /// <summary>
 /// Phase C9 M1 (WP-2): the form's version behaviour — which published layout records are viewed and edited with
 /// (CLAUDE.md §3; D9-1, D9-2, D9-4, D9-7). Business-side form metadata, like the display name: the Authority's design
-/// permission on the form is required (404 otherwise), the change is optimistic on <c>form_definition_revision</c> (409 when
+/// permission on the form is required (404 otherwise) and, for the change, the organization owner (403 otherwise, G21-F-01); the change is optimistic on <c>form_definition_revision</c> (409 when
 /// stale; the Designer's revision-in-body convention, D9-3) and audited in the same transaction. No record, value,
 /// published version, signed row or Authority state changes.
 /// </summary>
@@ -35,6 +36,7 @@ public sealed partial class FormDesignerHandlers
         }
 
         await RequireDesignAsync(context, formDefinitionId, cancellationToken).ConfigureAwait(false);
+        await RequireVersionBehaviorAdministrationAsync(context, cancellationToken).ConfigureAwait(false);
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
             var definition = await scope.FindFormDefinitionAsync(context.OrganizationId, formDefinitionId, cancellationToken).ConfigureAwait(false);
@@ -115,6 +117,22 @@ public sealed partial class FormDesignerHandlers
         int? currentNumber = current is { } c && numbers.TryGetValue(c, out var cn) ? cn : null;
         return new VersionBehaviorImpactResponse(formDefinitionId, definition.VersionBehavior, target, currentNumber, ofForm.Count, viewChanges, editChanges, unavailable, byVersion,
             definition.FormDefinitionRevision, authorized.AuthorizationRevision, CountsAreApproximate: true, VersionBehaviorImpactScopeStatement, CountsScopeStatementCode);
+    }
+
+    /// <summary>
+    /// G21-F-01 (CLAUDE.md §3 "changed by authorized admins", §4B explicit permission): the change itself additionally needs the
+    /// organization owner (Authority <c>ManageOrganization</c> on the organization), decided by the Authority on every call. The caller
+    /// already passed the form's design check, so the refusal is the organization-owner 403 used by branding and the data-protection
+    /// policy, not a 404. The read-only impact preview stays design-only. A dedicated publish permission remains part of the G21
+    /// permission map.
+    /// </summary>
+    private async Task RequireVersionBehaviorAdministrationAsync(RequestContext context, CancellationToken cancellationToken)
+    {
+        var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ManageOrganization), cancellationToken).ConfigureAwait(false);
+        if (!decision.Allowed)
+        {
+            throw new BusinessException("FORBIDDEN", 403, "only the organization owner may change a form's version behaviour");
+        }
     }
 
     private static string RequireKnownBehavior(string? value) =>
