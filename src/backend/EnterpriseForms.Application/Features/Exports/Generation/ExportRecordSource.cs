@@ -119,11 +119,14 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
     /// C12 focused Stage B (C-211): batch verification failures that are a race or an access change, never integrity evidence. The batch
     /// answers <c>RECORD_UNAVAILABLE</c> when the caller can no longer discover or read the record (a revoked or expired share, a removed
     /// team member, a deleted record), exactly where per-record verification answers 403/404; that is an authorization change, not an incident.
+    /// Phase C15: <c>RECORD_CHALLENGE_REQUIRED</c> (the record is protected by an access challenge the caller has not unlocked in this
+    /// session; a worker never has one) is an access refusal too: the record fails closed as an authorization change, never an incident.
     /// </summary>
-    private static string? BatchNonIntegrityFailure(string? failureReasonCode) => failureReasonCode switch
+    internal static string? BatchNonIntegrityFailure(string? failureReasonCode) => failureReasonCode switch
     {
         "HEAD_CHANGED" => ExportRecordFailures.ContentChanged,
         "RECORD_UNAVAILABLE" => ExportRecordFailures.AuthorizationChanged,
+        RecordChallengeErrorCodes.Required => ExportRecordFailures.AuthorizationChanged,
         _ => null,
     };
 
@@ -370,6 +373,13 @@ public sealed class VerifiedExportRecordSource(VerifiedRecordReader reader, Reco
             {
                 if (!result.Verified)
                 {
+                    if (result.FailureReasonCode == RecordChallengeErrorCodes.Required)
+                    {
+                        // Phase C15: a record of the scope is locked by an access challenge; exports never include challenged records
+                        // (the Authority refuses their authorization), so the preview refuses with the same code instead of a retry.
+                        throw RecordChallengeDenial.Exception();
+                    }
+
                     if (result.FailureReasonCode == BatchAwaitingArchive || BatchNonIntegrityFailure(result.FailureReasonCode) is not null)
                     {
                         throw new BusinessException("AUTHORIZATION_STATE_CHANGED", 503, "a record changed while the export was previewed; try again");
