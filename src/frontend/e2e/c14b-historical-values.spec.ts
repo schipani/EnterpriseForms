@@ -15,7 +15,7 @@ import { createListBoundForm, listPolicyEntries, rawApi, run, setAvailability } 
 
 const LANGUAGES = ["en", "fr"] as const;
 
-const statusInstruction = (language: "en" | "fr") => text(language, "uiCatalogue.instruction.DisabledByOrganization");
+const statusInstruction = (language: "en" | "fr") => text(language, "formRenderer.choices.historicalInstruction");
 
 async function openEdit(page: Page, recordId: string) {
   await page.goto(`/app/records/${recordId}/edit`);

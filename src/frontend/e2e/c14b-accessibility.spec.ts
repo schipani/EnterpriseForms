@@ -48,7 +48,9 @@ const PAGES: PageCase[] = [
       // Show the lists too: a country's divisions, so the matrix covers entries and not only the prompts.
       const country = page.getByRole("combobox", { name: new RegExp(text(language, "organizations.catalogs.filter.country")) });
       await country.click();
-      await page.getByRole("option", { name: /^Canada$/ }).click();
+      // Keyboard selection: at the 200% and 400% zoom sizes the listbox can extend past the viewport top, where a pointer click cannot reach.
+      await page.keyboard.type("Canada");
+      await page.keyboard.press("Enter");
       await expect(cardOf(page, "ADMINISTRATIVE_DIVISION").locator('[data-testid="catalog-entry"]').first()).toBeVisible({ timeout: 60_000 });
     },
   },
@@ -103,7 +105,8 @@ test("the catalogue cards expose their toggles with the entry's name and every c
     const firstToggle = card.locator('[data-testid="catalog-entry"]').first().getByRole("button", { name: /\S+/ });
     await expect(firstToggle).toHaveAccessibleName(/.+/);
     // Independent refresh: refreshing one card leaves the other one's content in place.
-    const refresh = card.getByRole("button", { name: text("en", "organizations.catalogs.card.refresh", { title: text("en", "presentation.catalogType.LANGUAGE") }) });
+    // The refresh button sits in the card header, outside the card body that carries the test id.
+    const refresh = page.getByRole("button", { name: text("en", "organizations.catalogs.card.refresh", { title: text("en", "presentation.catalogType.LANGUAGE") }) });
     await refresh.click();
     await expect(cardOf(page, "TIME_ZONE").locator('[data-testid="catalog-entry"]').first()).toBeVisible();
   });

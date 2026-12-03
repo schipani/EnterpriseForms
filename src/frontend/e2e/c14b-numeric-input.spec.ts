@@ -50,7 +50,7 @@ test.describe("C14b strict locale numeric input and 12h/24h", () => {
       const clerkId = await userIdOf(designer.api, /Casey Clerk/);
       const created = await createMultilingualForm(
         designer.api,
-        { name: `C14b Numbers ${run}`, sourceLanguage: "en", title: "Numbers", sectionTitle: "Amounts", fields: [{ key: "case_amount", name: "Amount", type: "Decimal" as "Integer", control: "number" }] },
+        { name: `C14b Numbers ${run}`, sourceLanguage: "en", title: "Numbers", sectionTitle: "Amounts", fields: [{ key: "case_amount", name: "Amount", type: "Decimal" as "Integer", control: "decimal" }] },
         [clerkId],
       );
       const formId = created.formDefinitionId;

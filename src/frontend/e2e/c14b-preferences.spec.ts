@@ -13,7 +13,6 @@ import { rawApi, run, setAvailability, snapshotOrganization } from "./c14b-suppo
  */
 
 const VANCOUVER = "America/Vancouver";
-const TORONTO = "America/Toronto";
 
 type Prefs = { timeZonePreferenceMode: string; ianaTimeZoneId: string | null; preferenceRevision: number };
 
@@ -116,7 +115,7 @@ test.describe("C14b disabled choices in personal preferences", () => {
       const group = page.getByRole("group", { name: text("en", "userPreferences.regional.timeZone.legend") });
       await expect(group).toBeVisible({ timeout: 60_000 });
       await expect(page.getByText(text("en", "userPreferences.availability.browserDisabled", { setting: zoneSettingName("en") }))).toBeVisible();
-      await expect(page.getByTestId("preview-zone")).toContainText(TORONTO);
+      await expect(page.getByTestId("preview-zone")).toContainText(snapshot.settings.defaultIanaTimeZoneId);
       // The choice to follow the browser stays saved and selected; nothing was written by showing the notice.
       const stored = await readPrefs(clerkApi);
       expect(stored.timeZonePreferenceMode).toBe("BrowserDefault");

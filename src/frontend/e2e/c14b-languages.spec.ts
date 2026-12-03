@@ -59,7 +59,7 @@ test("a disabled form language leaves the pickers, its translations stay read-on
 
     // PG-036: the retained German translation is shown read-only, marked, and unchanged.
     await openPage(designer.page, `/app/forms/${formId}/translations`);
-    await expect(designer.page.getByText(text("en", "presentation.availability.DisabledByOrganization")).first()).toBeVisible({ timeout: 60_000 });
+    await expect(designer.page.getByText(text("en", "presentation.availability.DisabledByOrganization")).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 });
     await expect(designer.page.getByText("Betreff").first()).toBeVisible();
 
     // Server side: adding or editing a translation in the disabled language is refused; the retained ones never block a draft save.

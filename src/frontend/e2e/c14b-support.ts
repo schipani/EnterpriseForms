@@ -226,7 +226,8 @@ export async function applyReviewed(card: Locator, reason: string, language: Int
 }
 
 export async function expectApplied(card: Locator, language: InterfaceLanguage = "en"): Promise<void> {
-  await expect(card.getByText(messagePattern(language, "organizations.catalogs.write.applied")).first()).toBeVisible({ timeout: 60_000 });
+  // The status message carries a screen-reader-only tone suffix after the text, so the pattern is anchored at the start only.
+  await expect(card.getByText(messagePattern(language, "organizations.catalogs.write.applied", {}, { anchored: false })).first()).toBeVisible({ timeout: 60_000 });
 }
 
 /** The toggle button of an entry (its accessible name names the entry). */
@@ -389,3 +390,19 @@ export async function listPolicyEntries(owner: RawApi, list: CreatedList): Promi
 }
 
 export { createMultilingualForm };
+
+/** Moves the keyboard focus to `target` with Tab or Shift+Tab (whichever direction the target lies in DOM order; bounded). */
+export async function keyboardTo(page: Page, target: Locator, maximum = 200): Promise<void> {
+  const handle = await target.elementHandle();
+  const forward = await page.evaluate((element) => {
+    const active = document.activeElement;
+    return !active || !element || Boolean(active.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }, handle);
+  for (let i = 0; i < maximum; i++) {
+    if (await page.evaluate((element) => document.activeElement === element, handle)) {
+      return;
+    }
+    await page.keyboard.press(forward ? "Tab" : "Shift+Tab");
+  }
+  throw new Error("the keyboard never reached the target element");
+}

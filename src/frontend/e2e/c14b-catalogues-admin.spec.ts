@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { choose, personaSession, tabTo, type PersonaSession } from "./c14-support";
+import { choose, personaSession, type PersonaSession } from "./c14-support";
 import { messagePattern, text } from "./c14-catalogs";
 import {
   applyReviewed,
   cardOf,
   entryRow,
   expectApplied,
+  keyboardTo,
   loadAllEntries,
   openCatalogues,
   pickerOptionLabels,
@@ -154,13 +155,13 @@ test.describe("C14b PG-044 catalogue availability", () => {
       await expect(card.getByTestId("catalog-selection")).toHaveText(text("en", "organizations.catalogs.bulk.selected", { count: 1 }));
       // The bulk "Disable" button is reachable with Tab and operated with Enter; the live region announces the marked entries.
       const disable = card.getByRole("button", { name: text("en", "organizations.catalogs.bulk.disable"), exact: true });
-      await tabTo(session.page, disable);
+      await keyboardTo(session.page, disable);
       await session.page.keyboard.press("Enter");
       await expect(card.getByTestId("catalog-pending")).toBeVisible();
       await expect(card.getByRole("heading", { name: text("en", "organizations.catalogs.review.title") })).toBeVisible();
       // Discarding is also by keyboard; nothing was written.
       const discard = card.getByRole("button", { name: text("en", "organizations.catalogs.review.discard"), exact: true });
-      await tabTo(session.page, discard);
+      await keyboardTo(session.page, discard);
       await session.page.keyboard.press("Enter");
       await expect(card.getByTestId("catalog-pending")).toHaveCount(0);
       const after = await readPolicies(api, "DATE_FORMAT");

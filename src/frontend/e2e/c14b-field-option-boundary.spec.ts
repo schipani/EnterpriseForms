@@ -72,7 +72,7 @@ test("the Field options card lists only readable forms and counts, without namin
     await expect(reloaded).toBeVisible({ timeout: 60_000 });
     const notice = reloaded.getByTestId("unreadable-restrictions");
     await expect(notice).toBeVisible({ timeout: 60_000 });
-    await expect(reloaded.getByText(messagePattern("en", "organizations.catalogs.fieldOption.unreadableTitle")).first()).toBeVisible();
+    await expect(reloaded.getByText(messagePattern("en", "organizations.catalogs.fieldOption.unreadableTitle", {}, { anchored: false })).first()).toBeVisible();
     // The notice names neither the form nor its option.
     const shown = (await reloaded.textContent()) ?? "";
     expect(shown).not.toContain(`C14b Readable ${run}`);
