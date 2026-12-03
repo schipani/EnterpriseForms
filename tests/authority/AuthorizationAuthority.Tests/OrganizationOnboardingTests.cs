@@ -73,7 +73,11 @@ public sealed class OrganizationOnboardingTests : IDisposable
 
     private PlatformJournal Journal => new(store, archive, alerts, clock);
 
-    private OrganizationOnboardingService Service => new(store, Platform, Policy(), new PlatformOperatorEvidenceVerifier(Platform), Journal, mac, spiceProxy, alerts, clock);
+    private OrganizationOnboardingService Service => new(store, Platform, Policy(), new PlatformOperatorEvidenceVerifier(Platform), Journal, mac, spiceProxy, alerts, clock,
+        new AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogService(store, clock, AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogOptions.ForEnvironment(CatalogueEnvironment)));
+
+    /// <summary>Phase C14b (review M-4 b): the Authority environment the catalogue options are composed for (initial defaults optional only in Development/Testing).</summary>
+    private string CatalogueEnvironment { get; set; } = "Testing";
 
     private OrganizationDirectoryService Directory => new(store, Platform, Journal, clock);
 
@@ -311,6 +315,56 @@ public sealed class OrganizationOnboardingTests : IDisposable
         ProvisionKey(cancelled);
         Assert.Equal(AuthorityErrorCodes.OrganizationOnboardingNotPending, await RefusedAsync(() => DecideAsync(casey, cancelled, PlatformDecisions.Initialize)));
         Assert.Single(store.Organizations); // only the pre-existing one
+    }
+
+    // ---- Phase C14b: explicit country and initial catalogue heads (OD-C14b-8) ----
+
+    [Fact]
+    public async Task InitialDefaultsAreFrozenInTheStatementAndInitializationRegistersTheCatalogueHeads()
+    {
+        var defaults = new OrganizationOnboardingInitialDefaults("CA", null, "America/Winnipeg", "fr", "iso-24h", "fr-ca");
+        var invalid = await Service.CreateAsync(alice.Actor, new OrganizationOnboardingCreateRequest("create-" + Guid.NewGuid().ToString("N"), "Prairie Clinic",
+            [Owner("owner-one"), Owner("owner-two"), Owner("owner-three")], Justification, true, defaults with { DefaultCountryCode = "Québec" }), Guid.CreateVersion7(), Ct);
+        Assert.False(invalid.Eligible);
+        Assert.Equal(AuthorityErrorCodes.InvalidCommand, invalid.RefusalCode);
+
+        var request = (await Service.CreateAsync(alice.Actor, new OrganizationOnboardingCreateRequest("create-" + Guid.NewGuid().ToString("N"), "Prairie Clinic",
+            [Owner("owner-one"), Owner("owner-two"), Owner("owner-three")], Justification, false, defaults), Guid.CreateVersion7(), Ct)).Request!;
+        Assert.Contains("\"initial_organization_defaults\":{\"default_country_code\":\"CA\"", Row(request).OnboardingStatementJson, StringComparison.Ordinal);
+        await DecideAsync(alice, request, PlatformDecisions.Approve);
+        await DecideAsync(blake, request, PlatformDecisions.Approve);
+        ProvisionKey(request);
+        Assert.Equal("Initialized", (await DecideAsync(casey, request, PlatformDecisions.Initialize)).Outcome);
+
+        var heads = store.CatalogHeads.Where(h => h.OrganizationId == request.OrganizationId).ToList();
+        Assert.Equal(12, heads.Count);
+        Assert.All(heads, h => Assert.Equal((1L, "Finalized", "Command"), (h.HeadRevision, h.HeadStateName, h.HeadProvenanceName)));
+        var body = store.CatalogRevisions.Single(r => r.OrganizationId == request.OrganizationId && r.CatalogTypeKey == "ORGANIZATION_DEFAULTS");
+        Assert.Contains("\"default_iana_time_zone_id\":\"America/Winnipeg\"", body.PolicyBodyJson, StringComparison.Ordinal);
+        Assert.Equal(Convert.ToHexStringLower(body.PolicyDigest), Convert.ToHexStringLower(heads.Single(h => h.CatalogTypeKey == "ORGANIZATION_DEFAULTS").CommittedPolicyDigest));
+    }
+
+    [Fact]
+    public async Task OutsideDevelopmentAndTestingInitialDefaultsAreRequiredAtCreateAndInitialize()
+    {
+        var legacy = await ApprovedAsync(); // created where defaults were optional (a request created before C14b)
+        ProvisionKey(legacy);
+        CatalogueEnvironment = "Production";
+        var refusal = await Assert.ThrowsAsync<AuthorityException>(() => Service.CreateAsync(alice.Actor, new OrganizationOnboardingCreateRequest("create-" + Guid.NewGuid().ToString("N"), "Northern Clinic",
+            [Owner("owner-one"), Owner("owner-two"), Owner("owner-three")], Justification), Guid.CreateVersion7(), Ct));
+        Assert.Equal(OrganizationCatalogErrorCodes.InitialDefaultsRequired, refusal.ErrorCode);
+        Assert.Equal(OrganizationCatalogErrorCodes.InitialDefaultsRequired, await RefusedAsync(() => DecideAsync(casey, legacy, PlatformDecisions.Initialize)));
+        Assert.DoesNotContain(store.Organizations, o => o.OrganizationId == legacy.OrganizationId);
+    }
+
+    [Fact]
+    public async Task WithoutInitialDefaultsTheStatementIsUnchangedAndNoCatalogueHeadIsRegistered()
+    {
+        var request = await ApprovedAsync();
+        Assert.DoesNotContain("initial_organization_defaults", Row(request).OnboardingStatementJson, StringComparison.Ordinal);
+        ProvisionKey(request);
+        Assert.Equal("Initialized", (await DecideAsync(casey, request, PlatformDecisions.Initialize)).Outcome);
+        Assert.DoesNotContain(store.CatalogHeads, h => h.OrganizationId == request.OrganizationId);
     }
 
     // ---- key custody and initialization ----

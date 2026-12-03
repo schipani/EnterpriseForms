@@ -12,6 +12,7 @@
 - [ ] Confirm geo backup/restore features are deployed where required and tested on current Azure PostgreSQL and Storage configurations.
 - [ ] Document separately administered recovery identities, approvers, emergency network isolation and independent recovery epoch controller.
 - [ ] Test ledger service identity and receipt verification after certificate rotation; validate archive payloads, not just digests.
+- [ ] (C14b, 2026-12-03, C-236; not yet exercised) Confirm the Authority organization catalogue heads, journal bodies, finalize markers/change records and baseline provenance are in the Authority backups and the replayable archive; after any BusinessDb restore, expect `CATALOG_INTEGRITY_UNVERIFIED` for older catalogue rows until the dual-approved reconciliation rebuilds them from the journal (never re-sign); a `RecoveryBlocked` command exits only by that reconciliation. See `COORDINATED_DISASTER_RECOVERY.md` section 14.
 - [ ] Record which content acceptance rule (CARV) floor migration is in force (`ck_content_operation_rule_floor_v{F}`; E3-M2b-1, `docs/security/E3_M2B1_CARV_OPERATIONS.md` §6), so a restore can re-apply it.
 
 ## During an incident

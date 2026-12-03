@@ -149,6 +149,10 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.ContentRevisionConflict, 409, false, "expected content revision/root does not match the accepted head");
         }
 
+        // Phase C14b (OD-C14b-4 A): the organization catalogue heads the write validated option availability against are still in force.
+        var catalogFence = OrganizationCatalogs.OrganizationCatalogFence.Normalize(request.CatalogPolicyFence);
+        await OrganizationCatalogs.OrganizationCatalogFence.RequireAsync(scope, state.OrganizationId, catalogFence, cancellationToken).ConfigureAwait(false);
+
         var key = await scope.FindKeyRegistrationAsync(state.OrganizationId, IntegrityKeyPurposes.RowIntegrityV1, cancellationToken).ConfigureAwait(false);
         if (key is null || key.KeyUsagePaused)
         {
@@ -280,6 +284,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             OperationCreatedOn = clock.GetUtcNow(),
             OperationExpiresOn = clock.GetUtcNow().Add(OperationLifetime),
             ReprotectionCommandId = reprotection?.CommandId,
+            CatalogPolicyFenceJson = OrganizationCatalogs.OrganizationCatalogFence.Serialize(catalogFence),
 
             // E3-M2b-1 CARV: the rules applied above; immutable after this insert (database state guard).
             PrepareAcceptanceRuleVersion = ContentAcceptanceRules.CurrentVersion,
@@ -440,6 +445,20 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         {
             operation.OperationStateName = ContentOperationStates.Aborted;
             operation.OperationQuarantineReasonCode = Imports.ImportContentGuard.AbortReason;
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
+        // Phase C14b (OD-C14b-4 A): the fence bound at Prepare, again under the organization lock: a catalogue command committed after
+        // Prepare (a head advanced or became pending) aborts the operation; the business revalidates and stages a fresh one.
+        try
+        {
+            await OrganizationCatalogs.OrganizationCatalogFence.RequireAsync(scope, state.OrganizationId, OrganizationCatalogs.OrganizationCatalogFence.Deserialize(operation.CatalogPolicyFenceJson), cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityException)
+        {
+            operation.OperationStateName = ContentOperationStates.Aborted;
+            operation.OperationQuarantineReasonCode = OrganizationCatalogs.OrganizationCatalogFence.ChangedBeforeCommitReason;
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             throw;
         }

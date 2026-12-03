@@ -33,7 +33,14 @@ public sealed class OrganizationOnboardingStackTests(StageBFixture fixture)
         subjects.Select(s => (object)new { issuerUri = TestIdentity.Issuer, subjectIdentifier = s, displayNameHint = "Owner " + s, verificationMethod = "SupportCallback", verificationReference = "CASE-" + s[..Math.Min(s.Length, 20)] }).ToArray();
 
     private static Task<ConsoleResult> CreateAsync(ConsoleSession session, string name, object[] owners, string? key = null, bool dryRun = false) =>
-        session.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", new { idempotencyKey = key ?? "onb-" + Guid.NewGuid().ToString("N"), organizationDisplayName = name, initialOwners = owners, justification = Justification, dryRun });
+        session.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", new { idempotencyKey = key ?? "onb-" + Guid.NewGuid().ToString("N"), organizationDisplayName = name, initialOwners = owners, justification = Justification, dryRun, defaults = CanadianDefaults });
+
+    /// <summary>
+    /// Phase C14b (OD-C14b-8 A, AC-C14b-23): every onboarding create carries the explicit country and the derived regional defaults (the
+    /// Platform Console validates them against the verified reference snapshot; the Authority requires them outside Development/Testing and
+    /// registers every catalogue head from them). Canada: CA, America/Toronto, English, the en-CA date (iso-24h) and number (en-ca) presets.
+    /// </summary>
+    private static readonly object CanadianDefaults = new { countryCode = "CA", regionId = (Guid?)null, ianaTimeZoneId = "America/Toronto", languageCode = "en", dateFormatPresetKey = "iso-24h", numberFormatPresetKey = "en-ca" };
 
     private static async Task<JsonElement> DetailAsync(ConsoleSession session, Guid requestId)
     {
@@ -168,6 +175,15 @@ public sealed class OrganizationOnboardingStackTests(StageBFixture fixture)
         Assert.Equal(3, Count($"SELECT count(*) FROM identity_bindings WHERE organization_id = '{organizationId:D}';"));
         Assert.Equal("organization_owner|3", Sql($"SELECT relationship_name || '|' || count(*) FROM authority_relationship_edges WHERE organization_id = '{organizationId:D}' AND relationship_removed_on IS NULL GROUP BY relationship_name;"));
         Assert.Equal("InitializeOrganization|1", Sql($"SELECT command_kind_name || '|' || committed_authorization_revision FROM security_commands WHERE organization_id = '{organizationId:D}';"));
+        // Phase C14b (OD-C14b-8 A, AC-C14b-23): initialization registered all twelve catalogue heads in the same transaction, every one by a
+        // typed command (baseline provenance Command, never trust-on-first-use), Finalized at revision 1; ORGANIZATION_DEFAULTS from the
+        // explicit Canadian defaults confirmed in the request.
+        Assert.Equal(12, Count($"SELECT count(*) FROM organization_catalog_heads WHERE organization_id = '{organizationId:D}';"));
+        Assert.Equal("Command|Command|Finalized|1", Sql($"SELECT baseline_provenance_name || '|' || head_provenance_name || '|' || head_state_name || '|' || head_revision FROM organization_catalog_heads WHERE organization_id = '{organizationId:D}' AND catalog_type_key = 'ORGANIZATION_DEFAULTS';"));
+        Assert.Equal(0, Count($"SELECT count(*) FROM organization_catalog_heads WHERE organization_id = '{organizationId:D}' AND (baseline_provenance_name <> 'Command' OR head_state_name <> 'Finalized' OR head_revision <> 1);"));
+        var defaultsBody = Sql($"SELECT policy_body_json::text FROM organization_catalog_head_revisions WHERE organization_id = '{organizationId:D}' AND catalog_type_key = 'ORGANIZATION_DEFAULTS' AND head_revision = 1;");
+        Assert.Contains("America/Toronto", defaultsBody, StringComparison.Ordinal);
+        Assert.Contains("en-ca", defaultsBody, StringComparison.Ordinal);
         foreach (var kind in new[] { "OrganizationOnboardingRequested", "OrganizationOnboardingApprovalRecorded", "OrganizationOnboardingApproved", "OrganizationOnboardingInitialized" })
         {
             Assert.Equal(1, Count($"SELECT count(*) FROM platform_journal_entries WHERE journal_event_kind = '{kind}' AND journal_event_body_json LIKE '%{requestId:D}%';"));
@@ -213,7 +229,7 @@ public sealed class OrganizationOnboardingStackTests(StageBFixture fixture)
         };
         Assert.Equal("ORGANIZATION_OWNER_IDENTITY_INVALID", (await CreateAsync(dana, name, operatorAsOwner)).Code);
         // The browser cannot supply an organization id, user ids or an operator.
-        var smuggled = await dana.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", new { idempotencyKey = "onb-" + suffix + "-x", organizationDisplayName = name, initialOwners = Owners(subjects), justification = Justification, organizationId = Guid.CreateVersion7() });
+        var smuggled = await dana.SendAsync(HttpMethod.Post, "/console-api/v1/organization-onboarding", new { idempotencyKey = "onb-" + suffix + "-x", organizationDisplayName = name, initialOwners = Owners(subjects), justification = Justification, defaults = CanadianDefaults, organizationId = Guid.CreateVersion7() });
         Assert.Equal(HttpStatusCode.BadRequest, smuggled.Status);
 
         var key = "onb-idem-" + suffix;

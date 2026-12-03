@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French text of the security-operations feature. Claude-drafted Development/Test text following
- * `packages/i18n/GLOSSARY.md`; a human Canadian French language review is required before production use (C19).
+ * `packages/i18n/GLOSSARY.md`; it is AI-reviewed with automated checks (C-233), not human-certified.
  */
 export const fr = {
   // Shared
@@ -72,7 +72,7 @@ export const fr = {
   "securityOperations.commandState.Pending": "En attente",
   "securityOperations.commandState.CommittedAwaitingProjection": "Validée, en attente de projection",
   "securityOperations.commandState.FailedReconciliation": "Rapprochement échoué",
-  "securityOperations.commandState.Effective": "Effective",
+  "securityOperations.commandState.Effective": "En vigueur",
   "securityOperations.commandState.Rejected": "Refusée",
   "securityOperations.commandKind.RegisterTeam": "Inscrire une équipe",
   "securityOperations.commandKind.AddTeamMember": "Ajouter un membre d'équipe",

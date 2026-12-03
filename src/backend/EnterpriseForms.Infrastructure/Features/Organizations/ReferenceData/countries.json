@@ -1,0 +1,195 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "country_code": "CA",
+      "geographic_region_code": "NORTH_AMERICA",
+      "display_sort_order": 1,
+      "top_level_choice_order": 1,
+      "names": {
+        "en": "Canada",
+        "fr": "Canada"
+      }
+    },
+    {
+      "country_code": "US",
+      "geographic_region_code": "NORTH_AMERICA",
+      "display_sort_order": 2,
+      "top_level_choice_order": 4,
+      "names": {
+        "en": "United States",
+        "fr": "États-Unis"
+      }
+    },
+    {
+      "country_code": "MX",
+      "geographic_region_code": "NORTH_AMERICA",
+      "display_sort_order": 3,
+      "top_level_choice_order": 3,
+      "names": {
+        "en": "Mexico",
+        "fr": "Mexique"
+      }
+    },
+    {
+      "country_code": "GB",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 4,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "United Kingdom",
+        "fr": "Royaume-Uni"
+      }
+    },
+    {
+      "country_code": "IE",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 5,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Ireland",
+        "fr": "Irlande"
+      }
+    },
+    {
+      "country_code": "FR",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 6,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "France",
+        "fr": "France"
+      }
+    },
+    {
+      "country_code": "DE",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 7,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Germany",
+        "fr": "Allemagne"
+      }
+    },
+    {
+      "country_code": "IT",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 8,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Italy",
+        "fr": "Italie"
+      }
+    },
+    {
+      "country_code": "ES",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 9,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Spain",
+        "fr": "Espagne"
+      }
+    },
+    {
+      "country_code": "PT",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 10,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Portugal",
+        "fr": "Portugal"
+      }
+    },
+    {
+      "country_code": "NL",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 11,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Netherlands",
+        "fr": "Pays-Bas"
+      }
+    },
+    {
+      "country_code": "BE",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 12,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Belgium",
+        "fr": "Belgique"
+      }
+    },
+    {
+      "country_code": "CH",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 13,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Switzerland",
+        "fr": "Suisse"
+      }
+    },
+    {
+      "country_code": "AT",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 14,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Austria",
+        "fr": "Autriche"
+      }
+    },
+    {
+      "country_code": "SE",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 15,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Sweden",
+        "fr": "Suède"
+      }
+    },
+    {
+      "country_code": "NO",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 16,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Norway",
+        "fr": "Norvège"
+      }
+    },
+    {
+      "country_code": "DK",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 17,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Denmark",
+        "fr": "Danemark"
+      }
+    },
+    {
+      "country_code": "FI",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 18,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Finland",
+        "fr": "Finlande"
+      }
+    },
+    {
+      "country_code": "PL",
+      "geographic_region_code": "EUROPE",
+      "display_sort_order": 19,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "Poland",
+        "fr": "Pologne"
+      }
+    }
+  ]
+}

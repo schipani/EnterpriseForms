@@ -2,7 +2,7 @@ import type { Translation } from "@enterpriseforms/i18n";
 import type { designerEn } from "./designer.en";
 
 /**
- * Area "designer", Canadian French. Claude-drafted Development/Test text (GLOSSARY.md); human review required before production (C19).
+ * Area "designer", Canadian French. Claude-drafted Development/Test text (GLOSSARY.md); AI-reviewed with automated checks (C-233), not human-certified.
  * Typography: U+00A0 (non-breaking space) before « : » and inside « », U+202F (narrow non-breaking space) before « ; ? ! ».
  */
 export const designerFr = {
@@ -250,6 +250,10 @@ export const designerFr = {
   "designer.addField.noLists": "Aucune liste pour l'instant — créez-en une sous Champs → Listes d'options",
   "designer.addField.chooseList": "Choisissez une liste",
   "designer.addField.listChoice": "{name} ({count} choix)",
+  "designer.optionLists.globalList": "Liste intégrée (lecture seule)",
+  "designer.optionLists.disabledList": "Désactivée par l'organisation",
+  "designer.addField.listDisabled": "{name} (désactivée par l'organisation)",
+  "designer.addField.listDisabledHelp": "Les listes que votre organisation a désactivées ne peuvent pas être ajoutées à un formulaire. Les champs qui les utilisent déjà continuent de fonctionner.",
   "designer.addField.listHelp": "La liste est copiée dans le champ. Les modifications ultérieures de la liste n'atteignent ce champ que lorsque vous le synchronisez, et les versions publiées ne changent jamais.",
   "designer.addField.options": "Options (une par ligne)",
   "designer.addField.optionsHelp": "Un choix par ligne ; les clés sont dérivées et restent stables. Vous pourrez ajouter, renommer, réordonner et désactiver des choix plus tard dans les propriétés du champ.",

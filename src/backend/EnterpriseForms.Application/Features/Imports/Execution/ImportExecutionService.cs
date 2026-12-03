@@ -50,7 +50,8 @@ public sealed class ImportExecutionService(
     IImportStagingCipher cipher,
     ISecurityIncidentRecorder incidents,
     TimeProvider clock,
-    ImportOptions options)
+    ImportOptions options,
+    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null)
 {
     /// <summary>Upload attempts of one document version (a new attempt only after the previous attempt's session expired; AI review M7).</summary>
     public const int MaximumDocumentAttempts = 5;
@@ -95,15 +96,25 @@ public sealed class ImportExecutionService(
             throw new BusinessException(ImportErrorCodes.NothingToImport, 422, "the dry run found no item that can be imported");
         }
 
+        // Stage B fix (Phase C14b, WP-0 §3.6): the approval re-plans with the SAME effective option availability as the dry run, so the
+        // reproduced dry-run digest matches it (designer-only validation would turn a disabled-option row valid and make every such approval
+        // stale). An unverified or pending catalogue is the caller's retryable refusal, not a stale dry run; a policy change since the dry run
+        // does change the digest and is reported as a stale dry run (run it again).
+        var availability = availabilitySource is null ? null : await availabilitySource.GetAsync(context, cancellationToken).ConfigureAwait(false);
         ImportPlanResult plan;
         try
         {
-            plan = await planning.PlanAsync(job, scan: false, execution: null, cancellationToken).ConfigureAwait(false);
+            plan = await planning.PlanAsync(job, scan: false, execution: null, cancellationToken, availability).ConfigureAwait(false);
         }
         catch (ImportIntegrityException ex)
         {
             await IntegrityAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
             throw IntegrityFailure();
+        }
+        catch (BusinessException ex) when (FormRecords.Values.CatalogPolicyCodes.IsRetryable(ex.ErrorCode) || ex.ErrorCode == FormRecords.Values.CatalogPolicyCodes.IntegrityUnverified)
+        {
+            // An unverified or pending catalogue head: retryable, never a stale dry run.
+            throw;
         }
         catch (Exception ex) when (ex is ImportSourceException or BusinessException)
         {
@@ -639,6 +650,10 @@ public sealed class ImportExecutionService(
             var candidates = eligible.Where(i => !dataErrors.Contains(i.ItemPath)).ToList();
             if (candidates.Count > 0)
             {
+                // Phase C14b (WP-0 §3.6, §3.7.3; OD-C14b-4 A): execution-time validation uses the organization's effective option availability,
+                // and the registration batch is fenced on the head revisions it used (the option heads of the import's forms and the
+                // interpretation TIME_ZONE). A pending or unverified head pauses the job (retried); a disabled interpretation zone is Stale.
+                var (availability, catalogFence) = await ExecutionAvailabilityAsync(context, job, plan.Plan.Catalog, cancellationToken).ConfigureAwait(false);
                 // §3.6/§8 pacing (AI review M8): the organization's budget, reserved under its import lock; none left means this step does
                 // less and the runner continues with the next one.
                 var allowed = await PaceAsync(context, job, lease, Math.Min(Math.Min(budget, MaximumBatchItems), candidates.Count), cancellationToken).ConfigureAwait(false);
@@ -652,7 +667,7 @@ public sealed class ImportExecutionService(
 
                     // Review 2 M2: execution-time validation runs before the item enters a batch; a failure (for example an option deactivated
                     // after the dry run) is a per-item data error, never registered.
-                    await planner.ValidateAsync(item, plan.Plan.Catalog.Forms[item.FormDefinitionId], job, cancellationToken).ConfigureAwait(false);
+                    await planner.ValidateAsync(item, plan.Plan.Catalog.Forms[item.FormDefinitionId], job, cancellationToken, availability).ConfigureAwait(false);
                     if (!item.IsValid)
                     {
                         await DataErrorAsync(job, item, item.Issues, cancellationToken).ConfigureAwait(false);
@@ -690,7 +705,7 @@ public sealed class ImportExecutionService(
                 if (batch.Count > 0)
                 {
                     await lease.HeartbeatAsync(cancellationToken).ConfigureAwait(false);
-                    var registration = await RegisterAsync(context, job, authorizationId, session, batch, lease, cancellationToken).ConfigureAwait(false);
+                    var registration = await RegisterAsync(context, job, authorizationId, session, batch, lease, cancellationToken, catalogFence).ConfigureAwait(false);
                     foreach (var item in batch)
                     {
                         if (Elapsed() && item != batch[0])
@@ -960,7 +975,8 @@ public sealed class ImportExecutionService(
     /// the Authority rule that an item already registered under the same authorization succeeds again. The number counts the attempts of the
     /// current batch and is reset when a batch is effective (AI review m3), so it stays far inside the Authority's 1..1000.
     /// </summary>
-    private async Task<(Guid CommandId, long AuthorizationRevision)> RegisterAsync(RequestContext context, ImportJob job, Guid authorizationId, string session, IReadOnlyList<ImportPlannedItem> batch, ImportStepLease lease, CancellationToken cancellationToken)
+    private async Task<(Guid CommandId, long AuthorizationRevision)> RegisterAsync(RequestContext context, ImportJob job, Guid authorizationId, string session, IReadOnlyList<ImportPlannedItem> batch, ImportStepLease lease, CancellationToken cancellationToken,
+        IReadOnlyList<Common.Authority.CatalogPolicyFenceEntry>? catalogFence = null)
     {
         var registrations = batch.Select(i => new AuthorityImportedRecordRegistration(i.ItemPath, i.FormRecordId, i.FormDefinitionId, i.FormVersionId, i.CandidateDigestHex!, i.Parent?.FormRecordId,
             i.Relationship?.FormRelationshipDefinitionId, i.Parent is null && job.OwnerSubjectKind == ImportOwnerSubjectKinds.Team ? job.OwnerTeamId : null)).ToList();
@@ -983,7 +999,7 @@ public sealed class ImportExecutionService(
                 await AuditAsync(context, updated, AuditActions.ImportRetried, "import registration batch retried", new { importJobId = job.ImportJobId, attemptNumber = attempt, idempotencyKeyDigest = ImportDigests.Sha256Hex(key) }, cancellationToken).ConfigureAwait(false);
             }
 
-            var payload = JsonSerializer.SerializeToElement(new AuthorityRegisterImportedRecordsPayload(authorizationId, attempt, session, registrations), PayloadOptions);
+            var payload = JsonSerializer.SerializeToElement(new AuthorityRegisterImportedRecordsPayload(authorizationId, attempt, session, registrations, catalogFence is { Count: > 0 } ? catalogFence : null), PayloadOptions);
             try
             {
                 var revision = await awaiter.Authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), ProtectedAction.ManageOrganization), cancellationToken).ConfigureAwait(false);
@@ -1000,6 +1016,13 @@ public sealed class ImportExecutionService(
                     continue;
                 }
 
+                if (command.CommandStatus == SecurityCommandStatus.Rejected && FormRecords.Values.CatalogPolicyCodes.IsRetryable(command.RejectionReasonCode ?? string.Empty))
+                {
+                    // Phase C14b (OD-C14b-4 A): a catalogue head the validation used advanced; nothing was registered. The job pauses and the
+                    // next step validates every unregistered item again against the new state (never a per-item data error).
+                    throw await PauseAsync(context, job, FormRecords.Values.CatalogPolicyCodes.PolicyChanged, cancellationToken, status: 409).ConfigureAwait(false);
+                }
+
                 if (command.CommandStatus == SecurityCommandStatus.Rejected)
                 {
                     throw new AuthorityClientException(command.RejectionReasonCode ?? AuthorityImportErrorCodes.BatchInvalid, 409, false, "the registration batch was refused");
@@ -1009,6 +1032,10 @@ public sealed class ImportExecutionService(
             }
             catch (AuthorityClientException ex) when (ex.ErrorCode is "STALE_AUTHORIZATION_REVISION" or "AUTHORITY_NOT_READY" && tries < 2)
             {
+            }
+            catch (AuthorityClientException ex) when (FormRecords.Values.CatalogPolicyCodes.IsRetryable(ex.ErrorCode))
+            {
+                throw await PauseAsync(context, job, FormRecords.Values.CatalogPolicyCodes.PolicyChanged, cancellationToken, status: 409).ConfigureAwait(false);
             }
             catch (AuthorityClientException ex)
             {
@@ -1071,7 +1098,8 @@ public sealed class ImportExecutionService(
                 {
                     await records.CreateAsync(context, new ImportedRecordCreation(job.ImportJobId, item.FormDefinitionId, item.FormVersionId, item.Values, item.GroupRequests(),
                         item.Parent is null && job.OwnerSubjectKind == ImportOwnerSubjectKinds.Team ? job.OwnerTeamId : null, item.Parent?.FormRecordId, item.Relationship?.FormRelationshipDefinitionId,
-                        commandId, registration?.AuthorizationRevision ?? check.AuthorizationRevision, item.IdempotencyKey), cancellationToken).ConfigureAwait(false);
+                        commandId, registration?.AuthorizationRevision ?? check.AuthorizationRevision, item.IdempotencyKey,
+                        availabilitySource is null ? null : ImportMappingConfiguration.Parse(job.MappingConfigurationJson).Presets.TimeZone), cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is BusinessException or AuthorityClientException)
                 {
@@ -1131,6 +1159,12 @@ public sealed class ImportExecutionService(
         catch (BusinessException ex) when (ex.HttpStatusCode >= 500)
         {
             throw await PauseAsync(context, job, RetryableCode(ex.ErrorCode), cancellationToken).ConfigureAwait(false);
+        }
+        catch (BusinessException ex) when (FormRecords.Values.CatalogPolicyCodes.IsRetryable(ex.ErrorCode))
+        {
+            // Phase C14b (OD-C14b-4 A): the create path's content commit was fenced out by a catalogue change (or a pending one); nothing was
+            // committed for the item. The job pauses and the next step revalidates the item: a retryable condition, never a data error.
+            throw await PauseAsync(context, job, FormRecords.Values.CatalogPolicyCodes.PolicyChanged, cancellationToken, status: 409).ConfigureAwait(false);
         }
         catch (BusinessException ex) when (ex.HttpStatusCode == 423)
         {
@@ -2316,6 +2350,33 @@ public sealed class ImportExecutionService(
     }
 
     private static BusinessException IntegrityFailure() => new("INTEGRITY_VERIFICATION_FAILED", 423, "the import failed a security or integrity verification and stopped; nothing further is created");
+
+    /// <summary>Phase C14b: the step's effective option availability and registration fence (see the call site).</summary>
+    private async Task<(FormRecords.Values.OptionAvailability Availability, IReadOnlyList<Common.Authority.CatalogPolicyFenceEntry> Fence)> ExecutionAvailabilityAsync(RequestContext context, ImportJob job, ImportCatalog catalog, CancellationToken cancellationToken)
+    {
+        if (availabilitySource is null)
+        {
+            return (FormRecords.Values.OptionAvailability.DesignerOnly, []);
+        }
+
+        var mapping = ImportMappingConfiguration.Parse(job.MappingConfigurationJson);
+        try
+        {
+            var availability = await availabilitySource.GetAsync(context, cancellationToken).ConfigureAwait(false);
+            ImportPlanner.RequireEnabledZone(mapping.Presets.TimeZone, availability);
+            var heads = catalog.Forms.Values.SelectMany(f => FormRecords.Values.OptionAvailability.RecordFenceHeads(f.Layout, f.Fields)).Append(Domain.Features.Organizations.CatalogTypeKeys.TimeZone).ToArray();
+            return (availability, availability.Fence(heads));
+        }
+        catch (BusinessException ex) when (ex.ErrorCode == FormRecords.Values.OptionUnavailableException.Code)
+        {
+            await StopAsync(context, job, ImportJobStates.Stale, FormRecords.Values.OptionUnavailableException.Code, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+        catch (BusinessException ex) when (FormRecords.Values.CatalogPolicyCodes.IsRetryable(ex.ErrorCode) || ex.ErrorCode == FormRecords.Values.CatalogPolicyCodes.IntegrityUnverified)
+        {
+            throw await PauseAsync(context, job, FormRecords.Values.CatalogPolicyCodes.PolicyPending, cancellationToken, status: 409).ConfigureAwait(false);
+        }
+    }
 
     private static BusinessException DryRunStale() => new("IMPORT_DRY_RUN_STALE", 409, "the dry run no longer matches the source, mapping or form; run it again");
 

@@ -3,11 +3,12 @@ import { OperationError, useApi } from "@enterpriseforms/app-runtime";
 import { changeSourceLanguage, confirmTranslation, setTranslation, type LanguageCompleteness } from "@enterpriseforms/form-designer";
 import { FORM_LANGUAGES, FormRenderer, canonicalDraft, emptyLayout, initialValues, serializeLayout, sourceLanguageOf, translatableTexts, tryParseLayout, type Breakpoint, type FormLanguage, type FormLayout, type RendererField, type TranslatableText, type TranslationTextProblem, type ValueMap } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
-import { Badge, Button, Card, Dialog, LoadingBlock, StatusMessage, errorTextClass, fieldLabelClass, helpTextClass, inputClass } from "@enterpriseforms/ui";
+import { Badge, Button, Card, Dialog, LoadingBlock, StatusMessage, availabilityStatusText, errorTextClass, fieldLabelClass, helpTextClass, inputClass } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useState } from "react";
 import { ErrorPanel, FormName } from "../../support";
+import { enabledKeysOf, useCatalog } from "../../user-preferences";
 import { FormNameTranslationsEditor } from "./FormNameTranslationsEditor";
 import { useText } from "./i18n";
 import { LanguageName, fragments, languageNameText, slot } from "./languageName";
@@ -84,9 +85,16 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
   }, [detail.data, layout]);
 
   const fields = useMemo(() => detail.data?.fields ?? [], [detail.data]);
-  const canEdit = detail.data?.summary.canDesign === true;
+  // Phase C14b (OD-C14b-6, M9, WP-0 §3.10): languages the organization disabled. New translations in them are not offered and
+  // existing ones are shown read-only (never dropped); a source language cannot be SET to one (a form that already has it keeps it).
+  const languageCatalog = useCatalog("languages");
+  const enabledLanguages = enabledKeysOf(languageCatalog.data);
+  const isDisabled = (code: string) => enabledLanguages !== undefined && !enabledLanguages.has(code);
+  const designer = detail.data?.summary.canDesign === true;
   const source = layout ? sourceLanguageOf(layout) : "en";
-  const language: FormLanguage = target && target !== source ? target : (FORM_LANGUAGES.find((code) => code !== source) ?? "fr");
+  const language: FormLanguage = target && target !== source ? target : (FORM_LANGUAGES.find((code) => code !== source && !isDisabled(code)) ?? FORM_LANGUAGES.find((code) => code !== source) ?? "fr");
+  // A disabled target language is viewed read-only (its translations are retained, never edited).
+  const canEdit = designer && !isDisabled(language);
 
   const save = useMutation({
     mutationFn: (current: FormLayout) => api.forms.saveDraft(formDefinitionId, { expectedDraftRevision: Number(detail.data?.draft?.draftRevision ?? 0), layoutJson: serializeLayout(layoutToSave(current, fields)) }).then((r) => r.result),
@@ -154,7 +162,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
       <Card title={t("translationEditor.page.title")}>
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-4">
-            <LanguageSelect id={`${idPrefix}-source`} label={t("translationEditor.language.source")} help={t("translationEditor.language.sourceHelp")} value={source} languages={FORM_LANGUAGES} disabled={!canEdit} onChange={(code) => {
+            <LanguageSelect id={`${idPrefix}-source`} label={t("translationEditor.language.source")} help={t("translationEditor.language.sourceHelp")} value={source} languages={FORM_LANGUAGES.filter((code) => !isDisabled(code) || code === source)} disabledLanguages={FORM_LANGUAGES.filter(isDisabled)} disabled={!designer} onChange={(code) => {
               const { removedTranslations } = changeSourceLanguage(layout, code, draftOptionSource(fields));
               if (removedTranslations > 0) {
                 setPendingSource({ language: code, removed: removedTranslations });
@@ -163,7 +171,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
                 setNotice({ key: "sourceChanged" });
               }
             }} />
-            <LanguageSelect id={`${idPrefix}-target`} label={t("translationEditor.language.target")} value={language} languages={FORM_LANGUAGES.filter((code) => code !== source)} onChange={setTarget} />
+            <LanguageSelect id={`${idPrefix}-target`} label={t("translationEditor.language.target")} value={language} languages={FORM_LANGUAGES.filter((code) => code !== source && (!isDisabled(code) || code === language || (completeness.find((entry) => entry.language === code)?.translated ?? 0) > 0))} disabledLanguages={FORM_LANGUAGES.filter(isDisabled)} selectableDisabled onChange={setTarget} />
             <div className="flex flex-col gap-1">
               <label htmlFor={`${idPrefix}-filter`} className={fieldLabelClass}>
                 {t("translationEditor.filter.label")}
@@ -176,6 +184,16 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
               </select>
             </div>
           </div>
+          {isDisabled(source) ? (
+            <StatusMessage tone="info" announce={false}>
+              {t("translationEditor.language.sourceDisabledNotice")}
+            </StatusMessage>
+          ) : null}
+          {isDisabled(language) ? (
+            <StatusMessage tone="warning" announce={false} title={availabilityStatusText("DisabledByOrganization")}>
+              {t("translationEditor.language.disabledNotice")}
+            </StatusMessage>
+          ) : null}
           {rows.length === 0 ? <p className="m-0 text-sm text-muted">{t("translationEditor.page.empty")}</p> : null}
           {rows.length > 0 && shown.length === 0 ? <p className="m-0 text-sm text-muted">{t("translationEditor.filter.noMatch")}</p> : null}
           {shown.length > 0 ? (
@@ -228,7 +246,7 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
 
       <TranslationPreview layout={layout} fields={fields} initialLanguage={language} />
 
-      <FormNameTranslationsEditor formDefinitionId={formDefinitionId} canEdit={canEdit} />
+      <FormNameTranslationsEditor formDefinitionId={formDefinitionId} canEdit={designer} />
 
       <Dialog
         open={pendingSource !== null}
@@ -264,7 +282,8 @@ export function TranslationsPage({ formDefinitionId: given }: { formDefinitionId
 }
 
 /** A labelled select of form languages, each option named natively in its own `lang`/`dir`. */
-function LanguageSelect({ id, label, help, value, languages, disabled, onChange }: { id: string; label: string; help?: string; value: string; languages: readonly FormLanguage[]; disabled?: boolean; onChange: (code: FormLanguage) => void }) {
+function LanguageSelect({ id, label, help, value, languages, disabled, disabledLanguages = [], selectableDisabled = false, onChange }: { id: string; label: string; help?: string; value: string; languages: readonly FormLanguage[]; disabled?: boolean; disabledLanguages?: readonly string[]; selectableDisabled?: boolean; onChange: (code: FormLanguage) => void }) {
+  const t = useText();
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <label htmlFor={id} className={fieldLabelClass}>
@@ -272,8 +291,8 @@ function LanguageSelect({ id, label, help, value, languages, disabled, onChange 
       </label>
       <select id={id} className={`${inputClass} w-auto max-w-full`} value={value} disabled={disabled} aria-describedby={help ? `${id}-help` : undefined} onChange={(event) => onChange(event.target.value as FormLanguage)}>
         {languages.map((code) => (
-          <option key={code} value={code} {...langAttributes(code)}>
-            {languageNameText(code)}
+          <option key={code} value={code} {...langAttributes(code)} disabled={disabledLanguages.includes(code) && !selectableDisabled && code !== value}>
+            {disabledLanguages.includes(code) ? t("translationEditor.language.disabledOption", { language: languageNameText(code) }) : languageNameText(code)}
           </option>
         ))}
       </select>

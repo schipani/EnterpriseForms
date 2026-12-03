@@ -59,6 +59,34 @@ public sealed class BusinessStoreConnectionLifetimeTests
         Assert.True(database.AllContextsDisposed);
     }
 
+    /// <summary>Phase C14b review M-2: the catalogue unit of work returns its connection even when the rollback throws.</summary>
+    [Fact]
+    public async Task CatalogueScopeRollbackFailurePropagatesButStillReturnsTheConnection()
+    {
+        var database = new FakeDatabase { RollbackFailure = new IOException("connection broken") };
+        var store = new EnterpriseForms.Infrastructure.Features.Organizations.OrganizationCatalogueStore(database.Factory);
+
+        var scope = await store.BeginScopeAsync(TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<IOException>(async () => await scope.DisposeAsync());
+
+        Assert.Equal(1, database.Disposed);
+        Assert.True(database.AllContextsDisposed);
+    }
+
+    [Fact]
+    public async Task DisposedUncommittedCatalogueScopeRollsBackAndReturnsTheConnection()
+    {
+        var database = new FakeDatabase();
+        var store = new EnterpriseForms.Infrastructure.Features.Organizations.OrganizationCatalogueStore(database.Factory);
+
+        var scope = await store.BeginScopeAsync(TestContext.Current.CancellationToken);
+        await scope.DisposeAsync();
+
+        Assert.Equal(1, database.RolledBack);
+        Assert.Equal(1, database.Disposed);
+        Assert.True(database.AllContextsDisposed);
+    }
+
     [Fact]
     public async Task RollbackFailurePropagatesButStillReturnsTheConnection()
     {

@@ -1,0 +1,25 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "region_code": "NORTH_AMERICA",
+      "legacy_region_code": "NorthAmerica",
+      "display_sort_order": 1,
+      "top_level_choice_order": null,
+      "names": {
+        "en": "North America",
+        "fr": "Amérique du Nord"
+      }
+    },
+    {
+      "region_code": "EUROPE",
+      "legacy_region_code": "Europe",
+      "display_sort_order": 2,
+      "top_level_choice_order": 2,
+      "names": {
+        "en": "Europe",
+        "fr": "Europe"
+      }
+    }
+  ]
+}

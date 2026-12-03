@@ -42,6 +42,7 @@ public sealed class Program
         builder.Services.AddExceptionHandler<ConsoleExceptionHandler>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<OperatorSessionStore>();
+        builder.Services.AddSingleton<EnterpriseForms.PlatformConsole.Features.OrganizationOnboarding.OnboardingDefaultsService>();
         builder.Services.AddScoped<OperatorDecisionService>();
         builder.Services.AddConsoleRateLimits();
         builder.Services.AddHttpClient("health");

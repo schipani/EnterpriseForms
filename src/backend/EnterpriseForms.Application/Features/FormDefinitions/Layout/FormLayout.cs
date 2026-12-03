@@ -18,6 +18,8 @@ namespace EnterpriseForms.Application.Features.FormDefinitions.Layout;
 /// before) and translations nested on the element they translate — root <see cref="TitleTranslations"/>, section and element
 /// <c>Translations</c>, option snapshot <c>Translations</c> and, in drafts only, a dropdown's <see cref="LayoutElement.OptionTranslations"/>.
 /// Removing an element removes its translations; every projection that removes an element removes them with it.
+/// Phase C14b (additive to v3, OD-C14b-3 A): a dropdown field may carry <see cref="LayoutElement.OptionDependency"/> (catalogue-dependent
+/// selector); absent from every layout that does not use it, so existing layouts serialize byte-for-byte as before.
 /// </remarks>
 public sealed record FormLayout(int LayoutSchemaVersion, string Title, IReadOnlyList<LayoutSection> Sections, string? SourceLanguage = null, IReadOnlyDictionary<string, LayoutText>? TitleTranslations = null)
 {
@@ -65,6 +67,15 @@ public sealed record LayoutRepeat(Guid GroupDefinitionId, int MinOccurrences, in
 /// Keys are the immutable option keys of the two fields; a child option without an entry is available for every parent value.
 /// </summary>
 public sealed record LayoutOptionFilter(Guid ParentFieldDefinitionId, IReadOnlyDictionary<string, IReadOnlyList<string>> ParentOptionKeysByOption);
+
+/// <summary>
+/// Catalogue-dependent dropdown (Phase C14b, WP-0 §3.4, OD-C14b-3 A; additive to layout schema v3): this list-bound dropdown's choices are the
+/// children, in the relational list dependencies (global plus the organization's own, minus disabled ones), of the option selected in
+/// <see cref="ParentFieldDefinitionId"/> (in the same repeating entry, or an ancestor entry). Only the shape is checked by the codec (an object
+/// with a field id other than the element's own, on a v3 field element); the binding semantics (parent bound to the parent list, child to a
+/// list with dependencies from it, group placement) are validated at publish. Omitted from the serialized layout when absent.
+/// </summary>
+public sealed record LayoutOptionDependency(Guid ParentFieldDefinitionId);
 
 public static class LayoutElementKinds
 {
@@ -125,7 +136,8 @@ public sealed record LayoutElement(
     RuleCondition? RequiredWhen = null,
     LayoutOptionFilter? OptionFilter = null,
     IReadOnlyDictionary<string, ElementTranslation>? Translations = null,
-    IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, LayoutText>>? OptionTranslations = null);
+    IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, LayoutText>>? OptionTranslations = null,
+    LayoutOptionDependency? OptionDependency = null);
 
 public static class FormLayoutCodec
 {
@@ -399,6 +411,7 @@ public static class FormLayoutCodec
                     optionTranslations = v3 && e.OptionTranslations is { Count: > 0 } optionMap && optionMap.Any(kv => kv.Value.Count > 0)
                         ? new SortedDictionary<string, object>(optionMap.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key.ToString("D"), kv => (object)TextMapModel(kv.Value)!, StringComparer.Ordinal), StringComparer.Ordinal)
                         : null,
+                    optionDependency = e.OptionDependency is null ? null : new { parentFieldDefinitionId = e.OptionDependency.ParentFieldDefinitionId },
                 }).ToArray(),
             }).ToArray(),
         };
@@ -423,6 +436,11 @@ public static class FormLayoutCodec
         {
             throw new BusinessException("LAYOUT_INVALID", 422, "optionTranslations apply to dropdown fields only") { Reason = ErrorReason.Of("OPTION_TRANSLATIONS_NOT_FIELD").Code("kind", kind) };
         }
+
+        if (kind != LayoutElementKinds.Field && element.TryGetProperty("optionDependency", out var strayDependency) && strayDependency.ValueKind != JsonValueKind.Null)
+        {
+            throw new BusinessException("LAYOUT_INVALID", 422, "optionDependency applies to dropdown fields only") { Reason = ErrorReason.Of("OPTION_DEPENDENCY_INVALID") };
+        }
         var placement = ParsePlacement(element);
         var validation = ParseValidation(element);
         switch (kind)
@@ -439,7 +457,7 @@ public static class FormLayoutCodec
                 return new LayoutElement(kind, fieldId, null, control, label, help, placement, validation, null, null, ParseProtection(element), reader.Text(element, "placeholder", 200),
                     ParseOptions(element, reader), ParseDefaultOptionKeys(element), OptionalBool(element, "showInForm") ?? true, OptionalBool(element, "readOnly") ?? false, OptionalBool(element, "clearWhenHidden") ?? false,
                     ParseRule(element, "visibleWhen"), ParseRule(element, "requiredWhen"), ParseOptionFilter(element),
-                    reader.ElementTranslations(element, "label", "helpText", "placeholder"), reader.OptionTranslations(element));
+                    reader.ElementTranslations(element, "label", "helpText", "placeholder"), reader.OptionTranslations(element), ParseOptionDependency(element, reader, fieldId));
             }
 
             case LayoutElementKinds.DocumentCollection:
@@ -489,6 +507,29 @@ public static class FormLayoutCodec
         }
 
         return new LayoutRepeat(RequiredGuid(repeat, "groupDefinitionId"), min, max, allowAdd, OptionalBool(repeat, "allowRemove") ?? true, OptionalBool(repeat, "allowReorder") ?? true);
+    }
+
+    /// <summary>Phase C14b: the shape of a field's <c>optionDependency</c> (v3 only; semantics are validated at publish).</summary>
+    private static LayoutOptionDependency? ParseOptionDependency(JsonElement element, LayoutReader reader, Guid fieldId)
+    {
+        if (!element.TryGetProperty("optionDependency", out var dependency) || dependency.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (!reader.IsVersion3)
+        {
+            throw new BusinessException("LAYOUT_INVALID", 422, "optionDependency requires layoutSchemaVersion 3") { Reason = ErrorReason.Of("OPTION_DEPENDENCY_REQUIRES_SCHEMA_3") };
+        }
+
+        if (dependency.ValueKind != JsonValueKind.Object || dependency.EnumerateObject().Any(p => p.Name != "parentFieldDefinitionId")
+            || !dependency.TryGetProperty("parentFieldDefinitionId", out var parent) || parent.ValueKind != JsonValueKind.String || !parent.TryGetGuid(out var parentId)
+            || parentId == Guid.Empty || parentId == fieldId)
+        {
+            throw new BusinessException("LAYOUT_INVALID", 422, "optionDependency needs exactly a parentFieldDefinitionId naming another field") { Reason = ErrorReason.Of("OPTION_DEPENDENCY_INVALID") };
+        }
+
+        return new LayoutOptionDependency(parentId);
     }
 
     private static LayoutOptionFilter? ParseOptionFilter(JsonElement element)

@@ -275,6 +275,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console-api/v1/organization-onboarding/defaults-reference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PG-073: the verified reference catalogue the new-organization preview offers (countries, regions, languages, presets, zones; English and Canadian French names). */
+        get: operations["GetOnboardingDefaultsReference"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-api/v1/organization-onboarding/defaults-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PG-073: the proposed defaults for an explicit country (Canada: America/Toronto, English, en-CA presets) with the zones in tier order. Editable; validated again on submission. */
+        get: operations["GetOnboardingDefaultsSuggestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/console-api/v1/organization-onboarding/{requestId}": {
         parameters: {
             query?: never;
@@ -570,6 +604,18 @@ export interface components {
                 [key: string]: string;
             };
         };
+        OnboardingCountryOption: {
+            countryCode: string;
+            /** Format: uuid */
+            countryId: string;
+            /** Format: uuid */
+            regionId: null | string;
+            /** Format: int32 */
+            topLevelSortOrder: null | number | string;
+            /** Format: int32 */
+            displaySortOrder: number | string;
+            name: components["schemas"]["OnboardingReferenceName"];
+        };
         OnboardingCreateInput: {
             idempotencyKey: string;
             organizationDisplayName: string;
@@ -577,6 +623,44 @@ export interface components {
             justification: string;
             /** @default false */
             dryRun: boolean;
+            defaults?: null | components["schemas"]["OnboardingDefaultsInput"];
+        };
+        OnboardingDefaultsInput: {
+            countryCode: string;
+            /** Format: uuid */
+            regionId: null | string;
+            ianaTimeZoneId: string;
+            languageCode: string;
+            dateFormatPresetKey: string;
+            numberFormatPresetKey: string;
+        };
+        OnboardingDefaultsReference: {
+            catalogVersion: string;
+            tzdbVersion: string;
+            combinedDigest: string;
+            countries: components["schemas"]["OnboardingCountryOption"][];
+            regions: components["schemas"]["OnboardingRegionOption"][];
+            languages: components["schemas"]["OnboardingLanguageOption"][];
+            datePresets: components["schemas"]["OnboardingPresetOption"][];
+            numberPresets: components["schemas"]["OnboardingPresetOption"][];
+            zones: components["schemas"]["OnboardingZoneOption"][];
+        };
+        OnboardingDefaultsSuggestion: {
+            countryCode: string;
+            /** Format: uuid */
+            regionId: null | string;
+            ianaTimeZoneId: string;
+            languageCode: string;
+            dateFormatPresetKey: string;
+            numberFormatPresetKey: string;
+            zoneOrder: components["schemas"]["OnboardingZoneChoice"][];
+        };
+        OnboardingLanguageOption: {
+            languageCode: string;
+            nativeName: string;
+            /** Format: int32 */
+            displaySortOrder: number | string;
+            name: components["schemas"]["OnboardingReferenceName"];
         };
         OnboardingOwnerInput: {
             issuerUri: string;
@@ -584,6 +668,36 @@ export interface components {
             displayNameHint: string;
             verificationMethod: string;
             verificationReference: string;
+        };
+        OnboardingPresetOption: {
+            presetKey: string;
+            localeTag: string;
+            example: null | string;
+            /** Format: int32 */
+            displaySortOrder: number | string;
+            name: components["schemas"]["OnboardingReferenceName"];
+        };
+        OnboardingReferenceName: {
+            english: string;
+            french: string;
+        };
+        OnboardingRegionOption: {
+            /** Format: uuid */
+            regionId: string;
+            regionCode: string;
+            /** Format: int32 */
+            displaySortOrder: number | string;
+            name: components["schemas"]["OnboardingReferenceName"];
+        };
+        OnboardingZoneChoice: {
+            ianaTimeZoneId: string;
+            tier: string;
+        };
+        OnboardingZoneOption: {
+            ianaTimeZoneId: string;
+            /** Format: int32 */
+            sortOrder: number | string;
+            name: components["schemas"]["OnboardingReferenceName"];
         };
         OperatorDecisionInput: {
             expectedStatementSha256: string;
@@ -1588,6 +1702,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizationOnboardingCreateResponse"];
+                };
+            };
+        };
+    };
+    GetOnboardingDefaultsReference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingDefaultsReference"];
+                };
+            };
+        };
+    };
+    GetOnboardingDefaultsSuggestion: {
+        parameters: {
+            query?: {
+                countryCode?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingDefaultsSuggestion"];
                 };
             };
         };

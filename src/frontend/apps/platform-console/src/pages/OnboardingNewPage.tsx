@@ -9,6 +9,7 @@ import { navigate, onboardingPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { useText } from "../i18n";
 import { ErrorStatus } from "./DecisionParts";
+import { defaultsComplete, emptyDefaults, OnboardingDefaultsCard, toDefaultsInput, type DefaultsState } from "./OnboardingDefaultsCard";
 
 export const MIN_OWNERS = 2;
 export const MAX_OWNERS = 10;
@@ -90,6 +91,7 @@ export function OnboardingNewPage() {
   const nextRow = useRef(RECOMMENDED_OWNERS);
   const [name, setName] = useState("");
   const [owners, setOwners] = useState<OwnerRow[]>(() => Array.from({ length: RECOMMENDED_OWNERS }, (_, i) => blankOwner(i, "")));
+  const [defaults, setDefaults] = useState<DefaultsState>(emptyDefaults);
   const [justification, setJustification] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState<"check" | "create" | null>(null);
@@ -139,7 +141,7 @@ export function OnboardingNewPage() {
     method: o.verificationMethod ? undefined : t("console.owner.error.method"),
     reference: lengthError(o.verificationReference, REFERENCE_MIN, REFERENCE_MAX),
   }));
-  const valid = !nameError && !justificationError && owners.length >= MIN_OWNERS && owners.every((_, i) => Object.values(ownerErrors[i]!).every((e) => !e));
+  const valid = !nameError && !justificationError && defaultsComplete(defaults) && owners.length >= MIN_OWNERS && owners.every((_, i) => Object.values(ownerErrors[i]!).every((e) => !e));
 
   const send = async (dryRun: boolean) => {
     setShowErrors(true);
@@ -161,6 +163,7 @@ export function OnboardingNewPage() {
         })),
         justification: justification.trim(),
         dryRun,
+        defaults: toDefaultsInput(defaults),
       });
       touch();
       if (dryRun) {
@@ -223,6 +226,15 @@ export function OnboardingNewPage() {
             autoComplete="off"
           />
         </Card>
+        <OnboardingDefaultsCard
+          value={defaults}
+          onChange={(next) => {
+            changed();
+            setDefaults(next);
+          }}
+          showErrors={showErrors}
+          disabled={unavailable}
+        />
         <Card title={t("console.onboardingNew.initialOwners")}>
           <p className="text-sm text-muted">{t("console.onboardingNew.ownersIntro", { min: formatNumber(MIN_OWNERS), max: formatNumber(MAX_OWNERS) })}</p>
           {ownerWarning ? (

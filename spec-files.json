@@ -144,13 +144,13 @@
     },
     {
       "path": "docs/architecture/FEATURE_OWNERSHIP_MATRIX.md",
-      "sha256": "ec6a7dfdc106f6295d1546fa27d0aed1266b75d23c27c4b13a71b8083f37a7c7",
-      "bytes": 24868
+      "sha256": "4a5420f527114ecf55472746daa477656da9178945de5e1e48b0cf7c3efb79bb",
+      "bytes": 27558
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "80f555f7794506888f85579b76c9a9efb11557271a89656c647fc0106596a1f7",
-      "bytes": 22660
+      "sha256": "11be925cbf5b087133df60a5b4357c4784b90810f55c7b876ecf4a7513429124",
+      "bytes": 23098
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -309,8 +309,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md",
-      "sha256": "b88d4fa44494905c9ebd9b53cd573cdc48aff9dcea39a98e2812f0afce5be9e7",
-      "bytes": 140718
+      "sha256": "88f267e2fa87d1affd80242a0362e569c779d317fbfe9ec481d08b176e5b6e90",
+      "bytes": 184327
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
@@ -424,13 +424,13 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-forms-codes.md",
-      "sha256": "16eb31fa67cdd62c5c7a1f5dabe502b114fe3a9f608888a6b823ea9cabaa2d48",
-      "bytes": 38191
+      "sha256": "89c3a124e400e3df090d86493df30bbeb22fc731cb83cb3df0d315ab77bd2aed",
+      "bytes": 38848
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "a53ed740dadce46f2758680ad80d6510cd48d2802a6d5a8ec8f62f8563c6b2cd",
-      "bytes": 163633
+      "sha256": "0709a2dd7ca381a75af1c53516d29c56e4cfa0b67259787bb588f8051090af3a",
+      "bytes": 178689
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -579,8 +579,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "dc3cd9b641ff0558bfac9b6dc4d418cd5da7f68890ed71fead962390044977e8",
-      "bytes": 429598
+      "sha256": "a490d5ae386256343ffa768e1c58d692c48dee881d47d11970efcc3680c2649c",
+      "bytes": 436547
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -638,6 +638,11 @@
       "bytes": 9210
     },
     {
+      "path": "docs/dynamic-forms/reference-catalog-format.md",
+      "sha256": "0d97b6f0238cca38d1c70094dd10b42c3d35bfc2ebf28a3983e63a13c8557626",
+      "bytes": 6087
+    },
+    {
       "path": "docs/dynamic-forms/row-integrity-format.md",
       "sha256": "bfac466c0ba2442a5e92752ff14632ee75d40156968554bf72216671543b5044",
       "bytes": 18477
@@ -674,8 +679,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "66ffd787430151db7fc41baa04395e8b3f9101bdcae5bc8f5292ef94bb2ebbbf",
-      "bytes": 66149
+      "sha256": "17f42470323f3039a6152dd791fa280499a4b11b9a42303545a0569d451edcbf",
+      "bytes": 69148
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",
@@ -1024,8 +1029,8 @@
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.csv",
-      "sha256": "8ec5dab21ef8b8c376fc9cdc500edc9bdb1a478d262d2700c7e783cd32dbee73",
-      "bytes": 76618
+      "sha256": "7ea66e2b94879a4b8a64d51904bfda6a91396e1bd327e6ea7d5648eb44d60c40",
+      "bytes": 84317
     },
     {
       "path": "docs/testing/CLAUDE_MD_S11_REQUIREMENTS_REGISTER.md",
@@ -1438,6 +1443,16 @@
       "bytes": 6458
     },
     {
+      "path": "scripts/integrity/generate_organization_catalog_vectors.py",
+      "sha256": "229e32e8d6134e70855c574024e9e8b778211d2158d8458239a09b07ee2cd871",
+      "bytes": 9462
+    },
+    {
+      "path": "scripts/integrity/generate_reference_catalog_vectors.py",
+      "sha256": "994d6a31327e58b2aabfbfcb21bb9a04a947d5868804d269aed71b2ec8166b17",
+      "bytes": 5661
+    },
+    {
       "path": "scripts/integrity/generate_vault_vectors.py",
       "sha256": "d93a892f67493b53b61509289609e713de04023f52138b72a797e3cc59f626de",
       "bytes": 4915
@@ -1453,6 +1468,16 @@
       "bytes": 5182
     },
     {
+      "path": "scripts/integrity/organization_catalog_v1.py",
+      "sha256": "f698daa70061c59f9572fb6eb9a05fb33436606c914db6b63b5979d93e807eaa",
+      "bytes": 9977
+    },
+    {
+      "path": "scripts/integrity/reference_catalog_v1.py",
+      "sha256": "5e559892c18ff11aad988379124a5537ef2f2c3082f584f5a474e38acccf6333",
+      "bytes": 4233
+    },
+    {
       "path": "scripts/integrity/row_integrity_v1.py",
       "sha256": "8fe3d13823ca42f60ae5265610199227c83754bbab4f2c88cacad81507b0353c",
       "bytes": 9958
@@ -1461,6 +1486,11 @@
       "path": "scripts/integrity/verify-vectors.mjs",
       "sha256": "7c70afcd045d34769a2d204569783583c9be2bf4e8591883bc1e5101a9bddc3a",
       "bytes": 18039
+    },
+    {
+      "path": "scripts/integrity/verify_organization_catalog_vectors.py",
+      "sha256": "ce255d93c7c8ae1f79cab06ef40a167ea9fa65920c3f653da77b34a497301a59",
+      "bytes": 2032
     },
     {
       "path": "scripts/integrity/verify_vectors.py",
@@ -1506,6 +1536,21 @@
       "path": "scripts/measurement/ix5/summarize_wait_samples.py",
       "sha256": "25df2745b9636372cb82e40ea3a78db1a15465524ac8cfaf8c023fb4fb657baf",
       "bytes": 1776
+    },
+    {
+      "path": "scripts/reference-data/generate_reference_catalog_seed.py",
+      "sha256": "b54b8c562b58ec46d42e20971b85496cf58a5341e9a65b4e38bd4db37cd0e9ca",
+      "bytes": 29645
+    },
+    {
+      "path": "scripts/reference-data/generate_reference_data.py",
+      "sha256": "09f06caddf294d428b4b89e09d564a4930d858832e0d3bd399b6247459469bb0",
+      "bytes": 23926
+    },
+    {
+      "path": "scripts/reference-data/validate_reference_data.py",
+      "sha256": "d54f60d97469109a860d0ae0680b654c642105a0a2bdf81430ac7fde8282f407",
+      "bytes": 9625
     },
     {
       "path": "scripts/validate-specifications.py",
@@ -1574,8 +1619,8 @@
     },
     {
       "path": "trust_authority/COORDINATED_DISASTER_RECOVERY.md",
-      "sha256": "76d4171483645e7ff67589a243155693594bc9487f273743a6582cad6c104b8e",
-      "bytes": 30773
+      "sha256": "2c7eeaabbdc0f5a770060ef6b44b82d1c71345c9f367ce01424c49674818703e",
+      "bytes": 34095
     },
     {
       "path": "trust_authority/CROSS_SYSTEM_CONSISTENCY_PROTOCOL.md",
@@ -1589,8 +1634,8 @@
     },
     {
       "path": "trust_authority/DISASTER_RECOVERY_OPERATOR_RUNBOOK.md",
-      "sha256": "70456602c6132b638009d41f44b0fb1323f98e4a5ca4794b2ddb9038e0171678",
-      "bytes": 7475
+      "sha256": "5bcc06c07f2c48775831f328594e7f43a01cdef0b0cd05fcd90eacad9cc2fc69",
+      "bytes": 8001
     },
     {
       "path": "trust_authority/DISASTER_RECOVERY_TEST_PLAN.md",
@@ -1678,6 +1723,11 @@
       "bytes": 29172
     },
     {
+      "path": "trust_authority/organization-catalog-v1.test-vectors.json",
+      "sha256": "31db149f5806e7628f850c86e636f7d7c9b575e4139c887c24718d69260022c5",
+      "bytes": 24323
+    },
+    {
       "path": "trust_authority/postgres-privilege-inventory.sql",
       "sha256": "99337d5efa4c4f39ad3d628e829ebb4b583e60329b6fe68beba33038f4984869",
       "bytes": 8411
@@ -1691,6 +1741,11 @@
       "path": "trust_authority/recovery-control-plane.reference.sql",
       "sha256": "e1ed495e552a9ee72ea112a57317c4ac72e57472ddcb8a9d65072767bd80071b",
       "bytes": 8063
+    },
+    {
+      "path": "trust_authority/reference-catalog-v1.test-vectors.json",
+      "sha256": "2b1f2be9f4b8724ac8d782ddab96eaf1c1e152a45af9eaf38c7871ccbe1a1ebd",
+      "bytes": 11273
     },
     {
       "path": "trust_authority/row-integrity-v1-envelope-schema2.test-vectors.json",
@@ -1709,8 +1764,8 @@
     },
     {
       "path": "trust_authority/spicedb.schema.zed",
-      "sha256": "a41a9bc5369a4d16a2a7f5dc89572ec334ff12116cf894d4d1a145d1b5162446",
-      "bytes": 3592
+      "sha256": "82440d96f696f6f3d4b8019690f68a74d9b5384a58dfbc9b39c8db8a91c06b8f",
+      "bytes": 4456
     },
     {
       "path": "trust_authority/trust-authority.openapi.yaml",

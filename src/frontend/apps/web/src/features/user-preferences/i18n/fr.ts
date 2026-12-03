@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French text of the user-preferences feature. Claude-drafted Development/Test text following
- * `packages/i18n/GLOSSARY.md`; a human Canadian French language review is required before production use (C19).
+ * `packages/i18n/GLOSSARY.md`; it is AI-reviewed with automated checks (C-233), not human-certified.
  * U+00A0 precedes « : » and « % » and sits inside « », U+202F precedes « ; ? ! ».
  */
 export const fr = {
@@ -80,4 +80,17 @@ export const fr = {
   "userPreferences.preset.number.de-de": "1.234,56 (Allemagne)",
   "userPreferences.preset.number.fr-fr": "1 234,56 (France)",
   "userPreferences.preset.number.en-in": "1,23,456.78 (groupement indien)",
+  // Phase C14b : disponibilité des paramètres personnels selon l'organisation (§4G)
+  "userPreferences.availability.setting.timeZone": "fuseau horaire",
+  "userPreferences.availability.setting.dateFormat": "format de date et d'heure",
+  "userPreferences.availability.setting.numberFormat": "format de nombre",
+  "userPreferences.availability.setting.language": "langue",
+  "userPreferences.availability.explicitDisabled": "Votre organisation a désactivé la valeur que vous aviez choisie ({setting}). Elle reste enregistrée ; la valeur par défaut de l'organisation est utilisée entre-temps. Choisissez-en une autre pour enregistrer des modifications.",
+  "userPreferences.availability.browserDisabled": "Le paramètre de votre navigateur ({setting}) n'est pas disponible dans votre organisation ; la valeur par défaut de l'organisation est donc utilisée. Votre choix de suivre le navigateur reste enregistré.",
+  "userPreferences.availability.blocked": "Choisissez une option disponible : votre organisation a désactivé celle qui est enregistrée.",
+  "userPreferences.availability.pending": "Votre organisation applique une modification des options disponibles. Réessayez dans un instant.",
+  "userPreferences.availability.retry": "Réessayer",
+  "userPreferences.availability.storedValue": "Choix enregistré",
+  "userPreferences.availability.otherPage": "Votre organisation a désactivé la valeur que vous aviez choisie sur une autre page ({setting}). Chaque enregistrement la comprend ; rien ne peut donc être enregistré ici tant qu'elle n'est pas remplacée sur cette page.",
+  "userPreferences.availability.otherPageLink": "Ouvrir la page {page}",
 } as const satisfies Translation<typeof en>;

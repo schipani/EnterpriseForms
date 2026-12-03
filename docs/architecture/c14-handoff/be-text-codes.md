@@ -25,7 +25,8 @@ from the sections below (phase 2).
   of its type's shape is dropped by the server, so the client tolerates a missing parameter.
 - `detail` — English diagnostic only (logs, support); never displayed when the catalog has the code; never exception text.
 - Existing extensions are unchanged: `correlation_id`, `field_keys`, `retryable`, `unavailable_reason`, `limit_kind`,
-  `unavailable_options`, `command_id`, `command_status`. Search failures carry `unavailable_reason` and `limit_kind` also as their
+  `unavailable_options` (Phase C14b: each entry keeps `reason` = `ORGANIZATION_OPTION_DISABLED` and gains `cause` =
+  `DISABLED_BY_ORGANIZATION` | `DESIGNER_DEACTIVATED` | `INCOMPATIBLE_WITH_PARENT`), `command_id`, `command_status`. Search failures carry `unavailable_reason` and `limit_kind` also as their
   `reason` (`SEARCH_VERIFICATION_UNAVAILABLE` + the unavailable reason; `SEARCH_VERIFICATION_LIMIT` + `VERIFICATION_LIMIT_REACHED`
   with `limitKind`).
 - Responses that report a refusal without failing carry the same shape as `ErrorReasonResponse` (`reason`, `parameters`):
@@ -82,6 +83,48 @@ meanings are the web app's current English titles where it has one, else the ser
 | `BRANDING_REVISION_CONFLICT` | — | — | Branding changed since you loaded it | L-BE-TEXT (Organizations) |
 | `BUILDER_NOT_CONFIGURED` | — | — | No search-index builder credential is configured for this host | L-BE-TEXT (Common) |
 | `CANDIDATE_MISMATCH` | — | — | Authority prepared a different operation than the staged candidate | L-BE-TEXT (FormRecords); Authority pass-through (AuthorityErrorCodes) |
+| `CATALOG_FEATURE_NOT_IMPLEMENTED` | — | — | This catalogue feature is not available yet | WP-A1 (C14b Organizations) |
+| `CATALOG_INTEGRITY_UNVERIFIED` | — | — | This catalogue could not be verified; nothing that depends on it was served or changed | WP-A1 (C14b Organizations) |
+| `CATALOG_POLICY_CHANGED` | — | — | The organization changed its available options while this was being saved; review and try again | WP-A1 (C14b Organizations) |
+| `CATALOG_POLICY_PENDING` | — | — | Another change to these available options is still being applied; try again shortly | WP-A1 (C14b Organizations) |
+| `CATALOG_WOULD_BE_EMPTY` | — | — | At least one option of this catalogue must stay available | WP-A1 (C14b Organizations) |
+| `CATALOG_WOULD_BE_EMPTY` | `ENGLISH_MUST_STAY_ENABLED` | — | English must stay available: it is the language every form falls back to | WP-A1 (C14b Organizations) |
+| `CATALOG_ALREADY_BOOTSTRAPPED` | — | — | The organization's catalogues are already set up | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_BODY_INVALID` | — | — | The catalogue change was not well formed | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_BOOTSTRAP_NOT_PERMITTED` | — | — | The organization's catalogues cannot be set up automatically in this environment | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_COMMAND_EXPIRED` | — | — | The catalogue change took too long and was cancelled; try again | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_COMMAND_PENDING` | — | — | Another change to these available options is still being applied; try again shortly | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_COMMAND_STATE_INVALID` | — | — | This catalogue change can no longer be completed | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_ENTRY_UNAVAILABLE` | — | — | An option in this change is not available to you | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_HEAD_MISSING` | — | — | The organization's catalogues are not set up yet; nothing that depends on them was changed | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_HEAD_NOT_BLOCKED` | — | — | This catalogue does not need recovery | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_HEAD_REVISION_STALE` | — | — | These options were changed by someone else; reload | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_INITIAL_DEFAULTS_REQUIRED` | — | — | The organization's initial defaults are required | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_JOURNAL_BODY_MISMATCH` | — | — | This catalogue could not be verified; nothing that depends on it was changed | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_NO_CHANGE` | — | — | This change does not change anything | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_PERMISSION_REQUIRED` | — | — | You are not allowed to change these options | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_RECOVERY_BLOCKED` | — | — | This catalogue is held for recovery; nothing that depends on it can change until it is reconciled | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `CATALOG_SWITCH_UNVERIFIED` | — | — | The catalogue change could not be verified after it was applied | L-BE-CAT (C14b Organizations); Authority pass-through (OrganizationCatalogErrorCodes) |
+| `DEFAULT_REGION_MISMATCH` | — | — | The default region must contain the default country | L-BE-CAT (C14b Organizations) |
+| `FALLBACK_LANGUAGE_REQUIRED` | — | — | English must stay available: it is the language every form falls back to | L-BE-CAT (C14b Organizations) |
+| `POLICY_REFERENCE_INVALID` | — | — | An option in this change does not belong to its catalogue | L-BE-CAT (C14b Organizations) |
+| `TIME_ZONE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this time zone; choose another one | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_COMMAND_REFUSED` | — | The catalogue change was refused | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `IDEMPOTENCY_KEY_INVALID` | — | The request key is missing or too long | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_STATUS_FILTER_INVALID` | — | The status filter must be Enabled or Disabled | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_CHANGES_INVALID` | `maxCount:number` | Choose between 1 and {maxCount} distinct options of known catalogues | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_TYPE_HAS_NO_DEFAULT` | — | This catalogue has no organization default | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CATALOG_REASON_INVALID` | `maxLength:number` | Enter a reason in plain text of at most {maxLength} characters | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `LIST_CONFIGURATION_INVALID` | — | Choose a list (and, if you set one, a default option) | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `DEPENDENCY_MAP_REQUIRES_BOTH_LISTS` | — | Choose both the parent list and the dependent list | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `DEPENDENCIES_INVALID` | `maxCount:number` | Enter at most {maxCount} distinct dependencies with valid positions | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `AFFINITIES_INVALID` | `maxCount:number` | Enter at most {maxCount} distinct affinities, each with exactly one country or region | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `COUNTRY_CODE_REQUIRED` | — | Choose a country | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `PAGE_SIZE_INVALID` | `minimum:number`, `maximum:number` | The page size must be between {minimum} and {maximum} | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `CURSOR_INVALID` | — | This list changed; reload it from the beginning | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `ORGANIZATION_DEFAULTS_REQUIRED` | — | Every organization default is required | L-BE-CAT (C14b Organizations) |
+| `INVALID_REQUEST` | `EXPLICIT_VALUE_REQUIRED` | preference:code | Choose a value for {preference} when an explicit choice is selected | L-BE-CAT (C14b Organizations) |
 | `CHANGE_AFFECTS_OTHER_FIELDS` | — | — | This change would affect fields you cannot change | L-BE-TEXT (FormRecords) |
 | `CHANGE_NOT_PERMITTED` | — | — | This change is not permitted with your access | L-BE-TEXT (FormRecords) |
 | `CHILD_RECORD_OWNERSHIP_FOLLOWS_PARENT` | — | — | A child record is owned through its parent; transfer the parent record, or unlink the child first | Authority pass-through (AuthorityErrorCodes) |
@@ -105,6 +148,10 @@ meanings are the web app's current English titles where it has one, else the ser
 | `DATA_KEY_LEDGER_INVARIANT_VIOLATED` | — | — | The data-key ledger refused the write; the operation was not accepted | Authority pass-through (AuthorityErrorCodes) |
 | `DELEGATED_ASSERTION_NOT_ACCEPTED` | — | — | This endpoint never acts for a user | Authority pass-through (AuthorityErrorCodes) |
 | `DELEGATION_DEPTH_EXCEEDED` | — | — | Delegation would exceed the organization's maximum depth | Authority pass-through (AuthorityErrorCodes) |
+| `DEPENDENCY_CYCLE` | — | — | These dependencies would form a cycle | WP-A1 (C14b Organizations) |
+| `DEPENDENCY_SCOPE_INVALID` | — | — | This dependency links options that cannot depend on each other | WP-A1 (C14b Organizations) |
+| `DEPENDENCY_SCOPE_INVALID` | `GLOBAL_DEPENDENCY_READ_ONLY` | — | Built-in dependencies cannot be changed; only your organization's own dependencies can | WP-A1 (C14b Organizations) |
+| `DEPENDENCY_SCOPE_INVALID` | `PARENT_AND_CHILD_SAME_LIST` | — | A parent option and its dependent option must belong to different lists | WP-A1 (C14b Organizations) |
 | `DEPENDENT_OPTION_INVALID` | — | — | A choice does not fit the selected parent value | L-BE-TEXT (FormRecords, Imports) |
 | `DEVELOPMENT_LOGIN_DISABLED` | — | — | Development login is not available in this environment | L-BE-TEXT (Api) |
 | `DOCUMENT_CONTENT_MISSING` | — | — | The stored content of this document is missing; nothing was released and the problem was reported | L-BE-TEXT (Documents) |
@@ -261,6 +308,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `INVALID_REQUEST` | `AFTER_REVISION_INVALID` | — | The version to continue after must be zero or a positive version number | L-BE-TEXT (FormRecords) |
 | `INVALID_REQUEST` | `ASSIGNEE_NOT_SECURITY_ADMINISTRATOR` | — | Incidents can be assigned only to a Security Administrator | L-BE-TEXT (SecurityOperations) |
 | `INVALID_REQUEST` | `ASSIGNMENT_CONFLICTING` | — | Choose an investigator or clear the assignment, not both | L-BE-TEXT (SecurityOperations) |
+| `INVALID_REQUEST` | `CATALOG_TYPE_UNKNOWN` | — | This catalogue type is not recognized | WP-A1 (C14b Organizations) |
 | `INVALID_REQUEST` | `CHUNK_INDEX_OUT_OF_RANGE` | — | The upload chunk number is out of range | L-BE-TEXT (Documents) |
 | `INVALID_REQUEST` | `CHUNK_LENGTH_MISMATCH` | chunkIndex:number, expectedLength:number | Upload chunk {chunkIndex} must be exactly {expectedLength} bytes | L-BE-TEXT (Documents) |
 | `INVALID_REQUEST` | `CHUNK_TOO_LONG` | — | The upload chunk is longer than declared | L-BE-TEXT (Documents) |
@@ -341,6 +389,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `ITEM_IDENTITY_REUSED` | — | — | Item identity reused | Authority pass-through (AuthorityErrorCodes) |
 | `KEY_UNAVAILABLE` | — | — | Organization integrity key unavailable | Authority pass-through (AuthorityErrorCodes) |
 | `KIND_NOT_RECONCILABLE` | — | — | The command kind is not reconcilable | Authority pass-through (AuthorityErrorCodes) |
+| `LANGUAGE_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this language | WP-A1 (C14b Organizations) |
 | `LAST_OWNER` | — | — | The last organization owner cannot be removed or disabled | Authority pass-through (AuthorityErrorCodes) |
 | `LAST_SECURITY_ADMINISTRATOR` | — | — | The last Security Administrator cannot be removed or disabled | Authority pass-through (AuthorityErrorCodes) |
 | `LAYOUT_VERSION_FOREIGN` | — | — | Layout version foreign | L-BE-TEXT (Exports) |
@@ -350,6 +399,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `LIFECYCLE_TRANSITION_NOT_ALLOWED` | — | — | That action is not available for this record | L-BE-TEXT (FormRecords) |
 | `LIMIT_EXCEEDED` | — | — | The request is larger than the system allows | Authority pass-through (AuthorityErrorCodes) |
 | `LIST_CHANGED` | — | — | Access changed while you were browsing | L-BE-TEXT (FormRecords) |
+| `LIST_DISABLED_BY_ORGANIZATION` | — | — | Your organization has disabled this list; it cannot be newly used in a form | WP-A1 (C14b Organizations) |
 | `LOOKUP_INVALID` | — | — | Enter a record reference such as REC-1A2B3C4D or a full record ID | L-BE-TEXT (FormRecords) |
 | `MANAGER_AT_MAXIMUM_DEPTH` | — | — | Manager shares cannot be granted at depth three | Authority pass-through (AuthorityErrorCodes) |
 | `MANIFEST_MISSING` | — | — | Manifest missing | L-BE-TEXT (Exports) |
@@ -387,6 +437,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `OPERATOR_QUORUM_PRESENT` | — | — | Operator quorum present | Authority pass-through (AuthorityErrorCodes) |
 | `OPERATOR_QUORUM_UNAVAILABLE` | — | — | Fewer than two operators are active, so no change can be confirmed; use the recovery ceremony | Authority pass-through (AuthorityErrorCodes) |
 | `OPERATOR_STATE_CONFLICT` | — | — | The current signing version is not the expected version (nothing changed) | Authority pass-through (AuthorityErrorCodes) |
+| `ORGANIZATION_DEFAULT_DISABLED` | — | — | An organization default cannot be disabled unless another default replaces it in the same change | WP-A1 (C14b Organizations) |
 | `ORGANIZATION_ID_RESERVED` | — | — | This organization id is reserved by an onboarding request | Authority pass-through (AuthorityErrorCodes) |
 | `ORGANIZATION_KEY_NOT_PROVISIONED` | — | — | The signing version is not provisioned and usable in the key provider | Authority pass-through (AuthorityErrorCodes) |
 | `ORGANIZATION_NAME_CONFLICT` | — | — | Another open onboarding request uses this organization name | Authority pass-through (AuthorityErrorCodes) |
@@ -394,6 +445,10 @@ meanings are the web app's current English titles where it has one, else the ser
 | `ORGANIZATION_ONBOARDING_NOT_PENDING` | — | — | The request does not carry two approvals by different operators | Authority pass-through (AuthorityErrorCodes) |
 | `ORGANIZATION_ONBOARDING_UNAVAILABLE` | — | — | Organization onboarding is not available in this environment (no approved owner identity issuers; production needs verified owner identity control) | Authority pass-through (AuthorityErrorCodes) |
 | `ORGANIZATION_OPTION_DISABLED` | — | — | A selected option is no longer available | L-BE-TEXT (FormRecords, Imports) |
+| `ORGANIZATION_OPTION_DISABLED` | `DESIGNER_DEACTIVATED` | — | A selected option is no longer offered by this form; choose another option | WP-A1 (C14b Organizations) |
+| `ORGANIZATION_OPTION_DISABLED` | `DISABLED_BY_ORGANIZATION` | — | A selected option has been disabled by your organization; choose another option | WP-A1 (C14b Organizations) |
+| `ORGANIZATION_OPTION_DISABLED` | `INCOMPATIBLE_WITH_PARENT` | — | A selected option does not fit the selected parent value; choose another option | WP-A1 (C14b Organizations) |
+| `ORGANIZATION_OPTION_DISABLED` | `PREFERENCE_VALUE_DISABLED` | — | A saved setting has been disabled by your organization; choose an available value (the settings are named in field_keys) | WP-A1 (C14b Organizations) |
 | `ORGANIZATION_OWNERS_INSUFFICIENT` | — | — | Organization owners insufficient | Authority pass-through (AuthorityErrorCodes) |
 | `ORGANIZATION_OWNER_IDENTITY_INVALID` | — | — | Every owner's issuer must be one of the approved organization identity issuers | Authority pass-through (AuthorityErrorCodes) |
 | `ORGANIZATION_OWNER_ISSUER_MISMATCH` | — | — | All initial owners must come from the same identity issuer (the organization has one issuer) | Authority pass-through (AuthorityErrorCodes) |
@@ -461,6 +516,9 @@ meanings are the web app's current English titles where it has one, else the ser
 | `REQUEST_REFUSED` | — | — | The request was refused (any other 4xx the framework produces) | L-BE-TEXT (framework) |
 | `REQUEST_TIMEOUT` | — | — | The request took too long to arrive (408) | L-BE-TEXT (framework) |
 | `REQUEST_TOO_LARGE` | — | — | The request is larger than the service accepts (413) | L-BE-TEXT (framework) |
+| `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` | — | — | A required field would be left without any available option | WP-A1 (C14b Organizations) |
+| `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` | `FORM_NOT_READABLE` | — | A required field of a form you cannot read would be left without any available option | WP-A1 (C14b Organizations) |
+| `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` | `REQUIRED_FIELD_NAMED` | formDefinitionId:id, fieldKey:key | The required field {fieldKey} would be left without any available option | WP-A1 (C14b Organizations) |
 | `RESOURCE_NOT_REGISTERED` | — | — | Resource not registered | Authority pass-through (AuthorityErrorCodes) |
 | `RESTORE_NO_CHANGES` | — | — | This version has the same values as the current record | L-BE-TEXT (FormRecords) |
 | `RESTORE_UNSUPPORTED` | — | — | This version cannot be restored exactly | L-BE-TEXT (FormRecords) |
@@ -685,8 +743,14 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `MEMBERSHIP_REQUEST_REPLACED` | Membership request edited | A pending membership request was replaced by a new request awaiting two operator approvals. | L-BE-TEXT (Audit) |
 | `MEMBER_OWNED_RECORDS_VIEWED` | Member's owned records listed | The records a member owns were listed for reassignment. | L-BE-TEXT (Audit) |
 | `OPTION_LIST_CHANGED` | Shared option list changed | A shared option list was created or changed; fields keep their own copies until they sync. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_CATALOG_OPTION_DISABLED` | Catalogue option disabled | The organization disabled a catalogue option for new selections; stored values and published versions are unchanged. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_CATALOG_OPTION_ENABLED` | Catalogue option enabled | The organization enabled a catalogue option again for new selections. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_LIST_DEFAULT_CHANGED` | List default changed | The organization's default option of a list changed; stored values are unchanged. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_LIST_DEPENDENCY_UPDATED` | List dependencies changed | The organization's own dependent-list associations changed; global associations and stored values are unchanged. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_LOGO_REPLACED` | Organization logo replaced | The organization logo was replaced. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_LOGO_UPLOADED` | Organization logo uploaded | The organization logo was uploaded. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_OPTION_AFFINITY_UPDATED` | Option affinities changed | The organization's geographic affinity overrides changed; only the order of choices is affected. | L-BE-TEXT (Audit) |
+| `ORGANIZATION_OPTION_POLICY_UPDATED` | Catalogue availability changed | The organization changed which catalogue options are available for new selections; stored values and published versions are unchanged. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_OWNER_CHANGE_PROPOSED` | Owner change proposed | An organization owner change was proposed and needs a second owner. | L-BE-TEXT (Audit) |
 | `ORGANIZATION_ROLE_GRANTED` | Organization role granted | An organization role was granted (committed by the Authority). | L-BE-TEXT (Audit) |
 | `ORGANIZATION_ROLE_REVOKED` | Organization role revoked | An organization role was revoked (committed by the Authority). | L-BE-TEXT (Audit) |
@@ -737,6 +801,8 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 |---|---|---|---|---|
 | `accessKind` | — | Code | Access kind | L-BE-TEXT (Audit) |
 | `added` | — | Count | Options added | L-BE-TEXT (Audit) |
+| `addedAffinityCount` | — | Count | Affinities added | L-BE-TEXT (Audit) |
+| `addedDependencyCount` | — | Count | Associations added | L-BE-TEXT (Audit) |
 | `addedElements` | — | Count | Elements added | L-BE-TEXT (Audit) |
 | `approvalReference` | — | Withheld FREE_TEXT | Approval reference | L-BE-TEXT (Audit) |
 | `approvalScope` | — | Code | Approval scope | L-BE-TEXT (Audit) |
@@ -756,13 +822,20 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `businessMissingRecordCount` | — | Count | Records missing in the application | L-BE-TEXT (Audit) |
 | `businessOnlyRecordCount` | — | Count | Records only in the application | L-BE-TEXT (Audit) |
 | `cancelledMigrationId` | — | Identifier | Cancelled migration | L-BE-TEXT (Audit) |
+| `catalogHeadRevision` | — | Count | Catalogue head revision | L-BE-TEXT (Audit) |
+| `catalogOptionId` | — | Identifier | Catalogue option | L-BE-TEXT (Audit) |
+| `catalogOptionKey` | — | Code | Option key | L-BE-TEXT (Audit) |
+| `catalogTypeKey` | — | Code | Catalogue type | L-BE-TEXT (Audit) |
 | `change` | — | Code | Change | L-BE-TEXT (Audit) |
 | `changeReason` | — | Withheld FREE_TEXT | Change reason | L-BE-TEXT (Audit) |
+| `changedAffinityCount` | — | Count | Affinities changed | L-BE-TEXT (Audit) |
 | `changedFieldKeys` | — | Withheld DESIGN_LABEL | Changed fields | L-BE-TEXT (Audit) |
 | `changedFields` | — | Code | Changed profile fields | L-BE-TEXT (Audit) |
+| `changedOptionCount` | — | Count | Options changed | L-BE-TEXT (Audit) |
 | `changedTranslationCount` | — | Count | Changed translations | L-BE-TEXT (Audit) |
 | `changes` | — | Count | Changes | L-BE-TEXT (Audit) |
 | `childFormDefinitionId` | — | Identifier | Child form | L-BE-TEXT (Audit) |
+| `childOptionListId` | — | Identifier | Child list | L-BE-TEXT (Audit) |
 | `chunkCount` | — | Count | Chunks | L-BE-TEXT (Audit) |
 | `classification` | — | Code | Classification | L-BE-TEXT (Audit) |
 | `clearedFieldKeys` | — | Withheld DESIGN_LABEL | Cleared fields | L-BE-TEXT (Audit) |
@@ -782,6 +855,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `current.defaultIanaTimeZoneId` | — | Code | Time zone | L-BE-TEXT (Audit) |
 | `current.defaultLanguageCode` | — | Code | Language | L-BE-TEXT (Audit) |
 | `current.defaultNumberFormatPresetKey` | — | Code | Number format | L-BE-TEXT (Audit) |
+| `current.defaultRegionCode` | — | Code | Region | L-BE-TEXT (Audit) |
 | `currentContentRevision` | — | Count | Current revision | L-BE-TEXT (Audit) |
 | `currentFormVersionId` | — | Identifier | Current version | L-BE-TEXT (Audit) |
 | `dataErrorItemCount` | — | Count | Items with data errors | L-BE-TEXT (Audit) |
@@ -790,12 +864,15 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `deactivated` | — | Count | Options deactivated | L-BE-TEXT (Audit) |
 | `decryptFailedValueCount` | — | Count | Values that failed to decrypt | L-BE-TEXT (Audit) |
 | `decryptedRecordsToReencrypt` | — | Count | Records to re-encrypt | L-BE-TEXT (Audit) |
+| `defaultOptionListItemId` | — | Identifier | Default option | L-BE-TEXT (Audit) |
+| `defaultReplaced` | — | Status | Default replaced | L-BE-TEXT (Audit) |
 | `deliveryOutcome` | — | Status | Delivery (business-reported) | L-BE-TEXT (Audit) |
 | `descriptionChanged` | — | Status | Description changed | L-BE-TEXT (Audit) |
 | `detail` | — | Withheld DESIGN_DIFF | Change detail | L-BE-TEXT (Audit) |
 | `detectedContentType` | — | Code | Detected content type | L-BE-TEXT (Audit) |
 | `detectionSource` | — | Code | Detection source | L-BE-TEXT (Audit) |
 | `direction` | — | Status | Direction | L-BE-TEXT (Audit) |
+| `disabledOptionCount` | — | Count | Options disabled | L-BE-TEXT (Audit) |
 | `documentCount` | — | Count | Documents | L-BE-TEXT (Audit) |
 | `documentEntryCount` | — | Count | Documents | L-BE-TEXT (Audit) |
 | `downloadAuthorizationId` | — | Identifier | Download authorization | L-BE-TEXT (Audit) |
@@ -805,6 +882,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `effectiveMember` | — | Status | Member at that revision | L-BE-TEXT (Audit) |
 | `effectiveMembershipRevision` | — | Count | Membership revision | L-BE-TEXT (Audit) |
 | `elements` | — | Count | Layout elements | L-BE-TEXT (Audit) |
+| `enabledOptionCount` | — | Count | Options enabled | L-BE-TEXT (Audit) |
 | `errorCode` | — | Code | Error code | L-BE-TEXT (Audit) |
 | `errorItemCount` | — | Count | Items with errors | L-BE-TEXT (Audit) |
 | `excludedGroupCount` | — | Count | Groups excluded | L-BE-TEXT (Audit) |
@@ -843,6 +921,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `independentlyReconciled` | — | Status | Independently reconciled | L-BE-TEXT (Audit) |
 | `initialRole` | — | Code | Initial role | L-BE-TEXT (Audit) |
 | `initiatedByUserId` | — | Identifier | Initiated by | L-BE-TEXT (Audit) |
+| `isListEnabled` | — | Status | List enabled | L-BE-TEXT (Audit) |
 | `itemCount` | — | Count | Items | L-BE-TEXT (Audit) |
 | `items` | — | Count | Options | L-BE-TEXT (Audit) |
 | `key` | — | Withheld DESIGN_LABEL | Related list key | L-BE-TEXT (Audit) |
@@ -872,7 +951,9 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `optionListId` | — | Identifier | Option list | L-BE-TEXT (Audit) |
 | `optionListRevision` | — | Count | Option list revision | L-BE-TEXT (Audit) |
 | `optionSelectionMode` | — | Code | Option selection | L-BE-TEXT (Audit) |
+| `organizationDefaultsHeadRevision` | — | Count | Organization defaults head revision | L-BE-TEXT (Audit) |
 | `originalRequestId` | — | Identifier | Original request | L-BE-TEXT (Audit) |
+| `parentOptionListId` | — | Identifier | Parent list | L-BE-TEXT (Audit) |
 | `partCount` | — | Count | Parts | L-BE-TEXT (Audit) |
 | `partsDigest` | — | Identifier | Parts digest | L-BE-TEXT (Audit) |
 | `pendingCreationRecordCount` | — | Count | Records pending creation | L-BE-TEXT (Audit) |
@@ -887,6 +968,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `previous.defaultIanaTimeZoneId` | — | Code | Previous time zone | L-BE-TEXT (Audit) |
 | `previous.defaultLanguageCode` | — | Code | Previous language | L-BE-TEXT (Audit) |
 | `previous.defaultNumberFormatPresetKey` | — | Code | Previous number format | L-BE-TEXT (Audit) |
+| `previous.defaultRegionCode` | — | Code | Previous region | L-BE-TEXT (Audit) |
 | `previous.fieldClassification` | — | Code | Previous classification | L-BE-TEXT (Audit) |
 | `previous.fieldProtectionMode` | — | Code | Previous protection | L-BE-TEXT (Audit) |
 | `previous.minimumFieldClassification` | — | Code | Previous minimum classification | L-BE-TEXT (Audit) |
@@ -896,6 +978,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `previous.protectionPolicyRevision` | — | Count | Previous policy revision | L-BE-TEXT (Audit) |
 | `previousAssigneeUserId` | — | Identifier | Previous investigator | L-BE-TEXT (Audit) |
 | `previousClassification` | — | Code | Previous classification | L-BE-TEXT (Audit) |
+| `previousDefaultOptionListItemId` | — | Identifier | Previous default option | L-BE-TEXT (Audit) |
 | `previousDisplayName` | — | Withheld DESIGN_LABEL | Previous field label | L-BE-TEXT (Audit) |
 | `previousErrorCode` | — | Code | Previous error code | L-BE-TEXT (Audit) |
 | `previousFormDefinitionName` | — | DirectoryName | Previous name | L-BE-TEXT (Audit) |
@@ -929,7 +1012,10 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `relabeled` | — | Count | Options relabeled | L-BE-TEXT (Audit) |
 | `relationship` | — | Withheld DESIGN_LABEL | Related list key | L-BE-TEXT (Audit) |
 | `remaining` | — | Count | Remaining | L-BE-TEXT (Audit) |
+| `removedAffinityCount` | — | Count | Affinities removed | L-BE-TEXT (Audit) |
+| `removedDependencyCount` | — | Count | Associations removed | L-BE-TEXT (Audit) |
 | `removedElements` | — | Count | Elements removed | L-BE-TEXT (Audit) |
+| `reorderedDependencyCount` | — | Count | Associations reordered | L-BE-TEXT (Audit) |
 | `replacementRequestId` | — | Identifier | Replacement request | L-BE-TEXT (Audit) |
 | `reportKind` | — | Code | Report kind | L-BE-TEXT (Audit) |
 | `reportRegenerated` | — | Status | Report regenerated | L-BE-TEXT (Audit) |
@@ -1052,6 +1138,32 @@ labels and actor names in responses remain as deprecated fallbacks until the web
 | `FIELD_SEARCH_SCOPE_VERIFIED_INDEX_FALLBACK` | searchScope | As FIELD_SEARCH_SCOPE_VERIFIED; the search index could not answer this search, so every record in scope was verified instead. | L-BE-TEXT |
 | `FIELD_SEARCH_SCOPE_INDEXED` | searchScope | Complete: all {scopeRecordCount} records of this form that you can find were searched at one Authority snapshot ({pendingCreationCount} pending creations cannot match); results reflect the content the Authority last accepted for each record. | L-BE-TEXT |
 | `FORM_ACCESS_AUTHORITY_STATE` | formAccess | Authorization Authority (independent desired state, projection applied) | L-BE-TEXT |
+
+Phase C14b (lane WP-A1): availability statuses (`availabilityStatus`, `OptionAvailabilityStatuses`), catalogue type names
+(`catalogTypeKey`), context reasons (`contextReason`) and the catalogue impact statements (`impactStatementCode`; the unreadable-form
+restriction guidance shown with `unreadableFormRestrictionCount`). The `cause` of each `unavailable_options` entry is rendered from the
+`ORGANIZATION_OPTION_DISABLED` reason rows of the same value.
+
+| Code | Kind | English meaning | Owner lane |
+|---|---|---|---|
+| `Available` | availability | Available | WP-A1 (C14b Organizations) |
+| `DisabledByOrganization` | availability | Disabled by organization | WP-A1 (C14b Organizations) |
+| `DeactivatedByDesigner` | availability | No longer available | WP-A1 (C14b Organizations) |
+| `IncompatibleWithParent` | availability | Does not fit the selected parent value | WP-A1 (C14b Organizations) |
+| `REGION` | catalogType | Regions | WP-A1 (C14b Organizations) |
+| `COUNTRY` | catalogType | Countries | WP-A1 (C14b Organizations) |
+| `ADMINISTRATIVE_DIVISION` | catalogType | Provinces, territories and states | WP-A1 (C14b Organizations) |
+| `TIME_ZONE` | catalogType | Time zones | WP-A1 (C14b Organizations) |
+| `LANGUAGE` | catalogType | Languages | WP-A1 (C14b Organizations) |
+| `DATE_FORMAT` | catalogType | Date formats | WP-A1 (C14b Organizations) |
+| `NUMBER_FORMAT` | catalogType | Number formats | WP-A1 (C14b Organizations) |
+| `LIST_OPTION` | catalogType | Organization lists | WP-A1 (C14b Organizations) |
+| `FIELD_OPTION` | catalogType | Form dropdown options | WP-A1 (C14b Organizations) |
+| `ORGANIZATION_COUNTRY` | contextReason | Related to your organization's country | WP-A1 (C14b Organizations) |
+| `ORGANIZATION_REGION` | contextReason | Related to your organization's region | WP-A1 (C14b Organizations) |
+| `OTHER` | contextReason | Other | WP-A1 (C14b Organizations) |
+| `CATALOG_IMPACT_DISCOVERABLE_RECORDS_APPROXIMATE` | statement | Counts cover only records you can discover and are approximate; values of Confidential and Restricted fields are never counted. | WP-A1 (C14b Organizations) |
+| `FIELD_OPTION_RESTRICTIONS_ON_UNREADABLE_FORMS` | statement | Your organization also restricts options of forms you cannot read. They stay restricted; to review them, obtain access to those forms through your organization's usual process. | WP-A1 (C14b Organizations) |
 
 ## Server-side English kept as justified exceptions (phase 3 sweep)
 

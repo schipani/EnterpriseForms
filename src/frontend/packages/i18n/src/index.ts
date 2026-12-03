@@ -57,6 +57,7 @@ export {
   publishStatementText,
   searchScopeText,
   statementText,
+  globalListText,
   timelineCodeText,
   type AuthorityTextKind,
   type TimelineCodeKind,

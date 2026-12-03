@@ -119,6 +119,8 @@ Meanings use `{parameter}` placeholders.
 | `LAYOUT_INVALID` | `LAYOUT_NOT_DETERMINISTIC` | — | The layout could not be stored in its canonical form | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `LAYOUT_SCHEMA_VERSION_UNSUPPORTED` | — | The layout schema version must be 1, 2 or 3 | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `LAYOUT_TOO_LARGE` | `maxBytes:number` | The layout is larger than {maxBytes} bytes | L-BE-FORMS (FormDefinitions, FormDesigner) |
+| `LAYOUT_INVALID` | `OPTION_DEPENDENCY_INVALID` | — | The dependent-choices setting must name exactly one other dropdown field as its parent | L-BE-FORMS (FormDefinitions, FormDesigner); C14b WP-A1 |
+| `LAYOUT_INVALID` | `OPTION_DEPENDENCY_REQUIRES_SCHEMA_3` | — | Dependent choices from an organization list need layout schema version 3 | L-BE-FORMS (FormDefinitions, FormDesigner); C14b WP-A1 |
 | `LAYOUT_INVALID` | `OPTION_FILTER_CYCLE` | — | Dropdown dependencies cannot form a cycle | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `OPTION_FILTER_GROUP_MISMATCH` | `fieldKey:key`, `parentFieldKey:key` | Field {fieldKey} can depend on a dropdown of the same repeating section or outside repeating sections, not on {parentFieldKey} | L-BE-FORMS (FormDefinitions, FormDesigner) |
 | `LAYOUT_INVALID` | `OPTION_FILTER_INVALID` | — | The dependent-dropdown settings are not valid | L-BE-FORMS (FormDefinitions, FormDesigner) |
@@ -214,7 +216,7 @@ for older clients and diagnostics only).
 Publish-impact notice codes (`PublishImpactNoticeResponse.code`; `items` carry each element's stable id, label and option label; the
 English `elementLabels` composition is deprecated): `NEW_REQUIRED_FIELDS`, `VALIDATION_TIGHTENED`, `OPTIONS_NO_LONGER_AVAILABLE`,
 `LIMITS_TIGHTENED`, `ELEMENTS_REMOVED`, `READ_ONLY_OR_HIDDEN`, `PROTECTION_CHANGED`, `REPEATING_SECTIONS_CHANGED`, `PRESENTATION_ONLY`,
-`NO_CHANGES`; severities `Attention`, `Information`.
+`NO_CHANGES`, and (C14b, D9-9b) `OPTIONS_DISABLED_BY_ORGANIZATION`, `DEFAULT_OPTION_UNAVAILABLE`, `REQUIRED_WITHOUT_AVAILABLE_OPTION`; severities `Attention`, `Information`.
 
 Comparison (D9-9a, `LayoutChangeResponse` / `LayoutChangeDetailResponse`):
 - Targets `Form`, `Section`, `Field`, `DocumentCollection`, `RelatedFormList`; change types `Added`, `Removed`, `Modified`, `Moved`;
@@ -224,7 +226,8 @@ Comparison (D9-9a, `LayoutChangeResponse` / `LayoutChangeDetailResponse`):
   `VisibleWhen`, `RequiredWhen`, `OptionFilter`, `DefaultOptions`, `Protection`, `OptionAdded`, `OptionRemoved`, `OptionRelabelled`,
   `OptionDeactivated`, `OptionReactivated`, `OptionOrder`, `UploadPolicy`, `SummaryFields`, `Repeat`, `RepeatLimits`, `RepeatGroup`,
   `Kind`, `Element`, and (C14) `SourceLanguage`, `TitleTranslation`, `DescriptionTranslation`, `LabelTranslation`, `HelpTextTranslation`,
-  `PlaceholderTranslation`, `OptionLabelTranslation` (each with `languageCode`).
+  `PlaceholderTranslation`, `OptionLabelTranslation` (each with `languageCode`), and (C14b, D9-9b) `OptionDisabledByOrganization` (value kind
+  AVAILABILITY; current organization availability, snapshots unchanged).
 - Value kinds (`valueKind`, with typed `beforeValues` / `afterValues`; the English `before`/`after` of these aspects are deprecated):
   `BOOLEAN` [value: boolean] (Required, ReadOnly, ShowInForm, ClearWhenHidden), `PRESENCE` [present: boolean] (VisibleWhen, RequiredWhen,
   OptionFilter), `AVAILABILITY` [available: boolean] (OptionDeactivated, OptionReactivated), `PLACEMENT` [columnSpan: number,

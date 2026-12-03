@@ -116,12 +116,19 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
     public static bool IsOwnershipHeader(string header) =>
         OwnershipHeaders.Contains(new string((header ?? string.Empty).Normalize(NormalizationForm.FormKC).ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray()));
 
-    public async Task<ImportPlan> PlanAsync(ImportParsedSource source, ImportCatalog catalog, ImportMappingConfiguration mapping, ImportJob job, byte[] seed, bool validate, CancellationToken cancellationToken)
+    /// <param name="availability">Phase C14b: the organization's effective option availability (null = designer deactivation only, fixtures).
+    /// With <paramref name="validate"/>, the interpretation time zone must be enabled (m5) and every item is validated against it.</param>
+    public async Task<ImportPlan> PlanAsync(ImportParsedSource source, ImportCatalog catalog, ImportMappingConfiguration mapping, ImportJob job, byte[] seed, bool validate, CancellationToken cancellationToken, OptionAvailability? availability = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(job);
+        if (validate && availability is not null)
+        {
+            RequireEnabledZone(mapping.Presets.TimeZone, availability);
+        }
+
         var items = new List<ImportPlannedItem>();
         var byRow = new Dictionary<int, ImportPlannedItem>();
         // C-221 (I-12): a CSV owner, team, share, role or identifier column can only be marked Do not import; each such column is reported on
@@ -201,7 +208,7 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
             item.CandidateDigestHex = CandidateDigest(item, form, job, seed);
             if (validate)
             {
-                await ValidateAsync(item, form, job, cancellationToken).ConfigureAwait(false);
+                await ValidateAsync(item, form, job, cancellationToken, availability).ConfigureAwait(false);
             }
         }
 
@@ -687,11 +694,16 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
     /// options, repeating-group bounds) runs over the values that passed, with no key operation and no write. Document entries are checked
     /// against the field's upload policy (type allowlist, size, count).
     /// </summary>
-    public async Task ValidateAsync(ImportPlannedItem item, ImportCatalogForm form, ImportJob job, CancellationToken cancellationToken)
+    /// <param name="availability">Phase C14b (WP-0 §3.6, AC-C13-21): the same effective availability as every user write path; an organization-
+    /// disabled option is an <c>ORGANIZATION_OPTION_DISABLED</c> row issue and an incompatible parent/child pair a <c>DEPENDENT_OPTION_INVALID</c>
+    /// row issue. Unverified or pending catalogue heads are not row issues: they fail the validation closed (retried later), never a row.</param>
+    public async Task ValidateAsync(ImportPlannedItem item, ImportCatalogForm form, ImportJob job, CancellationToken cancellationToken, OptionAvailability? availability = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(form);
         ArgumentNullException.ThrowIfNull(job);
+        availability ??= OptionAvailability.DesignerOnly;
+        availability.RequireCurrent(OptionAvailability.RecordFenceHeads(form.Layout, form.Fields));
         item.Issues.RemoveAll(i => i.Code is "VALIDATION_FAILED" or "ORGANIZATION_OPTION_DISABLED" or "DEPENDENT_OPTION_INVALID" or "GROUP_OCCURRENCE_COUNT" or "INVALID_REQUEST" or "RECORD_TOO_LARGE"
             or "FIELD_HIDDEN_BY_RULE" or "FIELD_READ_ONLY" or ImportIssueCodes.DocumentNotPermitted or ImportIssueCodes.DocumentTooLarge or ImportIssueCodes.DocumentTypeNotAllowed or ImportIssueCodes.DocumentCountExceeded
             or "GROUP_ADD_NOT_ALLOWED");
@@ -708,11 +720,11 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
                 {
                     if (FieldValueCodec.IsMultiSelect(field))
                     {
-                        _ = FieldValueCodec.CreateSelectionRows(field, elements.GetValueOrDefault(field.FieldDefinitionId), form.Options, FormRules.SplitSelection(wire), job.TenantId, item.FormRecordId, now, job.RequestedByUserId);
+                        _ = FieldValueCodec.CreateSelectionRows(field, elements.GetValueOrDefault(field.FieldDefinitionId), form.Options, FormRules.SplitSelection(wire), job.TenantId, item.FormRecordId, now, job.RequestedByUserId, availability: availability);
                     }
                     else
                     {
-                        _ = FieldValueCodec.CreateRow(field, elements.GetValueOrDefault(field.FieldDefinitionId), form.Options, wire, job.TenantId, item.FormRecordId, Guid.CreateVersion7(), now, job.RequestedByUserId);
+                        _ = FieldValueCodec.CreateRow(field, elements.GetValueOrDefault(field.FieldDefinitionId), form.Options, wire, job.TenantId, item.FormRecordId, Guid.CreateVersion7(), now, job.RequestedByUserId, availability);
                     }
 
                     survivors[key] = wire;
@@ -746,10 +758,10 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
         {
             var applied = await CandidateBuilder.ApplyValuesDetailedAsync([], top, form.Layout, form.Fields, form.Options, null, job.TenantId, item.FormRecordId, now, job.RequestedByUserId,
                 form.Options.ToDictionary(o => o.FieldOptionId), encryption, cancellationToken, creating: true,
-                groups: new CandidateBuilder.GroupInput(form.Groups, [], RecordGroupWrites.From(groups)), protectRows: false).ConfigureAwait(false);
+                groups: new CandidateBuilder.GroupInput(form.Groups, [], RecordGroupWrites.From(groups)), protectRows: false, availability: availability).ConfigureAwait(false);
             CandidateBuilder.EnsureWithinCeiling(applied.Rows.Count + applied.Occurrences.Count + item.Documents.Count + 1);
         }
-        catch (BusinessException ex)
+        catch (BusinessException ex) when (!CatalogPolicyCodes.IsRetryable(ex.ErrorCode) && ex.ErrorCode != CatalogPolicyCodes.IntegrityUnverified)
         {
             var keys = ex.FieldKeys.Where(k => !reported.Contains(k)).ToList();
             if (ex.FieldKeys.Count == 0)
@@ -788,6 +800,24 @@ public sealed class ImportPlanner(IFieldEncryptionService encryption)
             {
                 item.Issues.Add(new ImportIssue(ImportIssueCodes.DocumentTypeNotAllowed, field.FieldKey));
             }
+        }
+    }
+
+    /// <summary>
+    /// Phase C14b (WP-0 §3.6, m5): the import interpretation time zone must be enabled for the organization (the import API refuses a
+    /// disabled zone server-side, not only the picker). Refused like any other disabled organization option, naming only the preset.
+    /// </summary>
+    public static void RequireEnabledZone(string ianaTimeZoneId, OptionAvailability availability)
+    {
+        ArgumentNullException.ThrowIfNull(availability);
+        availability.RequireCurrent(Domain.Features.Organizations.CatalogTypeKeys.TimeZone);
+        if (!availability.IsTimeZoneEnabled(ianaTimeZoneId))
+        {
+            throw new BusinessException(OptionUnavailableException.Code, 422, "the import time zone is disabled by your organization; choose an enabled time zone")
+            {
+                Reason = ErrorReason.Of("DISABLED_BY_ORGANIZATION"),
+                FieldKeys = ["presets.timeZone"],
+            };
         }
     }
 }

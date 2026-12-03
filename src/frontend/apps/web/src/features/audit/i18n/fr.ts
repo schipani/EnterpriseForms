@@ -1,7 +1,7 @@
 import type { Translation } from "@enterpriseforms/i18n";
 import type { en } from "./en";
 
-/** Canadian French interface text of the audit feature (Claude-drafted Development/Test text pending human review, C19). */
+/** Canadian French interface text of the audit feature (Claude-drafted Development/Test text, AI-reviewed with automated checks (C-233), not human-certified). */
 export const fr = {
   "audit.common.refresh": "Actualiser",
   "audit.common.previous": "Précédent",
@@ -123,7 +123,7 @@ export const fr = {
   "audit.event.copyId": "Copier l'identifiant",
   "audit.event.detailsCard": "Détails",
   "audit.event.noDetails": "Aucun autre détail n'est affiché pour cet événement.",
-  "audit.event.withheldCard": "Retenu en vertu de la politique",
+  "audit.event.withheldCard": "Non affiché en vertu de la politique",
   "audit.event.nothingWithheld": "Aucun élément de cet événement n'est masqué en vertu de la politique.",
   "audit.event.evidenceCard": "Preuve",
   "audit.event.thisView": "Cet affichage",

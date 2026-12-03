@@ -107,9 +107,9 @@ public sealed class DropdownTests(StageBFixture fixture)
         var created = await fixture.Api.PostAsync($"/api/v1/form-definitions/{formId:D}/records", s.Token(s.Clerk), new { values = new Dictionary<string, string> { ["priority_level"] = "high", ["topic_tags"] = "blue,red", ["sealed_tags"] = "south,north" }, ownerTeamId = (Guid?)null });
         Assert.Equal(HttpStatusCode.Created, created.Status);
         var record = created.Root.GetProperty("formRecordId").GetGuid();
-        Assert.Equal("3", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_option_values WHERE form_record_id = '{record:D}';").Trim()); // priority + two topics
-        Assert.Equal("2", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{record:D}';").Trim()); // the two sealed topics
-        var sealedDump = fixture.Stack.AttackerSql($"SELECT encode(encrypted_value_bytes,'hex') FROM field_encrypted_values WHERE form_record_id = '{record:D}';");
+        Assert.Equal("3", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_option_values WHERE form_record_id = '{record:D}';").Trim()); // priority + two topics
+        Assert.Equal("2", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{record:D}';").Trim()); // the two sealed topics
+        var sealedDump = fixture.Stack.AttackerSqlStdin($"SELECT encode(encrypted_value_bytes,'hex') FROM field_encrypted_values WHERE form_record_id = '{record:D}';");
         Assert.DoesNotContain(Convert.ToHexStringLower("north"u8.ToArray()), sealedDump, StringComparison.OrdinalIgnoreCase);
 
         var projection = await s.WaitProjectionAsync(s.Clerk, record);
@@ -338,7 +338,11 @@ public sealed class DropdownTests(StageBFixture fixture)
         // Lists are organization-scoped: another organization neither sees nor binds them.
         var other = new StageBScenario(fixture, "option-lists-other");
         await other.BootstrapAsync();
-        Assert.Empty((await fixture.Api.GetAsync("/api/v1/option-lists", other.Token(other.Designer))).Root.EnumerateArray());
+        // C14b adds read-only global built-in lists (listScopeName = Global) to every organization's listing; organization-scope lists stay private.
+        var otherLists = (await fixture.Api.GetAsync("/api/v1/option-lists", other.Token(other.Designer))).Root.EnumerateArray().ToList();
+        Assert.DoesNotContain(otherLists, l => l.GetProperty("listScopeName").GetString() != "Global");
+        Assert.All(otherLists, l => Assert.Equal("Global", l.GetProperty("listScopeName").GetString()));
+        Assert.DoesNotContain(otherLists, l => l.TryGetProperty("optionListId", out var id) && id.GetGuid() == listId);
         var otherForm = await other.CreateFormAsync("Foreign " + other.Name, other.Clerk);
         Assert.Equal(HttpStatusCode.NotFound, (await AddOptionFieldAsync(other, otherForm, "stolen", "Stolen", "Single", [], optionListId: listId)).Status);
         Assert.Contains((await fixture.Api.SendAsync(HttpMethod.Put, $"/api/v1/option-lists/{listId:D}", other.Token(other.Designer), new { expectedOptionListRevision = 2, optionListName = "Hijacked", optionListDescription = (string?)null, changes = Array.Empty<object>() }, null)).Status, Denied);

@@ -59,6 +59,13 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Exports.Ports.IExportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C12 WP1
         services.AddSingleton<EnterpriseForms.Application.Features.Imports.Ports.IImportAuthorizationAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C13 WP1
         services.AddSingleton<IIndexedRecordListAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // IX-6 indexed My Records
+        services.AddSingleton<IOrganizationCatalogAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C14b catalogue heads
+        // Phase C14b (L-BE-WRITE): the record, import and designer write paths and the record projections read effective option availability
+        // through this port, over the Organizations feature's effective-availability provider (fails closed when it is not registered).
+        services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.Values.IOptionAvailabilitySource>(sp => new EnterpriseForms.Application.Features.FormRecords.Values.OrganizationOptionAvailabilitySource(
+            sp.GetRequiredService<EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions.IOrganizationCatalogAvailabilityProvider>()));
+        // Phase C14b (OD-C14b-5 A): field search reads option availability through this FormRecords port (statuses of the options it holds only).
+        services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.Ports.IFieldOptionAvailabilityReader, EnterpriseForms.Application.Features.FormRecords.Ports.FieldOptionAvailabilityReader>();
         services.AddSingleton<ISecurityAdministratorAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IAuditAccessAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-2 (AC-8.3)
         services.AddSingleton<ISecurityCommandTimelineAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-3 (AC-8.2)
@@ -120,6 +127,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<GetRecordActivityHandler>();
         services.AddSingleton<BrandingHandlers>();
         services.AddSingleton<RegionalSettingsHandlers>();
+        EnterpriseForms.Infrastructure.Features.Organizations.OrganizationCatalogueRegistration.AddOrganizationCatalogues(services); // Phase C14b (lane L-BE-CAT)
         services.AddSingleton<EnterpriseForms.Application.Features.UserPreferences.PreferenceHandlers>();
         services.AddSingleton<OrganizationOverviewHandler>();
         services.AddSingleton<TeamDirectoryHandlers>();

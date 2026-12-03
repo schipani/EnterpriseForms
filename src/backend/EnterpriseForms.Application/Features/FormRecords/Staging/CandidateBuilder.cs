@@ -4,6 +4,7 @@ using EnterpriseForms.Application.Features.FormRecords.Values;
 using EnterpriseForms.Domain.Features.Documents;
 using EnterpriseForms.Domain.Features.FormDefinitions;
 using EnterpriseForms.Domain.Features.FormRecords;
+using EnterpriseForms.Domain.Features.Organizations;
 
 namespace EnterpriseForms.Application.Features.FormRecords.Staging;
 
@@ -173,7 +174,8 @@ public static class CandidateBuilder
         RecordWriteOrigin origin = RecordWriteOrigin.User,
         bool creating = false,
         GroupInput? groups = null,
-        bool protectRows = true)
+        bool protectRows = true,
+        OptionAvailability? availability = null)
     {
         ArgumentNullException.ThrowIfNull(encryption);
         ArgumentNullException.ThrowIfNull(currentValues);
@@ -209,7 +211,11 @@ public static class CandidateBuilder
 
         // Every current value of a known field is read (carry-forward and change detection); a retired field's rows are not.
         var decrypted = await DecryptedFieldValues.DecryptAsync(encryption, currentValues.Where(v => fieldById.ContainsKey(v.FieldDefinitionId)), cancellationToken).ConfigureAwait(false);
-        var context = new ScopeContext(layout, fieldByKey, fieldById, elementByField, options, optionsById, decrypted, editableItems, tenantId, formRecordId, now, actorUserId, origin);
+        // Phase C14b (WP-0 §3.6): the organization's effective option availability; a write over a form with dropdowns validates against the
+        // verified catalogue heads and fails closed when one is unverified or pending (§3.7.3). Null = designer deactivation only (fixtures).
+        var effectiveAvailability = availability ?? OptionAvailability.DesignerOnly;
+        effectiveAvailability.RequireCurrent(OptionAvailability.RecordFenceHeads(layout, fields));
+        var context = new ScopeContext(layout, fieldByKey, fieldById, elementByField, options, optionsById, decrypted, editableItems, tenantId, formRecordId, now, actorUserId, origin, effectiveAvailability);
 
         // ---- Top level ----
         var top = ApplyScope(context, currentValues.Where(v => v.FormRecordGroupId is null).ToList(), values, null, null, creating, "");
@@ -374,6 +380,10 @@ public static class CandidateBuilder
                 {
                     applied = ApplyScope(context, isNew ? [] : currentValues.Where(v => v.FormRecordGroupId == id).ToList(), occurrenceValues, id, groupId, creating || isNew, path);
                 }
+                catch (OptionUnavailableException ex)
+                {
+                    throw ex.WithPathPrefix(path); // keeps unavailable_options, with the entry's path
+                }
                 catch (BusinessException ex) when (ex.FieldKeys.Count > 0 && ex.FieldKeys.Any(k => !k.Contains('[', StringComparison.Ordinal)))
                 {
                     // Value validation names the bare field key; inside an entry the client addresses it as group[n].field.
@@ -441,7 +451,7 @@ public static class CandidateBuilder
         {
             var missing = new List<string>();
             var dependencyErrors = new List<string>();
-            EnforceRules(context, top, topStates, null, top.Wire, cleared, missing, dependencyErrors);
+            EnforceRules(context, top, top, topStates, null, top.Wire, cleared, missing, dependencyErrors);
             for (var index = 0; index < scopes.Count; index++)
             {
                 var (result, occurrence, _) = scopes[index];
@@ -451,7 +461,7 @@ public static class CandidateBuilder
                     merged[id] = wire;
                 }
 
-                EnforceRules(context, result, scopeStates[index], occurrence.GroupDefinitionId, merged, cleared, missing, dependencyErrors);
+                EnforceRules(context, top, result, scopeStates[index], occurrence.GroupDefinitionId, merged, cleared, missing, dependencyErrors);
             }
 
             EnforceUnavailableOptions();
@@ -503,7 +513,8 @@ public static class CandidateBuilder
         Guid FormRecordId,
         DateTimeOffset Now,
         Guid ActorUserId,
-        RecordWriteOrigin Origin);
+        RecordWriteOrigin Origin,
+        OptionAvailability Availability);
 
     private sealed class ScopeResult(Guid? groupId, Guid? groupDefinitionId, bool creatingScope, string path)
     {
@@ -522,8 +533,11 @@ public static class CandidateBuilder
 
         public HashSet<Guid> Changed { get; } = [];
 
-        /// <summary>OPT-4G1: carried rows whose stored option is no longer available (decided after the rules ran).</summary>
-        public List<(Guid FieldDefinitionId, Guid FieldValueItemId, FieldOption Option)> HeldUnavailable { get; } = [];
+        /// <summary>
+        /// OPT-4G1: carried rows whose stored option is no longer available (decided after the rules ran), with the effective status
+        /// (Phase C14b: designer deactivation, organization disabling, or a held pair incompatible with its parent).
+        /// </summary>
+        public List<(Guid FieldDefinitionId, Guid FieldValueItemId, FieldOption Option, CatalogAvailabilityStatus Status)> HeldUnavailable { get; } = [];
     }
 
     /// <summary>
@@ -544,7 +558,7 @@ public static class CandidateBuilder
                 var field = c.FieldById.GetValueOrDefault(element.FieldDefinitionId!.Value);
                 if (field is { FieldDataType: FieldDataTypes.Option } && field.GroupDefinitionId == groupDefinitionId && (!effective.TryGetValue(field.FieldKey, out var given) || given.Length == 0))
                 {
-                    var activeDefaults = ActiveDefaults(element, field, options);
+                    var activeDefaults = ActiveDefaults(element, field, options, c.Availability);
                     if (activeDefaults.Count > 0)
                     {
                         effective[field.FieldKey] = string.Join(',', activeDefaults);
@@ -574,18 +588,19 @@ public static class CandidateBuilder
         // blocks the save). OPT-4G1 (C-222): a stored option that is no longer available is carried as stored and recorded;
         // it blocks the save only when its field is changed or lies in the effective editable submission scope (CLAUDE.md §4G),
         // which is decided once the candidate's rule states are known (EnforceHeldUnavailableOptions).
+        // Phase C14b (IO-11): held values are classified by effective availability (designer and organization), not IsActive alone.
         void Carry(FieldDefinition field, LayoutElement? element, FieldValueRowBase existing, string wire)
         {
             var held = field.FieldDataType == FieldDataTypes.Option
-                ? options.FirstOrDefault(o => o.FieldDefinitionId == field.FieldDefinitionId && string.Equals(o.OptionKey, wire, StringComparison.Ordinal) && !o.IsActive)
+                ? options.FirstOrDefault(o => o.FieldDefinitionId == field.FieldDefinitionId && string.Equals(o.OptionKey, wire, StringComparison.Ordinal) && !c.Availability.IsSelectable(o))
                 : null;
             if (held is null)
             {
-                Emit(field, FieldValueCodec.CreateRow(field, element, options, wire, c.TenantId, c.FormRecordId, existing.FieldValueItemId, existing.CreatedOn, existing.CreatedByUserId), wire);
+                Emit(field, FieldValueCodec.CreateRow(field, element, options, wire, c.TenantId, c.FormRecordId, existing.FieldValueItemId, existing.CreatedOn, existing.CreatedByUserId, c.Availability), wire);
                 return;
             }
 
-            scope.HeldUnavailable.Add((field.FieldDefinitionId, existing.FieldValueItemId, held));
+            scope.HeldUnavailable.Add((field.FieldDefinitionId, existing.FieldValueItemId, held, c.Availability.StatusOf(held)));
             Emit(field, FieldValueCodec.CreateStoredRow(field, element, options, wire, c.TenantId, c.FormRecordId, existing.FieldValueItemId, existing.CreatedOn, existing.CreatedByUserId), wire);
         }
 
@@ -627,7 +642,7 @@ public static class CandidateBuilder
                         continue;
                     }
 
-                    Emit(field, FieldValueCodec.CreateRow(field, element, options, key, c.TenantId, c.FormRecordId, Guid.CreateVersion7(), c.Now, c.ActorUserId), key);
+                    Emit(field, FieldValueCodec.CreateRow(field, element, options, key, c.TenantId, c.FormRecordId, Guid.CreateVersion7(), c.Now, c.ActorUserId, c.Availability), key);
                 }
 
                 continue;
@@ -663,7 +678,7 @@ public static class CandidateBuilder
                 continue; // explicit clear: missing value means no row (CLAUDE.md §2.4)
             }
 
-            Emit(field, FieldValueCodec.CreateRow(field, element, options, wire, c.TenantId, c.FormRecordId, current.FieldValueItemId, c.Now, c.ActorUserId), wire);
+            Emit(field, FieldValueCodec.CreateRow(field, element, options, wire, c.TenantId, c.FormRecordId, current.FieldValueItemId, c.Now, c.ActorUserId, c.Availability), wire);
         }
 
         foreach (var (key, wire) in effective.OrderBy(kv => kv.Key, StringComparer.Ordinal))
@@ -683,7 +698,7 @@ public static class CandidateBuilder
             var element = c.ElementByField.GetValueOrDefault(field.FieldDefinitionId);
             if (FieldValueCodec.IsMultiSelect(field))
             {
-                foreach (var typed in FieldValueCodec.CreateSelectionRows(field, element, options, FormRules.SplitSelection(wire), c.TenantId, c.FormRecordId, c.Now, c.ActorUserId))
+                foreach (var typed in FieldValueCodec.CreateSelectionRows(field, element, options, FormRules.SplitSelection(wire), c.TenantId, c.FormRecordId, c.Now, c.ActorUserId, availability: c.Availability))
                 {
                     Emit(field, typed, FieldValueCodec.Format(typed, c.OptionsById));
                 }
@@ -691,7 +706,7 @@ public static class CandidateBuilder
                 continue;
             }
 
-            Emit(field, FieldValueCodec.CreateRow(field, element, options, wire, c.TenantId, c.FormRecordId, Guid.CreateVersion7(), c.Now, c.ActorUserId), wire);
+            Emit(field, FieldValueCodec.CreateRow(field, element, options, wire, c.TenantId, c.FormRecordId, Guid.CreateVersion7(), c.Now, c.ActorUserId, c.Availability), wire);
         }
 
         foreach (var (id, parts) in wireParts)
@@ -713,7 +728,7 @@ public static class CandidateBuilder
             }
 
             var equalsDefault = scope.CreatingScope && element.DefaultOptionKeys is { Count: > 0 }
-                                && string.Equals(scope.Wire.GetValueOrDefault(field.FieldDefinitionId) ?? string.Empty, CanonicalSelection(field, ActiveDefaults(element, field, c.Options), c.Options), StringComparison.Ordinal);
+                                && string.Equals(scope.Wire.GetValueOrDefault(field.FieldDefinitionId) ?? string.Empty, CanonicalSelection(field, ActiveDefaults(element, field, c.Options, c.Availability), c.Options), StringComparison.Ordinal);
             if (!equalsDefault)
             {
                 throw new BusinessException("FIELD_READ_ONLY", 403, $"field '{scope.Path}{field.FieldKey}' is read-only and cannot be changed") { FieldKeys = [scope.Path + field.FieldKey] };
@@ -732,11 +747,11 @@ public static class CandidateBuilder
     /// </summary>
     private static void EnforceHeldUnavailableOptions(ScopeContext c, ScopeResult scope, IReadOnlyDictionary<Guid, FieldRuleState> states, List<UnavailableOptionReference> unavailable)
     {
-        foreach (var (fieldId, itemId, option) in scope.HeldUnavailable)
+        foreach (var (fieldId, itemId, option, status) in scope.HeldUnavailable)
         {
             if (scope.Changed.Contains(fieldId) || InEditableSubmissionScope(c, fieldId, itemId, states))
             {
-                unavailable.Add(new UnavailableOptionReference(scope.Path + c.FieldById[fieldId].FieldKey, option.FieldOptionId, option.OptionKey));
+                unavailable.Add(UnavailableOptionReference.For(scope.Path + c.FieldById[fieldId].FieldKey, option, status));
             }
         }
     }
@@ -748,7 +763,7 @@ public static class CandidateBuilder
         && (!states.TryGetValue(fieldId, out var state) || state.Visible)
         && (c.EditableItems is null || c.EditableItems.Contains(itemId));
 
-    private static void EnforceRules(ScopeContext c, ScopeResult scope, IReadOnlyDictionary<Guid, FieldRuleState> states, Guid? groupId, IReadOnlyDictionary<Guid, string> readable, List<string> cleared, List<string> missing, List<string> dependencyErrors)
+    private static void EnforceRules(ScopeContext c, ScopeResult top, ScopeResult scope, IReadOnlyDictionary<Guid, FieldRuleState> states, Guid? groupId, IReadOnlyDictionary<Guid, string> readable, List<string> cleared, List<string> missing, List<string> dependencyErrors)
     {
         foreach (var element in c.Layout.Elements.Where(e => e.Kind == LayoutElementKinds.Field && e.FieldDefinitionId is { } id && c.FieldById.TryGetValue(id, out var f) && f.GroupDefinitionId == groupId))
         {
@@ -787,11 +802,52 @@ public static class CandidateBuilder
                     dependencyErrors.Add(scope.Path + field.FieldKey);
                 }
             }
+
+            if (present && element.OptionDependency is { } dependency)
+            {
+                EnforceRelationalDependency(c, top, scope, field, dependency, held!, readable, dependencyErrors);
+            }
         }
     }
 
-    private static List<string> ActiveDefaults(LayoutElement element, FieldDefinition field, IReadOnlyList<FieldOption> options) =>
-        (element.DefaultOptionKeys ?? []).Where(k => options.Any(o => o.FieldDefinitionId == field.FieldDefinitionId && o.OptionKey == k && o.IsActive)).ToList();
+    /// <summary>
+    /// Phase C14b (WP-0 §3.4, OD-C14b-3 A): a relational dependent selection must be a child, in the effective list dependencies (global
+    /// plus the organization's own, minus unavailable items), of the list item of the parent's stored option; the parent is in the same
+    /// entry or at the top level (m10). A new or changed pair (the child or the parent changed) is refused with DEPENDENT_OPTION_INVALID;
+    /// a held historical pair is preserved and blocks only inside the effective editable submission scope (ORGANIZATION_OPTION_DISABLED,
+    /// cause INCOMPATIBLE_WITH_PARENT). The server never clears either value.
+    /// </summary>
+    private static void EnforceRelationalDependency(ScopeContext c, ScopeResult top, ScopeResult scope, FieldDefinition field, LayoutOptionDependency dependency, string held, IReadOnlyDictionary<Guid, string> readable, List<string> dependencyErrors)
+    {
+        var parentId = dependency.ParentFieldDefinitionId;
+        var parentWire = readable.GetValueOrDefault(parentId) ?? string.Empty;
+        var parentOption = c.Options.FirstOrDefault(o => o.FieldDefinitionId == parentId && string.Equals(o.OptionKey, parentWire, StringComparison.Ordinal));
+        var parentChanged = top.Changed.Contains(parentId) || scope.Changed.Contains(parentId);
+        foreach (var key in FieldValueCodec.IsMultiSelect(field) ? FormRules.SplitSelection(held) : [held])
+        {
+            var childOption = c.Options.FirstOrDefault(o => o.FieldDefinitionId == field.FieldDefinitionId && string.Equals(o.OptionKey, key, StringComparison.Ordinal));
+            if (childOption is null || c.Availability.IsCompatibleWithParent(childOption, parentOption))
+            {
+                continue;
+            }
+
+            if (scope.Changed.Contains(field.FieldDefinitionId) || parentChanged)
+            {
+                dependencyErrors.Add(scope.Path + field.FieldKey);
+                return;
+            }
+
+            if (!scope.HeldUnavailable.Any(h => h.FieldDefinitionId == field.FieldDefinitionId && h.Option.FieldOptionId == childOption.FieldOptionId))
+            {
+                var itemId = scope.Rows.FirstOrDefault(r => r.FieldDefinitionId == field.FieldDefinitionId)?.FieldValueItemId ?? Guid.Empty;
+                scope.HeldUnavailable.Add((field.FieldDefinitionId, itemId, childOption, CatalogAvailabilityStatus.IncompatibleWithParent));
+            }
+        }
+    }
+
+    /// <summary>Defaults that are effectively available now (Phase C14b: an organization-disabled default is never applied).</summary>
+    private static List<string> ActiveDefaults(LayoutElement element, FieldDefinition field, IReadOnlyList<FieldOption> options, OptionAvailability availability) =>
+        (element.DefaultOptionKeys ?? []).Where(k => options.Any(o => o.FieldDefinitionId == field.FieldDefinitionId && o.OptionKey == k && availability.IsSelectable(o))).ToList();
 
     private static string CanonicalSelection(FieldDefinition field, List<string> keys, IReadOnlyList<FieldOption> options)
     {

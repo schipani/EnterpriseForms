@@ -1,8 +1,7 @@
-import { useApi } from "@enterpriseforms/app-runtime";
 import { SUPPORTED_LANGUAGES, langAttributes } from "@enterpriseforms/i18n";
 import { fieldLabelClass, helpTextClass, inputClass } from "@enterpriseforms/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
+import { enabledKeysOf, useCatalog } from "../../user-preferences";
 
 export type LanguageChoice = { code: string; nativeName: string };
 
@@ -34,10 +33,12 @@ export function languageChoicesFrom(catalog: ReadonlyArray<{ languageCode: strin
  * its own `lang`/`dir`: each language is listed by its native name, never translated.
  */
 export function SourceLanguageSelect({ label, helpText, value, onChange }: { label: string; helpText?: string; value: string; onChange: (code: string) => void }) {
-  const api = useApi();
   const id = useId();
-  const catalog = useQuery({ queryKey: ["catalog", "languages"], queryFn: () => api.regional.languages().then((r) => r.result), staleTime: Infinity });
-  const choices = languageChoicesFrom(catalog.data?.languages);
+  // Review M-7: the one shared catalogue read (whole catalogue, organization in the key, finite freshness).
+  const catalog = useCatalog("languages");
+  // Phase C14b (M9): a source language cannot be SET to one the organization disabled; the current value is always kept.
+  const enabled = enabledKeysOf(catalog.data);
+  const choices = languageChoicesFrom(catalog.data?.languages).filter((choice) => enabled === undefined || enabled.has(choice.code) || choice.code === value);
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className={fieldLabelClass}>

@@ -33,6 +33,11 @@ public sealed record RecordGroupResponse(Guid GroupDefinitionId, string GroupKey
 
 public sealed record RecordOccurrenceResponse(Guid FormRecordGroupId, long GroupSortOrder);
 
+/// <summary>
+/// Phase C14b (additive, delta review m3): <c>CatalogIntegrityUnverifiedTypes</c> — catalogue types (<c>OrganizationCatalogTypeKeys</c>) whose
+/// organization head could not be verified for this read: the stored values are still returned unchanged, but no availability status of
+/// that type is given; saves that need that type fail closed (<c>CATALOG_INTEGRITY_UNVERIFIED</c>). Null or empty when everything verified.
+/// </summary>
 public sealed record FormRecordResponse(
     Guid FormRecordId,
     Guid OrganizationId,
@@ -44,12 +49,19 @@ public sealed record FormRecordResponse(
     bool IsCompleteProjection,
     IReadOnlyList<FieldValueResponse> Values,
     string IntegrityStatus,
-    IReadOnlyList<RecordGroupResponse>? Groups = null);
+    IReadOnlyList<RecordGroupResponse>? Groups = null,
+    IReadOnlyList<string>? CatalogIntegrityUnverifiedTypes = null);
 
 /// <summary>Invariant wire value: text, integer/decimal literal, ISO date, true/false or option key (Stage B typed values, B-02).</summary>
 /// <summary><c>ApplicationEncrypted</c>: the value was stored as ciphertext and decrypted for this authorized response. <c>LegacyPlaintext</c>: the field is now encrypted but this record still holds a plaintext copy until its next commit (migration pending).</summary>
 /// <summary><c>FormRecordGroupId</c>: the repeating-section entry the value belongs to (null for a value of the record itself).</summary>
-public sealed record FieldValueResponse(Guid FieldDefinitionId, string FieldKey, Guid FieldValueItemId, string StringValue, string FieldDataType = "String", bool ApplicationEncrypted = false, bool LegacyPlaintext = false, Guid? FormRecordGroupId = null);
+/// <summary>
+/// Phase C14b (additive, WP-0 §3.6, §4G): <c>AvailabilityStatus</c> — for a stored option value of a field inside the caller's projection, its
+/// current availability (<c>OptionAvailabilityStatuses</c>: Available, DisabledByOrganization, DeactivatedByDesigner, IncompatibleWithParent);
+/// null for other values. The stored value is never changed; an unavailable one is shown read-only and blocks a save that keeps it in the
+/// effective editable scope.
+/// </summary>
+public sealed record FieldValueResponse(Guid FieldDefinitionId, string FieldKey, Guid FieldValueItemId, string StringValue, string FieldDataType = "String", bool ApplicationEncrypted = false, bool LegacyPlaintext = false, Guid? FormRecordGroupId = null, string? AvailabilityStatus = null);
 
 /// <summary>
 /// G27: <c>UseDevelopmentStepUp</c> (default false) presents the development-only synthetic step-up marker; the Authority

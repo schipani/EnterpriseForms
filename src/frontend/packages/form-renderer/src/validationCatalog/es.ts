@@ -1,6 +1,6 @@
 import type { ValidationTranslation } from "./types";
 
-/** Spanish. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** Spanish. Status: Claude-drafted Development/Test text; its human review before production stays with C19 (C-233 covers French only). */
 export const es: ValidationTranslation = {
   required: "{label} es obligatorio",
   maxLength: { one: "{label} debe tener como máximo {count} carácter", other: "{label} debe tener como máximo {count} caracteres" },
@@ -18,6 +18,8 @@ export const es: ValidationTranslation = {
   boolean: "{label} debe estar marcado o desmarcado",
   optionUnknown: "{label} debe ser una de las opciones de la lista",
   optionUnavailable: "{label}: la opción seleccionada ya no está disponible; elija otra",
+  optionDisabledByOrganization: "{label}: su organización desactivó la opción seleccionada; elija otra",
+  numberAmbiguous: "{label} puede leerse como dos números distintos; escríbalo sin separador de miles o con otra cifra después del separador decimal",
   dependentUnavailable: "{label}: la selección no está disponible para el valor elegido en {parent}; elija otra",
   entriesMinimum: { one: "{title} necesita al menos {count} entrada", other: "{title} necesita al menos {count} entradas" },
   entriesMaximum: { one: "{title} admite como máximo {count} entrada", other: "{title} admite como máximo {count} entradas" },

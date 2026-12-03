@@ -18,6 +18,7 @@ import {
   noticeSeverityText,
   publishNoticeText,
   publishStatementText,
+  globalListText,
   statementText,
 } from "./presentation";
 import { resetLanguageSource, setLanguageSource, type LanguageSource } from "./source";
@@ -30,6 +31,21 @@ const source = (language: string): LanguageSource => ({
 });
 
 afterEach(() => resetLanguageSource());
+
+describe("built-in option list names (C14b PD-2)", () => {
+  it("names a global list from its stable key in the rendered language and falls back to the seeded name for an unknown or absent key", () => {
+    setLanguageSource(source("fr"));
+    expect(globalListText("countries", "name", "Countries")).toBe("Pays");
+    expect(globalListText("administrative_divisions_ca", "name", "x")).toBe("Provinces et territoires du Canada");
+    expect(globalListText("administrative_divisions_us", "name", "x")).toBe("États, district et territoires des États-Unis");
+    expect(globalListText("administrative_divisions_mx", "name", "x")).toBe("Entités fédératives du Mexique");
+    expect(globalListText("countries", "description", "x")).toMatch(/^Pays /);
+    expect(globalListText("unknown_list", "name", "Seeded name")).toBe("Seeded name");
+    expect(globalListText(null, "name", "Offices")).toBe("Offices");
+    setLanguageSource(source("en"));
+    expect(globalListText("countries", "name", "Seeded")).toBe("Countries");
+  });
+});
 
 describe("shared presentation helpers (Phase C14 §3.3)", () => {
   it("audit: action, metadata (per-action row preferred), policy, boolean, statement and actor kind by code; unknown codes give undefined", () => {

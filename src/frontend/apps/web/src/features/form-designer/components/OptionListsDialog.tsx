@@ -1,11 +1,16 @@
 import type { OptionListResponse } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
+import { globalListText } from "@enterpriseforms/i18n";
 import { ActionIcons, Badge, Button, Checkbox, Dialog, LoadingBlock, Select, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
 import { toKey } from "./AddFieldDialog";
+
+/** Built-in (global) lists are named from the catalogue by their stable key; organization lists are user content and shown as saved. */
+const listName = (list: OptionListResponse) => globalListText(list.globalListKey, "name", list.optionListName);
+const listDescription = (list: OptionListResponse) => globalListText(list.globalListKey, "description", list.optionListDescription);
 
 interface ItemRow {
   optionListItemId: string | null;
@@ -29,6 +34,9 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
   const lists = useQuery({ queryKey: ["option-lists"], queryFn: () => api.optionLists.list().then((r) => r.result), enabled: open });
   const [selectedId, setSelectedId] = useState<string>("");
   const selected = lists.data?.find((list) => list.optionListId === selectedId);
+  // Phase C14b (OD-C14b-2): built-in global lists (countries, subdivisions, …) are seeded reference data: designers bind them but
+  // never edit them; the organization can only narrow their availability.
+  const canEditSelected = canDesign && selected?.listScopeName !== "Global";
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [rows, setRows] = useState<ItemRow[]>([]);
@@ -39,8 +47,8 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
   const signature = selected ? `${selected.optionListId}:${selected.optionListRevision}` : "";
   useEffect(() => {
     if (selected) {
-      setName(selected.optionListName);
-      setDescription(selected.optionListDescription);
+      setName(listName(selected));
+      setDescription(listDescription(selected));
       setRows(rowsOf(selected));
     }
     // Reset only when the stored data actually changes (signature), not on every render.
@@ -73,7 +81,7 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
     onSuccess: refresh,
   });
 
-  const dirty = selected ? name !== selected.optionListName || description !== selected.optionListDescription || JSON.stringify(rows) !== JSON.stringify(rowsOf(selected)) : false;
+  const dirty = selected ? name !== listName(selected) || description !== listDescription(selected) || JSON.stringify(rows) !== JSON.stringify(rowsOf(selected)) : false;
   const move = (index: number, delta: number) =>
     setRows((current) => {
       const target = index + delta;
@@ -115,7 +123,7 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
         <div className="flex flex-col gap-4">
           <div>
             <div>
-              <Select actions={canDesign ? <Button variant="secondary" icon={ActionIcons.add} onClick={() => { setCreating(true); setSelectedId(""); }}>{t("designer.optionLists.newList")}</Button> : undefined} label={t("designer.optionLists.optionList")} value={selectedId || undefined} placeholder={t(lists.data.length === 0 ? "designer.optionLists.noLists" : "designer.optionLists.chooseList")} options={lists.data.map((list) => { const active = String(list.items.filter((item) => item.isActive).length); return { value: list.optionListId, label: list.boundFieldCount ? t("designer.optionLists.choiceUsed", { name: list.optionListName, active, count: Number(list.boundFieldCount) }) : t("designer.optionLists.choiceActive", { name: list.optionListName, active }) }; })} onValueChange={(value) => { setCreating(false); setSelectedId(value); }} />
+              <Select actions={canDesign ? <Button variant="secondary" icon={ActionIcons.add} onClick={() => { setCreating(true); setSelectedId(""); }}>{t("designer.optionLists.newList")}</Button> : undefined} label={t("designer.optionLists.optionList")} value={selectedId || undefined} placeholder={t(lists.data.length === 0 ? "designer.optionLists.noLists" : "designer.optionLists.chooseList")} options={lists.data.map((list) => { const active = String(list.items.filter((item) => item.isActive).length); return { value: list.optionListId, label: list.boundFieldCount ? t("designer.optionLists.choiceUsed", { name: listName(list), active, count: Number(list.boundFieldCount) }) : t("designer.optionLists.choiceActive", { name: listName(list), active }) }; })} onValueChange={(value) => { setCreating(false); setSelectedId(value); }} />
             </div>
           </div>
 
@@ -136,24 +144,26 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
           ) : null}
 
           {selected ? (
-            <section aria-label={t("designer.optionLists.editAria", { name: selected.optionListName })} className="flex flex-col gap-3 rounded-control border border-line bg-page p-3">
+            <section aria-label={t("designer.optionLists.editAria", { name: listName(selected) })} className="flex flex-col gap-3 rounded-control border border-line bg-page p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="neutral">{t("designer.optionLists.revision", { revision: String(selected.optionListRevision) })}</Badge>
+                {selected.listScopeName === "Global" ? <Badge tone="info">{t("designer.optionLists.globalList")}</Badge> : null}
+                {selected.isListEnabled === false ? <Badge tone="warning">{t("designer.optionLists.disabledList")}</Badge> : null}
                 <span className="text-xs text-muted">{t("designer.optionLists.keepCopy")}</span>
               </div>
-              <TextInput label={t("designer.optionLists.listName")} value={name} maxLength={200} disabled={!canDesign} onChange={(event) => setName(event.target.value.replace(/[<>]/g, ""))} />
-              <TextArea label={t("designer.optionLists.listDescription")} value={description} rows={2} maxLength={1000} disabled={!canDesign} onChange={(event) => setDescription(event.target.value.replace(/[<>]/g, ""))} />
+              <TextInput label={t("designer.optionLists.listName")} value={name} maxLength={200} disabled={!canEditSelected} onChange={(event) => setName(event.target.value.replace(/[<>]/g, ""))} />
+              <TextArea label={t("designer.optionLists.listDescription")} value={description} rows={2} maxLength={1000} disabled={!canEditSelected} onChange={(event) => setDescription(event.target.value.replace(/[<>]/g, ""))} />
               <ol className="flex flex-col gap-2" aria-label={t("designer.optionLists.itemsAria")}>
                 {rows.map((row, index) => (
                   <li key={row.optionKey} className="flex flex-col gap-1 rounded-control border border-line bg-surface p-2">
-                    <TextInput label={t("designer.optionLists.labelOf", { number: index + 1 })} value={row.label} maxLength={200} disabled={!canDesign} onChange={(event) => setRows((current) => current.map((candidate, at) => (at === index ? { ...candidate, label: event.target.value.replace(/[<>]/g, "") } : candidate)))} />
+                    <TextInput label={t("designer.optionLists.labelOf", { number: index + 1 })} value={row.label} maxLength={200} disabled={!canEditSelected} onChange={(event) => setRows((current) => current.map((candidate, at) => (at === index ? { ...candidate, label: event.target.value.replace(/[<>]/g, "") } : candidate)))} />
                     <p className="text-xs text-muted">
                       {t("designer.options.key")} <code>{row.optionKey}</code>
                       {row.optionListItemId === null ? t("designer.optionLists.notSavedYet") : ""}
                     </p>
                     <div className="flex flex-wrap items-center gap-3">
-                      <Checkbox label={t("designer.optionLists.active")} checked={row.isActive} disabled={!canDesign} onCheckedChange={(checked) => setRows((current) => current.map((candidate, at) => (at === index ? { ...candidate, isActive: checked } : candidate)))} />
-                      {canDesign ? (
+                      <Checkbox label={t("designer.optionLists.active")} checked={row.isActive} disabled={!canEditSelected} onCheckedChange={(checked) => setRows((current) => current.map((candidate, at) => (at === index ? { ...candidate, isActive: checked } : candidate)))} />
+                      {canEditSelected ? (
                         <>
                           <Button size="sm" variant="secondary" disabled={index === 0} aria-label={t("designer.options.moveEarlierAria", { name: row.label })} onClick={() => move(index, -1)}>
                             {t("designer.inspector.moveEarlier")}
@@ -167,7 +177,7 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
                   </li>
                 ))}
               </ol>
-              {canDesign ? (
+              {canEditSelected ? (
                 <>
                   <TextInput label={t("designer.optionLists.newItem")} value={newLabel} maxLength={200} actions={<Button variant="secondary" icon={ActionIcons.add} disabled={newLabel.trim() === ""} onClick={addItem}>{t("designer.optionLists.addItem")}</Button>} onChange={(event) => setNewLabel(event.target.value.replace(/[<>]/g, ""))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addItem(); } }} />
                   <div className="flex flex-wrap gap-2">

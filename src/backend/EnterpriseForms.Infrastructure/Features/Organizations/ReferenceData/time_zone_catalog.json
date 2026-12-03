@@ -1,0 +1,2573 @@
+{
+  "catalog_version": "2026.11.1",
+  "rows": [
+    {
+      "iana_time_zone_id": "America/Toronto",
+      "time_zone_sort_order": 1,
+      "names": {
+        "en": "Eastern Time (Toronto)",
+        "fr": "Heure de l'Est (Toronto)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Winnipeg",
+      "time_zone_sort_order": 2,
+      "names": {
+        "en": "Central Time (Winnipeg)",
+        "fr": "Heure du Centre (Winnipeg)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Edmonton",
+      "time_zone_sort_order": 3,
+      "names": {
+        "en": "Mountain Time (Edmonton)",
+        "fr": "Heure des Rocheuses (Edmonton)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Vancouver",
+      "time_zone_sort_order": 4,
+      "names": {
+        "en": "Pacific Time (Vancouver)",
+        "fr": "Heure du Pacifique (Vancouver)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Halifax",
+      "time_zone_sort_order": 5,
+      "names": {
+        "en": "Atlantic Time (Halifax)",
+        "fr": "Heure de l'Atlantique (Halifax)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/St_Johns",
+      "time_zone_sort_order": 6,
+      "names": {
+        "en": "Newfoundland Time (St. John's)",
+        "fr": "Heure de Terre-Neuve (St. John's)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Regina",
+      "time_zone_sort_order": 7,
+      "names": {
+        "en": "Central Standard Time (Regina)",
+        "fr": "Heure normale du Centre (Regina)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Whitehorse",
+      "time_zone_sort_order": 8,
+      "names": {
+        "en": "Yukon Time (Whitehorse)",
+        "fr": "Heure du Yukon (Whitehorse)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Iqaluit",
+      "time_zone_sort_order": 9,
+      "names": {
+        "en": "Eastern Time (Iqaluit)",
+        "fr": "Heure de l'Est (Iqaluit)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/New_York",
+      "time_zone_sort_order": 10,
+      "names": {
+        "en": "Eastern Time (New York)",
+        "fr": "Heure de l'Est (New York)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Chicago",
+      "time_zone_sort_order": 11,
+      "names": {
+        "en": "Central Time (Chicago)",
+        "fr": "Heure du Centre (Chicago)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Denver",
+      "time_zone_sort_order": 12,
+      "names": {
+        "en": "Mountain Time (Denver)",
+        "fr": "Heure des Rocheuses (Denver)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Phoenix",
+      "time_zone_sort_order": 13,
+      "names": {
+        "en": "Mountain Standard Time (Phoenix)",
+        "fr": "Heure normale des Rocheuses (Phoenix)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Los_Angeles",
+      "time_zone_sort_order": 14,
+      "names": {
+        "en": "Pacific Time (Los Angeles)",
+        "fr": "Heure du Pacifique (Los Angeles)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Anchorage",
+      "time_zone_sort_order": 15,
+      "names": {
+        "en": "Alaska Time (Anchorage)",
+        "fr": "Heure de l'Alaska (Anchorage)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Honolulu",
+      "time_zone_sort_order": 16,
+      "names": {
+        "en": "Hawaii Time (Honolulu)",
+        "fr": "Heure d'Hawaï (Honolulu)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Mexico_City",
+      "time_zone_sort_order": 17,
+      "names": {
+        "en": "Central Time (Mexico City)",
+        "fr": "Heure du Centre (Mexico)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Monterrey",
+      "time_zone_sort_order": 18,
+      "names": {
+        "en": "Central Time (Monterrey)",
+        "fr": "Heure du Centre (Monterrey)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Cancun",
+      "time_zone_sort_order": 19,
+      "names": {
+        "en": "Eastern Standard Time (Cancún)",
+        "fr": "Heure normale de l'Est (Cancún)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Chihuahua",
+      "time_zone_sort_order": 20,
+      "names": {
+        "en": "Mountain Time (Chihuahua)",
+        "fr": "Heure des Rocheuses (Chihuahua)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Tijuana",
+      "time_zone_sort_order": 21,
+      "names": {
+        "en": "Pacific Time (Tijuana)",
+        "fr": "Heure du Pacifique (Tijuana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/London",
+      "time_zone_sort_order": 22,
+      "names": {
+        "en": "UK Time (London)",
+        "fr": "Heure du Royaume-Uni (Londres)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Dublin",
+      "time_zone_sort_order": 23,
+      "names": {
+        "en": "Irish Time (Dublin)",
+        "fr": "Heure d'Irlande (Dublin)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Lisbon",
+      "time_zone_sort_order": 24,
+      "names": {
+        "en": "Western European Time (Lisbon)",
+        "fr": "Heure de l'Europe de l'Ouest (Lisbonne)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Paris",
+      "time_zone_sort_order": 25,
+      "names": {
+        "en": "Central European Time (Paris)",
+        "fr": "Heure de l'Europe centrale (Paris)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Berlin",
+      "time_zone_sort_order": 26,
+      "names": {
+        "en": "Central European Time (Berlin)",
+        "fr": "Heure de l'Europe centrale (Berlin)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Rome",
+      "time_zone_sort_order": 27,
+      "names": {
+        "en": "Central European Time (Rome)",
+        "fr": "Heure de l'Europe centrale (Rome)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Madrid",
+      "time_zone_sort_order": 28,
+      "names": {
+        "en": "Central European Time (Madrid)",
+        "fr": "Heure de l'Europe centrale (Madrid)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Amsterdam",
+      "time_zone_sort_order": 29,
+      "names": {
+        "en": "Central European Time (Amsterdam)",
+        "fr": "Heure de l'Europe centrale (Amsterdam)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Brussels",
+      "time_zone_sort_order": 30,
+      "names": {
+        "en": "Central European Time (Brussels)",
+        "fr": "Heure de l'Europe centrale (Bruxelles)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Zurich",
+      "time_zone_sort_order": 31,
+      "names": {
+        "en": "Central European Time (Zurich)",
+        "fr": "Heure de l'Europe centrale (Zurich)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Vienna",
+      "time_zone_sort_order": 32,
+      "names": {
+        "en": "Central European Time (Vienna)",
+        "fr": "Heure de l'Europe centrale (Vienne)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Stockholm",
+      "time_zone_sort_order": 33,
+      "names": {
+        "en": "Central European Time (Stockholm)",
+        "fr": "Heure de l'Europe centrale (Stockholm)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Oslo",
+      "time_zone_sort_order": 34,
+      "names": {
+        "en": "Central European Time (Oslo)",
+        "fr": "Heure de l'Europe centrale (Oslo)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Copenhagen",
+      "time_zone_sort_order": 35,
+      "names": {
+        "en": "Central European Time (Copenhagen)",
+        "fr": "Heure de l'Europe centrale (Copenhague)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Warsaw",
+      "time_zone_sort_order": 36,
+      "names": {
+        "en": "Central European Time (Warsaw)",
+        "fr": "Heure de l'Europe centrale (Varsovie)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Helsinki",
+      "time_zone_sort_order": 37,
+      "names": {
+        "en": "Eastern European Time (Helsinki)",
+        "fr": "Heure de l'Europe de l'Est (Helsinki)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Etc/UTC",
+      "time_zone_sort_order": 99,
+      "names": {
+        "en": "Coordinated Universal Time (UTC)",
+        "fr": "Temps universel coordonné (UTC)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Atikokan",
+      "time_zone_sort_order": 100,
+      "names": {
+        "en": "Atikokan",
+        "fr": "Atikokan"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Blanc-Sablon",
+      "time_zone_sort_order": 101,
+      "names": {
+        "en": "Blanc-Sablon",
+        "fr": "Blanc-Sablon"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Cambridge_Bay",
+      "time_zone_sort_order": 102,
+      "names": {
+        "en": "Cambridge Bay",
+        "fr": "Cambridge Bay"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Creston",
+      "time_zone_sort_order": 103,
+      "names": {
+        "en": "Creston",
+        "fr": "Creston"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Dawson",
+      "time_zone_sort_order": 104,
+      "names": {
+        "en": "Dawson",
+        "fr": "Dawson"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Dawson_Creek",
+      "time_zone_sort_order": 105,
+      "names": {
+        "en": "Dawson Creek",
+        "fr": "Dawson Creek"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Fort_Nelson",
+      "time_zone_sort_order": 106,
+      "names": {
+        "en": "Fort Nelson",
+        "fr": "Fort Nelson"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Glace_Bay",
+      "time_zone_sort_order": 107,
+      "names": {
+        "en": "Glace Bay",
+        "fr": "Glace Bay"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Goose_Bay",
+      "time_zone_sort_order": 108,
+      "names": {
+        "en": "Goose Bay",
+        "fr": "Goose Bay"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Inuvik",
+      "time_zone_sort_order": 109,
+      "names": {
+        "en": "Inuvik",
+        "fr": "Inuvik"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Moncton",
+      "time_zone_sort_order": 110,
+      "names": {
+        "en": "Moncton",
+        "fr": "Moncton"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Rankin_Inlet",
+      "time_zone_sort_order": 111,
+      "names": {
+        "en": "Rankin Inlet",
+        "fr": "Rankin Inlet"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Resolute",
+      "time_zone_sort_order": 112,
+      "names": {
+        "en": "Resolute",
+        "fr": "Resolute"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Swift_Current",
+      "time_zone_sort_order": 113,
+      "names": {
+        "en": "Swift Current",
+        "fr": "Swift Current"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Adak",
+      "time_zone_sort_order": 114,
+      "names": {
+        "en": "Adak",
+        "fr": "Adak"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Boise",
+      "time_zone_sort_order": 115,
+      "names": {
+        "en": "Boise",
+        "fr": "Boise"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Detroit",
+      "time_zone_sort_order": 116,
+      "names": {
+        "en": "Detroit",
+        "fr": "Détroit"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Indiana/Indianapolis",
+      "time_zone_sort_order": 117,
+      "names": {
+        "en": "Indianapolis",
+        "fr": "Indianapolis"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Indiana/Knox",
+      "time_zone_sort_order": 118,
+      "names": {
+        "en": "Knox",
+        "fr": "Knox (Indiana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Indiana/Marengo",
+      "time_zone_sort_order": 119,
+      "names": {
+        "en": "Marengo",
+        "fr": "Marengo (Indiana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Indiana/Petersburg",
+      "time_zone_sort_order": 120,
+      "names": {
+        "en": "Petersburg",
+        "fr": "Petersburg (Indiana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Indiana/Tell_City",
+      "time_zone_sort_order": 121,
+      "names": {
+        "en": "Tell City",
+        "fr": "Tell City (Indiana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Indiana/Vevay",
+      "time_zone_sort_order": 122,
+      "names": {
+        "en": "Vevay",
+        "fr": "Vevay (Indiana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Indiana/Vincennes",
+      "time_zone_sort_order": 123,
+      "names": {
+        "en": "Vincennes",
+        "fr": "Vincennes (Indiana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Indiana/Winamac",
+      "time_zone_sort_order": 124,
+      "names": {
+        "en": "Winamac",
+        "fr": "Winamac (Indiana)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Juneau",
+      "time_zone_sort_order": 125,
+      "names": {
+        "en": "Juneau",
+        "fr": "Juneau"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Kentucky/Louisville",
+      "time_zone_sort_order": 126,
+      "names": {
+        "en": "Louisville",
+        "fr": "Louisville"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Kentucky/Monticello",
+      "time_zone_sort_order": 127,
+      "names": {
+        "en": "Monticello",
+        "fr": "Monticello (Kentucky)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Menominee",
+      "time_zone_sort_order": 128,
+      "names": {
+        "en": "Menominee",
+        "fr": "Menominee"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Metlakatla",
+      "time_zone_sort_order": 129,
+      "names": {
+        "en": "Metlakatla",
+        "fr": "Metlakatla"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Nome",
+      "time_zone_sort_order": 130,
+      "names": {
+        "en": "Nome",
+        "fr": "Nome"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/North_Dakota/Beulah",
+      "time_zone_sort_order": 131,
+      "names": {
+        "en": "Beulah",
+        "fr": "Beulah (Dakota du Nord)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/North_Dakota/Center",
+      "time_zone_sort_order": 132,
+      "names": {
+        "en": "Center",
+        "fr": "Center (Dakota du Nord)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/North_Dakota/New_Salem",
+      "time_zone_sort_order": 133,
+      "names": {
+        "en": "New Salem",
+        "fr": "New Salem (Dakota du Nord)"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Sitka",
+      "time_zone_sort_order": 134,
+      "names": {
+        "en": "Sitka",
+        "fr": "Sitka"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Yakutat",
+      "time_zone_sort_order": 135,
+      "names": {
+        "en": "Yakutat",
+        "fr": "Yakutat"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Bahia_Banderas",
+      "time_zone_sort_order": 136,
+      "names": {
+        "en": "Bahia Banderas",
+        "fr": "Bahía de Banderas"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Ciudad_Juarez",
+      "time_zone_sort_order": 137,
+      "names": {
+        "en": "Ciudad Juarez",
+        "fr": "Ciudad Juárez"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Hermosillo",
+      "time_zone_sort_order": 138,
+      "names": {
+        "en": "Hermosillo",
+        "fr": "Hermosillo"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Matamoros",
+      "time_zone_sort_order": 139,
+      "names": {
+        "en": "Matamoros",
+        "fr": "Matamoros"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Mazatlan",
+      "time_zone_sort_order": 140,
+      "names": {
+        "en": "Mazatlan",
+        "fr": "Mazatlán"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Merida",
+      "time_zone_sort_order": 141,
+      "names": {
+        "en": "Merida",
+        "fr": "Mérida"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Ojinaga",
+      "time_zone_sort_order": 142,
+      "names": {
+        "en": "Ojinaga",
+        "fr": "Ojinaga"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Busingen",
+      "time_zone_sort_order": 143,
+      "names": {
+        "en": "Busingen",
+        "fr": "Büsingen"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Ceuta",
+      "time_zone_sort_order": 144,
+      "names": {
+        "en": "Ceuta",
+        "fr": "Ceuta"
+      }
+    },
+    {
+      "iana_time_zone_id": "Atlantic/Canary",
+      "time_zone_sort_order": 145,
+      "names": {
+        "en": "Canaries",
+        "fr": "Îles Canaries"
+      }
+    },
+    {
+      "iana_time_zone_id": "Atlantic/Azores",
+      "time_zone_sort_order": 146,
+      "names": {
+        "en": "Azores",
+        "fr": "Açores"
+      }
+    },
+    {
+      "iana_time_zone_id": "Atlantic/Madeira",
+      "time_zone_sort_order": 147,
+      "names": {
+        "en": "Madeira",
+        "fr": "Madère"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Andorra",
+      "time_zone_sort_order": 148,
+      "names": {
+        "en": "Andorra",
+        "fr": "Andorre"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Dubai",
+      "time_zone_sort_order": 149,
+      "names": {
+        "en": "Dubai",
+        "fr": "Dubaï"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Kabul",
+      "time_zone_sort_order": 150,
+      "names": {
+        "en": "Kabul",
+        "fr": "Kaboul"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Tirane",
+      "time_zone_sort_order": 151,
+      "names": {
+        "en": "Tirane",
+        "fr": "Tirana"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Yerevan",
+      "time_zone_sort_order": 152,
+      "names": {
+        "en": "Yerevan",
+        "fr": "Erevan"
+      }
+    },
+    {
+      "iana_time_zone_id": "Antarctica/Casey",
+      "time_zone_sort_order": 153,
+      "names": {
+        "en": "Casey Station",
+        "fr": "Casey"
+      }
+    },
+    {
+      "iana_time_zone_id": "Antarctica/Davis",
+      "time_zone_sort_order": 154,
+      "names": {
+        "en": "Davis",
+        "fr": "Davis"
+      }
+    },
+    {
+      "iana_time_zone_id": "Antarctica/Mawson",
+      "time_zone_sort_order": 155,
+      "names": {
+        "en": "Mawson Station",
+        "fr": "Mawson"
+      }
+    },
+    {
+      "iana_time_zone_id": "Antarctica/Palmer",
+      "time_zone_sort_order": 156,
+      "names": {
+        "en": "Palmer Land",
+        "fr": "Palmer"
+      }
+    },
+    {
+      "iana_time_zone_id": "Antarctica/Rothera",
+      "time_zone_sort_order": 157,
+      "names": {
+        "en": "Rothera Station",
+        "fr": "Rothera"
+      }
+    },
+    {
+      "iana_time_zone_id": "Antarctica/Troll",
+      "time_zone_sort_order": 158,
+      "names": {
+        "en": "Troll Station",
+        "fr": "Troll"
+      }
+    },
+    {
+      "iana_time_zone_id": "Antarctica/Vostok",
+      "time_zone_sort_order": 159,
+      "names": {
+        "en": "Vostok Station",
+        "fr": "Vostok"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Buenos_Aires",
+      "time_zone_sort_order": 160,
+      "names": {
+        "en": "Buenos Aires",
+        "fr": "Buenos Aires"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Catamarca",
+      "time_zone_sort_order": 161,
+      "names": {
+        "en": "Catamarca",
+        "fr": "Catamarca"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Cordoba",
+      "time_zone_sort_order": 162,
+      "names": {
+        "en": "Cordoba",
+        "fr": "Córdoba"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Jujuy",
+      "time_zone_sort_order": 163,
+      "names": {
+        "en": "Jujuy",
+        "fr": "Jujuy"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/La_Rioja",
+      "time_zone_sort_order": 164,
+      "names": {
+        "en": "La Rioja",
+        "fr": "La Rioja"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Mendoza",
+      "time_zone_sort_order": 165,
+      "names": {
+        "en": "Mendoza",
+        "fr": "Mendoza"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Rio_Gallegos",
+      "time_zone_sort_order": 166,
+      "names": {
+        "en": "Rio Gallegos",
+        "fr": "Río Gallegos"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Salta",
+      "time_zone_sort_order": 167,
+      "names": {
+        "en": "Salta",
+        "fr": "Salta"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/San_Juan",
+      "time_zone_sort_order": 168,
+      "names": {
+        "en": "San Juan",
+        "fr": "San Juan"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/San_Luis",
+      "time_zone_sort_order": 169,
+      "names": {
+        "en": "San Luis",
+        "fr": "San Luis"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Tucuman",
+      "time_zone_sort_order": 170,
+      "names": {
+        "en": "Tucuman",
+        "fr": "Tucumán"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Argentina/Ushuaia",
+      "time_zone_sort_order": 171,
+      "names": {
+        "en": "Ushuaia",
+        "fr": "Ushuaïa"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Pago_Pago",
+      "time_zone_sort_order": 172,
+      "names": {
+        "en": "Pago Pago",
+        "fr": "Pago Pago"
+      }
+    },
+    {
+      "iana_time_zone_id": "Antarctica/Macquarie",
+      "time_zone_sort_order": 173,
+      "names": {
+        "en": "Macquarie Island",
+        "fr": "Île Macquarie"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Adelaide",
+      "time_zone_sort_order": 174,
+      "names": {
+        "en": "Adelaide",
+        "fr": "Adélaïde"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Brisbane",
+      "time_zone_sort_order": 175,
+      "names": {
+        "en": "Brisbane",
+        "fr": "Brisbane"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Broken_Hill",
+      "time_zone_sort_order": 176,
+      "names": {
+        "en": "Broken Hill",
+        "fr": "Broken Hill"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Darwin",
+      "time_zone_sort_order": 177,
+      "names": {
+        "en": "Darwin",
+        "fr": "Darwin"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Eucla",
+      "time_zone_sort_order": 178,
+      "names": {
+        "en": "Eucla",
+        "fr": "Eucla"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Hobart",
+      "time_zone_sort_order": 179,
+      "names": {
+        "en": "Hobart",
+        "fr": "Hobart"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Lindeman",
+      "time_zone_sort_order": 180,
+      "names": {
+        "en": "Lindeman",
+        "fr": "Lindeman"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Lord_Howe",
+      "time_zone_sort_order": 181,
+      "names": {
+        "en": "Lord Howe Island",
+        "fr": "Île Lord Howe"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Melbourne",
+      "time_zone_sort_order": 182,
+      "names": {
+        "en": "Melbourne",
+        "fr": "Melbourne"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Perth",
+      "time_zone_sort_order": 183,
+      "names": {
+        "en": "Perth",
+        "fr": "Perth"
+      }
+    },
+    {
+      "iana_time_zone_id": "Australia/Sydney",
+      "time_zone_sort_order": 184,
+      "names": {
+        "en": "Sydney",
+        "fr": "Sydney"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Baku",
+      "time_zone_sort_order": 185,
+      "names": {
+        "en": "Baku",
+        "fr": "Bakou"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Barbados",
+      "time_zone_sort_order": 186,
+      "names": {
+        "en": "Barbados",
+        "fr": "La Barbade"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Dhaka",
+      "time_zone_sort_order": 187,
+      "names": {
+        "en": "Dhaka",
+        "fr": "Dhaka"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Sofia",
+      "time_zone_sort_order": 188,
+      "names": {
+        "en": "Sofia",
+        "fr": "Sofia"
+      }
+    },
+    {
+      "iana_time_zone_id": "Atlantic/Bermuda",
+      "time_zone_sort_order": 189,
+      "names": {
+        "en": "Bermuda",
+        "fr": "Bermudes"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/La_Paz",
+      "time_zone_sort_order": 190,
+      "names": {
+        "en": "La Paz",
+        "fr": "La Paz"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Araguaina",
+      "time_zone_sort_order": 191,
+      "names": {
+        "en": "Araguaina",
+        "fr": "Araguaína"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Bahia",
+      "time_zone_sort_order": 192,
+      "names": {
+        "en": "Bahia",
+        "fr": "Bahia"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Belem",
+      "time_zone_sort_order": 193,
+      "names": {
+        "en": "Belem",
+        "fr": "Belém"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Boa_Vista",
+      "time_zone_sort_order": 194,
+      "names": {
+        "en": "Boa Vista",
+        "fr": "Boa Vista"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Campo_Grande",
+      "time_zone_sort_order": 195,
+      "names": {
+        "en": "Campo Grande",
+        "fr": "Campo Grande"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Cuiaba",
+      "time_zone_sort_order": 196,
+      "names": {
+        "en": "Cuiaba",
+        "fr": "Cuiabá"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Eirunepe",
+      "time_zone_sort_order": 197,
+      "names": {
+        "en": "Eirunepe",
+        "fr": "Eirunepé"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Fortaleza",
+      "time_zone_sort_order": 198,
+      "names": {
+        "en": "Fortaleza",
+        "fr": "Fortaleza"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Maceio",
+      "time_zone_sort_order": 199,
+      "names": {
+        "en": "Maceio",
+        "fr": "Maceió"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Manaus",
+      "time_zone_sort_order": 200,
+      "names": {
+        "en": "Manaus",
+        "fr": "Manaus"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Noronha",
+      "time_zone_sort_order": 201,
+      "names": {
+        "en": "Noronha",
+        "fr": "Noronha"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Porto_Velho",
+      "time_zone_sort_order": 202,
+      "names": {
+        "en": "Porto Velho",
+        "fr": "Porto Velho"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Recife",
+      "time_zone_sort_order": 203,
+      "names": {
+        "en": "Recife",
+        "fr": "Recife"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Rio_Branco",
+      "time_zone_sort_order": 204,
+      "names": {
+        "en": "Rio Branco",
+        "fr": "Rio Branco"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Santarem",
+      "time_zone_sort_order": 205,
+      "names": {
+        "en": "Santarem",
+        "fr": "Santarém"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Sao_Paulo",
+      "time_zone_sort_order": 206,
+      "names": {
+        "en": "Sao Paulo",
+        "fr": "São Paulo"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Thimphu",
+      "time_zone_sort_order": 207,
+      "names": {
+        "en": "Thimphu",
+        "fr": "Thimphu"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Minsk",
+      "time_zone_sort_order": 208,
+      "names": {
+        "en": "Minsk",
+        "fr": "Minsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Belize",
+      "time_zone_sort_order": 209,
+      "names": {
+        "en": "Belize",
+        "fr": "Belize"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Abidjan",
+      "time_zone_sort_order": 210,
+      "names": {
+        "en": "Abidjan",
+        "fr": "Abidjan"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Rarotonga",
+      "time_zone_sort_order": 211,
+      "names": {
+        "en": "Rarotonga",
+        "fr": "Rarotonga"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Coyhaique",
+      "time_zone_sort_order": 212,
+      "names": {
+        "en": "Coyhaique",
+        "fr": "Coyhaique"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Punta_Arenas",
+      "time_zone_sort_order": 213,
+      "names": {
+        "en": "Punta Arenas",
+        "fr": "Punta Arenas"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Santiago",
+      "time_zone_sort_order": 214,
+      "names": {
+        "en": "Santiago",
+        "fr": "Santiago"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Easter",
+      "time_zone_sort_order": 215,
+      "names": {
+        "en": "Easter Island",
+        "fr": "Île de Pâques"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Shanghai",
+      "time_zone_sort_order": 216,
+      "names": {
+        "en": "Shanghai",
+        "fr": "Shanghai"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Urumqi",
+      "time_zone_sort_order": 217,
+      "names": {
+        "en": "Urumqi",
+        "fr": "Urumqi"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Bogota",
+      "time_zone_sort_order": 218,
+      "names": {
+        "en": "Bogota",
+        "fr": "Bogotá"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Costa_Rica",
+      "time_zone_sort_order": 219,
+      "names": {
+        "en": "Costa Rica",
+        "fr": "Costa Rica"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Havana",
+      "time_zone_sort_order": 220,
+      "names": {
+        "en": "Havana",
+        "fr": "La Havane"
+      }
+    },
+    {
+      "iana_time_zone_id": "Atlantic/Cape_Verde",
+      "time_zone_sort_order": 221,
+      "names": {
+        "en": "Cape Verde",
+        "fr": "Cap-Vert"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Famagusta",
+      "time_zone_sort_order": 222,
+      "names": {
+        "en": "Famagusta",
+        "fr": "Famagouste"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Nicosia",
+      "time_zone_sort_order": 223,
+      "names": {
+        "en": "Nicosia",
+        "fr": "Nicosie"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Prague",
+      "time_zone_sort_order": 224,
+      "names": {
+        "en": "Prague",
+        "fr": "Prague"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Santo_Domingo",
+      "time_zone_sort_order": 225,
+      "names": {
+        "en": "Santo Domingo",
+        "fr": "Saint-Domingue"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Algiers",
+      "time_zone_sort_order": 226,
+      "names": {
+        "en": "Algiers",
+        "fr": "Alger"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Guayaquil",
+      "time_zone_sort_order": 227,
+      "names": {
+        "en": "Guayaquil",
+        "fr": "Guayaquil"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Galapagos",
+      "time_zone_sort_order": 228,
+      "names": {
+        "en": "Galápagos Islands",
+        "fr": "Îles Galápagos"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Tallinn",
+      "time_zone_sort_order": 229,
+      "names": {
+        "en": "Tallinn",
+        "fr": "Tallinn"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Cairo",
+      "time_zone_sort_order": 230,
+      "names": {
+        "en": "Cairo",
+        "fr": "Le Caire"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/El_Aaiun",
+      "time_zone_sort_order": 231,
+      "names": {
+        "en": "El Aaiun",
+        "fr": "Laâyoune"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Fiji",
+      "time_zone_sort_order": 232,
+      "names": {
+        "en": "Fiji",
+        "fr": "Fidji"
+      }
+    },
+    {
+      "iana_time_zone_id": "Atlantic/Stanley",
+      "time_zone_sort_order": 233,
+      "names": {
+        "en": "Stanley",
+        "fr": "Stanley"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Kosrae",
+      "time_zone_sort_order": 234,
+      "names": {
+        "en": "Kosrae",
+        "fr": "Kosrae"
+      }
+    },
+    {
+      "iana_time_zone_id": "Atlantic/Faroe",
+      "time_zone_sort_order": 235,
+      "names": {
+        "en": "Faroe",
+        "fr": "Féroé"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Tbilisi",
+      "time_zone_sort_order": 236,
+      "names": {
+        "en": "Tbilisi",
+        "fr": "Tbilissi"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Cayenne",
+      "time_zone_sort_order": 237,
+      "names": {
+        "en": "Cayenne",
+        "fr": "Cayenne"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Gibraltar",
+      "time_zone_sort_order": 238,
+      "names": {
+        "en": "Gibraltar",
+        "fr": "Gibraltar"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Danmarkshavn",
+      "time_zone_sort_order": 239,
+      "names": {
+        "en": "Danmarkshavn",
+        "fr": "Danmarkshavn"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Nuuk",
+      "time_zone_sort_order": 240,
+      "names": {
+        "en": "Nuuk",
+        "fr": "Nuuk"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Scoresbysund",
+      "time_zone_sort_order": 241,
+      "names": {
+        "en": "Scoresbysund",
+        "fr": "Scoresbysund"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Thule",
+      "time_zone_sort_order": 242,
+      "names": {
+        "en": "Thule",
+        "fr": "Thulé"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Athens",
+      "time_zone_sort_order": 243,
+      "names": {
+        "en": "Athens",
+        "fr": "Athènes"
+      }
+    },
+    {
+      "iana_time_zone_id": "Atlantic/South_Georgia",
+      "time_zone_sort_order": 244,
+      "names": {
+        "en": "South Georgia",
+        "fr": "Géorgie du Sud"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Guatemala",
+      "time_zone_sort_order": 245,
+      "names": {
+        "en": "Guatemala",
+        "fr": "Guatemala"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Guam",
+      "time_zone_sort_order": 246,
+      "names": {
+        "en": "Guam",
+        "fr": "Guam"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Bissau",
+      "time_zone_sort_order": 247,
+      "names": {
+        "en": "Bissau",
+        "fr": "Bissau"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Guyana",
+      "time_zone_sort_order": 248,
+      "names": {
+        "en": "Guyana",
+        "fr": "Guyana"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Hong_Kong",
+      "time_zone_sort_order": 249,
+      "names": {
+        "en": "Hong Kong",
+        "fr": "Hong Kong"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Tegucigalpa",
+      "time_zone_sort_order": 250,
+      "names": {
+        "en": "Tegucigalpa",
+        "fr": "Tegucigalpa"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Port-au-Prince",
+      "time_zone_sort_order": 251,
+      "names": {
+        "en": "Port-au-Prince",
+        "fr": "Port-au-Prince"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Budapest",
+      "time_zone_sort_order": 252,
+      "names": {
+        "en": "Budapest",
+        "fr": "Budapest"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Jakarta",
+      "time_zone_sort_order": 253,
+      "names": {
+        "en": "Jakarta",
+        "fr": "Jakarta"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Jayapura",
+      "time_zone_sort_order": 254,
+      "names": {
+        "en": "Jayapura",
+        "fr": "Jayapura"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Makassar",
+      "time_zone_sort_order": 255,
+      "names": {
+        "en": "Makassar",
+        "fr": "Macassar"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Pontianak",
+      "time_zone_sort_order": 256,
+      "names": {
+        "en": "Pontianak",
+        "fr": "Pontianak"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Jerusalem",
+      "time_zone_sort_order": 257,
+      "names": {
+        "en": "Jerusalem",
+        "fr": "Jérusalem"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Kolkata",
+      "time_zone_sort_order": 258,
+      "names": {
+        "en": "Kolkata",
+        "fr": "Calcutta"
+      }
+    },
+    {
+      "iana_time_zone_id": "Indian/Chagos",
+      "time_zone_sort_order": 259,
+      "names": {
+        "en": "Chagos Archipelago",
+        "fr": "Archipel des Chagos"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Baghdad",
+      "time_zone_sort_order": 260,
+      "names": {
+        "en": "Baghdad",
+        "fr": "Bagdad"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Tehran",
+      "time_zone_sort_order": 261,
+      "names": {
+        "en": "Tehran",
+        "fr": "Téhéran"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Jamaica",
+      "time_zone_sort_order": 262,
+      "names": {
+        "en": "Jamaica",
+        "fr": "Jamaïque"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Amman",
+      "time_zone_sort_order": 263,
+      "names": {
+        "en": "Amman",
+        "fr": "Amman"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Tokyo",
+      "time_zone_sort_order": 264,
+      "names": {
+        "en": "Tokyo",
+        "fr": "Tokyo"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Nairobi",
+      "time_zone_sort_order": 265,
+      "names": {
+        "en": "Nairobi",
+        "fr": "Nairobi"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Bishkek",
+      "time_zone_sort_order": 266,
+      "names": {
+        "en": "Bishkek",
+        "fr": "Bichkek"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Kanton",
+      "time_zone_sort_order": 267,
+      "names": {
+        "en": "Kanton",
+        "fr": "Kanton"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Kiritimati",
+      "time_zone_sort_order": 268,
+      "names": {
+        "en": "Kiritimati",
+        "fr": "Kiritimati"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Tarawa",
+      "time_zone_sort_order": 269,
+      "names": {
+        "en": "Tarawa",
+        "fr": "Tarawa"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Pyongyang",
+      "time_zone_sort_order": 270,
+      "names": {
+        "en": "Pyongyang",
+        "fr": "Pyongyang"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Seoul",
+      "time_zone_sort_order": 271,
+      "names": {
+        "en": "Seoul",
+        "fr": "Séoul"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Almaty",
+      "time_zone_sort_order": 272,
+      "names": {
+        "en": "Almaty",
+        "fr": "Almaty"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Aqtau",
+      "time_zone_sort_order": 273,
+      "names": {
+        "en": "Aktau",
+        "fr": "Aktaou"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Aqtobe",
+      "time_zone_sort_order": 274,
+      "names": {
+        "en": "Aqtobe",
+        "fr": "Aktobe"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Atyrau",
+      "time_zone_sort_order": 275,
+      "names": {
+        "en": "Atyrau",
+        "fr": "Atyraou"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Oral",
+      "time_zone_sort_order": 276,
+      "names": {
+        "en": "Oral",
+        "fr": "Oral"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Qostanay",
+      "time_zone_sort_order": 277,
+      "names": {
+        "en": "Kostanay",
+        "fr": "Kostanaï"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Qyzylorda",
+      "time_zone_sort_order": 278,
+      "names": {
+        "en": "Kyzylorda",
+        "fr": "Kyzylorda"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Beirut",
+      "time_zone_sort_order": 279,
+      "names": {
+        "en": "Beirut",
+        "fr": "Beyrouth"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Colombo",
+      "time_zone_sort_order": 280,
+      "names": {
+        "en": "Colombo",
+        "fr": "Colombo"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Monrovia",
+      "time_zone_sort_order": 281,
+      "names": {
+        "en": "Monrovia",
+        "fr": "Monrovia"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Vilnius",
+      "time_zone_sort_order": 282,
+      "names": {
+        "en": "Vilnius",
+        "fr": "Vilnius"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Riga",
+      "time_zone_sort_order": 283,
+      "names": {
+        "en": "Riga",
+        "fr": "Riga"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Tripoli",
+      "time_zone_sort_order": 284,
+      "names": {
+        "en": "Tripoli",
+        "fr": "Tripoli (Libye)"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Casablanca",
+      "time_zone_sort_order": 285,
+      "names": {
+        "en": "Casablanca",
+        "fr": "Casablanca"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Chisinau",
+      "time_zone_sort_order": 286,
+      "names": {
+        "en": "Chisinau",
+        "fr": "Chisinau"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Kwajalein",
+      "time_zone_sort_order": 287,
+      "names": {
+        "en": "Kwajalein Atoll",
+        "fr": "Atoll de Kwajalein"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Yangon",
+      "time_zone_sort_order": 288,
+      "names": {
+        "en": "Yangon",
+        "fr": "Rangoun"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Hovd",
+      "time_zone_sort_order": 289,
+      "names": {
+        "en": "Hovd",
+        "fr": "Hovd"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Ulaanbaatar",
+      "time_zone_sort_order": 290,
+      "names": {
+        "en": "Ulaanbaatar",
+        "fr": "Oulan-Bator"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Macau",
+      "time_zone_sort_order": 291,
+      "names": {
+        "en": "Macau",
+        "fr": "Macao"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Martinique",
+      "time_zone_sort_order": 292,
+      "names": {
+        "en": "Martinique",
+        "fr": "Martinique"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Malta",
+      "time_zone_sort_order": 293,
+      "names": {
+        "en": "Malta",
+        "fr": "Malte"
+      }
+    },
+    {
+      "iana_time_zone_id": "Indian/Mauritius",
+      "time_zone_sort_order": 294,
+      "names": {
+        "en": "Mauritius",
+        "fr": "Maurice"
+      }
+    },
+    {
+      "iana_time_zone_id": "Indian/Maldives",
+      "time_zone_sort_order": 295,
+      "names": {
+        "en": "Maldives",
+        "fr": "Maldives"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Kuching",
+      "time_zone_sort_order": 296,
+      "names": {
+        "en": "Kuching",
+        "fr": "Kuching"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Maputo",
+      "time_zone_sort_order": 297,
+      "names": {
+        "en": "Maputo",
+        "fr": "Maputo"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Windhoek",
+      "time_zone_sort_order": 298,
+      "names": {
+        "en": "Windhoek",
+        "fr": "Windhoek"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Noumea",
+      "time_zone_sort_order": 299,
+      "names": {
+        "en": "Noumea",
+        "fr": "Nouméa"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Norfolk",
+      "time_zone_sort_order": 300,
+      "names": {
+        "en": "Norfolk Island",
+        "fr": "Île Norfolk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Lagos",
+      "time_zone_sort_order": 301,
+      "names": {
+        "en": "Lagos",
+        "fr": "Lagos"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Managua",
+      "time_zone_sort_order": 302,
+      "names": {
+        "en": "Managua",
+        "fr": "Managua"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Kathmandu",
+      "time_zone_sort_order": 303,
+      "names": {
+        "en": "Kathmandu",
+        "fr": "Katmandou"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Nauru",
+      "time_zone_sort_order": 304,
+      "names": {
+        "en": "Nauru",
+        "fr": "Nauru"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Niue",
+      "time_zone_sort_order": 305,
+      "names": {
+        "en": "Niue",
+        "fr": "Niue"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Auckland",
+      "time_zone_sort_order": 306,
+      "names": {
+        "en": "Auckland",
+        "fr": "Auckland"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Chatham",
+      "time_zone_sort_order": 307,
+      "names": {
+        "en": "Chatham Islands",
+        "fr": "Îles Chatham"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Panama",
+      "time_zone_sort_order": 308,
+      "names": {
+        "en": "Panama",
+        "fr": "Panama"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Lima",
+      "time_zone_sort_order": 309,
+      "names": {
+        "en": "Lima",
+        "fr": "Lima"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Gambier",
+      "time_zone_sort_order": 310,
+      "names": {
+        "en": "Gambier",
+        "fr": "Gambier"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Marquesas",
+      "time_zone_sort_order": 311,
+      "names": {
+        "en": "Marquesas Islands",
+        "fr": "Îles Marquises"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Tahiti",
+      "time_zone_sort_order": 312,
+      "names": {
+        "en": "Tahiti",
+        "fr": "Tahiti"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Bougainville",
+      "time_zone_sort_order": 313,
+      "names": {
+        "en": "Bougainville",
+        "fr": "Bougainville"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Port_Moresby",
+      "time_zone_sort_order": 314,
+      "names": {
+        "en": "Port Moresby",
+        "fr": "Port Moresby"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Manila",
+      "time_zone_sort_order": 315,
+      "names": {
+        "en": "Manila",
+        "fr": "Manille"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Karachi",
+      "time_zone_sort_order": 316,
+      "names": {
+        "en": "Karachi",
+        "fr": "Karachi"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Miquelon",
+      "time_zone_sort_order": 317,
+      "names": {
+        "en": "Miquelon",
+        "fr": "Miquelon"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Pitcairn",
+      "time_zone_sort_order": 318,
+      "names": {
+        "en": "Pitcairn Islands",
+        "fr": "Îles Pitcairn"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Puerto_Rico",
+      "time_zone_sort_order": 319,
+      "names": {
+        "en": "Puerto Rico",
+        "fr": "Porto Rico"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Gaza",
+      "time_zone_sort_order": 320,
+      "names": {
+        "en": "Gaza",
+        "fr": "Gaza"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Hebron",
+      "time_zone_sort_order": 321,
+      "names": {
+        "en": "Hebron",
+        "fr": "Hébron"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Palau",
+      "time_zone_sort_order": 322,
+      "names": {
+        "en": "Palau",
+        "fr": "Palaos"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Asuncion",
+      "time_zone_sort_order": 323,
+      "names": {
+        "en": "Asuncion",
+        "fr": "Asunción"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Qatar",
+      "time_zone_sort_order": 324,
+      "names": {
+        "en": "Qatar",
+        "fr": "Qatar"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Bucharest",
+      "time_zone_sort_order": 325,
+      "names": {
+        "en": "Bucharest",
+        "fr": "Bucarest"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Belgrade",
+      "time_zone_sort_order": 326,
+      "names": {
+        "en": "Belgrade",
+        "fr": "Belgrade"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Anadyr",
+      "time_zone_sort_order": 327,
+      "names": {
+        "en": "Anadyr",
+        "fr": "Anadyr"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Barnaul",
+      "time_zone_sort_order": 328,
+      "names": {
+        "en": "Barnaul",
+        "fr": "Barnaul"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Chita",
+      "time_zone_sort_order": 329,
+      "names": {
+        "en": "Chita",
+        "fr": "Tchita"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Irkutsk",
+      "time_zone_sort_order": 330,
+      "names": {
+        "en": "Irkutsk",
+        "fr": "Irkoutsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Kamchatka",
+      "time_zone_sort_order": 331,
+      "names": {
+        "en": "Kamchatka",
+        "fr": "Kamtchatka"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Khandyga",
+      "time_zone_sort_order": 332,
+      "names": {
+        "en": "Khandyga",
+        "fr": "Khandyga"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Krasnoyarsk",
+      "time_zone_sort_order": 333,
+      "names": {
+        "en": "Krasnoyarsk",
+        "fr": "Krasnoïarsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Magadan",
+      "time_zone_sort_order": 334,
+      "names": {
+        "en": "Magadan",
+        "fr": "Magadan"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Novokuznetsk",
+      "time_zone_sort_order": 335,
+      "names": {
+        "en": "Novokuznetsk",
+        "fr": "Novokuznetsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Novosibirsk",
+      "time_zone_sort_order": 336,
+      "names": {
+        "en": "Novosibirsk",
+        "fr": "Novossibirsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Omsk",
+      "time_zone_sort_order": 337,
+      "names": {
+        "en": "Omsk",
+        "fr": "Omsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Sakhalin",
+      "time_zone_sort_order": 338,
+      "names": {
+        "en": "Sakhalin",
+        "fr": "Sakhaline"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Srednekolymsk",
+      "time_zone_sort_order": 339,
+      "names": {
+        "en": "Srednekolymsk",
+        "fr": "Srednekolymsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Tomsk",
+      "time_zone_sort_order": 340,
+      "names": {
+        "en": "Tomsk",
+        "fr": "Tomsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Ust-Nera",
+      "time_zone_sort_order": 341,
+      "names": {
+        "en": "Ust-Nera",
+        "fr": "Ust-Nera"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Vladivostok",
+      "time_zone_sort_order": 342,
+      "names": {
+        "en": "Vladivostok",
+        "fr": "Vladivostok"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Yakutsk",
+      "time_zone_sort_order": 343,
+      "names": {
+        "en": "Yakutsk",
+        "fr": "Iakoutsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Yekaterinburg",
+      "time_zone_sort_order": 344,
+      "names": {
+        "en": "Yekaterinburg",
+        "fr": "Ekaterinbourg"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Astrakhan",
+      "time_zone_sort_order": 345,
+      "names": {
+        "en": "Astrakhan",
+        "fr": "Astrakhan"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Kaliningrad",
+      "time_zone_sort_order": 346,
+      "names": {
+        "en": "Kaliningrad",
+        "fr": "Kaliningrad"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Kirov",
+      "time_zone_sort_order": 347,
+      "names": {
+        "en": "Kirov",
+        "fr": "Kirov"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Moscow",
+      "time_zone_sort_order": 348,
+      "names": {
+        "en": "Moscow",
+        "fr": "Moscou"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Samara",
+      "time_zone_sort_order": 349,
+      "names": {
+        "en": "Samara",
+        "fr": "Samara"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Saratov",
+      "time_zone_sort_order": 350,
+      "names": {
+        "en": "Saratov",
+        "fr": "Saratov"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Simferopol",
+      "time_zone_sort_order": 351,
+      "names": {
+        "en": "Simferopol",
+        "fr": "Simferopol"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Ulyanovsk",
+      "time_zone_sort_order": 352,
+      "names": {
+        "en": "Ulyanovsk",
+        "fr": "Oulianovsk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Volgograd",
+      "time_zone_sort_order": 353,
+      "names": {
+        "en": "Volgograd",
+        "fr": "Volgograd"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Riyadh",
+      "time_zone_sort_order": 354,
+      "names": {
+        "en": "Riyadh",
+        "fr": "Riyad"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Guadalcanal",
+      "time_zone_sort_order": 355,
+      "names": {
+        "en": "Guadalcanal",
+        "fr": "Guadalcanal"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Khartoum",
+      "time_zone_sort_order": 356,
+      "names": {
+        "en": "Khartoum",
+        "fr": "Khartoum"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Singapore",
+      "time_zone_sort_order": 357,
+      "names": {
+        "en": "Singapore",
+        "fr": "Singapour"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Paramaribo",
+      "time_zone_sort_order": 358,
+      "names": {
+        "en": "Paramaribo",
+        "fr": "Paramaribo"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Juba",
+      "time_zone_sort_order": 359,
+      "names": {
+        "en": "Juba",
+        "fr": "Juba"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Sao_Tome",
+      "time_zone_sort_order": 360,
+      "names": {
+        "en": "Sao Tome",
+        "fr": "São Tomé"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/El_Salvador",
+      "time_zone_sort_order": 361,
+      "names": {
+        "en": "El Salvador",
+        "fr": "El Salvador"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Damascus",
+      "time_zone_sort_order": 362,
+      "names": {
+        "en": "Damascus",
+        "fr": "Damas"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Grand_Turk",
+      "time_zone_sort_order": 363,
+      "names": {
+        "en": "Grand Turk",
+        "fr": "Grand Turk"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Ndjamena",
+      "time_zone_sort_order": 364,
+      "names": {
+        "en": "Ndjamena",
+        "fr": "N'Djamena"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Bangkok",
+      "time_zone_sort_order": 365,
+      "names": {
+        "en": "Bangkok",
+        "fr": "Bangkok"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Dushanbe",
+      "time_zone_sort_order": 366,
+      "names": {
+        "en": "Dushanbe",
+        "fr": "Douchanbé"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Fakaofo",
+      "time_zone_sort_order": 367,
+      "names": {
+        "en": "Fakaofo",
+        "fr": "Fakaofo"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Dili",
+      "time_zone_sort_order": 368,
+      "names": {
+        "en": "Dili",
+        "fr": "Dili"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Ashgabat",
+      "time_zone_sort_order": 369,
+      "names": {
+        "en": "Ashgabat",
+        "fr": "Achgabat"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Tunis",
+      "time_zone_sort_order": 370,
+      "names": {
+        "en": "Tunis",
+        "fr": "Tunis"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Tongatapu",
+      "time_zone_sort_order": 371,
+      "names": {
+        "en": "Tongatapu",
+        "fr": "Tongatapu"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Istanbul",
+      "time_zone_sort_order": 372,
+      "names": {
+        "en": "Istanbul",
+        "fr": "Istanbul"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Taipei",
+      "time_zone_sort_order": 373,
+      "names": {
+        "en": "Taipei",
+        "fr": "Taipei"
+      }
+    },
+    {
+      "iana_time_zone_id": "Europe/Kyiv",
+      "time_zone_sort_order": 374,
+      "names": {
+        "en": "Kyiv",
+        "fr": "Kyiv"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Montevideo",
+      "time_zone_sort_order": 375,
+      "names": {
+        "en": "Montevideo",
+        "fr": "Montevideo"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Samarkand",
+      "time_zone_sort_order": 376,
+      "names": {
+        "en": "Samarkand",
+        "fr": "Samarcande"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Tashkent",
+      "time_zone_sort_order": 377,
+      "names": {
+        "en": "Tashkent",
+        "fr": "Tachkent"
+      }
+    },
+    {
+      "iana_time_zone_id": "America/Caracas",
+      "time_zone_sort_order": 378,
+      "names": {
+        "en": "Caracas",
+        "fr": "Caracas"
+      }
+    },
+    {
+      "iana_time_zone_id": "Asia/Ho_Chi_Minh",
+      "time_zone_sort_order": 379,
+      "names": {
+        "en": "Ho Chi Minh",
+        "fr": "Hô-Chi-Minh-Ville"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Efate",
+      "time_zone_sort_order": 380,
+      "names": {
+        "en": "Efate",
+        "fr": "Éfaté"
+      }
+    },
+    {
+      "iana_time_zone_id": "Pacific/Apia",
+      "time_zone_sort_order": 381,
+      "names": {
+        "en": "Apia",
+        "fr": "Apia"
+      }
+    },
+    {
+      "iana_time_zone_id": "Africa/Johannesburg",
+      "time_zone_sort_order": 382,
+      "names": {
+        "en": "Johannesburg",
+        "fr": "Johannesburg"
+      }
+    }
+  ]
+}

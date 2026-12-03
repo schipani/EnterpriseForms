@@ -78,11 +78,12 @@ public sealed class OrganizationSettingConfiguration : IEntityTypeConfiguration<
     {
         builder.MapSnakeCase("organization_settings");
         builder.HasKey(s => s.OrganizationSettingId);
-        builder.Property(s => s.DefaultCountryCode).HasMaxLength(2).IsFixedLength();
-        builder.Property(s => s.DefaultIanaTimeZoneId).HasMaxLength(64);
-        builder.Property(s => s.DefaultLanguageCode).HasMaxLength(12);
-        builder.Property(s => s.DefaultDateFormatPresetKey).HasMaxLength(32);
-        builder.Property(s => s.DefaultNumberFormatPresetKey).HasMaxLength(32);
+
+        // Phase C14b (WP-0 §3.1): the natural-key columns stay; foreign keys to the seeded reference tables are added (non-breaking), plus the
+        // optional default region and the registered ORGANIZATION_DEFAULTS change the row holds.
+        OrganizationDefaultsMapping.Map(builder, "organization_settings");
+        builder.HasOne<OrganizationCatalogChange>().WithMany().HasForeignKey(s => s.EffectiveOrganizationCatalogChangeId)
+            .HasConstraintName("fk_organization_settings_effective_change").OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(s => s.TenantId).IsUnique().HasDatabaseName("uq_organization_settings_tenant");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(s => s.TenantId).HasConstraintName("fk_organization_settings_tenant");
         builder.ToTable(t => t.HasCheckConstraint("ck_organization_settings_revision", "organization_setting_revision >= 1"));

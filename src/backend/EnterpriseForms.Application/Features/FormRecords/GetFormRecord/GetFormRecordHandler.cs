@@ -20,7 +20,9 @@ public sealed class GetFormRecordHandler(VerifiedRecordReader reader, IBusinessS
         ArgumentNullException.ThrowIfNull(context);
         var verified = await reader.ReadAsync(context, formRecordId, ProtectedAction.Read, cancellationToken).ConfigureAwait(false);
         await AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Record, AuditActions.RecordViewed, "verified record read", formRecordId, "Success", new { complete = verified.IsComplete, contentRevision = verified.Head.CommittedContentRevision }, cancellationToken).ConfigureAwait(false);
-        return await verified.ToRecordResponseAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        // Phase C14b (§3.6, m3): stored values unchanged; statuses only for values in the caller's projection, none for an unverified type.
+        var availability = await reader.AvailabilityForReadAsync(context, verified.Fields, cancellationToken).ConfigureAwait(false);
+        return await verified.ToRecordResponseAsync(context.OrganizationId, "Verified", availability, cancellationToken).ConfigureAwait(false);
     }
 }
 
@@ -84,7 +86,9 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
         var authorizedDocumentFieldIds = verified.IsComplete ? null : verified.AuthorizedAttachments.Select(a => a.FieldDefinitionId).ToHashSet();
         var layout = verified.IsComplete ? verified.Layout : AuthorizedLayout(verified.Layout, authorizedFieldIds!, authorizedDocumentFieldIds!);
         var visibleRelationshipIds = layout.Elements.Where(e => e.Kind == LayoutElementKinds.RelatedFormList && e.FormRelationshipDefinitionId is { } id).Select(e => e.FormRelationshipDefinitionId!.Value).ToHashSet();
-        var options = verified.Options.GroupBy(o => o.FieldDefinitionId).ToDictionary(g => g.Key, g => g.Select(o => new FieldOptionResponse(o.FieldOptionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, o.IsActive)).ToList());
+        // Phase C14b (§3.2, §3.6): each option of a field in the projection carries its current availability (fields outside it are not serialized).
+        var availability = await reader.AvailabilityForReadAsync(context, verified.Fields, cancellationToken).ConfigureAwait(false);
+        var options = verified.Options.GroupBy(o => o.FieldDefinitionId).ToDictionary(g => g.Key, g => g.Select(o => RecordAvailabilityProjection.Option(o, availability)).ToList());
         var fields = verified.Fields
             .Where(f => authorizedFieldIds is null || authorizedFieldIds.Contains(f.FieldDefinitionId) || authorizedDocumentFieldIds!.Contains(f.FieldDefinitionId))
             .Select(f => new FieldDefinitionResponse(f.FieldDefinitionId, f.FieldKey, f.FieldDisplayName, f.FieldDescription, f.FieldDataType, f.FieldClassification, f.LifecycleStatus, options.GetValueOrDefault(f.FieldDefinitionId, []), f.FieldDefinitionRevision, f.FieldProtectionMode, f.ProtectionPolicyRevision, f.OptionSelectionMode, GroupDefinitionId: f.GroupDefinitionId))
@@ -102,7 +106,7 @@ public sealed class GetRecordProjectionHandler(VerifiedRecordReader reader, IBus
 
         var version = verified.LayoutVersion;
         return new RecordProjectionResponse(
-            await verified.ToRecordResponseAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false),
+            await verified.ToRecordResponseAsync(context.OrganizationId, "Verified", availability, cancellationToken).ConfigureAwait(false),
             verified.Definition.FormDefinitionName,
             new FormVersionResponse(version.FormVersionId, version.VersionNumber, version.LayoutSchemaVersion, FormLayoutCodec.SerializePresentation(layout), version.ChangeReason, version.RestoredFromFormVersionId, version.PublishedOn, version.PublishedByUserId),
             fields,

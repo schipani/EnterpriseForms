@@ -23,6 +23,8 @@ export const en = {
   boolean: "{label} must be checked or unchecked",
   optionUnknown: "{label} must be one of the listed options",
   optionUnavailable: "{label}: the selected option is no longer available; choose another",
+  optionDisabledByOrganization: "{label}: the selected option has been disabled by your organization; choose another",
+  numberAmbiguous: "{label} could be read as two different numbers; write it without a thousands separator, or with another digit after the decimal separator",
   dependentUnavailable: "{label}: the selection is not available for the chosen {parent}; choose another",
   entriesMinimum: { one: "{title} needs at least {count} entry", other: "{title} needs at least {count} entries" },
   entriesMaximum: { one: "{title} allows at most {count} entry", other: "{title} allows at most {count} entries" },

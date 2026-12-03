@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Platform Console interface text — Canadian French (Phase C14 §3.2). Claude-drafted Development/Test text following
- * `packages/i18n/GLOSSARY.md`; a human Canadian French language review is mandatory before any production use (C19).
+ * `packages/i18n/GLOSSARY.md`; it is AI-reviewed with automated checks (C-233), not human-certified.
  */
 export const fr = {
   "console.shell.documentTitle": "{page} — Console de plateforme",
@@ -678,4 +678,33 @@ export const fr = {
   "console.environmentNotice.DEVELOPMENT_OPERATORS_SYNTHETIC": "Opérateurs de développement : les approbations faites ici sont synthétiques et ne constituent pas une preuve à deux personnes.",
   "console.common.checkWarningsCoded": "L'Autorité a signalé les avertissements suivants :",
   "console.onboardingDetail.custodyDetailCoded": "Détail fourni par la garde des clés :",
+  "console.onboardingNew.defaults.title": "Valeurs régionales par défaut",
+  "console.onboardingNew.defaults.intro": "Choisissez le pays de l'organisation. La Console propose le fuseau horaire, la langue et les formats de date et de nombre ; vous pouvez modifier chaque proposition avant de créer la demande. Les opérateurs qui approuvent voient et signent ces valeurs, et l'organisation démarre avec celles-ci (ses propriétaires pourront les modifier par la suite).",
+  "console.onboardingNew.defaults.loading": "Chargement du catalogue de référence",
+  "console.onboardingNew.defaults.catalogue": "Catalogue de référence {version}, base de données des fuseaux horaires {tzdb} (vérifié).",
+  "console.onboardingNew.defaults.proposing": "Préparation de la proposition",
+  "console.onboardingNew.defaults.editable": "Valeurs proposées (modifiables)",
+  "console.onboardingNew.country": "Pays",
+  "console.onboardingNew.country.help": "Obligatoire. Le Canada, le Mexique et les États-Unis sont présentés en premier, suivis des pays européens.",
+  "console.onboardingNew.country.required": "Choisissez le pays de l'organisation.",
+  "console.onboardingNew.region": "Région (facultative)",
+  "console.onboardingNew.region.none": "Aucune région",
+  "console.onboardingNew.region.help": "Facultatif. Si vous changez de pays, les modifications ci-dessous sont abandonnées et une nouvelle proposition est établie.",
+  "console.onboardingNew.zone": "Fuseau horaire",
+  "console.onboardingNew.zone.filter": "Filtrer les fuseaux horaires",
+  "console.onboardingNew.zone.help": "Les fuseaux horaires du pays viennent en premier ; tous les autres restent sélectionnables.",
+  "console.onboardingNew.language": "Langue",
+  "console.onboardingNew.language.help": "Langue par défaut de l'organisation pour les formulaires et les écrans.",
+  "console.onboardingNew.datePreset": "Format de date et d'heure",
+  "console.onboardingNew.numberPreset": "Format de nombre",
+  "console.onboardingDetail.defaults.note": "Les opérateurs qui approuvent signent ces valeurs avec la demande ; l'organisation démarre avec celles-ci et ses propriétaires pourront les modifier par la suite.",
+  "console.onboardingDetail.defaults.none": "Cette demande ne comporte aucune valeur régionale par défaut.",
+  "console.onboardingDetail.defaults.region": "Région",
+  "console.onboardingNew.preview.title": "Aperçu",
+  "console.onboardingNew.preview.date": "Date et heure (exemple proche d'un changement d'heure) : {sample}",
+  "console.onboardingNew.preview.number": "Nombre : {sample}",
+  "console.error.organizationDefaultsInvalid.title": "Les valeurs régionales ne sont pas valides",
+  "console.error.organizationDefaultsInvalid.message": "Le pays, le fuseau horaire, la langue ou le format choisi n'est pas une entrée active du catalogue de référence, ou les valeurs par défaut sont absentes. Choisissez de nouveau le pays et vérifiez les valeurs.",
+  "console.error.catalogueUnverified.title": "Le catalogue de référence n'a pas pu être vérifié",
+  "console.error.catalogueUnverified.message": "Le catalogue de référence de cette version de la Console ne correspond pas à ses empreintes compilées ; aucune valeur par défaut ne peut donc être proposée ni acceptée. Ne réessayez pas et signalez le problème à l'équipe de la plateforme.",
 } as const satisfies Translation<typeof en>;

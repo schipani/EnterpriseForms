@@ -167,6 +167,13 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<ImportAuthorizationItem> ImportAuthorizationItems => Set<ImportAuthorizationItem>();
 
+    /// <summary>Phase C14b: organization catalogue heads, their commands and the journalled body of every head revision.</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead> OrganizationCatalogHeads => Set<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead>();
+
+    public DbSet<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand> OrganizationCatalogCommands => Set<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogCommand>();
+
+    public DbSet<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision> OrganizationCatalogHeadRevisions => Set<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

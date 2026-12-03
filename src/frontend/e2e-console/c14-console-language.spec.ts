@@ -3,6 +3,7 @@ import { en } from "../apps/platform-console/src/i18n/en";
 import { fr } from "../apps/platform-console/src/i18n/fr";
 import { fill } from "../e2e/c14-catalogs";
 import { VIEWPORTS, expectAxeClean, expectFrenchPage, expectInterfaceLanguage, expectNoClippedText, expectNoEnglishInterfaceText, expectNoFrenchInterfaceText, expectPageAt } from "../e2e/c14-support";
+import { chooseOnboardingCountry } from "./c14b-support";
 import { N, OPERATORS, RUN, createOrganization, type OperatorKey } from "./support";
 
 /**
@@ -75,6 +76,7 @@ function ensureConsoleData(browser: Browser): Promise<ConsoleData> {
       await page.goto("/platform/onboarding/new");
       await expect(page.getByRole("heading", { level: 1, name: t("en", "console.shell.pageTitle.onboardingNew") })).toBeVisible();
       await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.common.organizationName"))) }).fill(N("C14 Matrix Onboarding"));
+      await chooseOnboardingCountry(page, "Canada", "en");
       for (const n of [1, 2, 3]) {
         await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.onboardingNew.ownerSubject", { n }))) }).fill(`c14-matrix-${RUN}-owner-${n}`);
         await page.getByRole("textbox", { name: new RegExp(escape(t("en", "console.onboardingNew.ownerDisplayName", { n }))) }).fill(`Owner ${n} ${RUN}`);
@@ -275,6 +277,7 @@ test.describe("C14 Platform Console language", () => {
         await page.goto("/platform/onboarding/new");
         await expect(page.getByRole("heading", { level: 1, name: t("fr", "console.shell.pageTitle.onboardingNew") })).toBeVisible();
         await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.common.organizationName"))) }).fill(organization);
+        await chooseOnboardingCountry(page, "Canada", "fr");
         for (const n of [1, 2, 3]) {
           await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.onboardingNew.ownerSubject", { n }))) }).fill(`c14-${RUN}-${label}-owner-${n}`);
           await page.getByRole("textbox", { name: new RegExp(escape(t("fr", "console.onboardingNew.ownerDisplayName", { n }))) }).fill(`Propriétaire ${n} ${RUN}`);
