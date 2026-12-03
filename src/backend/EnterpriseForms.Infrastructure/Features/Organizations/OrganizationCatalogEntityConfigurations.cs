@@ -282,7 +282,7 @@ public sealed class OptionGeographicAffinityConfiguration : IEntityTypeConfigura
         CatalogSql.MapTypedReferences(builder, Table, CatalogTypeKeys.AffinityEntries);
         CatalogSql.MapRowVersion(builder, Table);
         builder.Property(a => a.AffinityBasisText).HasMaxLength(200);
-        builder.HasOne<Tenant>().WithMany().HasForeignKey(a => a.TenantId).HasConstraintName("fk_option_geographic_affinities_tenant");
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(a => a.TenantId).HasConstraintName("fk_option_geographic_affinities_tenant").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Country>().WithMany().HasForeignKey(a => a.AffinityCountryId).HasConstraintName("fk_option_geographic_affinities_affinity_country").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<GeographicRegion>().WithMany().HasForeignKey(a => a.AffinityGeographicRegionId).HasConstraintName("fk_option_geographic_affinities_affinity_region").OnDelete(DeleteBehavior.Restrict);
         string[] natural = [nameof(OptionGeographicAffinity.TenantId), nameof(OptionGeographicAffinity.CatalogTypeKey), .. CatalogSql.ReferenceProperties(CatalogTypeKeys.AffinityEntries),
@@ -312,7 +312,7 @@ public sealed class OrganizationCatalogChangeConfiguration : IEntityTypeConfigur
         builder.Property(c => c.IdempotencyKeyDigest).HasMaxLength(64).IsFixedLength();
         builder.Property(c => c.ChangeReasonText).HasMaxLength(500);
         builder.Property(c => c.ChangeStateName).HasMaxLength(20);
-        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).HasConstraintName("fk_organization_catalog_changes_tenant");
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).HasConstraintName("fk_organization_catalog_changes_tenant").OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(c => new { c.TenantId, c.IdempotencyKeyDigest }).IsUnique().HasDatabaseName("uq_organization_catalog_changes_idempotency");
         builder.HasIndex(c => new { c.TenantId, c.ChangeStateName, c.ChangeStagedOn }).HasDatabaseName("ix_organization_catalog_changes_tenant_state");
         builder.ToTable(t =>
@@ -337,7 +337,7 @@ public sealed class OrganizationCatalogOptionPolicyConfiguration : IEntityTypeCo
         CatalogSql.MapTypedReferences(builder, Table, CatalogTypeKeys.All);
         CatalogSql.MapRowVersion(builder, Table);
         builder.Property(p => p.PolicyReasonText).HasMaxLength(500);
-        builder.HasOne<Tenant>().WithMany().HasForeignKey(p => p.TenantId).HasConstraintName("fk_organization_catalog_option_policies_tenant");
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(p => p.TenantId).HasConstraintName("fk_organization_catalog_option_policies_tenant").OnDelete(DeleteBehavior.Restrict);
         string[] natural = [nameof(OrganizationCatalogOptionPolicy.TenantId), nameof(OrganizationCatalogOptionPolicy.CatalogTypeKey), .. CatalogSql.ReferenceProperties(CatalogTypeKeys.All)];
         builder.HasIndex(natural, "uq_organization_catalog_option_policies_effective").IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Effective'");
         builder.HasIndex(natural, "uq_organization_catalog_option_policies_staged").IsUnique().AreNullsDistinct(false).HasFilter("row_version_state_name = 'Staged'");
@@ -359,7 +359,7 @@ public sealed class OrganizationListConfigurationConfiguration : IEntityTypeConf
         builder.MapSnakeCase(Table);
         builder.HasKey(c => c.OrganizationListConfigurationId);
         CatalogSql.MapRowVersion(builder, Table);
-        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).HasConstraintName("fk_organization_list_configurations_tenant");
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).HasConstraintName("fk_organization_list_configurations_tenant").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OptionList>().WithMany().HasForeignKey(c => c.OptionListId).HasConstraintName("fk_organization_list_configurations_list").OnDelete(DeleteBehavior.Restrict);
 
         // The default item belongs to the configured list (composite key on option_list_items; MATCH SIMPLE: no default = no check).
@@ -384,7 +384,7 @@ public sealed class ListOptionDependencyConfiguration : IEntityTypeConfiguration
         builder.MapSnakeCase(Table);
         builder.HasKey(d => d.ListOptionDependencyId);
         CatalogSql.MapRowVersion(builder, Table);
-        builder.HasOne<Tenant>().WithMany().HasForeignKey(d => d.TenantId).HasConstraintName("fk_list_option_dependencies_tenant");
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(d => d.TenantId).HasConstraintName("fk_list_option_dependencies_tenant").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OptionListItem>().WithMany().HasForeignKey(d => d.ParentOptionListItemId).HasConstraintName("fk_list_option_dependencies_parent").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OptionListItem>().WithMany().HasForeignKey(d => d.ChildOptionListItemId).HasConstraintName("fk_list_option_dependencies_child").OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(d => new { d.TenantId, d.ParentOptionListItemId, d.ChildOptionListItemId }, "uq_list_option_dependencies_effective").IsUnique().AreNullsDistinct(false)
@@ -412,7 +412,7 @@ public sealed class OrganizationSettingCandidateConfiguration : IEntityTypeConfi
         builder.HasKey(c => c.OrganizationSettingCandidateId);
         OrganizationDefaultsMapping.Map(builder, "organization_setting_candidates");
         builder.Property(c => c.CandidateStateName).HasMaxLength(20);
-        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).HasConstraintName("fk_organization_setting_candidates_tenant");
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).HasConstraintName("fk_organization_setting_candidates_tenant").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OrganizationCatalogChange>().WithMany().HasForeignKey(c => c.OrganizationCatalogChangeId)
             .HasConstraintName("fk_organization_setting_candidates_change").OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(c => c.OrganizationCatalogChangeId).IsUnique().HasDatabaseName("uq_organization_setting_candidates_change");

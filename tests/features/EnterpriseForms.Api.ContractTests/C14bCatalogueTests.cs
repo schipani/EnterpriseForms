@@ -100,8 +100,11 @@ public sealed class C14bCatalogueTests
         var other = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(W.Context(W.Member, W.OtherOrganization), Lookup, None);
         Assert.True(other.EffectiveOptions!.Count > 300);
 
-        var withUnavailable = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup with { IncludeUnavailable = true }, None);
+        // The disabled group is served to a caller who may manage the catalogue only (security review m-2); a member's flag is ignored.
+        var withUnavailable = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(OwnerContext, Lookup with { IncludeUnavailable = true }, None);
         Assert.Equal(OptionAvailabilityStatuses.DisabledByOrganization, withUnavailable.EffectiveOptions!.Single(o => o.Key == "America/Vancouver").AvailabilityStatus);
+        var memberFlag = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup with { IncludeUnavailable = true }, None);
+        Assert.DoesNotContain(memberFlag.EffectiveOptions!, o => o.Key == "America/Vancouver");
     }
 
     [Fact]
@@ -171,8 +174,10 @@ public sealed class C14bCatalogueTests
         var world = new W();
         world.Store.CrashAtNextSwitch = true;
         var germany = ReferenceCatalogSeed.Countries.Single(c => c.CountryCode == "DE").CountryId;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
-            new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(germany, false)], "reason"), world.Revision(CatalogTypeKeys.Country), "k-10", None));
+        // The change is committed at the Authority; the failed switch is a retryable 409 (minor 11), never a 500 and never audited as a refusal.
+        Assert.Equal("CATALOG_POLICY_PENDING", (await Assert.ThrowsAsync<BusinessException>(() => world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
+            new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(germany, false)], "reason"), world.Revision(CatalogTypeKeys.Country), "k-10", None))).ErrorCode);
+        Assert.DoesNotContain(world.State.Audit, a => a.EventOutcome == "Denied");
         Assert.Equal(OrganizationCatalogHeadStates.Committed, world.Authority.Heads(W.Organization)[CatalogTypeKeys.Country].State);
 
         // Before the switch the readers verify against the previous digest: the old state is served, never both.
@@ -195,7 +200,7 @@ public sealed class C14bCatalogueTests
         var world = new W();
         world.Store.CrashAtNextSwitch = true;
         var germany = ReferenceCatalogSeed.Countries.Single(c => c.CountryCode == "DE").CountryId;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
+        await Assert.ThrowsAsync<BusinessException>(() => world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
             new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(germany, false)], "reason"), world.Revision(CatalogTypeKeys.Country), "k-11", None));
         // A hostile DBA rewrites the staged row (now disabling France instead).
         var staged = world.State.Policies.Single(p => p.RowVersionStateName == CatalogRowVersionStates.Staged);
@@ -260,7 +265,7 @@ public sealed class C14bCatalogueTests
         var world = new W();
         world.Store.CrashAtNextSwitch = true;
         var germany = ReferenceCatalogSeed.Countries.Single(c => c.CountryCode == "DE").CountryId;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
+        await Assert.ThrowsAsync<BusinessException>(() => world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
             new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(germany, false)], "reason"), world.Revision(CatalogTypeKeys.Country), "k-31", None));
         // A hostile edit removes the business change record (and with it its staged rows).
         var change = world.State.Changes.Single(c => c.ChangeStateName == CatalogChangeStates.Staged);
@@ -269,10 +274,26 @@ public sealed class C14bCatalogueTests
         var report = await world.Recovery.RunOnceAsync(None);
         Assert.Equal(1, report.Blocked);
         Assert.Equal(0, report.Failures);
-        Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, world.Authority.Heads(W.Organization)[CatalogTypeKeys.Country].State);
-        Assert.Contains(world.Authority.Calls, c => c == "block");
+        Assert.Single(world.Authority.Calls, c => c == "block");
+        // The rows show the previous digest, which the Authority never treats as an integrity failure: the head stays Committed (writes on it
+        // are refused as pending, reads serve the previous verified state) and this process never retries the command (no loop).
+        Assert.Equal(OrganizationCatalogHeadStates.Committed, world.Authority.Heads(W.Organization)[CatalogTypeKeys.Country].State);
         var again = await world.Recovery.RunOnceAsync(None);
         Assert.Equal(0, again.Blocked + again.Failures);
+        Assert.Single(world.Authority.Calls, c => c == "block");
+        Assert.Contains((await ((IGetCountryCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None)).EffectiveOptions!, o => o.Key == "DE");
+
+        // The record is missing AND the current rows were edited: blocked (RecoveryBlocked) with the observed digest.
+        var tampered = new W();
+        tampered.Store.CrashAtNextSwitch = true;
+        await Assert.ThrowsAsync<BusinessException>(() => tampered.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.Country,
+            new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(germany, false)], "reason"), tampered.Revision(CatalogTypeKeys.Country), "k-31b", None));
+        tampered.State.Changes.Remove(tampered.State.Changes.Single(c => c.ChangeStateName == CatalogChangeStates.Staged));
+        var forged = new OrganizationCatalogOptionPolicy { OrganizationCatalogOptionPolicyId = Guid.CreateVersion7(), TenantId = W.Organization, IsOptionEnabled = false, RowVersionStateName = CatalogRowVersionStates.Effective, StagedByOrganizationCatalogChangeId = Guid.CreateVersion7() };
+        CatalogTypedReferences.Write(forged, new CatalogEntryReference(CatalogTypeKeys.Country, ReferenceCatalogSeed.Countries.Single(c => c.CountryCode == "FR").CountryId));
+        tampered.State.Policies.Add(forged);
+        Assert.Equal(1, (await tampered.Recovery.RunOnceAsync(None)).Blocked);
+        Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, tampered.Authority.Heads(W.Organization)[CatalogTypeKeys.Country].State);
 
         // When the switched rows already reproduce the committed digest, the missing record does not block: the command is finalized.
         var other = new W();
@@ -292,8 +313,10 @@ public sealed class C14bCatalogueTests
         var world = new W();
         await world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.TimeZone,
             new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(W.ZoneId("America/Halifax"), false)], "reason"), world.Revision(CatalogTypeKeys.TimeZone), "k-33", None);
-        // A hostile DBA flips the disabled row to enabled: the type fails closed and the head is blocked.
+        // A hostile DBA flips the disabled row to enabled: the type fails closed and the head is blocked (once the verified-state cache entry
+        // is no longer used: here dropped explicitly instead of waiting for its lifetime).
         world.State.Policies.Single(p => p.RowVersionStateName == CatalogRowVersionStates.Effective).IsOptionEnabled = true;
+        world.StateProvider.Invalidate(W.Organization);
         await Assert.ThrowsAsync<BusinessException>(() => ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None));
         Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, world.Authority.Heads(W.Organization)[CatalogTypeKeys.TimeZone].State);
 

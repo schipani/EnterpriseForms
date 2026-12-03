@@ -24,6 +24,7 @@ public sealed class ListConfigurationHandlers(
     IOrganizationCatalogueStore store,
     OrganizationCatalogStateProvider stateProvider,
     CatalogueCommandExecutor executor,
+    FormReadability readability,
     TimeProvider clock) : IGetCatalogListsHandler, IUpdateListConfigurationHandler
 {
     private static readonly string[] Heads = [CatalogHeadKeys.OrganizationDefaults, CatalogTypeKeys.ListOption];
@@ -35,8 +36,11 @@ public sealed class ListConfigurationHandlers(
         var state = await stateProvider.GetStateAsync(context.ToDelegatedUser(), context.OrganizationId, Heads, context.LocalUserId, cancellationToken).ConfigureAwait(false);
         state.RequireVerified(Heads);
         var reference = state.Reference!;
-        var bound = (await store.LoadPublishedOptionFormsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false))
-            .SelectMany(f => f.LiveOptions).Where(o => o.OptionListItemId is not null)
+        // Security review M-1: bound fields are counted only over the forms (and published options for create_record only) the caller may
+        // read, global lists included; a form the caller cannot read contributes nothing.
+        var forms = await store.LoadPublishedOptionFormsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+        var access = await readability.GetManyAsync(context, forms.Select(f => f.FormDefinitionId), cancellationToken).ConfigureAwait(false);
+        var bound = FormReadability.ReadableOptions(forms, access).Where(o => o.OptionListItemId is not null)
             .Select(o => (List: state.ListOf(o.OptionListItemId!.Value), o.FieldDefinitionId)).Where(x => x.List is not null).Distinct()
             .GroupBy(x => x.List!.Value).ToDictionary(g => g.Key, g => g.Count());
         var lists = reference.GlobalLists.Select(l => (List: l, Items: reference.GlobalListItems.Count(i => i.OptionListId == l.OptionListId)))
@@ -88,7 +92,8 @@ public sealed class ListConfigurationHandlers(
         var now = clock.GetUtcNow();
         var replacement = new OrganizationListConfiguration
         {
-            OrganizationListConfigurationId = Guid.CreateVersion7(),
+            // Deterministic per change (review M-1): the id is in the canonical body, so a retried Prepare must be byte-identical.
+            OrganizationListConfigurationId = CatalogueCommandExecutor.StagedRowId(changeId, "organization_list_configurations", list.OptionListId.ToString("N")),
             TenantId = context.OrganizationId,
             OptionListId = list.OptionListId,
             DefaultOptionListItemId = request.DefaultOptionListItemId,

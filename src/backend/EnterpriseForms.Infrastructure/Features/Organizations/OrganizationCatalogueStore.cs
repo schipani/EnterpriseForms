@@ -52,6 +52,17 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
         return rows;
     }
 
+    public async Task<(IReadOnlyList<OptionList> Lists, IReadOnlyList<OptionListItem> Items)> LoadOrganizationListsAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
+        var lists = await context.Set<OptionList>().AsNoTracking().Where(l => l.TenantId == organizationId).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var listIds = lists.Select(l => l.OptionListId).ToList();
+        var items = listIds.Count == 0 ? [] : await context.Set<OptionListItem>().AsNoTracking().Where(i => listIds.Contains(i.OptionListId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return (lists, items);
+    }
+
     public async Task<IReadOnlyDictionary<Guid, CatalogFieldOptionFact>> FindFieldOptionsAsync(Guid organizationId, IReadOnlyCollection<Guid> fieldOptionIds, CancellationToken cancellationToken)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -345,15 +356,32 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
             committed = true;
         }
 
+        public Task FlushAsync(CancellationToken cancellationToken) => context.SaveChangesAsync(cancellationToken);
+
+        /// <summary>
+        /// Review M-2 (the PX-C14-1 pattern of <c>BusinessStore</c>): the transaction and the context — and so the pooled connection — are
+        /// disposed even when the rollback throws (for example on a broken connection); the rollback failure itself is not masked.
+        /// </summary>
         public async ValueTask DisposeAsync()
         {
-            if (!committed)
+            try
             {
-                await transaction.RollbackAsync().ConfigureAwait(false);
+                if (!committed)
+                {
+                    await transaction.RollbackAsync().ConfigureAwait(false);
+                }
             }
-
-            await transaction.DisposeAsync().ConfigureAwait(false);
-            await context.DisposeAsync().ConfigureAwait(false);
+            finally
+            {
+                try
+                {
+                    await transaction.DisposeAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    await context.DisposeAsync().ConfigureAwait(false);
+                }
+            }
         }
 
         private static async Task RetireAsync<T>(DbSet<T> set, Guid organizationId, IReadOnlyCollection<Guid> ids, Func<T, Guid> key, Guid changeId, CancellationToken cancellationToken)

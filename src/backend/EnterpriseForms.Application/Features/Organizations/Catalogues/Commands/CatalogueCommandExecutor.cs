@@ -65,12 +65,76 @@ public sealed class CatalogueCommandExecutor(
     /// <summary>SHA-256 of a canonical JSON rendering of the request (record properties in declaration order).</summary>
     public static string RequestDigest(object request) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, Json)));
 
-    public async Task<CatalogueCommandOutcome> ExecuteAsync(
+    /// <summary>
+    /// How many attempts one (caller, key, request) may make. An attempt ends Registered (replayed forever), Staged (outcome being resolved)
+    /// or Abandoned (it never took effect; the next identical request is the next attempt). Beyond the bound the key is exhausted.
+    /// </summary>
+    public const int MaximumAttemptsPerKey = 16;
+
+    /// <summary>
+    /// Review M-1 (ADR-PB-006): the idempotency digest of one attempt. Attempt 0 is the request's own digest; a later attempt (made only after
+    /// every earlier attempt was Abandoned, i.e. had no effect) binds its ordinal so its change and command ids differ.
+    /// </summary>
+    public static string AttemptDigest(string idempotencyDigest, int attempt) => attempt == 0
+        ? idempotencyDigest
+        : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\u001f", "catalog-attempt/v1", idempotencyDigest, attempt.ToString(System.Globalization.CultureInfo.InvariantCulture)))));
+
+    /// <summary>
+    /// Review M-1: the change (= Authority command) id of one attempt, derived from its attempt digest so that a retry after a lost Prepare
+    /// response sends a byte-identical Prepare request and the Authority replays it instead of refusing IDEMPOTENCY_CONFLICT. A deterministic
+    /// name-based id (UUID version 8, the CreateFormDefinition precedent), never mistaken for an issued v7 id.
+    /// </summary>
+    public static Guid ChangeId(string attemptDigest) => DeterministicId("catalog-change/v1", attemptDigest);
+
+    /// <summary>
+    /// Review M-1: the deterministic id of a row a command stages (list configurations, dependencies and affinities carry their row id in the
+    /// canonical body, so it must be identical on a retry). <paramref name="discriminator"/> names the row inside the change.
+    /// </summary>
+    public static Guid StagedRowId(Guid changeId, string table, string discriminator) => DeterministicId("catalog-row/v1", string.Join("\u001f", changeId.ToString("N"), table, discriminator));
+
+    /// <summary>
+    /// The Authority idempotency key of one attempt: bound to the caller's key (not to the request), so the same key with a different request
+    /// is refused IDEMPOTENCY_CONFLICT by the Authority (non-retryable 409); the same request after an abandoned attempt is a new attempt.
+    /// Hashed so any business key of 1..200 characters fits the Authority's 8..128.
+    /// </summary>
+    public static string AuthorityIdempotencyKey(Guid organizationId, Guid userId, string idempotencyKey, int attempt) =>
+        "catalog:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\u001f", "catalog-key/v1", organizationId.ToString("N"), userId.ToString("N"), idempotencyKey))))[..48]
+        + ":" + attempt.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static Guid DeterministicId(string purpose, string material)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(purpose + "\u001f" + material));
+        hash[6] = (byte)((hash[6] & 0x0F) | 0x80);
+        hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
+        return new Guid(hash.AsSpan(0, 16), bigEndian: true);
+    }
+
+    /// <summary>
+    /// Review M-1 semantics of <paramref name="idempotencyKey"/>:
+    /// <list type="bullet">
+    /// <item>same key, same request, earlier attempt Registered → the earlier outcome is replayed;</item>
+    /// <item>same key, same request, earlier attempt still Staged (its outcome is being resolved) → 409 <c>CATALOG_POLICY_PENDING</c>;</item>
+    /// <item>same key, same request, every earlier attempt Abandoned (no effect) → a new attempt with its own deterministic ids;</item>
+    /// <item>same key, same request, the Prepare response was lost → the identical Prepare is replayed by the Authority;</item>
+    /// <item>same key, different request → the Authority refuses IDEMPOTENCY_CONFLICT → non-retryable 409 <c>IDEMPOTENCY_CONFLICT</c>.</item>
+    /// </list>
+    /// </summary>
+    public Task<CatalogueCommandOutcome> ExecuteAsync(
         RequestContext context,
         string idempotencyKey,
         string requestDigest,
         IReadOnlyCollection<string> headsToRead,
         Func<OrganizationCatalogState, Guid, Task<CatalogueCommandPlan?>> buildPlan,
+        CancellationToken cancellationToken) =>
+        ExecuteCoreAsync(context, idempotencyKey, requestDigest, headsToRead, buildPlan, 0, cancellationToken);
+
+    private async Task<CatalogueCommandOutcome> ExecuteCoreAsync(
+        RequestContext context,
+        string idempotencyKey,
+        string requestDigest,
+        IReadOnlyCollection<string> headsToRead,
+        Func<OrganizationCatalogState, Guid, Task<CatalogueCommandPlan?>> buildPlan,
+        int depth,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -82,26 +146,42 @@ public sealed class CatalogueCommandExecutor(
 
         var user = context.ToDelegatedUser();
         var idempotency = IdempotencyDigest(context.OrganizationId, context.LocalUserId, idempotencyKey, requestDigest);
+        var attempt = 0;
+        string attemptDigest;
         await using (var lookup = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
-            if (await lookup.FindChangeByIdempotencyAsync(context.OrganizationId, idempotency, cancellationToken).ConfigureAwait(false) is { } earlier)
+            for (; ; attempt++)
             {
-                return await ReplayAsync(user, context.OrganizationId, earlier, cancellationToken).ConfigureAwait(false);
+                if (attempt >= MaximumAttemptsPerKey)
+                {
+                    throw IdempotencyExhausted();
+                }
+
+                attemptDigest = AttemptDigest(idempotency, attempt);
+                var earlier = await lookup.FindChangeByIdempotencyAsync(context.OrganizationId, attemptDigest, cancellationToken).ConfigureAwait(false);
+                if (earlier is null)
+                {
+                    break;
+                }
+
+                if (earlier.ChangeStateName != CatalogChangeStates.Abandoned)
+                {
+                    return await ReplayAsync(user, context.OrganizationId, earlier, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
-        // 1. Verify before change.
+        var changeId = ChangeId(attemptDigest);
+
+        // 1. Verify before change. A pending command is refused (never superseded) unless it is this attempt's own Prepared command (a retry
+        // after a lost Prepare response).
         var state = await stateProvider.GetStateAsync(user, context.OrganizationId, headsToRead, context.LocalUserId, cancellationToken).ConfigureAwait(false);
         foreach (var key in headsToRead)
         {
             state.RequireVerified(key);
-            if (state.HasPendingCommand(key))
-            {
-                throw CatalogueErrors.PolicyPending(key);
-            }
+            RequireNotPending(state, key, changeId);
         }
 
-        var changeId = Guid.CreateVersion7();
         var plan = await buildPlan(state, changeId).ConfigureAwait(false);
         if (plan is null || plan.CandidateBodies.Count == 0)
         {
@@ -112,10 +192,14 @@ public sealed class CatalogueCommandExecutor(
         foreach (var key in validated)
         {
             state.RequireVerified(key);
-            if (state.HasPendingCommand(key))
-            {
-                throw CatalogueErrors.PolicyPending(key);
-            }
+            RequireNotPending(state, key, changeId);
+        }
+
+        // Security review m-5: the client states the revision it saw of EVERY head the command moves (lost-update protection); the Authority's
+        // multi-head CAS additionally uses the server-verified revision of every validated head.
+        if (plan.CandidateBodies.Keys.Any(k => !plan.ClientExpectedRevisions.ContainsKey(k)))
+        {
+            throw new BusinessException("PRECONDITION_REQUIRED", 428, "the expected revision of every changed catalogue head is required");
         }
 
         foreach (var (key, expected) in plan.ClientExpectedRevisions)
@@ -126,26 +210,45 @@ public sealed class CatalogueCommandExecutor(
             }
         }
 
-        // 2. Prepare.
+        // 2. Prepare (deterministic command id and Authority key: a retry after a lost response is replayed by the Authority).
         var expectedRevisions = validated.Select(k => new CatalogPolicyFenceEntry(k, state.HeadRevision(k))).ToList();
         var prepareRequest = new PrepareOrganizationCatalogCommandRequest(context.OrganizationId, changeId, plan.CommandKindName, expectedRevisions,
             [.. plan.CandidateBodies.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Value)], plan.ReasonText, ReferenceDependencies(plan, state.Reference!));
         AuthorityCatalogCommand prepared;
         try
         {
-            prepared = await authority.PrepareCommandAsync(user, prepareRequest, "catalog:" + idempotencyKey, cancellationToken).ConfigureAwait(false);
+            prepared = await authority.PrepareCommandAsync(user, prepareRequest, AuthorityIdempotencyKey(context.OrganizationId, context.LocalUserId, idempotencyKey, attempt), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex)
         {
             throw CatalogueErrors.FromAuthority(ex, validated.FirstOrDefault());
         }
+        catch (HttpRequestException)
+        {
+            throw CatalogueErrors.AuthorityUnavailable();
+        }
+
+        switch (prepared.CommandStateName)
+        {
+            case OrganizationCatalogCommandStates.Prepared:
+                break;
+            case OrganizationCatalogCommandStates.Abandoned when depth == 0:
+                // A replayed attempt that expired or was abandoned before it was staged: record it (no effect) and run the next attempt.
+                await RecordAbandonedAttemptAsync(context, plan, changeId, attemptDigest, cancellationToken).ConfigureAwait(false);
+                return await ExecuteCoreAsync(context, idempotencyKey, requestDigest, headsToRead, buildPlan, depth + 1, cancellationToken).ConfigureAwait(false);
+            case OrganizationCatalogCommandStates.Abandoned:
+                throw CatalogueErrors.PolicyChanged();
+            default:
+                // Committed / Finalized / RecoveryBlocked without a business change record: only recovery decides (never guessed here).
+                throw CatalogueErrors.PolicyPending(prepared.MovedHeads.Count > 0 ? prepared.MovedHeads[0].CatalogTypeKey : "UNKNOWN");
+        }
 
         foreach (var moved in prepared.MovedHeads)
         {
-            var ours = OrganizationCatalogBodyBuilder.TryDigestHex(context.OrganizationId, plan.CandidateBodies[moved.CatalogTypeKey]);
+            var ours = plan.CandidateBodies.TryGetValue(moved.CatalogTypeKey, out var body) ? OrganizationCatalogBodyBuilder.TryDigestHex(context.OrganizationId, body) : null;
             if (!string.Equals(ours, moved.CandidatePolicyDigestHex, StringComparison.OrdinalIgnoreCase))
             {
-                await AbandonQuietlyAsync(user, context.OrganizationId, changeId, "CANDIDATE_DIGEST_DISAGREES", cancellationToken).ConfigureAwait(false);
+                await TryAbandonAsync(context.OrganizationId, changeId, "CANDIDATE_DIGEST_DISAGREES", cancellationToken).ConfigureAwait(false);
                 throw CatalogueErrors.IntegrityUnverified(moved.CatalogTypeKey);
             }
         }
@@ -159,7 +262,7 @@ public sealed class CatalogueCommandExecutor(
             CatalogChangeKindName = plan.ChangeKindName,
             CandidateHeadEntriesJson = JsonSerializer.Serialize(prepared.MovedHeads.OrderBy(h => h.CatalogTypeKey, StringComparer.Ordinal)
                 .Select(h => new { headKey = h.CatalogTypeKey, expectedHeadRevision = h.PreviousHeadRevision, candidateDigestHex = h.CandidatePolicyDigestHex })),
-            IdempotencyKeyDigest = idempotency,
+            IdempotencyKeyDigest = attemptDigest,
             ChangeReasonText = string.IsNullOrWhiteSpace(plan.ReasonText) ? null : plan.ReasonText,
             ChangeStateName = CatalogChangeStates.Staged,
             ChangeStagedOn = now,
@@ -173,49 +276,44 @@ public sealed class CatalogueCommandExecutor(
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
         {
-            await AbandonQuietlyAsync(user, context.OrganizationId, changeId, "STAGING_FAILED", cancellationToken).ConfigureAwait(false);
-            throw CatalogueErrors.PolicyPending((prepared.MovedHeads.Count > 0 ? prepared.MovedHeads[0].CatalogTypeKey : "UNKNOWN"));
+            // Nothing was staged (the transaction failed). The Prepared command never took effect: abandon it (best effort; an identical retry
+            // replays it while it is unexpired, and an orphan expires at the Authority).
+            await TryAbandonAsync(context.OrganizationId, changeId, "STAGING_FAILED", cancellationToken).ConfigureAwait(false);
+            throw CatalogueErrors.PolicyPending(prepared.MovedHeads.Count > 0 ? prepared.MovedHeads[0].CatalogTypeKey : "UNKNOWN");
         }
 
         if (!await StagedMatchesAsync(context.OrganizationId, changeId, prepared.MovedHeads.ToDictionary(h => h.CatalogTypeKey, h => h.CandidatePolicyDigestHex, StringComparer.Ordinal), state.Reference!, cancellationToken).ConfigureAwait(false))
         {
-            await AbandonQuietlyAsync(user, context.OrganizationId, changeId, "STAGED_ROWS_UNVERIFIED", cancellationToken).ConfigureAwait(false);
-            await AbandonLocallyAsync(context.OrganizationId, changeId, context.LocalUserId, cancellationToken).ConfigureAwait(false);
+            // Before the commit point: abandoned at the Authority first; the local change is abandoned only when the Authority confirms
+            // (otherwise it stays Staged and the recovery reconciler abandons it from the Authority's command state).
+            if ((await TryAbandonAsync(context.OrganizationId, changeId, "STAGED_ROWS_UNVERIFIED", cancellationToken).ConfigureAwait(false))?.CommandStateName == OrganizationCatalogCommandStates.Abandoned)
+            {
+                await AbandonLocallyAsync(context.OrganizationId, changeId, context.LocalUserId, cancellationToken).ConfigureAwait(false);
+            }
+
             throw CatalogueErrors.IntegrityUnverified(prepared.MovedHeads[0].CatalogTypeKey);
         }
 
-        // 4. Commit — the only commit point.
-        AuthorityCatalogCommand committed;
-        try
-        {
-            committed = await authority.CommitCommandAsync(user, context.OrganizationId, changeId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (AuthorityClientException ex)
-        {
-            // A refusal abandons the command at the Authority; read it back so a lost response is never guessed.
-            var read = await TryGetCommandAsync(user, context.OrganizationId, changeId, cancellationToken).ConfigureAwait(false);
-            if (read?.CommandStateName is OrganizationCatalogCommandStates.Committed or OrganizationCatalogCommandStates.Finalized)
-            {
-                committed = read;
-            }
-            else
-            {
-                if (read is null || read.CommandStateName == OrganizationCatalogCommandStates.Prepared)
-                {
-                    await AbandonQuietlyAsync(user, context.OrganizationId, changeId, "COMMIT_REFUSED", cancellationToken).ConfigureAwait(false);
-                }
-
-                await AbandonLocallyAsync(context.OrganizationId, changeId, context.LocalUserId, cancellationToken).ConfigureAwait(false);
-                await RecordRefusalAsync(context, plan, ex.ErrorCode, cancellationToken).ConfigureAwait(false);
-                var refusal = CatalogueErrors.FromAuthority(ex, (prepared.MovedHeads.Count > 0 ? prepared.MovedHeads[0].CatalogTypeKey : null));
-                refusal.Data[RefusalAuditedKey] = true;
-                throw refusal;
-            }
-        }
+        // 4. Commit — the only commit point. Review B-2: an unknown outcome is NEVER resolved by abandoning locally.
+        var committed = await CommitAsync(context, user, plan, changeId, prepared, cancellationToken).ConfigureAwait(false);
 
         // 5. Switch (marker) + audit, verifying the switched rows against the committed digests before the business commit.
         var revisions = committed.MovedHeads.ToDictionary(h => h.CatalogTypeKey, h => h.CandidateHeadRevision, StringComparer.Ordinal);
-        var observed = await SwitchAsync(context, change.OrganizationCatalogChangeId, committed, state.Reference!, plan.AuditEntries, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<CatalogPolicyDigestEntry>? observed;
+        try
+        {
+            observed = await SwitchAsync(context, change.OrganizationCatalogChangeId, committed, state.Reference!, plan.AuditEntries, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
+        {
+            // Review minor 11: the worker switched the same committed change concurrently (repeatable-read conflict) or the switch failed:
+            // the change is committed; recovery (or that concurrent switch) completes it. Retryable; the identical request then replays.
+            // Not a refusal (the change took effect): never audited as Denied.
+            var pending = CatalogueErrors.PolicyPending(committed.MovedHeads[0].CatalogTypeKey);
+            pending.Data[RefusalAuditedKey] = true;
+            throw pending;
+        }
+
         if (observed is null)
         {
             throw CatalogueErrors.IntegrityUnverified(committed.MovedHeads[0].CatalogTypeKey);
@@ -234,6 +332,93 @@ public sealed class CatalogueCommandExecutor(
         }
 
         return new CatalogueCommandOutcome(changeId, revisions, false, false);
+    }
+
+    /// <summary>
+    /// Step 4 (review B-2). The commit's outcome is decided only by the Authority:
+    /// <list type="bullet">
+    /// <item>Committed / Finalized (read back after a lost response) → continue with the switch;</item>
+    /// <item>Abandoned (the Authority refused and abandoned it) → abandon locally, audit the refusal, refuse;</item>
+    /// <item>still Prepared → ask the Authority to abandon it: only a confirmed Abandoned abandons locally (a commit that raced the abandon
+    /// is followed instead);</item>
+    /// <item>anything else (the command cannot be read) → the outcome is unknown: the change stays Staged, the caller gets a retryable 503
+    /// and the recovery reconciler resolves it from the Authority's command state.</item>
+    /// </list>
+    /// </summary>
+    private async Task<AuthorityCatalogCommand> CommitAsync(RequestContext context, DelegatedUserContext user, CatalogueCommandPlan plan, Guid changeId, AuthorityCatalogCommand prepared, CancellationToken cancellationToken)
+    {
+        AuthorityClientException? refusal;
+        try
+        {
+            return await authority.CommitCommandAsync(user, context.OrganizationId, changeId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AuthorityClientException ex)
+        {
+            refusal = ex;
+        }
+        catch (HttpRequestException)
+        {
+            refusal = null;
+        }
+
+        var read = await TryGetCommandAsync(user, context.OrganizationId, changeId, cancellationToken).ConfigureAwait(false);
+        if (read?.CommandStateName == OrganizationCatalogCommandStates.Prepared)
+        {
+            read = await TryAbandonAsync(context.OrganizationId, changeId, "COMMIT_NOT_COMPLETED", cancellationToken).ConfigureAwait(false)
+                   ?? await TryGetCommandAsync(user, context.OrganizationId, changeId, cancellationToken).ConfigureAwait(false);
+        }
+
+        switch (read?.CommandStateName)
+        {
+            case OrganizationCatalogCommandStates.Committed or OrganizationCatalogCommandStates.Finalized:
+                return read;
+            case OrganizationCatalogCommandStates.Abandoned:
+                await AbandonLocallyAsync(context.OrganizationId, changeId, context.LocalUserId, cancellationToken).ConfigureAwait(false);
+                var refused = refusal is not null && !IsTransportFailure(refusal)
+                    ? CatalogueErrors.FromAuthority(refusal, prepared.MovedHeads.Count > 0 ? prepared.MovedHeads[0].CatalogTypeKey : null)
+                    : CatalogueErrors.PolicyChanged();
+                await RecordRefusalAsync(context, plan, refused.ErrorCode, cancellationToken).ConfigureAwait(false);
+                refused.Data[RefusalAuditedKey] = true;
+                throw refused;
+            default:
+                // Unknown outcome: never abandon locally (the Authority may have committed). Retryable; recovery decides.
+                throw CatalogueErrors.CommitOutcomeUnknown();
+        }
+    }
+
+    private static bool IsTransportFailure(AuthorityClientException exception) =>
+        exception.HttpStatusCode is 0 or 408 or >= 500 || exception.ErrorCode is "AUTHORITY_UNAVAILABLE";
+
+    private static void RequireNotPending(OrganizationCatalogState state, string key, Guid changeId)
+    {
+        if (state.HasPendingCommand(key) && state.PendingCommandId(key) != changeId)
+        {
+            throw CatalogueErrors.PolicyPending(key);
+        }
+    }
+
+    private static BusinessException IdempotencyExhausted() =>
+        new("IDEMPOTENCY_CONFLICT", 409, "this idempotency key cannot be used for further attempts; use a new key");
+
+    /// <summary>Records an attempt the Authority reports Abandoned before anything was staged (no rows, no effect).</summary>
+    private async Task RecordAbandonedAttemptAsync(RequestContext context, CatalogueCommandPlan plan, Guid changeId, string attemptDigest, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        await scope.StageAsync(new OrganizationCatalogChange
+        {
+            OrganizationCatalogChangeId = changeId,
+            TenantId = context.OrganizationId,
+            CatalogChangeKindName = plan.ChangeKindName,
+            CandidateHeadEntriesJson = JsonSerializer.Serialize(plan.CandidateBodies.Keys.Order(StringComparer.Ordinal).Select(k => new { headKey = k, expectedHeadRevision = 0L, candidateDigestHex = string.Empty })),
+            IdempotencyKeyDigest = attemptDigest,
+            ChangeStateName = CatalogChangeStates.Staged,
+            ChangeStagedOn = now,
+            ChangeStagedByUserId = context.LocalUserId,
+        }, new OrganizationCatalogStagedRows([], [], [], [], null, [], [], [], []), cancellationToken).ConfigureAwait(false);
+        await scope.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await scope.AbandonAsync(context.OrganizationId, changeId, context.LocalUserId, now, cancellationToken).ConfigureAwait(false);
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -382,16 +567,18 @@ public sealed class CatalogueCommandExecutor(
 
     private async Task<CatalogueCommandOutcome> ReplayAsync(DelegatedUserContext user, Guid organizationId, OrganizationCatalogChange earlier, CancellationToken cancellationToken)
     {
-        var command = await TryGetCommandAsync(user, organizationId, earlier.OrganizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
-        if (earlier.ChangeStateName == CatalogChangeStates.Registered && command is not null)
+        if (earlier.ChangeStateName == CatalogChangeStates.Registered)
         {
+            var command = await TryGetCommandAsync(user, organizationId, earlier.OrganizationCatalogChangeId, cancellationToken).ConfigureAwait(false)
+                          ?? throw CatalogueErrors.AuthorityUnavailable();
             return new CatalogueCommandOutcome(earlier.OrganizationCatalogChangeId, command.MovedHeads.ToDictionary(h => h.CatalogTypeKey, h => h.CandidateHeadRevision, StringComparer.Ordinal), true, false);
         }
 
-        // Still in progress (or interrupted and awaiting the recovery reconciler) or abandoned: the request did not take effect under this key.
+        // Still Staged: its outcome is being resolved (commit outcome unknown, or interrupted and awaiting the recovery reconciler, which
+        // decides from the Authority's command state). RecoveryBlocked: the change cannot be verified.
         throw earlier.ChangeStateName == CatalogChangeStates.Staged
             ? CatalogueErrors.PolicyPending("UNKNOWN")
-            : CatalogueErrors.PolicyChanged();
+            : CatalogueErrors.IntegrityUnverified("UNKNOWN");
     }
 
     private async Task<AuthorityCatalogCommand?> TryGetCommandAsync(DelegatedUserContext? user, Guid organizationId, Guid commandId, CancellationToken cancellationToken)
@@ -410,17 +597,20 @@ public sealed class CatalogueCommandExecutor(
         }
     }
 
-    private async Task AbandonQuietlyAsync(DelegatedUserContext? user, Guid organizationId, Guid commandId, string reasonCode, CancellationToken cancellationToken)
+    /// <summary>Abandons a Prepared command at the Authority; returns the Authority's resulting command, or null when that is unknown.</summary>
+    private async Task<AuthorityCatalogCommand?> TryAbandonAsync(Guid organizationId, Guid commandId, string reasonCode, CancellationToken cancellationToken)
     {
         try
         {
-            await authority.AbandonCommandAsync(commandId, new AbandonOrganizationCatalogCommandRequest(organizationId, reasonCode), cancellationToken).ConfigureAwait(false);
+            return await authority.AbandonCommandAsync(commandId, new AbandonOrganizationCatalogCommandRequest(organizationId, reasonCode), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {
+            return null;
         }
         catch (HttpRequestException)
         {
+            return null;
         }
     }
 

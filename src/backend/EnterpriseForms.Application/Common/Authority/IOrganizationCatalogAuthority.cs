@@ -80,6 +80,13 @@ public static class OrganizationCatalogCommandKinds
     public const string ListConfigurationUpdate = "LIST_CONFIGURATION_UPDATE";
     public const string ListDependencyUpdate = "LIST_DEPENDENCY_UPDATE";
     public const string OptionAffinityUpdate = "OPTION_AFFINITY_UPDATE";
+
+    /// <summary>
+    /// Not submittable by the business: the Authority's operator reconciliation (m13; step-up and two approvers) re-registers a
+    /// RecoveryBlocked head from its own committed body as a new Committed revision of a command of this kind; the business then rebuilds
+    /// the head's rows from that body (<c>GetHeadBodyAsync</c>), verifies them against the committed digest and finalizes.
+    /// </summary>
+    public const string Reconciliation = "RECONCILIATION";
 }
 
 /// <summary>Error codes of the catalogue head protocol (Authority codes plus the business-only ones).</summary>

@@ -43,16 +43,81 @@ public sealed class FormReadability(IAuthorizationAuthorityClient authority)
         return Direct(state.Designers) ? FormReadAccess.Design : Direct(state.FormUsers) ? FormReadAccess.CreateRecordOnly : FormReadAccess.None;
     }
 
-    /// <summary>The access of each form (bounded by the caller's list; one Authority call per form).</summary>
+    /// <summary>
+    /// The access of each form, in ONE batch per request (review M-4): the Authority offers no batched form-access read, so the per-form reads
+    /// run concurrently (at most <see cref="MaximumConcurrentReads"/> at a time) and a handler asks once for the union of the forms it needs
+    /// (stated residual: one Authority round trip per form, in parallel). Duplicates are read once.
+    /// </summary>
     public async Task<Dictionary<Guid, FormReadAccess>> GetManyAsync(RequestContext context, IEnumerable<Guid> formDefinitionIds, CancellationToken cancellationToken)
     {
-        var result = new Dictionary<Guid, FormReadAccess>();
-        foreach (var id in formDefinitionIds.Distinct())
+        ArgumentNullException.ThrowIfNull(formDefinitionIds);
+        var ids = formDefinitionIds.Distinct().ToList();
+        var result = new System.Collections.Concurrent.ConcurrentDictionary<Guid, FormReadAccess>();
+        await Parallel.ForEachAsync(ids, new ParallelOptions { MaxDegreeOfParallelism = MaximumConcurrentReads, CancellationToken = cancellationToken }, async (id, token) =>
+            result[id] = await GetAsync(context, id, token).ConfigureAwait(false)).ConfigureAwait(false);
+        return new Dictionary<Guid, FormReadAccess>(result);
+    }
+
+    /// <summary>The bound on concurrent Authority form-access reads of one request.</summary>
+    public const int MaximumConcurrentReads = 8;
+
+    /// <summary>
+    /// Security review m-3 (OD-C14b-9 (a), same timing class): when a request names a form or option that does not exist, one Authority read
+    /// is still made (for a random id, answered like an unreadable form), so a nonexistent id and an existing unreadable one cost the same.
+    /// </summary>
+    public Task EqualizeTimingAsync(RequestContext context, CancellationToken cancellationToken) => GetAsync(context, Guid.CreateVersion7(), cancellationToken);
+
+    /// <summary>
+    /// Security review m-1: option id → the label of the CURRENT PUBLISHED version's option snapshot (what a create_record-only caller may see;
+    /// a designer's unpublished rename is never shown). Empty when the layout cannot be read.
+    /// </summary>
+    public static Dictionary<Guid, string> PublishedOptionLabels(PublishedOptionForm? form)
+    {
+        if (form is null)
         {
-            result[id] = await GetAsync(context, id, cancellationToken).ConfigureAwait(false);
+            return [];
         }
 
-        return result;
+        try
+        {
+            return FormLayoutCodec.Parse(form.LayoutJson).Sections.SelectMany(s => s.Elements).SelectMany(e => e.Options ?? []).GroupBy(o => o.FieldOptionId).ToDictionary(g => g.Key, g => g.First().Label);
+        }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or BusinessException or ArgumentException or InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Security review M-1 (invariant 5, §3.8): the live options of the forms the caller may read — every live option with <c>design</c>,
+    /// only the current published version's options with <c>create_record</c> only, nothing of a form the caller cannot read. Impact counts
+    /// (form bindings, bound fields) are computed only over these.
+    /// </summary>
+    public static IEnumerable<CatalogFieldOptionFact> ReadableOptions(IEnumerable<PublishedOptionForm> forms, IReadOnlyDictionary<Guid, FormReadAccess> access)
+    {
+        ArgumentNullException.ThrowIfNull(forms);
+        ArgumentNullException.ThrowIfNull(access);
+        foreach (var form in forms)
+        {
+            switch (access.GetValueOrDefault(form.FormDefinitionId))
+            {
+                case FormReadAccess.Design:
+                    foreach (var option in form.LiveOptions)
+                    {
+                        yield return option;
+                    }
+
+                    break;
+                case FormReadAccess.CreateRecordOnly:
+                    var published = PublishedOptionIds(form);
+                    foreach (var option in form.LiveOptions.Where(o => published.Contains(o.FieldOptionId)))
+                    {
+                        yield return option;
+                    }
+
+                    break;
+            }
+        }
     }
 
     /// <summary>Field id → the current published version's source-language label (empty when the layout cannot be read).</summary>

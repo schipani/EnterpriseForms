@@ -136,6 +136,18 @@ public sealed class VerifiedRecordReader(IBusinessStore store, IAuthorizationAut
         return availabilitySource is null ? Task.FromResult(OptionAvailability.DesignerOnly) : availabilitySource.GetAsync(context, cancellationToken);
     }
 
+    /// <summary>
+    /// Review M-4 (PB-09): a read of a record whose form has no option field needs no organization catalogue state (no status to report, nothing
+    /// to fence): the catalogue heads and rows are not loaded at all. Forms with option fields resolve as <see cref="AvailabilityAsync(RequestContext, CancellationToken)"/>.
+    /// </summary>
+    public Task<OptionAvailability> AvailabilityForReadAsync(RequestContext context, IReadOnlyList<FieldDefinition> fields, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        return fields.Any(f => f.FieldDataType == FieldDataTypes.Option)
+            ? AvailabilityAsync(context, cancellationToken)
+            : Task.FromResult(OptionAvailability.DesignerOnly);
+    }
+
     /// <summary>Verified read; the layout is the edit layout for <see cref="ProtectedAction.Edit"/> and the view layout otherwise (Phase C9).</summary>
     public Task<VerifiedRecord> ReadAsync(RequestContext context, Guid formRecordId, ProtectedAction action, CancellationToken cancellationToken) =>
         ReadCoreAsync(context, formRecordId, action, action == ProtectedAction.Edit ? RecordLayoutPurpose.Edit : RecordLayoutPurpose.View, null, cancellationToken);

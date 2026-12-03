@@ -6053,6 +6053,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("list_option_dependency_id");
 
+                    b.Property<Guid?>("CanonicalListOptionDependencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_list_option_dependency_id");
+
                     b.Property<Guid>("ChildOptionListItemId")
                         .HasColumnType("uuid")
                         .HasColumnName("child_option_list_item_id");
@@ -7192,6 +7196,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("affinity_revision");
 
+                    b.Property<Guid?>("CanonicalOptionGeographicAffinityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_option_geographic_affinity_id");
+
                     b.Property<string>("CatalogTypeKey")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -7770,6 +7778,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("organization_list_configuration_id");
+
+                    b.Property<Guid?>("CanonicalOrganizationListConfigurationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_organization_list_configuration_id");
 
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uuid")
@@ -22330,6 +22342,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_list_option_dependencies_tenant");
                 });
 
@@ -22404,6 +22417,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_option_geographic_affinities_tenant");
 
                     b.HasOne("EnterpriseForms.Domain.Features.Organizations.ReferenceCatalog.CatalogTimeZone", null)
@@ -22428,7 +22442,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_catalog_changes_tenant");
                 });
@@ -22498,7 +22512,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_catalog_option_policies_tenant");
 
@@ -22533,7 +22547,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_list_configurations_tenant");
 
@@ -22675,7 +22689,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_setting_candidates_tenant");
                 });

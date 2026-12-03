@@ -3,7 +3,6 @@ using EnterpriseForms.Application.Common.Persistence;
 using EnterpriseForms.Application.Features.Audit;
 using EnterpriseForms.Application.Features.Organizations;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions;
-using EnterpriseForms.Application.Features.Organizations.Catalogues.State;
 using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Organizations;
@@ -22,7 +21,7 @@ namespace EnterpriseForms.Application.Features.UserPreferences;
 /// fenced; the saved value is then simply a held disabled value (shown as such, blocking the next save). Reads return each stored Explicit
 /// value's <c>availabilityStatus</c> (omitted for a type that cannot be verified); the stored value is never changed.
 /// </summary>
-public sealed class PreferenceHandlers(IBusinessStore store, OrganizationCatalogStateProvider stateProvider, TimeProvider clock)
+public sealed class PreferenceHandlers(IBusinessStore store, IOrganizationCatalogAvailabilityProvider stateProvider, TimeProvider clock)
 {
     private static readonly string[] Modes = ["OrganizationDefault", "BrowserDefault", "Explicit"];
 
@@ -134,12 +133,12 @@ public sealed class PreferenceHandlers(IBusinessStore store, OrganizationCatalog
     }
 
     /// <summary>Unknown keys keep their pre-C14b codes; a known but disabled value is PREFERENCE_VALUE_DISABLED naming every such setting.</summary>
-    private static void ValidateExplicitValues(UpdateUserPreferencesRequest request, OrganizationCatalogState state)
+    private static void ValidateExplicitValues(UpdateUserPreferencesRequest request, IOrganizationCatalogState state)
     {
         var disabled = new List<string>();
         foreach (var (type, value, fieldKey, code) in Explicit(request))
         {
-            if (state.Reference?.FindByKey(type, value) is null)
+            if (!state.IsKnownReferenceKey(type, value))
             {
                 throw new BusinessException(code, 422, "the explicit value is not in the catalogue");
             }

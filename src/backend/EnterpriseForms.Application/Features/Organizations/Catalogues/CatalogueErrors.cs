@@ -30,6 +30,25 @@ public static class CatalogueErrors
 
     public static BusinessException HeadRevisionStale() => new("PRECONDITION_FAILED", 412, "the catalogue was changed by someone else; reload");
 
+    /// <summary>Review minor: an Authority outage is not an integrity failure (no incident; retryable).</summary>
+    public static BusinessException AuthorityUnavailable() =>
+        new("AUTHORITY_UNAVAILABLE", 503, "the authorization authority is unavailable; nothing was changed or served; retry shortly");
+
+    /// <summary>The organization's catalogues are not ready yet (for example a new organization whose rows are still being materialized).</summary>
+    public static BusinessException AuthorityNotReady() =>
+        new("AUTHORITY_NOT_READY", 503, "the organization's catalogues are being set up; retry shortly");
+
+    /// <summary>
+    /// Review B-2: the Authority commit's outcome could not be read back. The change is left as it is (never abandoned locally); the recovery
+    /// reconciler resolves it from the Authority's command state. Retryable: an identical retry replays the outcome once it is known.
+    /// </summary>
+    public static BusinessException CommitOutcomeUnknown() =>
+        new("AUTHORITY_UNAVAILABLE", 503, "the outcome of the catalogue change is not known yet; retry the identical request shortly");
+
+    /// <summary>Review M-1: the same Idempotency-Key was used for a different request (not retryable with this key).</summary>
+    public static BusinessException IdempotencyConflict() =>
+        new("IDEMPOTENCY_CONFLICT", 409, "this idempotency key was already used for a different catalogue change");
+
     /// <summary>
     /// Maps an Authority refusal of a catalogue command to the business code. Unknown codes keep the Authority's status class; never a
     /// success. A lost response is the caller's concern (it reads the command state).
@@ -49,10 +68,14 @@ public static class CatalogueErrors
             AuthorityCodes.FallbackLanguageRequired => new(Codes.FallbackLanguageRequired, 422, "English is the translation fallback and stays enabled"),
             AuthorityCodes.DependencyCycle => new(Codes.DependencyCycle, 422, "the dependencies would form a cycle"),
             AuthorityCodes.NoChange => new(Codes.CatalogNoChange, 422, "the change does not change anything"),
+            "IDEMPOTENCY_CONFLICT" => IdempotencyConflict(),
+            "AUTHORITY_NOT_READY" => AuthorityNotReady(),
+            "AUTHORITY_UNAVAILABLE" => AuthorityUnavailable(),
             _ when exception.HttpStatusCode == 403 => Forbidden(),
             _ when exception.HttpStatusCode is 409 => PolicyPending(headKey ?? "UNKNOWN"),
-            _ when exception.HttpStatusCode is >= 400 and < 500 => new BusinessException("INVALID_REQUEST", 422, "the Authority refused the catalogue change") { Reason = ErrorReason.Of("CATALOG_COMMAND_REFUSED") },
-            _ => IntegrityUnverified(headKey ?? "UNKNOWN"),
+            _ when exception.HttpStatusCode is >= 400 and < 500 and not 408 => new BusinessException("INVALID_REQUEST", 422, "the Authority refused the catalogue change") { Reason = ErrorReason.Of("CATALOG_COMMAND_REFUSED") },
+            // Review minor: an outage (5xx, timeout, unreachable) is AUTHORITY_UNAVAILABLE, never CATALOG_INTEGRITY_UNVERIFIED.
+            _ => AuthorityUnavailable(),
         };
     }
 }
