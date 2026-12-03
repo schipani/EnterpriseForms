@@ -50,6 +50,18 @@ public sealed class CatalogueRecoveryService(
     /// <summary>Committed commands without a usable change record whose block the Authority kept as is (previous digest): never retried.</summary>
     private readonly ConcurrentDictionary<Guid, byte> settledWithoutRecord = new();
 
+    /// <summary>
+    /// PD-1 (§3.7.4): how many consecutive recovery passes may fail to switch one committed change with an unexpected (deterministic) store
+    /// error before recovery blocks it (reason <see cref="SwitchFailedReason"/>). Retryable store failures (a concurrent writer, a transient
+    /// outage) are not counted. Counted per process: a restarted worker gets the same bound again, so the loop is always bounded.
+    /// </summary>
+    public const int MaximumSwitchFailures = 3;
+
+    /// <summary>PD-1: the block reason for a committed change whose switch fails deterministically (the Authority blocks even on the previous digest).</summary>
+    public const string SwitchFailedReason = "SWITCH_FAILED";
+
+    private readonly ConcurrentDictionary<Guid, int> switchFailures = new();
+
     public async Task<CatalogueRecoveryReport> RunOnceAsync(CancellationToken cancellationToken)
     {
         var reference = await referenceProvider.GetAsync(cancellationToken).ConfigureAwait(false);
@@ -197,7 +209,25 @@ public sealed class CatalogueRecoveryService(
 
         // Not switched (Staged, or marked RecoveryBlocked locally while the Authority block did not arrive): the executor's switch verifies
         // the switched rows against the committed digests before committing, and blocks (RecoveryBlocked) when they do not reproduce them.
-        var switched = await executor.SwitchAsync(null, commandId, command, reference, [], cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<CatalogPolicyDigestEntry>? switched;
+        try
+        {
+            switched = await executor.SwitchAsync(null, commandId, command, reference, [], cancellationToken).ConfigureAwait(false);
+            switchFailures.TryRemove(commandId, out _);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not CatalogueStoreRetryableException)
+        {
+            // PD-1: an unexpected store failure of the switch (deterministic: retrying every pass would loop forever while every later command
+            // on the head is refused as pending). Bounded: after MaximumSwitchFailures passes the change is blocked with an incident.
+            var failures = switchFailures.AddOrUpdate(commandId, 1, (_, count) => count + 1);
+            if (failures < MaximumSwitchFailures)
+            {
+                throw;
+            }
+
+            return await BlockSwitchFailureAsync(organizationId, command, rows, reference, ex, report, cancellationToken).ConfigureAwait(false);
+        }
+
         if (switched is null)
         {
             return report with { Blocked = report.Blocked + 1 };
@@ -269,6 +299,32 @@ public sealed class CatalogueRecoveryService(
             settledWithoutRecord.TryAdd(commandId, 0);
         }
 
+        return report with { Blocked = report.Blocked + 1 };
+    }
+
+    /// <summary>
+    /// PD-1 (§3.7.4, §3.7.5): blocks a committed change whose switch failed deterministically: the Authority blocks the command and its heads
+    /// (RecoveryBlocked, journalled on its audit stream with a security alert — the independent intake), the local change is marked
+    /// RecoveryBlocked, and a nonsensitive business incident is recorded. Never repaired, never re-signed; the operator reconciliation path
+    /// rebuilds the rows from the Authority's journaled body. Should the Authority keep the command as is, it is not retried by this process.
+    /// </summary>
+    private async Task<CatalogueRecoveryReport> BlockSwitchFailureAsync(Guid organizationId, AuthorityCatalogCommand command, OrganizationCatalogRows rows, ReferenceCatalogSnapshot reference, Exception failure, CatalogueRecoveryReport report, CancellationToken cancellationToken)
+    {
+        var commandId = command.OrganizationCatalogCommandId;
+        await executor.RecordStoreFailureAsync(organizationId, null, CatalogueCommandExecutor.SwitchFailedCode, command.MovedHeads.Count > 0 ? command.MovedHeads[0].CatalogTypeKey : "UNKNOWN", failure, CancellationToken.None).ConfigureAwait(false);
+        var after = await authority.BlockCommandAsync(commandId, new BlockOrganizationCatalogCommandRequest(organizationId, SwitchFailedReason, Observed(command, rows, reference)), cancellationToken).ConfigureAwait(false);
+        if (after.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
+        {
+            await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+            await scope.MarkRecoveryBlockedAsync(organizationId, commandId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            settledWithoutRecord.TryAdd(commandId, 0);
+        }
+
+        switchFailures.TryRemove(commandId, out _);
         return report with { Blocked = report.Blocked + 1 };
     }
 

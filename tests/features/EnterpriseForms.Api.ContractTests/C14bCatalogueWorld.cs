@@ -41,7 +41,7 @@ internal sealed class C14bCatalogueWorld
         Authority = new MemoryCatalogAuthority(this);
         Reference = new ReferenceCatalogSnapshotProvider(Store, Clock);
         StateProvider = new OrganizationCatalogStateProvider(Authority, Store, Reference, Incidents);
-        Executor = new CatalogueCommandExecutor(Authority, Store, StateProvider, Clock);
+        Executor = new CatalogueCommandExecutor(Authority, Store, StateProvider, Incidents, Clock);
         Permissions = C14bStubs.Create<IAuthorizationAuthorityClient>(AuthorityClient);
         Readability = new FormReadability(Permissions);
         Lookups = new CatalogueLookupHandlers(StateProvider, Clock, Permissions);
@@ -223,8 +223,17 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
     /// <summary>A mutation applied to the loaded reference data (simulates a hostile BusinessDb edit of global rows).</summary>
     public Func<ReferenceCatalogData, ReferenceCatalogData>? ReferenceTamper { get; set; }
 
-    /// <summary>Throws once at the switch (simulates a crash after the Authority commit and before the business switch).</summary>
+    /// <summary>
+    /// Throws once at the switch (simulates a crash after the Authority commit and before the business switch). A lost connection is a
+    /// retryable store failure (PD-1: the store translates it), so it surfaces as the committed change still being applied.
+    /// </summary>
     public bool CrashAtNextSwitch { get; set; }
+
+    /// <summary>PD-1: the next N switches fail with a deterministic (non-retryable) store error, as a constraint violation would.</summary>
+    public int FailNextSwitches { get; set; }
+
+    /// <summary>PD-1: the next staging throws this exception (once).</summary>
+    public Exception? FailNextStagingWith { get; set; }
 
     /// <summary>When set, staging for this organization throws (simulates a missing tenant row / foreign key failure).</summary>
     public Guid? FailStagingFor { get; set; }
@@ -343,6 +352,12 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
                 throw new InvalidOperationException("simulated foreign key failure (tenant row not projected)");
             }
 
+            if (store.FailNextStagingWith is { } failure)
+            {
+                store.FailNextStagingWith = null;
+                throw failure;
+            }
+
             if (work.Changes.Any(c => c.OrganizationCatalogChangeId == change.OrganizationCatalogChangeId)
                 || work.Configurations.Any(c => rows.ListConfigurations.Any(r => r.OrganizationListConfigurationId == c.OrganizationListConfigurationId))
                 || work.Dependencies.Any(c => rows.Dependencies.Any(r => r.ListOptionDependencyId == c.ListOptionDependencyId))
@@ -389,20 +404,23 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
             if (store.CrashAtNextSwitch)
             {
                 store.CrashAtNextSwitch = false;
-                throw new InvalidOperationException("simulated crash at the switch");
+                throw new CatalogueStoreRetryableException("SIMULATED_CRASH", false);
             }
 
-            foreach (var r in work.Policies.Cast<ICatalogRowVersion>().Concat(work.Configurations).Concat(work.Dependencies).Concat(work.Affinities))
+            if (store.FailNextSwitches > 0)
             {
-                if (r.RowVersionStateName == CatalogRowVersionStates.Staged && r.StagedByOrganizationCatalogChangeId == id)
-                {
-                    r.RowVersionStateName = CatalogRowVersionStates.Effective;
-                }
-                else if (r.RowVersionStateName == CatalogRowVersionStates.Effective && r.RetiredByOrganizationCatalogChangeId == id)
-                {
-                    r.RowVersionStateName = CatalogRowVersionStates.Superseded;
-                }
+                store.FailNextSwitches--;
+                throw new InvalidOperationException("simulated deterministic store failure at the switch");
             }
+
+            // PD-1: as the PostgreSQL adapter — supersede and flush first, then activate.
+            var rows = work.Policies.Cast<ICatalogRowVersion>().Concat(work.Configurations).Concat(work.Dependencies).Concat(work.Affinities).ToList();
+            if (CatalogRowVersions.SupersedeRetired(rows, id) > 0)
+            {
+                CheckUniqueness();
+            }
+
+            CatalogRowVersions.ActivateStaged(rows, id, now);
 
             if (work.Candidates.FirstOrDefault(c => c.OrganizationCatalogChangeId == id && c.CandidateStateName == OrganizationSettingCandidateStates.Staged) is { } candidate)
             {
@@ -478,13 +496,56 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
 
         public void AddAuditEvent(AuditEvent auditEvent) => work.Audit.Add(auditEvent);
 
-        public Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task FlushAsync(CancellationToken cancellationToken)
+        {
+            CheckUniqueness();
+            return Task.CompletedTask;
+        }
 
         public Task CommitAsync(CancellationToken cancellationToken)
         {
+            CheckUniqueness();
             world.State = work;
             return Task.CompletedTask;
         }
+
+        /// <summary>
+        /// PD-1: the partial unique indexes <c>uq_*_effective</c> and <c>uq_*_staged</c> on the natural key, checked per statement as PostgreSQL
+        /// does. Within one flush the statement order is arbitrary (EF ignores filtered indexes when ordering its UPDATEs), so a row entering
+        /// Effective (or Staged) collides with another row of the same natural key that holds that state now OR held it at the previous flush —
+        /// the worst-case order. A switch that activates a replacement in the same flush as it supersedes the row it replaces fails here.
+        /// </summary>
+        private void CheckUniqueness()
+        {
+            var rows = NaturalRows(work).ToList();
+            foreach (var entered in rows.Where(r => r.Row.RowVersionStateName is CatalogRowVersionStates.Effective or CatalogRowVersionStates.Staged
+                         && (!flushed.TryGetValue((r.Table, r.Id), out var before) || before != r.Row.RowVersionStateName)))
+            {
+                var state = entered.Row.RowVersionStateName;
+                if (rows.Any(o => o.Id != entered.Id && o.Table == entered.Table && o.Key == entered.Key
+                        && (o.Row.RowVersionStateName == state || (flushed.TryGetValue((o.Table, o.Id), out var held) && held == state))))
+                {
+                    throw new InvalidOperationException($"simulated unique violation uq_{entered.Table}_{state.ToLowerInvariant()}");
+                }
+            }
+
+            flushed = Snapshot(work);
+        }
+
+        /// <summary>The row states at the previous flush (scope start: the committed state), by table and row id.</summary>
+        private Dictionary<(string Table, Guid Id), string> flushed = Snapshot(world.State);
+
+        private static Dictionary<(string Table, Guid Id), string> Snapshot(CatalogueState state) =>
+            NaturalRows(state).GroupBy(r => (r.Table, r.Id)).ToDictionary(g => g.Key, g => g.First().Row.RowVersionStateName);
+
+        private static string Reference(ICatalogTypedReference r) =>
+            $"{r.CatalogTypeKey}|{r.GeographicRegionId}|{r.CountryId}|{r.AdministrativeDivisionId}|{r.TimeZoneCatalogId}|{r.SupportedLanguageId}|{r.DateFormatPresetId}|{r.NumberFormatPresetId}|{r.OptionListItemId}|{r.FieldOptionId}";
+
+        private static IEnumerable<(string Table, Guid Id, string Key, ICatalogRowVersion Row)> NaturalRows(CatalogueState state) =>
+            state.Policies.Select(p => ("organization_catalog_option_policies", p.OrganizationCatalogOptionPolicyId, $"{p.TenantId}|{Reference(p)}", (ICatalogRowVersion)p))
+                .Concat(state.Configurations.Select(c => ("organization_list_configurations", c.OrganizationListConfigurationId, $"{c.TenantId}|{c.OptionListId}", (ICatalogRowVersion)c)))
+                .Concat(state.Dependencies.Select(d => ("list_option_dependencies", d.ListOptionDependencyId, $"{d.TenantId}|{d.ParentOptionListItemId}|{d.ChildOptionListItemId}", (ICatalogRowVersion)d)))
+                .Concat(state.Affinities.Select(a => ("option_geographic_affinities", a.OptionGeographicAffinityId, $"{a.TenantId}|{Reference(a)}|{a.AffinityCountryId}|{a.AffinityGeographicRegionId}", (ICatalogRowVersion)a)));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -791,7 +852,7 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
         // As the Authority (review M-2 b, c): observed digests equal to the committed or previous digest change nothing — except that with
         // reason CHANGE_RECORD_MISSING (the command can never be switched) or RECONCILIATION_UNVERIFIED (a failed operator reconciliation
         // rebuild) only the committed digest does.
-        var previousAcceptable = request.ReasonCode is not ("CHANGE_RECORD_MISSING" or "RECONCILIATION_UNVERIFIED");
+        var previousAcceptable = request.ReasonCode is not ("CHANGE_RECORD_MISSING" or "RECONCILIATION_UNVERIFIED" or "SWITCH_FAILED");
         if (command.View.MovedHeads.All(m => request.ObservedDigests.Single(o => o.CatalogTypeKey == m.CatalogTypeKey).PolicyDigestHex is var d
                 && (d == m.CandidatePolicyDigestHex || (previousAcceptable && d == m.PreviousPolicyDigestHex))))
         {

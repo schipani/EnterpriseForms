@@ -131,8 +131,10 @@ public interface IOrganizationCatalogueScope : IAsyncDisposable
     Task StageAsync(OrganizationCatalogChange change, OrganizationCatalogStagedRows rows, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The switch (CM-1): Staged rows of the change become Effective, the Effective rows it retired become Superseded, its settings candidate
-    /// is copied into <c>organization_settings</c>, and the change record becomes <c>Registered</c> (the untrusted finalize marker).
+    /// The switch (CM-1): the Effective rows the change retired become Superseded and are persisted FIRST, then its Staged rows become
+    /// Effective (PD-1: <see cref="CatalogRowVersions.SupersedeRetired"/> then <see cref="CatalogRowVersions.ActivateStaged"/>, so a
+    /// replacement with the same natural key never collides with the row it replaces), its settings candidate is copied into
+    /// <c>organization_settings</c>, and the change record becomes <c>Registered</c> (the untrusted finalize marker).
     /// </summary>
     Task SwitchAsync(Guid organizationId, Guid organizationCatalogChangeId, Guid? resolvedByUserId, DateTimeOffset now, CancellationToken cancellationToken);
 
@@ -155,6 +157,22 @@ public interface IOrganizationCatalogueScope : IAsyncDisposable
     Task FlushAsync(CancellationToken cancellationToken);
 
     Task CommitAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// PD-1 (C14b): a store failure that is expected to pass on a retry — a concurrent writer on the same rows (serialization failure, deadlock,
+/// lock timeout, an Effective row already retired by another pending change: <see cref="IsConflict"/>) or a transient connection failure.
+/// The store translates exactly these; every other store failure (a constraint violation, a schema refusal) propagates unchanged and is
+/// treated as an unexpected, deterministic failure: never reported to the client as <c>CATALOG_POLICY_PENDING</c>.
+/// </summary>
+public sealed class CatalogueStoreRetryableException(string reasonCode, bool isConflict, Exception? inner = null)
+    : Exception("catalogue store failure (retryable): " + reasonCode, inner)
+{
+    /// <summary>A stable nonsensitive code (no values, no constraint detail).</summary>
+    public string ReasonCode { get; } = reasonCode;
+
+    /// <summary>True for a concurrent writer on the same rows; false for a transient store or connection failure.</summary>
+    public bool IsConflict { get; } = isConflict;
 }
 
 /// <summary>The rows a change stages, plus the Effective rows (by id) it retires.</summary>

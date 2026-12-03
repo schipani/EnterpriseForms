@@ -56,6 +56,7 @@ public sealed class OrganizationCatalogChangeRecordMissingBlockTests
     [Theory]
     [InlineData(OrganizationCatalogService.ChangeRecordMissingReason)]
     [InlineData(OrganizationCatalogService.ReconciliationUnverifiedReason)]
+    [InlineData(OrganizationCatalogService.SwitchFailedReason)]
     public async Task APreviousDigestWithAMissingChangeRecordOrAFailedReconciliationBlocksTheCommandAndJournalsTheIncident(string reason)
     {
         var command = await CommittedTimeZoneCommandAsync();
@@ -97,6 +98,7 @@ public sealed class OrganizationCatalogChangeRecordMissingBlockTests
     [Theory]
     [InlineData(OrganizationCatalogService.ChangeRecordMissingReason)]
     [InlineData(OrganizationCatalogService.ReconciliationUnverifiedReason)]
+    [InlineData(OrganizationCatalogService.SwitchFailedReason)]
     public async Task RowsOnTheCommittedDigestChangeNothingWhateverTheReason(string reason)
     {
         // Rows reproducing the committed digest are no integrity failure, whatever the reason (the business finalizes those instead).

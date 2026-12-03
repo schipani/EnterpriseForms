@@ -63,6 +63,13 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     /// </summary>
     public const string ReconciliationUnverifiedReason = "RECONCILIATION_UNVERIFIED";
 
+    /// <summary>
+    /// C14b PD-1: the block reason the business recovery sends when the switch of a Committed command failed deterministically for a bounded
+    /// number of recovery passes (an unexpected store error). Its rows still show the previous digest because the switch never committed:
+    /// no benign race, the block is applied (design §3.7.4: a committed change is never undone; the operator reconciliation path follows).
+    /// </summary>
+    public const string SwitchFailedReason = "SWITCH_FAILED";
+
     /// <summary>Testing-only crash point after the commit transaction (fault injection; no-op elsewhere).</summary>
     public const string CrashAfterCommandCommit = FaultNames.CrashAfterCatalogCommandCommit;
 
@@ -478,8 +485,9 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     /// <summary>
     /// A Committed command whose switched rows verify against neither the committed nor the previous digest (CM-1): the command and its heads
     /// become RecoveryBlocked (fail closed; operator recovery, m13). With reason <see cref="ChangeRecordMissingReason"/> or
-    /// <see cref="ReconciliationUnverifiedReason"/> the previous digest is not acceptable either (the command can never be switched without
-    /// its change record; a failed reconciliation rebuild is no race). Idempotent.
+    /// <see cref="ReconciliationUnverifiedReason"/> or <see cref="SwitchFailedReason"/> the previous digest is not acceptable either (the
+    /// command can never be switched without its change record; a failed reconciliation rebuild or a switch that keeps failing is no race).
+    /// Idempotent.
     /// </summary>
     public async Task<OrganizationCatalogCommandView> BlockAsync(Guid commandId, BlockOrganizationCatalogCommandRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
@@ -509,9 +517,10 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         // Review M-2 (b, c): rows reproducing the committed or the previous digest are not an integrity failure (a switch that raced with
         // the read): nothing changes. Only a digest matching neither blocks the command. Exceptions: CHANGE_RECORD_MISSING (the command's
         // change record is gone, so it can never be switched) and RECONCILIATION_UNVERIFIED (the rows rebuilt for an operator reconciliation
-        // did not verify): rows on the previous digest are then the unswitched state of a command stuck Committed, not a race, and only rows
-        // reproducing the committed digest leave it unchanged.
-        var previousAcceptable = request.ReasonCode is not (ChangeRecordMissingReason or ReconciliationUnverifiedReason);
+        // did not verify) and SWITCH_FAILED (C14b PD-1: the business switch failed deterministically for a bounded number of recovery passes):
+        // rows on the previous digest are then the unswitched state of a command stuck Committed, not a race, and only rows reproducing the
+        // committed digest leave it unchanged.
+        var previousAcceptable = request.ReasonCode is not (ChangeRecordMissingReason or ReconciliationUnverifiedReason or SwitchFailedReason);
         if (moved.All(m => observed.Single(o => o.CatalogTypeKey == m.Revision.CatalogTypeKey).PolicyDigestHex is var digest
                            && (digest == Convert.ToHexStringLower(m.Head.CommittedPolicyDigest)
                                || (previousAcceptable && m.Head.PreviousPolicyDigest is { } previous && digest == Convert.ToHexStringLower(previous)))))

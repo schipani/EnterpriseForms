@@ -34,6 +34,17 @@ public static class CatalogueErrors
     public static BusinessException AuthorityUnavailable() =>
         new("AUTHORITY_UNAVAILABLE", 503, "the authorization authority is unavailable; nothing was changed or served; retry shortly");
 
+    /// <summary>PD-1: a transient business store failure while staging a change (nothing took effect; retryable).</summary>
+    public static BusinessException StoreUnavailable() =>
+        new("STORE_UNAVAILABLE", 503, "business store unavailable");
+
+    /// <summary>
+    /// PD-1: an unexpected (deterministic) business store failure of a catalogue command. A server failure with a nonsensitive incident,
+    /// never <c>CATALOG_POLICY_PENDING</c>; the existing unhandled-failure code and a fixed detail (no constraint names or values).
+    /// </summary>
+    public static BusinessException StoreFailure() =>
+        new("INTERNAL_ERROR", 500, "the request could not be processed");
+
     /// <summary>The organization's catalogues are not ready yet (for example a new organization whose rows are still being materialized).</summary>
     public static BusinessException AuthorityNotReady() =>
         new("AUTHORITY_NOT_READY", 503, "the organization's catalogues are being set up; retry shortly");

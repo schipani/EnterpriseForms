@@ -6,8 +6,10 @@ using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Ports;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Reference;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.State;
+using EnterpriseForms.Application.Features.SecurityOperations.Incidents;
 using EnterpriseForms.Domain.Features.Audit;
 using EnterpriseForms.Domain.Features.Organizations;
+using EnterpriseForms.Domain.Features.SecurityOperations;
 using EnterpriseForms.Integrity.Catalogs;
 
 namespace EnterpriseForms.Application.Features.Organizations.Catalogues.Commands;
@@ -54,9 +56,30 @@ public sealed class CatalogueCommandExecutor(
     IOrganizationCatalogAuthority authority,
     IOrganizationCatalogueStore store,
     OrganizationCatalogStateProvider stateProvider,
+    ISecurityIncidentRecorder incidents,
     TimeProvider clock)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The detection source of the PD-1 store-failure incidents (nonsensitive codes only).</summary>
+    public const string StoreFailureDetectionSource = "CatalogueCommandStore";
+
+    /// <summary>PD-1 incident code prefix: staging a change failed with an unexpected (deterministic) store error; nothing took effect.</summary>
+    public const string StagingFailedCode = "CATALOG_STAGING_FAILED";
+
+    /// <summary>PD-1 incident code prefix: switching a committed change failed with an unexpected store error; recovery retries, then blocks.</summary>
+    public const string SwitchFailedCode = "CATALOG_SWITCH_FAILED";
+
+    /// <summary>
+    /// PD-1: records a nonsensitive incident (organization, head key, exception type; never values, constraint details or messages) for an
+    /// unexpected store failure. The recorder never throws.
+    /// </summary>
+    public Task RecordStoreFailureAsync(Guid organizationId, Guid? observerUserId, string code, string headKey, Exception exception, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return incidents.RecordAsync(new SecurityIncidentObservation(organizationId, observerUserId, Guid.CreateVersion7(), SecurityIncidentTypes.OperationalVerificationFailure, null,
+            StoreFailureDetectionSource, SecurityIncidentClassifier.SanitizeCode($"{code}:{headKey}:{exception.GetType().Name}")), cancellationToken);
+    }
 
     /// <summary>The idempotency digest stored with the change: the caller, organization, key and canonical request are bound together.</summary>
     public static string IdempotencyDigest(Guid organizationId, Guid userId, string idempotencyKey, string requestDigest) =>
@@ -274,12 +297,21 @@ public sealed class CatalogueCommandExecutor(
             await scope.StageAsync(change, plan.Rows, cancellationToken).ConfigureAwait(false);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
+        catch (CatalogueStoreRetryableException ex)
         {
             // Nothing was staged (the transaction failed). The Prepared command never took effect: abandon it (best effort; an identical retry
-            // replays it while it is unexpired, and an orphan expires at the Authority).
+            // replays it while it is unexpired, and an orphan expires at the Authority). PD-1: only a genuine conflict (a concurrent writer, a
+            // row held by another pending change) is CATALOG_POLICY_PENDING; a transient store failure is STORE_UNAVAILABLE.
             await TryAbandonAsync(context.OrganizationId, changeId, "STAGING_FAILED", cancellationToken).ConfigureAwait(false);
-            throw CatalogueErrors.PolicyPending(prepared.MovedHeads.Count > 0 ? prepared.MovedHeads[0].CatalogTypeKey : "UNKNOWN");
+            throw ex.IsConflict ? CatalogueErrors.PolicyPending(FirstMoved(prepared)) : CatalogueErrors.StoreUnavailable();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
+        {
+            // PD-1: an unexpected (deterministic) store failure is a server failure with a nonsensitive incident, never a pending change
+            // (which hid the cause and told the client to retry forever). Nothing took effect: the Prepared command is abandoned.
+            await TryAbandonAsync(context.OrganizationId, changeId, "STAGING_FAILED", cancellationToken).ConfigureAwait(false);
+            await RecordStoreFailureAsync(context.OrganizationId, context.LocalUserId, StagingFailedCode, FirstMoved(prepared), ex, CancellationToken.None).ConfigureAwait(false);
+            throw CatalogueErrors.StoreFailure();
         }
 
         if (!await StagedMatchesAsync(context.OrganizationId, changeId, prepared.MovedHeads.ToDictionary(h => h.CatalogTypeKey, h => h.CandidatePolicyDigestHex, StringComparer.Ordinal), state.Reference!, cancellationToken).ConfigureAwait(false))
@@ -304,14 +336,25 @@ public sealed class CatalogueCommandExecutor(
         {
             observed = await SwitchAsync(context, change.OrganizationCatalogChangeId, committed, state.Reference!, plan.AuditEntries, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
+        catch (CatalogueStoreRetryableException)
         {
-            // Review minor 11: the worker switched the same committed change concurrently (repeatable-read conflict) or the switch failed:
-            // the change is committed; recovery (or that concurrent switch) completes it. Retryable; the identical request then replays.
-            // Not a refusal (the change took effect): never audited as Denied.
+            // Review minor 11: the worker switched the same committed change concurrently (repeatable-read conflict) or the store was briefly
+            // unavailable: the change is committed; recovery (or that concurrent switch) completes it — it genuinely is still being applied.
+            // Retryable; the identical request then replays. Not a refusal (the change took effect): never audited as Denied.
             var pending = CatalogueErrors.PolicyPending(committed.MovedHeads[0].CatalogTypeKey);
             pending.Data[RefusalAuditedKey] = true;
             throw pending;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
+        {
+            // PD-1: an unexpected store failure of the switch (for example a constraint violation) is a server failure with a nonsensitive
+            // incident — never CATALOG_POLICY_PENDING, which hid the cause while the head stayed wedged. The change is committed at the
+            // Authority and stays Staged locally: the recovery reconciler retries the switch a bounded number of times and then blocks it
+            // (RecoveryBlocked, reason SWITCH_FAILED), so it is never silently wedged.
+            await RecordStoreFailureAsync(context.OrganizationId, context.LocalUserId, SwitchFailedCode, committed.MovedHeads[0].CatalogTypeKey, ex, CancellationToken.None).ConfigureAwait(false);
+            var failure = CatalogueErrors.StoreFailure();
+            failure.Data[RefusalAuditedKey] = true;
+            throw failure;
         }
 
         if (observed is null)
@@ -385,6 +428,8 @@ public sealed class CatalogueCommandExecutor(
                 throw CatalogueErrors.CommitOutcomeUnknown();
         }
     }
+
+    private static string FirstMoved(AuthorityCatalogCommand command) => command.MovedHeads.Count > 0 ? command.MovedHeads[0].CatalogTypeKey : "UNKNOWN";
 
     private static bool IsTransportFailure(AuthorityClientException exception) =>
         exception.HttpStatusCode is 0 or 408 or >= 500 || exception.ErrorCode is "AUTHORITY_UNAVAILABLE";
