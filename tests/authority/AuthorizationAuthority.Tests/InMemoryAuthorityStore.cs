@@ -177,6 +177,61 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public void AddDownloadAuthorization(ExportDownloadAuthorization downloadAuthorization) => owner.ExportDownloadAuthorizations.Add(downloadAuthorization);
     }
 
+    /// <summary>Phase C15: record access challenges, unlocks and attempt counters (tracked by reference; unique keys enforced on add).</summary>
+    public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge> RecordChallenges { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock> RecordUnlocks { get; } = [];
+
+    public List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt> RecordChallengeAttempts { get; } = [];
+
+    private InMemoryRecordChallengeStore? recordChallenges;
+
+    public IRecordChallengeStore RecordChallengeStore => recordChallenges ??= new InMemoryRecordChallengeStore(this);
+
+    private sealed class InMemoryRecordChallengeStore(InMemoryAuthorityStore owner) : IRecordChallengeStore
+    {
+        public Task<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge?> FindChallengeAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallenges.FirstOrDefault(c => c.OrganizationId == organizationId && c.FormRecordId == formRecordId));
+
+        public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge>> GetEnabledChallengesAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallenges.Where(c => c.OrganizationId == organizationId && c.IsChallengeEnabled && formRecordIds.Contains(c.FormRecordId)).ToList());
+
+        public Task<bool> OrganizationHasEnabledChallengesAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallenges.Any(c => c.OrganizationId == organizationId && c.IsChallengeEnabled));
+
+        public void AddChallenge(AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge challenge)
+        {
+            if (owner.RecordChallenges.Any(c => c.OrganizationId == challenge.OrganizationId && c.FormRecordId == challenge.FormRecordId))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_record_access_challenge_record");
+            }
+
+            owner.RecordChallenges.Add(challenge);
+        }
+
+        public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock>> GetUnrevokedUnlocksAsync(Guid organizationId, Guid authorityUserId, Guid authenticatedSessionId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordUnlocks.Where(u => u.OrganizationId == organizationId && u.AuthorityUserId == authorityUserId && u.AuthenticatedSessionId == authenticatedSessionId
+                && u.UnlockRevokedOn == null && formRecordIds.Contains(u.FormRecordId)).ToList());
+
+        public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock>> GetUnrevokedUnlocksOfRecordAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordUnlocks.Where(u => u.OrganizationId == organizationId && u.FormRecordId == formRecordId && u.UnlockRevokedOn == null).ToList());
+
+        public void AddUnlock(AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock unlock) => owner.RecordUnlocks.Add(unlock);
+
+        public Task<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt?> FindAttemptAsync(Guid organizationId, Guid formRecordId, string attemptScopeName, Guid? authorityUserId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallengeAttempts.FirstOrDefault(a => a.OrganizationId == organizationId && a.FormRecordId == formRecordId && a.AttemptScopeName == attemptScopeName && a.AuthorityUserId == authorityUserId));
+
+        public void AddAttempt(AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt attempt)
+        {
+            if (owner.RecordChallengeAttempts.Any(a => a.OrganizationId == attempt.OrganizationId && a.FormRecordId == attempt.FormRecordId && a.AttemptScopeName == attempt.AttemptScopeName && a.AuthorityUserId == attempt.AuthorityUserId))
+            {
+                throw new InvalidOperationException("duplicate key value violates unique constraint uq_record_challenge_attempt_scope");
+            }
+
+            owner.RecordChallengeAttempts.Add(attempt);
+        }
+    }
+
     /// <summary>Phase C14b: organization catalogue heads, commands and head bodies (tracked by reference; unique keys enforced on add).</summary>
     public List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead> CatalogHeads { get; } = [];
 
@@ -427,6 +482,8 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public IImportAuthorizationStore ImportAuthorizations => s.ImportStore;
 
         public IOrganizationCatalogStore OrganizationCatalogs => s.CatalogStore;
+
+        public IRecordChallengeStore RecordChallenges => s.RecordChallengeStore;
 
         public Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(s.Organizations.FirstOrDefault(o => o.OrganizationId == organizationId));
 

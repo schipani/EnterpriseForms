@@ -296,6 +296,12 @@ public sealed partial class ExportAuthorizationService
             failure = "AUTHORIZATION_CHANGED";
         }
 
+        // Phase C15: an export never carries a challenged record (it has no unlock session); a challenge enabled since resolution refuses.
+        if (failure is null && await AnyChallengedAsync(scope, state.OrganizationId, recordIds, cancellationToken).ConfigureAwait(false))
+        {
+            failure = RecordChallenges.RecordChallengeGate.ChallengeRequired;
+        }
+
         var fullRead = Enumerable.Range(0, recordIds.Count).ToDictionary(i => recordIds[i], i => outcomes[(i * 2) + 1] == SpiceDbCheckOutcome.Allowed);
         var heads = (await scope.GetContentHeadsAsync(state.OrganizationId, recordIds, cancellationToken).ConfigureAwait(false)).ToDictionary(h => h.FormRecordId);
         var parentEdges = (await scope.GetActiveEdgesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false))

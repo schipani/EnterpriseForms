@@ -74,6 +74,12 @@ public interface IAuthorityScope : IAsyncDisposable
     /// </summary>
     IOrganizationCatalogStore OrganizationCatalogs => throw new NotSupportedException("this scope holds no organization catalogue heads");
 
+    /// <summary>
+    /// Phase C15: the record access challenges, unlocks and attempt counters, in this scope's transaction. Scopes that hold no challenge
+    /// state do not implement it: a content release through such a scope fails closed instead of skipping the challenge gate.
+    /// </summary>
+    IRecordChallengeStore RecordChallenges => throw new NotSupportedException("this scope holds no record access challenges");
+
     /// <summary>SELECT ... FOR UPDATE on the organization state row: serializes every mutation of that organization (A6).</summary>
     Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken);
 

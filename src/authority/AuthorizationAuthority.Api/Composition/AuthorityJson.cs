@@ -31,6 +31,11 @@ public sealed class AuthorityExceptionHandler : IExceptionHandler
             case AuthorityException ex:
                 status = ex.HttpStatusCode;
                 body = new ErrorResponse(ex.ErrorCode, correlation, ex.Retryable, ex.Detail, ex.ConditionNumber, ex.LimitKind, ex.OwnedRecordCount, ex.NotReadyReason);
+                if (ex.RetryAfterSeconds is { } retryAfter)
+                {
+                    httpContext.Response.Headers.RetryAfter = retryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+
                 break;
             case Application.Common.Ports.SpiceDbUnavailableException:
                 status = 503;

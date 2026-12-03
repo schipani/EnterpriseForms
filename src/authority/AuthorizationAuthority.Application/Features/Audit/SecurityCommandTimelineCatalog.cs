@@ -205,6 +205,18 @@ public static partial class SecurityCommandTimelineCatalog
         ["ImportRefused"] = Rule(Id("import_authorization_id"), Id("import_job_id"), Id("authority_user_id"), Code("import_operation"), Code("refusal_reason"), Count("item_count"), Count("form_count"),
             Count("authorization_revision"), Id("correlation_id")),
 
+        // Phase C15: record access challenge evidence. Identifiers, codes, counts, flags and times only; never a passphrase, hash or salt.
+        ["RecordChallengeEnabled"] = Rule(Id("form_record_id"), Id("authority_user_id"), Count("challenge_policy_version"), Flag("is_challenge_enabled"), Count("unlock_lifetime_minutes"),
+            Count("revoked_unlock_count"), Id("correlation_id")),
+        ["RecordChallengeRotated"] = Rule(Id("form_record_id"), Id("authority_user_id"), Count("challenge_policy_version"), Flag("is_challenge_enabled"), Count("unlock_lifetime_minutes"),
+            Count("revoked_unlock_count"), Id("correlation_id")),
+        ["RecordChallengeDisabled"] = Rule(Id("form_record_id"), Id("authority_user_id"), Count("challenge_policy_version"), Flag("is_challenge_enabled"), Count("revoked_unlock_count"), Id("correlation_id")),
+        ["RecordUnlocksRevoked"] = Rule(Id("form_record_id"), Id("authority_user_id"), Count("challenge_policy_version"), Count("revoked_unlock_count"), Id("correlation_id")),
+        ["RecordUnlockSucceeded"] = Rule(Id("form_record_id"), Id("authority_user_id"), Id("record_access_unlock_id"), Count("challenge_policy_version"), Count("authorization_revision"),
+            Time("unlock_expires_on"), Id("correlation_id")),
+        ["RecordUnlockFailed"] = Rule(Id("form_record_id"), Id("authority_user_id"), Code("failure_code"), Flag("lockout_in_effect"), Id("correlation_id")),
+        ["RecordChallengeLockedOut"] = Rule(Id("form_record_id"), Id("authority_user_id"), Code("lockout_scope"), Time("locked_out_until"), Id("correlation_id")),
+
         ["ShareDocumentBoundaryExtended"] = Rule(Id("content_change_operation_id"), Id("form_record_id"), Id("record_share_id"), Id("share_document_binding_id"),
             Count("previous_share_revision"), Count("share_revision"), Count("previous_shared_through_version"), Count("shared_through_version"), Count("committed_content_revision"),
             Count("authorization_revision"), Id("correlation_id")),

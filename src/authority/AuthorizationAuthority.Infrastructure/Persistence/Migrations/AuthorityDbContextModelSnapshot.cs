@@ -4023,6 +4023,223 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge", b =>
+                {
+                    b.Property<Guid>("RecordAccessChallengeId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_access_challenge_id");
+
+                    b.Property<Guid>("ChallengeCreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("challenge_created_by_user_id");
+
+                    b.Property<DateTimeOffset>("ChallengeCreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("challenge_created_on");
+
+                    b.Property<int>("ChallengeHashParametersVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("challenge_hash_parameters_version");
+
+                    b.Property<byte[]>("ChallengeHashSalt")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("challenge_hash_salt");
+
+                    b.Property<Guid>("ChallengeModifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("challenge_modified_by_user_id");
+
+                    b.Property<DateTimeOffset>("ChallengeModifiedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("challenge_modified_on");
+
+                    b.Property<long>("ChallengePolicyVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("challenge_policy_version");
+
+                    b.Property<DateTimeOffset?>("ChallengeRevokedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("challenge_revoked_on");
+
+                    b.Property<byte[]>("ChallengeSecretHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("challenge_secret_hash");
+
+                    b.Property<string>("ChallengeTypeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("challenge_type_name");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<bool>("IsChallengeEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_challenge_enabled");
+
+                    b.Property<string>("LastConfigureIdempotencyKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("last_configure_idempotency_key");
+
+                    b.Property<byte[]>("LastConfigureRequestDigest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("last_configure_request_digest");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("UnlockLifetimeMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("unlock_lifetime_minutes");
+
+                    b.HasKey("RecordAccessChallengeId");
+
+                    b.HasIndex("OrganizationId", "FormRecordId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_access_challenge_record");
+
+                    b.ToTable("record_access_challenges", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_record_access_challenge_idempotency", "(last_configure_idempotency_key IS NULL) = (last_configure_request_digest IS NULL) AND (last_configure_request_digest IS NULL OR octet_length(last_configure_request_digest) = 32)");
+
+                            t.HasCheckConstraint("ck_record_access_challenge_policy", "challenge_policy_version >= 1 AND unlock_lifetime_minutes BETWEEN 1 AND 60");
+
+                            t.HasCheckConstraint("ck_record_access_challenge_secret", "(is_challenge_enabled AND octet_length(challenge_secret_hash) = 32 AND octet_length(challenge_hash_salt) = 16 AND challenge_hash_parameters_version >= 1 AND challenge_revoked_on IS NULL) OR (NOT is_challenge_enabled AND octet_length(challenge_secret_hash) = 0 AND octet_length(challenge_hash_salt) = 0 AND challenge_revoked_on IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_record_access_challenge_type", "challenge_type_name = 'Passphrase'");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock", b =>
+                {
+                    b.Property<Guid>("RecordAccessUnlockId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_access_unlock_id");
+
+                    b.Property<Guid>("AuthenticatedSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authenticated_session_id");
+
+                    b.Property<Guid>("AuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_user_id");
+
+                    b.Property<long>("ChallengePolicyVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("challenge_policy_version");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<long>("UnlockAuthorizationRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("unlock_authorization_revision");
+
+                    b.Property<DateTimeOffset>("UnlockExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlock_expires_on");
+
+                    b.Property<DateTimeOffset>("UnlockIssuedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlock_issued_on");
+
+                    b.Property<string>("UnlockRevocationReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("unlock_revocation_reason");
+
+                    b.Property<DateTimeOffset?>("UnlockRevokedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlock_revoked_on");
+
+                    b.HasKey("RecordAccessUnlockId");
+
+                    b.HasIndex("AuthenticatedSessionId")
+                        .HasDatabaseName("ix_record_access_unlock_session");
+
+                    b.HasIndex("OrganizationId", "FormRecordId", "AuthorityUserId", "AuthenticatedSessionId")
+                        .HasDatabaseName("ix_record_access_unlock_holder");
+
+                    b.ToTable("record_access_unlocks", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_record_access_unlock_lifetime", "unlock_expires_on > unlock_issued_on AND unlock_expires_on <= unlock_issued_on + interval '60 minutes'");
+
+                            t.HasCheckConstraint("ck_record_access_unlock_revocation", "(unlock_revoked_on IS NULL) = (unlock_revocation_reason IS NULL)");
+
+                            t.HasCheckConstraint("ck_record_access_unlock_versions", "challenge_policy_version >= 1 AND unlock_authorization_revision >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt", b =>
+                {
+                    b.Property<Guid>("RecordChallengeAttemptId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_challenge_attempt_id");
+
+                    b.Property<string>("AttemptScopeName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("attempt_scope_name");
+
+                    b.Property<DateTimeOffset>("AttemptWindowStartedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attempt_window_started_on");
+
+                    b.Property<Guid?>("AuthorityUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authority_user_id");
+
+                    b.Property<int>("FailedAttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_attempt_count");
+
+                    b.Property<Guid>("FormRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_record_id");
+
+                    b.Property<DateTimeOffset>("LastAttemptOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_attempt_on");
+
+                    b.Property<DateTimeOffset?>("LockedOutUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_out_until");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.HasKey("RecordChallengeAttemptId");
+
+                    b.HasIndex("OrganizationId", "FormRecordId", "AttemptScopeName", "AuthorityUserId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_record_challenge_attempt_scope");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("OrganizationId", "FormRecordId", "AttemptScopeName", "AuthorityUserId"), false);
+
+                    b.ToTable("record_challenge_attempts", "authority", t =>
+                        {
+                            t.HasCheckConstraint("ck_record_challenge_attempt_count", "failed_attempt_count >= 0");
+
+                            t.HasCheckConstraint("ck_record_challenge_attempt_scope", "(attempt_scope_name = 'UserRecord' AND authority_user_id IS NOT NULL) OR (attempt_scope_name = 'Record' AND authority_user_id IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.SearchAccess.SearchAccessCheckpoint", b =>
                 {
                     b.Property<Guid>("SearchAccessCheckpointId")
@@ -6817,6 +7034,46 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("PlatformOperatorId")
                         .HasConstraintName("fk_platform_evidence_operator");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_access_challenge_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Sessions.AuthenticatedSession", null)
+                        .WithMany()
+                        .HasForeignKey("AuthenticatedSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_access_unlock_session");
+
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_access_unlock_org");
+                });
+
+            modelBuilder.Entity("AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt", b =>
+                {
+                    b.HasOne("AuthorizationAuthority.Domain.Features.Organizations.OrganizationAuthorizationState", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .HasPrincipalKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_record_challenge_attempt_org");
                 });
 
             modelBuilder.Entity("AuthorizationAuthority.Domain.Features.SearchAccess.SearchAccessCheckpoint", b =>

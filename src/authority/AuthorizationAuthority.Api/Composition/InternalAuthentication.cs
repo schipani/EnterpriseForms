@@ -62,6 +62,9 @@ public static class InternalAuthentication
     public const string UserAssertionHeader = "X-Delegated-User-Assertion";
     public const string CorrelationHeader = "X-Correlation-Id";
 
+    /// <summary>Phase C15: base64 SHA-256 digest of the caller's session secret (record challenge unlock binding); never an identity.</summary>
+    public const string DelegatedSessionDigestHeader = "X-Delegated-Session-Digest";
+
     public static IServiceCollection AddInternalAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<IdentityOptions>(configuration.GetSection(IdentityOptions.SectionName));
@@ -175,7 +178,10 @@ public static class InternalAuthentication
         ArgumentNullException.ThrowIfNull(validator);
         var assertion = context.Request.Headers[UserAssertionHeader].ToString();
         var workload = context.User.FindFirstValue("workload_name") ?? "unknown";
-        return validator.Validate(assertion, workload);
+        var actor = validator.Validate(assertion, workload);
+        // Phase C15: the session digest travels with the actor to every service (a repeated header is ignored: fail closed, no session).
+        var digests = context.Request.Headers[DelegatedSessionDigestHeader];
+        return digests.Count == 1 && !string.IsNullOrWhiteSpace(digests[0]) ? actor with { DelegatedSessionDigestBase64 = digests[0] } : actor;
     }
 
     /// <summary>Like <see cref="RequireActor"/> but returns null when no assertion header is present (workload-only operations that carry their own authorization reference). An invalid assertion is still rejected.</summary>
