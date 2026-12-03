@@ -34,6 +34,8 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Testing
       FaultInjection__Enabled: "true"
+      # C15 (Testing only): Stage B runs many verifies per persona in one minute; the production default (10/min) is unit-tested.
+      RecordChallenges__VerifyRequestsPerMinute: "120"
       # C7 M4 adversarial tests only: a test may recreate the authority with a lower migration-catalogue ceiling or a shorter
       # migration snapshot lifetime (defaults are the production values) and restores them afterwards.
       Catalogue__MaximumMigrationEntries: ${AUTHORITY_TESTING_MAX_MIGRATION_ENTRIES:-50000}
