@@ -329,7 +329,7 @@ public sealed class C14bSwitchOrderingTests
         // them, and only then activates the staged rows.
         var source = File.ReadAllText(Path.Combine(RepositoryPaths.Root, "src", "backend", "EnterpriseForms.Infrastructure", "Features", "Organizations", "OrganizationCatalogueStore.cs"));
         var body = source[source.IndexOf("private async Task SwitchCoreAsync(", StringComparison.Ordinal)..];
-        body = body[..body.IndexOf("public async Task AbandonAsync(", StringComparison.Ordinal)];
+        body = body[..body.IndexOf("public Task AbandonAsync(", StringComparison.Ordinal)];
         var supersede = body.IndexOf("CatalogRowVersions.SupersedeRetired(", StringComparison.Ordinal);
         var flush = body.IndexOf("await context.SaveChangesAsync(cancellationToken)", supersede, StringComparison.Ordinal);
         var activate = body.IndexOf("CatalogRowVersions.ActivateStaged(", StringComparison.Ordinal);

@@ -345,11 +345,12 @@ public sealed class C14bCatalogueTests
         await Assert.ThrowsAsync<BusinessException>(() => ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None));
         var tampered = world.Authority.Reports.Last().ObservedPolicyDigestHex;
 
-        // The operator reconciliation names the tampered rows' digest as its previous digest, and the rebuild fails (simulated crash at the
-        // switch): the rows still show the previous digest. After an operator reconciliation that is no benign race (L-AUTH-BLOCK): the
-        // business blocks with RECONCILIATION_UNVERIFIED and the head becomes RecoveryBlocked instead of staying Committed.
+        // The operator reconciliation names the tampered rows' digest as its previous digest, and the rebuild fails (a deterministic store
+        // failure at the switch; a retryable one is retried on the next pass instead, re-review m-E): the rows still show the previous digest.
+        // After an operator reconciliation that is no benign race (L-AUTH-BLOCK): the business blocks with RECONCILIATION_UNVERIFIED and the
+        // head becomes RecoveryBlocked instead of staying Committed.
         world.Authority.Reconcile(W.Organization, CatalogTypeKeys.TimeZone, previousDigest: tampered);
-        world.Store.CrashAtNextSwitch = true;
+        world.Store.FailNextSwitches = 1;
         var report = await world.Recovery.RunOnceAsync(None);
         Assert.Equal((1, 0, 0), (report.Blocked, report.Finalized, report.Failures));
         Assert.Equal("RECONCILIATION_UNVERIFIED", world.Authority.BlockReasons.Last());

@@ -312,6 +312,7 @@ public sealed class OrganizationCatalogChangeConfiguration : IEntityTypeConfigur
         builder.Property(c => c.IdempotencyKeyDigest).HasMaxLength(64).IsFixedLength();
         builder.Property(c => c.ChangeReasonText).HasMaxLength(500);
         builder.Property(c => c.ChangeStateName).HasMaxLength(20);
+        builder.Property(c => c.SuccessAuditEntriesJson).HasColumnType("jsonb");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).HasConstraintName("fk_organization_catalog_changes_tenant").OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(c => new { c.TenantId, c.IdempotencyKeyDigest }).IsUnique().HasDatabaseName("uq_organization_catalog_changes_idempotency");
         builder.HasIndex(c => new { c.TenantId, c.ChangeStateName, c.ChangeStagedOn }).HasDatabaseName("ix_organization_catalog_changes_tenant_state");
@@ -323,6 +324,7 @@ public sealed class OrganizationCatalogChangeConfiguration : IEntityTypeConfigur
             t.HasCheckConstraint("ck_organization_catalog_changes_entries", "jsonb_typeof(candidate_head_entries_json) = 'array' AND jsonb_array_length(candidate_head_entries_json) >= 1");
             t.HasCheckConstraint("ck_organization_catalog_changes_idempotency", "idempotency_key_digest ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("ck_organization_catalog_changes_reason", "change_reason_text IS NULL OR char_length(btrim(change_reason_text)) > 0");
+            t.HasCheckConstraint("ck_organization_catalog_changes_success_audit", "success_audit_entries_json IS NULL OR jsonb_typeof(success_audit_entries_json) = 'object'");
         });
     }
 }

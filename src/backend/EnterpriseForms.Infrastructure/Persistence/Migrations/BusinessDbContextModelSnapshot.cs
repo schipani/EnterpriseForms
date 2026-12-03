@@ -7600,6 +7600,10 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                         .HasColumnName("idempotency_key_digest")
                         .IsFixedLength();
 
+                    b.Property<string>("SuccessAuditEntriesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("success_audit_entries_json");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -7626,6 +7630,8 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_organization_catalog_changes_resolution", "(change_state_name = 'Staged') = (change_resolved_on IS NULL)");
 
                             t.HasCheckConstraint("ck_organization_catalog_changes_state", "change_state_name IN ('Staged','Registered','Abandoned','RecoveryBlocked')");
+
+                            t.HasCheckConstraint("ck_organization_catalog_changes_success_audit", "success_audit_entries_json IS NULL OR jsonb_typeof(success_audit_entries_json) = 'object'");
                         });
                 });
 

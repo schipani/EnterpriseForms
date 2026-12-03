@@ -172,6 +172,26 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
             .OrderBy(c => c.ChangeStagedOn).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<OrganizationCatalogChange>> FindUnreleasedBlockedChangesAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        const string Staged = CatalogRowVersionStates.Staged;
+        const string Effective = CatalogRowVersionStates.Effective;
+        return await context.Set<OrganizationCatalogChange>().AsNoTracking()
+            .Where(c => c.TenantId == organizationId && c.ChangeStateName == CatalogChangeStates.RecoveryBlocked
+                && (context.Set<OrganizationCatalogOptionPolicy>().Any(r => r.TenantId == organizationId
+                        && ((r.StagedByOrganizationCatalogChangeId == c.OrganizationCatalogChangeId && r.RowVersionStateName == Staged) || (r.RetiredByOrganizationCatalogChangeId == c.OrganizationCatalogChangeId && r.RowVersionStateName == Effective)))
+                    || context.Set<OrganizationListConfiguration>().Any(r => r.TenantId == organizationId
+                        && ((r.StagedByOrganizationCatalogChangeId == c.OrganizationCatalogChangeId && r.RowVersionStateName == Staged) || (r.RetiredByOrganizationCatalogChangeId == c.OrganizationCatalogChangeId && r.RowVersionStateName == Effective)))
+                    || context.Set<ListOptionDependency>().Any(r => r.TenantId == organizationId
+                        && ((r.StagedByOrganizationCatalogChangeId == c.OrganizationCatalogChangeId && r.RowVersionStateName == Staged) || (r.RetiredByOrganizationCatalogChangeId == c.OrganizationCatalogChangeId && r.RowVersionStateName == Effective)))
+                    || context.Set<OptionGeographicAffinity>().Any(r => r.TenantId == organizationId
+                        && ((r.StagedByOrganizationCatalogChangeId == c.OrganizationCatalogChangeId && r.RowVersionStateName == Staged) || (r.RetiredByOrganizationCatalogChangeId == c.OrganizationCatalogChangeId && r.RowVersionStateName == Effective)))
+                    || context.Set<OrganizationSettingCandidate>().Any(k => k.TenantId == organizationId && k.OrganizationCatalogChangeId == c.OrganizationCatalogChangeId && k.CandidateStateName == OrganizationSettingCandidateStates.Staged)))
+            .OrderBy(c => c.ChangeStagedOn).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<Guid>> ListOrganizationIdsAsync(CancellationToken cancellationToken)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -201,8 +221,11 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
     /// <summary>
     /// PD-1: the store failures that are expected to pass on a retry, translated for the Application (which cannot see Npgsql): serialization
     /// failure, deadlock and lock timeout (a concurrent writer on the same rows; the worker's recovery switching the same change) and transient
-    /// connection failures. Everything else — a unique, check or foreign key violation, a guard trigger refusal — is returned as null and
-    /// propagates unchanged: a deterministic failure the caller must surface as a server failure, never as a pending change.
+    /// connection failures. Review m-C: server-side transient states reported as a <c>PostgresException</c> are transient too (never counted
+    /// toward the recovery SWITCH_FAILED block, never an incident): class 08 connection exceptions, class 53 insufficient resources (53300 too
+    /// many connections), 57P01 administrator shutdown, 57P02 crash shutdown, 57P03 cannot connect now and 57P05 idle session timeout.
+    /// Everything else — a unique, check or foreign key violation, a guard trigger refusal — is returned as null and propagates unchanged: a
+    /// deterministic failure the caller must surface as a server failure, never as a pending change.
     /// </summary>
     internal static CatalogueStoreRetryableException? Retryable(Exception exception)
     {
@@ -216,6 +239,8 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
                     return new CatalogueStoreRetryableException("CONCURRENT_UPDATE", true, exception);
                 case Npgsql.PostgresException postgres when postgres.SqlState is "40001" or "40P01" or "55P03":
                     return new CatalogueStoreRetryableException("CONCURRENT_UPDATE", true, exception);
+                case Npgsql.PostgresException postgres when IsTransientServerState(postgres.SqlState):
+                    return new CatalogueStoreRetryableException("STORE_TRANSIENT", false, exception);
                 case Npgsql.PostgresException:
                     return null;
                 case Npgsql.NpgsqlException { IsTransient: true }:
@@ -224,6 +249,22 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
         }
 
         return null;
+    }
+
+    /// <summary>Review m-C: the SQLSTATEs of transient server-side conditions (see <see cref="Retryable"/>).</summary>
+    internal static bool IsTransientServerState(string? sqlState) =>
+        sqlState is { Length: 5 } && (sqlState.StartsWith("08", StringComparison.Ordinal) || sqlState.StartsWith("53", StringComparison.Ordinal) || sqlState is "57P01" or "57P02" or "57P03" or "57P05");
+
+    private static async Task<T> TranslateAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (Retryable(ex) is { } retryable)
+        {
+            throw retryable;
+        }
     }
 
     private static async Task TranslateAsync(Func<Task> action)
@@ -281,13 +322,18 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
     {
         private bool committed;
 
+        // Review m-C: every read of a scope translates transient store failures too (a dropped connection during the switch's verification read
+        // is retryable, never counted as a deterministic switch failure).
         public Task<OrganizationCatalogChange?> FindChangeByIdempotencyAsync(Guid organizationId, string idempotencyKeyDigest, CancellationToken cancellationToken) =>
-            context.Set<OrganizationCatalogChange>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.IdempotencyKeyDigest == idempotencyKeyDigest, cancellationToken);
+            TranslateAsync(() => context.Set<OrganizationCatalogChange>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.IdempotencyKeyDigest == idempotencyKeyDigest, cancellationToken));
 
         public Task<OrganizationCatalogChange?> FindChangeAsync(Guid organizationId, Guid organizationCatalogChangeId, CancellationToken cancellationToken) =>
-            context.Set<OrganizationCatalogChange>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.OrganizationCatalogChangeId == organizationCatalogChangeId, cancellationToken);
+            TranslateAsync(() => context.Set<OrganizationCatalogChange>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.OrganizationCatalogChangeId == organizationCatalogChangeId, cancellationToken));
 
-        public async Task<OrganizationCatalogChangeRows?> LoadChangeRowsAsync(Guid organizationId, Guid organizationCatalogChangeId, CancellationToken cancellationToken)
+        public Task<OrganizationCatalogChangeRows?> LoadChangeRowsAsync(Guid organizationId, Guid organizationCatalogChangeId, CancellationToken cancellationToken) =>
+            TranslateAsync(() => LoadChangeRowsCoreAsync(organizationId, organizationCatalogChangeId, cancellationToken));
+
+        private async Task<OrganizationCatalogChangeRows?> LoadChangeRowsCoreAsync(Guid organizationId, Guid organizationCatalogChangeId, CancellationToken cancellationToken)
         {
             var change = await FindChangeAsync(organizationId, organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
             if (change is null)
@@ -305,7 +351,7 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
         }
 
         public Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, CancellationToken cancellationToken) =>
-            ReadRowsAsync(context, organizationId, [], tracking: true, cancellationToken);
+            TranslateAsync(() => ReadRowsAsync(context, organizationId, [], tracking: true, cancellationToken));
 
         public Task StageAsync(OrganizationCatalogChange change, OrganizationCatalogStagedRows rows, CancellationToken cancellationToken) =>
             TranslateAsync(() => StageCoreAsync(change, rows, cancellationToken));
@@ -395,7 +441,10 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task AbandonAsync(Guid organizationId, Guid organizationCatalogChangeId, Guid? resolvedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
+        public Task AbandonAsync(Guid organizationId, Guid organizationCatalogChangeId, Guid? resolvedByUserId, DateTimeOffset now, CancellationToken cancellationToken) =>
+            TranslateAsync(() => AbandonCoreAsync(organizationId, organizationCatalogChangeId, resolvedByUserId, now, cancellationToken));
+
+        private async Task AbandonCoreAsync(Guid organizationId, Guid organizationCatalogChangeId, Guid? resolvedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
         {
             var change = await FindChangeAsync(organizationId, organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
             if (change is null || change.ChangeStateName != CatalogChangeStates.Staged)

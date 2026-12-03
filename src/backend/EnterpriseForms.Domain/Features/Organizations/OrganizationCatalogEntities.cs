@@ -387,6 +387,14 @@ public sealed class OrganizationCatalogChange
     public DateTimeOffset? ChangeResolvedOn { get; set; }
 
     public Guid? ChangeResolvedByUserId { get; set; }
+
+    /// <summary>
+    /// Review m-D (C14b final fix): the business success audit envelope of the change (correlation identifier and the command's audit entries:
+    /// ids, codes and counts only, never values or reason text), written once at staging. Whichever switch makes the change current (the
+    /// request itself or the recovery reconciler) emits it in its switch transaction, so a change completed by recovery is audited exactly
+    /// once. Null for changes without audit entries (operator reconciliation rebuilds, records staged before this column existed).
+    /// </summary>
+    public string? SuccessAuditEntriesJson { get; set; }
 }
 
 /// <summary>

@@ -88,7 +88,10 @@ public static class CatalogueMaterialization
             var outcome = await CatalogueRebuild.RebuildAndSwitchAsync(store, organizationId, changeId, CatalogChangeKinds.InitialOrganizationDefaults,
                 new Dictionary<string, OrganizationCatalogBodyV1>(StringComparer.Ordinal) { [CatalogHeadKeys.OrganizationDefaults] = body.Body },
                 new Dictionary<string, string>(StringComparer.Ordinal) { [CatalogHeadKeys.OrganizationDefaults] = committed }, reference, now, cancellationToken).ConfigureAwait(false);
-            return outcome.Switched ? CatalogueMaterializationOutcome.Materialized : CatalogueMaterializationOutcome.Invalid;
+            // Review N-1: another replica materialized concurrently (its record appeared in the rebuild's snapshot): as the pre-check above.
+            return outcome.Switched ? CatalogueMaterializationOutcome.Materialized
+                : outcome.ChangeRecordExisted ? CatalogueMaterializationOutcome.NotApplicable
+                : CatalogueMaterializationOutcome.Invalid;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

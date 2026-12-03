@@ -11,7 +11,14 @@ using EnterpriseForms.Integrity.Catalogs;
 namespace EnterpriseForms.Application.Features.Organizations.Catalogues.Recovery;
 
 /// <summary>The outcome of one rebuild: whether the rebuilt rows reproduced every expected digest (and were committed), and the observed digests.</summary>
-public sealed record CatalogueRebuildOutcome(bool Switched, IReadOnlyList<CatalogPolicyDigestEntry> ObservedDigests);
+public sealed record CatalogueRebuildOutcome(bool Switched, IReadOnlyList<CatalogPolicyDigestEntry> ObservedDigests)
+{
+    /// <summary>
+    /// Review N-1: a change record with the rebuild's id already existed in the rebuild's snapshot (another worker replica rebuilt and committed
+    /// the same reconciliation): nothing was written; the caller decides from that record.
+    /// </summary>
+    public bool ChangeRecordExisted { get; init; }
+}
 
 /// <summary>
 /// Phase C14b (WP-0 §3.7.4; AC-C14b-02 "reconciliation from the journaled bodies restores service"; review B-1, B-3): the staged row versions
@@ -47,6 +54,12 @@ public static class CatalogueRebuild
         ArgumentNullException.ThrowIfNull(reference);
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
         var current = await scope.LoadOrganizationRowsAsync(organizationId, cancellationToken).ConfigureAwait(false);
+        if (await scope.FindChangeAsync(organizationId, changeId, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            // Review N-1: the same rebuild was already recorded (another replica): never a second insert of the same id.
+            return new CatalogueRebuildOutcome(false, Observe(current, expectedDigests.Keys, reference)) { ChangeRecordExisted = true };
+        }
+
         var staged = Plan(organizationId, changeId, current, bodies, now);
         if (staged is null)
         {

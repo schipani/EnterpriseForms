@@ -108,6 +108,9 @@ public sealed class CatalogueRecoveryService(
         }
 
         report = await MaterializeSettingsAsync(organizationId, heads, reference, report, cancellationToken).ConfigureAwait(false);
+
+        // Review m-E: before any reconciliation rebuild, release the rows of local RecoveryBlocked changes the Authority has since blocked.
+        await ReleaseConfirmedBlocksAsync(organizationId, cancellationToken).ConfigureAwait(false);
         var handled = new HashSet<Guid>();
         foreach (var commandId in heads.Heads.Where(h => h.HeadStateName == OrganizationCatalogHeadStates.Committed && h.CommittedCommandId is not null).Select(h => h.CommittedCommandId!.Value).Distinct())
         {
@@ -165,7 +168,12 @@ public sealed class CatalogueRecoveryService(
         return report;
     }
 
-    /// <summary>CM-1 recovery of one committed command (decided from the Authority's committed digests).</summary>
+    /// <summary>
+    /// CM-1 recovery of one committed command (decided from the Authority's committed digests). Review N-1: the rows AND the state of the
+    /// command's change record are taken from ONE snapshot (<see cref="OrganizationCatalogRows.ChangeStates"/>), never from two reads: the
+    /// request's own switch may commit at any moment, and rows read before it next to a record read after it would look like a committed
+    /// change whose record was removed (a false CHANGE_RECORD_MISSING block of a correct change).
+    /// </summary>
     public async Task<CatalogueRecoveryReport> ReconcileCommittedAsync(Guid organizationId, Guid commandId, ReferenceCatalogSnapshot reference, CatalogueRecoveryReport report, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(report);
@@ -176,44 +184,30 @@ public sealed class CatalogueRecoveryService(
         }
 
         var rows = await store.LoadOrganizationRowsAsync(organizationId, [commandId], cancellationToken).ConfigureAwait(false);
-        if (rows.RegisteredChangeIds.Contains(commandId))
+        switch (rows.ChangeStates.TryGetValue(commandId, out var changeState) ? changeState : null)
         {
-            // Switched before a crash: the current rows must reproduce the committed digests; then finalize without operator action.
-            var observed = Observed(command, rows, reference);
-            if (Reproduces(command, observed))
-            {
-                await authority.FinalizeCommandAsync(commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, observed, commandId), cancellationToken).ConfigureAwait(false);
-                return report with { Finalized = report.Finalized + 1 };
-            }
-
-            var blockedSwitched = await authority.BlockCommandAsync(commandId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCHED_ROWS_UNVERIFIED", observed), cancellationToken).ConfigureAwait(false);
-            if (blockedSwitched.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
-            {
-                await executor.MarkRecoveryBlockedAsync(organizationId, commandId, confirmedByAuthority: true, cancellationToken).ConfigureAwait(false);
-            }
-
-            return report with { Blocked = report.Blocked + 1 };
+            case CatalogChangeStates.Registered:
+                // Switched (before a crash, or by the request concurrently): verify against the committed digests, then finalize.
+                return await ReconcileSwitchedAsync(organizationId, command, rows, reference, report, cancellationToken).ConfigureAwait(false);
+            case CatalogChangeStates.Staged or CatalogChangeStates.RecoveryBlocked:
+                // Not switched in this snapshot (Staged, or marked RecoveryBlocked locally while the Authority block did not arrive): the
+                // executor's switch re-reads the change in its own transaction — a switch the request committed meanwhile is verified and
+                // finalized, never mistaken for a missing record — verifies the switched rows against the committed digests before committing,
+                // and blocks (RecoveryBlocked) when they do not reproduce them.
+                break;
+            default:
+                // No record in this snapshot (operator reconciliation, or a hostile removal), or a record that can no longer be switched (an
+                // Abandoned record of a committed command — never produced by the executor, which abandons locally only after the Authority
+                // confirms Abandoned). A legitimate request's record is staged before its Authority commit, so it is in every snapshot taken
+                // after the command was read Committed.
+                return await ReconcileWithoutChangeRecordAsync(organizationId, command, rows, reference, report, cancellationToken).ConfigureAwait(false);
         }
 
-        OrganizationCatalogChange? change;
-        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
-        {
-            change = await scope.FindChangeAsync(organizationId, commandId, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (change?.ChangeStateName is null or CatalogChangeStates.Abandoned or CatalogChangeStates.Registered)
-        {
-            // No record (operator reconciliation, or a hostile removal), or a record that can no longer be switched (an Abandoned record of a
-            // committed command — never produced by the executor, which abandons locally only after the Authority confirms Abandoned).
-            return await ReconcileWithoutChangeRecordAsync(organizationId, command, rows, reference, report, cancellationToken).ConfigureAwait(false);
-        }
-
-        // Not switched (Staged, or marked RecoveryBlocked locally while the Authority block did not arrive): the executor's switch verifies
-        // the switched rows against the committed digests before committing, and blocks (RecoveryBlocked) when they do not reproduce them.
         IReadOnlyList<CatalogPolicyDigestEntry>? switched;
         try
         {
-            switched = await executor.SwitchAsync(null, commandId, command, reference, [], cancellationToken).ConfigureAwait(false);
+            // Review m-D: no entries passed — the switch that makes the change current emits the success audit envelope stored with it.
+            switched = await executor.SwitchAsync(null, commandId, command, reference, null, cancellationToken).ConfigureAwait(false);
             switchFailures.TryRemove(commandId, out _);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not CatalogueStoreRetryableException)
@@ -236,6 +230,26 @@ public sealed class CatalogueRecoveryService(
 
         await authority.FinalizeCommandAsync(commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, switched, commandId), cancellationToken).ConfigureAwait(false);
         return report with { Switched = report.Switched + 1, Finalized = report.Finalized + 1 };
+    }
+
+    /// <summary>A committed change whose record is Registered (switched): finalize when the rows reproduce the committed digests, else block.</summary>
+    private async Task<CatalogueRecoveryReport> ReconcileSwitchedAsync(Guid organizationId, AuthorityCatalogCommand command, OrganizationCatalogRows rows, ReferenceCatalogSnapshot reference, CatalogueRecoveryReport report, CancellationToken cancellationToken)
+    {
+        var commandId = command.OrganizationCatalogCommandId;
+        var observed = Observed(command, rows, reference);
+        if (Reproduces(command, observed))
+        {
+            await authority.FinalizeCommandAsync(commandId, new FinalizeOrganizationCatalogCommandRequest(organizationId, observed, commandId), cancellationToken).ConfigureAwait(false);
+            return report with { Finalized = report.Finalized + 1 };
+        }
+
+        var blockedSwitched = await authority.BlockCommandAsync(commandId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCHED_ROWS_UNVERIFIED", observed), cancellationToken).ConfigureAwait(false);
+        if (blockedSwitched.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
+        {
+            await executor.MarkRecoveryBlockedAsync(organizationId, commandId, confirmedByAuthority: true, cancellationToken).ConfigureAwait(false);
+        }
+
+        return report with { Blocked = report.Blocked + 1 };
     }
 
     /// <summary>
@@ -273,15 +287,39 @@ public sealed class CatalogueRecoveryService(
             }
 
             CatalogueRebuildOutcome rebuilt;
+            var rebuildFailed = false;
             try
             {
                 rebuilt = await CatalogueRebuild.RebuildAndSwitchAsync(store, organizationId, commandId, CatalogueRebuild.KindOf(bodies.Keys), bodies,
                     command.MovedHeads.ToDictionary(h => h.CatalogTypeKey, h => h.CandidatePolicyDigestHex, StringComparer.Ordinal), reference, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not CatalogueStoreRetryableException)
             {
-                // The schema refused the rebuilt rows (for example an unknown referenced list item): the head stays blocked, never repaired.
+                // The schema refused the rebuilt rows (for example an unknown referenced list item): the head stays blocked, never repaired —
+                // unless (below) another worker replica's rebuild of the same command committed meanwhile. Review m-E: a retryable store failure
+                // (a concurrent writer, a transient outage) is not caught here: the pass counts it and the rebuild is retried on the next pass,
+                // never blocked again (which would cost another dual-approved reconciliation).
                 rebuilt = new CatalogueRebuildOutcome(false, observed);
+                rebuildFailed = true;
+            }
+
+            if (!rebuilt.Switched && (rebuildFailed || rebuilt.ChangeRecordExisted))
+            {
+                // Review N-1 (two worker replicas): a change record with the command id may have appeared after this pass's snapshot — another
+                // replica rebuilt, switched and committed the same reconciliation (the rebuild found its record, or collided with its insert).
+                // Decide from one fresh snapshot of the rows and the record together.
+                var fresh = await store.LoadOrganizationRowsAsync(organizationId, [commandId], cancellationToken).ConfigureAwait(false);
+                if (fresh.ChangeStates.TryGetValue(commandId, out var freshState) && freshState == CatalogChangeStates.Registered)
+                {
+                    return await ReconcileSwitchedAsync(organizationId, command, fresh, reference, report, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (rebuilt.ChangeRecordExisted)
+                {
+                    // A record with the command id that is not Registered (never written by a rebuild, which stages and switches it in one
+                    // transaction): the rows are not trusted; block with what they show now.
+                    rebuilt = new CatalogueRebuildOutcome(false, Observed(command, fresh, reference));
+                }
             }
 
             if (rebuilt.Switched)
@@ -365,6 +403,34 @@ public sealed class CatalogueRecoveryService(
         return await CatalogueMaterialization.MaterializeDefaultsAsync(authority, store, organizationId, defaultsHead, reference, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false) == CatalogueMaterializationOutcome.Materialized
             ? report with { SettingsMaterialized = report.SettingsMaterialized + 1 }
             : report;
+    }
+
+    /// <summary>
+    /// Review m-E: a change marked RecoveryBlocked locally while the Authority block did not arrive keeps its Staged rows and retirement marks
+    /// (the next switch attempt needs them). When its command is later blocked at the Authority by another path (an integrity mismatch report
+    /// on its head blocks the head's Committed command), it is neither Staged nor on a Committed head, so nothing else revisits it: its rows
+    /// are released here once the Authority confirms RecoveryBlocked, so the operator reconciliation rebuild of the same rows succeeds.
+    /// </summary>
+    private async Task ReleaseConfirmedBlocksAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        foreach (var change in await store.FindUnreleasedBlockedChangesAsync(organizationId, cancellationToken).ConfigureAwait(false))
+        {
+            AuthorityCatalogCommand command;
+            try
+            {
+                command = await authority.GetCommandAsync(null, organizationId, change.OrganizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (AuthorityClientException ex) when (ex.HttpStatusCode == 404)
+            {
+                // No such command: not a block the Authority confirms; the rows stay as they are.
+                continue;
+            }
+
+            if (command.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
+            {
+                await executor.MarkRecoveryBlockedAsync(organizationId, change.OrganizationCatalogChangeId, confirmedByAuthority: true, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     private async Task AbandonLocallyAsync(Guid organizationId, Guid changeId, CancellationToken cancellationToken)

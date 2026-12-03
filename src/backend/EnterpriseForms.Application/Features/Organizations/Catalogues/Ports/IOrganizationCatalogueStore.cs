@@ -108,6 +108,15 @@ public interface IOrganizationCatalogueStore
     /// <summary>Changes of the organization still in state <c>Staged</c> (recovery input).</summary>
     Task<IReadOnlyList<OrganizationCatalogChange>> FindStagedChangesAsync(Guid organizationId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Review m-E (C14b final fix; recovery input): changes of the organization in state <c>RecoveryBlocked</c> whose rows were never released —
+    /// they still hold Staged row versions or a Staged settings candidate, or retirement marks on Effective rows. Such a change was marked
+    /// RecoveryBlocked locally while the Authority block did not arrive; when the Authority later holds its command RecoveryBlocked (for example
+    /// through an integrity mismatch report on its head) the reconciler releases the rows, so a later operator reconciliation rebuild of the same
+    /// rows never collides with them. Bounded: a released change is no longer returned.
+    /// </summary>
+    Task<IReadOnlyList<OrganizationCatalogChange>> FindUnreleasedBlockedChangesAsync(Guid organizationId, CancellationToken cancellationToken);
+
     /// <summary>Organizations that hold at least one business tenant row (bootstrap candidates; the Authority decides).</summary>
     Task<IReadOnlyList<Guid>> ListOrganizationIdsAsync(CancellationToken cancellationToken);
 
@@ -170,7 +179,9 @@ public interface IOrganizationCatalogueScope : IAsyncDisposable
 
 /// <summary>
 /// PD-1 (C14b): a store failure that is expected to pass on a retry — a concurrent writer on the same rows (serialization failure, deadlock,
-/// lock timeout, an Effective row already retired by another pending change: <see cref="IsConflict"/>) or a transient connection failure.
+/// lock timeout, an Effective row already retired by another pending change: <see cref="IsConflict"/>) or a transient server or connection
+/// failure (review m-C: an administrator shutdown or crash shutdown, a server that cannot accept connections yet, too many connections or
+/// another resource exhaustion, any connection exception).
 /// The store translates exactly these; every other store failure (a constraint violation, a schema refusal) propagates unchanged and is
 /// treated as an unexpected, deterministic failure: never reported to the client as <c>CATALOG_POLICY_PENDING</c>.
 /// </summary>

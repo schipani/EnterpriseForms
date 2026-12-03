@@ -247,6 +247,21 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
     /// <summary>How many full organization row reads were made (verified-state cache tests).</summary>
     public int RowReads { get; set; }
 
+    /// <summary>
+    /// Re-review N-1: runs once right after the next organization row read that asks for change markers (the recovery reconciler's snapshot),
+    /// after that snapshot was taken — models another transaction (the request's own switch, another worker replica) committing in between.
+    /// </summary>
+    public Func<Task>? AfterNextMarkedRowsRead { get; set; }
+
+    /// <summary>Re-review m-A: runs once at the start of the next staging, before its writes — models an identical concurrent request winning.</summary>
+    public Func<Task>? BeforeNextStage { get; set; }
+
+    /// <summary>Re-review m-C: the next N switches fail with a transient (retryable, non-conflict) store failure, as an administrator shutdown would.</summary>
+    public int TransientSwitchFailures { get; set; }
+
+    /// <summary>Re-review m-D: while set, opening a business transaction fails with this exception (a store outage).</summary>
+    public Exception? FailScopesWith { get; set; }
+
     public Task<ReferenceCatalogData> LoadReferenceCatalogAsync(CancellationToken cancellationToken)
     {
         var data = new ReferenceCatalogData(ReferenceCatalogSeed.GeographicRegions, ReferenceCatalogSeed.Countries, ReferenceCatalogSeed.AdministrativeDivisions, ReferenceCatalogSeed.SupportedLanguages,
@@ -255,7 +270,7 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
         return Task.FromResult(ReferenceTamper?.Invoke(data) ?? data);
     }
 
-    public Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, IReadOnlyCollection<Guid> markerChangeIds, CancellationToken cancellationToken)
+    public async Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, IReadOnlyCollection<Guid> markerChangeIds, CancellationToken cancellationToken)
     {
         if (FailRowsFor == organizationId)
         {
@@ -264,7 +279,14 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
 
         RowReads++;
         var state = world.State.Clone();
-        return Task.FromResult(Rows(state, organizationId, markerChangeIds) with { RowSetStamp = Stamp(state, organizationId) });
+        var rows = Rows(state, organizationId, markerChangeIds) with { RowSetStamp = Stamp(state, organizationId) };
+        if (markerChangeIds.Count > 0 && AfterNextMarkedRowsRead is { } interleave)
+        {
+            AfterNextMarkedRowsRead = null;
+            await interleave();
+        }
+
+        return rows;
     }
 
     /// <summary>How many row-set stamps were read (verified-state cache tests).</summary>
@@ -307,10 +329,21 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
     public Task<IReadOnlyList<OrganizationCatalogChange>> FindStagedChangesAsync(Guid organizationId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<OrganizationCatalogChange>>([.. world.State.Changes.Where(c => c.TenantId == organizationId && c.ChangeStateName == CatalogChangeStates.Staged)]);
 
+    public Task<IReadOnlyList<OrganizationCatalogChange>> FindUnreleasedBlockedChangesAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        var s = world.State;
+        bool Holds(ICatalogRowVersion r, Guid id) => r.TenantId == organizationId
+            && ((r.StagedByOrganizationCatalogChangeId == id && r.RowVersionStateName == CatalogRowVersionStates.Staged) || (r.RetiredByOrganizationCatalogChangeId == id && r.RowVersionStateName == CatalogRowVersionStates.Effective));
+        return Task.FromResult<IReadOnlyList<OrganizationCatalogChange>>([.. s.Changes.Where(c => c.TenantId == organizationId && c.ChangeStateName == CatalogChangeStates.RecoveryBlocked
+            && (s.Policies.Cast<ICatalogRowVersion>().Concat(s.Configurations).Concat(s.Dependencies).Concat(s.Affinities).Any(r => Holds(r, c.OrganizationCatalogChangeId))
+                || s.Candidates.Any(k => k.OrganizationCatalogChangeId == c.OrganizationCatalogChangeId && k.CandidateStateName == OrganizationSettingCandidateStates.Staged)))]);
+    }
+
     public Task<IReadOnlyList<Guid>> ListOrganizationIdsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Guid>>([C14bCatalogueWorld.Organization, C14bCatalogueWorld.OtherOrganization]);
 
-    public Task<IOrganizationCatalogueScope> BeginScopeAsync(CancellationToken cancellationToken) => Task.FromResult<IOrganizationCatalogueScope>(new Scope(this, world));
+    public Task<IOrganizationCatalogueScope> BeginScopeAsync(CancellationToken cancellationToken) =>
+        FailScopesWith is { } failure ? Task.FromException<IOrganizationCatalogueScope>(failure) : Task.FromResult<IOrganizationCatalogueScope>(new Scope(this, world));
 
     private static Dictionary<Guid, CatalogFieldOptionFact> Facts(CatalogueState state, Guid organizationId, IEnumerable<Guid> ids) =>
         state.FieldOptions.Where(o => ids.Contains(o.FieldOptionId) && state.Forms.Any(f => f.FormDefinitionId == o.FormDefinitionId && f.TenantId == organizationId)).ToDictionary(o => o.FieldOptionId);
@@ -348,7 +381,18 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
 
         public Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Rows(work, organizationId, []));
 
-        public Task StageAsync(OrganizationCatalogChange change, OrganizationCatalogStagedRows rows, CancellationToken cancellationToken)
+        public async Task StageAsync(OrganizationCatalogChange change, OrganizationCatalogStagedRows rows, CancellationToken cancellationToken)
+        {
+            if (store.BeforeNextStage is { } concurrent)
+            {
+                store.BeforeNextStage = null;
+                await concurrent();
+            }
+
+            StageCore(change, rows);
+        }
+
+        private void StageCore(OrganizationCatalogChange change, OrganizationCatalogStagedRows rows)
         {
             if (store.FailStagingFor == change.TenantId)
             {
@@ -361,7 +405,10 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
                 throw failure;
             }
 
-            if (work.Changes.Any(c => c.OrganizationCatalogChangeId == change.OrganizationCatalogChangeId)
+            // A primary key and the (tenant, idempotency digest) unique index are checked against every committed row, including rows a
+            // concurrent transaction committed after this one's snapshot (as PostgreSQL does).
+            if (work.Changes.Concat(world.State.Changes).Any(c => c.OrganizationCatalogChangeId == change.OrganizationCatalogChangeId
+                    || (c.TenantId == change.TenantId && c.IdempotencyKeyDigest == change.IdempotencyKeyDigest))
                 || work.Configurations.Any(c => rows.ListConfigurations.Any(r => r.OrganizationListConfigurationId == c.OrganizationListConfigurationId))
                 || work.Dependencies.Any(c => rows.Dependencies.Any(r => r.ListOptionDependencyId == c.ListOptionDependencyId))
                 || work.Affinities.Any(c => rows.Affinities.Any(r => r.OptionGeographicAffinityId == c.OptionGeographicAffinityId)))
@@ -410,8 +457,6 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
             {
                 a.RetiredByOrganizationCatalogChangeId = change.OrganizationCatalogChangeId;
             }
-
-            return Task.CompletedTask;
         }
 
         public Task SwitchAsync(Guid organizationId, Guid id, Guid? resolvedByUserId, DateTimeOffset now, CancellationToken cancellationToken)
@@ -426,6 +471,12 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
             {
                 store.FailNextSwitches--;
                 throw new InvalidOperationException("simulated deterministic store failure at the switch");
+            }
+
+            if (store.TransientSwitchFailures > 0)
+            {
+                store.TransientSwitchFailures--;
+                throw new CatalogueStoreRetryableException("STORE_TRANSIENT", false);
             }
 
             // PD-1: as the PostgreSQL adapter — supersede and flush first, then activate.
@@ -644,6 +695,9 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
 
     /// <summary>Abandon calls fail (unknown outcome).</summary>
     public bool FailAbandon { get; set; }
+
+    /// <summary>Block calls never reach the Authority (the block does not arrive; the command keeps its state).</summary>
+    public bool FailBlock { get; set; }
 
     public int Prepares { get; private set; }
 
@@ -881,6 +935,11 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
     public Task<AuthorityCatalogCommand> BlockCommandAsync(Guid commandId, BlockOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
     {
         Calls.Add("block");
+        if (FailBlock)
+        {
+            throw new HttpRequestException("simulated lost block");
+        }
+
         BlockReasons.Add(request.ReasonCode);
         var command = commands[commandId];
         if (command.View.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
@@ -922,6 +981,18 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
     {
         Reports.Add(request);
         var head = heads[request.OrganizationId][request.CatalogTypeKey];
+        // As the Authority (ReportMismatchAsync): a Committed head's Committed command is blocked too, with every head it moved.
+        if (head.State == OrganizationCatalogHeadStates.Committed && head.CommittedCommand is { } committedId && commands.TryGetValue(committedId, out var committed)
+            && committed.View.CommandStateName == OrganizationCatalogCommandStates.Committed)
+        {
+            foreach (var moved in committed.View.MovedHeads)
+            {
+                heads[request.OrganizationId][moved.CatalogTypeKey].State = OrganizationCatalogHeadStates.RecoveryBlocked;
+            }
+
+            committed.View = committed.View with { CommandStateName = OrganizationCatalogCommandStates.RecoveryBlocked };
+        }
+
         head.State = OrganizationCatalogHeadStates.RecoveryBlocked;
         return Task.FromResult(View(request.CatalogTypeKey, head));
     }

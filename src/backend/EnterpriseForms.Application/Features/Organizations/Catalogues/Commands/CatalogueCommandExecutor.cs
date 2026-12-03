@@ -256,7 +256,8 @@ public sealed class CatalogueCommandExecutor(
             case OrganizationCatalogCommandStates.Prepared:
                 break;
             case OrganizationCatalogCommandStates.Abandoned when depth == 0:
-                // A replayed attempt that expired or was abandoned before it was staged: record it (no effect) and run the next attempt.
+                // A replayed attempt that expired or was abandoned before it was staged: record it (no effect) and run the next attempt. Review
+                // m-A: an identical concurrent request may have recorded the same attempt first (same id); that record is equally good.
                 await RecordAbandonedAttemptAsync(context, plan, changeId, attemptDigest, cancellationToken).ConfigureAwait(false);
                 return await ExecuteCoreAsync(context, idempotencyKey, requestDigest, headsToRead, buildPlan, depth + 1, cancellationToken).ConfigureAwait(false);
             case OrganizationCatalogCommandStates.Abandoned:
@@ -290,6 +291,7 @@ public sealed class CatalogueCommandExecutor(
             ChangeStateName = CatalogChangeStates.Staged,
             ChangeStagedOn = now,
             ChangeStagedByUserId = context.LocalUserId,
+            SuccessAuditEntriesJson = SuccessAuditEnvelope(context, plan.AuditEntries),
         };
         try
         {
@@ -299,6 +301,13 @@ public sealed class CatalogueCommandExecutor(
         }
         catch (CatalogueStoreRetryableException ex)
         {
+            // Review m-A: an identical request with the same deterministic change id staged first (its insert won; ours waited on it and then
+            // conflicted): that is the winner of the same attempt, never a failure to abandon.
+            if (await ConcurrentIdenticalAttemptAsync(user, context.OrganizationId, changeId, attemptDigest, cancellationToken).ConfigureAwait(false) is { } concurrent)
+            {
+                return concurrent;
+            }
+
             // Nothing was staged (the transaction failed). The Prepared command never took effect: abandon it (best effort; an identical retry
             // replays it while it is unexpired, and an orphan expires at the Authority). PD-1: only a genuine conflict (a concurrent writer, a
             // row held by another pending change) is CATALOG_POLICY_PENDING; a transient store failure is STORE_UNAVAILABLE.
@@ -307,6 +316,13 @@ public sealed class CatalogueCommandExecutor(
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
         {
+            // Review m-A: a primary-key or idempotency-digest collision with an identical concurrent request (same caller, key and request, so
+            // the same deterministic change and command id) is an idempotent replay of that winner: never abandon its command, never an incident.
+            if (await ConcurrentIdenticalAttemptAsync(user, context.OrganizationId, changeId, attemptDigest, cancellationToken).ConfigureAwait(false) is { } concurrent)
+            {
+                return concurrent;
+            }
+
             // PD-1: an unexpected (deterministic) store failure is a server failure with a nonsensitive incident, never a pending change
             // (which hid the cause and told the client to retry forever). Nothing took effect: the Prepared command is abandoned.
             await TryAbandonAsync(context.OrganizationId, changeId, "STAGING_FAILED", cancellationToken).ConfigureAwait(false);
@@ -429,6 +445,71 @@ public sealed class CatalogueCommandExecutor(
         }
     }
 
+    /// <summary>Review m-A: how long a request that lost a staging race to an identical concurrent request waits for that winner's outcome.</summary>
+    public static readonly TimeSpan ConcurrentAttemptPollInterval = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>Review m-A: the bound of that wait (polls); a winner still being resolved afterwards is answered as pending (retryable).</summary>
+    public const int ConcurrentAttemptPolls = 5;
+
+    /// <summary>
+    /// Review m-A: after a staging failure, decides whether it was a collision with an identical concurrent request — a change record with
+    /// this attempt's deterministic id and digest now exists (the same caller, key and request staged first). Then this request is an
+    /// idempotent replay of that winner: it waits (bounded) for the winner's outcome and returns it — the winner's outcome replayed when it is
+    /// Registered, a retryable 409 <c>CATALOG_POLICY_PENDING</c> while it is still being resolved, <c>CATALOG_POLICY_CHANGED</c> when it
+    /// took no effect (the next identical request is the next attempt). It never abandons the winner's command and never records an incident.
+    /// Null when no such record exists (a genuine failure of this request), or when the store cannot be read (the caller's handling stands).
+    /// </summary>
+    private async Task<CatalogueCommandOutcome?> ConcurrentIdenticalAttemptAsync(DelegatedUserContext user, Guid organizationId, Guid changeId, string attemptDigest, CancellationToken cancellationToken)
+    {
+        for (var poll = 0; ; poll++)
+        {
+            var winner = await FindChangeOrNullAsync(organizationId, changeId, cancellationToken).ConfigureAwait(false);
+            if (winner is null || !string.Equals(winner.IdempotencyKeyDigest, attemptDigest, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (winner.ChangeStateName != CatalogChangeStates.Staged || poll >= ConcurrentAttemptPolls)
+            {
+                BusinessException answer;
+                switch (winner.ChangeStateName)
+                {
+                    case CatalogChangeStates.Registered:
+                        return await ReplayAsync(user, organizationId, winner, cancellationToken).ConfigureAwait(false);
+                    case CatalogChangeStates.Abandoned:
+                        answer = CatalogueErrors.PolicyChanged();
+                        break;
+                    case CatalogChangeStates.Staged:
+                        answer = CatalogueErrors.PolicyPending("UNKNOWN");
+                        break;
+                    default:
+                        answer = CatalogueErrors.IntegrityUnverified("UNKNOWN");
+                        break;
+                }
+
+                // The winner's request audits the command's outcome; this replay of it is not a second refusal.
+                answer.Data[RefusalAuditedKey] = true;
+                throw answer;
+            }
+
+            await Task.Delay(ConcurrentAttemptPollInterval, clock, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Reads a change record in a fresh snapshot; null when it does not exist or the store cannot be read.</summary>
+    private async Task<OrganizationCatalogChange?> FindChangeOrNullAsync(Guid organizationId, Guid changeId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+            return await scope.FindChangeAsync(organizationId, changeId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
     private static string FirstMoved(AuthorityCatalogCommand command) => command.MovedHeads.Count > 0 ? command.MovedHeads[0].CatalogTypeKey : "UNKNOWN";
 
     private static bool IsTransportFailure(AuthorityClientException exception) =>
@@ -445,8 +526,27 @@ public sealed class CatalogueCommandExecutor(
     private static BusinessException IdempotencyExhausted() =>
         new("IDEMPOTENCY_CONFLICT", 409, "this idempotency key cannot be used for further attempts; use a new key");
 
-    /// <summary>Records an attempt the Authority reports Abandoned before anything was staged (no rows, no effect).</summary>
+    /// <summary>
+    /// Records an attempt the Authority reports Abandoned before anything was staged (no rows, no effect). Review m-A: when an identical
+    /// concurrent request recorded the same attempt first (a primary-key collision on the same deterministic id), its record stands.
+    /// </summary>
     private async Task RecordAbandonedAttemptAsync(RequestContext context, CatalogueCommandPlan plan, Guid changeId, string attemptDigest, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RecordAbandonedAttemptCoreAsync(context, plan, changeId, attemptDigest, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not BusinessException)
+        {
+            if (await FindChangeOrNullAsync(context.OrganizationId, changeId, cancellationToken).ConfigureAwait(false) is not { } recorded
+                || !string.Equals(recorded.IdempotencyKeyDigest, attemptDigest, StringComparison.Ordinal))
+            {
+                throw;
+            }
+        }
+    }
+
+    private async Task RecordAbandonedAttemptCoreAsync(RequestContext context, CatalogueCommandPlan plan, Guid changeId, string attemptDigest, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
@@ -472,8 +572,14 @@ public sealed class CatalogueCommandExecutor(
     /// The switch of a committed command: in one business transaction, make its staged rows current, set the marker, add the audit
     /// entries, and verify every moved head's rows against the committed digest before committing. Returns the observed digests, or null
     /// when the rows do not verify (the command is then blocked at the Authority and marked RecoveryBlocked locally).
+    /// <para>
+    /// Review m-D: the business success audit events are added only by the switch that makes the change current (its record or rows were
+    /// still Staged in this transaction's snapshot; a concurrent switch of the same change conflicts on those rows), so they are written
+    /// exactly once — by the request (<paramref name="auditEntries"/>, with its own correlation) or, when <paramref name="auditEntries"/> is
+    /// null (the recovery reconciler), from the envelope stored with the change at staging, attributed to the user who staged it.
+    /// </para>
     /// </summary>
-    public async Task<IReadOnlyList<CatalogPolicyDigestEntry>?> SwitchAsync(RequestContext? context, Guid changeId, AuthorityCatalogCommand committed, ReferenceCatalogSnapshot reference, IReadOnlyList<CatalogueAuditEntry> auditEntries, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CatalogPolicyDigestEntry>?> SwitchAsync(RequestContext? context, Guid changeId, AuthorityCatalogCommand committed, ReferenceCatalogSnapshot reference, IReadOnlyList<CatalogueAuditEntry>? auditEntries, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(committed);
         ArgumentNullException.ThrowIfNull(reference);
@@ -482,6 +588,10 @@ public sealed class CatalogueCommandExecutor(
         var observed = new List<CatalogPolicyDigestEntry>();
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
         {
+            var before = await scope.LoadChangeRowsAsync(organizationId, changeId, cancellationToken).ConfigureAwait(false);
+            var makesCurrent = before is not null && MakesCurrent(before);
+            var stagedBy = before?.Change.ChangeStagedByUserId;
+            var stored = before?.Change.SuccessAuditEntriesJson;
             await scope.SwitchAsync(organizationId, changeId, context?.LocalUserId, now, cancellationToken).ConfigureAwait(false);
             // Flush the switch inside the transaction, then read the rows as readers will see them.
             var rows = await scope.LoadOrganizationRowsAsync(organizationId, cancellationToken).ConfigureAwait(false);
@@ -495,9 +605,12 @@ public sealed class CatalogueCommandExecutor(
 
             if (ok)
             {
-                foreach (var entry in auditEntries)
+                if (makesCurrent)
                 {
-                    scope.AddAuditEvent(Audit(context, organizationId, entry, "Success", now));
+                    foreach (var audit in SuccessAuditEvents(context, organizationId, auditEntries, stored, stagedBy, now))
+                    {
+                        scope.AddAuditEvent(audit);
+                    }
                 }
 
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -521,6 +634,49 @@ public sealed class CatalogueCommandExecutor(
         await MarkRecoveryBlockedAsync(organizationId, changeId, blocked?.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked, cancellationToken).ConfigureAwait(false);
 
         return null;
+    }
+
+    /// <summary>Review m-D: the change is not yet current in this snapshot (its record, a row version or its settings candidate is still Staged).</summary>
+    private static bool MakesCurrent(OrganizationCatalogChangeRows change) =>
+        change.Change.ChangeStateName == CatalogChangeStates.Staged
+        || change.StagedPolicies.Any(r => r.RowVersionStateName == CatalogRowVersionStates.Staged)
+        || change.StagedListConfigurations.Any(r => r.RowVersionStateName == CatalogRowVersionStates.Staged)
+        || change.StagedDependencies.Any(r => r.RowVersionStateName == CatalogRowVersionStates.Staged)
+        || change.StagedAffinities.Any(r => r.RowVersionStateName == CatalogRowVersionStates.Staged)
+        || change.SettingCandidate?.CandidateStateName == OrganizationSettingCandidateStates.Staged;
+
+    /// <summary>Review m-D: the stored success audit envelope (codes, ids and counts only, as the entries themselves).</summary>
+    private sealed record StoredAuditEnvelope(Guid CorrelationIdentifier, IReadOnlyList<StoredAuditEntry> Entries);
+
+    private sealed record StoredAuditEntry(string EventAction, string Description, JsonElement Metadata, string? TargetEntityType, Guid? TargetEntityId);
+
+    private static string? SuccessAuditEnvelope(RequestContext context, IReadOnlyList<CatalogueAuditEntry> entries) => entries.Count == 0
+        ? null
+        : JsonSerializer.Serialize(new StoredAuditEnvelope(context.CorrelationId, [.. entries.Select(e => new StoredAuditEntry(e.EventAction, e.Description, JsonSerializer.SerializeToElement(e.Metadata, Json), e.TargetEntityType, e.TargetEntityId))]), Json);
+
+    private static IEnumerable<AuditEvent> SuccessAuditEvents(RequestContext? context, Guid organizationId, IReadOnlyList<CatalogueAuditEntry>? entries, string? stored, Guid? stagedBy, DateTimeOffset now)
+    {
+        if (entries is not null)
+        {
+            return entries.Select(entry => Audit(context, organizationId, entry, "Success", now));
+        }
+
+        StoredAuditEnvelope? envelope = null;
+        try
+        {
+            envelope = stored is null ? null : JsonSerializer.Deserialize<StoredAuditEnvelope>(stored, Json);
+        }
+        catch (JsonException)
+        {
+            // An unreadable envelope (a hostile edit of an untrusted business row) is not audited from: the change itself is verified
+            // against the Authority's committed digests independently of it.
+        }
+
+        // Attributed to the user who staged the change, with the request's correlation: the event records that user's change taking effect.
+        return envelope?.Entries is not { } stagedEntries
+            ? []
+            : stagedEntries.Select(e => Audit(context, organizationId, new CatalogueAuditEntry(e.EventAction, e.Description, e.Metadata, e.TargetEntityType, e.TargetEntityId), "Success", now,
+                stagedBy is { } user && user != Guid.Empty ? user : null, envelope.CorrelationIdentifier));
     }
 
     /// <summary>
@@ -700,15 +856,25 @@ public sealed class CatalogueCommandExecutor(
         catch (BusinessException ex) when (ex.HttpStatusCode is >= 400 and < 500 && !ex.Data.Contains(RefusalAuditedKey))
         {
             ex.Data[RefusalAuditedKey] = true;
-            await using (var scope = await store.BeginScopeAsync(CancellationToken.None).ConfigureAwait(false))
+            try
             {
+                await using var scope = await store.BeginScopeAsync(CancellationToken.None).ConfigureAwait(false);
                 scope.AddAuditEvent(Audit(context, context.OrganizationId, new CatalogueAuditEntry(auditAction, "organization catalogue change refused", new { refusalCode = ex.ErrorCode, refusalReasonCode = ex.Reason?.ReasonCode, httpStatus = ex.HttpStatusCode }), "Denied", clock.GetUtcNow()));
                 await scope.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception auditFailure)
+            {
+                // Review m-D: a store failure while writing the refusal audit never hides the refusal itself (the client still gets the 4xx it
+                // caused); the missing audit event is recorded as a nonsensitive incident (organization, action, exception type only).
+                await RecordStoreFailureAsync(context.OrganizationId, context.LocalUserId, RefusalAuditFailedCode, auditAction, auditFailure, CancellationToken.None).ConfigureAwait(false);
             }
 
             throw;
         }
     }
+
+    /// <summary>Review m-D incident code prefix: the refusal audit event of a refused catalogue command could not be written.</summary>
+    public const string RefusalAuditFailedCode = "CATALOG_REFUSAL_AUDIT_FAILED";
 
     /// <summary>Refused changes are audited as refusal outcomes (register #47), with codes and counts only.</summary>
     public async Task RecordRefusalAsync(RequestContext context, CatalogueCommandPlan plan, string refusalCode, CancellationToken cancellationToken)
@@ -724,7 +890,7 @@ public sealed class CatalogueCommandExecutor(
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static AuditEvent Audit(RequestContext? context, Guid organizationId, CatalogueAuditEntry entry, string outcome, DateTimeOffset now) => new()
+    private static AuditEvent Audit(RequestContext? context, Guid organizationId, CatalogueAuditEntry entry, string outcome, DateTimeOffset now, Guid? stagedByUserId = null, Guid? stagedCorrelation = null) => new()
     {
         AuditEventId = Guid.CreateVersion7(),
         TenantId = organizationId,
@@ -732,11 +898,11 @@ public sealed class CatalogueCommandExecutor(
         EventCategory = "Organization",
         EventAction = entry.EventAction,
         EventOutcome = outcome,
-        ActorUserId = context?.LocalUserId,
-        ActorType = context is null ? "Service" : "User",
+        ActorUserId = context?.LocalUserId ?? stagedByUserId,
+        ActorType = context is not null || stagedByUserId is not null ? "User" : "Service",
         TargetEntityType = entry.TargetEntityType ?? "organization_catalog",
         TargetEntityId = entry.TargetEntityId,
-        CorrelationIdentifier = context?.CorrelationId ?? Guid.CreateVersion7(),
+        CorrelationIdentifier = context?.CorrelationId ?? stagedCorrelation ?? Guid.CreateVersion7(),
         EventDescription = entry.Description.Length > 500 ? entry.Description[..500] : entry.Description,
         EventMetadataJson = JsonSerializer.Serialize(entry.Metadata, Json),
         EventSchemaVersion = 1,
