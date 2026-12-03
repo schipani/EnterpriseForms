@@ -144,7 +144,7 @@ describe("personal settings under organization availability (§4G)", () => {
     const { container } = renderCard("language");
     const spanish = await screen.findByRole("radio", { name: /Español/ });
     expect(spanish).toBeDisabled();
-    expect(screen.getByText(/Désactivé par l'organisation/)).toBeInTheDocument();
+    expect(screen.getByText(/Désactivée par l'organisation/)).toBeInTheDocument();
     expect(screen.getByText(/Votre organisation a désactivé la valeur que vous aviez choisie \(langue\)/)).toBeInTheDocument();
     const result = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
     expect(result.violations.map((violation) => violation.id)).toEqual([]);

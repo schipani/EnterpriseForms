@@ -117,7 +117,7 @@ describe("organization availability of options (§4G)", () => {
     expect(validateValues(applied.layout, applied.fields, { country: "mx" }, "edit")).toEqual({ country: "Country: the selected option has been disabled by your organization; choose another" });
   });
 
-  it("read-only views show the server status of stored values, in French too (« Désactivé par l'organisation »)", () => {
+  it("read-only views show the server status of stored values, in French too (« Désactivée par l'organisation »)", () => {
     const statuses = valueStatusesOf([
       { fieldKey: "country", stringValue: "mx", availabilityStatus: "DisabledByOrganization" },
       { fieldKey: "province", stringValue: "ny", availabilityStatus: "IncompatibleWithParent" },
@@ -129,7 +129,7 @@ describe("organization availability of options (§4G)", () => {
     unmount();
     setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
     render(<FormRenderer layout={layout} fields={fields} values={{ country: "mx" }} catalog={{ valueStatuses: statuses }} readOnly breakpoint="desktop" />);
-    expect(screen.getByText("(désactivé par l'organisation)")).toBeInTheDocument();
+    expect(screen.getByText("(désactivée par l'organisation)")).toBeInTheDocument();
   });
 
   it("a designer-deactivated stored value keeps « no longer available »", () => {

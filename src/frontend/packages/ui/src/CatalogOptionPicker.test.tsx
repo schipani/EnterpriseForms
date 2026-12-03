@@ -100,10 +100,10 @@ describe("CatalogOptionPicker", () => {
         <UnavailableValue label="Québec" status="DeactivatedByDesigner" instruction />
       </>,
     );
-    expect(screen.getByRole("combobox")).toHaveTextContent("Europe/Rome (Désactivé par l'organisation)");
-    expect(screen.getByRole("button", { name: "Afficher plus de choix" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toHaveTextContent("Europe/Rome (Désactivée par l'organisation)");
+    expect(screen.getByRole("button", { name: "Afficher plus d'options" })).toBeInTheDocument();
     expect(screen.getByText("N'est plus disponible")).toBeInTheDocument();
-    expect(screen.getByText(/Ce choix n'est plus disponible/)).toBeInTheDocument();
+    expect(screen.getByText(/Cette option n'est plus disponible/)).toBeInTheDocument();
   });
 
   it("has no axe violations, closed and with a historical value", async () => {
