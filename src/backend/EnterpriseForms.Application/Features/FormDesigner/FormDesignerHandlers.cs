@@ -1416,8 +1416,9 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         // form's source language to a language the organization disabled (LANGUAGE_DISABLED_BY_ORGANIZATION). A draft whose source language is
         // already that language keeps it.
         var restoredLayout = FormLayoutCodec.Parse(source.LayoutJson);
-        var currentSource = draft is null ? null : FormLayoutCodec.Parse(draft.LayoutJson).EffectiveSourceLanguage;
-        if (!string.Equals(currentSource, restoredLayout.EffectiveSourceLanguage, StringComparison.Ordinal))
+        var currentSource = CurrentSourceLanguage(draft);
+        if (!string.Equals(restoredLayout.EffectiveSourceLanguage, FormLanguages.English, StringComparison.Ordinal)
+            && !string.Equals(currentSource, restoredLayout.EffectiveSourceLanguage, StringComparison.Ordinal))
         {
             var retained = Catalogues.FormDesignerCatalogueRules.TranslationTexts(restoredLayout);
             Catalogues.FormDesignerCatalogueRules.RequireTranslationLanguages(retained, retained, currentSource, restoredLayout.EffectiveSourceLanguage,
@@ -1442,6 +1443,24 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         AuditRecorder.Record(scope, context, clock, AuditCategories.Form, AuditActions.FormDraftUpdated, "draft restored from a published version", formDefinitionId: formDefinitionId, targetEntityType: "form_version", targetEntityId: source.FormVersionId, metadata: new { fromVersionNumber = source.VersionNumber });
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new FormDraftResponse(draft.FormDraftId, draft.BasedOnFormVersionId, draft.LayoutSchemaVersion, draft.LayoutJson, draft.DraftRevision, draft.UpdatedOn);
+    }
+
+    /// <summary>The current draft's source language, or null when there is no draft (or its stored layout cannot be read).</summary>
+    private static string? CurrentSourceLanguage(FormDraft? draft)
+    {
+        if (draft is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return FormLayoutCodec.Parse(draft.LayoutJson).EffectiveSourceLanguage;
+        }
+        catch (BusinessException)
+        {
+            return null;
+        }
     }
 
     public async Task<IReadOnlyList<FormVersionResponse>> ListVersionsAsync(RequestContext context, Guid formDefinitionId, CancellationToken cancellationToken)

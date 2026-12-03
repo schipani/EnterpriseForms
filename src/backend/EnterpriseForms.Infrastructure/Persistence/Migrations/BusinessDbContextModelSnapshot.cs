@@ -22342,6 +22342,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_list_option_dependencies_tenant");
                 });
 
@@ -22416,6 +22417,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_option_geographic_affinities_tenant");
 
                     b.HasOne("EnterpriseForms.Domain.Features.Organizations.ReferenceCatalog.CatalogTimeZone", null)
@@ -22440,7 +22442,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_catalog_changes_tenant");
                 });
@@ -22510,7 +22512,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_catalog_option_policies_tenant");
 
@@ -22545,7 +22547,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_list_configurations_tenant");
 
@@ -22687,7 +22689,7 @@ namespace EnterpriseForms.Infrastructure.Persistence.Migrations
                     b.HasOne("EnterpriseForms.Domain.Features.Identity.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_setting_candidates_tenant");
                 });

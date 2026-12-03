@@ -100,8 +100,11 @@ public sealed class C14bCatalogueTests
         var other = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(W.Context(W.Member, W.OtherOrganization), Lookup, None);
         Assert.True(other.EffectiveOptions!.Count > 300);
 
-        var withUnavailable = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup with { IncludeUnavailable = true }, None);
+        // The disabled group is served to a caller who may manage the catalogue only (security review m-2); a member's flag is ignored.
+        var withUnavailable = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(OwnerContext, Lookup with { IncludeUnavailable = true }, None);
         Assert.Equal(OptionAvailabilityStatuses.DisabledByOrganization, withUnavailable.EffectiveOptions!.Single(o => o.Key == "America/Vancouver").AvailabilityStatus);
+        var memberFlag = await ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup with { IncludeUnavailable = true }, None);
+        Assert.DoesNotContain(memberFlag.EffectiveOptions!, o => o.Key == "America/Vancouver");
     }
 
     [Fact]

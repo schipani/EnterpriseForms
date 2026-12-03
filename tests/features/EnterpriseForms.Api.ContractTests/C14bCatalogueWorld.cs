@@ -226,6 +226,15 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
     /// <summary>Throws once at the switch (simulates a crash after the Authority commit and before the business switch).</summary>
     public bool CrashAtNextSwitch { get; set; }
 
+    /// <summary>When set, staging for this organization throws (simulates a missing tenant row / foreign key failure).</summary>
+    public Guid? FailStagingFor { get; set; }
+
+    /// <summary>When set, reading the rows of this organization throws (simulates a database failure for one organization).</summary>
+    public Guid? FailRowsFor { get; set; }
+
+    /// <summary>How many full organization row reads were made (verified-state cache tests).</summary>
+    public int RowReads { get; set; }
+
     public Task<ReferenceCatalogData> LoadReferenceCatalogAsync(CancellationToken cancellationToken)
     {
         var data = new ReferenceCatalogData(ReferenceCatalogSeed.GeographicRegions, ReferenceCatalogSeed.Countries, ReferenceCatalogSeed.AdministrativeDivisions, ReferenceCatalogSeed.SupportedLanguages,
@@ -234,8 +243,22 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
         return Task.FromResult(ReferenceTamper?.Invoke(data) ?? data);
     }
 
-    public Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, IReadOnlyCollection<Guid> markerChangeIds, CancellationToken cancellationToken) =>
-        Task.FromResult(Rows(world.State.Clone(), organizationId, markerChangeIds));
+    public Task<OrganizationCatalogRows> LoadOrganizationRowsAsync(Guid organizationId, IReadOnlyCollection<Guid> markerChangeIds, CancellationToken cancellationToken)
+    {
+        if (FailRowsFor == organizationId)
+        {
+            throw new TimeoutException("simulated database failure");
+        }
+
+        RowReads++;
+        return Task.FromResult(Rows(world.State.Clone(), organizationId, markerChangeIds));
+    }
+
+    public Task<(IReadOnlyList<OptionList> Lists, IReadOnlyList<OptionListItem> Items)> LoadOrganizationListsAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        var rows = Rows(world.State.Clone(), organizationId, []);
+        return Task.FromResult((rows.OrganizationLists, rows.OrganizationListItems));
+    }
 
     public Task<IReadOnlyDictionary<Guid, CatalogFieldOptionFact>> FindFieldOptionsAsync(Guid organizationId, IReadOnlyCollection<Guid> fieldOptionIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, CatalogFieldOptionFact>>(Facts(world.State, organizationId, fieldOptionIds));
@@ -294,6 +317,19 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
 
         public Task StageAsync(OrganizationCatalogChange change, OrganizationCatalogStagedRows rows, CancellationToken cancellationToken)
         {
+            if (store.FailStagingFor == change.TenantId)
+            {
+                throw new InvalidOperationException("simulated foreign key failure (tenant row not projected)");
+            }
+
+            if (work.Changes.Any(c => c.OrganizationCatalogChangeId == change.OrganizationCatalogChangeId)
+                || work.Configurations.Any(c => rows.ListConfigurations.Any(r => r.OrganizationListConfigurationId == c.OrganizationListConfigurationId))
+                || work.Dependencies.Any(c => rows.Dependencies.Any(r => r.ListOptionDependencyId == c.ListOptionDependencyId))
+                || work.Affinities.Any(c => rows.Affinities.Any(r => r.OptionGeographicAffinityId == c.OptionGeographicAffinityId)))
+            {
+                throw new InvalidOperationException("simulated primary key violation");
+            }
+
             work.Changes.Add(change);
             work.Policies.AddRange(rows.Policies);
             work.Configurations.AddRange(rows.ListConfigurations);
@@ -467,6 +503,46 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
 
     public bool FailNextFinalize { get; set; }
 
+    /// <summary>The Authority is unreachable for head reads (outage).</summary>
+    public bool Unavailable { get; set; }
+
+    /// <summary>The next Prepare takes effect but its response is lost (AUTHORITY_UNAVAILABLE).</summary>
+    public bool LoseNextPrepareResponse { get; set; }
+
+    /// <summary>The next Commit takes effect but its response is lost (AUTHORITY_UNAVAILABLE).</summary>
+    public bool LoseNextCommitResponse { get; set; }
+
+    /// <summary>The next Commit never reaches the Authority (AUTHORITY_UNAVAILABLE; the command stays Prepared).</summary>
+    public bool DropNextCommit { get; set; }
+
+    /// <summary>The next Commit is refused: the command is abandoned (CATALOG_POLICY_CHANGED).</summary>
+    public bool RefuseNextCommit { get; set; }
+
+    /// <summary>Command reads fail this many times (the command state cannot be read back).</summary>
+    public int FailCommandReads { get; set; }
+
+    /// <summary>Abandon calls fail (unknown outcome).</summary>
+    public bool FailAbandon { get; set; }
+
+    public int Prepares { get; private set; }
+
+    private readonly Dictionary<string, (string Request, Guid Command)> idempotency = [];
+
+    /// <summary>Platform Console onboarding: every head registered, ORGANIZATION_DEFAULTS from <paramref name="defaults"/> (Finalized).</summary>
+    public Guid Onboard(Guid organizationId, OrganizationCatalogBodyV1 defaults)
+    {
+        var command = Guid.CreateVersion7();
+        var map = new Dictionary<string, Head>(StringComparer.Ordinal);
+        foreach (var key in OrganizationCatalogTypeKeys.All)
+        {
+            var body = key == OrganizationCatalogTypeKeys.OrganizationDefaults ? defaults : new OrganizationCatalogBodyV1(key);
+            map[key] = new Head { Body = body, CommittedDigest = OrganizationCatalogDigestV1.DigestHex(organizationId, body), CommittedCommand = key == OrganizationCatalogTypeKeys.OrganizationDefaults ? command : null };
+        }
+
+        heads[organizationId] = map;
+        return command;
+    }
+
     public List<ReportOrganizationCatalogMismatchRequest> Reports { get; } = [];
 
     public List<string> Calls { get; } = [];
@@ -496,6 +572,11 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
 
     public Task<AuthorityCatalogHeads> GetHeadsAsync(DelegatedUserContext? user, OrganizationCatalogHeadsQuery query, CancellationToken cancellationToken)
     {
+        if (Unavailable)
+        {
+            throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true);
+        }
+
         if (user is not null && user.OrganizationId != query.OrganizationId)
         {
             throw new AuthorityClientException("PERMISSION_REQUIRED", 403, false);
@@ -519,6 +600,14 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
     public Task<AuthorityCatalogCommand> PrepareCommandAsync(DelegatedUserContext user, PrepareOrganizationCatalogCommandRequest request, string idempotencyKey, CancellationToken cancellationToken)
     {
         Calls.Add("prepare");
+        var canonical = JsonSerializer.Serialize(request);
+        if (idempotency.TryGetValue(idempotencyKey, out var earlier))
+        {
+            return earlier.Request == canonical
+                ? Task.FromResult(commands[earlier.Command].View)
+                : throw new AuthorityClientException("IDEMPOTENCY_CONFLICT", 409, false);
+        }
+
         if (!world.Owners.Contains((request.OrganizationId, C14bCatalogueWorld.UserOf(user))))
         {
             throw new AuthorityClientException(OrganizationCatalogErrorCodes.PermissionRequired, 403, false);
@@ -553,6 +642,14 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
             map[h.CatalogTypeKey].Pending = command;
         }
 
+        Prepares++;
+        idempotency[idempotencyKey] = (canonical, request.OrganizationCatalogCommandId);
+        if (LoseNextPrepareResponse)
+        {
+            LoseNextPrepareResponse = false;
+            throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true);
+        }
+
         return Task.FromResult(command.View);
     }
 
@@ -560,6 +657,24 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
     {
         Calls.Add("commit");
         var command = commands[commandId];
+        if (DropNextCommit)
+        {
+            DropNextCommit = false;
+            throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true);
+        }
+
+        if (RefuseNextCommit && command.View.CommandStateName == OrganizationCatalogCommandStates.Prepared)
+        {
+            RefuseNextCommit = false;
+            foreach (var moved in command.View.MovedHeads)
+            {
+                heads[organizationId][moved.CatalogTypeKey].Pending = null;
+            }
+
+            command.View = command.View with { CommandStateName = OrganizationCatalogCommandStates.Abandoned };
+            throw new AuthorityClientException(OrganizationCatalogErrorCodes.PolicyChanged, 409, true);
+        }
+
         if (command.View.CommandStateName == OrganizationCatalogCommandStates.Prepared)
         {
             foreach (var moved in command.View.MovedHeads)
@@ -575,6 +690,12 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
             }
 
             command.View = command.View with { CommandStateName = OrganizationCatalogCommandStates.Committed, CommittedOn = world.Clock.GetUtcNow() };
+        }
+
+        if (LoseNextCommitResponse)
+        {
+            LoseNextCommitResponse = false;
+            throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true);
         }
 
         return Task.FromResult(command.View);
@@ -609,6 +730,12 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
 
     public Task<AuthorityCatalogCommand> AbandonCommandAsync(Guid commandId, AbandonOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
     {
+        Calls.Add("abandon");
+        if (FailAbandon)
+        {
+            throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true);
+        }
+
         var command = commands[commandId];
         if (command.View.CommandStateName == OrganizationCatalogCommandStates.Prepared)
         {
@@ -648,8 +775,16 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
         return Task.FromResult(command.View);
     }
 
-    public Task<AuthorityCatalogCommand> GetCommandAsync(DelegatedUserContext? user, Guid organizationId, Guid commandId, CancellationToken cancellationToken) =>
-        commands.TryGetValue(commandId, out var c) ? Task.FromResult(c.View) : throw new AuthorityClientException("NOT_REGISTERED", 404, false);
+    public Task<AuthorityCatalogCommand> GetCommandAsync(DelegatedUserContext? user, Guid organizationId, Guid commandId, CancellationToken cancellationToken)
+    {
+        if (FailCommandReads > 0)
+        {
+            FailCommandReads--;
+            throw new AuthorityClientException("AUTHORITY_UNAVAILABLE", 503, true);
+        }
+
+        return commands.TryGetValue(commandId, out var c) ? Task.FromResult(c.View) : throw new AuthorityClientException("NOT_REGISTERED", 404, false);
+    }
 
     public Task<AuthorityCatalogHead> ReportIntegrityMismatchAsync(ReportOrganizationCatalogMismatchRequest request, CancellationToken cancellationToken)
     {
