@@ -247,7 +247,7 @@ export const fr = {
   "audit.action.RECORD_UNLOCK_FAILED.label": "Déverrouillage de la fiche refusé",
   "audit.action.RECORD_UNLOCK_FAILED.description": "Un déverrouillage de la fiche par phrase de passe a été refusé.",
   "audit.action.RECORD_UNLOCK_SUCCEEDED.label": "Fiche déverrouillée",
-  "audit.action.RECORD_UNLOCK_SUCCEEDED.description": "Une personne a déverrouillé la fiche avec sa phrase de passe pour une durée limitée.",
+  "audit.action.RECORD_UNLOCK_SUCCEEDED.description": "Une personne a déverrouillé la fiche avec la phrase de passe de la fiche pour une durée limitée.",
   "audit.action.RECORD_UPDATED.label": "Fiche modifiée",
   "audit.action.RECORD_UPDATED.description": "Une nouvelle révision acceptée du contenu de la fiche a été validée.",
   "audit.action.RECORD_VERSION_RESTORED.label": "Version antérieure de la fiche restaurée",

@@ -57,6 +57,35 @@ describe("record challenge interception", () => {
     expect(within(dialog).getByLabelText(/^Passphrase/)).toHaveAttribute("type", "password");
   });
 
+  it("gives the record's owner the record security section in the locked state, so the passphrase is managed without unlocking", async () => {
+    const securityState = { organizationId: "org-1", formRecordId: RECORD_ID, isChallengeEnabled: true, challengeTypeName: "Passphrase", challengePolicyVersion: 4, unlockLifetimeMinutes: 15, callerUnlockExpiresOn: null, callerLockedOutUntil: null };
+    securityApi.get.mockResolvedValue({ ...securityState, canManageChallenge: true });
+    securityApi.revokeUnlocks.mockResolvedValue({ ...securityState, canManageChallenge: true, challengePolicyVersion: 5 });
+    const { container } = renderPanel(problem(403, "RECORD_CHALLENGE_REQUIRED"));
+    const card = await screen.findByRole("region", { name: "Record security" });
+    for (const name of ["Change passphrase", "End all unlocks", "Disable passphrase"]) {
+      expect(within(card).getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(await axeViolations(container)).toEqual([]);
+
+    await userEvent.click(within(card).getByRole("button", { name: "End all unlocks" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("checkbox"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "End unlocks" }));
+    expect(securityApi.revokeUnlocks).toHaveBeenCalledWith(RECORD_ID, true);
+  });
+
+  it("shows nothing more than the unlock action to a person who cannot manage the challenge", async () => {
+    securityApi.get.mockResolvedValue({ organizationId: "org-1", formRecordId: RECORD_ID, isChallengeEnabled: true, challengeTypeName: "Passphrase", challengePolicyVersion: 4, unlockLifetimeMinutes: 15, canManageChallenge: false, callerUnlockExpiresOn: null, callerLockedOutUntil: null });
+    renderPanel(problem(403, "RECORD_CHALLENGE_REQUIRED"));
+    expect(screen.getByRole("button", { name: "Unlock record" })).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(securityApi.get).toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Record security" })).toBeNull();
+  });
+
   it("keeps the ordinary presentation for other failures, and off a record route", () => {
     renderPanel(problem(403, "ACCESS_DENIED"));
     expect(screen.queryByText("This record is protected by a passphrase")).toBeNull();
