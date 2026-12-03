@@ -136,7 +136,8 @@ test.describe("C14b PG-045 dependencies and dependent selectors", () => {
       await expect(edited).toBeVisible({ timeout: 60_000 });
       // The stored value is preserved and labelled; it is not offered as a choice.
       await expect(edited).toContainText("Ontario");
-      await expect(clerk.page.getByText(text("en", "presentation.availability.IncompatibleWithParent")).first()).toBeVisible();
+      // The renderer labels a stored child that no longer fits its parent (AC-C14b-13).
+      await expect(edited).toContainText(text("en", "formRenderer.choices.notAvailableForValue"));
       await edited.click();
       await expect(clerk.page.getByRole("option", { name: /^Ontario$/ })).toHaveCount(0);
       await clerk.page.keyboard.press("Escape");
