@@ -28,7 +28,7 @@ internal static partial class C14TextCodeScanner
     public sealed record ScanResult(IReadOnlyList<CodeSite> Codes, IReadOnlyList<DynamicSite> DynamicSites, IReadOnlyList<ReasonSite> Reasons);
 
     /// <summary>The Authority classes whose codes the business API may pass through unchanged (AuthorityClientException).</summary>
-    public static readonly IReadOnlyList<string> AuthorityPassThroughClasses = ["AuthorityErrorCodes", "ExportErrorCodes", "ImportErrorCodes", "IndexedSearchErrorCodes"];
+    public static readonly IReadOnlyList<string> AuthorityPassThroughClasses = ["AuthorityErrorCodes", "ExportErrorCodes", "ImportErrorCodes", "IndexedSearchErrorCodes", "RecordChallengeErrorCodes"]; // RecordChallengeErrorCodes: Phase C15
 
     private static readonly Dictionary<string, string> AdderTypes = new(StringComparer.Ordinal)
     {

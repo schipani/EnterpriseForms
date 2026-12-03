@@ -25,8 +25,11 @@ const DEFAULT_LIFETIME_MINUTES = 15;
  * `canManageChallenge`) may enable, change or disable it and end every unlock. Each command needs the step-up, carries a fresh
  * Idempotency-Key and the policy version it was decided on, and ends the record's current unlocks, so the record's cached content is
  * fetched again afterwards (the owner, too, then unlocks with the passphrase). The server decides everything.
+ *
+ * `managersOnly` (the record's locked state): the card shows only once the server says the caller may manage the challenge, so the
+ * owner can change or disable the passphrase, or end every unlock, without unlocking the record first; others see nothing extra.
  */
-export function RecordSecurityCard({ formRecordId }: { formRecordId: string }) {
+export function RecordSecurityCard({ formRecordId, managersOnly = false }: { formRecordId: string; managersOnly?: boolean }) {
   useFormatter();
   const t = useText();
   const securityApi = useRecordSecurityApi();
@@ -36,6 +39,9 @@ export function RecordSecurityCard({ formRecordId }: { formRecordId: string }) {
   const state = security.data;
   const instant = (value: string) => getActiveFormatter().instant(value);
   const lockedOutUntil = state?.callerLockedOutUntil && Date.parse(state.callerLockedOutUntil) > Date.now() ? state.callerLockedOutUntil : null;
+  if (managersOnly && !state?.canManageChallenge) {
+    return null;
+  }
 
   return (
     <Card

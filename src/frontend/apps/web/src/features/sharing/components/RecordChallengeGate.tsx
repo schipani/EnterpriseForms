@@ -5,11 +5,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { recordSecurityQueryKey, useRecordSecurityApi } from "../api/recordSecurityApi";
 import { useText } from "../i18n";
 import { isRecordChallengeRequired, scheduleUnlockExpiry, wasUnlockExpired } from "./recordChallenge";
+import { RecordSecurityCard } from "./RecordSecurityCard";
 import { UnlockRecordDialog } from "./UnlockRecordDialog";
 
 /**
  * Phase C15 (CLAUDE.md §4C.5): the locked state of a record whose content the server refused with RECORD_CHALLENGE_REQUIRED. The record
- * is discoverable (the caller may know it exists), but its content stays withheld until the caller unlocks it with the passphrase.
+ * is discoverable (the caller may know it exists), but its content stays withheld until the caller unlocks it with the passphrase. The
+ * record's owner also gets the record security section here, to change or disable the passphrase or end every unlock while locked.
  */
 export function RecordLockedPanel({ formRecordId }: { formRecordId: string }) {
   const t = useText();
@@ -29,6 +31,7 @@ export function RecordLockedPanel({ formRecordId }: { formRecordId: string }) {
         <p>{expired ? t("sharing.challenge.expiredBody") : t("sharing.challenge.lockedBody")}</p>
       </StatusMessage>
       {open ? <UnlockRecordDialog formRecordId={formRecordId} onClose={() => setOpen(false)} /> : null}
+      <RecordSecurityCard formRecordId={formRecordId} managersOnly />
     </>
   );
 }

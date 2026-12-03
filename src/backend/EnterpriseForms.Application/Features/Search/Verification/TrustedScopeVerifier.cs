@@ -18,17 +18,19 @@ public sealed record ScopeVerificationMetrics(int AuthorityCalls, int Verificati
 /// <summary>
 /// The complete, verified set of records of one form that the caller may discover, at one Authority snapshot. Every
 /// record with accepted content was authenticated against its accepted head; records without content (revision 0 —
-/// pending creations, never accepted) can match nothing and are counted, not verified.
+/// pending creations, never accepted) can match nothing and are counted, not verified. Phase C15: records protected by an access
+/// challenge the caller has not unlocked in this session are excluded (counted in <c>RecordsLockedByChallenge</c>, never searched).
 /// </summary>
 public sealed record VerifiedScope(Guid SearchCatalogueSnapshotId, Guid FormDefinitionId, long AuthorizationRevision, long ContentIntegrityRevision, int CatalogueEntryCount, int RecordsWithoutContent,
-    IReadOnlyList<VerifiedScopeRecord> Records, ScopeVerificationMetrics Metrics, DateTimeOffset SnapshotExpiresOn = default);
+    IReadOnlyList<VerifiedScopeRecord> Records, ScopeVerificationMetrics Metrics, DateTimeOffset SnapshotExpiresOn = default, int RecordsLockedByChallenge = 0);
 
 /// <summary>
 /// Phase C7 M1/M3 — the trusted half of a field search (architecture §3.5): the expected population comes from the Authority's
 /// catalogue (AC-5), the business store only supplies bytes, and every contentful record is verified in batches of at most
 /// 50 (OD-6) against the head the catalogue fixed. Any problem fails the whole scope (D3): a quarantined or unverifiable
 /// record (an accepted record whose business content is missing or altered included — never skipped), a changed head or
-/// snapshot, or a limit (D4: records, bytes, time) — never a partial set. The values the executor evaluates are decoded
+/// snapshot, or a limit (D4: records, bytes, time) — never a partial set. The one exclusion is a record locked by an access challenge
+/// (Phase C15, <c>RECORD_CHALLENGE_REQUIRED</c>): its content is outside the caller's readable scope until unlocked. The values the executor evaluates are decoded
 /// from the same row objects whose canonical bytes the Authority verified.
 /// </summary>
 public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority, IAcceptedRecordItemsReader records, FieldSearchLimits limits, TimeProvider clock)
@@ -50,6 +52,7 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
         var calls = 0;
         var batches = 0;
         long bytes = 0;
+        var excludedLocked = 0;
         try
         {
             calls++;
@@ -97,6 +100,15 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
                         throw SearchException.VerificationUnavailable("RECORD_NOT_VERIFIED", retryable: false);
                     }
 
+                    if (!result.Verified && result.FailureReasonCode == RecordChallengeErrorCodes.Required)
+                    {
+                        // Phase C15: a record protected by an access challenge the caller has not unlocked in this session is
+                        // excluded, never searched: its content is not readable now (as for the indexed search). Discovery already
+                        // shows the record itself; nothing of its content, and no match or count, comes from it.
+                        excludedLocked++;
+                        continue;
+                    }
+
                     if (!result.Verified)
                     {
                         throw result.FailureReasonCode switch
@@ -124,7 +136,7 @@ public sealed class TrustedScopeVerifier(IAuthorizationAuthorityClient authority
             }
 
             return new VerifiedScope(catalogue.SearchCatalogueSnapshotId, formDefinitionId, catalogue.AuthorizationRevision, catalogue.ContentIntegrityRevision, catalogue.Entries.Count, catalogue.Entries.Count - contentful.Count,
-                verified, new ScopeVerificationMetrics(calls, batches, bytes, clock.GetElapsedTime(started)), catalogue.SnapshotExpiresOn);
+                verified, new ScopeVerificationMetrics(calls, batches, bytes, clock.GetElapsedTime(started)), catalogue.SnapshotExpiresOn, excludedLocked);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {

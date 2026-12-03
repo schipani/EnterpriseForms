@@ -82,6 +82,13 @@ describe("presentError (Phase C14 §3.3)", () => {
     expect(errorReasonText("OWNS_RECORDS", "OWNS_ACTIVE_RECORDS", { count: 2500 })).toBe("The person directly owns 2,500 active records; transfer their ownership before disabling the membership");
   });
 
+  it("formats an instant parameter as a date and time with the shared formatter (Phase C15 lockout end)", () => {
+    setLanguageSource({ ...fixed("en-CA"), formatInstant: (value) => `formatted:${value}` });
+    expect(errorReasonText("RECORD_CHALLENGE_LOCKED", "RECORD_CHALLENGE_LOCKED_UNTIL", { lockedOutUntil: "2026-12-03T15:30:00Z" })).toBe("Too many passphrase attempts; try again after formatted:2026-12-03T15:30:00Z");
+    // A value that is not an instant is not passed to the formatter.
+    expect(errorReasonText("RECORD_CHALLENGE_LOCKED", "RECORD_CHALLENGE_LOCKED_UNTIL", { lockedOutUntil: "soon" })).toBe("Too many passphrase attempts; try again after soon");
+  });
+
   it("explains a closed gate by its reason (AUTHORITY_NOT_READY, C-235) and never shows the server's detail", () => {
     setLanguageSource(fixed("fr-CA"));
     const archive = presentError(failure(503, "AUTHORITY_NOT_READY", { title: "AUTHORITY_NOT_READY", detail: "the authorization authority is unavailable; try again shortly", reason: "AWAITING_ARCHIVE" }));
