@@ -113,6 +113,44 @@ public static class CatalogRowVersions
         rows.Where(r => r.RowVersionStateName == CatalogRowVersionStates.Effective);
 
     /// <summary>
+    /// PD-1 (C14b), first phase of the switch of change <paramref name="changeId"/>: every Effective row it retires becomes Superseded. The
+    /// store MUST persist this phase (one flush) before <see cref="ActivateStaged"/>: the partial unique indexes on the Effective natural key
+    /// (<c>uq_*_effective</c>) are checked per statement, and a staged replacement with the same natural key (a reordered dependency, a
+    /// re-toggled policy, a re-saved list configuration or affinity) would otherwise collide with the row it replaces whenever the
+    /// activation statement happens to run first. Returns how many rows changed.
+    /// </summary>
+    public static int SupersedeRetired(IEnumerable<ICatalogRowVersion> rows, Guid changeId)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var count = 0;
+        foreach (var row in rows.Where(r => r.RowVersionStateName == CatalogRowVersionStates.Effective && r.RetiredByOrganizationCatalogChangeId == changeId))
+        {
+            row.RowVersionStateName = CatalogRowVersionStates.Superseded;
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// PD-1 (C14b), second phase of the switch of change <paramref name="changeId"/> (after <see cref="SupersedeRetired"/> was persisted):
+    /// every row it staged becomes Effective. Returns how many rows changed.
+    /// </summary>
+    public static int ActivateStaged(IEnumerable<ICatalogRowVersion> rows, Guid changeId, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var count = 0;
+        foreach (var row in rows.Where(r => r.RowVersionStateName == CatalogRowVersionStates.Staged && r.StagedByOrganizationCatalogChangeId == changeId))
+        {
+            row.RowVersionStateName = CatalogRowVersionStates.Effective;
+            row.RowVersionResolvedOn = now;
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>
     /// The rows that would be effective if change <paramref name="changeId"/> were registered: today's Effective rows not retired by it,
     /// plus the rows it staged. Used to compute a pending digest (recovery compares stored rows with pending and committed digests).
     /// </summary>

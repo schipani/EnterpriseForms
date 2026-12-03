@@ -140,6 +140,70 @@ public sealed class C14bDependentMappingTests(StageBFixture fixture)
         Assert.DoesNotContain("ca_on", await c.LookupKeysAsync(c.S.Clerk, $"lists/{provinces:D}/options?parentOptionId={c.ListItemId(countries, "ca"):D}"));
     }
 
+    /// <summary>
+    /// C14b product defect PD-1 (found by the browser specs): re-saving the organization's dependencies with the same pairs in a new order
+    /// staged replacements with the natural key of the rows they supersede; the switch activated them in the same statement batch, PostgreSQL's
+    /// per-statement partial unique index <c>uq_list_option_dependencies_effective</c> refused it, and the LIST_DEPENDENCY head stayed
+    /// Committed (every later save CATALOG_POLICY_PENDING; the recovery worker retried the failing switch every minute). The switch now
+    /// supersedes and flushes first, then activates.
+    /// </summary>
+    [Fact]
+    public async Task ReorderingAndResavingTheOrganizationDependenciesTwiceCommitsSwitchesAndFinalizesWithoutAWedge()
+    {
+        var c = await C14bCatalogue.NewAsync(fixture, "c14b-dep-reorder");
+        var countries = c.GlobalListId("countries");
+        var provinces = c.GlobalListId("administrative_divisions_ca");
+        var states = c.ListItemId(countries, "us");
+        var mexico = c.ListItemId(countries, "mx");
+        var ontario = c.ListItemId(provinces, "ca_on");
+        var quebec = c.ListItemId(provinces, "ca_qc");
+        var britishColumbia = c.ListItemId(provinces, "ca_bc");
+
+        void AssertNotWedged(string step)
+        {
+            var head = c.Head("LIST_DEPENDENCY");
+            Assert.True(head.State == "Finalized" && head.Pending.Length == 0, $"{step}: LIST_DEPENDENCY head {head.State}, pending '{head.Pending}'");
+            Assert.Equal(0, c.BusinessCount($"SELECT count(*) FROM organization_catalog_changes WHERE tenant_id = '{c.Org}' AND change_state_name <> 'Registered' AND change_state_name <> 'Abandoned';"));
+            Assert.Equal(0, c.BusinessCount($"SELECT count(*) FROM list_option_dependencies WHERE tenant_id = '{c.Org}' AND row_version_state_name = 'Staged';"));
+        }
+
+        async Task<(int Ontario, int Quebec)> SortOrdersAsync()
+        {
+            var map = await c.Fixture.Api.GetAsync($"/api/v1/organization/list-dependencies?parentOptionListId={countries:D}&childOptionListId={provinces:D}", c.S.Token(c.S.Designer));
+            Assert.True(map.IsSuccess, map.Body);
+            int Order(Guid child) => map.Root.GetProperty("dependencies").EnumerateArray()
+                .Single(d => d.GetProperty("parentOptionListItemId").GetGuid() == states && d.GetProperty("childOptionListItemId").GetGuid() == child).GetProperty("dependencySortOrder").GetInt32();
+            return (Order(ontario), Order(quebec));
+        }
+
+        var first = await PutDependenciesAsync(c, countries, provinces, (states, ontario, 1), (states, quebec, 2), (mexico, britishColumbia, 1));
+        Assert.True(first.IsSuccess, first.Body);
+        AssertNotWedged("initial save");
+        var revision = c.Head("LIST_DEPENDENCY").Revision;
+
+        // Reorder: the same three pairs, two with new sort orders (same natural keys as the rows they replace).
+        var reordered = await PutDependenciesAsync(c, countries, provinces, (states, ontario, 2), (states, quebec, 1), (mexico, britishColumbia, 1));
+        Assert.True(reordered.IsSuccess, "PD-1: a reorder must not wedge the head: " + reordered.Body);
+        AssertNotWedged("reorder");
+        Assert.Equal((2, 1), await SortOrdersAsync());
+
+        // Re-save again (the original order): still committed, switched and finalized.
+        var resaved = await PutDependenciesAsync(c, countries, provinces, (states, ontario, 1), (states, quebec, 2), (mexico, britishColumbia, 1));
+        Assert.True(resaved.IsSuccess, "PD-1: a second re-save must not wedge the head: " + resaved.Body);
+        AssertNotWedged("second re-save");
+        Assert.Equal((1, 2), await SortOrdersAsync());
+        Assert.Equal(revision + 2, c.Head("LIST_DEPENDENCY").Revision);
+        Assert.Equal(3, c.BusinessCount($"SELECT count(*) FROM list_option_dependencies WHERE tenant_id = '{c.Org}' AND row_version_state_name = 'Effective';"));
+        Assert.Equal(4, c.BusinessCount($"SELECT count(*) FROM list_option_dependencies WHERE tenant_id = '{c.Org}' AND row_version_state_name = 'Superseded';"));
+        Assert.Equal(0, c.BusinessCount($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{c.Org}' AND detection_source_name = 'CatalogueCommandStore';"));
+
+        // A later save on the head — another map of the same organization — is accepted, never CATALOG_POLICY_PENDING.
+        var unitedStatesList = c.GlobalListId("administrative_divisions_us");
+        var other = await PutDependenciesAsync(c, countries, unitedStatesList, (c.ListItemId(countries, "ca"), c.ListItemId(unitedStatesList, "us_ny"), 1));
+        Assert.True(other.IsSuccess, other.Body);
+        AssertNotWedged("another map");
+    }
+
     [Fact]
     public async Task TheOrganizationListDefaultIsServedOnlyWhenAvailableAndParentCompatibleAndIsNeverStoredUntilSubmitted()
     {
