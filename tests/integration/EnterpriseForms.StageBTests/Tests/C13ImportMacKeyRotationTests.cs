@@ -118,7 +118,7 @@ public sealed class C13ImportMacKeyRotationTests(StageBFixture fixture)
         Assert.False(v2Key.AsSpan().SequenceEqual(v1Key));
         var v2Wrapped = SectestKeyring.Wrap(org, "import-duplicate-mac", v2Key);
         Assert.Equal(v2Key, SectestKeyring.Unwrap(org, "import-duplicate-mac", v2Wrapped));
-        h.Fixture.Stack.AttackerSql($"INSERT INTO import_duplicate_mac_keys (import_duplicate_mac_key_id, tenant_id, duplicate_mac_key_version, wrapped_mac_key_bytes, mac_key_reference, mac_key_created_on) VALUES ('{Guid.CreateVersion7():D}', '{org:D}', 2, decode('{Convert.ToHexStringLower(v2Wrapped)}', 'hex'), '{SectestKeyring.Reference(org, "import-duplicate-mac")}', now());");
+        h.Fixture.Stack.AttackerSqlStdin($"INSERT INTO import_duplicate_mac_keys (import_duplicate_mac_key_id, tenant_id, duplicate_mac_key_version, wrapped_mac_key_bytes, mac_key_reference, mac_key_created_on) VALUES ('{Guid.CreateVersion7():D}', '{org:D}', 2, decode('{Convert.ToHexStringLower(v2Wrapped)}', 'hex'), '{SectestKeyring.Reference(org, "import-duplicate-mac")}', now());");
         Assert.Equal(2, h.MacKeyRows());
 
         // (a) Import B after the rotation: R1 (committed under version 1 only) and R3 (new). R1 is in the ledger under version 1 and not under

@@ -281,7 +281,7 @@ public sealed partial class SearchIndexFoundationTests(StageBFixture fixture)
         var record = await CreateAsync(w, Values("Read Quarantine", 4, "open"));
         var org = w.S.OrganizationId;
         var before = ContentRevision(org);
-        fixture.Stack.AttackerSql($"UPDATE field_string_values SET string_value = 'tampered by the business DBA' WHERE form_record_id = '{record:D}' AND field_definition_id = '{w.Reference:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE field_string_values SET string_value = 'tampered by the business DBA' WHERE form_record_id = '{record:D}' AND field_definition_id = '{w.Reference:D}';");
         var read = await w.S.ProjectionAsync(w.S.Clerk, record);
         Assert.False(read.IsSuccess, read.Body);
         Assert.Equal("true", Scalar($"SELECT content_head_quarantined::text FROM record_content_heads WHERE form_record_id = '{record:D}';"));

@@ -17,10 +17,10 @@ public sealed class DocMo1MissingObjectStageBTests(StageBFixture fixture)
 {
     private AzuriteProbe Probe => new(fixture.Stack);
 
-    private string ObjectKey(Guid attachment) => fixture.Stack.AttackerSql(
+    private string ObjectKey(Guid attachment) => fixture.Stack.AttackerSqlStdin(
         $"SELECT storage_object_key FROM file_attachment_versions WHERE file_attachment_id = '{attachment:D}' AND content_change_operation_id <> '00000000-0000-0000-0000-000000000000' ORDER BY version_number DESC LIMIT 1;").Trim();
 
-    private int Count(string sql) => int.Parse(fixture.Stack.AttackerSql(sql).Trim(), CultureInfo.InvariantCulture);
+    private int Count(string sql) => int.Parse(fixture.Stack.AttackerSqlStdin(sql).Trim(), CultureInfo.InvariantCulture);
 
     private async Task<(HttpStatusCode Status, byte[] Body)> DownloadAsync(StageBScenario s, TestUser user, Guid record, Guid attachment, bool untilOk = false)
     {
@@ -66,7 +66,7 @@ public sealed class DocMo1MissingObjectStageBTests(StageBFixture fixture)
         Assert.Equal((HttpStatusCode.Locked, "DOCUMENT_CONTENT_MISSING"), (second.Status, ErrorCode(second.Body)));
 
         // One incident for the record (deduplicated), counted twice, of the existing integrity type; no other incident type was raised.
-        var incident = fixture.Stack.AttackerSql(
+        var incident = fixture.Stack.AttackerSqlStdin(
             $"SELECT count(*) || '|' || max(occurrence_count) || '|' || max(incident_type_name) || '|' || max(verification_error_code) || '|' || max(detection_source_name) FROM security_incidents WHERE tenant_id = '{s.OrganizationId:D}' AND form_record_id = '{damaged:D}';").Trim().Split('|');
         Assert.Equal(new[] { "1", "2", "ConfirmedIntegrityMismatch", "DOCUMENT_CONTENT_MISSING", "DocumentVersionDownload" }, incident);
         Assert.Equal(0, Count($"SELECT count(*) FROM security_incidents WHERE tenant_id = '{s.OrganizationId:D}' AND form_record_id = '{healthy:D}';"));

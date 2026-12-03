@@ -113,9 +113,9 @@ public sealed class PeopleProfilesPresenceTests(StageBFixture fixture)
         // Audit: one event per effective change, field names only (never values), no event for a no-op.
         var ownRevision = own.Root.GetProperty("profileRevision").GetInt64();
         Assert.True((await fixture.Api.SendAsync(HttpMethod.Put, "/api/v1/users/me/profile", s.Token(s.Clerk), Edit(ownRevision, null, "Casey", null), null)).IsSuccess);
-        var audit = fixture.Stack.AttackerSql($"SELECT string_agg(event_description, '|' ORDER BY audit_sequence) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'USER_PROFILE_UPDATED';").Trim();
+        var audit = fixture.Stack.AttackerSqlStdin($"SELECT string_agg(event_description, '|' ORDER BY audit_sequence) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'USER_PROFILE_UPDATED';").Trim();
         Assert.Equal("profile updated by an organization owner|own profile updated", audit);
-        var metadata = fixture.Stack.AttackerSql($"SELECT string_agg(event_metadata_json::text, ' ') FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'USER_PROFILE_UPDATED';");
+        var metadata = fixture.Stack.AttackerSqlStdin($"SELECT string_agg(event_metadata_json::text, ' ') FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'USER_PROFILE_UPDATED';");
         Assert.DoesNotContain("Intake clerk", metadata, StringComparison.Ordinal);
         Assert.DoesNotContain("Casey Q.", metadata, StringComparison.Ordinal);
     }
@@ -157,7 +157,7 @@ public sealed class PeopleProfilesPresenceTests(StageBFixture fixture)
         SetPresence(s, clerk, heartbeatSecondsAgo: 200, interactionSecondsAgo: 3);
         Assert.Equal("Offline", (await PresenceAsync(s, s.Designer, clerk))[clerk]);
         Assert.Equal(HttpStatusCode.NoContent, (await HeartbeatAsync(s, s.Clerk)).Status);
-        fixture.Stack.AttackerSql($"UPDATE user_presences SET last_heartbeat_on = NULL WHERE user_id = '{clerk:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE user_presences SET last_heartbeat_on = NULL WHERE user_id = '{clerk:D}';");
         Assert.Equal("Offline", (await PresenceAsync(s, s.Designer, clerk))[clerk]);
 
         // Other organizations and unknown people are Unknown, indistinguishably; the query is bounded.
@@ -176,7 +176,7 @@ public sealed class PeopleProfilesPresenceTests(StageBFixture fixture)
     }
 
     private void SetPresence(StageBScenario s, Guid userId, int heartbeatSecondsAgo, int interactionSecondsAgo) =>
-        fixture.Stack.AttackerSql($"UPDATE user_presences SET last_heartbeat_on = now() - interval '{heartbeatSecondsAgo} seconds', last_interaction_on = now() - interval '{interactionSecondsAgo} seconds' WHERE user_id = '{userId:D}' AND tenant_id = '{s.OrganizationId:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE user_presences SET last_heartbeat_on = now() - interval '{heartbeatSecondsAgo} seconds', last_interaction_on = now() - interval '{interactionSecondsAgo} seconds' WHERE user_id = '{userId:D}' AND tenant_id = '{s.OrganizationId:D}';");
 
     [Fact]
     public async Task ApprovalsArePagedFiveAtATimeNewestFirstWithIndependentFilteredLists()

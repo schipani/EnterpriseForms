@@ -102,13 +102,13 @@ public sealed class FormRenameTests(StageBFixture fixture)
         Assert.Empty((await GetAsync(s, $"/api/v1/form-definitions/{draftForm:D}/versions", s.Designer)).EnumerateArray());
 
         // Audit: one FORM_RENAMED per effective rename, by the designer, with both names; refused attempts change nothing.
-        var audit = fixture.Stack.AttackerSql($"SELECT form_definition_id || '|' || actor_user_id || '|' || event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'FORM_RENAMED' ORDER BY audit_sequence;")
+        var audit = fixture.Stack.AttackerSqlStdin($"SELECT form_definition_id || '|' || actor_user_id || '|' || event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'FORM_RENAMED' ORDER BY audit_sequence;")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         Assert.Equal(2, audit.Length);
         Assert.StartsWith($"{formId:D}|{s.Designer.AuthorityUserId:D}|", audit[0], StringComparison.Ordinal);
         Assert.Contains("\"previousFormDefinitionName\": \"" + originalName + "\"", audit[0], StringComparison.Ordinal);
         Assert.Contains("\"formDefinitionName\": \"Accused person\"", audit[0], StringComparison.Ordinal);
         Assert.StartsWith($"{draftForm:D}|", audit[1], StringComparison.Ordinal);
-        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{other.OrganizationId:D}' AND event_action = 'FORM_RENAMED';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{other.OrganizationId:D}' AND event_action = 'FORM_RENAMED';").Trim());
     }
 }

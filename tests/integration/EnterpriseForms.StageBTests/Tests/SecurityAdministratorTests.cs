@@ -133,7 +133,7 @@ public sealed class SecurityAdministratorTests(StageBFixture fixture)
 
         // Evidence: one committed GrantSystemRole command; a business audit event with actor, target and reason.
         Assert.Equal(1, CommittedCommands(s.OrganizationId, "GrantSystemRole"));
-        var audit = fixture.Stack.AttackerSql($"SELECT actor_user_id || '|' || target_entity_id || '|' || event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_ADMINISTRATOR_APPOINTED';").Trim();
+        var audit = fixture.Stack.AttackerSqlStdin($"SELECT actor_user_id || '|' || target_entity_id || '|' || event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_ADMINISTRATOR_APPOINTED';").Trim();
         Assert.StartsWith($"{s.Administrator.AuthorityUserId:D}|{s.Clerk.AuthorityUserId:D}|", audit, StringComparison.Ordinal);
         Assert.Contains("governance ticket SA-1", audit, StringComparison.Ordinal);
         Assert.DoesNotContain("synthetic", fixture.Stack.AuthorityObserverSql($"SELECT string_agg(journal_event_body_json, ' ') FROM security_journal_entries WHERE organization_id = '{s.OrganizationId:D}' AND journal_stream_name = 'authorization' AND journal_event_body_json LIKE '%GrantSystemRole%';"), StringComparison.Ordinal);
@@ -273,7 +273,7 @@ public sealed class SecurityAdministratorTests(StageBFixture fixture)
         var refusals = AuthorityAudit(s.OrganizationId, "SecurityAdministratorCommandRejected");
         Assert.Contains("SELF_CHANGE_FORBIDDEN", refusals, StringComparison.Ordinal);
         Assert.DoesNotContain("rotation SA-2", refusals, StringComparison.Ordinal);
-        Assert.Equal("2", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_ADMINISTRATOR_REMOVED';").Trim());
+        Assert.Equal("2", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_ADMINISTRATOR_REMOVED';").Trim());
     }
 
     /// <summary>Tests 14, 17: step-up is required and only the synthetic marker is accepted here; missing, forged and expired credentials are refused.</summary>

@@ -214,7 +214,7 @@ public sealed class RecordCreationIdempotencyTests(StageBFixture fixture)
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await CreateAsync(s, key, values, "record-create:after-register")).Status);
 
         // The hostile business DBA rewrites the stored fingerprint: the retry cannot be proven to be the same request.
-        fixture.Stack.AttackerSql("UPDATE form_record_creation_attempts SET creation_request_fingerprint = decode(repeat('00', 32), 'hex') WHERE created_on > now() - interval '5 minutes' AND form_record_id IN (SELECT form_record_id FROM form_record_creation_attempts ORDER BY created_on DESC LIMIT 1);");
+        fixture.Stack.AttackerSqlStdin("UPDATE form_record_creation_attempts SET creation_request_fingerprint = decode(repeat('00', 32), 'hex') WHERE created_on > now() - interval '5 minutes' AND form_record_id IN (SELECT form_record_id FROM form_record_creation_attempts ORDER BY created_on DESC LIMIT 1);");
         var retried = await RetryAsync(s, key, values);
         Assert.Equal(HttpStatusCode.Conflict, retried.Status);
         Assert.Equal("IDEMPOTENCY_CONFLICT", retried.Title);
@@ -229,13 +229,13 @@ public sealed class RecordCreationIdempotencyTests(StageBFixture fixture)
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await CreateAsync(s, key, values, "content:after-stage")).Status);
 
         // The staged (not yet accepted) plaintext date row of this creation is altered by the hostile business DBA.
-        var changed = fixture.Stack.AttackerSql("UPDATE field_date_values SET date_value = DATE '1970-01-01' WHERE field_date_value_id = (SELECT v.field_date_value_id FROM field_date_values v JOIN form_record_revisions h ON h.form_record_id = v.form_record_id AND h.content_change_operation_id = v.content_change_operation_id WHERE h.candidate_state = 'Staged' AND h.staged_on > now() - interval '5 minutes' ORDER BY h.staged_on DESC LIMIT 1) RETURNING field_date_value_id;").Trim();
+        var changed = fixture.Stack.AttackerSqlStdin("UPDATE field_date_values SET date_value = DATE '1970-01-01' WHERE field_date_value_id = (SELECT v.field_date_value_id FROM field_date_values v JOIN form_record_revisions h ON h.form_record_id = v.form_record_id AND h.content_change_operation_id = v.content_change_operation_id WHERE h.candidate_state = 'Staged' AND h.staged_on > now() - interval '5 minutes' ORDER BY h.staged_on DESC LIMIT 1) RETURNING field_date_value_id;").Trim();
         Assert.False(string.IsNullOrEmpty(changed));
 
         var retried = await RetryAsync(s, key, values);
         Assert.Equal(HttpStatusCode.Conflict, retried.Status);
         Assert.Equal("CANDIDATE_MISMATCH", retried.Title);
-        var record = Guid.Parse(fixture.Stack.AttackerSql($"SELECT form_record_id FROM field_date_values WHERE field_date_value_id = '{changed.Split('\n')[0].Trim()}';").Trim());
+        var record = Guid.Parse(fixture.Stack.AttackerSqlStdin($"SELECT form_record_id FROM field_date_values WHERE field_date_value_id = '{changed.Split('\n')[0].Trim()}';").Trim());
         Assert.Equal(string.Empty, AcceptedRevisions(record)); // nothing accepted; the tampered rows were not "repaired" into the record
     }
 
@@ -337,7 +337,7 @@ public sealed class RecordCreationIdempotencyTests(StageBFixture fixture)
 
         // The staged candidate and the local record row disappear (a DBA or a failed restore). Nothing of that is re-used:
         // the retry stages a fresh candidate from its own request, and the Authority accepts exactly one first revision.
-        fixture.Stack.AttackerSql($"DELETE FROM field_date_values WHERE form_record_id = '{record:D}'; DELETE FROM field_encrypted_values WHERE form_record_id = '{record:D}'; DELETE FROM field_string_values WHERE form_record_id = '{record:D}'; DELETE FROM field_boolean_values WHERE form_record_id = '{record:D}'; DELETE FROM field_option_values WHERE form_record_id = '{record:D}'; DELETE FROM field_date_time_values WHERE form_record_id = '{record:D}'; DELETE FROM field_guid_values WHERE form_record_id = '{record:D}'; DELETE FROM form_record_revisions WHERE form_record_id = '{record:D}'; DELETE FROM audit_events WHERE form_record_id = '{record:D}'; DELETE FROM form_records WHERE form_record_id = '{record:D}';");
+        fixture.Stack.AttackerSqlStdin($"DELETE FROM field_date_values WHERE form_record_id = '{record:D}'; DELETE FROM field_encrypted_values WHERE form_record_id = '{record:D}'; DELETE FROM field_string_values WHERE form_record_id = '{record:D}'; DELETE FROM field_boolean_values WHERE form_record_id = '{record:D}'; DELETE FROM field_option_values WHERE form_record_id = '{record:D}'; DELETE FROM field_date_time_values WHERE form_record_id = '{record:D}'; DELETE FROM field_guid_values WHERE form_record_id = '{record:D}'; DELETE FROM form_record_revisions WHERE form_record_id = '{record:D}'; DELETE FROM audit_events WHERE form_record_id = '{record:D}'; DELETE FROM form_records WHERE form_record_id = '{record:D}';");
         var retried = await RetryAsync(s, key, values);
         Assert.True(retried.Status == HttpStatusCode.Created, retried.Body);
         Assert.Equal("1", AcceptedRevisions(record));

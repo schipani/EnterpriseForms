@@ -36,7 +36,7 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
 
     private static readonly string[] OrganizationTables = ["organization_catalog_option_policies", "organization_list_configurations", "list_option_dependencies", "option_geographic_affinities", "organization_catalog_changes", "organization_setting_candidates"];
 
-    private string Business(string sql) => fixture.Stack.AttackerSql(sql).Trim();
+    private string Business(string sql) => fixture.Stack.AttackerSqlStdin(sql).Trim();
 
     private static List<string> History(Func<string, string> query, string table) =>
         query($"SELECT coalesce(string_agg(j.value, ',' ORDER BY j.value), '') FROM {table} h, json_each_text(row_to_json(h)) j WHERE j.value ~ '^[0-9]{{14}}_';")
@@ -135,7 +135,7 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
         }
 
         // Schema-owned guards (triggers enabled; as the administrator, rolled back): payload immutability, forward-only states, global rows.
-        string Guarded(string sql) => fixture.Stack.AttackerSql($"BEGIN; {sql} ROLLBACK;", throwOnError: false);
+        string Guarded(string sql) => fixture.Stack.AttackerSqlStdin($"BEGIN; {sql} ROLLBACK;", throwOnError: false);
         // m12 prevention: the schema-owned global-row guard refuses every role except the tables' owner (shown with the runtime role, which
         // holds write grants for organization lists). By design (WP-0 §3.3 m12; migration 20261202190000_BusinessC14bCatalogueGlobalRowGuards)
         // the owner — the migration identity release migrations use to change the seeds — is not prevented: an owner or administrator write
@@ -269,7 +269,7 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
         {
             var columns = Scratch($"SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}' AND is_generated = 'NEVER';");
             Assert.NotEqual(string.Empty, columns);
-            var data = fixture.Stack.AttackerSql($"COPY (SELECT {columns} FROM public.{table} WHERE {predicate}) TO STDOUT;").TrimEnd('\r', '\n');
+            var data = fixture.Stack.AttackerSqlStdin($"COPY (SELECT {columns} FROM public.{table} WHERE {predicate}) TO STDOUT;").TrimEnd('\r', '\n');
             Assert.NotEqual(string.Empty, data);
             Scratch($"SET session_replication_role = replica;\nCOPY public.{table} ({columns}) FROM STDIN;\n{data}\n\\.\n");
         }
@@ -284,7 +284,7 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
         {
             ComposeStack.Run("git", $"worktree add --detach \"{worktree}\" {PreC14bCommit}", 300);
             ComposeStack.Run("docker", $"build -f \"{Path.Combine(worktree, "infrastructure", "docker", "Dockerfile.api")}\" -t {preApi} \"{worktree}\"", 1800);
-            fixture.Stack.AttackerSql($"CREATE DATABASE {scratch};");
+            fixture.Stack.AttackerSqlStdin($"CREATE DATABASE {scratch};");
 
             // 1. Pre-C14b schema: no catalogue tables.
             Migrate(preApi);
@@ -345,7 +345,7 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
         }
         finally
         {
-            fixture.Stack.AttackerSql($"DROP DATABASE IF EXISTS {scratch} WITH (FORCE);", throwOnError: false);
+            fixture.Stack.AttackerSqlStdin($"DROP DATABASE IF EXISTS {scratch} WITH (FORCE);", throwOnError: false);
             ComposeStack.Run("docker", $"image rm -f {preApi}", 120, throwOnError: false);
             ComposeStack.Run("git", $"worktree remove --force \"{worktree}\"", 120, throwOnError: false);
         }

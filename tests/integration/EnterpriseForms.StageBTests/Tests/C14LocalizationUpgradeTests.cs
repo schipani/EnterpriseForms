@@ -64,7 +64,7 @@ public sealed class C14LocalizationUpgradeTests(StageBFixture fixture)
         {
             var columns = Scratch($"SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}' AND is_generated = 'NEVER';");
             Assert.NotEqual(string.Empty, columns);
-            var data = fixture.Stack.AttackerSql($"COPY (SELECT {columns} FROM public.{table} WHERE {predicate}) TO STDOUT;").TrimEnd('\r', '\n');
+            var data = fixture.Stack.AttackerSqlStdin($"COPY (SELECT {columns} FROM public.{table} WHERE {predicate}) TO STDOUT;").TrimEnd('\r', '\n');
             Assert.NotEqual(string.Empty, data);
             Scratch($"SET session_replication_role = replica;\nCOPY public.{table} ({columns}) FROM STDIN;\n{data}\n\\.\n");
         }
@@ -73,7 +73,7 @@ public sealed class C14LocalizationUpgradeTests(StageBFixture fixture)
         {
             ComposeStack.Run("git", $"worktree add --detach \"{worktree}\" {PreC14Commit}", 300);
             ComposeStack.Run("docker", $"build -f \"{Path.Combine(worktree, "infrastructure", "docker", "Dockerfile.api")}\" -t {preApi} \"{worktree}\"", 1800);
-            fixture.Stack.AttackerSql($"CREATE DATABASE {scratch};");
+            fixture.Stack.AttackerSqlStdin($"CREATE DATABASE {scratch};");
 
             // 1. The pre-C14 image migrates the scratch database: C13's evidence migration is last and no C14 object exists.
             Migrate(preApi);
@@ -120,7 +120,7 @@ public sealed class C14LocalizationUpgradeTests(StageBFixture fixture)
                 ("column grants", $"SELECT string_agg(table_name || '.' || column_name || ':' || privilege_type, ',' ORDER BY table_name, column_name, privilege_type) FROM information_schema.column_privileges WHERE grantee = '{runtime}' AND table_schema = 'public' AND privilege_type = 'UPDATE' AND (table_name = {Table} OR (table_name = 'form_definitions' AND column_name IN ('name_source_language_code', 'name_translations_revision')));"),
             })
             {
-                var fresh = fixture.Stack.AttackerSql(sql).Trim();
+                var fresh = fixture.Stack.AttackerSqlStdin(sql).Trim();
                 Assert.NotEqual(string.Empty, fresh);
                 Assert.True(fresh == Scratch(sql), "the upgraded C14 schema differs from the fresh one: " + what);
             }
@@ -132,7 +132,7 @@ public sealed class C14LocalizationUpgradeTests(StageBFixture fixture)
         }
         finally
         {
-            fixture.Stack.AttackerSql($"DROP DATABASE IF EXISTS {scratch} WITH (FORCE);", throwOnError: false);
+            fixture.Stack.AttackerSqlStdin($"DROP DATABASE IF EXISTS {scratch} WITH (FORCE);", throwOnError: false);
             ComposeStack.Run("docker", $"image rm -f {preApi}", 120, throwOnError: false);
             ComposeStack.Run("git", $"worktree remove --force \"{worktree}\"", 120, throwOnError: false);
         }

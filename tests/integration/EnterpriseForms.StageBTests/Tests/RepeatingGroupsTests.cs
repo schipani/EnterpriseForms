@@ -136,12 +136,12 @@ public sealed class RepeatingGroupsTests(StageBFixture fixture)
         // Two signed occurrence rows in the accepted operation; entry names are application-encrypted per entry (no plaintext copy).
         // The accepted operation comes from the Authority (Phase C6 M0 oracle), never from the business projection.
         var acceptedOperation = AuthorityOracle.Head(fixture.Stack, record).OperationId!.Value;
-        string Accepted(string table) => fixture.Stack.AttackerSql($"SELECT count(*) FROM {table} WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{acceptedOperation:D}';").Trim();
+        string Accepted(string table) => fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM {table} WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{acceptedOperation:D}';").Trim();
         Assert.Equal("2", Accepted("form_record_group_revisions"));
-        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}';").Trim());
         // Ada's name, Bo's name and Bo's notes (text is Confidential + encrypted); the Role dropdown is Internal plaintext under the development policy.
-        Assert.Equal("3", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{record:D}' AND form_record_group_id IS NOT NULL AND content_change_operation_id = '{acceptedOperation:D}';").Trim());
-        Assert.DoesNotContain("Synthetic", fixture.Stack.AttackerSql($"SELECT encode(encrypted_value_bytes,'escape') FROM field_encrypted_values WHERE form_record_id = '{record:D}';"), StringComparison.Ordinal);
+        Assert.Equal("3", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{record:D}' AND form_record_group_id IS NOT NULL AND content_change_operation_id = '{acceptedOperation:D}';").Trim());
+        Assert.DoesNotContain("Synthetic", fixture.Stack.AttackerSqlStdin($"SELECT encode(encrypted_value_bytes,'escape') FROM field_encrypted_values WHERE form_record_id = '{record:D}';"), StringComparison.Ordinal);
 
         // Reorder and edit: identities stay, values follow their entry.
         var reordered = await EditAsync(s, record, [], People(Entry(bo), Entry(ada, ("person_name", "Ada Renamed"))));
@@ -244,7 +244,7 @@ public sealed class RepeatingGroupsTests(StageBFixture fixture)
         // (a) Reordering entries directly in the database (signed sort order) is detected.
         var reorder = await NewRecordAsync();
         // A swap in two steps (the position index is unique per operation): 0,1 → 100,101 → 1,0.
-        fixture.Stack.AttackerSql($"UPDATE form_record_group_revisions SET group_sort_order = group_sort_order + 100 WHERE form_record_id = '{reorder:D}'; UPDATE form_record_group_revisions SET group_sort_order = 101 - group_sort_order WHERE form_record_id = '{reorder:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE form_record_group_revisions SET group_sort_order = group_sort_order + 100 WHERE form_record_id = '{reorder:D}'; UPDATE form_record_group_revisions SET group_sort_order = 101 - group_sort_order WHERE form_record_id = '{reorder:D}';");
         var read = await s.ProjectionAsync(s.Clerk, reorder);
         Assert.Equal(HttpStatusCode.Locked, read.Status);
         Assert.Equal("INTEGRITY_VERIFICATION_FAILED", read.ErrorCode);
@@ -255,14 +255,14 @@ public sealed class RepeatingGroupsTests(StageBFixture fixture)
         // row onto entry 2's group id. The row's signed bytes include form_record_group_id, so the moved row's stored
         // signature no longer matches it.
         var moved = await NewRecordAsync();
-        fixture.Stack.AttackerSql(
+        fixture.Stack.AttackerSqlStdin(
             $"DELETE FROM field_encrypted_values WHERE form_record_id = '{moved:D}' AND form_record_group_id = (SELECT form_record_group_id FROM form_record_group_revisions WHERE form_record_id = '{moved:D}' ORDER BY group_sort_order DESC LIMIT 1); " +
             $"UPDATE field_encrypted_values SET form_record_group_id = (SELECT form_record_group_id FROM form_record_group_revisions WHERE form_record_id = '{moved:D}' ORDER BY group_sort_order DESC LIMIT 1) WHERE form_record_id = '{moved:D}' AND form_record_group_id = (SELECT form_record_group_id FROM form_record_group_revisions WHERE form_record_id = '{moved:D}' ORDER BY group_sort_order ASC LIMIT 1);");
         Assert.Equal(HttpStatusCode.Locked, (await s.ProjectionAsync(s.Clerk, moved)).Status);
 
         // (c) Deleting an entry row is detected (the accepted manifest is complete).
         var deleted = await NewRecordAsync();
-        fixture.Stack.AttackerSql($"DELETE FROM form_record_group_revisions WHERE form_record_id = '{deleted:D}' AND group_sort_order = 1;");
+        fixture.Stack.AttackerSqlStdin($"DELETE FROM form_record_group_revisions WHERE form_record_id = '{deleted:D}' AND group_sort_order = 1;");
         Assert.Equal(HttpStatusCode.Locked, (await s.ProjectionAsync(s.Clerk, deleted)).Status);
     }
 

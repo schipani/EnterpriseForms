@@ -51,11 +51,11 @@ public sealed class C12ExportHostileDatabaseTests(StageBFixture fixture)
         Assert.Equal("Ready", (await h.RunAsync(h.Scenario.Clerk, session, job)).Root.GetProperty("exportJobState").GetString());
         var etag = "\"" + job.ToString("D") + ":" + h.BusinessScalar($"SELECT job_revision_number FROM export_jobs WHERE export_job_id = '{job:D}';") + "\"";
         Assert.True((await h.SendAsync(HttpMethod.Post, $"/api/v1/exports/{job:D}/cancel", h.Scenario.Clerk, session, null, ifMatch: etag)).IsSuccess);
-        h.Fixture.Stack.AttackerSql($"ALTER TABLE export_jobs DISABLE TRIGGER trg_export_jobs_guard; UPDATE export_jobs SET export_job_state = 'Ready', terminal_on = NULL WHERE export_job_id = '{job:D}'; ALTER TABLE export_jobs ENABLE TRIGGER trg_export_jobs_guard;");
+        h.Fixture.Stack.AttackerSqlStdin($"ALTER TABLE export_jobs DISABLE TRIGGER trg_export_jobs_guard; UPDATE export_jobs SET export_job_state = 'Ready', terminal_on = NULL WHERE export_job_id = '{job:D}'; ALTER TABLE export_jobs ENABLE TRIGGER trg_export_jobs_guard;");
         var authorization = await h.SendAsync(HttpMethod.Post, $"/api/v1/exports/{job:D}/download-authorizations", h.Scenario.Clerk, session, new { useDevelopmentStepUp = true });
         Assert.False(authorization.IsSuccess); // the Authority revoked the authorization at cancel
 
-        h.Fixture.Stack.AttackerSql($"ALTER TABLE export_jobs DISABLE TRIGGER trg_export_jobs_guard; UPDATE export_jobs SET requested_by_user_id = '{h.Scenario.Reader.AuthorityUserId:D}' WHERE export_job_id = '{job:D}'; ALTER TABLE export_jobs ENABLE TRIGGER trg_export_jobs_guard;", throwOnError: false);
+        h.Fixture.Stack.AttackerSqlStdin($"ALTER TABLE export_jobs DISABLE TRIGGER trg_export_jobs_guard; UPDATE export_jobs SET requested_by_user_id = '{h.Scenario.Reader.AuthorityUserId:D}' WHERE export_job_id = '{job:D}'; ALTER TABLE export_jobs ENABLE TRIGGER trg_export_jobs_guard;", throwOnError: false);
         var readerSession = await h.SessionAsync(h.Scenario.Reader);
         var swapped = await h.SendAsync(HttpMethod.Post, $"/api/v1/exports/{job:D}/download-authorizations", h.Scenario.Reader, readerSession, new { useDevelopmentStepUp = true });
         Assert.Equal(404, (int)swapped.Status);
@@ -65,13 +65,13 @@ public sealed class C12ExportHostileDatabaseTests(StageBFixture fixture)
     public async Task TheSchemaTriggerRefusesIdentityRewritesAndBackwardTransitionsUnlessDisabled()
     {
         var (h, job, _) = await SubmittedAsync("c12-hostile-trigger", records: 1);
-        var identity = h.Fixture.Stack.AttackerSql($"UPDATE export_jobs SET requested_by_user_id = gen_random_uuid() WHERE export_job_id = '{job:D}';", throwOnError: false);
+        var identity = h.Fixture.Stack.AttackerSqlStdin($"UPDATE export_jobs SET requested_by_user_id = gen_random_uuid() WHERE export_job_id = '{job:D}';", throwOnError: false);
         Assert.Contains("EXPORT_JOB_IDENTITY_IMMUTABLE", identity, StringComparison.Ordinal);
-        var backwards = h.Fixture.Stack.AttackerSql($"UPDATE export_jobs SET export_job_state = 'Ready', ready_on = now(), expires_on = now(), manifest_sha256_hex = repeat('0', 64) WHERE export_job_id = '{job:D}';", throwOnError: false);
+        var backwards = h.Fixture.Stack.AttackerSqlStdin($"UPDATE export_jobs SET export_job_state = 'Ready', ready_on = now(), expires_on = now(), manifest_sha256_hex = repeat('0', 64) WHERE export_job_id = '{job:D}';", throwOnError: false);
         Assert.Contains("EXPORT_JOB_TRANSITION_REFUSED", backwards, StringComparison.Ordinal);
 
         // C12 review finding 14: the expiry hints are set once; extending the generation deadline or the scope expiry is refused.
-        var deadline = h.Fixture.Stack.AttackerSql($"UPDATE export_jobs SET generation_deadline_on = generation_deadline_on + interval '30 days' WHERE export_job_id = '{job:D}';", throwOnError: false);
+        var deadline = h.Fixture.Stack.AttackerSqlStdin($"UPDATE export_jobs SET generation_deadline_on = generation_deadline_on + interval '30 days' WHERE export_job_id = '{job:D}';", throwOnError: false);
         Assert.Contains("EXPORT_JOB_EXPIRY_IMMUTABLE", deadline, StringComparison.Ordinal);
     }
 

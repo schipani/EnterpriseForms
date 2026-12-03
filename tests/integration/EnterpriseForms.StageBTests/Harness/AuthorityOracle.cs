@@ -52,7 +52,7 @@ public static class AuthorityOracle
             return (0, 0);
         }
 
-        var output = stack.AttackerSql($"SELECT count(DISTINCT form_record_id) || '|' || count(*) FROM {table} WHERE field_definition_id = '{fieldDefinitionId:D}' AND (form_record_id, content_change_operation_id) IN (VALUES {string.Join(",", pairs)});").Trim();
+        var output = stack.AttackerSqlStdin($"SELECT count(DISTINCT form_record_id) || '|' || count(*) FROM {table} WHERE field_definition_id = '{fieldDefinitionId:D}' AND (form_record_id, content_change_operation_id) IN (VALUES {string.Join(",", pairs)});").Trim();
         var parts = output.Split('|');
         return (int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture));
     }
@@ -83,7 +83,7 @@ public static class AuthorityOracle
         var mismatches = new List<string>();
         foreach (var (record, head) in heads)
         {
-            var projected = stack.AttackerSql($"SELECT coalesce(accepted_content_change_operation_id::text, '') || '|' || record_revision FROM form_records WHERE form_record_id = '{record:D}';").Trim();
+            var projected = stack.AttackerSqlStdin($"SELECT coalesce(accepted_content_change_operation_id::text, '') || '|' || record_revision FROM form_records WHERE form_record_id = '{record:D}';").Trim();
             var expected = (head.OperationId?.ToString("D") ?? string.Empty) + "|" + head.ContentRevision.ToString(CultureInfo.InvariantCulture);
             if (!string.Equals(projected, expected, StringComparison.Ordinal))
             {

@@ -69,9 +69,9 @@ public sealed class RegionalPreferencesTests(StageBFixture fixture)
         Assert.Equal(2, second.Root.GetProperty("organizationSettingRevision").GetInt64());
 
         // Every successful change is audited with the actor, the revision and the previous and new values (and no invented reason).
-        var audit = fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'ORGANIZATION_SETTINGS_UPDATED' AND event_metadata_json::text LIKE '%America/Winnipeg%' AND event_metadata_json::text NOT LIKE '%reason%';").Trim();
+        var audit = fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'ORGANIZATION_SETTINGS_UPDATED' AND event_metadata_json::text LIKE '%America/Winnipeg%' AND event_metadata_json::text NOT LIKE '%reason%';").Trim();
         Assert.Equal("2", audit); // both saves record their values, neither carries a reason
-        Assert.Equal("2", fixture.Stack.AttackerSql($"SELECT organization_setting_revision FROM organization_settings WHERE tenant_id = '{s.OrganizationId:D}';").Trim());
+        Assert.Equal("2", fixture.Stack.AttackerSqlStdin($"SELECT organization_setting_revision FROM organization_settings WHERE tenant_id = '{s.OrganizationId:D}';").Trim());
     }
 
     [Fact]
@@ -122,11 +122,11 @@ public sealed class RegionalPreferencesTests(StageBFixture fixture)
         var mine = await fixture.Api.GetAsync("/api/v1/me/preferences", s.Token(s.Clerk));
         Assert.Equal("America/Winnipeg", mine.Root.GetProperty("organizationDefaults").GetProperty("defaultIanaTimeZoneId").GetString());
 
-        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'USER_PREFERENCES_UPDATED';").Trim());
+        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'USER_PREFERENCES_UPDATED';").Trim());
 
         // The database itself refuses an Explicit mode without a value (check constraint), and the row stays as saved.
-        fixture.Stack.AttackerSql($"UPDATE user_preferences SET iana_time_zone_id = NULL WHERE tenant_id = '{s.OrganizationId:D}';", throwOnError: false);
-        Assert.Equal("America/Winnipeg", fixture.Stack.AttackerSql($"SELECT iana_time_zone_id FROM user_preferences WHERE tenant_id = '{s.OrganizationId:D}';").Trim());
+        fixture.Stack.AttackerSqlStdin($"UPDATE user_preferences SET iana_time_zone_id = NULL WHERE tenant_id = '{s.OrganizationId:D}';", throwOnError: false);
+        Assert.Equal("America/Winnipeg", fixture.Stack.AttackerSqlStdin($"SELECT iana_time_zone_id FROM user_preferences WHERE tenant_id = '{s.OrganizationId:D}';").Trim());
     }
 
     [Fact]

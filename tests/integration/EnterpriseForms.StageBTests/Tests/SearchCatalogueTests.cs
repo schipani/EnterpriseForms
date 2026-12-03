@@ -121,8 +121,8 @@ public sealed class SearchCatalogueTests(StageBFixture fixture)
     {
         var (s, records) = await WorkspaceAsync("c7-delete", 3);
         // Text fields are Confidential (encrypted) by default (ADR-PB-004); the date of birth is a plaintext typed row.
-        Assert.NotEqual("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_date_values WHERE form_record_id = '{records[1]:D}';").Trim());
-        var deleted = fixture.Stack.AttackerSql($"DELETE FROM field_date_values WHERE form_record_id = '{records[1]:D}'; SELECT count(*) FROM field_date_values WHERE form_record_id = '{records[1]:D}';").Trim();
+        Assert.NotEqual("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_date_values WHERE form_record_id = '{records[1]:D}';").Trim());
+        var deleted = fixture.Stack.AttackerSqlStdin($"DELETE FROM field_date_values WHERE form_record_id = '{records[1]:D}'; SELECT count(*) FROM field_date_values WHERE form_record_id = '{records[1]:D}';").Trim();
         Assert.EndsWith("0", deleted, StringComparison.Ordinal);
         var result = await VerifyAsync(s, s.Clerk);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, result.Status);
@@ -138,7 +138,7 @@ public sealed class SearchCatalogueTests(StageBFixture fixture)
     public async Task AlteredAndRolledBackValuesFailTheScope()
     {
         var (s, records) = await WorkspaceAsync("c7-alter", 2);
-        var altered = fixture.Stack.AttackerSql($"UPDATE field_date_values SET date_value = DATE '2001-01-01' WHERE form_record_id = '{records[0]:D}'; SELECT count(*) FROM field_date_values WHERE form_record_id = '{records[0]:D}' AND date_value = DATE '2001-01-01';").Trim();
+        var altered = fixture.Stack.AttackerSqlStdin($"UPDATE field_date_values SET date_value = DATE '2001-01-01' WHERE form_record_id = '{records[0]:D}'; SELECT count(*) FROM field_date_values WHERE form_record_id = '{records[0]:D}' AND date_value = DATE '2001-01-01';").Trim();
         Assert.NotEqual("0", altered);
         Assert.Equal("RECORD_VERIFICATION_FAILED", (await VerifyAsync(s, s.Clerk)).Root.GetProperty("unavailable_reason").GetString());
 
@@ -148,7 +148,7 @@ public sealed class SearchCatalogueTests(StageBFixture fixture)
         Assert.True((await r.WaitProjectionAsync(r.Clerk, rolled[0])).IsSuccess);
         Assert.True((await VerifyAsync(r, r.Clerk)).IsSuccess);
         // The business DBA restores the first revision's value into the current rows (a rollback of the content).
-        var restored = fixture.Stack.AttackerSql($"UPDATE field_date_values v SET date_value = o.date_value FROM field_date_values o WHERE v.form_record_id = '{rolled[0]:D}' AND o.form_record_id = v.form_record_id AND o.field_definition_id = v.field_definition_id AND o.content_change_operation_id <> v.content_change_operation_id AND o.date_value <> v.date_value; SELECT count(*) FROM field_date_values WHERE form_record_id = '{rolled[0]:D}' AND date_value = DATE '1990-02-28';").Trim();
+        var restored = fixture.Stack.AttackerSqlStdin($"UPDATE field_date_values v SET date_value = o.date_value FROM field_date_values o WHERE v.form_record_id = '{rolled[0]:D}' AND o.form_record_id = v.form_record_id AND o.field_definition_id = v.field_definition_id AND o.content_change_operation_id <> v.content_change_operation_id AND o.date_value <> v.date_value; SELECT count(*) FROM field_date_values WHERE form_record_id = '{rolled[0]:D}' AND date_value = DATE '1990-02-28';").Trim();
         Assert.NotEqual("0", restored);
         var result = await VerifyAsync(r, r.Clerk);
         Assert.Equal("SEARCH_VERIFICATION_UNAVAILABLE", result.ErrorCode);
@@ -159,21 +159,21 @@ public sealed class SearchCatalogueTests(StageBFixture fixture)
     {
         var (s, records) = await WorkspaceAsync("c7-metadata", 2);
         // Moving a record to another form and hiding its status in business columns does not remove it from the scope.
-        fixture.Stack.AttackerSql($"UPDATE form_records SET form_definition_id = '{s.AddressFormId:D}', record_status = 'Archived' WHERE form_record_id = '{records[0]:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE form_records SET form_definition_id = '{s.AddressFormId:D}', record_status = 'Archived' WHERE form_record_id = '{records[0]:D}';");
         var moved = await VerifyAsync(s, s.Clerk);
         Assert.True(moved.IsSuccess, moved.Body);
         Assert.Contains(records[0], Ids(moved, "verifiedRecordIds"));
 
         // An injected business record (a copy of a real one under a new id) is not in the Authority registry: never in scope.
         var injectedId = Guid.CreateVersion7();
-        fixture.Stack.AttackerSql($"INSERT INTO form_records SELECT (jsonb_populate_record(NULL::form_records, to_jsonb(r) || jsonb_build_object('form_record_id', '{injectedId:D}'))).* FROM form_records r WHERE r.form_record_id = '{records[1]:D}';", throwOnError: false);
+        fixture.Stack.AttackerSqlStdin($"INSERT INTO form_records SELECT (jsonb_populate_record(NULL::form_records, to_jsonb(r) || jsonb_build_object('form_record_id', '{injectedId:D}'))).* FROM form_records r WHERE r.form_record_id = '{records[1]:D}';", throwOnError: false);
         var injected = await VerifyAsync(s, s.Clerk);
         Assert.True(injected.IsSuccess, injected.Body);
         Assert.DoesNotContain(injectedId, Ids(injected, "verifiedRecordIds"));
         Assert.Equal(2, injected.Root.GetProperty("catalogueEntryCount").GetInt32());
 
         // An injected extra value row inside a real record (a false match candidate) breaks that record's leaf set.
-        var extra = fixture.Stack.AttackerSql($"INSERT INTO field_date_values SELECT (jsonb_populate_record(NULL::field_date_values, to_jsonb(v) || jsonb_build_object('field_date_value_id', '{Guid.CreateVersion7():D}', 'field_definition_id', '{s.AccusedFields["given_name"]:D}'))).* FROM field_date_values v WHERE v.form_record_id = '{records[1]:D}' LIMIT 1; SELECT count(*) FROM field_date_values WHERE form_record_id = '{records[1]:D}' AND field_definition_id = '{s.AccusedFields["given_name"]:D}';").Trim();
+        var extra = fixture.Stack.AttackerSqlStdin($"INSERT INTO field_date_values SELECT (jsonb_populate_record(NULL::field_date_values, to_jsonb(v) || jsonb_build_object('field_date_value_id', '{Guid.CreateVersion7():D}', 'field_definition_id', '{s.AccusedFields["given_name"]:D}'))).* FROM field_date_values v WHERE v.form_record_id = '{records[1]:D}' LIMIT 1; SELECT count(*) FROM field_date_values WHERE form_record_id = '{records[1]:D}' AND field_definition_id = '{s.AccusedFields["given_name"]:D}';").Trim();
         Assert.EndsWith("1", extra, StringComparison.Ordinal);
         var tampered = await VerifyAsync(s, s.Clerk);
         Assert.Equal("SEARCH_VERIFICATION_UNAVAILABLE", tampered.ErrorCode);
@@ -312,7 +312,7 @@ public sealed class SearchCatalogueTests(StageBFixture fixture)
         var (other, otherRecords) = await WorkspaceAsync("c7-cross-org-b", 1);
 
         // The hostile business DBA re-homes a record of organization A into organization B's tenant and form.
-        fixture.Stack.AttackerSql($"UPDATE form_records SET tenant_id = '{other.OrganizationId:D}', form_definition_id = '{other.AccusedFormId:D}' WHERE form_record_id = '{records[0]:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE form_records SET tenant_id = '{other.OrganizationId:D}', form_definition_id = '{other.AccusedFormId:D}' WHERE form_record_id = '{records[0]:D}';");
 
         var otherScope = await VerifyAsync(other, other.Clerk);
         Assert.True(otherScope.IsSuccess, otherScope.Body);

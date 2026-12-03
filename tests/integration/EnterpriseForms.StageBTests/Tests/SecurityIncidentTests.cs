@@ -29,7 +29,7 @@ public sealed class SecurityIncidentTests(StageBFixture fixture)
         Assert.Equal(0, before.Root.GetProperty("totalCount").GetInt32());
 
         // Hostile write (signature untouched), exactly as the existing tamper regression.
-        fixture.Stack.AttackerSql($"UPDATE field_date_values SET date_value = DATE '2001-01-01' WHERE form_record_id = '{accused:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE field_date_values SET date_value = DATE '2001-01-01' WHERE form_record_id = '{accused:D}';");
         var first = await s.ProjectionAsync(s.Clerk, accused);
         Assert.Equal(HttpStatusCode.Locked, first.Status);
         Assert.Equal("INTEGRITY_VERIFICATION_FAILED", first.ErrorCode);
@@ -40,13 +40,13 @@ public sealed class SecurityIncidentTests(StageBFixture fixture)
             Assert.Equal(HttpStatusCode.Locked, (await s.ProjectionAsync(s.Clerk, accused)).Status);
         }
 
-        var incidents = fixture.Stack.AttackerSql($"SELECT count(*) || '|' || max(occurrence_count) || '|' || max(incident_type_name) || '|' || max(incident_severity_name) FROM security_incidents WHERE tenant_id = '{s.OrganizationId:D}';").Trim().Split('|');
+        var incidents = fixture.Stack.AttackerSqlStdin($"SELECT count(*) || '|' || max(occurrence_count) || '|' || max(incident_type_name) || '|' || max(incident_severity_name) FROM security_incidents WHERE tenant_id = '{s.OrganizationId:D}';").Trim().Split('|');
         Assert.Equal("1", incidents[0]);
         Assert.True(int.Parse(incidents[1], CultureInfo.InvariantCulture) >= 4, "every detection is counted: " + string.Join('|', incidents));
         Assert.Equal("ConfirmedIntegrityMismatch", incidents[2]);
         Assert.Equal("Critical", incidents[3]);
         // No record content, values or keys in the triage store.
-        var stored = fixture.Stack.AttackerSql($"SELECT string_agg(row_to_json(i)::text, ' ') FROM security_incidents i WHERE tenant_id = '{s.OrganizationId:D}';");
+        var stored = fixture.Stack.AttackerSqlStdin($"SELECT string_agg(row_to_json(i)::text, ' ') FROM security_incidents i WHERE tenant_id = '{s.OrganizationId:D}';");
         Assert.DoesNotContain("2001-01-01", stored, StringComparison.Ordinal);
 
         // Security Administrator: listed, record withheld (the administrator cannot discover the clerk's record).
@@ -113,7 +113,7 @@ public sealed class SecurityIncidentTests(StageBFixture fixture)
             Assert.Contains(expected, actions);
         }
 
-        var noteAudit = fixture.Stack.AttackerSql($"SELECT event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_INCIDENT_NOTE_ADDED';");
+        var noteAudit = fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_INCIDENT_NOTE_ADDED';");
         Assert.DoesNotContain("DBA change window", noteAudit, StringComparison.Ordinal);
 
         // Closing the incident restores nothing: the record stays refused, and the refusal is counted on the closed incident.
@@ -125,7 +125,7 @@ public sealed class SecurityIncidentTests(StageBFixture fixture)
         Assert.True(final.Root.GetProperty("items")[0].GetProperty("occurrenceCount").GetInt32() > item.GetProperty("occurrenceCount").GetInt32());
 
         // Durable: the guard trigger refuses rewinding history even to the runtime role's own UPDATE grant.
-        var rewind = fixture.Stack.AttackerSql($"DO $$ BEGIN BEGIN UPDATE security_incidents SET occurrence_count = 1 WHERE security_incident_id = '{incidentId:D}'; RAISE NOTICE 'updated'; EXCEPTION WHEN check_violation THEN RAISE NOTICE 'refused'; END; END $$; SELECT occurrence_count FROM security_incidents WHERE security_incident_id = '{incidentId:D}';").Trim();
+        var rewind = fixture.Stack.AttackerSqlStdin($"DO $$ BEGIN BEGIN UPDATE security_incidents SET occurrence_count = 1 WHERE security_incident_id = '{incidentId:D}'; RAISE NOTICE 'updated'; EXCEPTION WHEN check_violation THEN RAISE NOTICE 'refused'; END; END $$; SELECT occurrence_count FROM security_incidents WHERE security_incident_id = '{incidentId:D}';").Trim();
         Assert.NotEqual("1", rewind.Split('\n').Last().Trim());
     }
 }

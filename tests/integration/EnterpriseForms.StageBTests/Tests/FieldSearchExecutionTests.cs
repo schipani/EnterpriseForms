@@ -315,7 +315,7 @@ END $$;",
             _ => $"DELETE FROM field_string_values WHERE form_record_id = '{victim:D}' AND content_change_operation_id = '{operation}' AND field_definition_id = '{w.Reference:D}';"
                  + $" UPDATE field_string_values SET content_change_operation_id = '{operation}' WHERE form_record_id = '{victim:D}' AND content_change_operation_id <> '{operation}' AND field_definition_id = '{w.Reference:D}';",
         };
-        fixture.Stack.AttackerSql(sql);
+        fixture.Stack.AttackerSqlStdin(sql);
 
         // The condition matches the untouched record too: a partial answer would be [good]; there is none.
         var refused = await SearchAsync(w, w.S.Clerk, [Cond(w.Hearing, "equals", "Date", "2026-04-04")]);
@@ -335,7 +335,7 @@ END $$;",
         var a = await CreateAsync(w, Values("CR-6001", 2, "2026-06-06", "open", false));
         var operation = CommittedOperation(a);
         var injected = Guid.CreateVersion7();
-        fixture.Stack.AttackerSql($@"DO $$ DECLARE cols text; BEGIN
+        fixture.Stack.AttackerSqlStdin($@"DO $$ DECLARE cols text; BEGIN
   SELECT string_agg(quote_ident(column_name), ',') INTO cols FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'field_string_values' AND column_name NOT IN ('field_string_value_id','form_record_id');
   EXECUTE format('INSERT INTO field_string_values (field_string_value_id, form_record_id, %s) SELECT gen_random_uuid(), %L::uuid, %s FROM field_string_values WHERE form_record_id = %L::uuid AND content_change_operation_id = %L::uuid', cols, '{injected:D}', cols, '{a:D}', '{operation}');
 END $$;", throwOnError: false);
@@ -495,7 +495,7 @@ END $$;", throwOnError: false);
         }
     }
 
-    private (long Transactions, long TuplesReturned) BusinessDbLoad() => DbLoad(fixture.Stack.AttackerSql("SELECT xact_commit || '|' || tup_returned FROM pg_stat_database WHERE datname = current_database();", throwOnError: false));
+    private (long Transactions, long TuplesReturned) BusinessDbLoad() => DbLoad(fixture.Stack.AttackerSqlStdin("SELECT xact_commit || '|' || tup_returned FROM pg_stat_database WHERE datname = current_database();", throwOnError: false));
 
     private (long Transactions, long TuplesReturned) AuthorityDbLoad() => DbLoad(fixture.Stack.AuthorityObserverSql("SELECT xact_commit || '|' || tup_returned FROM pg_stat_database WHERE datname = current_database();"));
 

@@ -54,7 +54,7 @@ internal sealed class C14bCatalogue(StageBScenario scenario)
 
     // ------------------------------------------------------------------ SQL evidence
 
-    public string Business(string sql) => Fixture.Stack.AttackerSql(sql).Trim();
+    public string Business(string sql) => Fixture.Stack.AttackerSqlStdin(sql).Trim();
 
     public int BusinessCount(string sql) => int.Parse(Business(sql), CultureInfo.InvariantCulture);
 
@@ -67,7 +67,7 @@ internal sealed class C14bCatalogue(StageBScenario scenario)
     public static string AuthorityRuntimeRole => C13ImportHarness.StackSetting("AUTHORITY_RUNTIME_USER");
 
     /// <summary>SQL as the business API's runtime role (not a superuser), always rolled back; returns psql output including the error text.</summary>
-    public string BusinessRuntimeSql(string sql) => Fixture.Stack.AttackerSql($"BEGIN; SET LOCAL ROLE {BusinessRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);
+    public string BusinessRuntimeSql(string sql) => Fixture.Stack.AttackerSqlStdin($"BEGIN; SET LOCAL ROLE {BusinessRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);
 
     /// <summary>SQL as the Authority's runtime role inside authority-db, always rolled back; returns psql output including the error text.</summary>
     public string AuthorityRuntimeSql(string sql) => Fixture.Stack.AuthorityAdministratorSql($"BEGIN; SET LOCAL ROLE {AuthorityRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);
@@ -80,7 +80,7 @@ internal sealed class C14bCatalogue(StageBScenario scenario)
     {
         var disable = string.Concat(tables.Select(t => $"ALTER TABLE {t} DISABLE TRIGGER USER; "));
         var enable = string.Concat(tables.Select(t => $"ALTER TABLE {t} ENABLE TRIGGER USER; "));
-        return Fixture.Stack.AttackerSql(disable + sql + " " + enable);
+        return Fixture.Stack.AttackerSqlStdin(disable + sql + " " + enable);
     }
 
     public string Org => S.OrganizationId.ToString("D");

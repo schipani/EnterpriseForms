@@ -72,7 +72,7 @@ public sealed class C13ImportUpgradeTests(StageBFixture fixture)
             ComposeStack.Run("git", $"worktree add --detach \"{worktree}\" {PreC13Commit}", 300);
             ComposeStack.Run("docker", $"build -f \"{Path.Combine(worktree, "infrastructure", "docker", "Dockerfile.api")}\" -t {preApi} \"{worktree}\"", 1800);
             ComposeStack.Run("docker", $"build -f \"{Path.Combine(worktree, "infrastructure", "docker", "Dockerfile.authority")}\" -t {preAuthority} \"{worktree}\"", 1800);
-            fixture.Stack.AttackerSql($"CREATE DATABASE {businessDb};");
+            fixture.Stack.AttackerSqlStdin($"CREATE DATABASE {businessDb};");
             fixture.Stack.AuthorityAdministratorSql($"CREATE DATABASE {authorityDb};");
             var businessConnection = $"Host=business-db;Database={businessDb};Username={businessAdmin};Password={businessPassword}";
             var authorityConnection = $"Host=authority-db;Database={authorityDb};Username={authorityAdmin};Password={authorityPassword}";
@@ -92,11 +92,18 @@ public sealed class C13ImportUpgradeTests(StageBFixture fixture)
             Migrate("enterpriseforms/authority:local", Network("authority-db"), "ConnectionStrings__AuthorityDbMigration", authorityConnection, authorityRuntime);
             var businessAfter = History(Business, "public.\"__EFMigrationsHistory\"");
             var authorityAfter = History(AuthorityScratch, "authority.ef_migrations_history");
-            Assert.Equal(["20261129200000_BusinessC13ImportJobs", "20261130004939_BusinessC13ImportLedgerEvidence"], businessAfter.Except(businessBefore).ToList());
-            Assert.Equal("20261129200000_BusinessC13ImportJobs", businessAfter[^2]);
-            Assert.Equal("20261130004939_BusinessC13ImportLedgerEvidence", businessAfter[^1]);
-            Assert.Equal(["20261129173220_AuthorityC13ImportAuthorizations"], authorityAfter.Except(authorityBefore).ToList());
-            Assert.Equal("20261129173220_AuthorityC13ImportAuthorizations", authorityAfter[^1]);
+            // The branch images also carry later phases (C14, C14b), so the C13 migrations are added first, in order, directly after the pre-C13 history;
+            // every other migration added by the upgrade is a known later-phase (C14 / C14b) migration.
+            var businessAdded = businessAfter.Except(businessBefore).ToList();
+            Assert.Equal(["20261129200000_BusinessC13ImportJobs", "20261130004939_BusinessC13ImportLedgerEvidence"], businessAdded.Take(2).ToList());
+            Assert.All(businessAdded.Skip(2), id => Assert.True(id.Contains("C14", StringComparison.Ordinal), "unknown migration after C13: " + id));
+            Assert.Equal(businessBefore, businessAfter.Take(businessBefore.Count).ToList());
+            Assert.Equal(businessAfter.Take(businessBefore.Count + 2).Skip(businessBefore.Count).ToList(), businessAdded.Take(2).ToList());
+            var authorityAdded = authorityAfter.Except(authorityBefore).ToList();
+            Assert.Equal("20261129173220_AuthorityC13ImportAuthorizations", authorityAdded[0]);
+            Assert.All(authorityAdded.Skip(1), id => Assert.True(id.Contains("C14", StringComparison.Ordinal), "unknown Authority migration after C13: " + id));
+            Assert.Equal(authorityBefore, authorityAfter.Take(authorityBefore.Count).ToList());
+            Assert.Equal("20261129173220_AuthorityC13ImportAuthorizations", authorityAfter[authorityBefore.Count]);
 
             // 3. The upgraded schema is the C13 schema: tables, guards and the runtime grants (no DELETE).
             Assert.Equal("5", Business("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('import_jobs','import_job_parts','import_job_rows','import_duplicate_keys','import_duplicate_mac_keys');"));
@@ -145,7 +152,7 @@ public sealed class C13ImportUpgradeTests(StageBFixture fixture)
                 ("column grants", $"SELECT string_agg(table_name || '.' || column_name || ':' || privilege_type, ',' ORDER BY table_name, column_name, privilege_type) FROM information_schema.column_privileges WHERE grantee = '{businessRuntime}' AND table_schema = 'public' AND table_name IN {Tables} AND privilege_type = 'UPDATE';"),
             })
             {
-                var fresh = fixture.Stack.AttackerSql(sql).Trim();
+                var fresh = fixture.Stack.AttackerSqlStdin(sql).Trim();
                 Assert.NotEqual(string.Empty, fresh);
                 Assert.True(fresh == Business(sql), "the upgraded import schema differs from the fresh one: " + what);
             }
@@ -157,7 +164,7 @@ public sealed class C13ImportUpgradeTests(StageBFixture fixture)
         }
         finally
         {
-            fixture.Stack.AttackerSql($"DROP DATABASE IF EXISTS {businessDb} WITH (FORCE);", throwOnError: false);
+            fixture.Stack.AttackerSqlStdin($"DROP DATABASE IF EXISTS {businessDb} WITH (FORCE);", throwOnError: false);
             fixture.Stack.AuthorityAdministratorSql($"DROP DATABASE IF EXISTS {authorityDb} WITH (FORCE);", throwOnError: false);
             ComposeStack.Run("docker", $"image rm -f {preApi} {preAuthority}", 120, throwOnError: false);
             ComposeStack.Run("git", $"worktree remove --force \"{worktree}\"", 120, throwOnError: false);

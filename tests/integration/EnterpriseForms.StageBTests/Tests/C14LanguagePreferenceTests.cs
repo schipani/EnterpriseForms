@@ -128,7 +128,7 @@ public sealed class C14LanguagePreferenceTests(StageBFixture fixture)
         }
 
         // One row per organization, each with its own revision; the language catalog lists the ten languages with native names.
-        Assert.Equal($"{a.OrganizationId:D}:Explicit:ru:{revision}|{b.OrganizationId:D}:BrowserDefault::1", fixture.Stack.AttackerSql(
+        Assert.Equal($"{a.OrganizationId:D}:Explicit:ru:{revision}|{b.OrganizationId:D}:BrowserDefault::1", fixture.Stack.AttackerSqlStdin(
             $"SELECT string_agg(tenant_id || ':' || language_preference_mode || ':' || coalesce(language_code, '') || ':' || preference_revision, '|' ORDER BY tenant_id = '{b.OrganizationId:D}') FROM user_preferences WHERE user_id = '{person.AuthorityUserId:D}';").Trim());
         var languages = await fixture.Api.GetAsync("/api/v1/catalog/languages", inB);
         Assert.True(languages.IsSuccess, languages.Body);

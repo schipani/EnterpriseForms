@@ -962,7 +962,7 @@ public sealed class IndexedSearchQueryStackTests(StageBFixture fixture)
         var session = await SessionAsync(w, w.S.Clerk);
         var conditions = new[] { Cond(w.Reference, "startsWith", "String", "BD-") };
         Assert.Equal("Match", (await ShadowAsync(w, session, conditions)).GetProperty("classification").GetString());
-        fixture.Stack.AttackerSql($"UPDATE field_integer_values SET integer_value = 77 WHERE form_record_id = '{a:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE field_integer_values SET integer_value = 77 WHERE form_record_id = '{a:D}';");
         var shadow = await ShadowAsync(w, session, conditions);
         Assert.True(shadow.GetProperty("classification").GetString() == "LegitimateBusinessCopyNotVerified", shadow.ToString());
         // V1 failed on the damaged business copy (and its verification quarantined the record); the indexed engine either answered from

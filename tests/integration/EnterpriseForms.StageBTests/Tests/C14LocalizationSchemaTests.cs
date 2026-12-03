@@ -21,7 +21,7 @@ public sealed class C14LocalizationSchemaTests(StageBFixture fixture)
 
     private static readonly string BusinessRuntime = C13ImportHarness.StackSetting("BUSINESS_RUNTIME_USER");
 
-    private string Business(string sql) => fixture.Stack.AttackerSql(sql).Trim();
+    private string Business(string sql) => fixture.Stack.AttackerSqlStdin(sql).Trim();
 
     private static List<string> MigrationIds(Func<string, string> query, string table) =>
         query($"SELECT coalesce(string_agg(j.value, ',' ORDER BY j.value), '') FROM {table} h, json_each_text(row_to_json(h)) j WHERE j.value ~ '^[0-9]{{14}}_';")
@@ -133,8 +133,8 @@ public sealed class C14LocalizationSchemaTests(StageBFixture fixture)
         var removed = h.Business($"SELECT form_definition_translation_id FROM form_definition_translations WHERE {where} AND translation_removed_on IS NOT NULL;");
         var active = h.Business($"SELECT form_definition_translation_id FROM form_definition_translations WHERE {where} AND language_code = 'fr' AND translation_removed_on IS NULL;");
 
-        string Runtime(string sql) => fixture.Stack.AttackerSql($"BEGIN; SET LOCAL ROLE {BusinessRuntime}; {sql} ROLLBACK;", throwOnError: false);
-        string Attacker(string sql) => fixture.Stack.AttackerSql($"BEGIN; {sql} ROLLBACK;", throwOnError: false); // superuser, triggers enabled
+        string Runtime(string sql) => fixture.Stack.AttackerSqlStdin($"BEGIN; SET LOCAL ROLE {BusinessRuntime}; {sql} ROLLBACK;", throwOnError: false);
+        string Attacker(string sql) => fixture.Stack.AttackerSqlStdin($"BEGIN; {sql} ROLLBACK;", throwOnError: false); // superuser, triggers enabled
         static void Refused(string output, string reason) => Assert.Contains(reason, output, StringComparison.Ordinal);
         static void Denied(string output) => Assert.Contains("permission denied", output, StringComparison.OrdinalIgnoreCase);
         static void Accepted(string output) => Assert.DoesNotContain("ERROR", output, StringComparison.Ordinal);

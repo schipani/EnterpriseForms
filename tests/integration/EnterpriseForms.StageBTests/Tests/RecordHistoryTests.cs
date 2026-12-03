@@ -183,7 +183,7 @@ public sealed class RecordHistoryTests(StageBFixture fixture)
         var sql = attack == "tampered"
             ? $"UPDATE field_date_values SET date_value = DATE '2001-01-01' WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{operation:D}'; SELECT count(*) FROM field_date_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{operation:D}' AND date_value = DATE '2001-01-01';"
             : $"DELETE FROM field_date_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{operation:D}'; SELECT 1;";
-        Assert.Equal("1", fixture.Stack.AttackerSql(sql).Trim().Split('\n')[^1].Trim());
+        Assert.Equal("1", fixture.Stack.AttackerSqlStdin(sql).Trim().Split('\n')[^1].Trim());
 
         var view = await VersionAsync(s, s.Clerk, record, 1);
         Assert.Equal(HttpStatusCode.Locked, view.Status);

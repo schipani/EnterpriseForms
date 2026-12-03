@@ -109,7 +109,7 @@ public sealed class C10ShareNaturalExpiryTests(StageBFixture fixture)
     }
 
     private string[] DownloadFailures(StageBScenario s, Guid record) =>
-        fixture.Stack.AttackerSql($"SELECT event_metadata_json->>'reasonCode' FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND form_record_id = '{record:D}' AND event_action = 'DOCUMENT_DOWNLOAD_FAILED' ORDER BY audit_sequence;")
+        fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json->>'reasonCode' FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND form_record_id = '{record:D}' AND event_action = 'DOCUMENT_DOWNLOAD_FAILED' ORDER BY audit_sequence;")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private async Task<(StageBScenario S, Guid Record)> AccusedAsync(string name)

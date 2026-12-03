@@ -222,7 +222,7 @@ public sealed class SearchIndexBuilderStackTests(StageBFixture fixture)
         var org = w.S.OrganizationId;
 
         // A hostile business DBA changes the accepted row the builder will read: the worker submits bytes that do not verify.
-        fixture.Stack.AttackerSql($"UPDATE field_string_values SET string_value = 'Tampered by business DBA' WHERE form_record_id = '{tampered:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE field_string_values SET string_value = 'Tampered by business DBA' WHERE form_record_id = '{tampered:D}';");
         await ApproveAsync(w);
 
         // A compromised builder submits fabricated bytes for another record directly.
@@ -268,7 +268,7 @@ public sealed class SearchIndexBuilderStackTests(StageBFixture fixture)
         var tampered = await CreateAsync(w, "Tampered original", 1);
         var honest = await CreateAsync(w, "Honest", 2);
         var org = w.S.OrganizationId;
-        fixture.Stack.AttackerSql($"UPDATE field_string_values SET string_value = 'Tampered by business DBA' WHERE form_record_id = '{tampered:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE field_string_values SET string_value = 'Tampered by business DBA' WHERE form_record_id = '{tampered:D}';");
         await ApproveAsync(w);
         Assert.Equal("t", await WaitAsync(() => Scalar($"SELECT content_head_quarantined::text::char FROM record_content_heads WHERE organization_id = '{org:D}' AND form_record_id = '{tampered:D}';"), v => v == "t", 120));
         Assert.Equal("1", await WaitAsync(() => Scalar($"SELECT count(*) FROM authority_search.search_record_entries WHERE organization_id = '{org:D}' AND form_record_id = '{honest:D}';"), v => v == "1", 120));
@@ -554,7 +554,7 @@ public sealed class SearchIndexBuilderStackTests(StageBFixture fixture)
         Assert.Equal("Complete,Complete", await WaitAsync(() => Coverages(org), v => v == "Complete,Complete", 120));
         var written = Scalar($"SELECT entry_written_on FROM authority_search.search_record_entries WHERE form_record_id = '{honest:D}';");
 
-        fixture.Stack.AttackerSql($"UPDATE field_integer_values SET integer_value = 999 WHERE form_record_id = '{victim:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE field_integer_values SET integer_value = 999 WHERE form_record_id = '{victim:D}';");
         RecreateWorker(("IX2_BUILDER_DEEP_SWEEP_INTERVAL_SECONDS", "5"));
         try
         {

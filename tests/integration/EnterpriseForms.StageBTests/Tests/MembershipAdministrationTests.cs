@@ -106,7 +106,7 @@ public sealed class MembershipAdministrationTests(StageBFixture fixture)
         // The last enabled Security Administrator cannot be disabled.
         Refused(await PostAsync(s, s.Designer, $"members/{s.Administrator.AuthorityUserId:D}/disable", Command()), "LAST_SECURITY_ADMINISTRATOR");
 
-        var businessAudit = fixture.Stack.AttackerSql($"SELECT string_agg(event_action, ',' ORDER BY audit_sequence) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('ORGANIZATION_ROLE_GRANTED','ORGANIZATION_ROLE_REVOKED','MEMBERSHIP_DISABLED','MEMBERSHIP_ENABLED');").Trim();
+        var businessAudit = fixture.Stack.AttackerSqlStdin($"SELECT string_agg(event_action, ',' ORDER BY audit_sequence) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('ORGANIZATION_ROLE_GRANTED','ORGANIZATION_ROLE_REVOKED','MEMBERSHIP_DISABLED','MEMBERSHIP_ENABLED');").Trim();
         Assert.Equal("ORGANIZATION_ROLE_GRANTED,ORGANIZATION_ROLE_REVOKED,ORGANIZATION_ROLE_GRANTED,MEMBERSHIP_DISABLED,MEMBERSHIP_ENABLED", businessAudit);
     }
 

@@ -198,7 +198,7 @@ public sealed class AdministrationTests(StageBFixture fixture)
 
         // Display-only: the Authority's team membership edges are untouched; the rename is in the business audit projection.
         Assert.Equal(edgesBefore, TeamMemberEdges(s.OrganizationId, teamId));
-        var audit = fixture.Stack.AttackerSql($"SELECT event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'TEAM_RENAMED' AND target_entity_id = '{teamId:D}';").Trim();
+        var audit = fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'TEAM_RENAMED' AND target_entity_id = '{teamId:D}';").Trim();
         Assert.Contains("\"previousTeamName\"", audit, StringComparison.Ordinal);
         Assert.Contains("Old name " + s.Name, audit, StringComparison.Ordinal);
         Assert.Single(audit.Split("previousTeamName", StringSplitOptions.None).Skip(1));
@@ -216,7 +216,7 @@ public sealed class AdministrationTests(StageBFixture fixture)
         var refused = await fixture.SendBytesAsync(HttpMethod.Post, "/api/v1/organization/branding/logo", s.Token(s.Clerk), OnePixelPng, "image/png");
         Assert.Equal(HttpStatusCode.Forbidden, refused.Status);
 
-        var events = fixture.Stack.AttackerSql($"SELECT event_action || '|' || actor_user_id || '|' || event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('ORGANIZATION_LOGO_UPLOADED', 'ORGANIZATION_LOGO_REPLACED') ORDER BY audit_sequence;")
+        var events = fixture.Stack.AttackerSqlStdin($"SELECT event_action || '|' || actor_user_id || '|' || event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('ORGANIZATION_LOGO_UPLOADED', 'ORGANIZATION_LOGO_REPLACED') ORDER BY audit_sequence;")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         Assert.Equal(2, events.Length);
         Assert.StartsWith("ORGANIZATION_LOGO_UPLOADED|" + s.Designer.AuthorityUserId.ToString("D"), events[0], StringComparison.Ordinal);

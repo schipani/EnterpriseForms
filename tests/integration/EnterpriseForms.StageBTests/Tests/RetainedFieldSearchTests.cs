@@ -287,7 +287,7 @@ public sealed class RetainedFieldSearchTests(StageBFixture fixture)
         Assert.Equal("Invalidated|FORM_VERSION_CHANGED|CurrentVersion|", Tail(rows[0])); // the old approval is never revived
         Assert.Equal("Active||RetainedField|1", Tail(rows[1]));
         Assert.Equal(w.FormId.ToString("D"), Scalar($"SELECT form_definition_id FROM field_form_bindings WHERE organization_id = '{w.S.OrganizationId:D}' AND field_definition_id = '{w.Phone:D}';"));
-        var audit = fixture.Stack.AttackerSql($"SELECT event_metadata_json::text FROM audit_events WHERE tenant_id = '{w.S.OrganizationId:D}' AND event_action = 'FIELD_SEARCH_APPROVED' ORDER BY audit_sequence DESC LIMIT 1;").Replace(" ", string.Empty, StringComparison.Ordinal);
+        var audit = fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json::text FROM audit_events WHERE tenant_id = '{w.S.OrganizationId:D}' AND event_action = 'FIELD_SEARCH_APPROVED' ORDER BY audit_sequence DESC LIMIT 1;").Replace(" ", string.Empty, StringComparison.Ordinal);
         Assert.Contains("\"approvalScope\":\"RetainedField\"", audit, StringComparison.Ordinal);
 
         // T5 (V1 engine): the latest retained values of the clerk's discoverable records; never the designer's record.

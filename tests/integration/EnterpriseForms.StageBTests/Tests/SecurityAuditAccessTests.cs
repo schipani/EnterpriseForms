@@ -60,9 +60,9 @@ public sealed class SecurityAuditAccessTests(StageBFixture fixture)
         Assert.Contains($"\"actor_authority_user_id\":\"{s.Reader.AuthorityUserId:D}\"", entries, StringComparison.Ordinal);
         Assert.DoesNotContain("count", entries.Replace("account", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
 
-        var delivered = fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'AUDIT_EVENTS_VIEWED' AND event_metadata_json->>'deliveryOutcome' = 'Delivered';").Trim();
+        var delivered = fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'AUDIT_EVENTS_VIEWED' AND event_metadata_json->>'deliveryOutcome' = 'Delivered';").Trim();
         Assert.Equal("1", delivered);
-        fixture.Stack.AttackerSql($"DELETE FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'AUDIT_EVENTS_VIEWED';");
+        fixture.Stack.AttackerSqlStdin($"DELETE FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'AUDIT_EVENTS_VIEWED';");
         Assert.Equal(1, AuditStreamCount(s, "AuditAccessAuthorized"));
     }
 
@@ -96,7 +96,7 @@ public sealed class SecurityAuditAccessTests(StageBFixture fixture)
         }
 
         Assert.Equal(0, AuditStreamCount(s, "AuditAccessAuthorized"));
-        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('AUDIT_EVENTS_VIEWED', 'AUDIT_EVENT_VIEWED');").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('AUDIT_EVENTS_VIEWED', 'AUDIT_EVENT_VIEWED');").Trim());
     }
 
     /// <summary>AC-M4-2.5 at the stack: another organization's auditor sees none of this organization's events and gets 404 for its ids.</summary>

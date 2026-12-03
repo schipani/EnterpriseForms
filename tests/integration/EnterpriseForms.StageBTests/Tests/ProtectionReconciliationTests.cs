@@ -139,7 +139,7 @@ public sealed class ProtectionReconciliationTests(StageBFixture fixture)
     private static int Int(JsonElement e, string name) => e.GetProperty(name).GetInt32();
 
     private Guid CommandOf(Workspace w, Guid? field = null) =>
-        Guid.Parse(fixture.Stack.AttackerSql($"SELECT protection_authority_command_id FROM field_definitions WHERE field_definition_id = '{(field ?? w.NoteId):D}';").Trim());
+        Guid.Parse(fixture.Stack.AttackerSqlStdin($"SELECT protection_authority_command_id FROM field_definitions WHERE field_definition_id = '{(field ?? w.NoteId):D}';").Trim());
 
     private string Observer(string sql) => fixture.Stack.AuthorityObserverSql(sql).Trim();
 
@@ -220,7 +220,7 @@ public sealed class ProtectionReconciliationTests(StageBFixture fixture)
         // Every record's accepted head now holds the note only as ciphertext; the earlier plaintext rows are kept, not deleted.
         Assert.Equal(0, AuthorityOracle.RowsInAcceptedHeads(fixture.Stack, "field_string_values", w.NoteId, w.Records).Values);
         Assert.Equal(4, AuthorityOracle.RowsInAcceptedHeads(fixture.Stack, "field_encrypted_values", w.NoteId, w.Records).Values);
-        Assert.True(int.Parse(fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE field_definition_id = '{w.NoteId:D}';").Trim(), CultureInfo.InvariantCulture) >= 4); // the version-1 plaintext rows are history, kept
+        Assert.True(int.Parse(fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE field_definition_id = '{w.NoteId:D}';").Trim(), CultureInfo.InvariantCulture) >= 4); // the version-1 plaintext rows are history, kept
         // The owner still reads the converted values (correct type, AEAD-authenticated).
         var read = (await w.S.WaitProjectionAsync(w.S.Clerk, w.Records[1])).Root.GetProperty("record").GetProperty("values").EnumerateArray().Single(v => v.GetProperty("fieldKey").GetString() == "plain_note");
         Assert.Equal(Marker(w.S, 1), read.GetProperty("stringValue").GetString());
@@ -240,7 +240,7 @@ public sealed class ProtectionReconciliationTests(StageBFixture fixture)
         }
 
         // Business audit: the attestation event carries counts and ids, never values.
-        var audit = fixture.Stack.AttackerSql($"SELECT event_metadata_json FROM audit_events WHERE tenant_id = '{w.S.OrganizationId:D}' AND event_action = 'FIELD_PROTECTION_RECONCILIATION_ATTESTED';");
+        var audit = fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json FROM audit_events WHERE tenant_id = '{w.S.OrganizationId:D}' AND event_action = 'FIELD_PROTECTION_RECONCILIATION_ATTESTED';");
         Assert.Contains(attestationId.ToString("D"), audit, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("m4-plaintext-marker", audit, StringComparison.Ordinal);
     }
@@ -257,9 +257,9 @@ public sealed class ProtectionReconciliationTests(StageBFixture fixture)
         var w = await WorkspaceAsync("m4-conceal", 3);
         var elsewhere = await w.S.CreateFormAsync("Elsewhere " + w.S.Name, w.S.Clerk);
         var concealed = w.Records[0];
-        fixture.Stack.AttackerSql($"UPDATE form_records SET form_definition_id = '{elsewhere:D}' WHERE form_record_id = '{concealed:D}'; UPDATE field_string_values SET field_definition_id = '{w.CountId:D}' WHERE form_record_id = '{concealed:D}' AND field_definition_id = '{w.NoteId:D}';");
+        fixture.Stack.AttackerSqlStdin($"UPDATE form_records SET form_definition_id = '{elsewhere:D}' WHERE form_record_id = '{concealed:D}'; UPDATE field_string_values SET field_definition_id = '{w.CountId:D}' WHERE form_record_id = '{concealed:D}' AND field_definition_id = '{w.NoteId:D}';");
         var forged = Guid.CreateVersion7();
-        fixture.Stack.AttackerSql($"INSERT INTO form_records SELECT (jsonb_populate_record(NULL::form_records, to_jsonb(r) || jsonb_build_object('form_record_id', '{forged:D}'))).* FROM form_records r WHERE r.form_record_id = '{w.Records[1]:D}';");
+        fixture.Stack.AttackerSqlStdin($"INSERT INTO form_records SELECT (jsonb_populate_record(NULL::form_records, to_jsonb(r) || jsonb_build_object('form_record_id', '{forged:D}'))).* FROM form_records r WHERE r.form_record_id = '{w.Records[1]:D}';");
 
         var strengthened = await StrengthenAsync(w);
         Assert.True(strengthened.IsSuccess, strengthened.Body);
@@ -300,7 +300,7 @@ public sealed class ProtectionReconciliationTests(StageBFixture fixture)
         await WaitStatusAsync(w, s => s.GetProperty("authorityReconciledComplete").GetBoolean());
         var target = w.Records[0];
         var head = AuthorityOracle.Head(fixture.Stack, target);
-        fixture.Stack.AttackerSql($@"DELETE FROM field_encrypted_values WHERE form_record_id = '{target:D}' AND field_definition_id = '{w.NoteId:D}' AND content_change_operation_id = '{head.OperationId:D}';
+        fixture.Stack.AttackerSqlStdin($@"DELETE FROM field_encrypted_values WHERE form_record_id = '{target:D}' AND field_definition_id = '{w.NoteId:D}' AND content_change_operation_id = '{head.OperationId:D}';
 INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string_values, to_jsonb(v) || jsonb_build_object('field_string_value_id', '{Guid.CreateVersion7():D}', 'content_change_operation_id', '{head.OperationId:D}'))).* FROM field_string_values v WHERE v.form_record_id = '{target:D}' AND v.field_definition_id = '{w.NoteId:D}' LIMIT 1;");
 
         var done = await VerifyAndWaitAsync(w, "after a suspected rollback");
@@ -310,7 +310,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
         Assert.Equal("Completed", MigrationState(done)); // verify-only never touches the migration
         Assert.Equal("t", Observer($"SELECT content_head_quarantined FROM record_content_heads WHERE form_record_id = '{target:D}';"));
         Assert.Equal(head.ContentRevision, AuthorityOracle.Head(fixture.Stack, target).ContentRevision); // no new accepted revision: nothing re-signed
-        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_protection_migration_items i JOIN field_protection_migrations m ON m.field_protection_migration_id = i.field_protection_migration_id WHERE m.field_definition_id = '{w.NoteId:D}' AND i.item_state = 'Pending';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_protection_migration_items i JOIN field_protection_migrations m ON m.field_protection_migration_id = i.field_protection_migration_id WHERE m.field_definition_id = '{w.NoteId:D}' AND i.item_state = 'Pending';").Trim());
     }
 
     /// <summary>
@@ -336,7 +336,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             do
             {
                 await Task.Delay(1000, Ct);
-                state = fixture.Stack.AttackerSql($"SELECT reconciliation_state || '|' || coalesce(last_error_code, '') FROM field_protection_reconciliations WHERE field_definition_id = '{w.NoteId:D}' AND reconciliation_mode = 'VerifyOnly';").Trim();
+                state = fixture.Stack.AttackerSqlStdin($"SELECT reconciliation_state || '|' || coalesce(last_error_code, '') FROM field_protection_reconciliations WHERE field_definition_id = '{w.NoteId:D}' AND reconciliation_mode = 'VerifyOnly';").Trim();
             }
             while (!state.StartsWith("Blocked", StringComparison.Ordinal) && DateTime.UtcNow < deadline);
             Assert.StartsWith("Blocked|", state, StringComparison.Ordinal);
@@ -351,7 +351,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
         // Every record is verified again (first round), never vouched for by the census the completion reconciliation left behind.
         Assert.True(Int(Reconciliation(resumed), "censusVerifiedRecordCount") == 12, Reconciliation(resumed).GetRawText());
         Assert.Equal(0, Int(Reconciliation(resumed), "censusReusedRecordCount"));
-        Assert.True(fixture.Stack.AttackerSql($"SELECT transient_failure_count FROM field_protection_reconciliations WHERE field_definition_id = '{w.NoteId:D}' AND reconciliation_mode = 'VerifyOnly';").Trim() != "0");
+        Assert.True(fixture.Stack.AttackerSqlStdin($"SELECT transient_failure_count FROM field_protection_reconciliations WHERE field_definition_id = '{w.NoteId:D}' AND reconciliation_mode = 'VerifyOnly';").Trim() != "0");
 
         // Worker restart during a run: it resumes from its durable state and completes; no duplicate census rows.
         fixture.Stack.Pause("worker");
@@ -430,7 +430,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
         }
 
         // The business workload credential, an operator credential and user tokens never reach the verifier routes.
-        var snapshotId = Guid.Parse(fixture.Stack.AttackerSql($"SELECT catalogue_snapshot_id FROM field_protection_reconciliations WHERE field_definition_id = '{w.NoteId:D}' AND catalogue_snapshot_id IS NOT NULL ORDER BY reconciliation_requested_on LIMIT 1;").Trim());
+        var snapshotId = Guid.Parse(fixture.Stack.AttackerSqlStdin($"SELECT catalogue_snapshot_id FROM field_protection_reconciliations WHERE field_definition_id = '{w.NoteId:D}' AND catalogue_snapshot_id IS NOT NULL ORDER BY reconciliation_requested_on LIMIT 1;").Trim());
         foreach (var (method, route, body) in new (HttpMethod, string, object?)[]
                  {
                      (HttpMethod.Post, $"/internal/v1/verifier/migration-catalogue/{snapshotId:D}/census", new { records = new[] { new { formRecordId = w.Records[0], expectedCommittedOperationId = Guid.CreateVersion7(), observedItems = Array.Empty<object>() } } }),
@@ -513,7 +513,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
     }
 
     private string ReconciliationRow(Guid reconciliationId) =>
-        fixture.Stack.AttackerSql($"SELECT reconciliation_state || '|' || coalesce(last_error_code, '') || '|' || reconciliation_round_count FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{reconciliationId:D}';").Trim();
+        fixture.Stack.AttackerSqlStdin($"SELECT reconciliation_state || '|' || coalesce(last_error_code, '') || '|' || reconciliation_round_count FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{reconciliationId:D}';").Trim();
 
     private async Task SetPolicyAsync(StageBScenario s, bool permitDowngrade)
     {
@@ -574,7 +574,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             }
             while ((row.StartsWith("Queued", StringComparison.Ordinal) || row.StartsWith("Running", StringComparison.Ordinal) || row.StartsWith("Blocked", StringComparison.Ordinal)) && DateTime.UtcNow < deadline);
             Assert.StartsWith("Superseded|", row, StringComparison.Ordinal); // never Complete under a superseded decision
-            Assert.Equal(string.Empty, fixture.Stack.AttackerSql($"SELECT authority_attestation_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{superseded:D}';").Trim()); // nothing attested under it
+            Assert.Equal(string.Empty, fixture.Stack.AttackerSqlStdin($"SELECT authority_attestation_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{superseded:D}';").Trim()); // nothing attested under it
 
             // The new decision (removal) is reconciled in its own direction before its migration completes.
             var decrypted = await WaitStatusAsync(w, s => s.GetProperty("authorityReconciledComplete").GetBoolean() || MigrationState(s) == "Failed");
@@ -665,7 +665,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
                 }
                 while (!blocked.StartsWith("Blocked", StringComparison.Ordinal) && !blocked.StartsWith("Complete", StringComparison.Ordinal) && DateTime.UtcNow < blockedBy);
                 Assert.Equal("Blocked|ENCRYPTION_UNAVAILABLE|1", blocked); // round 1 only, nothing censused yet
-                var expiredSnapshot = fixture.Stack.AttackerSql($"SELECT catalogue_snapshot_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{id:D}';").Trim();
+                var expiredSnapshot = fixture.Stack.AttackerSqlStdin($"SELECT catalogue_snapshot_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{id:D}';").Trim();
                 Assert.NotEqual(string.Empty, expiredSnapshot);
                 var expiryBy = DateTime.UtcNow.AddSeconds(60);
                 while (Observer($"SELECT (snapshot_expires_on <= now())::text FROM search_catalogue_snapshots WHERE search_catalogue_snapshot_id = '{expiredSnapshot}';") != "true" && DateTime.UtcNow < expiryBy)
@@ -688,10 +688,10 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
             // different, live snapshot. Later rounds reuse only what this reconciliation verified; the attestation is still re-derived.
             AssertReconciliationState("Complete", renewed, "row (state|last_error_code|round_count)=" + row);
             Assert.Equal(160, Int(Attestation(renewed), "compliantRecordCount"));
-            var firstRound = fixture.Stack.AttackerSql($"SELECT first_round_snapshot_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{id:D}';").Trim();
+            var firstRound = fixture.Stack.AttackerSqlStdin($"SELECT first_round_snapshot_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{id:D}';").Trim();
             Assert.Equal("160", Observer($"SELECT count(*) FROM protection_census_results WHERE scoping_security_command_id = '{CommandOf(large):D}' AND census_outcome_name = 'Verified' AND census_verified_on >= (SELECT snapshot_issued_on FROM search_catalogue_snapshots WHERE search_catalogue_snapshot_id = '{firstRound}');")); // every record verified within this reconciliation
             Assert.True(Int(Reconciliation(renewed), "roundCount") >= 2, row); // the forced renewal happened
-            Assert.NotEqual(firstRound, fixture.Stack.AttackerSql($"SELECT catalogue_snapshot_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{id:D}';").Trim()); // completed on a renewed snapshot, not the expired one
+            Assert.NotEqual(firstRound, fixture.Stack.AttackerSqlStdin($"SELECT catalogue_snapshot_id FROM field_protection_reconciliations WHERE field_protection_reconciliation_id = '{id:D}';").Trim()); // completed on a renewed snapshot, not the expired one
             TestContext.Current.TestOutputHelper?.WriteLine("2-second snapshot lifetime, 160 records: " + row + " " + Reconciliation(renewed).GetRawText());
         }
         finally
@@ -763,7 +763,7 @@ INSERT INTO field_string_values SELECT (jsonb_populate_record(NULL::field_string
     }
 
     private int ReconciliationCount(Workspace w) =>
-        int.Parse(fixture.Stack.AttackerSql($"SELECT count(*) FROM field_protection_reconciliations WHERE field_definition_id = '{w.NoteId:D}';").Trim(), CultureInfo.InvariantCulture);
+        int.Parse(fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_protection_reconciliations WHERE field_definition_id = '{w.NoteId:D}';").Trim(), CultureInfo.InvariantCulture);
 
     private int AttestationCount(Workspace w) =>
         int.Parse(Observer($"SELECT count(*) FROM security_journal_entries WHERE organization_id = '{w.S.OrganizationId:D}' AND journal_stream_name = 'audit' AND journal_event_kind = 'ProtectionReconciliationAttested';"), CultureInfo.InvariantCulture);

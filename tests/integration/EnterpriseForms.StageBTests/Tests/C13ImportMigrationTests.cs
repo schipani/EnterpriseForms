@@ -27,7 +27,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
 
     private static readonly string AuthorityRuntime = C13ImportHarness.StackSetting("AUTHORITY_RUNTIME_USER");
 
-    private string Business(string sql) => fixture.Stack.AttackerSql(sql).Trim();
+    private string Business(string sql) => fixture.Stack.AttackerSqlStdin(sql).Trim();
 
     private string Authority(string sql) => fixture.Stack.AuthorityObserverSql(sql).Trim();
 
@@ -42,14 +42,20 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         // Business: BusinessC13ImportJobs, then (owner decision 2026-11-29 item 4) BusinessC13ImportLedgerEvidence, the last business migration.
         var business = MigrationIds(Business, "public.\"__EFMigrationsHistory\"");
         Assert.Contains("20261129200000_BusinessC13ImportJobs", business);
-        Assert.Equal("20261130004939_BusinessC13ImportLedgerEvidence", business[^1]);
-        Assert.Equal("20261129200000_BusinessC13ImportJobs", business[^2]);
+        // The C13 migrations are applied in order, directly one after the other and after every pre-C13 migration; every migration applied after
+        // them belongs to a later phase (C14 / C14b), so nothing unknown follows C13.
+        var c13Jobs = business.IndexOf("20261129200000_BusinessC13ImportJobs");
+        Assert.Equal("20261130004939_BusinessC13ImportLedgerEvidence", business[c13Jobs + 1]);
+        Assert.All(business.Take(c13Jobs), id => Assert.True(string.CompareOrdinal(id, "20261129200000_BusinessC13ImportJobs") < 0, id));
+        Assert.All(business.Skip(c13Jobs + 2), id => Assert.True(id.Contains("C14", StringComparison.Ordinal), "unknown migration after C13: " + id));
         Assert.Contains("20261129040000_BusinessC12ExportJobs", business);
         Assert.True(business.IndexOf("20261129040000_BusinessC12ExportJobs") < business.IndexOf("20261129200000_BusinessC13ImportJobs"));
 
         var authority = MigrationIds(Authority, "authority.ef_migrations_history");
         Assert.Contains("20261129173220_AuthorityC13ImportAuthorizations", authority);
-        Assert.Equal("20261129173220_AuthorityC13ImportAuthorizations", authority[^1]);
+        var c13Authorization = authority.IndexOf("20261129173220_AuthorityC13ImportAuthorizations");
+        Assert.All(authority.Take(c13Authorization), id => Assert.True(string.CompareOrdinal(id, "20261129173220_AuthorityC13ImportAuthorizations") < 0, id));
+        Assert.All(authority.Skip(c13Authorization + 1), id => Assert.True(id.Contains("C14", StringComparison.Ordinal), "unknown Authority migration after C13: " + id));
         Assert.True(authority.IndexOf("20261129024351_AuthorityC12ExportAuthorizations") < authority.IndexOf("20261129173220_AuthorityC13ImportAuthorizations"));
         C13ImportHarness.Note("business migrations: " + business.Count + ", last " + business[^1] + "; authority migrations: " + authority.Count + ", last " + authority[^1]);
     }
@@ -402,7 +408,7 @@ public sealed class C13ImportMigrationTests(StageBFixture fixture)
         Assert.Equal("NotStarted", h.BusinessScalar($"SELECT string_agg(DISTINCT row_outcome_code, ',') FROM import_job_rows WHERE import_job_id = '{cancelledKeyed:D}';"));
 
         string Runtime(string sql) => h.Exports.BusinessRuntimeSql(sql);
-        string Attacker(string sql) => fixture.Stack.AttackerSql($"BEGIN; {sql} ROLLBACK;", throwOnError: false); // superuser, triggers enabled
+        string Attacker(string sql) => fixture.Stack.AttackerSqlStdin($"BEGIN; {sql} ROLLBACK;", throwOnError: false); // superuser, triggers enabled
         static void Refused(string output, string reason) => Assert.Contains(reason, output, StringComparison.Ordinal);
         static void Denied(string output) => Assert.Contains("permission denied", output, StringComparison.OrdinalIgnoreCase);
         static void Accepted(string output) => Assert.DoesNotContain("ERROR", output, StringComparison.Ordinal);
