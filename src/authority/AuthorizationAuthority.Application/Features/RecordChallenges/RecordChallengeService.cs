@@ -30,6 +30,8 @@ public sealed class RecordChallengeService(
     PermissionCheckService permissions,
     HumanCommandStepUpGate stepUp,
     IChallengeSecretHasher hasher,
+    RecordChallengeHashingLimiter hashing,
+    IRecordChallengeVerifyRateLimiter verifyRateLimiter,
     TimeProvider clock)
 {
     public const int UserRecordFailureLimit = 5;
@@ -93,29 +95,77 @@ public sealed class RecordChallengeService(
         var digest = RequestDigest(request.OrganizationId, formRecordId, action, request.UnlockLifetimeMinutes, request.ExpectedChallengePolicyVersion);
 
         // The new hash is computed before the organization lock (a refused command wastes one hash, never holds the lock for it).
-        var hashed = secret is null ? null : hasher.Hash(secret);
+        var hashed = secret is null ? null : await hashing.RunAsync(() => hasher.Hash(secret), cancellationToken).ConfigureAwait(false);
 
-        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
-        var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
-        OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
-        var now = clock.GetUtcNow();
-        var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
-
-        // Deterministic replay of the last configure command (same key and same request): its result is the current state. The
-        // passphrase is not part of the digest; a replayed Enable or Rotate must present the passphrase now in effect.
-        if (challenge is not null && string.Equals(challenge.LastConfigureIdempotencyKey, idempotencyKey, StringComparison.Ordinal))
+        // C15 review M2: a replay's passphrase check (Argon2id) also runs before the lock, against the stored hash read without it; under
+        // the lock the stored hash must still be the one that was checked. Two passes at most (a concurrent first execution of the same
+        // key can commit between the read and the lock; the second pass then checks its hash).
+        ReplayCheck? replayCheck = null;
+        if (secret is not null)
         {
-            var sameRequest = challenge.LastConfigureRequestDigest is { } last && CryptographicOperations.FixedTimeEquals(last, digest)
-                && (secret is null ? !challenge.IsChallengeEnabled : challenge.IsChallengeEnabled && hasher.Verify(secret, challenge.ChallengeSecretHash, challenge.ChallengeHashSalt, challenge.ChallengeHashParametersVersion));
-            if (!sameRequest)
+            RecordAccessChallenge? stored;
+            await using (var read = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
             {
-                throw new AuthorityException(AuthorityErrorCodes.IdempotencyConflict, 409, false, "the Idempotency-Key was used for another challenge command");
+                stored = await read.RecordChallenges.FindChallengeAsync(request.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
             }
 
-            return await ToStateAsync(scope, state, bound, formRecordId, true, cancellationToken).ConfigureAwait(false);
+            if (stored is { IsChallengeEnabled: true } && string.Equals(stored.LastConfigureIdempotencyKey, idempotencyKey, StringComparison.Ordinal))
+            {
+                replayCheck = await CheckReplayAsync(secret, stored, cancellationToken).ConfigureAwait(false);
+            }
         }
 
+        for (var pass = 1; ; pass++)
+        {
+            await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+            var state = await scope.LockOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
+            var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
+            OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
+            var now = clock.GetUtcNow();
+            var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+
+            // Deterministic replay of the last configure command (same key and same request): its result is the current state. The
+            // passphrase is not part of the digest; a replayed Enable or Rotate must present the passphrase now in effect.
+            if (challenge is not null && string.Equals(challenge.LastConfigureIdempotencyKey, idempotencyKey, StringComparison.Ordinal))
+            {
+                var sameDigest = challenge.LastConfigureRequestDigest is { } last && CryptographicOperations.FixedTimeEquals(last, digest);
+                if (sameDigest && secret is not null && challenge.IsChallengeEnabled && (replayCheck is null || !replayCheck.Matches(challenge)))
+                {
+                    if (pass >= 2)
+                    {
+                        throw new AuthorityException(AuthorityErrorCodes.IdempotencyConflict, 409, false, "the Idempotency-Key was used for another challenge command");
+                    }
+
+                    // Rare: the stored hash changed after the read above. Leave the lock, evaluate against this hash, decide again.
+                    replayCheck = await CheckReplayAsync(secret, challenge, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                var sameRequest = sameDigest && (secret is null ? !challenge.IsChallengeEnabled : challenge.IsChallengeEnabled && replayCheck!.Verified);
+                if (!sameRequest)
+                {
+                    throw new AuthorityException(AuthorityErrorCodes.IdempotencyConflict, 409, false, "the Idempotency-Key was used for another challenge command");
+                }
+
+                return await ToStateAsync(scope, state, bound, formRecordId, true, cancellationToken).ConfigureAwait(false);
+            }
+
+            return await ApplyConfigureAsync(scope, state, bound, challenge, action, hashed, request, idempotencyKey, digest, now, formRecordId, correlationId, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<ReplayCheck> CheckReplayAsync(string secret, RecordAccessChallenge challenge, CancellationToken cancellationToken)
+    {
+        var storedHash = challenge.ChallengeSecretHash.ToArray();
+        var storedSalt = challenge.ChallengeHashSalt.ToArray();
+        var version = challenge.ChallengeHashParametersVersion;
+        var verified = await hashing.RunAsync(() => hasher.Verify(secret, storedHash, storedSalt, version), cancellationToken).ConfigureAwait(false);
+        return new ReplayCheck(storedHash, storedSalt, version, verified);
+    }
+
+    private async Task<RecordChallengeState> ApplyConfigureAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, RecordAccessChallenge? challenge, string action,
+        ChallengeSecretHash? hashed, ConfigureRecordChallengeRequest request, string idempotencyKey, byte[] digest, DateTimeOffset now, Guid formRecordId, Guid correlationId, CancellationToken cancellationToken)
+    {
         var currentVersion = challenge?.ChallengePolicyVersion ?? 0;
         var enabled = challenge?.IsChallengeEnabled ?? false;
         if ((request.ExpectedChallengePolicyVersion is { } expected && expected != currentVersion)
@@ -174,6 +224,16 @@ public sealed class RecordChallengeService(
         challenge.LastConfigureIdempotencyKey = idempotencyKey;
         challenge.LastConfigureRequestDigest = digest;
         var revoked = await RevokeUnlocksAsync(scope, state.OrganizationId, formRecordId, revocationReason, now, cancellationToken).ConfigureAwait(false);
+
+        // C15 review minor 3: a new (or no) passphrase restarts every attempt counter of the record, so the owner can end a lockout that
+        // another user (e.g. a share recipient guessing on purpose) caused.
+        foreach (var attempt in await scope.RecordChallenges.GetAttemptsOfRecordAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false))
+        {
+            attempt.FailedAttemptCount = 0;
+            attempt.LockedOutUntil = null;
+            attempt.AttemptWindowStartedOn = now;
+        }
+
         AuditJournal.Append(scope, state, journalKind, new ChallengeChangedBody(formRecordId, bound.AuthorityUserId, challenge.ChallengePolicyVersion, challenge.IsChallengeEnabled,
             challenge.IsChallengeEnabled ? challenge.UnlockLifetimeMinutes : null, revoked, correlationId), clock);
         await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -202,6 +262,12 @@ public sealed class RecordChallengeService(
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(request);
 
+        // C15 review M2: per verified identity and organization, before anything else (the answer does not depend on the record).
+        if (!verifyRateLimiter.TryAcquire(request.OrganizationId, actor))
+        {
+            throw RecordChallengeVerifyRateLimit.Limited();
+        }
+
         // SIM-31: the caller's own access first. Without it the answer is the concealment 404 and the passphrase is never looked at.
         var (_, _, access) = await DecideAsync(actor, request.OrganizationId, formRecordId, correlationId, cancellationToken).ConfigureAwait(false);
         if (!access)
@@ -210,6 +276,23 @@ public sealed class RecordChallengeService(
         }
 
         var presented = RecordChallengeSecretRules.NormalizePresented(request.ChallengeSecret);
+
+        // C15 review minor 4: an attempt that is never counted (no live session, or no enabled challenge) is refused from a plain read,
+        // without the organization lock and without a journal entry: no side effect at all, the same generic answer.
+        await using (var read = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var state = await read.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
+            var bound = await ActorResolver.BindAsync(read, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
+            var session = await RecordChallengeGate.ResolveSessionAsync(read, state.OrganizationId, bound, actor.DelegatedSessionDigestBase64, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            if (session is null || await read.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false) is not { IsChallengeEnabled: true })
+            {
+                throw Failed();
+            }
+        }
+
+        // C15 review M2: the Argon2id slot is reserved before the attempt is counted, so a busy refusal (503) never costs an attempt; it
+        // is released as soon as the evaluation ends (memory stays bounded by the process-wide limit).
+        using var hashingSlot = await hashing.AcquireAsync(cancellationToken).ConfigureAwait(false);
 
         // Phase 1 (organization lock): session, challenge, throttle; the attempt is counted before the passphrase is evaluated.
         ChallengeSnapshot snapshot;
@@ -223,9 +306,7 @@ public sealed class RecordChallengeService(
             var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
             if (session is null || challenge is not { IsChallengeEnabled: true })
             {
-                // No unlock without a live session, and nothing to unlock without a challenge: uncounted, unhashed, generic.
-                AuditJournal.Append(scope, state, RecordChallengeJournalKinds.UnlockFailed, new UnlockFailedBody(formRecordId, bound.AuthorityUserId, session is null ? "SESSION_NOT_LIVE" : "NO_CHALLENGE", false, correlationId), clock);
-                await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+                // Changed since the read above (session ended, challenge disabled): still uncounted and without side effects.
                 throw Failed();
             }
 
@@ -246,8 +327,9 @@ public sealed class RecordChallengeService(
             snapshot = new ChallengeSnapshot(challenge.ChallengePolicyVersion, challenge.ChallengeSecretHash, challenge.ChallengeHashSalt, challenge.ChallengeHashParametersVersion, session.AuthenticatedSessionId);
         }
 
-        // Argon2id outside any lock and transaction.
+        // Argon2id outside any lock and transaction, in the reserved slot.
         var verified = presented is not null && hasher.Verify(presented, snapshot.SecretHash, snapshot.HashSalt, snapshot.ParametersVersion);
+        hashingSlot.Dispose();
 
         // Phase 2 (organization lock): settle the counted attempt and issue the unlock.
         await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
@@ -444,6 +526,13 @@ public sealed class RecordChallengeService(
 
     private static AuthorityException Locked(TimeSpan retryAfter) =>
         new(RecordChallengeErrorCodes.Locked, 429, true, "too many unlock attempts; try again later") { RetryAfterSeconds = (int)Math.Ceiling(Math.Max(1, retryAfter.TotalSeconds)) };
+
+    /// <summary>A passphrase check of a replayed Enable or Rotate, against the stored hash it was made with.</summary>
+    private sealed record ReplayCheck(byte[] SecretHash, byte[] HashSalt, int ParametersVersion, bool Verified)
+    {
+        public bool Matches(RecordAccessChallenge challenge) => challenge.ChallengeHashParametersVersion == ParametersVersion
+            && CryptographicOperations.FixedTimeEquals(challenge.ChallengeSecretHash, SecretHash) && CryptographicOperations.FixedTimeEquals(challenge.ChallengeHashSalt, HashSalt);
+    }
 
     private sealed record ChallengeSnapshot(long PolicyVersion, byte[] SecretHash, byte[] HashSalt, int ParametersVersion, Guid AuthenticatedSessionId);
 

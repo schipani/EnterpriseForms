@@ -728,8 +728,9 @@ public sealed partial class ExportAuthorizationService(
         }
     }
 
-    private static async Task<bool> AnyChallengedAsync(IAuthorityScope scope, Guid organizationId, List<Guid> formRecordIds, CancellationToken cancellationToken) =>
-        formRecordIds.Count > 0 && (await scope.RecordChallenges.GetEnabledChallengesAsync(organizationId, formRecordIds, cancellationToken).ConfigureAwait(false)).Count > 0;
+    // C15 review B1: a record whose ancestor is challenged counts as challenged (the parent's owner reads it through parent->effective_owner).
+    private static Task<bool> AnyChallengedAsync(IAuthorityScope scope, Guid organizationId, List<Guid> formRecordIds, CancellationToken cancellationToken) =>
+        RecordChallenges.RecordChallengeGate.AnyChallengedAsync(scope, organizationId, formRecordIds, cancellationToken);
 
     internal static byte[] ScopeDigest(Guid organizationId, Guid userId, NormalizedScope scope) => CanonicalJson.Digest(CanonicalJson.SerializeBytes(new ScopeDigestBody(
         "EnterpriseForms/ExportScope/v1", organizationId, userId, scope.Intent, scope.Format, scope.ScopeKind, scope.FormDefinitionId, scope.FormRecordIds?.Order().ToList(),
