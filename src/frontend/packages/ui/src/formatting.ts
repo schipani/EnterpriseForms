@@ -645,13 +645,26 @@ export function formatNumberForInput(value: string, locale: string): string {
 
 /** Whether two invariant number strings denote the same number (`4.794` and `4.7940`). */
 export function sameInvariantNumber(left: string, right: string): boolean {
+  // Linear parsing (no overlapping quantifiers; CodeQL js/polynomial-redos): one regex without backtracking ambiguity, then
+  // explicit trimming of leading and trailing zeros.
+  const trimLeadingZeros = (text: string) => {
+    let start = 0;
+    while (start < text.length && text[start] === "0") start += 1;
+    return text.slice(start);
+  };
+  const trimTrailingZeros = (text: string) => {
+    let end = text.length;
+    while (end > 0 && text[end - 1] === "0") end -= 1;
+    return text.slice(0, end);
+  };
   const normalize = (value: string) => {
-    const match = /^(-?)0*(\d*?)(?:\.(\d*?)0*)?$/.exec(value);
+    const match = /^(-?)(\d*)(?:\.(\d*))?$/.exec(value);
     if (!match) {
       return value;
     }
-    const integer = match[2] === "" ? "0" : match[2]!;
-    const fraction = match[3] ?? "";
+    const integerDigits = trimLeadingZeros(match[2]!);
+    const integer = integerDigits === "" ? "0" : integerDigits;
+    const fraction = trimTrailingZeros(match[3] ?? "");
     const zero = integer === "0" && fraction === "";
     return `${zero ? "" : match[1]}${integer}${fraction ? `.${fraction}` : ""}`;
   };
