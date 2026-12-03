@@ -28,6 +28,8 @@
       { "value": "logo", "reason": "French 'logo'." },
       { "value": "maximum", "reason": "French 'maximum'." },
       { "value": "menu", "reason": "French 'menu'." },
+      { "value": "minute", "reason": "French 'minute' (unit; C15 unlock lifetime)." },
+      { "value": "minutes", "reason": "French 'minutes' (unit; C15 unlock lifetime)." },
       { "value": "minimum", "reason": "French 'minimum'." },
       { "value": "mode", "reason": "French 'mode'." },
       { "value": "note", "reason": "French 'note'." },

@@ -11,7 +11,7 @@ import { exportScopeState } from "../../exports";
 import { DocumentCollection } from "../../documents";
 import { FORM_NAME_SLOT, FormName } from "../../form-catalog";
 import { ChildRecordList } from "../../related-forms";
-import { RecordAccessPanel, RequestAccessDialog } from "../../sharing";
+import { RecordAccessPanel, RecordChallengeStatus, RequestAccessDialog } from "../../sharing";
 import { enabledKeysOf, useCatalog } from "../../user-preferences";
 import { ErrorPanel } from "../../support";
 import { CopyReference } from "../components/CopyReference";
@@ -150,7 +150,7 @@ export function RecordPage() {
           </StatusMessage>
         </div>
       ) : null}
-      <RecordSummary data={data} />
+      <RecordSummary data={data} formRecordId={formRecordId} />
       {error ? (
         <StatusMessage tone="danger" title={t("formRecords.common.layoutError")}>
           {/* The parser's message is a technical English diagnostic (no code). */}
@@ -242,7 +242,7 @@ export function RecordPage() {
   );
 }
 
-function RecordSummary({ data }: { data: RecordProjectionResponse }) {
+function RecordSummary({ data, formRecordId }: { data: RecordProjectionResponse; formRecordId: string }) {
   useFormatter();
   const t = useText();
   const summary = data.summary;
@@ -270,6 +270,8 @@ function RecordSummary({ data }: { data: RecordProjectionResponse }) {
         <Badge tone="neutral">{layoutBadgeText(data)}</Badge>
         <Badge tone={data.lifecycle?.status === "Archived" ? "warning" : data.lifecycle?.status === "Submitted" ? "info" : "neutral"}>{recordStatusLabel(data.lifecycle?.status ?? data.record.recordStatus)}</Badge>
         {!complete ? <Badge tone="warning">{t("formRecords.summary.partial")}</Badge> : null}
+        {/* Phase C15: passphrase protection and the caller's unlock (also schedules the purge of this record's content at unlock expiry). */}
+        <RecordChallengeStatus formRecordId={formRecordId} />
       </div>
       <div className="mb-3 empty:hidden">
         <ViewLayoutNotice projection={data} canEdit={data.permissions.canEdit && data.lifecycle?.contentEditable !== false} />
