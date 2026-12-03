@@ -6,3 +6,5 @@ export { MyAccessPage } from "./pages/MyAccessPage";
 export { MemberReassignPage } from "./pages/MemberReassignPage";
 export { AccessRequestsPage } from "./pages/AccessRequestsPage";
 export { RequestAccessDialog } from "./components/AccessRequestDialogs";
+export { RecordChallengeErrorInterceptor, RecordChallengeStatus, RecordLockedPanel } from "./components/RecordChallengeGate";
+export { RecordSecurityCard } from "./components/RecordSecurityCard";

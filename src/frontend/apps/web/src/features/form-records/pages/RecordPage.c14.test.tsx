@@ -93,6 +93,8 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   useApi: () => api,
   useSession: () => ({ session: null, hasCapability: () => false }),
 }));
+// Phase C15: the passphrase status badge reads the record security state; it has its own tests in the sharing feature.
+vi.mock("../../sharing/components/RecordChallengeGate", () => ({ RecordChallengeStatus: () => null, RecordChallengeErrorInterceptor: () => null, RecordLockedPanel: () => null }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
   useNavigate: () => vi.fn(),

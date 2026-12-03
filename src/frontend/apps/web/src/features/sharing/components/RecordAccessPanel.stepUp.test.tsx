@@ -44,6 +44,8 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 vi.mock("./RecordSecurityHistoryCard", () => ({ RecordSecurityHistoryCard: () => null }));
+// Phase C15: the record security card has its own tests (RecordSecurityCard.test.tsx).
+vi.mock("./RecordSecurityCard", () => ({ RecordSecurityCard: () => null }));
 
 const { RecordAccessPanel } = await import("./RecordAccessPanel");
 

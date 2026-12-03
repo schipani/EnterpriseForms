@@ -37,6 +37,9 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 
+// Phase C15: the record security card has its own (bilingual) tests.
+vi.mock("../components/RecordSecurityCard", () => ({ RecordSecurityCard: () => null }));
+
 // The audit feature renders the timeline rows; here only which events the panel selects matters.
 vi.mock("../../audit", () => ({
   ActivityTimeline: ({ events }: { events: readonly { auditEventId: string }[] }) => (
