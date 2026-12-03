@@ -80,7 +80,7 @@ public sealed class RecordChallengeService(
                      ?? throw new AuthorityException(RecordChallengeErrorCodes.SecretInvalid, 422, false,
                          $"the passphrase must be {RecordChallengeSecretRules.MinimumLength}..{RecordChallengeSecretRules.MaximumLength} characters");
         }
-        else if (request.ChallengeSecret is not null)
+        else if (!string.IsNullOrEmpty(request.ChallengeSecret))
         {
             throw AuthorityException.Invalid("Disable takes no passphrase");
         }
