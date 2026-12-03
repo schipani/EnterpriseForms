@@ -1,3 +1,4 @@
+import type { ConfigureRecordChallengeRequest, RecordSecurityResponse, RecordUnlockResponse } from "@enterpriseforms/api-client";
 import { useRuntime } from "@enterpriseforms/app-runtime";
 import type { IRequestCoordinator } from "@enterpriseforms/work-queue";
 import { useMemo } from "react";
@@ -5,11 +6,8 @@ import { useMemo } from "react";
 /**
  * Phase C15 (CLAUDE.md §4C.5, §4C.8; C15 plan "Business public"): the record access challenge (passphrase unlock) operations.
  *
- * INTEGRATION NOTE (lane L-WEB): these four operations are typed here by hand against the fixed C15 contract, over the same app-shell
- * request coordinator every feature uses (ADR-PB-007; the pattern of `organizations/api/catalogueApi.ts`). They name the endpoint keys
- * below, which must be registered in `packages/work-queue/src/endpoints.ts` (the coordinator refuses unregistered keys with
- * UNREGISTERED_ENDPOINT). When the business lane's regenerated client lands, the wire types below are to be replaced by the generated
- * `components["schemas"]` types (and, if the shared client gains methods, these calls rebound to them); behaviour stays the same.
+ * The calls go through the app-shell request coordinator (ADR-PB-007) with the registered endpoint keys below and the generated wire
+ * types of `@enterpriseforms/api-client`.
  *
  * The passphrase is only ever a request payload held in memory for the one call: it is never a query key, query data, mutation
  * variable, URL, header, log or browser-storage value.
@@ -21,32 +19,8 @@ export const RECORD_SECURITY_ENDPOINTS = {
   revokeUnlocks: "recordSecurity.revokeUnlocks",
 } as const;
 
-/** `GET /api/v1/form-records/{formRecordId}/security` (requires discover; concealment 404 otherwise). */
-export type RecordSecurityResponse = {
-  organizationId: string;
-  formRecordId: string;
-  isChallengeEnabled: boolean;
-  challengeTypeName: string | null;
-  challengePolicyVersion: number | string;
-  unlockLifetimeMinutes: number | null;
-  canManageChallenge: boolean;
-  callerUnlockExpiresOn?: string | null;
-  callerLockedOutUntil?: string | null;
-};
-
+export type { RecordSecurityResponse, ConfigureRecordChallengeRequest, RecordUnlockResponse } from "@enterpriseforms/api-client";
 export type RecordChallengeAction = "Enable" | "Rotate" | "Disable";
-
-/** `PUT /api/v1/form-records/{formRecordId}/security/challenge` (Idempotency-Key). */
-export type ConfigureRecordChallengeRequest = {
-  challengeAction: RecordChallengeAction;
-  challengeSecret?: string;
-  unlockLifetimeMinutes?: number;
-  expectedChallengePolicyVersion?: number | string;
-  useDevelopmentStepUp?: boolean;
-};
-
-/** `POST /api/v1/form-records/{formRecordId}/challenge/verify` → the unlock's expiry. */
-export type RecordUnlockResponse = { unlockExpiresOn: string };
 
 /** The unlock lifetimes the record owner may choose (minutes; the server's hard maximum is 60). */
 export const UNLOCK_LIFETIME_CHOICES = [5, 15, 30] as const;

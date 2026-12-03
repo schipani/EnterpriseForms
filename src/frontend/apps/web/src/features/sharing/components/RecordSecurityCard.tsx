@@ -57,7 +57,7 @@ export function RecordSecurityCard({ formRecordId }: { formRecordId: string }) {
           <DescriptionList
             items={[
               { term: t("sharing.security.termChallenge"), detail: state.isChallengeEnabled ? t("sharing.security.challengeOn") : t("sharing.security.challengeOff") },
-              ...(state.isChallengeEnabled && state.unlockLifetimeMinutes ? [{ term: t("sharing.security.termLifetime"), detail: t("sharing.security.lifetimeMinutes", { count: state.unlockLifetimeMinutes }) }] : []),
+              ...(state.isChallengeEnabled && state.unlockLifetimeMinutes ? [{ term: t("sharing.security.termLifetime"), detail: t("sharing.security.lifetimeMinutes", { count: Number(state.unlockLifetimeMinutes) }) }] : []),
               ...(state.isChallengeEnabled
                 ? [{ term: t("sharing.security.termYourUnlock"), detail: state.callerUnlockExpiresOn ? t("sharing.security.yourUnlockUntil", { time: instant(state.callerUnlockExpiresOn) }) : t("sharing.security.yourUnlockNone") }]
                 : []),
