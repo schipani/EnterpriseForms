@@ -50,6 +50,19 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
     public const string RecoveryBlockedEvent = "OrganizationCatalogRecoveryBlocked";
     public const string BootstrappedEvent = "OrganizationCatalogHeadsRegistered";
 
+    /// <summary>
+    /// The block reason the business recovery sends when the change record of a Committed command is missing (a hostile removal, security
+    /// m-4). Without the record the command can never be switched, so rows still showing the previous digest are no benign race: the block
+    /// is applied (design §3.7.3/§3.7.4).
+    /// </summary>
+    public const string ChangeRecordMissingReason = "CHANGE_RECORD_MISSING";
+
+    /// <summary>
+    /// The block reason the business recovery sends when the rows it rebuilt for an operator RECONCILIATION command did not verify. After an
+    /// operator reconciliation, rows still showing the previous digest are no benign race either: the block is applied.
+    /// </summary>
+    public const string ReconciliationUnverifiedReason = "RECONCILIATION_UNVERIFIED";
+
     /// <summary>Testing-only crash point after the commit transaction (fault injection; no-op elsewhere).</summary>
     public const string CrashAfterCommandCommit = FaultNames.CrashAfterCatalogCommandCommit;
 
@@ -464,7 +477,9 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
 
     /// <summary>
     /// A Committed command whose switched rows verify against neither the committed nor the previous digest (CM-1): the command and its heads
-    /// become RecoveryBlocked (fail closed; operator recovery, m13). Idempotent.
+    /// become RecoveryBlocked (fail closed; operator recovery, m13). With reason <see cref="ChangeRecordMissingReason"/> or
+    /// <see cref="ReconciliationUnverifiedReason"/> the previous digest is not acceptable either (the command can never be switched without
+    /// its change record; a failed reconciliation rebuild is no race). Idempotent.
     /// </summary>
     public async Task<OrganizationCatalogCommandView> BlockAsync(Guid commandId, BlockOrganizationCatalogCommandRequest request, Guid correlationId, CancellationToken cancellationToken)
     {
@@ -492,9 +507,14 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
         }
 
         // Review M-2 (b, c): rows reproducing the committed or the previous digest are not an integrity failure (a switch that raced with
-        // the read): nothing changes. Only a digest matching neither blocks the command.
+        // the read): nothing changes. Only a digest matching neither blocks the command. Exceptions: CHANGE_RECORD_MISSING (the command's
+        // change record is gone, so it can never be switched) and RECONCILIATION_UNVERIFIED (the rows rebuilt for an operator reconciliation
+        // did not verify): rows on the previous digest are then the unswitched state of a command stuck Committed, not a race, and only rows
+        // reproducing the committed digest leave it unchanged.
+        var previousAcceptable = request.ReasonCode is not (ChangeRecordMissingReason or ReconciliationUnverifiedReason);
         if (moved.All(m => observed.Single(o => o.CatalogTypeKey == m.Revision.CatalogTypeKey).PolicyDigestHex is var digest
-                           && (digest == Convert.ToHexStringLower(m.Head.CommittedPolicyDigest) || (m.Head.PreviousPolicyDigest is { } previous && digest == Convert.ToHexStringLower(previous)))))
+                           && (digest == Convert.ToHexStringLower(m.Head.CommittedPolicyDigest)
+                               || (previousAcceptable && m.Head.PreviousPolicyDigest is { } previous && digest == Convert.ToHexStringLower(previous)))))
         {
             return await CommandViewAsync(scope, command, correlationId, cancellationToken).ConfigureAwait(false);
         }
