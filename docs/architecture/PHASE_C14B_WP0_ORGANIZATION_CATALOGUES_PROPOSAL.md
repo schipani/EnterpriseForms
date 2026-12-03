@@ -1136,7 +1136,7 @@ after `7ce8e3ba`; their latest evidence is b2 (and the `86ff4965` reruns).
 | Dependencies spec after `9c839b56` | 4/4 passed — so all 27 C14b web tests passed on their latest run |
 | Final Console C14b at `d2ae17d3` | 3/3 passed |
 
-The full Console suite was not rerun after PD-3. The English regression cycle is §18.10.
+The full Console suite rerun after PD-3 is recorded in §18.6 (b4). The English regression cycle is §18.10.
 
 **Gates:** combined gate at `084d007c`: build, no OpenAPI or client drift, architecture 294/294, focused contract 861/861, type check, e2e
 type check, spelling pass; lint 1 error (fixed); vitest 1,350/1,351 (an intermittent `PeopleDirectoryPage` cancel test, 22/22 when run
@@ -1144,6 +1144,15 @@ alone). Combined gate at `387b0e50`: **all green** — build with 0 errors, no O
 focused contract 869/869, type check, lint, vitest 185 files / 1,380 tests, e2e type check, Canadian spelling (35 files, 119 variants).
 Lanes after `387b0e50` (BE-FIX, AUTH-BLOCK, FE-SETTINGS, SB-FIX, PD-1…PD-3) ran their own targeted .NET and vitest suites (lane reports);
 **a full combined gate on the final head `9c839b56` is not evidenced in the run records** and is an integration condition.
+
+**Final evidence round b4 (orchestrator, `46a53dd1`, images rebuilt; after PD-1/PD-2/PD-3, the blocked-change release, the hosted-CI
+fixes and the regression expectation updates):** Stage B `C13ImportDryRunTests` 8/8, `C13ImportExecutionRecoveryTests` 5/5,
+`C13ImportConcurrencyAndPacingTests` 2/2, `RecordRestoreTests` 11/11, `FieldSearchExecutionTests` 15/15, `PlatformConsoleStackTests` 7/7;
+the full Platform Console Playwright suite **66/66** (including the PD-3 onboarding request page). Every first run passed.
+
+**Hosted CI on PR #113** caught three issues the local gates did not cover, all fixed (`c8a33c90`, `46a53dd1`): a CodeQL high alert
+(js/polynomial-redos in `packages/ui` `sameInvariantNumber`, introduced by C14b; replaced by a linear parse), drift of the Platform
+Console generated client, and the Stage B group guard (a helper file under `Tests/`). The final combined gate is recorded in C-236.
 
 **Performance (AC-27)** — `C14bPerformanceMeasurementTests` at `d2ae17d3`, verification enabled, one client, warm-up excluded:
 `GET catalog/time-zones` n=40 p95 24.9 ms; `GET lists/{id}/options?parent` n=40 p95 13.8 ms; `GET policies TIME_ZONE` n=40 p95 67.6 ms;
@@ -1241,11 +1250,29 @@ Failed 0.
     Playwright suite not rerun after PD-3; full combined gate and hosted CI on the final head.
 18. **Independent third-party security assessment, formal acceptance, staging and production validation** — none performed.
 
-### 18.10 English regression cycle R1 — results pending (orchestrator)
+### 18.10 English regression cycle R1 (orchestrator; owner assignment of 2026-12-02 §18)
 
-*Placeholder for the orchestrator.* R1 started 2026-12-03 04:29 at `9c839b56`: 61 spec files (every e2e spec except `c14b-*`, including
-the C14 language specs), chunks of 10, no retries. Results, classification of every failure and any corrections are to be recorded here.
-Integration of C14b into `main` remains conditional on this cycle and on the other conditions of C-236.
+One controlled cycle started 2026-12-03 04:29 at `9c839b56` on the isolated `enterpriseforms-sectest` stack (images of `d2ae17d3`, b3):
+61 spec files (every e2e spec except `c14b-*`, including the C14 language specs), seven chunks of ten, each spec exactly once,
+`retries: 0`, a lock against duplicate runs, no API restarts, an infrastructure-signature pause rule (never triggered) and a database
+connection sampler. Duration 79 minutes.
+
+- **Result: 400 passed, 3 failed, 5 skipped, 5 did not run.** The 5 skipped are conditional gates (for example the two-organization case
+  of AC-C14-25); the 5 that did not run are serial tests behind one of the failures.
+- **All 3 failures classified as stale test expectations (C14b changed the product intentionally):** `dashboard.spec.ts` (Organization
+  sidebar labels), `regional-preferences.spec.ts` (same list) and `organization-administration.spec.ts` (12 navigation icons) assert
+  the pre-C14b Organization sidebar; C14b adds "Catalogues and Availability" and "Catalogue Dependencies" (PG-044, PG-045). The
+  expectations were updated (`46a53dd1`), no assertion weakened; a targeted rerun of the three files passed **16/16** (including the 5
+  tests that had not run).
+- **Environment observation:** the Vite server logged one unhandled "RuntimeProvider is missing" error at 05:02 in chunk 2, at the
+  moment the orchestrator merged French catalogue and test changes into the worktree the cycle was serving (hot module reload of the
+  shared runtime module). No test failed from it and it did not recur.
+- **Database connections:** sampled every 60 s; business 10 and Authority 9 client backends throughout, no idle-in-transaction and no
+  long-idle growth: the PX-C14-1 disposal fix holds under the cycle.
+- **Frontend changes merged during the cycle** were French catalogue values (glossary alignment) and tests only; the English pages under
+  test were unaffected.
+- **Single-run status:** the cycle itself did not pass in one run (3 stale expectations); after the expectation updates every affected
+  file passed. No product regression was found.
 
 ### 18.11 What this record is not
 
