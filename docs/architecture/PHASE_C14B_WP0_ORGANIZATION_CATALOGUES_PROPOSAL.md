@@ -1274,6 +1274,29 @@ connection sampler. Duration 79 minutes.
 - **Single-run status:** the cycle itself did not pass in one run (3 stale expectations); after the expectation updates every affected
   file passed. No product regression was found.
 
+### 18.10a Targeted AI re-review of the corrections and final fixes (2026-12-03)
+
+One fresh-context Claude Code subagent (AI review; not independent) re-reviewed every Blocking and Material correction of the backend,
+security, frontend and Authority AI reviews and the later corrections (PD-1, blocked-change release, row-set stamp, import approval,
+designer restrictable options, TIME_ZONE fence, the three Authority block reasons, settings If-Match, linear number normalization).
+**All earlier Blocking and Material findings were confirmed fixed.** It found one new **Material** defect introduced by a correction and
+six Minor ones:
+
+| Finding | Disposition (`04b707e9`, lane L-FINAL-FIX) |
+|---|---|
+| **N-1** recovery read rows and the change record in two snapshots; an API switch committing in between produced a false `CHANGE_RECORD_MISSING` block (head outage) | **Fixed:** the change state comes from the same snapshot as the rows; Registered → verify and finalize; Staged → the executor's switch; only a missing record takes the reconciliation path; the `RECONCILIATION_UNVERIFIED` variant (two worker replicas) re-reads one fresh snapshot. Orchestrator re-checked the diff. Interleaving contract tests |
+| m-A identical concurrent requests collided on the deterministic change id | Fixed: the loser replays the winner's outcome (or `CATALOG_POLICY_PENDING`), never abandons it, no false incident |
+| m-B row-set stamp does not cover `field_options`/`field_definitions`; stamp cost grows with history | **Recorded residual:** FIELD_OPTION tampering of designer data is detected at cache expiry (≤ 2 min), not on the next request; designer content unsigned until G21; follow-up: include referenced field-option `xmin` or never cache FIELD_OPTION, and limit the stamp to Effective/Staged rows (needs measurement) |
+| m-C transient PostgreSQL server errors treated as deterministic | Fixed: classes 08, 53 and 57P01/02/03/05 are retryable; no incident, no SWITCH_FAILED count |
+| m-D a store failure in the refusal audit hid the original 4xx; recovery-switched changes had no success audit | Fixed: original 4xx returned with a nonsensitive incident; success audit envelope stored at staging and emitted exactly once by the switch (new insert-only column `organization_catalog_changes.success_audit_entries_json`, migration `BusinessC14bCatalogueChangeSuccessAudit`) |
+| m-E retryable rebuild failure re-blocked; a later-confirmed block never released its rows | Fixed: retried on the next pass; confirmed blocks released each pass |
+| m-F settings re-materialization after a hostile delete of row and record raises no incident; settings route derives its key from the request digest (16-attempt ceiling) | **Recorded residual:** the restored state is the Authority's trusted body; follow-up: restrict materialization to the onboarding revision and report a mismatch otherwise; document the settings idempotency semantics |
+
+Verification of the final fixes: Release build 0 warnings; full contract project 2129 passed, 0 failed, 12 environment-gated skips;
+architecture 295/295; EF no pending model changes; Stage B (rebuilt stack) C14bAuthorityCatalogueProtocolTests 11/11,
+C14bPolicyRaceTests 5/5, C14bHostileCatalogueTests 11/11, C14bDependentMappingTests 4/4, C14bWritePathTests 5/5. The final fresh-stack
+Stage B run b5 at the integration head is recorded in C-236.
+
 ### 18.11 What this record is not
 
 Not a formal acceptance of C14b or of C10–C14; not an independent or human review; not a security assessment; not staging or production

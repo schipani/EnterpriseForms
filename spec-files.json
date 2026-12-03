@@ -309,8 +309,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md",
-      "sha256": "4e2df029191ef00ef81dfbf5a5fa7131ae04135a9b2947e191af8b81fb7c6f21",
-      "bytes": 180297
+      "sha256": "69a21ecaeff1442c5f1a442c1af9f8e229321444efca09bf4cf872888965090e",
+      "bytes": 183682
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
@@ -579,8 +579,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "24a447ce5fd4ea9174e28e16b8dd1f28a7f780cdae20fd5c2101ebafb8230b11",
-      "bytes": 433895
+      "sha256": "fa697c92c861e060146cd37d0cd6e9242ecbaed501b3da5f7dbbf41ce1cc9967",
+      "bytes": 434579
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
