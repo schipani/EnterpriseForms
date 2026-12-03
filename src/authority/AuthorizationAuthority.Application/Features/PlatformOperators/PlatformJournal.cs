@@ -231,6 +231,7 @@ public sealed class PlatformJournal(IAuthorityStore store, ISecurityEventArchive
 
         var before = head.PlatformJournalRevision;
         var replayed = 0;
+        var rows = new ReplayedRows();
         while (replayed < MaximumReplayEvents)
         {
             byte[]? bytes;
@@ -270,7 +271,7 @@ public sealed class PlatformJournal(IAuthorityStore store, ISecurityEventArchive
                 throw new AuthorityException(AuthorityErrorCodes.PlatformJournalQuarantined, 423, false, "the archived platform event does not chain to this database's head; the platform journal is quarantined");
             }
 
-            await ApplyDeltaAsync(scope, envelope.Delta, cancellationToken).ConfigureAwait(false);
+            await ApplyDeltaAsync(scope, rows, envelope.Delta, cancellationToken).ConfigureAwait(false);
             var now = clock.GetUtcNow();
             scope.AddPlatformJournalEntry(new PlatformJournalEntry
             {
@@ -303,124 +304,120 @@ public sealed class PlatformJournal(IAuthorityStore store, ISecurityEventArchive
         return new PlatformJournalReplayResponse(before, current.PlatformJournalRevision, replayed, refusal is null, refusal?.ErrorCode, correlationId);
     }
 
-    /// <summary>Upserts every row of a replayed delta (operators first, so evidence and approvals can reference them). Approvals of requests this database no longer has are skipped.</summary>
-    private static async Task ApplyDeltaAsync(IAuthorityScope scope, PlatformStateDelta delta, CancellationToken cancellationToken)
+    /// <summary>
+    /// Upserts every row of a replayed delta (operators first, so evidence and approvals can reference them). Approvals of requests this
+    /// database no longer has are skipped. <paramref name="rows"/> carries the rows earlier events of this replay already added or
+    /// loaded: the scope saves once at the end, so such a row is tracked but not yet visible to a database lookup, and adding it again
+    /// would attach a second instance with the same key (an EF Core identity conflict that failed every multi-event replay).
+    /// </summary>
+    private static async Task ApplyDeltaAsync(IAuthorityScope scope, ReplayedRows rows, PlatformStateDelta delta, CancellationToken cancellationToken)
     {
         foreach (var row in delta.Operators)
         {
-            if (await scope.FindPlatformOperatorAsync(row.PlatformOperatorId, cancellationToken).ConfigureAwait(false) is { } existing)
-            {
-                CopyInto(row, existing);
-            }
-            else
-            {
-                scope.AddPlatformOperator(row);
-            }
+            await rows.UpsertAsync(row, row.PlatformOperatorId, () => scope.FindPlatformOperatorAsync(row.PlatformOperatorId, cancellationToken), scope.AddPlatformOperator).ConfigureAwait(false);
         }
 
         foreach (var row in delta.Proposals)
         {
-            if (await scope.FindPlatformOperatorProposalAsync(row.PlatformOperatorChangeProposalId, cancellationToken).ConfigureAwait(false) is { } existing)
-            {
-                CopyInto(row, existing);
-            }
-            else
-            {
-                scope.AddPlatformOperatorProposal(row);
-            }
+            await rows.UpsertAsync(row, row.PlatformOperatorChangeProposalId, () => scope.FindPlatformOperatorProposalAsync(row.PlatformOperatorChangeProposalId, cancellationToken), scope.AddPlatformOperatorProposal).ConfigureAwait(false);
         }
 
         foreach (var row in delta.EvidenceUses)
         {
-            if (await scope.FindPlatformEvidenceUseAsync(row.PlatformOperatorEvidenceUseId, cancellationToken).ConfigureAwait(false) is null)
-            {
-                scope.AddPlatformEvidenceUse(row);
-            }
+            await rows.InsertOnceAsync(row, row.PlatformOperatorEvidenceUseId, () => scope.FindPlatformEvidenceUseAsync(row.PlatformOperatorEvidenceUseId, cancellationToken), scope.AddPlatformEvidenceUse).ConfigureAwait(false);
         }
 
         // C8 onboarding: requests before their owners and approvals (foreign keys). Absent in events written before C-104.
         foreach (var row in delta.OnboardingRequests ?? [])
         {
-            if (await scope.FindOnboardingRequestAsync(row.OrganizationOnboardingRequestId, lockForUpdate: false, cancellationToken).ConfigureAwait(false) is { } existing)
-            {
-                CopyInto(row, existing);
-            }
-            else
-            {
-                scope.AddOnboardingRequest(row);
-            }
+            await rows.UpsertAsync(row, row.OrganizationOnboardingRequestId, () => scope.FindOnboardingRequestAsync(row.OrganizationOnboardingRequestId, lockForUpdate: false, cancellationToken), scope.AddOnboardingRequest).ConfigureAwait(false);
         }
 
         foreach (var row in delta.OnboardingOwners ?? [])
         {
-            if (await scope.FindOnboardingOwnerAsync(row.OrganizationOnboardingOwnerId, cancellationToken).ConfigureAwait(false) is null)
-            {
-                scope.AddOnboardingOwner(row);
-            }
+            await rows.InsertOnceAsync(row, row.OrganizationOnboardingOwnerId, () => scope.FindOnboardingOwnerAsync(row.OrganizationOnboardingOwnerId, cancellationToken), scope.AddOnboardingOwner).ConfigureAwait(false);
         }
 
         foreach (var row in delta.OnboardingApprovals ?? [])
         {
-            if (await scope.FindOnboardingApprovalAsync(row.OrganizationOnboardingApprovalId, cancellationToken).ConfigureAwait(false) is { } existing)
-            {
-                CopyInto(row, existing);
-            }
-            else
-            {
-                scope.AddOnboardingApproval(row);
-            }
+            await rows.UpsertAsync(row, row.OrganizationOnboardingApprovalId, () => scope.FindOnboardingApprovalAsync(row.OrganizationOnboardingApprovalId, cancellationToken), scope.AddOnboardingApproval).ConfigureAwait(false);
         }
 
         // C8 owner recovery: cases before their subjects, approvals and probations. Absent in events written before C-105.
         foreach (var row in delta.RecoveryCases ?? [])
         {
-            if (await scope.FindOwnerRecoveryCaseAsync(row.OrganizationOwnerRecoveryCaseId, lockForUpdate: false, cancellationToken).ConfigureAwait(false) is { } existing)
-            {
-                CopyInto(row, existing);
-            }
-            else
-            {
-                scope.AddOwnerRecoveryCase(row);
-            }
+            await rows.UpsertAsync(row, row.OrganizationOwnerRecoveryCaseId, () => scope.FindOwnerRecoveryCaseAsync(row.OrganizationOwnerRecoveryCaseId, lockForUpdate: false, cancellationToken), scope.AddOwnerRecoveryCase).ConfigureAwait(false);
         }
 
         foreach (var row in delta.RecoverySubjects ?? [])
         {
-            if (await scope.FindOwnerRecoverySubjectAsync(row.OrganizationOwnerRecoverySubjectId, cancellationToken).ConfigureAwait(false) is null)
-            {
-                scope.AddOwnerRecoverySubject(row);
-            }
+            await rows.InsertOnceAsync(row, row.OrganizationOwnerRecoverySubjectId, () => scope.FindOwnerRecoverySubjectAsync(row.OrganizationOwnerRecoverySubjectId, cancellationToken), scope.AddOwnerRecoverySubject).ConfigureAwait(false);
         }
 
         foreach (var row in delta.RecoveryApprovals ?? [])
         {
-            if (await scope.FindOwnerRecoveryApprovalAsync(row.OrganizationOwnerRecoveryApprovalId, cancellationToken).ConfigureAwait(false) is { } existing)
-            {
-                CopyInto(row, existing);
-            }
-            else
-            {
-                scope.AddOwnerRecoveryApproval(row);
-            }
+            await rows.UpsertAsync(row, row.OrganizationOwnerRecoveryApprovalId, () => scope.FindOwnerRecoveryApprovalAsync(row.OrganizationOwnerRecoveryApprovalId, cancellationToken), scope.AddOwnerRecoveryApproval).ConfigureAwait(false);
         }
 
         foreach (var row in delta.RecoveryProbations ?? [])
         {
-            if (await scope.FindRecoveredOwnerProbationAsync(row.OrganizationRecoveredOwnerProbationId, cancellationToken).ConfigureAwait(false) is null)
-            {
-                scope.AddRecoveredOwnerProbation(row);
-            }
+            await rows.InsertOnceAsync(row, row.OrganizationRecoveredOwnerProbationId, () => scope.FindRecoveredOwnerProbationAsync(row.OrganizationRecoveredOwnerProbationId, cancellationToken), scope.AddRecoveredOwnerProbation).ConfigureAwait(false);
         }
 
         foreach (var row in delta.Approvals)
         {
-            if (await scope.FindPlatformApprovalAsync(row.PlatformOperatorApprovalId, cancellationToken).ConfigureAwait(false) is { } existing)
+            if ((rows.Seen<PlatformOperatorApproval>(row.PlatformOperatorApprovalId) ?? await scope.FindPlatformApprovalAsync(row.PlatformOperatorApprovalId, cancellationToken).ConfigureAwait(false)) is { } existing)
             {
                 CopyInto(row, existing);
+                rows.Remember(row.PlatformOperatorApprovalId, existing);
             }
             else if (await scope.FindMembershipRequestAsync(row.OrganizationId, row.OrganizationMembershipRequestId, cancellationToken).ConfigureAwait(false) is not null)
             {
                 scope.AddPlatformApproval(row);
+                rows.Remember(row.PlatformOperatorApprovalId, row);
+            }
+        }
+    }
+
+    /// <summary>The one tracked instance of every row a replay has added or loaded so far, by entity type and primary key.</summary>
+    private sealed class ReplayedRows
+    {
+        private readonly Dictionary<(Type Type, Guid Id), object> rows = [];
+
+        public T? Seen<T>(Guid id)
+            where T : class => rows.TryGetValue((typeof(T), id), out var row) ? (T)row : null;
+
+        public void Remember<T>(Guid id, T row)
+            where T : class => rows[(typeof(T), id)] = row;
+
+        /// <summary>Mutable rows: the replayed state replaces the stored one.</summary>
+        public async Task UpsertAsync<T>(T row, Guid id, Func<Task<T?>> find, Action<T> add)
+            where T : class
+        {
+            if ((Seen<T>(id) ?? await find().ConfigureAwait(false)) is { } existing)
+            {
+                CopyInto(row, existing);
+                Remember(id, existing);
+            }
+            else
+            {
+                add(row);
+                Remember(id, row);
+            }
+        }
+
+        /// <summary>Insert-only rows (evidence uses, owners, subjects, probations): an existing row is never changed.</summary>
+        public async Task InsertOnceAsync<T>(T row, Guid id, Func<Task<T?>> find, Action<T> add)
+            where T : class
+        {
+            if ((Seen<T>(id) ?? await find().ConfigureAwait(false)) is { } existing)
+            {
+                Remember(id, existing);
+            }
+            else
+            {
+                add(row);
+                Remember(id, row);
             }
         }
     }
