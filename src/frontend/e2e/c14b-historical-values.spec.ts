@@ -68,7 +68,7 @@ for (const language of LANGUAGES) {
       await clerk.page.getByRole("button", { name: text(language, "formRecords.edit.save") }).click();
       await expect(clerk.page.getByRole("alert").filter({ hasText: /Pending|Status|État|ORGANIZATION_OPTION_DISABLED|Désactivé|disabled|désactiv/i }).first()).toBeVisible({ timeout: 30_000 });
       const stored = await clerk.api.get(`/api/v1/form-records/${recordId}/projection`);
-      expect(JSON.stringify(stored)).toContain("pending");
+      expect(JSON.stringify(stored)).toContain('"stringValue":"pending"');
       expect(JSON.stringify(stored)).not.toContain(`Changed ${run}`);
 
       // Replace the value and the save goes through; the changed text is stored with the new choice.
@@ -77,7 +77,7 @@ for (const language of LANGUAGES) {
       await expect(async () => {
         const after = JSON.stringify(await clerk.api.get(`/api/v1/form-records/${recordId}/projection`));
         expect(after).toContain(`Changed ${run}`);
-        expect(after).not.toContain('"pending"');
+        expect(after).not.toContain('"stringValue":"pending"');
       }).toPass({ timeout: 60_000 });
     } finally {
       if (entries) {

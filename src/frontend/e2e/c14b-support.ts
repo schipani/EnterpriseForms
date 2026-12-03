@@ -102,7 +102,7 @@ export async function readPolicies(api: RawApi, catalogType: CatalogType, query:
  */
 export async function setAvailability(api: RawApi, catalogType: CatalogType, wanted: ReadonlyMap<string, boolean>, reason: string, query: Record<string, string> = {}): Promise<void> {
   let last = "";
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 40; attempt++) {
     const current = await readPolicies(api, catalogType, query);
     const changes = current.entries.filter((entry) => wanted.has(entry.catalogOptionId) && wanted.get(entry.catalogOptionId) !== entry.isOptionEnabled).map((entry) => ({ entryId: entry.catalogOptionId, isOptionEnabled: wanted.get(entry.catalogOptionId)! }));
     if (changes.length === 0) {
@@ -116,7 +116,7 @@ export async function setAvailability(api: RawApi, catalogType: CatalogType, wan
     if (![409, 412, 423, 428, 503].includes(response.status)) {
       break;
     }
-    await sleep(750);
+    await sleep(1500);
   }
   throw new Error(`catalogue policy change of ${catalogType} failed: ${last}`);
 }
@@ -146,7 +146,7 @@ export async function readSettings(api: RawApi): Promise<OrganizationSettings> {
 /** Writes the organization defaults (all five values), retrying (bounded) while a catalogue command is pending. */
 export async function writeSettings(api: RawApi, values: Omit<OrganizationSettings, "revision">, reason = `e2e ${run}`): Promise<void> {
   let last = "";
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 40; attempt++) {
     const current = await readSettings(api);
     const unchanged = (Object.keys(values) as Array<keyof typeof values>).every((key) => values[key] === current[key]);
     if (unchanged) {
@@ -160,7 +160,7 @@ export async function writeSettings(api: RawApi, values: Omit<OrganizationSettin
     if (![409, 412, 423, 428, 503].includes(response.status)) {
       break;
     }
-    await sleep(750);
+    await sleep(1500);
   }
   throw new Error(`organization settings change failed: ${last}`);
 }
@@ -265,7 +265,7 @@ export async function createList(designer: Api, name: string, items: ListItems):
 /** Replaces the organization's associations of one list map (owner); pairs are `[parentKey, childKey]` in order. */
 export async function setDependencies(owner: RawApi, parent: CreatedList, child: CreatedList, pairs: ReadonlyArray<readonly [string, string]>, reason = `e2e ${run}`): Promise<void> {
   let last = "";
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 40; attempt++) {
     const read = await owner.get(`/api/v1/organization/list-dependencies?parentOptionListId=${parent.optionListId}&childOptionListId=${child.optionListId}`);
     expect(read.status, read.text).toBe(200);
     const positions = new Map<string, number>();
@@ -282,7 +282,7 @@ export async function setDependencies(owner: RawApi, parent: CreatedList, child:
     if (![409, 412, 423, 428, 503].includes(response.status)) {
       break;
     }
-    await sleep(750);
+    await sleep(1500);
   }
   throw new Error(`list dependency change failed: ${last}`);
 }

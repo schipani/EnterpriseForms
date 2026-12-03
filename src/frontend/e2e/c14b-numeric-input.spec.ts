@@ -56,28 +56,43 @@ test.describe("C14b strict locale numeric input and 12h/24h", () => {
       const formId = created.formDefinitionId;
       const ambiguous = validationMessage("en", "numberAmbiguous", { label: "Amount" });
 
+      // Validation runs when the person submits (the form validates on "Create record"): an ambiguous text blocks the submission and is
+      // named; the unambiguous mirror text is then accepted (the record is created, the page moves on).
+      const open = async () => {
+        await clerk.page.goto(`/app/forms/${formId}/records/new`);
+        await expect(clerk.page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
+      };
+      const submit = () => clerk.page.getByRole("button", { name: /^Create record$/ }).click();
+
       // 1.234,56 style (de-de): "1.234" could be 1234 or 1.234 → refused; "1.234,5" is unambiguous.
       await setPresets(clerk.api, { numberKey: "de-de" });
-      await clerk.page.goto(`/app/forms/${formId}/records/new`);
-      await expect(clerk.page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
+      await open();
       await fillAmount(clerk.page, "1.234");
+      await submit();
       await expect(clerk.page.getByText(ambiguous).first()).toBeVisible();
+      await expect(clerk.page).toHaveURL(/\/records\/new/);
       await fillAmount(clerk.page, "1.234,5");
-      await expect(clerk.page.getByText(ambiguous)).toHaveCount(0);
+      await submit();
+      await expect(clerk.page).not.toHaveURL(/\/records\/new/, { timeout: 60_000 });
 
       // 1,234.56 style (en-ca): the mirror.
       await setPresets(clerk.api, { numberKey: "en-ca" });
-      await clerk.page.reload();
-      await expect(clerk.page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
+      await open();
       await fillAmount(clerk.page, "1,234");
+      await submit();
       await expect(clerk.page.getByText(ambiguous).first()).toBeVisible();
+      await expect(clerk.page).toHaveURL(/\/records\/new/);
       await fillAmount(clerk.page, "1,234.5");
-      await expect(clerk.page.getByText(ambiguous)).toHaveCount(0);
+      await submit();
+      await expect(clerk.page).not.toHaveURL(/\/records\/new/, { timeout: 60_000 });
 
       // Garbage is "not a number", not "ambiguous"; nothing is silently reinterpreted.
+      await open();
       await fillAmount(clerk.page, "12x4");
+      await submit();
       await expect(clerk.page.getByText(ambiguous)).toHaveCount(0);
-      await expect(clerk.page.getByRole("alert").or(clerk.page.getByText(validationMessage("en", "decimal", { label: "Amount" }))).first()).toBeVisible();
+      await expect(clerk.page.getByText(validationMessage("en", "decimal", { label: "Amount" })).first()).toBeVisible();
+      await expect(clerk.page).toHaveURL(/\/records\/new/);
     } finally {
       await setPresets(clerk.api, { numberKey: null, dateKey: null }).catch(() => undefined);
       await designer.context.close();
