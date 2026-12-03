@@ -41,7 +41,7 @@ beforeEach(() => {
   capabilities = ["organization.manage"];
   // A pre-C14b server: the region lookup does not exist yet (501), so the card keeps its earlier behaviour without a region picker.
   catalogueApi.lookup.mockRejectedValue(new Error("CATALOG_FEATURE_NOT_IMPLEMENTED"));
-  regional.settings.mockResolvedValue({ result: { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 0, isSystemDefault: true, catalogVersion: "t" } });
+  regional.settings.mockResolvedValue({ result: { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 0, isSystemDefault: true, catalogVersion: "t", headRevisions: { ORGANIZATION_DEFAULTS: 7 } } });
   regional.countries.mockResolvedValue({ result: { catalogVersion: "t", countries: [{ countryCode: "CA", countryDisplayName: "Canada", geographicRegionCode: "NorthAmerica", displaySortOrder: 1 }, { countryCode: "IT", countryDisplayName: "Italy", geographicRegionCode: "Europe", displaySortOrder: 8 }] } });
   regional.timeZones.mockResolvedValue({ result: { catalogVersion: "t", organizationCountryCode: null, timeZones: [{ ianaTimeZoneId: "America/Toronto", timeZoneDisplayName: "Eastern Time (Toronto)", countryCodes: ["CA"], timeZoneSortOrder: 1, contextPriority: 1 }, { ianaTimeZoneId: "Europe/Rome", timeZoneDisplayName: "Central European Time (Rome)", countryCodes: ["IT"], timeZoneSortOrder: 27, contextPriority: 1 }] } });
   regional.languages.mockResolvedValue({ result: { catalogVersion: "t", languages: [{ languageCode: "en", languageDisplayName: "English", nativeLanguageName: "English", displaySortOrder: 1 }] } });
@@ -77,7 +77,7 @@ describe("RegionalSettingsCard", () => {
     expect(native.map((n) => [n.textContent, n.getAttribute("lang"), n.getAttribute("dir")])).toEqual(TEN.slice().sort((a, b) => a.displaySortOrder - b.displaySortOrder).map((l) => [l.nativeLanguageName, l.languageCode, l.languageCode === "ar" ? "rtl" : "ltr"]));
     await user.click(within(group).getByRole("radio", { name: /^Français/ }));
     await user.click(screen.getByRole("button", { name: "Save default language" }));
-    await waitFor(() => expect(regional.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultLanguageCode: "fr" }), 0));
+    await waitFor(() => expect(regional.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultLanguageCode: "fr" }), 7));
   });
 
   it("is read only for the language too: every language choice is disabled without the owner capability", async () => {
@@ -131,7 +131,7 @@ describe("RegionalSettingsCard", () => {
 
   it("shows the default language on its own tab with the honest note, and saves only the language", async () => {
     const user = userEvent.setup();
-    regional.settings.mockResolvedValue({ result: { defaultCountryCode: "IT", defaultIanaTimeZoneId: "Europe/Rome", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 4, isSystemDefault: false, catalogVersion: "t" } });
+    regional.settings.mockResolvedValue({ result: { defaultCountryCode: "IT", defaultIanaTimeZoneId: "Europe/Rome", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 4, isSystemDefault: false, catalogVersion: "t", headRevisions: { ORGANIZATION_DEFAULTS: 21 } } });
     regional.updateSettings.mockResolvedValue({ result: { defaultCountryCode: "IT", defaultIanaTimeZoneId: "Europe/Rome", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 5, isSystemDefault: false, catalogVersion: "t" } });
     renderCard("language");
     expect(await screen.findByRole("region", { name: "Default language" })).toBeInTheDocument();
@@ -143,11 +143,11 @@ describe("RegionalSettingsCard", () => {
     await user.click(screen.getByRole("button", { name: "Save default language" }));
     await waitFor(() => expect(regional.updateSettings).toHaveBeenCalled());
     // The regional values are sent exactly as last saved, with the revision that was read.
-    expect(regional.updateSettings).toHaveBeenCalledWith({ defaultCountryCode: "IT", defaultIanaTimeZoneId: "Europe/Rome", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca" }, 4);
+    expect(regional.updateSettings).toHaveBeenCalledWith({ defaultCountryCode: "IT", defaultIanaTimeZoneId: "Europe/Rome", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", expectedHeadRevisions: { ORGANIZATION_DEFAULTS: 21 } }, 21);
     expect(await screen.findByText("Default language saved")).toBeInTheDocument();
   });
 
-  it("saves the five values with the revision that was read; the reason is optional (C14b m11)", async () => {
+  it("saves the five values with the ORGANIZATION_DEFAULTS head revision as If-Match; the reason is optional (C14b m11)", async () => {
     const user = userEvent.setup();
     regional.updateSettings.mockResolvedValue({ result: { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 1, isSystemDefault: false, catalogVersion: "t" } });
     renderCard();
@@ -157,10 +157,18 @@ describe("RegionalSettingsCard", () => {
     await user.click(save);
     await waitFor(() => expect(regional.updateSettings).toHaveBeenCalled());
     expect(regional.updateSettings).toHaveBeenCalledWith(
-      { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca" },
-      0,
+      { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", expectedHeadRevisions: { ORGANIZATION_DEFAULTS: 7 } },
+      7,
     );
     expect(await screen.findByText("Regional defaults saved")).toBeInTheDocument();
+  });
+
+  it("blocks the save with a message when the defaults head revision is unverified, never sending the settings revision", async () => {
+    regional.settings.mockResolvedValue({ result: { defaultCountryCode: "CA", defaultIanaTimeZoneId: "America/Toronto", defaultLanguageCode: "en", defaultDateFormatPresetKey: "iso-24h", defaultNumberFormatPresetKey: "en-ca", organizationSettingRevision: 3, isSystemDefault: false, catalogVersion: "t" } });
+    renderCard();
+    expect(await screen.findByText("Cannot save yet")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Save regional defaults" })).toBeDisabled();
+    expect(regional.updateSettings).not.toHaveBeenCalled();
   });
 
   it("is read only without the owner capability", async () => {

@@ -86,7 +86,12 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
         ...(reason.trim() ? { reasonText: reason.trim() } : {}),
         ...(heads ? { expectedHeadRevisions: heads } : {}),
       };
-      return api.regional.updateSettings(request, Number(s.organizationSettingRevision)).then((r) => r.result);
+      // The server's If-Match is the ORGANIZATION_DEFAULTS head revision (the GET's ETag), not the settings revision.
+      const head = defaultsHeadRevision(s);
+      if (head === undefined) {
+        return Promise.reject(new Error("ORGANIZATION_DEFAULTS_HEAD_UNVERIFIED"));
+      }
+      return api.regional.updateSettings(request, head).then((r) => r.result);
     },
     onSuccess: async () => {
       setSaved(true);
@@ -120,7 +125,8 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
   if (queries.some((q) => q.isPending) || !draft || !preview || !settings.data || !countryList || !zoneList || !languageList || !dateList || !numberList) {
     return <LoadingBlock label={t("organizations.regional.loading")} />;
   }
-  const valid = draft.country && draft.zone && draft.language && draft.date && draft.number;
+  const headMissing = defaultsHeadRevision(settings.data) === undefined;
+  const valid = !headMissing && draft.country && draft.zone && draft.language && draft.date && draft.number;
   const set = (patch: Partial<Draft>) => {
     setSaved(false);
     setDraft({ ...draft, ...patch });
@@ -176,6 +182,11 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
         {readOnly ? (
           <StatusMessage tone="info" title={t("organizations.regional.readOnlyTitle")}>
             {regional ? t("organizations.regional.readOnlyBody") : t("organizations.language.readOnlyBody")}
+          </StatusMessage>
+        ) : null}
+        {headMissing && !readOnly ? (
+          <StatusMessage tone="warning" title={t("organizations.regional.headMissingTitle")}>
+            <p className="m-0">{t("organizations.regional.headMissingBody")}</p>
           </StatusMessage>
         ) : null}
         {stale ? (
@@ -263,6 +274,12 @@ export function RegionalSettingsCard({ area = "regional" }: { area?: "regional" 
       ) : null}
     </div>
   );
+}
+
+/** The ORGANIZATION_DEFAULTS head revision the save's If-Match carries; undefined when the server did not verify it. */
+export function defaultsHeadRevision(settings: OrganizationSettingsResponse): number | undefined {
+  const value = settings.headRevisions?.[ORGANIZATION_DEFAULTS_HEAD];
+  return value !== undefined && value !== null && Number.isFinite(Number(value)) ? Number(value) : undefined;
 }
 
 /**
