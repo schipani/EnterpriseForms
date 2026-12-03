@@ -687,7 +687,7 @@ export const fr = {
   "console.onboardingNew.country": "Pays",
   "console.onboardingNew.country.help": "Obligatoire. Le Canada, le Mexique et les États-Unis sont présentés en premier, suivis des pays européens.",
   "console.onboardingNew.country.required": "Choisissez le pays de l'organisation.",
-  "console.onboardingNew.region": "Région (facultatif)",
+  "console.onboardingNew.region": "Région (facultative)",
   "console.onboardingNew.region.none": "Aucune région",
   "console.onboardingNew.region.help": "Facultatif. Si vous changez de pays, les modifications ci-dessous sont abandonnées et une nouvelle proposition est établie.",
   "console.onboardingNew.zone": "Fuseau horaire",

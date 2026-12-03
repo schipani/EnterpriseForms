@@ -173,7 +173,7 @@ export const fr = {
   "presentation.publishNotice.REQUIRED_WITHOUT_AVAILABLE_OPTION": "Champs obligatoires sans option disponible",
   "presentation.comparison.aspect.OptionDisabledByOrganization": "Option désactivée par l'organisation",
   "presentation.availability.Available": "Disponible",
-  "presentation.availability.DisabledByOrganization": "Désactivé par l'organisation",
+  "presentation.availability.DisabledByOrganization": "Désactivée par l'organisation",
   "presentation.availability.DeactivatedByDesigner": "N'est plus disponible",
   "presentation.availability.IncompatibleWithParent": "Ne correspond pas à la valeur parente sélectionnée",
   "presentation.catalogType.REGION": "Régions",
