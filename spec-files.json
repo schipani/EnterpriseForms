@@ -149,8 +149,8 @@
     },
     {
       "path": "docs/architecture/FORWARD_ROADMAP_PROPOSAL.md",
-      "sha256": "bdae52e36e1fe702f455c6a71b6b61cdd69eba1fb3de858728bf7fff286756cd",
-      "bytes": 23012
+      "sha256": "11be925cbf5b087133df60a5b4357c4784b90810f55c7b876ecf4a7513429124",
+      "bytes": 23098
     },
     {
       "path": "docs/architecture/INDEXED_SEARCH_C149_EVIDENCE.md",
@@ -309,8 +309,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md",
-      "sha256": "c0ccea9fb18d1497cf8a5c556f189c71fcd018a671a4eca8cbe50d8b5e72a824",
-      "bytes": 184039
+      "sha256": "88f267e2fa87d1affd80242a0362e569c779d317fbfe9ec481d08b176e5b6e90",
+      "bytes": 184327
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
@@ -579,8 +579,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "fa697c92c861e060146cd37d0cd6e9242ecbaed501b3da5f7dbbf41ce1cc9967",
-      "bytes": 434579
+      "sha256": "a490d5ae386256343ffa768e1c58d692c48dee881d47d11970efcc3680c2649c",
+      "bytes": 436547
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
@@ -679,8 +679,8 @@
     },
     {
       "path": "docs/governance/WORK_PACKAGE_REGISTER.md",
-      "sha256": "9050324f7f2612779a232bdb12fa319798f126fc9285915e6c47b2d7d0785540",
-      "bytes": 68359
+      "sha256": "17f42470323f3039a6152dd791fa280499a4b11b9a42303545a0569d451edcbf",
+      "bytes": 69148
     },
     {
       "path": "docs/identity/PB08_IDENTITY_ASSURANCE_STANDARD.md",

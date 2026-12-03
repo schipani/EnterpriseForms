@@ -472,3 +472,9 @@ PR #88 squash-merged into `main` as `5cc4efe3` under the owner's code-integratio
 - **Not done:** formal C14b or C10–C14 acceptance, independent human review, staging, production or Azure change, C15.
 
 **Next permitted step:** the orchestrator records R1 and, when every condition of the assignment of 2026-12-02 §22 holds, integrates C14b into `main`; then the C15 readiness assessment only (no code).
+
+## Direct development checkpoint 40 — 2026-12-03 (C14b integrated; C-237)
+
+- **Done:** PR #113 squash-merged into `main` `fa750ed7` (pinned to `89fe5b89`, identical tree, signed tag `archive/c14b-final-head-89fe5b89`); all twenty integration conditions verified (C-237); C14 residual corrections integrated earlier as PR #111 (`edcbb1e4`, C-235).
+- **Not done:** formal acceptance of C10–C14b; G21 implementation and PRD-7; G14 recovery drill; PRD-5 RLS on the new tables; production attested catalogue bootstrap; manual NVDA/VoiceOver; staging and production evidence; independent third-party assessment; owner decisions on G21-F-01 and PR #112 (Dependabot #9).
+- **Next:** C15 (record challenges) — readiness assessment prepared; WP-0 design needs a separate owner authorization.
