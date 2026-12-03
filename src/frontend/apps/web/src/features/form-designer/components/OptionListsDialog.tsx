@@ -1,11 +1,16 @@
 import type { OptionListResponse } from "@enterpriseforms/api-client";
 import { useApi } from "@enterpriseforms/app-runtime";
+import { globalListText } from "@enterpriseforms/i18n";
 import { ActionIcons, Badge, Button, Checkbox, Dialog, LoadingBlock, Select, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
 import { toKey } from "./AddFieldDialog";
+
+/** Built-in (global) lists are named from the catalogue by their stable key; organization lists are user content and shown as saved. */
+const listName = (list: OptionListResponse) => globalListText(list.globalListKey, "name", list.optionListName);
+const listDescription = (list: OptionListResponse) => globalListText(list.globalListKey, "description", list.optionListDescription);
 
 interface ItemRow {
   optionListItemId: string | null;
@@ -42,8 +47,8 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
   const signature = selected ? `${selected.optionListId}:${selected.optionListRevision}` : "";
   useEffect(() => {
     if (selected) {
-      setName(selected.optionListName);
-      setDescription(selected.optionListDescription);
+      setName(listName(selected));
+      setDescription(listDescription(selected));
       setRows(rowsOf(selected));
     }
     // Reset only when the stored data actually changes (signature), not on every render.
@@ -76,7 +81,7 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
     onSuccess: refresh,
   });
 
-  const dirty = selected ? name !== selected.optionListName || description !== selected.optionListDescription || JSON.stringify(rows) !== JSON.stringify(rowsOf(selected)) : false;
+  const dirty = selected ? name !== listName(selected) || description !== listDescription(selected) || JSON.stringify(rows) !== JSON.stringify(rowsOf(selected)) : false;
   const move = (index: number, delta: number) =>
     setRows((current) => {
       const target = index + delta;
@@ -118,7 +123,7 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
         <div className="flex flex-col gap-4">
           <div>
             <div>
-              <Select actions={canDesign ? <Button variant="secondary" icon={ActionIcons.add} onClick={() => { setCreating(true); setSelectedId(""); }}>{t("designer.optionLists.newList")}</Button> : undefined} label={t("designer.optionLists.optionList")} value={selectedId || undefined} placeholder={t(lists.data.length === 0 ? "designer.optionLists.noLists" : "designer.optionLists.chooseList")} options={lists.data.map((list) => { const active = String(list.items.filter((item) => item.isActive).length); return { value: list.optionListId, label: list.boundFieldCount ? t("designer.optionLists.choiceUsed", { name: list.optionListName, active, count: Number(list.boundFieldCount) }) : t("designer.optionLists.choiceActive", { name: list.optionListName, active }) }; })} onValueChange={(value) => { setCreating(false); setSelectedId(value); }} />
+              <Select actions={canDesign ? <Button variant="secondary" icon={ActionIcons.add} onClick={() => { setCreating(true); setSelectedId(""); }}>{t("designer.optionLists.newList")}</Button> : undefined} label={t("designer.optionLists.optionList")} value={selectedId || undefined} placeholder={t(lists.data.length === 0 ? "designer.optionLists.noLists" : "designer.optionLists.chooseList")} options={lists.data.map((list) => { const active = String(list.items.filter((item) => item.isActive).length); return { value: list.optionListId, label: list.boundFieldCount ? t("designer.optionLists.choiceUsed", { name: listName(list), active, count: Number(list.boundFieldCount) }) : t("designer.optionLists.choiceActive", { name: listName(list), active }) }; })} onValueChange={(value) => { setCreating(false); setSelectedId(value); }} />
             </div>
           </div>
 
@@ -139,7 +144,7 @@ export function OptionListsDialog({ open, onOpenChange, canDesign }: { open: boo
           ) : null}
 
           {selected ? (
-            <section aria-label={t("designer.optionLists.editAria", { name: selected.optionListName })} className="flex flex-col gap-3 rounded-control border border-line bg-page p-3">
+            <section aria-label={t("designer.optionLists.editAria", { name: listName(selected) })} className="flex flex-col gap-3 rounded-control border border-line bg-page p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="neutral">{t("designer.optionLists.revision", { revision: String(selected.optionListRevision) })}</Badge>
                 {selected.listScopeName === "Global" ? <Badge tone="info">{t("designer.optionLists.globalList")}</Badge> : null}

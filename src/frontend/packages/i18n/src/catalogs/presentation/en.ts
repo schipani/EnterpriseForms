@@ -194,4 +194,12 @@ export const en = {
   "presentation.contextReason.OTHER": "Other",
   "presentation.statement.CATALOG_IMPACT_DISCOVERABLE_RECORDS_APPROXIMATE": "Counts cover only records you can discover and are approximate; values of Confidential and Restricted fields are never counted.",
   "presentation.statement.FIELD_OPTION_RESTRICTIONS_ON_UNREADABLE_FORMS": "Your organization also restricts options of forms you cannot read. They stay restricted; to review them, obtain access to those forms through your organization's usual process.",
+  "presentation.globalList.countries.name": "Countries",
+  "presentation.globalList.countries.description": "Countries of the reference catalogue (ISO 3166-1 alpha-2).",
+  "presentation.globalList.administrative_divisions_ca.name": "Canadian provinces and territories",
+  "presentation.globalList.administrative_divisions_ca.description": "The 13 provinces and territories of Canada (ISO 3166-2).",
+  "presentation.globalList.administrative_divisions_us.name": "United States states, district and territories",
+  "presentation.globalList.administrative_divisions_us.description": "States, the District of Columbia and territories of the United States (ISO 3166-2).",
+  "presentation.globalList.administrative_divisions_mx.name": "Mexican states",
+  "presentation.globalList.administrative_divisions_mx.description": "The 32 federal entities of Mexico (ISO 3166-2).",
 } as const satisfies Catalog;

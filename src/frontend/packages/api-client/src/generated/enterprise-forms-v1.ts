@@ -5175,6 +5175,7 @@ export interface components {
             boundFieldCount: number | string;
             isListEnabled?: null | boolean;
             listScopeName?: null | string;
+            globalListKey?: null | string;
         };
         OrganizationMemberDirectoryResponse: {
             source: string;

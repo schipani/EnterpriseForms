@@ -10,6 +10,7 @@ import { navigate, organizationPath } from "../app/router";
 import { useConsoleSession } from "../app/session";
 import { t as currentText, useText } from "../i18n";
 import { AssuranceText, ErrorStatus, MAX_JUSTIFICATION, MIN_JUSTIFICATION, StatementCard, SuccessBanner, SyntheticDecisionNotice, useJustification } from "./DecisionParts";
+import { OnboardingRequestDefaults } from "./OnboardingRequestDefaults";
 import { displayStateTone } from "./OnboardingQueuePage";
 
 type TextFn = ReturnType<typeof useText>;
@@ -336,6 +337,7 @@ function DetailBody({
           })}
         </ul>
       </Card>
+      <OnboardingRequestDefaults statementJson={data.statementJson} />
       <StatementCard statementSha256={data.statementSha256} statementJson={data.statementJson} actions={refreshButton} />
       {awaitingKey ? (
         <Card title={t("console.onboardingDetail.keyCustody")}>

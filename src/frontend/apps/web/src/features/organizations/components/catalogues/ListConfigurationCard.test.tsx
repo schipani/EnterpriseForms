@@ -1,3 +1,4 @@
+import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,6 +45,17 @@ describe("ListConfigurationCard (PG-044 list configuration)", () => {
     expect(rows[1]).toHaveTextContent("Available for new fields");
     expect(rows[1]).toHaveTextContent("Items: 2; fields using it: 3");
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("shows a built-in list's name in French from its key, never translating an organization's own list name", async () => {
+    setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
+    try {
+      renderWithClient(<ListConfigurationCard />);
+      const rows = await screen.findAllByTestId("list-configuration");
+      expect(rows.map((r) => r.querySelector(".font-medium")?.textContent)).toEqual(["Pays", "Offices"]);
+    } finally {
+      resetLanguageSource();
+    }
   });
 
   it("disables a list and sets its default in one command with If-Match (ORGANIZATION_DEFAULTS), the LIST_OPTION head and an Idempotency-Key; focus moves to the confirmation", async () => {

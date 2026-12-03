@@ -236,10 +236,10 @@ public sealed record FieldOptionChange(Guid? FieldOptionId, string OptionKey, st
 /// (a built-in, build-verified list such as countries or Canadian provinces; read-only for designers). <c>IsListEnabled</c> is the
 /// organization's list configuration: a disabled list cannot be newly bound (<c>LIST_DISABLED_BY_ORGANIZATION</c>); null when the
 /// organization's configuration could not be verified (binding then fails closed) and on create and update responses, which do not report it. <c>BoundFieldCount</c> counts the organization's own
-/// fields only (0 for a global list, whose bindings are never counted across organizations).
+/// fields only (0 for a global list, whose bindings are never counted across organizations). <c>GlobalListKey</c> is the stable key of a built-in list (null for an organization list); clients localize built-in list names by it.
 /// </summary>
 public sealed record OptionListResponse(Guid OptionListId, string OptionListName, string OptionListDescription, string LifecycleStatus, long OptionListRevision, IReadOnlyList<OptionListItemResponse> Items, int BoundFieldCount = 0,
-    bool? IsListEnabled = null, string? ListScopeName = null);
+    bool? IsListEnabled = null, string? ListScopeName = null, string? GlobalListKey = null);
 
 public sealed record OptionListItemResponse(Guid OptionListItemId, string OptionKey, string OptionDisplayText, int OptionSortOrder, bool IsActive);
 

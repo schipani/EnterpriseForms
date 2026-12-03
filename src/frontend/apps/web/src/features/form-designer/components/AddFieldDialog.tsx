@@ -7,7 +7,7 @@ import { FIELD_DATA_TYPES } from "@enterpriseforms/form-renderer";
 import { Button, Dialog, Select, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
-import type { MessagePlaceholders } from "@enterpriseforms/i18n";
+import { globalListText, type MessagePlaceholders } from "@enterpriseforms/i18n";
 import { useText, type DesignerPageText, type DesignerPageTextKey } from "../i18n";
 import type { en } from "../i18n/en";
 
@@ -161,7 +161,7 @@ export function AddFieldDialog({ open, onOpenChange, onSubmit, pending, error, k
               required
               placeholder={lists.length === 0 ? t("designer.addField.noLists") : t("designer.addField.chooseList")}
               disabled={lists.length === 0}
-              options={lists.map((list) => (listDisabled(list) ? { value: list.optionListId, label: t("designer.addField.listDisabled", { name: list.optionListName }), disabled: true } : { value: list.optionListId, label: t("designer.addField.listChoice", { name: list.optionListName, count: list.items.filter((item) => item.isActive).length }) }))}
+              options={lists.map((list) => (listDisabled(list) ? { value: list.optionListId, label: t("designer.addField.listDisabled", { name: globalListText(list.globalListKey, "name", list.optionListName) }), disabled: true } : { value: list.optionListId, label: t("designer.addField.listChoice", { name: globalListText(list.globalListKey, "name", list.optionListName), count: list.items.filter((item) => item.isActive).length }) }))}
               onValueChange={setOptionListId}
               helpText={lists.some(listDisabled) ? `${t("designer.addField.listHelp")} ${t("designer.addField.listDisabledHelp")}` : t("designer.addField.listHelp")}
             />

@@ -18315,6 +18315,12 @@
               "null",
               "string"
             ]
+          },
+          "globalListKey": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

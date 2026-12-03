@@ -11,6 +11,14 @@ import { formatCount, formatInstant, getRenderedLanguage as currentLanguage } fr
 
 type Params = Readonly<Record<string, string | number | boolean | null | undefined>>;
 
+/**
+ * The name or description of a built-in (seeded, global) option list, by its stable `globalListKey`; `fallback` (the seeded name)
+ * only for an unknown key. Organization-defined list names are user content and never go through this function.
+ */
+export function globalListText(globalListKey: string | null | undefined, part: "name" | "description", fallback: string, language?: InterfaceLanguage): string {
+  return globalListKey && /^[a-z][a-z0-9_]{0,63}$/.test(globalListKey) ? (presentationText.lookup(`presentation.globalList.${globalListKey}.${part}`, undefined, language ?? currentLanguage()) ?? fallback) : fallback;
+}
+
 const CODE = /^[A-Za-z][A-Za-z0-9_]{0,80}$/;
 const KEY = /^[A-Za-z][A-Za-z0-9_.]{0,120}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;

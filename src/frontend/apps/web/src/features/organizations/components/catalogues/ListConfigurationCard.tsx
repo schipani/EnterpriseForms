@@ -1,4 +1,5 @@
 import { useApi } from "@enterpriseforms/app-runtime";
+import { globalListText } from "@enterpriseforms/i18n";
 import { ActionIcons, Badge, Button, Card, CatalogOptionPicker, Checkbox, EmptyState, LoadingBlock, StatusMessage, TextArea, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -11,6 +12,9 @@ import { useCatalogLists } from "./CatalogueCards";
 import { isTransientFailure, useOrganizationKey } from "./catalogText";
 
 const NO_DEFAULT = "none";
+
+/** Built-in lists are named from the catalogue by their stable key; an organization's own list names are user content, shown as saved. */
+const listDisplayName = (list: CatalogListResponse) => globalListText(list.globalListKey, "name", list.optionListName);
 
 /**
  * Organization list configuration (PG-044, WP-0 §3.2): for every list the OrganizationOwner governs, whether it is available for new
@@ -69,7 +73,7 @@ export function ListConfigurationCard() {
               <li key={list.optionListId} className="flex flex-col gap-2 py-2" data-testid="list-configuration">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="font-medium">{list.optionListName}</span>
+                    <span className="font-medium">{listDisplayName(list)}</span>
                     <Badge tone="neutral">{list.listScope === "Global" ? t("organizations.catalogs.listConfig.builtIn") : t("organizations.catalogs.listConfig.organization")}</Badge>
                     <Badge tone={list.isListEnabled ? "success" : "warning"}>{list.isListEnabled ? t("organizations.catalogs.listConfig.enabled") : t("organizations.catalogs.listConfig.disabled")}</Badge>
                     <span className="text-sm text-muted">{t("organizations.catalogs.listConfig.counts", { items: formatter.number(Number(list.itemCount)), fields: formatter.number(Number(list.boundFieldCount)) })}</span>
@@ -80,7 +84,7 @@ export function ListConfigurationCard() {
                       variant="secondary"
                       icon={ActionIcons.configure}
                       ref={(el) => void (el ? changeButtons.current.set(list.optionListId, el) : changeButtons.current.delete(list.optionListId))}
-                      aria-label={t("organizations.catalogs.listConfig.changeNamed", { list: list.optionListName })}
+                      aria-label={t("organizations.catalogs.listConfig.changeNamed", { list: listDisplayName(list) })}
                       onClick={() => {
                         setSaved(false);
                         setEditing(list.optionListId);
@@ -165,7 +169,7 @@ function ListConfigurationEditor({ list, headRevision, listOptionRevision, onDon
       <Checkbox label={t("organizations.catalogs.listConfig.enabledLabel")} helpText={t("organizations.catalogs.listConfig.enabledHelp")} checked={enabled} onCheckedChange={setEnabled} />
       {items.isError ? <ErrorPanel error={items.error} onRetry={() => void items.refetch()} /> : null}
       <CatalogOptionPicker
-        label={t("organizations.catalogs.listConfig.default", { list: list.optionListName })}
+        label={t("organizations.catalogs.listConfig.default", { list: listDisplayName(list) })}
         value={defaultItem}
         onValueChange={setDefaultItem}
         options={options}

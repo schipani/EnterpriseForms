@@ -195,5 +195,5 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
 
     private static OptionListResponse ToResponse(OptionList list, IEnumerable<OptionListItem> items, int boundFieldCount) =>
         new(list.OptionListId, list.OptionListName, list.OptionListDescription, list.LifecycleStatus, list.OptionListRevision,
-            items.OrderBy(i => i.OptionSortOrder).ThenBy(i => i.OptionKey, StringComparer.Ordinal).Select(i => new OptionListItemResponse(i.OptionListItemId, i.OptionKey, i.OptionDisplayText, i.OptionSortOrder, i.IsActive)).ToList(), boundFieldCount, ListScopeName: list.ListScopeName);
+            items.OrderBy(i => i.OptionSortOrder).ThenBy(i => i.OptionKey, StringComparer.Ordinal).Select(i => new OptionListItemResponse(i.OptionListItemId, i.OptionKey, i.OptionDisplayText, i.OptionSortOrder, i.IsActive)).ToList(), boundFieldCount, ListScopeName: list.ListScopeName, GlobalListKey: list.GlobalListKey);
 }

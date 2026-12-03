@@ -190,4 +190,12 @@ export const fr = {
   "presentation.contextReason.OTHER": "Autres",
   "presentation.statement.CATALOG_IMPACT_DISCOVERABLE_RECORDS_APPROXIMATE": "Les décomptes ne portent que sur les fiches que vous pouvez trouver et sont approximatifs ; les valeurs des champs Confidentiels et Restreints ne sont jamais comptées.",
   "presentation.statement.FIELD_OPTION_RESTRICTIONS_ON_UNREADABLE_FORMS": "Votre organisation restreint aussi des options de formulaires que vous ne pouvez pas consulter. Elles restent restreintes ; pour les examiner, obtenez l'accès à ces formulaires selon le processus habituel de votre organisation.",
+  "presentation.globalList.countries.name": "Pays",
+  "presentation.globalList.countries.description": "Pays du catalogue de référence (ISO 3166-1 alpha-2).",
+  "presentation.globalList.administrative_divisions_ca.name": "Provinces et territoires du Canada",
+  "presentation.globalList.administrative_divisions_ca.description": "Les 13 provinces et territoires du Canada (ISO 3166-2).",
+  "presentation.globalList.administrative_divisions_us.name": "États, district et territoires des États-Unis",
+  "presentation.globalList.administrative_divisions_us.description": "Les États, le district de Columbia et les territoires des États-Unis (ISO 3166-2).",
+  "presentation.globalList.administrative_divisions_mx.name": "Entités fédératives du Mexique",
+  "presentation.globalList.administrative_divisions_mx.description": "Les 32 entités fédératives du Mexique (ISO 3166-2).",
 } as const satisfies Translation<typeof en>;

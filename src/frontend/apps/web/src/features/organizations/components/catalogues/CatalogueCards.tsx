@@ -1,3 +1,4 @@
+import { globalListText } from "@enterpriseforms/i18n";
 import { statementText, useRenderedLanguage } from "@enterpriseforms/i18n";
 import { Select, StatusMessage } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -124,7 +125,7 @@ export function ListOptionPolicyCard() {
       onValueChange={setListId}
       placeholder={lists.isPending ? t("organizations.catalogs.filter.listsLoading") : t("organizations.catalogs.filter.chooseListPlaceholder")}
       disabled={choices.length === 0}
-      options={choices.map((l) => ({ value: l.optionListId, label: l.optionListName, textValue: l.optionListName }))}
+      options={choices.map((l) => ({ value: l.optionListId, label: globalListText(l.globalListKey, "name", l.optionListName), textValue: globalListText(l.globalListKey, "name", l.optionListName) }))}
     />
   );
   return (

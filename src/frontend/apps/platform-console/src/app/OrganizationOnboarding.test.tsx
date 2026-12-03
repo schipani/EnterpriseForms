@@ -550,6 +550,24 @@ describe("PG-074 Onboarding details and decisions", () => {
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 
+  it("shows the confirmed regional defaults from the signed statement, named from the reference data", async () => {
+    const statementJson = JSON.stringify({ statement_version: 1, initial_organization_defaults: { default_country_code: "MX", default_region_id: null, default_iana_time_zone_id: "America/Mexico_City", default_language_code: "es", default_date_format_preset_key: "iso-24h", default_number_format_preset_key: "es-mx" } });
+    open(detailOf({ statementJson }), withDefaults(() => undefined));
+    render(<App />);
+    const card = (await screen.findByRole("heading", { name: "Regional defaults" })).closest("section, div, article") as HTMLElement;
+    expect(await within(card.parentElement ?? card).findByText("Mexico (MX)")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card).getByText("Central Time (Mexico City) (America/Mexico_City)")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card).getByText("Spanish (Español)")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card).getByText("2026-03-08 24-hour")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card).getByText("1,234.56 (Mexico) — 1,234.56")).toBeInTheDocument();
+  });
+
+  it("says so when a request carries no regional defaults", async () => {
+    open(detailOf());
+    render(<App />);
+    expect(await screen.findByText("This request carries no regional defaults.")).toBeInTheDocument();
+  });
+
   it("disables Approve for an operator who already approved and says why", async () => {
     open(
       detailOf({
