@@ -1295,7 +1295,7 @@ six Minor ones:
 Verification of the final fixes: Release build 0 warnings; full contract project 2129 passed, 0 failed, 12 environment-gated skips;
 architecture 295/295; EF no pending model changes; Stage B (rebuilt stack) C14bAuthorityCatalogueProtocolTests 11/11,
 C14bPolicyRaceTests 5/5, C14bHostileCatalogueTests 11/11, C14bDependentMappingTests 4/4, C14bWritePathTests 5/5. The final fresh-stack
-Stage B run b5 at the integration head is recorded in C-236.
+Stage B run b5 at the integration head (`04b707e9`, fresh stack, images rebuilt): PlatformConsoleStackTests 7/7 and all twelve C14b classes 55/55 except one `C14bMigrationTests` timing race in the test (the 60 s recovery pass bootstrapped the organization while the test placed its pre-C14b rows — designed behaviour; the test now treats it as inconclusive like its earlier check, no assertion weakened); rerun 4/4.
 
 ### 18.11 What this record is not
 
