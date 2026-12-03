@@ -41,7 +41,7 @@ public static class RecordChallengeEndpoints
                 return TypedResults.Ok(await service.VerifyAsync(InternalAuthentication.RequireActor(context, validator), formRecordId, request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false));
             })
             .WithName("VerifyRecordChallenge")
-            .WithSummary("Phase C15: verifies the passphrase after the caller's own access to the record (concealment 404 otherwise) and issues an unlock bound to the user, the live session, the policy version and the authorization revision. Generic 403 RECORD_CHALLENGE_FAILED; 429 RECORD_CHALLENGE_LOCKED with Retry-After.");
+            .WithSummary("Phase C15: verifies the passphrase after the caller's own access to the record (concealment 404 otherwise) and issues an unlock bound to the user, the live session, the policy version and the authorization revision. Generic 403 RECORD_CHALLENGE_FAILED; 429 RECORD_CHALLENGE_LOCKED with Retry-After; 429 RATE_LIMITED (per-user verify rate) and 503 RATE_LIMITED (passphrase hashing saturated), both retryable.");
 
         group.MapPost("/{formRecordId:guid}/challenge/revoke-unlocks", static async Task<Ok<RecordChallengeState>> (Guid formRecordId, RevokeRecordUnlocksRequest request, HttpContext context, RecordChallengeService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
             {

@@ -323,6 +323,192 @@ public sealed class RecordChallengeTests
         Assert.True(await ReadAsync()); // no enabled challenge: nothing is gated
     }
 
+    // ---- C15 review B1: a parent's challenge protects its descendants (parent->effective_owner) ----
+
+    [Fact]
+    public async Task AChildIsLockedWhileAnyChallengedAncestorIsNotUnlockedAndItsOwnChallengeStillNeedsItsOwnUnlock()
+    {
+        using var w = new World();
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record);
+        var grandchild = w.W.AddRecord(w.W.FormB, parent: child.FormRecordId);
+        var childItem = child.Items[0].ItemId;
+        w.W.Allow(ResourceTypeNames.FieldItem, childItem, "read", w.W.Owner); // parent_record->effective_owner
+        w.W.Allow(ResourceTypeNames.FormRecord, child.FormRecordId, "transfer_ownership", w.W.Owner);
+        async Task<string?> DenialAsync(Guid record) => (await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, record, RequestedAction.Read)).DenialReasonCode;
+
+        Assert.Null(await DenialAsync(child.FormRecordId)); // nothing challenged yet
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, await DenialAsync(child.FormRecordId));
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, await DenialAsync(grandchild.FormRecordId));
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, (await w.CheckAsync(w.W.Owner, ResourceKind.FieldItem, childItem, RequestedAction.Read)).DenialReasonCode);
+        Assert.True((await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, child.FormRecordId, RequestedAction.Discover)).Allowed); // discover is never gated
+
+        // The ancestor's unlock covers its descendants.
+        await w.VerifyAsync(w.W.Owner, Secret);
+        Assert.Null(await DenialAsync(child.FormRecordId));
+        Assert.Null(await DenialAsync(grandchild.FormRecordId));
+        Assert.True((await w.CheckAsync(w.W.Owner, ResourceKind.FieldItem, childItem, RequestedAction.Read)).Allowed);
+
+        // The child's own challenge still needs the child's own unlock (for the child and, below it, the grandchild).
+        await w.Service.ConfigureAsync(w.Actor(w.W.Owner), child.FormRecordId, new ConfigureRecordChallengeRequest(w.W.Org, RecordChallengeActions.Enable, OtherSecret, null, null, HumanCommandMarker), "child-key", Guid.CreateVersion7(), Ct);
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, await DenialAsync(child.FormRecordId));
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, await DenialAsync(grandchild.FormRecordId));
+        Assert.Null(await DenialAsync(w.Record));
+        await w.Service.VerifyAsync(w.Actor(w.W.Owner), child.FormRecordId, new VerifyRecordChallengeRequest(w.W.Org, OtherSecret), Guid.CreateVersion7(), Ct);
+        Assert.Null(await DenialAsync(child.FormRecordId));
+        Assert.Null(await DenialAsync(grandchild.FormRecordId));
+
+        // Revoking the parent's unlocks locks the whole subtree again, even though the child is unlocked.
+        await w.Service.RevokeUnlocksAsync(w.Actor(w.W.Owner), w.Record, new RevokeRecordUnlocksRequest(w.W.Org, HumanCommandMarker), Guid.CreateVersion7(), Ct);
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, await DenialAsync(child.FormRecordId));
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, await DenialAsync(grandchild.FormRecordId));
+
+        // A removed parent edge no longer carries the parent's challenge.
+        w.W.Store.Edges.Single(e => e.RelationshipName == "parent" && e.ResourceEntityId == child.FormRecordId).RemovedBySecurityCommandId = Guid.CreateVersion7();
+        Assert.Null(await DenialAsync(child.FormRecordId));
+    }
+
+    [Fact]
+    public async Task SearchExcludesTheChildOfAChallengedParentAndTheGateSkipsTheWalkWhenNothingIsChallenged()
+    {
+        using var w = new World();
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record);
+        var unrelated = w.W.AddRecord(w.W.FormB);
+        async Task<IReadOnlySet<Guid>> LockedAsync(Domain.Features.Sessions.AuthenticatedSession? session)
+        {
+            await using var scope = await w.W.Store.BeginScopeAsync(Ct);
+            return await RecordChallengeGate.LockedRecordsAsync(scope, w.W.State, w.W.Owner, session, [child.FormRecordId, unrelated.FormRecordId], w.Clock.GetUtcNow(), Ct);
+        }
+
+        Assert.Empty(await LockedAsync(w.SessionOf(w.W.Owner)));
+        Assert.Equal(0, w.W.Store.RecordChallengeParentEdgeQueries); // fast path: no challenge in the organization, no parent walk
+
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        // The indexed search's evaluable scope (and the page re-check) drop exactly the child: no predicate is evaluated on it.
+        Assert.Equal(new[] { child.FormRecordId }, await LockedAsync(w.SessionOf(w.W.Owner)));
+        Assert.Equal(new[] { child.FormRecordId }, await LockedAsync(null));
+        await w.VerifyAsync(w.W.Owner, Secret);
+        Assert.Empty(await LockedAsync(w.SessionOf(w.W.Owner)));
+        Assert.Equal(new[] { child.FormRecordId }, await LockedAsync(null)); // bulk paths without a session never satisfy it
+    }
+
+    [Fact]
+    public async Task AChainLongerThanTheWalkBoundIsTreatedAsLocked()
+    {
+        using var w = new World();
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        var top = w.W.AddRecord(w.W.FormB, withContent: false).FormRecordId; // unchallenged, but the walk never reaches the chain's end
+        var current = top;
+        for (var i = 0; i <= RecordChallengeGate.MaximumAncestorDepth; i++)
+        {
+            current = w.W.AddRecord(w.W.FormB, parent: current, withContent: false).FormRecordId;
+        }
+
+        await using var scope = await w.W.Store.BeginScopeAsync(Ct);
+        Assert.Equal(new[] { current }, await RecordChallengeGate.LockedRecordsAsync(scope, w.W.State, w.W.Owner, w.SessionOf(w.W.Owner), [current], w.Clock.GetUtcNow(), Ct));
+    }
+
+    [Fact]
+    public async Task AnExportOfChildFormRecordsIsRefusedWhileTheirParentIsChallenged()
+    {
+        using var w = new World();
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record);
+        w.W.AllowExport(w.W.FormB, w.W.Owner);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        await w.VerifyAsync(w.W.Owner, Secret);
+
+        var refused = await Assert.ThrowsAsync<AuthorityException>(() => w.W.Service.ResolveAsync(ExportWorld.Actor(w.W.Owner), w.W.ListScope("Preview", [child.FormRecordId]), Guid.CreateVersion7(), Ct));
+
+        Assert.Equal((RecordChallengeGate.ChallengeRequired, 403), (refused.ErrorCode, refused.HttpStatusCode));
+    }
+
+    // ---- C15 review M2, minor 3, minor 4 ----
+
+    [Fact]
+    public async Task RotateAndDisableResetEveryAttemptCounterOfTheRecord()
+    {
+        using var w = new World();
+        w.W.Allow(ResourceTypeNames.FormRecord, w.Record, "discover", w.W.Reader);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        for (var i = 0; i < 5; i++)
+        {
+            await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Reader, OtherSecret));
+        }
+
+        Assert.Equal(RecordChallengeErrorCodes.Locked, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Reader, Secret))).ErrorCode);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Rotate, OtherSecret);
+        Assert.All(w.W.Store.RecordChallengeAttempts, a => Assert.Equal((0, (DateTimeOffset?)null), (a.FailedAttemptCount, a.LockedOutUntil)));
+        Assert.NotNull(await w.VerifyAsync(w.W.Reader, OtherSecret)); // the recipient's lockout ended with the rotation
+
+        for (var i = 0; i < 5; i++)
+        {
+            await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Reader, Secret));
+        }
+
+        Assert.Contains(w.W.Store.RecordChallengeAttempts, a => a.LockedOutUntil is not null);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Disable, null);
+        Assert.All(w.W.Store.RecordChallengeAttempts, a => Assert.Equal((0, (DateTimeOffset?)null), (a.FailedAttemptCount, a.LockedOutUntil)));
+    }
+
+    [Fact]
+    public async Task UncountedVerifyCallsHaveNoSideEffects()
+    {
+        using var w = new World();
+        var journal = w.W.Store.Journal.Count;
+
+        // No challenge on the record: generic failure, no attempt row, no journal entry.
+        Assert.Equal(RecordChallengeErrorCodes.Failed, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Owner, Secret))).ErrorCode);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        journal = w.W.Store.Journal.Count;
+
+        // No live session: the same.
+        Assert.Equal(RecordChallengeErrorCodes.Failed, (await Assert.ThrowsAsync<AuthorityException>(() => w.Service.VerifyAsync(ExportWorld.Actor(w.W.Owner), w.Record, new VerifyRecordChallengeRequest(w.W.Org, Secret), Guid.CreateVersion7(), Ct))).ErrorCode);
+        Assert.Equal(journal, w.W.Store.Journal.Count);
+        Assert.Empty(w.W.Store.RecordChallengeAttempts);
+    }
+
+    [Fact]
+    public async Task VerifyIsRateLimitedPerUserBeforeAnythingIsEvaluated()
+    {
+        using var w = new World();
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        w.RateLimiter = new Api.Features.RecordChallenges.RecordChallengeVerifyRateLimiter(new RecordChallengeOptions { VerifyRequestsPerMinute = 2 });
+        var calls = w.Hasher.Calls;
+
+        await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Owner, OtherSecret));
+        Assert.NotNull(await w.VerifyAsync(w.W.Owner, Secret));
+        var limited = await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Owner, Secret));
+
+        Assert.Equal((AuthorityErrorCodes.RateLimited, 429, true), (limited.ErrorCode, limited.HttpStatusCode, limited.Retryable));
+        Assert.Equal(calls + 2, w.Hasher.Calls);
+        Assert.Equal(1, w.W.Store.RecordChallengeAttempts.Single(a => a.AttemptScopeName == RecordChallengeAttemptScopes.Record).FailedAttemptCount);
+    }
+
+    [Fact]
+    public async Task ArgonEvaluationsAreBoundedProcessWideAndABusyRefusalCostsNoAttempt()
+    {
+        using var w = new World();
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        using var limiter = new RecordChallengeHashingLimiter(new RecordChallengeOptions { HashingConcurrencyLimit = 1, HashingWaitMilliseconds = 0 });
+        var service = new RecordChallengeService(w.W.Store, w.Permissions, w.W.StepUp, w.Hasher, limiter, w.RateLimiter, w.Clock);
+
+        using (await limiter.AcquireAsync(Ct))
+        {
+            Assert.Equal(0, limiter.AvailableSlots);
+            var busy = await Assert.ThrowsAsync<AuthorityException>(() => service.VerifyAsync(w.Actor(w.W.Owner), w.Record, new VerifyRecordChallengeRequest(w.W.Org, Secret), Guid.CreateVersion7(), Ct));
+            Assert.Equal((AuthorityErrorCodes.RateLimited, 503, true), (busy.ErrorCode, busy.HttpStatusCode, busy.Retryable));
+            var rotate = await Assert.ThrowsAsync<AuthorityException>(() => service.ConfigureAsync(w.Actor(w.W.Owner), w.Record, new ConfigureRecordChallengeRequest(w.W.Org, RecordChallengeActions.Rotate, OtherSecret, null, null, HumanCommandMarker), "busy-key", Guid.CreateVersion7(), Ct));
+            Assert.Equal(503, rotate.HttpStatusCode);
+        }
+
+        Assert.Empty(w.W.Store.RecordChallengeAttempts);
+        Assert.Equal(1, limiter.AvailableSlots);
+        Assert.NotNull(await service.VerifyAsync(w.Actor(w.W.Owner), w.Record, new VerifyRecordChallengeRequest(w.W.Org, Secret), Guid.CreateVersion7(), Ct));
+        Assert.Equal(1, limiter.AvailableSlots); // released after the evaluation
+        Assert.Equal(1L, w.W.Store.RecordChallenges.Single().ChallengePolicyVersion);
+    }
+
     // ---- the gate on the other content paths ----
 
     [Fact]
@@ -405,7 +591,15 @@ public sealed class RecordChallengeTests
 
         public PermissionCheckService Permissions => new(W.Store, W.Verifier);
 
-        public RecordChallengeService Service => new(W.Store, Permissions, W.StepUp, RealHasher ?? Hasher, Clock);
+        public RecordChallengeOptions Options { get; } = new() { VerifyRequestsPerMinute = 120 };
+
+        public RecordChallengeHashingLimiter Hashing => hashing ??= new RecordChallengeHashingLimiter(Options);
+
+        public IRecordChallengeVerifyRateLimiter RateLimiter { get; set; } = new UnlimitedVerifyRate();
+
+        public RecordChallengeService Service => new(W.Store, Permissions, W.StepUp, RealHasher ?? Hasher, Hashing, RateLimiter, Clock);
+
+        private RecordChallengeHashingLimiter? hashing;
 
         public VerifiedActor Actor(Guid user, string? session = null) => ExportWorld.Actor(user) with { DelegatedSessionDigestBase64 = session ?? W.SessionOf(user) };
 
@@ -422,7 +616,16 @@ public sealed class RecordChallengeTests
         public Task<PermissionDecision> CheckAsync(Guid user, ResourceKind kind, Guid id, RequestedAction action, string? session = null) =>
             Permissions.CheckAsync(session == string.Empty ? ExportWorld.Actor(user) : Actor(user, session), new PermissionCheckRequest(W.Org, new ResourceRef(kind, id), action), Guid.CreateVersion7(), Ct);
 
-        public void Dispose() => W.Dispose();
+        public void Dispose()
+        {
+            hashing?.Dispose();
+            W.Dispose();
+        }
+    }
+
+    private sealed class UnlimitedVerifyRate : IRecordChallengeVerifyRateLimiter
+    {
+        public bool TryAcquire(Guid organizationId, VerifiedActor actor) => true;
     }
 
     /// <summary>A fast stand-in for Argon2id (salted HMAC-SHA-256) that counts every evaluation.</summary>

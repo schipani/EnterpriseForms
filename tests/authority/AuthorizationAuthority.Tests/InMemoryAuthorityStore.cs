@@ -230,7 +230,21 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
 
             owner.RecordChallengeAttempts.Add(attempt);
         }
+
+        public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt>> GetAttemptsOfRecordAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallengeAttempts.Where(a => a.OrganizationId == organizationId && a.FormRecordId == formRecordId).ToList());
+
+        public Task<List<(Guid ChildFormRecordId, Guid ParentFormRecordId)>> GetActiveParentEdgesAsync(Guid organizationId, IReadOnlyCollection<Guid> childFormRecordIds, CancellationToken cancellationToken)
+        {
+            owner.RecordChallengeParentEdgeQueries++;
+            return Task.FromResult(owner.Edges.Where(e => e.OrganizationId == organizationId && e.RemovedBySecurityCommandId is null && e.ResourceTypeName == ResourceTypeNames.FormRecord
+                    && e.RelationshipName == "parent" && e.SubjectTypeName == ResourceTypeNames.FormRecord && childFormRecordIds.Contains(e.ResourceEntityId))
+                .Select(e => (e.ResourceEntityId, e.SubjectEntityId)).ToList());
+        }
     }
+
+    /// <summary>Phase C15: how many parent-edge lookups the challenge gate made (the no-challenge fast path makes none).</summary>
+    public int RecordChallengeParentEdgeQueries { get; set; }
 
     /// <summary>Phase C14b: organization catalogue heads, commands and head bodies (tracked by reference; unique keys enforced on add).</summary>
     public List<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHead> CatalogHeads { get; } = [];

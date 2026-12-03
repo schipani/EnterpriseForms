@@ -169,6 +169,13 @@ public sealed class Program
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.OrganizationCatalogs.OrganizationCatalogReconciliationService>();
         // Phase C15: record access challenges (Authority-held passphrase hashes, unlocks and throttling; no security command, no revision change).
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Common.Ports.IChallengeSecretHasher, AuthorizationAuthority.Infrastructure.Signing.Argon2idChallengeSecretHasher>();
+        // C15 review M2: process-wide Argon2id concurrency bound and per-user verify rate limit (section RecordChallenges; validated at start-up).
+        var recordChallengeOptions = builder.Configuration.GetSection(AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions.SectionName)
+            .Get<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions>() ?? new AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeOptions();
+        recordChallengeOptions.Validate();
+        builder.Services.AddSingleton(recordChallengeOptions);
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeHashingLimiter>();
+        builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.IRecordChallengeVerifyRateLimiter, AuthorizationAuthority.Api.Features.RecordChallenges.RecordChallengeVerifyRateLimiter>();
         builder.Services.AddSingleton<AuthorizationAuthority.Application.Features.RecordChallenges.RecordChallengeService>();
         builder.Services.AddSingleton<SpiceDbSchemaInitializer>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SpiceDbSchemaInitializer>());

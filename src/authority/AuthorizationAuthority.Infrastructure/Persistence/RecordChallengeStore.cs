@@ -1,4 +1,5 @@
 using AuthorizationAuthority.Application.Common.Ports;
+using AuthorizationAuthority.Domain.Features.Organizations;
 using AuthorizationAuthority.Domain.Features.RecordChallenges;
 using Microsoft.EntityFrameworkCore;
 
@@ -56,4 +57,25 @@ internal sealed class RecordChallengeStore(AuthorityDbContext context) : IRecord
             .ConfigureAwait(false);
 
     public void AddAttempt(RecordChallengeAttempt attempt) => context.RecordChallengeAttempts.Add(attempt);
+
+    public async Task<List<RecordChallengeAttempt>> GetAttemptsOfRecordAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken) =>
+        await context.RecordChallengeAttempts.AsTracking()
+            .Where(a => a.OrganizationId == organizationId && a.FormRecordId == formRecordId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+    public async Task<List<(Guid ChildFormRecordId, Guid ParentFormRecordId)>> GetActiveParentEdgesAsync(Guid organizationId, IReadOnlyCollection<Guid> childFormRecordIds, CancellationToken cancellationToken)
+    {
+        if (childFormRecordIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = childFormRecordIds.Distinct().ToList();
+        var edges = await context.RelationshipEdges.AsNoTracking()
+            .Where(e => e.OrganizationId == organizationId && e.RemovedBySecurityCommandId == null && e.ResourceTypeName == ResourceTypeNames.FormRecord
+                        && e.RelationshipName == "parent" && e.SubjectTypeName == ResourceTypeNames.FormRecord && ids.Contains(e.ResourceEntityId))
+            .Select(e => new { e.ResourceEntityId, e.SubjectEntityId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return edges.Select(e => (e.ResourceEntityId, e.SubjectEntityId)).ToList();
+    }
 }

@@ -31,4 +31,13 @@ public interface IRecordChallengeStore
     Task<RecordChallengeAttempt?> FindAttemptAsync(Guid organizationId, Guid formRecordId, string attemptScopeName, Guid? authorityUserId, CancellationToken cancellationToken);
 
     void AddAttempt(RecordChallengeAttempt attempt);
+
+    /// <summary>Every counter row of the record (the record-wide one and each user's), tracked; Rotate and Disable reset them.</summary>
+    Task<List<RecordChallengeAttempt>> GetAttemptsOfRecordAsync(Guid organizationId, Guid formRecordId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The active Authority-held <c>form_record#parent</c> edges of the given child records, as (child, parent) pairs (the canonical
+    /// desired-state graph, never BusinessDb links). One level; the gate walks the bounded chain.
+    /// </summary>
+    Task<List<(Guid ChildFormRecordId, Guid ParentFormRecordId)>> GetActiveParentEdgesAsync(Guid organizationId, IReadOnlyCollection<Guid> childFormRecordIds, CancellationToken cancellationToken);
 }
