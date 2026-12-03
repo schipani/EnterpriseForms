@@ -99,12 +99,40 @@ public static class RecordChallengeGate
         CancellationToken cancellationToken)
     {
         var result = new Dictionary<Guid, List<RecordAccessChallenge>?>();
-        if (formRecordIds.Count == 0 || !await scope.RecordChallenges.OrganizationHasEnabledChallengesAsync(organizationId, cancellationToken).ConfigureAwait(false))
+        var walk = await WalkAsync(scope, organizationId, formRecordIds, cancellationToken).ConfigureAwait(false);
+        if (walk is null)
         {
             return result;
         }
 
-        // Breadth-first over the active parent edges, one batched query per level.
+        foreach (var record in formRecordIds.Distinct())
+        {
+            var chain = walk.ChainOf(record);
+            if (chain.IsIndeterminate)
+            {
+                result[record] = null;
+            }
+            else if (chain.NearestFirst.Count > 0)
+            {
+                result[record] = [.. chain.NearestFirst];
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The parent walk of <paramref name="formRecordIds"/> (breadth-first over the active parent edges, one batched query per level, at
+    /// most <see cref="MaximumAncestorDepth"/> levels) and the enabled challenges of every record reached; null (nothing queried beyond one
+    /// existence check) while the organization has no enabled challenge.
+    /// </summary>
+    private static async Task<ChainWalk?> WalkAsync(IAuthorityScope scope, Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken)
+    {
+        if (formRecordIds.Count == 0 || !await scope.RecordChallenges.OrganizationHasEnabledChallengesAsync(organizationId, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
         var parents = new Dictionary<Guid, List<Guid>>();
         var walked = new HashSet<Guid>();
         var frontier = formRecordIds.Distinct().ToList();
@@ -129,45 +157,121 @@ public static class RecordChallengeGate
         var unresolved = frontier.ToHashSet();
         var challenges = (await scope.RecordChallenges.GetEnabledChallengesAsync(organizationId, walked.Concat(unresolved).ToList(), cancellationToken).ConfigureAwait(false))
             .ToDictionary(c => c.FormRecordId);
-        foreach (var record in formRecordIds.Distinct())
+        return new ChainWalk(parents, challenges, unresolved);
+    }
+
+    /// <summary>One record's challenged chain: its enabled challenges nearest first (the record's own, then by ancestor distance).</summary>
+    public sealed record ChallengeChain(IReadOnlyList<RecordAccessChallenge> NearestFirst, bool IsIndeterminate)
+    {
+        public static readonly ChallengeChain None = new([], false);
+    }
+
+    private sealed record ChainWalk(Dictionary<Guid, List<Guid>> Parents, Dictionary<Guid, RecordAccessChallenge> Challenges, HashSet<Guid> Unresolved)
+    {
+        /// <summary>Breadth-first from the record (deterministic: parents in id order), so the list is ordered by distance.</summary>
+        public ChallengeChain ChainOf(Guid record)
         {
             var applicable = new List<RecordAccessChallenge>();
             var indeterminate = false;
             var seen = new HashSet<Guid> { record };
-            var stack = new Stack<Guid>([record]);
-            while (stack.Count > 0)
+            var queue = new Queue<Guid>([record]);
+            while (queue.Count > 0)
             {
-                var current = stack.Pop();
-                if (challenges.TryGetValue(current, out var challenge))
+                var current = queue.Dequeue();
+                if (Challenges.TryGetValue(current, out var challenge))
                 {
                     applicable.Add(challenge);
                 }
 
-                if (unresolved.Contains(current))
+                if (Unresolved.Contains(current))
                 {
                     indeterminate = true;
                 }
 
-                foreach (var parent in parents.GetValueOrDefault(current) ?? [])
+                foreach (var parent in (Parents.GetValueOrDefault(current) ?? []).Order())
                 {
                     if (seen.Add(parent))
                     {
-                        stack.Push(parent);
+                        queue.Enqueue(parent);
                     }
                 }
             }
 
-            if (indeterminate)
+            return new ChallengeChain(applicable, indeterminate);
+        }
+    }
+
+    /// <summary>The record's challenged chain (<see cref="ChallengeChain.None"/> while the organization has no enabled challenge).</summary>
+    public static async Task<ChallengeChain> ChainOfAsync(IAuthorityScope scope, Guid organizationId, Guid formRecordId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var walk = await WalkAsync(scope, organizationId, [formRecordId], cancellationToken).ConfigureAwait(false);
+        return walk?.ChainOf(formRecordId) ?? ChallengeChain.None;
+    }
+
+    /// <summary>
+    /// The valid unlock (not revoked, not expired, same user and live session, current policy version and authorization revision) of each
+    /// challenge the caller holds in <paramref name="session"/>, as the latest expiry per challenged record; empty without a session.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ValidUnlocksAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid authorityUserId,
+        AuthenticatedSession? session, IReadOnlyCollection<RecordAccessChallenge> challenges, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(challenges);
+        var result = new Dictionary<Guid, DateTimeOffset>();
+        if (session is null || challenges.Count == 0)
+        {
+            return result;
+        }
+
+        var distinct = challenges.DistinctBy(c => c.FormRecordId).ToList();
+        var unlocks = await scope.RecordChallenges.GetUnrevokedUnlocksAsync(state.OrganizationId, authorityUserId, session.AuthenticatedSessionId, distinct.Select(c => c.FormRecordId).ToList(), cancellationToken).ConfigureAwait(false);
+        foreach (var challenge in distinct)
+        {
+            var valid = unlocks.Where(u => u.FormRecordId == challenge.FormRecordId && u.AuthorityUserId == authorityUserId && u.AuthenticatedSessionId == session.AuthenticatedSessionId
+                    && u.UnlockRevokedOn is null && now < u.UnlockExpiresOn && u.ChallengePolicyVersion == challenge.ChallengePolicyVersion
+                    && u.UnlockAuthorizationRevision == state.AuthorizationRevision)
+                .Select(u => (DateTimeOffset?)u.UnlockExpiresOn).Max();
+            if (valid is { } expiresOn)
             {
-                result[record] = null;
-            }
-            else if (applicable.Count > 0)
-            {
-                result[record] = applicable;
+                result[challenge.FormRecordId] = expiresOn;
             }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// C15 review (ancestor unlock): the challenge a verify on <paramref name="formRecordId"/> evaluates — the NEAREST challenge of the
+    /// record's chain (its own first, then by ancestor distance) that the caller has not validly unlocked in <paramref name="session"/>;
+    /// when every level is unlocked, the record's own enabled challenge (a renewal, as before); otherwise null (nothing to verify). A
+    /// chain beyond <see cref="MaximumAncestorDepth"/> yields only the levels the walk resolved (the gate keeps such a record locked). The
+    /// caller of this method has already been allowed on <paramref name="formRecordId"/>; an unlock it issues for an ancestor never
+    /// grants anything on the ancestor itself, because the gate runs only after the ancestor's own permission was allowed.
+    /// </summary>
+    public static async Task<RecordAccessChallenge?> UnlockTargetAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid authorityUserId, AuthenticatedSession? session,
+        Guid formRecordId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(state);
+        var chain = await ChainOfAsync(scope, state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        return await UnlockTargetAsync(scope, state, authorityUserId, session, formRecordId, chain, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary><see cref="UnlockTargetAsync(IAuthorityScope, OrganizationAuthorizationState, Guid, AuthenticatedSession?, Guid, DateTimeOffset, CancellationToken)"/> over an already walked chain.</summary>
+    public static async Task<RecordAccessChallenge?> UnlockTargetAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid authorityUserId, AuthenticatedSession? session,
+        Guid formRecordId, ChallengeChain chain, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(chain);
+        if (chain.NearestFirst.Count == 0)
+        {
+            return null;
+        }
+
+        var unlocked = await ValidUnlocksAsync(scope, state, authorityUserId, session, chain.NearestFirst, now, cancellationToken).ConfigureAwait(false);
+        return chain.NearestFirst.FirstOrDefault(c => !unlocked.ContainsKey(c.FormRecordId))
+               ?? (chain.NearestFirst[0].FormRecordId == formRecordId ? chain.NearestFirst[0] : null);
     }
 
     private static async Task<IReadOnlySet<Guid>> LockedAmongAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid authorityUserId, AuthenticatedSession? session,
@@ -183,13 +287,9 @@ public static class RecordChallengeGate
             return chains.Keys.ToHashSet();
         }
 
-        var challenged = chains.Values.OfType<List<RecordAccessChallenge>>().SelectMany(c => c).DistinctBy(c => c.FormRecordId).ToList();
-        var unlocks = await scope.RecordChallenges.GetUnrevokedUnlocksAsync(state.OrganizationId, authorityUserId, session.AuthenticatedSessionId, challenged.Select(c => c.FormRecordId).ToList(), cancellationToken).ConfigureAwait(false);
-        var unlocked = challenged.Where(challenge => unlocks.Any(u => u.FormRecordId == challenge.FormRecordId && u.AuthorityUserId == authorityUserId && u.AuthenticatedSessionId == session.AuthenticatedSessionId
-                && u.UnlockRevokedOn is null && now < u.UnlockExpiresOn && u.ChallengePolicyVersion == challenge.ChallengePolicyVersion
-                && u.UnlockAuthorizationRevision == state.AuthorizationRevision))
-            .Select(c => c.FormRecordId).ToHashSet();
-        return chains.Where(chain => chain.Value is null || chain.Value.Any(c => !unlocked.Contains(c.FormRecordId))).Select(chain => chain.Key).ToHashSet();
+        var challenged = chains.Values.OfType<List<RecordAccessChallenge>>().SelectMany(c => c).ToList();
+        var unlocked = await ValidUnlocksAsync(scope, state, authorityUserId, session, challenged, now, cancellationToken).ConfigureAwait(false);
+        return chains.Where(chain => chain.Value is null || chain.Value.Any(c => !unlocked.ContainsKey(c.FormRecordId))).Select(chain => chain.Key).ToHashSet();
     }
 
     /// <summary>Resolves the caller's session from the actor's delegated session digest, then <see cref="LockedRecordsAsync"/>.</summary>

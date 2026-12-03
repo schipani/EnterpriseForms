@@ -20901,7 +20901,8 @@
           "unlockLifetimeMinutes",
           "canManageChallenge",
           "callerUnlockExpiresOn",
-          "callerLockedOutUntil"
+          "callerLockedOutUntil",
+          "isProtectedByAncestor"
         ],
         "type": "object",
         "properties": {
@@ -20955,6 +20956,9 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "isProtectedByAncestor": {
+            "type": "boolean"
           }
         }
       },

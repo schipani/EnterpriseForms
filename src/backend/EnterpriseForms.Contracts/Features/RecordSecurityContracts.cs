@@ -4,6 +4,9 @@ namespace EnterpriseForms.Contracts.Features;
 /// Phase C15 (CLAUDE.md §4C.5, PG-024): a record's access challenge as the caller may see it, decided by the Authorization Authority.
 /// <c>CanManageChallenge</c> is true for the record's owner (or an active member of the owning team). <c>CallerUnlockExpiresOn</c> is the
 /// caller's own current unlock in this session, if any; <c>CallerLockedOutUntil</c> is set while the caller's attempts are locked out.
+/// <c>IsProtectedByAncestor</c> is true when the record has no passphrase of its own but a record it belongs to (a related-record parent
+/// or a further ancestor) has one: the record's content is then locked until the caller unlocks it with that passphrase, which can be done
+/// from this record. <c>CallerUnlockExpiresOn</c> is then the earliest expiry of the unlocks that currently open the content.
 /// </summary>
 public sealed record RecordSecurityResponse(
     Guid OrganizationId,
@@ -14,7 +17,8 @@ public sealed record RecordSecurityResponse(
     int? UnlockLifetimeMinutes,
     bool CanManageChallenge,
     DateTimeOffset? CallerUnlockExpiresOn,
-    DateTimeOffset? CallerLockedOutUntil);
+    DateTimeOffset? CallerLockedOutUntil,
+    bool IsProtectedByAncestor);
 
 /// <summary>
 /// Phase C15: enables, rotates or disables the record's passphrase challenge (owner only, step-up, Idempotency-Key).

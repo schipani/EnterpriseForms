@@ -21,7 +21,11 @@ namespace AuthorizationAuthority.Application.Features.RecordChallenges;
 /// active owning-team member) and step-up. Enable, Rotate and Disable increment the policy version and revoke every unlock.</item>
 /// <item><b>Verify</b>: the caller's own access to the record first (else the concealment 404, and the passphrase is never evaluated),
 /// then the durable throttle (counted before hashing), then Argon2id outside any lock, then an unlock bound to the user, the live session,
-/// the policy version and the authorization revision. Every failure is the same generic <c>RECORD_CHALLENGE_FAILED</c>.</item>
+/// the policy version and the authorization revision. Every failure is the same generic <c>RECORD_CHALLENGE_FAILED</c>. C15 review
+/// (ancestor unlock): the challenge verified is the nearest one of the record's chain that the caller has not unlocked
+/// (<see cref="RecordChallengeGate.UnlockTargetAsync(IAuthorityScope, OrganizationAuthorizationState, Guid, Domain.Features.Sessions.AuthenticatedSession?, Guid, DateTimeOffset, CancellationToken)"/>):
+/// the record's own, otherwise its nearest challenged ancestor's, so a record locked by an ancestor can be unlocked from the record
+/// itself. The throttle counts and the unlock binds to that target record; its id is never returned.</item>
 /// </list>
 /// Passphrases, hashes and salts never appear in a response, a journal body, an exception message or a log.
 /// </summary>
@@ -283,8 +287,9 @@ public sealed class RecordChallengeService(
         {
             var state = await read.ReadOrganizationAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false) ?? throw AuthorityException.NotRegistered("organization is not registered");
             var bound = await ActorResolver.BindAsync(read, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
-            var session = await RecordChallengeGate.ResolveSessionAsync(read, state.OrganizationId, bound, actor.DelegatedSessionDigestBase64, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-            if (session is null || await read.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false) is not { IsChallengeEnabled: true })
+            var now = clock.GetUtcNow();
+            var session = await RecordChallengeGate.ResolveSessionAsync(read, state.OrganizationId, bound, actor.DelegatedSessionDigestBase64, now, cancellationToken).ConfigureAwait(false);
+            if (session is null || await RecordChallengeGate.UnlockTargetAsync(read, state, bound.AuthorityUserId, session, formRecordId, now, cancellationToken).ConfigureAwait(false) is null)
             {
                 throw Failed();
             }
@@ -303,19 +308,21 @@ public sealed class RecordChallengeService(
             OrganizationGate.RequireOpen(await OrganizationGate.EvaluateAsync(scope, state, cancellationToken).ConfigureAwait(false));
             var now = clock.GetUtcNow();
             var session = await RecordChallengeGate.ResolveSessionAsync(scope, state.OrganizationId, bound, actor.DelegatedSessionDigestBase64, now, cancellationToken).ConfigureAwait(false);
-            var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+            var challenge = session is null ? null : await RecordChallengeGate.UnlockTargetAsync(scope, state, bound.AuthorityUserId, session, formRecordId, now, cancellationToken).ConfigureAwait(false);
             if (session is null || challenge is not { IsChallengeEnabled: true })
             {
                 // Changed since the read above (session ended, challenge disabled): still uncounted and without side effects.
                 throw Failed();
             }
 
-            var userRecord = await AttemptAsync(scope, state.OrganizationId, formRecordId, RecordChallengeAttemptScopes.UserRecord, bound.AuthorityUserId, now, cancellationToken).ConfigureAwait(false);
-            var record = await AttemptAsync(scope, state.OrganizationId, formRecordId, RecordChallengeAttemptScopes.Record, null, now, cancellationToken).ConfigureAwait(false);
+            // The attempt counts against the target record (the record itself, or the ancestor whose challenge is evaluated).
+            var target = challenge.FormRecordId;
+            var userRecord = await AttemptAsync(scope, state.OrganizationId, target, RecordChallengeAttemptScopes.UserRecord, bound.AuthorityUserId, now, cancellationToken).ConfigureAwait(false);
+            var record = await AttemptAsync(scope, state.OrganizationId, target, RecordChallengeAttemptScopes.Record, null, now, cancellationToken).ConfigureAwait(false);
             var lockedUntil = Max(userRecord.LockedOutUntil, record.LockedOutUntil);
             if (lockedUntil is { } until && until > now)
             {
-                AuditJournal.Append(scope, state, RecordChallengeJournalKinds.LockedOut, new LockedOutBody(formRecordId, bound.AuthorityUserId,
+                AuditJournal.Append(scope, state, RecordChallengeJournalKinds.LockedOut, new LockedOutBody(target, bound.AuthorityUserId,
                     record.LockedOutUntil is { } r && r > now ? RecordChallengeAttemptScopes.Record : RecordChallengeAttemptScopes.UserRecord, until, correlationId), clock);
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
                 throw Locked(until - now);
@@ -324,7 +331,7 @@ public sealed class RecordChallengeService(
             Count(userRecord, UserRecordFailureLimit, now);
             Count(record, RecordFailureLimit, now);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-            snapshot = new ChallengeSnapshot(challenge.ChallengePolicyVersion, challenge.ChallengeSecretHash, challenge.ChallengeHashSalt, challenge.ChallengeHashParametersVersion, session.AuthenticatedSessionId);
+            snapshot = new ChallengeSnapshot(target, challenge.ChallengePolicyVersion, challenge.ChallengeSecretHash, challenge.ChallengeHashSalt, challenge.ChallengeHashParametersVersion, session.AuthenticatedSessionId);
         }
 
         // Argon2id outside any lock and transaction, in the reserved slot.
@@ -338,15 +345,20 @@ public sealed class RecordChallengeService(
             var bound = await ActorResolver.BindAsync(scope, state.OrganizationId, actor, cancellationToken).ConfigureAwait(false);
             var now = clock.GetUtcNow();
             var session = await RecordChallengeGate.ResolveSessionAsync(scope, state.OrganizationId, bound, actor.DelegatedSessionDigestBase64, now, cancellationToken).ConfigureAwait(false);
-            var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
-            var userRecord = await AttemptAsync(scope, state.OrganizationId, formRecordId, RecordChallengeAttemptScopes.UserRecord, bound.AuthorityUserId, now, cancellationToken).ConfigureAwait(false);
-            var record = await AttemptAsync(scope, state.OrganizationId, formRecordId, RecordChallengeAttemptScopes.Record, null, now, cancellationToken).ConfigureAwait(false);
-            var success = verified && challenge is { IsChallengeEnabled: true } && challenge.ChallengePolicyVersion == snapshot.PolicyVersion
+            var target = snapshot.TargetFormRecordId;
+            var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, target, cancellationToken).ConfigureAwait(false);
+
+            // The target must still be in the record's chain (a parent edge removed meanwhile ends the attempt; nothing is issued).
+            var inChain = target == formRecordId
+                || (await RecordChallengeGate.ChainOfAsync(scope, state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false)).NearestFirst.Any(c => c.FormRecordId == target);
+            var userRecord = await AttemptAsync(scope, state.OrganizationId, target, RecordChallengeAttemptScopes.UserRecord, bound.AuthorityUserId, now, cancellationToken).ConfigureAwait(false);
+            var record = await AttemptAsync(scope, state.OrganizationId, target, RecordChallengeAttemptScopes.Record, null, now, cancellationToken).ConfigureAwait(false);
+            var success = verified && inChain && challenge is { IsChallengeEnabled: true } && challenge.ChallengePolicyVersion == snapshot.PolicyVersion
                 && session is not null && session.AuthenticatedSessionId == snapshot.AuthenticatedSessionId;
             if (!success)
             {
                 var lockoutInEffect = Max(userRecord.LockedOutUntil, record.LockedOutUntil) is { } until && until > now;
-                AuditJournal.Append(scope, state, RecordChallengeJournalKinds.UnlockFailed, new UnlockFailedBody(formRecordId, bound.AuthorityUserId, verified ? "STATE_CHANGED" : "SECRET_MISMATCH", lockoutInEffect, correlationId), clock);
+                AuditJournal.Append(scope, state, RecordChallengeJournalKinds.UnlockFailed, new UnlockFailedBody(target, bound.AuthorityUserId, verified ? "STATE_CHANGED" : "SECRET_MISMATCH", lockoutInEffect, correlationId), clock);
                 await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
                 throw Failed();
             }
@@ -366,7 +378,7 @@ public sealed class RecordChallengeService(
             {
                 RecordAccessUnlockId = Guid.CreateVersion7(),
                 OrganizationId = state.OrganizationId,
-                FormRecordId = formRecordId,
+                FormRecordId = target,
                 AuthorityUserId = bound.AuthorityUserId,
                 AuthenticatedSessionId = session!.AuthenticatedSessionId,
                 ChallengePolicyVersion = challenge.ChallengePolicyVersion,
@@ -375,7 +387,7 @@ public sealed class RecordChallengeService(
                 UnlockExpiresOn = now.AddMinutes(lifetime),
             };
             scope.RecordChallenges.AddUnlock(unlock);
-            AuditJournal.Append(scope, state, RecordChallengeJournalKinds.UnlockSucceeded, new UnlockSucceededBody(formRecordId, bound.AuthorityUserId, unlock.RecordAccessUnlockId,
+            AuditJournal.Append(scope, state, RecordChallengeJournalKinds.UnlockSucceeded, new UnlockSucceededBody(target, bound.AuthorityUserId, unlock.RecordAccessUnlockId,
                 unlock.ChallengePolicyVersion, unlock.UnlockAuthorizationRevision, unlock.UnlockExpiresOn, correlationId), clock);
             await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
             return new RecordUnlockResult(unlock.UnlockExpiresOn);
@@ -425,29 +437,42 @@ public sealed class RecordChallengeService(
         stepUp.RequireStepUp(stepUpEvidence);
     }
 
+    /// <summary>
+    /// The caller's view of the record's challenge. C15 review (ancestor unlock): <c>IsProtectedByAncestor</c> is true when the record has
+    /// no enabled challenge of its own but a challenged ancestor (or a chain beyond the walk bound) locks it. <c>CallerUnlockExpiresOn</c> is
+    /// set only while the record's content is unlocked for the caller in this session at EVERY challenged level of its chain, and is then
+    /// the earliest of those unlocks' expiries (when the content locks again); for a record challenged only by itself that is its own unlock,
+    /// as before. <c>CallerLockedOutUntil</c> is the lockout of the challenge a verify on this record would evaluate (its nearest locked
+    /// level, else its own challenge).
+    /// </summary>
     private async Task<RecordChallengeState> ToStateAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, Guid formRecordId, bool manage, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var challenge = await scope.RecordChallenges.FindChallengeAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        var chain = await RecordChallengeGate.ChainOfAsync(scope, state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        var ownEnabled = challenge is { IsChallengeEnabled: true };
+        var protectedByAncestor = !ownEnabled && (chain.IsIndeterminate || chain.NearestFirst.Any(c => c.FormRecordId != formRecordId));
         DateTimeOffset? unlockExpiresOn = null;
         DateTimeOffset? lockedOutUntil = null;
-        if (challenge is { IsChallengeEnabled: true })
+        if (chain.NearestFirst.Count > 0)
         {
             var session = await RecordChallengeGate.ResolveSessionAsync(scope, state.OrganizationId, bound, bound.Actor.DelegatedSessionDigestBase64, now, cancellationToken).ConfigureAwait(false);
-            if (session is not null)
+            var unlocked = await RecordChallengeGate.ValidUnlocksAsync(scope, state, bound.AuthorityUserId, session, chain.NearestFirst, now, cancellationToken).ConfigureAwait(false);
+            if (!chain.IsIndeterminate && chain.NearestFirst.All(c => unlocked.ContainsKey(c.FormRecordId)))
             {
-                unlockExpiresOn = (await scope.RecordChallenges.GetUnrevokedUnlocksAsync(state.OrganizationId, bound.AuthorityUserId, session.AuthenticatedSessionId, [formRecordId], cancellationToken).ConfigureAwait(false))
-                    .Where(u => now < u.UnlockExpiresOn && u.ChallengePolicyVersion == challenge.ChallengePolicyVersion && u.UnlockAuthorizationRevision == state.AuthorizationRevision)
-                    .Select(u => (DateTimeOffset?)u.UnlockExpiresOn).Max();
+                unlockExpiresOn = chain.NearestFirst.Min(c => unlocked[c.FormRecordId]);
             }
 
-            var userRecord = await scope.RecordChallenges.FindAttemptAsync(state.OrganizationId, formRecordId, RecordChallengeAttemptScopes.UserRecord, bound.AuthorityUserId, cancellationToken).ConfigureAwait(false);
-            var record = await scope.RecordChallenges.FindAttemptAsync(state.OrganizationId, formRecordId, RecordChallengeAttemptScopes.Record, null, cancellationToken).ConfigureAwait(false);
-            lockedOutUntil = Max(userRecord?.LockedOutUntil, record?.LockedOutUntil) is { } until && until > now ? until : null;
+            if (await RecordChallengeGate.UnlockTargetAsync(scope, state, bound.AuthorityUserId, session, formRecordId, chain, now, cancellationToken).ConfigureAwait(false) is { } target)
+            {
+                var userRecord = await scope.RecordChallenges.FindAttemptAsync(state.OrganizationId, target.FormRecordId, RecordChallengeAttemptScopes.UserRecord, bound.AuthorityUserId, cancellationToken).ConfigureAwait(false);
+                var record = await scope.RecordChallenges.FindAttemptAsync(state.OrganizationId, target.FormRecordId, RecordChallengeAttemptScopes.Record, null, cancellationToken).ConfigureAwait(false);
+                lockedOutUntil = Max(userRecord?.LockedOutUntil, record?.LockedOutUntil) is { } until && until > now ? until : null;
+            }
         }
 
         return new RecordChallengeState(state.OrganizationId, formRecordId, challenge?.IsChallengeEnabled ?? false, challenge?.ChallengeTypeName ?? RecordChallengeTypes.Passphrase,
-            challenge?.ChallengePolicyVersion ?? 0, challenge?.UnlockLifetimeMinutes ?? DefaultUnlockLifetimeMinutes, manage, unlockExpiresOn, lockedOutUntil);
+            challenge?.ChallengePolicyVersion ?? 0, challenge?.UnlockLifetimeMinutes ?? DefaultUnlockLifetimeMinutes, manage, unlockExpiresOn, lockedOutUntil, protectedByAncestor);
     }
 
     private static void Apply(RecordAccessChallenge challenge, ChallengeSecretHash hashed, int unlockLifetimeMinutes)
@@ -534,7 +559,7 @@ public sealed class RecordChallengeService(
             && CryptographicOperations.FixedTimeEquals(challenge.ChallengeSecretHash, SecretHash) && CryptographicOperations.FixedTimeEquals(challenge.ChallengeHashSalt, HashSalt);
     }
 
-    private sealed record ChallengeSnapshot(long PolicyVersion, byte[] SecretHash, byte[] HashSalt, int ParametersVersion, Guid AuthenticatedSessionId);
+    private sealed record ChallengeSnapshot(Guid TargetFormRecordId, long PolicyVersion, byte[] SecretHash, byte[] HashSalt, int ParametersVersion, Guid AuthenticatedSessionId);
 
     private sealed record ChallengeChangedBody(Guid FormRecordId, Guid AuthorityUserId, long ChallengePolicyVersion, bool IsChallengeEnabled, int? UnlockLifetimeMinutes, int RevokedUnlockCount, Guid CorrelationId);
 

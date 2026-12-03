@@ -14795,6 +14795,10 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "is_protected_by_ancestor": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

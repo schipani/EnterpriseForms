@@ -14,7 +14,13 @@ public static class RecordChallengeActions
     public const string Disable = "Disable";
 }
 
-/// <summary>The record's challenge state as the caller may see it (requires discover on the record; otherwise a concealment 404).</summary>
+/// <summary>
+/// The record's challenge state as the caller may see it (requires discover on the record; otherwise a concealment 404).
+/// <c>IsProtectedByAncestor</c>: the record has no enabled challenge of its own, but a challenged record it belongs to (an ancestor through
+/// the related-record parent links) locks its content; a verify on this record then evaluates that ancestor's passphrase. The ancestor's
+/// identity is never disclosed. <c>CallerUnlockExpiresOn</c> is set only while the content is unlocked for the caller in this session at every
+/// challenged level, as the earliest of those expiries.
+/// </summary>
 public sealed record RecordChallengeState(
     Guid OrganizationId,
     Guid FormRecordId,
@@ -24,7 +30,8 @@ public sealed record RecordChallengeState(
     int UnlockLifetimeMinutes,
     bool CanManageChallenge,
     DateTimeOffset? CallerUnlockExpiresOn,
-    DateTimeOffset? CallerLockedOutUntil);
+    DateTimeOffset? CallerLockedOutUntil,
+    bool IsProtectedByAncestor = false);
 
 /// <summary>Enable, Rotate or Disable the record's challenge (record owner or owning-team member, step-up, Idempotency-Key).</summary>
 public sealed record ConfigureRecordChallengeRequest(

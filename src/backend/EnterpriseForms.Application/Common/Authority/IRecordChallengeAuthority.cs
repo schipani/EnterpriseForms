@@ -52,7 +52,8 @@ public sealed record RecordChallengeState(
     int? UnlockLifetimeMinutes,
     bool CanManageChallenge,
     DateTimeOffset? CallerUnlockExpiresOn = null,
-    DateTimeOffset? CallerLockedOutUntil = null);
+    DateTimeOffset? CallerLockedOutUntil = null,
+    bool IsProtectedByAncestor = false);
 
 /// <summary>A successful unlock: bound by the Authority to the caller, the session, the record and the current policy and authorization revisions.</summary>
 public sealed record RecordUnlockResult(DateTimeOffset UnlockExpiresOn);

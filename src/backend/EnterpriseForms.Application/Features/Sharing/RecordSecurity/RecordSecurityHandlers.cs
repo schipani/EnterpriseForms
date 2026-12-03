@@ -91,7 +91,7 @@ public sealed class RecordSecurityHandlers(IRecordChallengeAuthority authority, 
         }
 
         return new RecordSecurityResponse(state.OrganizationId, state.FormRecordId, state.IsChallengeEnabled, state.ChallengeTypeName, state.ChallengePolicyVersion, state.UnlockLifetimeMinutes,
-            state.CanManageChallenge, state.CallerUnlockExpiresOn, state.CallerLockedOutUntil);
+            state.CanManageChallenge, state.CallerUnlockExpiresOn, state.CallerLockedOutUntil, state.IsProtectedByAncestor);
     }
 
     /// <summary>The Authority's not-found (no discover, unknown record) is the record endpoints' concealing 404; everything else passes through.</summary>
