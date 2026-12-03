@@ -7,15 +7,15 @@ were **not run by the lane** (the lane brief forbids Docker and Stage B); the or
 on a fresh isolated security-test stack. Nothing here is a production or certification claim. This is an AI-authored test plan, not an
 independent review.
 
-12 classes, 53 tests (discovery count of the Release build). Shared helpers: `C14bCatalogueSupport.cs` (`C14bCatalogue`, no tests).
+12 classes, 55 tests at the final run (53 when authored; the PD-1 reorder/re-save test and the blocked-command release test were added later). Final results: below. Shared helpers: `C14bCatalogueSupport.cs` (`C14bCatalogue`, no tests).
 
 | Class | Tests | Main ACs | Notes |
 |---|---:|---|---|
 | `C14bMigrationTests` | 4 | 01, 20 | Seeds and persisted top-level order; fresh schema naming, grants and guards; the product bootstrap of an existing organization; upgrade from `main` `919b6394` (builds the pre-C14b API image: slow) |
-| `C14bAuthorityCatalogueProtocolTests` | 10 | 11, 20, 25 (L-AUTH M-5) | Real AuthorityDb: bootstrap, prepare/commit/finalize, single pending, idempotency, multi-head CAS, invariants, abandonment, workload-only outcomes, mismatch reports, guard triggers (administrator, rolled back), runtime grants, content fence immutability, CM-1 crash windows, forged marker, RecoveryBlocked and the dual-approved operator reconciliation |
+| `C14bAuthorityCatalogueProtocolTests` | 11 | 11, 20, 25 (L-AUTH M-5) | Real AuthorityDb: bootstrap, prepare/commit/finalize, single pending, idempotency, multi-head CAS, invariants, abandonment, workload-only outcomes, mismatch reports, guard triggers (administrator, rolled back), runtime grants, content fence immutability, CM-1 crash windows, forged marker, RecoveryBlocked and the dual-approved operator reconciliation; a blocked command releases its rows so the reconciliation rebuild finalizes (PD-1 follow-up) |
 | `C14bAvailabilityScenarioTests` | 6 | 03–10, 19 | The nine §4G scenarios |
 | `C14bWritePathTests` | 5 | 06, 08, 18 | Every write path of §3.6; system operations copy verbatim; contributor hidden-parent non-disclosure |
-| `C14bDependentMappingTests` | 3 | 13, 26 | Global Country → Province, repeating occurrences, m10 placement, organization associations and removal, list defaults |
+| `C14bDependentMappingTests` | 4 | 13, 26 | Global Country → Province, repeating occurrences, m10 placement, organization associations and removal, reordering and re-saving without a wedge (PD-1), list defaults |
 | `C14bPolicyRaceTests` | 5 | 11 | `PauseBeforeContentCommit` fault (record and import commits), settings vs policy CAS race, Committed-not-Finalized refusals (record save, new command, preference, export) |
 | `C14bTenantIsolationTests` | 2 | 04, 14 | Conflicting policies, lists, associations and affinities; cross-tenant ids, cycles (own and through global edges), canonical codes |
 | `C14bCatalogueAuthorizationTests` | 3 | 15, 28, 07 (M10 unreadable) | Owner-only management; no record/design authority; the OD-C14b-9 C boundary |
@@ -73,3 +73,25 @@ check and commit is not deterministically reproducible on the stack.
 - The reference-row test restarts `api` and `api-secondary`; the worker process is not restarted: it does not serve catalogue lookups, and its catalogue recovery pass keeps its own snapshot verified at its start.
 - `CrashAfterCommandCommit` (the Authority's catalogue fault point) is not armable through `/operator/fault-injection` (not in the allowed
   fault list), so the Authority-side crash is simulated by driving prepare/commit directly and placing the business rows by SQL.
+
+## Final results (C-236; orchestrator runs; release-testing authorization of the owner assignment of 2026-12-02, C-131)
+
+All runs on the isolated security-test stack, `-Class`, serial. Evidence logs and summaries are in the orchestrator's run directory (not
+committed); the design record is `PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md` §18.6.
+
+| Run | Head | Result |
+|---|---|---|
+| Attempt | `66f9c735` | Stack build failed: the Platform Console image lacked the Domain project (fixed `c6738da3`) |
+| b1 (fresh) | `c6738da3` | Platform Console 7/7; C14b 33/53 — Migration 2/4, Protocol 9/10, Availability 4/6, WritePath 3/5, DependentMapping 3/3, PolicyRace 3/5, TenantIsolation 2/2, Authorization 3/3, Hostile 2/11, VersionComparison 0/1, LanguageAvailability 1/2, Performance 1/1. Triage: 4 product defects (verified-state cache deferred detection; import approval availability; designer `FIELD_OPTION` pre-check; import content not fenced on `TIME_ZONE`) and 11 test defects (several failures shared a cause), fixed in `5ec1e3bf` and `7ce8e3ba` |
+| Triage reruns (bounded, reused stack) | `5ec1e3bf`…`7ce8e3ba` | Every C14b class passed on its latest rerun; Platform Console 0/7 on the reused stack (`PLATFORM_JOURNAL_BEHIND_ARCHIVE` after rebuilds; it passes on fresh stacks) |
+| b2 (fresh; 31 classes) | `7ce8e3ba` | Platform Console 7/7; C14b 52/53 (Hostile 10/11: attacker SQL command line too long — test infrastructure); regression 71/74 over 18 classes (Dropdown 2/3: global lists now listed; C13ImportUpgrade 0/1 and C13ImportMigration 4/5: stale "C13 migrations last" assertions) — all four test defects, fixed in `86ff4965`; reruns Hostile 11/11, Dropdown 3/3, C13ImportUpgrade 1/1, C13ImportMigration 5/5. Passing regression classes: OrganizationOnboarding 6/6, OptionAvailabilityCorrection 2/2, RegionalPreferences 3/3, C14LanguagePreference 1/1, C14OrganizationPreferenceIsolation 1/1, FormVersionComparison 1/1, C14VersionComparison 2/2, RecordRestore 11/11, C14FormTranslation 4/4, C14LocalizationSchema 3/3, C14LocalizationUpgrade 1/1, C13ImportDryRun 8/8, C13ImportExecutionRecovery 5/5, C13ImportConcurrencyAndPacing 2/2, FieldSearchExecution 15/15 |
+| PD-1 lane (reused stack) | up to `d2ae17d3` | Protocol 10/10 then 11/11, Availability 6/6, DependentMapping 4/4, Hostile 11/11 |
+| **b3 (fresh) — final** | **`d2ae17d3`** | **All green, 17 classes, 76/76:** Platform Console 7/7; Migration 4/4, Protocol 11/11, Availability 6/6, WritePath 5/5, DependentMapping 4/4, PolicyRace 5/5, TenantIsolation 2/2, Authorization 3/3, Hostile 11/11, VersionComparison 1/1, LanguageAvailability 2/2, Performance 1/1 (12 C14b classes 55/55); OrganizationOnboarding 6/6, Dropdown 3/3, OptionAvailabilityCorrection 2/2, RegionalPreferences 3/3 |
+
+`C14bPerformanceMeasurementTests` at `d2ae17d3` (Development/Test stack, verification enabled, one client): `GET catalog/time-zones` n=40
+p95 24.9 ms; `GET lists/{id}/options?parent` n=40 p95 13.8 ms; `GET policies TIME_ZONE` n=40 p95 67.6 ms; `PATCH record` (option fields)
+n=20 p95 664.1 ms. Not a PB-09 load test.
+
+**Not rerun after `7ce8e3ba`:** the C13 import, C14 localization, RecordRestore, version-comparison and FieldSearchExecution classes (latest
+evidence: b2 and the `86ff4965` reruns). The gaps listed above (a dedicated read-under-blocked-head test for m3; the Authority-side crash
+simulated by driving prepare and commit directly) remain. No result here is an acceptance, an independent review or staging evidence.
