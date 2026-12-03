@@ -17,7 +17,8 @@ namespace AuthorizationAuthority.Tests;
 
 /// <summary>
 /// Phase C14b (design §3.7.2–§3.7.4, lane L-AUTH-BLOCK): a Committed command whose business change record is missing (reason
-/// CHANGE_RECORD_MISSING, sent by the business recovery after a hostile removal) is blocked even when the rows still show the previous digest;
+/// CHANGE_RECORD_MISSING, sent by the business recovery after a hostile removal) or whose operator reconciliation rebuild did not verify
+/// (reason RECONCILIATION_UNVERIFIED) is blocked even when the rows still show the previous digest;
 /// the benign-race rule (committed or previous digest ⇒ no change) stays for every other block report. The block stays a workload-only route.
 /// </summary>
 public sealed class OrganizationCatalogChangeRecordMissingBlockTests
@@ -52,24 +53,26 @@ public sealed class OrganizationCatalogChangeRecordMissingBlockTests
     private Task<OrganizationCatalogCommandView> BlockAsync(OrganizationCatalogCommandView command, string reason, string digest) =>
         Service.BlockAsync(command.OrganizationCatalogCommandId, new BlockOrganizationCatalogCommandRequest(world.Org, reason, [new(OrganizationCatalogTypeKeys.TimeZone, digest)]), Guid.CreateVersion7(), Ct);
 
-    [Fact]
-    public async Task APreviousDigestWithAMissingChangeRecordBlocksTheCommandAndJournalsTheIncident()
+    [Theory]
+    [InlineData(OrganizationCatalogService.ChangeRecordMissingReason)]
+    [InlineData(OrganizationCatalogService.ReconciliationUnverifiedReason)]
+    public async Task APreviousDigestWithAMissingChangeRecordOrAFailedReconciliationBlocksTheCommandAndJournalsTheIncident(string reason)
     {
         var command = await CommittedTimeZoneCommandAsync();
         var previous = Hex(Head(OrganizationCatalogTypeKeys.TimeZone).PreviousPolicyDigest);
 
-        var blocked = await BlockAsync(command, OrganizationCatalogService.ChangeRecordMissingReason, previous);
+        var blocked = await BlockAsync(command, reason, previous);
 
         Assert.Equal(OrganizationCatalogCommandStates.RecoveryBlocked, blocked.CommandStateName);
         Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, Head(OrganizationCatalogTypeKeys.TimeZone).HeadStateName);
         var incident = Assert.Single(world.Store.Journal, j => j.JournalEventKind == OrganizationCatalogService.RecoveryBlockedEvent);
-        Assert.Contains("\"reason_code\":\"CHANGE_RECORD_MISSING\"", incident.JournalEventBodyJson, StringComparison.Ordinal);
+        Assert.Contains("\"reason_code\":\"" + reason + "\"", incident.JournalEventBodyJson, StringComparison.Ordinal);
         Assert.Contains(command.OrganizationCatalogCommandId.ToString("D"), incident.JournalEventBodyJson, StringComparison.Ordinal);
         Assert.DoesNotContain(previous, incident.JournalEventBodyJson, StringComparison.Ordinal); // identifiers and codes only
         Assert.Contains(alerts.Raised, a => a.AlertKind == "OrganizationCatalogRecoveryBlocked");
 
         // Idempotent: a repeated report changes nothing and journals no second incident.
-        var again = await BlockAsync(command, OrganizationCatalogService.ChangeRecordMissingReason, previous);
+        var again = await BlockAsync(command, reason, previous);
         Assert.Equal(OrganizationCatalogCommandStates.RecoveryBlocked, again.CommandStateName);
         Assert.Single(world.Store.Journal, j => j.JournalEventKind == OrganizationCatalogService.RecoveryBlockedEvent);
     }
@@ -91,12 +94,14 @@ public sealed class OrganizationCatalogChangeRecordMissingBlockTests
         Assert.Empty(alerts.Raised);
     }
 
-    [Fact]
-    public async Task AMissingChangeRecordWithRowsOnTheCommittedDigestChangesNothing()
+    [Theory]
+    [InlineData(OrganizationCatalogService.ChangeRecordMissingReason)]
+    [InlineData(OrganizationCatalogService.ReconciliationUnverifiedReason)]
+    public async Task RowsOnTheCommittedDigestChangeNothingWhateverTheReason(string reason)
     {
         // Rows reproducing the committed digest are no integrity failure, whatever the reason (the business finalizes those instead).
         var command = await CommittedTimeZoneCommandAsync();
-        var view = await BlockAsync(command, OrganizationCatalogService.ChangeRecordMissingReason, Hex(Head(OrganizationCatalogTypeKeys.TimeZone).CommittedPolicyDigest));
+        var view = await BlockAsync(command, reason, Hex(Head(OrganizationCatalogTypeKeys.TimeZone).CommittedPolicyDigest));
 
         Assert.Equal(OrganizationCatalogCommandStates.Committed, view.CommandStateName);
         Assert.Equal(OrganizationCatalogHeadStates.Committed, Head(OrganizationCatalogTypeKeys.TimeZone).HeadStateName);

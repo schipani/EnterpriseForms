@@ -335,6 +335,34 @@ public sealed class C14bCatalogueTests
     }
 
     [Fact]
+    public async Task AFailedReconciliationRebuildOnThePreviousDigestIsBlockedNotLeftCommitted()
+    {
+        var world = new W();
+        await world.Policies.HandleAsync(OwnerContext, CatalogTypeKeys.TimeZone,
+            new UpdateCatalogOptionPoliciesRequest([new CatalogOptionPolicyChange(W.ZoneId("America/Halifax"), false)], "reason"), world.Revision(CatalogTypeKeys.TimeZone), "k-33b", None);
+        world.State.Policies.Single(p => p.RowVersionStateName == CatalogRowVersionStates.Effective).IsOptionEnabled = true;
+        world.StateProvider.Invalidate(W.Organization);
+        await Assert.ThrowsAsync<BusinessException>(() => ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None));
+        var tampered = world.Authority.Reports.Last().ObservedPolicyDigestHex;
+
+        // The operator reconciliation names the tampered rows' digest as its previous digest, and the rebuild fails (simulated crash at the
+        // switch): the rows still show the previous digest. After an operator reconciliation that is no benign race (L-AUTH-BLOCK): the
+        // business blocks with RECONCILIATION_UNVERIFIED and the head becomes RecoveryBlocked instead of staying Committed.
+        world.Authority.Reconcile(W.Organization, CatalogTypeKeys.TimeZone, previousDigest: tampered);
+        world.Store.CrashAtNextSwitch = true;
+        var report = await world.Recovery.RunOnceAsync(None);
+        Assert.Equal((1, 0, 0), (report.Blocked, report.Finalized, report.Failures));
+        Assert.Equal("RECONCILIATION_UNVERIFIED", world.Authority.BlockReasons.Last());
+        Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, world.Authority.Heads(W.Organization)[CatalogTypeKeys.TimeZone].State);
+        Assert.Equal(1, world.Authority.Calls.Count(c => c == "block"));
+        var again = await world.Recovery.RunOnceAsync(None);
+        Assert.Equal(0, again.Blocked + again.Failures);
+        Assert.Equal(1, world.Authority.Calls.Count(c => c == "block"));
+        world.StateProvider.Invalidate(W.Organization);
+        await Assert.ThrowsAsync<BusinessException>(() => ((IGetTimeZoneCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None));
+    }
+
+    [Fact]
     public async Task RefusedCatalogueCommandsAreAuditedAsRefusalsWithCodesOnly()
     {
         var world = new W();

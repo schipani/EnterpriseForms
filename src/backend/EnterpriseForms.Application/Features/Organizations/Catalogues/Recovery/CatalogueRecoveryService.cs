@@ -213,7 +213,8 @@ public sealed class CatalogueRecoveryService(
     /// <item>the current rows already reproduce the committed digests → finalize (the marker names the committed command);</item>
     /// <item>a RECONCILIATION command (operator recovery, m13; review B-3) → rebuild the heads' rows from the Authority's committed bodies (never
     /// from business data) as fresh row versions carrying the canonical identifiers, switched and verified against the committed digests in one
-    /// transaction under a change record whose id is the command id, then finalize; rows that still do not verify block again;</item>
+    /// transaction under a change record whose id is the command id, then finalize; rows that still do not verify block again with reason
+    /// RECONCILIATION_UNVERIFIED (the Authority blocks on it even when the rows show the previous digest);</item>
     /// <item>otherwise (a hostile removal of the record, security m-4) → block with the observed digests and reason CHANGE_RECORD_MISSING: the
     /// Authority then blocks the command and its heads (RecoveryBlocked, incident journalled on its audit stream) even when the rows show the
     /// previous digest, which it otherwise treats as a benign race. Should the Authority still keep the command as is, this process does not

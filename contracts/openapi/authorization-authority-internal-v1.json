@@ -2368,7 +2368,7 @@
         "tags": [
           "OrganizationCatalogs"
         ],
-        "summary": "Business workload only. A Committed command whose switched rows verify against neither the committed nor the previous digest (or, with reason CHANGE_RECORD_MISSING, do not reproduce the committed digest): the command and its heads become RecoveryBlocked (fail closed until the separately authorized operator recovery). Journalled on the audit stream.",
+        "summary": "Business workload only. A Committed command whose switched rows verify against neither the committed nor the previous digest (or, with reason CHANGE_RECORD_MISSING or RECONCILIATION_UNVERIFIED, do not reproduce the committed digest): the command and its heads become RecoveryBlocked (fail closed until the separately authorized operator recovery). Journalled on the audit stream.",
         "operationId": "BlockOrganizationCatalogCommand",
         "parameters": [
           {

@@ -555,7 +555,11 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
     public bool IsBootstrapped(Guid organizationId) => heads.ContainsKey(organizationId);
 
     /// <summary>Simulates the Authority operator reconciliation: re-registers a head's committed body as a new Committed RECONCILIATION command.</summary>
-    public Guid Reconcile(Guid organizationId, string key)
+    /// <summary>
+    /// The operator reconciliation of a blocked head (the real Authority records the committed digest as the previous one); a test may name
+    /// another <paramref name="previousDigest"/> (for example the pre-reconciliation rows' digest) to exercise the block rule on it.
+    /// </summary>
+    public Guid Reconcile(Guid organizationId, string key, string? previousDigest = null)
     {
         var head = heads[organizationId][key];
         var id = Guid.CreateVersion7();
@@ -563,10 +567,10 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
         commands[id] = new Command
         {
             View = new AuthorityCatalogCommand(id, organizationId, "RECONCILIATION", OrganizationCatalogCommandStates.Committed,
-                [new AuthorityCatalogCommandHead(key, head.Revision, head.Revision + 1, head.CommittedDigest, head.CommittedDigest)], [], now, now, now, null, null, Guid.CreateVersion7()),
+                [new AuthorityCatalogCommandHead(key, head.Revision, head.Revision + 1, previousDigest ?? head.CommittedDigest, head.CommittedDigest)], [], now, now, now, null, null, Guid.CreateVersion7()),
             Bodies = new Dictionary<string, OrganizationCatalogBodyV1> { [key] = head.Body },
         };
-        head.PreviousDigest = head.CommittedDigest;
+        head.PreviousDigest = previousDigest ?? head.CommittedDigest;
         head.Revision++;
         head.State = OrganizationCatalogHeadStates.Committed;
         head.CommittedCommand = id;
@@ -764,8 +768,9 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
         }
 
         // As the Authority (review M-2 b, c): observed digests equal to the committed or previous digest change nothing — except that with
-        // reason CHANGE_RECORD_MISSING (the command can never be switched) only the committed digest does.
-        var previousAcceptable = request.ReasonCode != "CHANGE_RECORD_MISSING";
+        // reason CHANGE_RECORD_MISSING (the command can never be switched) or RECONCILIATION_UNVERIFIED (a failed operator reconciliation
+        // rebuild) only the committed digest does.
+        var previousAcceptable = request.ReasonCode is not ("CHANGE_RECORD_MISSING" or "RECONCILIATION_UNVERIFIED");
         if (command.View.MovedHeads.All(m => request.ObservedDigests.Single(o => o.CatalogTypeKey == m.CatalogTypeKey).PolicyDigestHex is var d
                 && (d == m.CandidatePolicyDigestHex || (previousAcceptable && d == m.PreviousPolicyDigestHex))))
         {
