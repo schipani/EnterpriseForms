@@ -256,6 +256,6 @@ public sealed class C14bHostileCatalogueTests(StageBFixture fixture)
         c.Business($"UPDATE user_preferences SET iana_time_zone_id = 'America/Dawson' WHERE tenant_id = '{c.Org}' AND time_zone_preference_mode = 'Explicit';");
         var read = await c.PreferencesAsync(c.S.Clerk);
         Assert.Equal(("America/Dawson", "DisabledByOrganization"), (read.Root.GetProperty("ianaTimeZoneId").GetString(), read.Root.GetProperty("timeZoneAvailabilityStatus").GetString()));
-        C14bCatalogue.AssertRefused(await c.PutPreferencesAsync(c.S.Clerk, C14bCatalogue.Prefs(tz: "Explicit", zone: "America/Dawson", date: "Explicit", datePreset: "iso-24h")), HttpStatusCode.UnprocessableEntity, "PREFERENCE_VALUE_DISABLED");
+        C14LocalizationHarness.AssertProblem(await c.PutPreferencesAsync(c.S.Clerk, C14bCatalogue.Prefs(tz: "Explicit", zone: "America/Dawson", date: "Explicit", datePreset: "iso-24h")), HttpStatusCode.UnprocessableEntity, "ORGANIZATION_OPTION_DISABLED", "PREFERENCE_VALUE_DISABLED");
     }
 }

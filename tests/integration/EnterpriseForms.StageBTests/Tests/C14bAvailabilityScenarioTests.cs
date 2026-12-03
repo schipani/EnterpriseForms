@@ -198,9 +198,9 @@ public sealed class C14bAvailabilityScenarioTests(StageBFixture fixture)
         // Selecting the disabled zone is refused; keeping it while changing another setting is refused (per-setting field path); switching the
         // setting away from Explicit is always allowed.
         var select = await c.PutPreferencesAsync(c.S.Reader, C14bCatalogue.Prefs(tz: "Explicit", zone: "America/Vancouver"));
-        C14bCatalogue.AssertRefused(select, HttpStatusCode.UnprocessableEntity, "PREFERENCE_VALUE_DISABLED");
+        C14LocalizationHarness.AssertProblem(select, HttpStatusCode.UnprocessableEntity, "ORGANIZATION_OPTION_DISABLED", "PREFERENCE_VALUE_DISABLED");
         var keep = await c.PutPreferencesAsync(c.S.Clerk, C14bCatalogue.Prefs(tz: "Explicit", zone: "America/Vancouver", date: "Explicit", datePreset: "iso-24h"));
-        C14bCatalogue.AssertRefused(keep, HttpStatusCode.UnprocessableEntity, "PREFERENCE_VALUE_DISABLED");
+        C14LocalizationHarness.AssertProblem(keep, HttpStatusCode.UnprocessableEntity, "ORGANIZATION_OPTION_DISABLED", "PREFERENCE_VALUE_DISABLED");
         Assert.Contains("ianaTimeZoneId", keep.Body, StringComparison.Ordinal);
         Assert.Equal("America/Vancouver", (await c.PreferencesAsync(c.S.Clerk)).Root.GetProperty("ianaTimeZoneId").GetString());
         var away = await c.PutPreferencesAsync(c.S.Clerk, C14bCatalogue.Prefs(tz: "OrganizationDefault", date: "Explicit", datePreset: "iso-24h"));

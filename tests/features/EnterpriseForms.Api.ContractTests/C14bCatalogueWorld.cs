@@ -251,8 +251,29 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
         }
 
         RowReads++;
-        return Task.FromResult(Rows(world.State.Clone(), organizationId, markerChangeIds));
+        var state = world.State.Clone();
+        return Task.FromResult(Rows(state, organizationId, markerChangeIds) with { RowSetStamp = Stamp(state, organizationId) });
     }
+
+    /// <summary>How many row-set stamps were read (verified-state cache tests).</summary>
+    public int StampReads { get; set; }
+
+    public Task<string?> LoadRowSetStampAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        StampReads++;
+        return Task.FromResult<string?>(Stamp(world.State, organizationId));
+    }
+
+    /// <summary>Every row version of the organization's headed tables in any state (the PostgreSQL adapter uses primary keys and xmin).</summary>
+    private static string Stamp(CatalogueState s, Guid organizationId) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        Policies = s.Policies.Where(r => r.TenantId == organizationId),
+        Configurations = s.Configurations.Where(r => r.TenantId == organizationId),
+        Dependencies = s.Dependencies.Where(r => r.TenantId == organizationId),
+        Affinities = s.Affinities.Where(r => r.TenantId == organizationId),
+        Settings = s.Settings.Where(r => r.TenantId == organizationId),
+        Changes = s.Changes.Where(r => r.TenantId == organizationId),
+    })));
 
     public Task<(IReadOnlyList<OptionList> Lists, IReadOnlyList<OptionListItem> Items)> LoadOrganizationListsAsync(Guid organizationId, CancellationToken cancellationToken)
     {

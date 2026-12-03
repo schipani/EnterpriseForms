@@ -33,6 +33,12 @@ public sealed record OrganizationCatalogRows(
     IReadOnlySet<Guid> RegisteredChangeIds,
     IReadOnlyDictionary<Guid, string> ChangeStates)
 {
+    /// <summary>
+    /// The row-set stamp read in the SAME snapshot as these rows (see <see cref="IOrganizationCatalogueStore.LoadRowSetStampAsync"/>); null when
+    /// the store offers none (then rows verified from this read are never reused by the verified-state cache).
+    /// </summary>
+    public string? RowSetStamp { get; init; }
+
     public static OrganizationCatalogRows Empty(Guid organizationId) => new(organizationId, [], [], [], [], null, new Dictionary<Guid, CatalogFieldOptionFact>(), [], [], new HashSet<Guid>(), new Dictionary<Guid, string>());
 }
 
@@ -66,11 +72,29 @@ public interface IOrganizationCatalogueStore
         return (rows.OrganizationLists, rows.OrganizationListItems);
     }
 
+    /// <summary>
+    /// Stage B fix (AC-C14b-02 with the review M-4 cache): a cheap stamp of EVERY row version of the organization's headed tables (policies,
+    /// list configurations, dependencies, affinities, the settings row and the change records), in any state. It is NOT a trust decision: it
+    /// only decides whether rows verified earlier may be reused. Any insert, update or delete (hostile or legitimate) changes it, so the next
+    /// request reads and verifies the rows again and a hostile write is detected on that request, not only after the cache lifetime. Null
+    /// means "no stamp" (never a cache hit).
+    /// </summary>
+    Task<string?> LoadRowSetStampAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
     /// <summary>Field options of the organization's forms (tenant ownership through the form definition), with their form.</summary>
     Task<IReadOnlyDictionary<Guid, CatalogFieldOptionFact>> FindFieldOptionsAsync(Guid organizationId, IReadOnlyCollection<Guid> fieldOptionIds, CancellationToken cancellationToken);
 
     /// <summary>Every form of the organization that has a current published version, with its live field options (bounded by the organization's form count).</summary>
     Task<IReadOnlyList<PublishedOptionForm>> LoadPublishedOptionFormsAsync(Guid organizationId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stage B fix (scenario 5, review M-3): per requested form of the organization, the layouts of EVERY published version up to the current
+    /// one (the Application reads their option snapshots): what a caller with a DIRECT design grant may restrict (the Authority admits any
+    /// registered publication's options for a designer and repeats that decision at prepare and commit). A create_record-only caller stays
+    /// limited to the current version (m-1). Default: none (callers fall back to the current published version).
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> LoadPublishedLayoutHistoryAsync(Guid organizationId, IReadOnlyCollection<Guid> formDefinitionIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>(new Dictionary<Guid, IReadOnlyList<string>>());
 
     /// <summary>
     /// Phase C14b (§3.8 impact counts, organization administration data): per stored natural key (IANA zone id, date or number preset key,

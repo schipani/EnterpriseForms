@@ -20,7 +20,10 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
 {
     private const string PreC14bCommit = "919b6394";
     private const string BusinessMigration = "20261202122504_BusinessC14bOrganizationCatalogues";
-    private const string AuthorityMigration = "20261202131505_AuthorityC14bOrganizationCatalogueHeads";
+    private const string AuthorityMigration = "20261202230926_AuthorityC14bOrganizationCatalogueHeads";
+
+    /// <summary>The later C14b business migrations (global-row guards, canonical row ids, tenant foreign keys RESTRICT).</summary>
+    private static readonly string[] LaterBusinessMigrations = ["20261202190000_BusinessC14bCatalogueGlobalRowGuards", "20261202233028_BusinessC14bCatalogueCanonicalRowIds", "20261203025419_BusinessC14bCatalogueTenantForeignKeysRestrict"];
 
     private static readonly string[] ReferenceTables = ["geographic_regions", "countries", "administrative_divisions", "reference_catalog_names", "supported_languages", "time_zone_catalog", "time_zone_geographic_mappings", "date_format_presets", "number_format_presets"];
 
@@ -88,7 +91,9 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
     [Fact]
     public async Task TheFreshSchemaHasTheMigrationsMultiwordNamesNoRuntimeWriteOnReferenceOrGlobalRowsNoRuntimeDeleteAndSchemaOwnedGuards()
     {
-        Assert.Contains(BusinessMigration, History(Business, "public.\"__EFMigrationsHistory\""));
+        var businessHistory = History(Business, "public.\"__EFMigrationsHistory\"");
+        Assert.Contains(BusinessMigration, businessHistory);
+        Assert.All(LaterBusinessMigrations, m => Assert.Contains(m, businessHistory));
         Assert.Contains(AuthorityMigration, History(s => fixture.Stack.AuthorityObserverSql(s).Trim(), "authority.ef_migrations_history"));
 
         // Descriptive multiword snake_case columns on every new table; entity-named primary keys.
@@ -151,9 +156,10 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
         Assert.Contains("CATALOG_GLOBAL_ROW_IMMUTABLE", Guarded("UPDATE list_option_dependencies SET dependency_sort_order = dependency_sort_order + 1 WHERE tenant_id IS NULL;"), StringComparison.Ordinal);
         Assert.Contains("CATALOG_CHANGE_FINAL", Guarded($"UPDATE organization_catalog_changes SET change_state_name = 'Abandoned' WHERE organization_catalog_change_id = '{change}';"), StringComparison.Ordinal);
         Assert.Contains("DEPENDENCY_SCOPE_INVALID", Guarded($"INSERT INTO list_option_dependencies (list_option_dependency_id, parent_option_list_item_id, child_option_list_item_id, tenant_id, dependency_sort_order, dependency_revision, created_on, created_by_user_id, row_version_state_name, staged_by_organization_catalog_change_id) VALUES ('{Guid.CreateVersion7():D}', '{c.ListItemId(c.GlobalListId("countries"), "us"):D}', '{c.ListItemId(c.GlobalListId("countries"), "ca"):D}', '{c.Org}', 1, 1, now(), '{c.S.Designer.AuthorityUserId:D}', 'Effective', '{change}');"), StringComparison.Ordinal);
-        var functions = Business("SELECT string_agg(proname || ':' || prosecdef || ':' || coalesce(array_to_string(proconfig, ';'), ''), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('organization_catalog_row_version_guard', 'organization_catalog_changes_guard', 'organization_setting_candidates_guard', 'list_option_dependencies_scope_guard');");
-        Assert.Equal(4, functions.Split(',').Length);
-        Assert.All(functions.Split(','), f => Assert.Contains(":false:search_path=pg_catalog, pg_temp", f, StringComparison.Ordinal));
+        // Joined with '|': the search_path setting "pg_catalog, pg_temp" contains a comma.
+        var functions = Business("SELECT string_agg(proname || ':' || prosecdef || ':' || coalesce(array_to_string(proconfig, ';'), ''), '|' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('organization_catalog_row_version_guard', 'organization_catalog_changes_guard', 'organization_setting_candidates_guard', 'list_option_dependencies_scope_guard');");
+        Assert.Equal(4, functions.Split('|').Length);
+        Assert.All(functions.Split('|'), f => Assert.Contains(":false:search_path=pg_catalog, pg_temp", f, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -164,6 +170,15 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
             var s = new StageBScenario(fixture, "c14b-bootstrap-product-" + attempt);
             await s.BootstrapAsync();
             var c = new C14bCatalogue(s);
+            if (c.AuthorityHeadCount() != 0)
+            {
+                // A product path (the on-demand bootstrap of a request during onboarding, or the 60 s recovery pass) bootstrapped the new
+                // organization before the pre-C14b rows could be placed: inconclusive for this test, repeat with a new organization.
+                Assert.True(attempt < 3, "the organization was bootstrapped before its pre-C14b rows could be placed (three attempts)");
+                C14bCatalogue.Note("the organization was bootstrapped before the pre-C14b rows were placed; retrying with a new organization");
+                continue;
+            }
+
             const string now = "now()";
             // Pre-existing (pre-C14b) settings and an explicit preference, and a hostile policy row that no command ever registered.
             c.Business($"INSERT INTO organization_settings (organization_setting_id, tenant_id, default_country_code, default_iana_time_zone_id, default_language_code, default_date_format_preset_key, default_number_format_preset_key, organization_setting_revision, setting_created_by_user_id, setting_created_on, setting_modified_by_user_id, setting_modified_on) VALUES ('{Guid.CreateVersion7():D}', '{c.Org}', 'CA', 'America/Winnipeg', 'fr', 'dmy-24h', 'fr-ca', 3, '{s.Designer.AuthorityUserId:D}', {now}, '{s.Designer.AuthorityUserId:D}', {now});");
@@ -172,18 +187,22 @@ public sealed class C14bMigrationTests(StageBFixture fixture)
             c.Business($"INSERT INTO organization_catalog_changes (organization_catalog_change_id, tenant_id, catalog_change_kind_name, candidate_head_entries_json, idempotency_key_digest, change_state_name, change_staged_on, change_staged_by_user_id, change_resolved_on) VALUES ('{fakeChange:D}', '{c.Org}', 'OptionPolicies', '[{{\"catalogTypeKey\":\"DATE_FORMAT\"}}]'::jsonb, '{new string('d', 64)}', 'Registered', {now}, '{s.Designer.AuthorityUserId:D}', {now});");
             c.Business($"INSERT INTO organization_catalog_option_policies (organization_catalog_option_policy_id, tenant_id, catalog_type_key, date_format_preset_id, is_option_enabled, policy_revision, policy_modified_on, policy_modified_by_user_id, row_version_state_name, staged_by_organization_catalog_change_id, row_version_resolved_on) VALUES ('{Guid.CreateVersion7():D}', '{c.Org}', 'DATE_FORMAT', '{c.DatePresetId("mdy-12h"):D}', false, 1, {now}, '{s.Designer.AuthorityUserId:D}', 'Effective', '{fakeChange:D}', {now});");
 
-            // Not bootstrapped yet: catalogue lookups and validating saves fail closed (the state comes from the Authority, never BusinessDb).
+            // Not bootstrapped yet: a catalogue lookup is never answered from an unbootstrapped organization (the bootstrap state comes from
+            // the Authority, never BusinessDb). The product either bootstraps on demand before answering (the request's business workload
+            // identity, idempotent; the 60 s recovery pass is the background path) or fails closed while it cannot.
+            Assert.Equal(0, c.AuthorityHeadCount());
             var early = await c.LookupAsync(s.Clerk, "catalog/time-zones");
-            if (c.AuthorityHeadCount() != 0)
+            if (early.IsSuccess)
             {
-                Assert.True(attempt < 3, "the recovery pass kept bootstrapping before the test could observe the unbootstrapped state");
-                C14bCatalogue.Note("the recovery pass bootstrapped the organization before the observation; retrying with a new organization");
-                continue;
+                Assert.Equal(C14bCatalogue.HeadKeys.Length, c.AuthorityHeadCount());
+                C14bCatalogue.Note("the lookup bootstrapped the organization on demand before answering");
+            }
+            else
+            {
+                C14bCatalogue.AssertRefused(early, HttpStatusCode.ServiceUnavailable, "CATALOG_INTEGRITY_UNVERIFIED");
             }
 
-            C14bCatalogue.AssertRefused(early, HttpStatusCode.ServiceUnavailable, "CATALOG_INTEGRITY_UNVERIFIED");
-
-            // The product path: the business recovery pass (workload identity) bootstraps the organization (bounded wait, 60 s interval).
+            // The product path bootstraps the organization (on demand above, or the recovery pass: bounded wait, 60 s interval).
             await c.EnsureHeadsAsync(viaProduct: true);
             var heads = c.Heads();
             Assert.Equal(("TrustOnFirstUse", "TrustOnFirstUse"), (heads["ORGANIZATION_DEFAULTS"].Provenance, heads["ORGANIZATION_DEFAULTS"].Baseline));

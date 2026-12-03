@@ -106,7 +106,9 @@ public sealed class C14bWritePathTests(StageBFixture fixture)
         var preview = await fixture.Api.GetAsync($"/api/v1/form-records/{restored:D}/versions/1/restore-preview", s.Token(s.Clerk));
         Assert.True(preview.IsSuccess, preview.Body);
         var restore = await fixture.Api.PostAsync($"/api/v1/form-records/{restored:D}/versions/1/restore", s.Token(s.Clerk), new { expectedCurrentContentRevision = revision, sourceOperationId = preview.Root.GetProperty("sourceOperationId").GetGuid(), restoreReason = "C14b restore of a disabled value", acknowledgePlaintext = false });
-        AssertDisabled(restore);
+        // The C6 restore contract wraps the current form's rule refusal (RESTORE_VALIDATION_FAILED) and carries the rule's own reason.
+        C14LocalizationHarness.AssertProblem(restore, HttpStatusCode.UnprocessableEntity, "RESTORE_VALIDATION_FAILED", "DISABLED_BY_ORGANIZATION");
+        Assert.Contains("ORGANIZATION_OPTION_DISABLED", restore.Body, StringComparison.Ordinal);
         Assert.Equal(revision, C14bCatalogue.Revision(await c.ViewAsync(s.Clerk, restored)));
         Assert.Equal("open", C14bCatalogue.Values(await c.ViewAsync(s.Clerk, restored))["case_status"].GetProperty("stringValue").GetString());
     }
@@ -172,7 +174,8 @@ public sealed class C14bWritePathTests(StageBFixture fixture)
         Assert.True(dryRun.IsSuccess, dryRun.Body);
         Assert.Equal((1, 1), (dryRun.Root.GetProperty("errorItemCount").GetInt32(), dryRun.Root.GetProperty("validItemCount").GetInt32()));
         Assert.Contains("ORGANIZATION_OPTION_DISABLED", h.BusinessScalar($"SELECT coalesce(string_agg(row_issue_codes_json::text, ' '), '') FROM import_job_rows WHERE import_job_id = '{job:D}' AND row_outcome_code = 'Invalid';"), StringComparison.Ordinal);
-        Assert.True((await h.ApproveAsync(s.Clerk, session, job)).IsSuccess);
+        var approved = await h.ApproveAsync(s.Clerk, session, job);
+        Assert.True(approved.IsSuccess, approved.Body);
         Assert.Equal("Completed", (await h.RunAsync(s.Clerk, session, job)).Root.GetProperty("importJobState").GetString());
         Assert.Equal(1, h.AccusedRecordCount());
         Assert.Equal(0, c.BusinessCount($"SELECT count(*) FROM field_option_values WHERE field_option_id = '{closed:D}';"));

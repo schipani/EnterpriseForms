@@ -48,9 +48,34 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
         var rows = await ReadRowsAsync(context, organizationId, markerChangeIds, tracking: false, cancellationToken).ConfigureAwait(false);
+        // The stamp is read in the same snapshot as the rows, so a cached verification is bound to exactly the rows it verified.
+        var stamp = await StampAsync(context, organizationId, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return rows;
+        return rows with { RowSetStamp = stamp };
     }
+
+    /// <inheritdoc/>
+    public async Task<string?> LoadRowSetStampAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await StampAsync(context, organizationId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Every row version of the organization's headed tables, in any state, identified by its primary key and its PostgreSQL row version
+    /// (<c>xmin</c>: any UPDATE writes a new tuple with a new value; an INSERT or DELETE changes the set). Parameterized; one round trip.
+    /// </summary>
+    private static async Task<string> StampAsync(BusinessDbContext context, Guid organizationId, CancellationToken cancellationToken) =>
+        await context.Database.SqlQuery<string>($"""
+            SELECT md5(coalesce(string_agg(row_stamp_text, '|' ORDER BY row_stamp_text), '')) AS "Value" FROM (
+              SELECT 'p:' || organization_catalog_option_policy_id::text || ':' || xmin::text AS row_stamp_text FROM organization_catalog_option_policies WHERE tenant_id = {organizationId}
+              UNION ALL SELECT 'c:' || organization_list_configuration_id::text || ':' || xmin::text FROM organization_list_configurations WHERE tenant_id = {organizationId}
+              UNION ALL SELECT 'd:' || list_option_dependency_id::text || ':' || xmin::text FROM list_option_dependencies WHERE tenant_id = {organizationId}
+              UNION ALL SELECT 'a:' || option_geographic_affinity_id::text || ':' || xmin::text FROM option_geographic_affinities WHERE tenant_id = {organizationId}
+              UNION ALL SELECT 's:' || organization_setting_id::text || ':' || xmin::text FROM organization_settings WHERE tenant_id = {organizationId}
+              UNION ALL SELECT 'g:' || organization_catalog_change_id::text || ':' || xmin::text FROM organization_catalog_changes WHERE tenant_id = {organizationId}
+            ) organization_row_versions
+            """).SingleAsync(cancellationToken).ConfigureAwait(false);
 
     public async Task<(IReadOnlyList<OptionList> Lists, IReadOnlyList<OptionListItem> Items)> LoadOrganizationListsAsync(Guid organizationId, CancellationToken cancellationToken)
     {
@@ -115,6 +140,28 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
         return [.. forms.Join(layouts, f => f.VersionId, v => v.FormVersionId, (f, v) => (f, v))
             .Where(x => x.v.FormDefinitionId == x.f.FormDefinitionId)
             .Select(x => new PublishedOptionForm(x.f.FormDefinitionId, x.f.FormDefinitionName, x.v.FormVersionId, x.v.LayoutJson, [.. byForm[x.f.FormDefinitionId]], keysByForm[x.f.FormDefinitionId].ToDictionary(k => k.FieldDefinitionId, k => k.FieldKey)))];
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> LoadPublishedLayoutHistoryAsync(Guid organizationId, IReadOnlyCollection<Guid> formDefinitionIds, CancellationToken cancellationToken)
+    {
+        var ids = formDefinitionIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, IReadOnlyList<string>>();
+        }
+
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        // Tenant ownership through the form definition; only versions up to the current published one (never a newer, not yet current row).
+        var layouts = await (from f in context.Set<FormDefinition>().AsNoTracking()
+                             join current in context.Set<FormVersion>().AsNoTracking() on f.CurrentFormVersionId equals current.FormVersionId
+                             join v in context.Set<FormVersion>().AsNoTracking() on f.FormDefinitionId equals v.FormDefinitionId
+                             where f.TenantId == organizationId && ids.Contains(f.FormDefinitionId) && f.LifecycleStatus != "Deleted"
+                                 && current.FormDefinitionId == f.FormDefinitionId && v.VersionNumber <= current.VersionNumber
+                             orderby v.VersionNumber
+                             select new { f.FormDefinitionId, v.LayoutJson })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return layouts.GroupBy(l => l.FormDefinitionId).ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(l => l.LayoutJson)]);
     }
 
     public async Task<IReadOnlyList<OrganizationCatalogChange>> FindStagedChangesAsync(Guid organizationId, CancellationToken cancellationToken)

@@ -101,6 +101,17 @@ public sealed class C14bPolicyRaceTests(StageBFixture fixture)
             await ArmPauseAsync(false);
         }
 
+        // Designed (OD-C14b-4 A): when the Authority's fence refuses the registration batch, the job PAUSES with the retryable
+        // CATALOG_POLICY_CHANGED (nothing registered) and the next step revalidates every unregistered item against the new state. The
+        // importer resumes it (bounded: one resume is expected).
+        for (var resume = 0; !ran.IsSuccess && resume < 2; resume++)
+        {
+            C14bCatalogue.AssertRefused(ran, HttpStatusCode.Conflict, "CATALOG_POLICY_CHANGED");
+            Assert.True(ran.Root.GetProperty("retryable").GetBoolean(), ran.Body);
+            C14bCatalogue.Note("the import paused on the catalogue fence (CATALOG_POLICY_CHANGED); resuming");
+            ran = await h.RunAsync(s.Clerk, session, job);
+        }
+
         Assert.True(ran.IsSuccess, ran.Body);
         Assert.Contains(ran.Root.GetProperty("importJobState").GetString(), C13ImportHarness.TerminalStates);
         // Whatever the interleaving, no Authority-accepted content of the organization holds the disabled option.
@@ -178,20 +189,24 @@ public sealed class C14bPolicyRaceTests(StageBFixture fixture)
     [Fact]
     public async Task WhileAHeadIsCommittedButNotFinalizedWritesValidatedAgainstThePreviousRevisionAndNewCommandsRefuseAsPending()
     {
-        var c = await C14bCatalogue.NewAsync(fixture, "c14b-race-pending", workspace: true);
+        var c = await C14bCatalogue.NewAsync(fixture, "c14b-race-pending");
         var s = c.S;
-        var record = await s.CreateAccusedAsync(s.Clerk);
-        var options = await c.OptionIdsAsync(s.AccusedFormId, "case_status");
+        // A form with three options per dropdown (the Accused workspace has only open and closed). The record holds "open" on case_status;
+        // the attempts disable options the record does not hold, so the save after finalize stays valid on every attempt.
+        var form = await c.OptionFormAsync("Pending", ["case_title"], ["case_status", "spare_status"]);
+        var record = await c.CreateRecordAsync(s.Clerk, form.FormId, new() { ["case_title"] = "Pending", ["case_status"] = "open" });
+        var caseOptions = await c.OptionIdsAsync(form.FormId, "case_status");
+        var spareOptions = await c.OptionIdsAsync(form.FormId, "spare_status");
         var disabled = new List<(Guid Id, string? Key, Guid? Form)>();
-        foreach (var (attempt, optionKey) in new[] { (1, "archived"), (2, "closed"), (3, "open") })
+        foreach (var (attempt, option) in new[] { (1, caseOptions["archived"]), (2, caseOptions["closed"]), (3, spareOptions["archived"]) })
         {
-            disabled.Add((options[optionKey], null, s.AccusedFormId));
-            var commandId = await CommittedButNotFinalizedAsync(c, "FIELD_OPTION", "field_option_id", disabled, options[optionKey]);
+            disabled.Add((option, null, form.FormId));
+            var commandId = await CommittedButNotFinalizedAsync(c, "FIELD_OPTION", "field_option_id", disabled, option);
 
             // Readers serve the last finalized state (no marker): a save that validated against the previous revision cannot commit
             // (CATALOG_POLICY_PENDING, retryable after finalize); a new command on the pending head is refused, never superseding it (M7).
-            var save = await c.EditAsync(s.Clerk, record, new() { ["given_name"] = "Pending " + attempt });
-            var second = await c.PutPoliciesAsync(s.Designer, "FIELD_OPTION", [(options[optionKey], true)], c.Head("FIELD_OPTION").Revision);
+            var save = await c.EditAsync(s.Clerk, record, new() { ["case_title"] = "Pending " + attempt });
+            var second = await c.PutPoliciesAsync(s.Designer, "FIELD_OPTION", [(option, true)], c.Head("FIELD_OPTION").Revision);
             var stillPending = c.Head("FIELD_OPTION") is { State: "Committed" } h && h.CommittedCommand == commandId.ToString("D");
             if (!stillPending && attempt < 3)
             {
@@ -209,7 +224,8 @@ public sealed class C14bPolicyRaceTests(StageBFixture fixture)
             // Recovery switches the staged rows and finalizes (CM-1, no incident); the save then succeeds on retry.
             await C14bCatalogue.WaitAsync(() => c.CommandState(commandId) == "Finalized", TimeSpan.FromSeconds(200), "recovery to finalize the pending command");
             Assert.Equal(0, c.AuthorityJournalCount("OrganizationCatalogRecoveryBlocked"));
-            Assert.True((await c.EditAsync(s.Clerk, record, new() { ["given_name"] = "After finalize" })).IsSuccess);
+            var after = await c.EditAsync(s.Clerk, record, new() { ["case_title"] = "After finalize" });
+            Assert.True(after.IsSuccess, after.Body);
             return;
         }
     }

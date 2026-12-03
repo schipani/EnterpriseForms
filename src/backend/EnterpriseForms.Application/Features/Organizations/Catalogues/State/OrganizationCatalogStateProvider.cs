@@ -39,9 +39,11 @@ public sealed class CatalogueStateStatistics
 /// command ids). Authority unavailable: every requested head is unverified with <see cref="SourceUnavailableCode"/> (503
 /// AUTHORITY_UNAVAILABLE, no incident). Not bootstrapped: on-demand bootstrap, else fail closed.</item>
 /// <item>Verified-state cache (review M-4, §3.7.3 "Caches"): when every requested head is Finalized and equals (revision, committed digest)
-/// the head an earlier request verified rows against, those VERIFIED head-covered rows are reused (bounded by <see cref="CacheLifetime"/>,
-/// so tampering after verification is still detected periodically); only the organization's own list content (not head-covered) is read
-/// again. A head change, a Committed head or a different reference snapshot is a miss.</item>
+/// the head an earlier request verified rows against AND the organization's row-set stamp (every row version of the headed tables, read in
+/// the snapshot that was verified) is unchanged, those VERIFIED head-covered rows are reused (bounded by <see cref="CacheLifetime"/>); any
+/// write since — a hostile one included — changes the stamp, so that request reads, verifies and reports (AC-C14b-02: detection on the next
+/// lookup or save, never deferred to the cache lifetime). Only the organization's own list content (not head-covered) is read again. A head
+/// change, a Committed head, a changed stamp or a different reference snapshot is a miss.</item>
 /// <item>Miss: the organization's Effective rows and the untrusted finalize markers in ONE repeatable-read snapshot, verified against ALL
 /// twelve heads (so later requests of other head sets hit). Per head: Finalized → the committed digest; Committed → the committed digest
 /// when the marker names the committed command, otherwise the previous digest (never both); Missing or RecoveryBlocked → unverified.</item>
@@ -152,7 +154,9 @@ public sealed class OrganizationCatalogStateProvider(
         }
 
         // 2. The verified-state cache.
-        if (requested.Bootstrapped && TryCached(organizationId, reference, keys, requested) is { } cached)
+        // Stage B fix (AC-C14b-02): reuse only while the organization's row versions are exactly the ones verified (any write — a hostile one
+        // included — changes the stamp, so this request reads, verifies and reports instead of serving the cached state).
+        if (requested.Bootstrapped && TryCached(organizationId, reference, keys, requested) is { } cached && await RowsUnchangedAsync(organizationId, cached, cancellationToken).ConfigureAwait(false))
         {
             try
             {
@@ -328,12 +332,26 @@ public sealed class OrganizationCatalogStateProvider(
         return entry;
     }
 
+    /// <summary>True when the organization's current row-set stamp equals the one read with the cached, verified rows (a read failure: false).</summary>
+    private async Task<bool> RowsUnchangedAsync(Guid organizationId, CachedState cached, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var stamp = await store.LoadRowSetStampAsync(organizationId, cancellationToken).ConfigureAwait(false);
+            return stamp is not null && string.Equals(stamp, cached.Rows.RowSetStamp, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Caches only heads that verified while Finalized without a pending command (a head change, Committed or pending is a miss).</summary>
     private void Remember(Guid organizationId, ReferenceCatalogSnapshot reference, OrganizationCatalogRows rows, Dictionary<string, VerifiedHead> verified)
     {
         var cacheable = verified.Where(v => v.Value.Verified && v.Value.Head.HeadStateName == OrganizationCatalogHeadStates.Finalized && v.Value.Head.PendingCommand is null)
             .ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
-        if (cacheable.Count == 0)
+        if (cacheable.Count == 0 || rows.RowSetStamp is null)
         {
             cache.TryRemove(organizationId, out _);
             return;

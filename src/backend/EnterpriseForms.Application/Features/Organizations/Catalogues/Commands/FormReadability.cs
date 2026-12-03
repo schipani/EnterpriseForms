@@ -140,16 +140,37 @@ public sealed class FormReadability(IAuthorizationAuthorityClient authority)
     }
 
     /// <summary>The option ids of a form's current published version snapshot (what a create_record-only caller may see and restrict).</summary>
-    public static HashSet<Guid> PublishedOptionIds(PublishedOptionForm? form)
+    public static HashSet<Guid> PublishedOptionIds(PublishedOptionForm? form) => form is null ? [] : LayoutOptionIds(form.LayoutJson);
+
+    /// <summary>
+    /// Stage B fix (scenario 5, review M-3): the options the caller may restrict — with a DIRECT design grant, the options of every published
+    /// version up to the current one (<paramref name="publishedLayouts"/>; a field the current version no longer places keeps its options
+    /// restrictable, as the Authority admits for a designer); with create_record only, the current published version's options (m-1).
+    /// </summary>
+    public static HashSet<Guid> RestrictableOptionIds(PublishedOptionForm? form, FormReadAccess access, IReadOnlyList<string>? publishedLayouts)
     {
-        if (form is null)
+        if (form is null || access == FormReadAccess.None)
         {
             return [];
         }
 
+        var ids = PublishedOptionIds(form);
+        if (access == FormReadAccess.Design)
+        {
+            foreach (var layout in publishedLayouts ?? [])
+            {
+                ids.UnionWith(LayoutOptionIds(layout));
+            }
+        }
+
+        return ids;
+    }
+
+    private static HashSet<Guid> LayoutOptionIds(string layoutJson)
+    {
         try
         {
-            return [.. FormLayoutCodec.Parse(form.LayoutJson).Sections.SelectMany(s => s.Elements).SelectMany(e => e.Options ?? []).Select(o => o.FieldOptionId)];
+            return [.. FormLayoutCodec.Parse(layoutJson).Sections.SelectMany(s => s.Elements).SelectMany(e => e.Options ?? []).Select(o => o.FieldOptionId)];
         }
         catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or BusinessException or ArgumentException or InvalidOperationException)
         {

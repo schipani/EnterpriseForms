@@ -366,10 +366,11 @@ public sealed class C14bAuthorityCatalogueProtocolTests(StageBFixture fixture)
             Assert.Contains("permission denied", c.AuthorityRuntimeSql($"DELETE FROM {table} WHERE organization_id = '{c.Org}';"), StringComparison.Ordinal);
         }
 
-        // Guard functions: fixed search_path, not SECURITY DEFINER, no EXECUTE for PUBLIC.
-        var functions = c.Authority("SELECT string_agg(proname || ':' || prosecdef || ':' || coalesce(array_to_string(proconfig, ';'), '') || ':' || coalesce(proacl::text, ''), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('guard_organization_catalog_head', 'guard_organization_catalog_head_revision', 'guard_organization_catalog_command', 'guard_content_operation_catalog_fence');");
-        Assert.Equal(4, functions.Split(',').Length);
-        Assert.All(functions.Split(','), f =>
+        // Guard functions: fixed search_path, not SECURITY DEFINER, no EXECUTE for PUBLIC. (Joined with '|': the search_path setting
+        // "pg_catalog, pg_temp" and an ACL with several grantees both contain commas.)
+        var functions = c.Authority("SELECT string_agg(proname || ':' || prosecdef || ':' || coalesce(array_to_string(proconfig, ';'), '') || ':' || coalesce(proacl::text, ''), '|' ORDER BY proname) FROM pg_proc WHERE proname IN ('guard_organization_catalog_head', 'guard_organization_catalog_head_revision', 'guard_organization_catalog_command', 'guard_content_operation_catalog_fence');");
+        Assert.Equal(4, functions.Split('|').Length);
+        Assert.All(functions.Split('|'), f =>
         {
             Assert.Contains(":false:", f, StringComparison.Ordinal);
             Assert.Contains("search_path=pg_catalog, pg_temp", f, StringComparison.Ordinal);

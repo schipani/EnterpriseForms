@@ -96,15 +96,25 @@ public sealed class ImportExecutionService(
             throw new BusinessException(ImportErrorCodes.NothingToImport, 422, "the dry run found no item that can be imported");
         }
 
+        // Stage B fix (Phase C14b, WP-0 §3.6): the approval re-plans with the SAME effective option availability as the dry run, so the
+        // reproduced dry-run digest matches it (designer-only validation would turn a disabled-option row valid and make every such approval
+        // stale). An unverified or pending catalogue is the caller's retryable refusal, not a stale dry run; a policy change since the dry run
+        // does change the digest and is reported as a stale dry run (run it again).
+        var availability = availabilitySource is null ? null : await availabilitySource.GetAsync(context, cancellationToken).ConfigureAwait(false);
         ImportPlanResult plan;
         try
         {
-            plan = await planning.PlanAsync(job, scan: false, execution: null, cancellationToken).ConfigureAwait(false);
+            plan = await planning.PlanAsync(job, scan: false, execution: null, cancellationToken, availability).ConfigureAwait(false);
         }
         catch (ImportIntegrityException ex)
         {
             await IntegrityAsync(context, job, ex, cancellationToken).ConfigureAwait(false);
             throw IntegrityFailure();
+        }
+        catch (BusinessException ex) when (FormRecords.Values.CatalogPolicyCodes.IsRetryable(ex.ErrorCode) || ex.ErrorCode == FormRecords.Values.CatalogPolicyCodes.IntegrityUnverified)
+        {
+            // An unverified or pending catalogue head: retryable, never a stale dry run.
+            throw;
         }
         catch (Exception ex) when (ex is ImportSourceException or BusinessException)
         {

@@ -94,9 +94,12 @@ public sealed class CataloguePolicyHandlers(
                     throw new BusinessException("NOT_FOUND", 404, "form definition not found");
                 }
 
+                var listedDesignForms = candidateForms.Where(f => access[f.FormDefinitionId] == FormReadAccess.Design).Select(f => f.FormDefinitionId).ToList();
+                var layoutHistory = listedDesignForms.Count == 0 ? new Dictionary<Guid, IReadOnlyList<string>>() : await store.LoadPublishedLayoutHistoryAsync(context.OrganizationId, listedDesignForms, cancellationToken).ConfigureAwait(false);
                 foreach (var form in candidateForms.Where(f => access[f.FormDefinitionId] != FormReadAccess.None))
                 {
-                    var published = FormReadability.PublishedOptionIds(form);
+                    // A designer also sees the options of earlier published versions (still restrictable, scenario 5).
+                    var published = FormReadability.RestrictableOptionIds(form, access[form.FormDefinitionId], layoutHistory.GetValueOrDefault(form.FormDefinitionId));
                     var labels = FormReadability.PublishedFieldLabels(form);
                     // Security m-1: option labels come from the published snapshot (a designer's unpublished rename is never shown here).
                     var optionLabels = FormReadability.PublishedOptionLabels(form);
@@ -233,11 +236,14 @@ public sealed class CataloguePolicyHandlers(
                 await readability.EqualizeTimingAsync(context, cancellationToken).ConfigureAwait(false);
             }
 
+            // A designer may restrict the options of any published version (a field the current version no longer places, scenario 5).
+            var designForms = fieldFacts.Values.Select(f => f.FormDefinitionId).Where(f => access.GetValueOrDefault(f) == FormReadAccess.Design).Distinct().ToList();
+            var history = designForms.Count == 0 ? new Dictionary<Guid, IReadOnlyList<string>>() : await store.LoadPublishedLayoutHistoryAsync(context.OrganizationId, designForms, cancellationToken).ConfigureAwait(false);
             foreach (var id in fieldOptionIds)
             {
                 // Form ids come from the organization's own rows, never from the request; only published options can be restricted.
                 if (!fieldFacts.TryGetValue(id, out var fact) || access.GetValueOrDefault(fact.FormDefinitionId) == FormReadAccess.None
-                    || !FormReadability.PublishedOptionIds(forms.FirstOrDefault(f => f.FormDefinitionId == fact.FormDefinitionId)).Contains(id))
+                    || !FormReadability.RestrictableOptionIds(forms.FirstOrDefault(f => f.FormDefinitionId == fact.FormDefinitionId), access.GetValueOrDefault(fact.FormDefinitionId), history.GetValueOrDefault(fact.FormDefinitionId)).Contains(id))
                 {
                     throw CatalogueErrors.EntryUnavailable();
                 }

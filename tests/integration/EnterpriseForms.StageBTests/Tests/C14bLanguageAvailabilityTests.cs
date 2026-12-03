@@ -65,15 +65,16 @@ public sealed class C14bLanguageAvailabilityTests(StageBFixture fixture)
         var editGerman = await h.PutNameTranslationsAsync(s.AccusedFormId, s.Designer, C14LocalizationHarness.NameETag(keepGerman), "en", ("fr", "Accusé (modifié)", null), ("de", "Angeklagter", null));
         Assert.Equal(Disabled, editGerman.ErrorCode);
 
-        // A source language cannot be SET to the disabled language (layout or form name) ...
-        Assert.Equal(Disabled, (await h.SaveDraftRawAsync(s.AccusedFormId, Layout(C14LocalizationHarness.Labels(("fr", "Prénom (modifié)"), ("de", "Vorname")), source: "de"))).ErrorCode);
+        // A source language cannot be SET to the disabled language (layout or form name) ... (the layout carries no German translation: a
+        // translation in the layout's own source language is a structural error, TRANSLATION_SAME_AS_SOURCE, checked before availability)
+        Assert.Equal(Disabled, (await h.SaveDraftRawAsync(s.AccusedFormId, Layout(C14LocalizationHarness.Labels(("fr", "Prénom (modifié)")), source: "de"))).ErrorCode);
         var current = await h.GetNameTranslationsAsync(s.AccusedFormId, s.Designer);
         Assert.Equal(Disabled, (await h.PutNameTranslationsAsync(s.AccusedFormId, s.Designer, C14LocalizationHarness.NameETag(current), "de", ("en", "Accused", null))).ErrorCode);
         // ... but a form whose source language is already German keeps it and can still be published.
         await h.SaveAndPublishAsync(german.FormId, C14LocalizationHarness.V3(StageBScenario.Layout("Deutsch 2", StageBScenario.Section("main", "Main", StageBScenario.Field(german.Fields["titel"], "text", "Titel", 4))), sourceLanguage: "de"), "German source kept");
 
         // A personal explicit display language in the disabled language is refused too.
-        C14bCatalogue.AssertRefused(await c.PutPreferencesAsync(s.Clerk, C14bCatalogue.Prefs(language: "Explicit", languageCode: "de")), HttpStatusCode.UnprocessableEntity, "PREFERENCE_VALUE_DISABLED");
+        C14LocalizationHarness.AssertProblem(await c.PutPreferencesAsync(s.Clerk, C14bCatalogue.Prefs(language: "Explicit", languageCode: "de")), HttpStatusCode.UnprocessableEntity, "ORGANIZATION_OPTION_DISABLED", "PREFERENCE_VALUE_DISABLED");
 
         // Re-enabling restores normal use.
         await c.SetPoliciesAsync("LANGUAGE", (c.LanguageId("de"), true));

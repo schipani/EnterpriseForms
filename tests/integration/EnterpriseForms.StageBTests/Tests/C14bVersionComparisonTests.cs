@@ -29,6 +29,8 @@ public sealed class C14bVersionComparisonTests(StageBFixture fixture)
         var s = c.S;
         var h = new C14LocalizationHarness(s);
         var v1 = (await s.GetFormAsync(s.AccusedFormId)).GetProperty("summary").GetProperty("currentFormVersionId").GetGuid();
+        // v2 changes an unrelated label (publishing an unchanged draft is refused with NO_DRAFT_CHANGES); case_status stays unchanged.
+        await s.SaveDraftAsync(s.AccusedFormId, s.AccusedLayout().Replace("\"label\":\"Given name\"", "\"label\":\"Given name (v2)\"", StringComparison.Ordinal));
         var v2 = (await s.PublishAsync(s.AccusedFormId, "v2 for comparison")).GetProperty("formVersionId").GetGuid();
         var snapshots = c.Business($"SELECT md5(string_agg(form_version_id || ':' || layout_json::text, '|' ORDER BY form_version_id)) FROM form_versions WHERE form_definition_id = '{s.AccusedFormId:D}';");
 

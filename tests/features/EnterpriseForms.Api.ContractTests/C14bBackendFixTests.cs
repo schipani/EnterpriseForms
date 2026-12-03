@@ -284,6 +284,29 @@ public sealed class C14bBackendFixTests
     }
 
     [Fact]
+    public async Task AHostileRowWriteAfterAVerifiedReadIsDetectedOnTheNextRequestNotServedFromTheCache()
+    {
+        // Stage B b1 (AC-C14b-02): the cache must not defer detection of a hostile BusinessDb write to its lifetime.
+        var world = new W();
+        string[] heads = [CatalogTypeKeys.TimeZone, CatalogHeadKeys.OrganizationDefaults];
+        Assert.True((await world.StateProvider.GetStateAsync(null, W.Organization, heads, null, None)).IsVerified(CatalogTypeKeys.TimeZone));
+        var hits = world.StateProvider.Statistics.CacheHits;
+        Assert.True((await world.StateProvider.GetStateAsync(null, W.Organization, heads, null, None)).IsVerified(CatalogTypeKeys.TimeZone));
+        Assert.Equal(hits + 1, world.StateProvider.Statistics.CacheHits);
+
+        // A hostile inserted policy row (no command): the row-set stamp changes, so the next request reads, verifies, fails closed and reports.
+        var row = new OrganizationCatalogOptionPolicy { OrganizationCatalogOptionPolicyId = Guid.CreateVersion7(), TenantId = W.Organization, IsOptionEnabled = false, RowVersionStateName = CatalogRowVersionStates.Effective, StagedByOrganizationCatalogChangeId = Guid.CreateVersion7() };
+        CatalogTypedReferences.Write(row, new CatalogEntryReference(CatalogTypeKeys.TimeZone, W.ZoneId("America/Halifax")));
+        world.State.Policies.Add(row);
+        var reads = world.Store.RowReads;
+        var after = await world.StateProvider.GetStateAsync(null, W.Organization, heads, null, None);
+        Assert.False(after.IsVerified(CatalogTypeKeys.TimeZone));
+        Assert.True(world.Store.RowReads > reads);
+        Assert.Single(world.Authority.Reports);
+        Assert.Equal(hits + 1, world.StateProvider.Statistics.CacheHits);
+    }
+
+    [Fact]
     public async Task ARecordReadOfAFormWithoutOptionFieldsLoadsNoCatalogueState()
     {
         var calls = 0;
