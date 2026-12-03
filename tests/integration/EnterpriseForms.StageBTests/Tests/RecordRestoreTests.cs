@@ -117,7 +117,7 @@ public sealed class RecordRestoreTests(StageBFixture fixture)
         // The reason is in the activity log (never values).
         var activity = await fixture.Api.GetAsync($"/api/v1/form-records/{record:D}/activity", s.Token(s.Clerk));
         Assert.Contains(activity.Root.GetProperty("events").EnumerateArray(), e => e.GetProperty("eventAction").GetString() == "RECORD_VERSION_RESTORED");
-        var metadata = fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json FROM audit_events WHERE form_record_id = '{record:D}' AND event_action = 'RECORD_VERSION_RESTORED';");
+        var metadata = fixture.Stack.AttackerSql($"SELECT event_metadata_json FROM audit_events WHERE form_record_id = '{record:D}' AND event_action = 'RECORD_VERSION_RESTORED';");
         Assert.Contains("the given name was changed by mistake", metadata, StringComparison.Ordinal);
         Assert.DoesNotContain("Avery", metadata, StringComparison.Ordinal);
         Assert.DoesNotContain("Blake", metadata, StringComparison.Ordinal);
@@ -198,7 +198,7 @@ public sealed class RecordRestoreTests(StageBFixture fixture)
         var sql = attack == "tampered"
             ? $"UPDATE field_date_values SET date_value = DATE '2001-01-01' WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{source:D}'; SELECT 1;"
             : $"DELETE FROM field_date_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{source:D}'; SELECT 1;";
-        fixture.Stack.AttackerSqlStdin(sql);
+        fixture.Stack.AttackerSql(sql);
         var operations = OperationCount(record);
 
         var refused = await RestoreAsync(s, s.Clerk, record, 1, 2, source);
@@ -279,7 +279,7 @@ public sealed class RecordRestoreTests(StageBFixture fixture)
         Assert.True(share.IsSuccess, share.Body);
         await s.WaitGateReadyAsync(TimeSpan.FromSeconds(40));
         Assert.Equal("1990-02-28", Values(await ViewAsync(s, s.Reader, record))["date_of_birth"]);
-        var originalItem = fixture.Stack.AttackerSqlStdin($"SELECT field_value_item_id FROM field_date_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{OperationOf(record, 1):D}';").Trim();
+        var originalItem = fixture.Stack.AttackerSql($"SELECT field_value_item_id FROM field_date_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{OperationOf(record, 1):D}';").Trim();
 
         await EditAsync(s, record, new() { ["date_of_birth"] = "" });                          // r2: the shared value is removed
         Assert.False(Values(await ViewAsync(s, s.Reader, record)).ContainsKey("date_of_birth"));
@@ -289,7 +289,7 @@ public sealed class RecordRestoreTests(StageBFixture fixture)
         Assert.Equal("1990-02-28", Values(await ViewAsync(s, s.Clerk, record))["date_of_birth"]);
 
         // The restored value has a new identity, and the share that covered the old item does not cover it.
-        var restoredItem = fixture.Stack.AttackerSqlStdin($"SELECT field_value_item_id FROM field_date_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{OperationOf(record, 3):D}';").Trim();
+        var restoredItem = fixture.Stack.AttackerSql($"SELECT field_value_item_id FROM field_date_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{OperationOf(record, 3):D}';").Trim();
         Assert.NotEqual(originalItem, restoredItem);
         Assert.False(Values(await ViewAsync(s, s.Reader, record)).ContainsKey("date_of_birth"));
     }
@@ -309,7 +309,7 @@ public sealed class RecordRestoreTests(StageBFixture fixture)
         var record = created.Root.GetProperty("formRecordId").GetGuid();
         await ViewAsync(s, s.Clerk, record);
         var sourceOperation = OperationOf(record, 1);
-        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{sourceOperation:D}';").Trim());
+        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{sourceOperation:D}';").Trim());
 
         var strengthened = await fixture.Api.PostAsync($"/api/v1/form-definitions/{formId:D}/fields/{noteId:D}/protection", s.Token(s.Designer), new { targetClassification = "Confidential", targetProtectionMode = "ApplicationEncrypted", changeReason = "notes hold personal data", expectedProtectionRevision = 1 });
         Assert.True(strengthened.IsSuccess, strengthened.Body);
@@ -341,8 +341,8 @@ public sealed class RecordRestoreTests(StageBFixture fixture)
         var restored = await RestoreAsync(s, s.Clerk, record, 1, head, sourceOperation, acknowledge: true);
         Assert.True(restored.IsSuccess, restored.Body);
         var newOperation = restored.Root.GetProperty("committedOperationId").GetGuid();
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{newOperation:D}';").Trim()); // no plaintext copy
-        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{record:D}' AND field_definition_id = '{noteId:D}' AND content_change_operation_id = '{newOperation:D}';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{newOperation:D}';").Trim()); // no plaintext copy
+        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{record:D}' AND field_definition_id = '{noteId:D}' AND content_change_operation_id = '{newOperation:D}';").Trim());
         Assert.Equal("the original note", Values(await ViewAsync(s, s.Clerk, record))["plain_note"]);
     }
 
@@ -400,9 +400,9 @@ public sealed class RecordRestoreTests(StageBFixture fixture)
         var acknowledged = await RestoreAsync(s, s.Clerk, record, 1, head, sourceOperation, acknowledge: true);
         Assert.True(acknowledged.IsSuccess, acknowledged.Body);
         var newOperation = acknowledged.Root.GetProperty("committedOperationId").GetGuid();
-        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{newOperation:D}';").Trim()); // stored as today's policy says
+        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{newOperation:D}';").Trim()); // stored as today's policy says
         Assert.Equal("sealed original", Values(await ViewAsync(s, s.Clerk, record))["sealed_note"]);
-        Assert.Matches("\"plaintextAcknowledged\"\\s*:\\s*true", fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json FROM audit_events WHERE form_record_id = '{record:D}' AND event_action = 'RECORD_VERSION_RESTORED';"));
+        Assert.Matches("\"plaintextAcknowledged\"\\s*:\\s*true", fixture.Stack.AttackerSql($"SELECT event_metadata_json FROM audit_events WHERE form_record_id = '{record:D}' AND event_action = 'RECORD_VERSION_RESTORED';"));
     }
 
     [Fact]

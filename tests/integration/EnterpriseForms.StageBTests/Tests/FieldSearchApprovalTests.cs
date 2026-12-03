@@ -232,11 +232,11 @@ public sealed class FieldSearchApprovalTests(StageBFixture fixture)
 
         // Hostile business DBA: relabel the field and substitute an injected option identity in the published layout.
         var injected = Guid.CreateVersion7();
-        fixture.Stack.AttackerSqlStdin($"UPDATE form_versions SET layout_json = replace(replace(layout_json::text, 'Case reference', 'Injected label'), '{w.Closed:D}', '{injected:D}')::jsonb WHERE form_definition_id = '{w.FormId:D}';");
-        Assert.Contains(injected.ToString("D"), fixture.Stack.AttackerSqlStdin($"SELECT layout_json::text FROM form_versions WHERE form_definition_id = '{w.FormId:D}';"), StringComparison.Ordinal);
-        fixture.Stack.AttackerSqlStdin($"UPDATE field_definitions SET field_display_name = 'Injected label' WHERE field_definition_id = '{w.Reference:D}';");
+        fixture.Stack.AttackerSql($"UPDATE form_versions SET layout_json = replace(replace(layout_json::text, 'Case reference', 'Injected label'), '{w.Closed:D}', '{injected:D}')::jsonb WHERE form_definition_id = '{w.FormId:D}';");
+        Assert.Contains(injected.ToString("D"), fixture.Stack.AttackerSql($"SELECT layout_json::text FROM form_versions WHERE form_definition_id = '{w.FormId:D}';"), StringComparison.Ordinal);
+        fixture.Stack.AttackerSql($"UPDATE field_definitions SET field_display_name = 'Injected label' WHERE field_definition_id = '{w.Reference:D}';");
         // AC6-T03: the DBA also declares the encrypted Confidential field Public, plaintext and searchable.
-        fixture.Stack.AttackerSqlStdin($"UPDATE field_definitions SET field_classification = 'Public', is_searchable = true, field_protection_mode = 'Standard' WHERE field_definition_id = '{w.Note:D}';");
+        fixture.Stack.AttackerSql($"UPDATE field_definitions SET field_classification = 'Public', is_searchable = true, field_protection_mode = 'Standard' WHERE field_definition_id = '{w.Note:D}';");
 
         var clerk = await CapabilitiesAsync(w, w.S.Clerk);
         var fields = clerk.Root.GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("fieldDefinitionId").GetGuid());

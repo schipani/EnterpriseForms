@@ -66,7 +66,7 @@ public sealed class AuthorizationRollbackTests(StageBFixture fixture)
 
         Assert.Equal(HttpStatusCode.NoContent, (await RemoveAsync(s, s.Clerk)).Status);
         Assert.False(await AllowedAsync(s, s.Clerk, "ViewAudit"));
-        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_AUDITOR_REMOVED';").Trim());
+        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_AUDITOR_REMOVED';").Trim());
 
         // Hostile restore of the whole business database to the snapshot (SEC-P10 technique).
         var restore = fixture.Stack.AttackerShell($"""
@@ -75,7 +75,7 @@ public sealed class AuthorizationRollbackTests(StageBFixture fixture)
             rm -f {dumpFile}
             """, timeoutSeconds: 180);
         Assert.Contains("RESTORED", restore, StringComparison.Ordinal);
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_AUDITOR_REMOVED';").Trim()); // the business really is older
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'SECURITY_AUDITOR_REMOVED';").Trim()); // the business really is older
 
         // The Authority still holds the revoke and decides; nothing in the business database re-grants the role.
         Assert.Equal("1", CommittedRevokes(s));

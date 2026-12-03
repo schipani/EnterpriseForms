@@ -291,7 +291,7 @@ public sealed class FormVersionPublicationBarrierTests(StageBFixture fixture)
     private static int? Number(JsonElement r, string name) => r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
 
     private string BusinessAudit(Ws w, string action) =>
-        fixture.Stack.AttackerSqlStdin($"SELECT coalesce(string_agg(event_metadata_json::text, '~' ORDER BY audit_sequence), '') FROM audit_events WHERE tenant_id = '{w.S.OrganizationId:D}' AND event_action = '{action}';").Replace(" ", string.Empty, StringComparison.Ordinal);
+        fixture.Stack.AttackerSql($"SELECT coalesce(string_agg(event_metadata_json::text, '~' ORDER BY audit_sequence), '') FROM audit_events WHERE tenant_id = '{w.S.OrganizationId:D}' AND event_action = '{action}';").Replace(" ", string.Empty, StringComparison.Ordinal);
 
     // ---------------------------------------------------------------- BF-1: a removal whose registration is lost
 
@@ -569,7 +569,7 @@ public sealed class FormVersionPublicationBarrierTests(StageBFixture fixture)
         Assert.Equal("TESTING_FAULT_INJECTED", (await PublishWithFaultAsync(w, LostRegistration, (w.First, "First name"), (w.Email, "Email"))).ErrorCode);
         var (v2, _, digest) = PendingPublication(w);
         var manifest = Scalar($"SELECT md5(field_manifest_json::text) FROM form_version_publications WHERE organization_id = '{w.S.OrganizationId:D}' AND form_definition_id = '{w.FormId:D}' AND publication_state_name = 'Pending';");
-        fixture.Stack.AttackerSqlStdin($"UPDATE form_versions SET layout_json = replace(layout_json::text, 'Email', 'Injected')::jsonb WHERE form_version_id = '{v2:D}';");
+        fixture.Stack.AttackerSql($"UPDATE form_versions SET layout_json = replace(layout_json::text, 'Email', 'Injected')::jsonb WHERE form_version_id = '{v2:D}';");
 
         var blocked = await RecoverAsync(w);
         Assert.Equal(("RecoveryBlocked", "RecoveryBlocked", 2, 1, 2), Describe(blocked));

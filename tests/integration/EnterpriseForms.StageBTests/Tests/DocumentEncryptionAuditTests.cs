@@ -33,14 +33,14 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         var documentsField = s.AccusedFields["case_documents"];
 
         // The policy never records a File field as plaintext, whatever the designer asks for.
-        var formId = fixture.Stack.AttackerSqlStdin($"SELECT form_definition_id FROM field_definitions WHERE field_definition_id = '{documentsField:D}';").Trim();
+        var formId = fixture.Stack.AttackerSql($"SELECT form_definition_id FROM field_definitions WHERE field_definition_id = '{documentsField:D}';").Trim();
         var asked = await fixture.Api.PostAsync($"/api/v1/form-definitions/{formId}/fields", s.Token(s.Designer), new { fieldKey = "extra_documents", fieldDisplayName = "Extra documents", fieldDescription = string.Empty, fieldDataType = "File", options = (object?)null, fieldClassification = "Internal", fieldProtectionMode = "Standard" });
         Assert.Equal(HttpStatusCode.Created, asked.Status);
         Assert.Equal("ApplicationEncrypted", asked.Root.GetProperty("fieldProtectionMode").GetString());
 
         // A hostile database writer relabels the live document field as Public plaintext; document bytes must not care.
-        fixture.Stack.AttackerSqlStdin($"UPDATE field_definitions SET field_classification = 'Public', field_protection_mode = 'Standard' WHERE field_definition_id = '{documentsField:D}';");
-        Assert.Equal("Public|Standard", fixture.Stack.AttackerSqlStdin($"SELECT field_classification || '|' || field_protection_mode FROM field_definitions WHERE field_definition_id = '{documentsField:D}';").Trim());
+        fixture.Stack.AttackerSql($"UPDATE field_definitions SET field_classification = 'Public', field_protection_mode = 'Standard' WHERE field_definition_id = '{documentsField:D}';");
+        Assert.Equal("Public|Standard", fixture.Stack.AttackerSql($"SELECT field_classification || '|' || field_protection_mode FROM field_definitions WHERE field_definition_id = '{documentsField:D}';").Trim());
 
         var accused = await s.CreateAccusedAsync(s.Clerk);
         var marker = "PLAINTEXT-MARKER-" + Guid.NewGuid().ToString("N");
@@ -52,7 +52,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         var attachmentId = committed.GetProperty("fileAttachmentId").GetGuid();
 
         // Envelope metadata of every copy of the version row.
-        var envelope = fixture.Stack.AttackerSqlStdin($"SELECT DISTINCT encryption_algorithm_name || '|' || encryption_envelope_version || '|' || encryption_key_reference || '|' || octet_length(encryption_nonce_prefix) || '|' || octet_length(wrapped_data_key) || '|' || encryption_segment_size_bytes || '|' || storage_object_key || '|' || ciphertext_size_bytes || '|' || encode(ciphertext_sha256,'hex') || '|' || encode(plaintext_sha256,'hex') FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}';").Trim();
+        var envelope = fixture.Stack.AttackerSql($"SELECT DISTINCT encryption_algorithm_name || '|' || encryption_envelope_version || '|' || encryption_key_reference || '|' || octet_length(encryption_nonce_prefix) || '|' || octet_length(wrapped_data_key) || '|' || encryption_segment_size_bytes || '|' || storage_object_key || '|' || ciphertext_size_bytes || '|' || encode(ciphertext_sha256,'hex') || '|' || encode(plaintext_sha256,'hex') FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}';").Trim();
         var parts = envelope.Split('|');
         Assert.Equal("AES-256-GCM", parts[0]);
         Assert.Equal("1", parts[1]);
@@ -76,7 +76,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         Assert.Equal(plaintext.LongLength + (segments * 20), blob.LongLength); // every 1 MiB segment adds a 4-byte length and a 16-byte tag
 
         // No plaintext column copy in the business database.
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE string_value LIKE '%{marker}%';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE string_value LIKE '%{marker}%';").Trim());
 
         // The plaintext staging object is gone once processing finished (committed blob and uncommitted blocks).
         Assert.Equal(404, Probe.GetBlockList("upload-staging", StagingKey(s, accused, sessionId)).Status);
@@ -104,7 +104,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
 
         // One envelope per version number; every version has its own DEK, nonce prefix, object and ciphertext — even v1 and v2,
         // which hold identical plaintext.
-        var rows = fixture.Stack.AttackerSqlStdin($"SELECT DISTINCT version_number || '|' || encode(wrapped_data_key,'hex') || '|' || encode(encryption_nonce_prefix,'hex') || '|' || storage_object_key || '|' || encode(ciphertext_sha256,'hex') || '|' || encode(plaintext_sha256,'hex') FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}' AND content_change_operation_id <> '{NoOperation}';")
+        var rows = fixture.Stack.AttackerSql($"SELECT DISTINCT version_number || '|' || encode(wrapped_data_key,'hex') || '|' || encode(encryption_nonce_prefix,'hex') || '|' || storage_object_key || '|' || encode(ciphertext_sha256,'hex') || '|' || encode(plaintext_sha256,'hex') FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}' AND content_change_operation_id <> '{NoOperation}';")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(r => r.Split('|')).ToList();
         Assert.Equal(3, rows.Count);
         Assert.Equal(["1", "2", "3"], rows.Select(r => r[0]).Order(StringComparer.Ordinal).ToArray());
@@ -141,7 +141,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(path + "?versionNumber=9", s.Token(s.Clerk))).Status);
 
         // Hostile database writer edits the metadata of a historic version (file name): the release is refused, no bytes leak.
-        fixture.Stack.AttackerSqlStdin($"UPDATE file_attachment_versions SET original_file_name = 'renamed-by-dba.exe' WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 1;");
+        fixture.Stack.AttackerSql($"UPDATE file_attachment_versions SET original_file_name = 'renamed-by-dba.exe' WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 1;");
         var tampered = await fixture.DownloadAsync(path + "?versionNumber=1", s.Token(s.Clerk));
         Assert.Equal(HttpStatusCode.Locked, tampered.Status);
         Assert.False(Contains(tampered.Body, first.AsSpan(0, 64).ToArray()));
@@ -172,8 +172,8 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.DownloadAsync(path + "?versionNumber=2", s.Token(s.Clerk))).Status);
 
         // The writer binds the processed row to the earlier v1 operation with a borrowed signature.
-        var historicOperation = fixture.Stack.AttackerSqlStdin($"SELECT content_change_operation_id FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 1 AND content_change_operation_id <> '{NoOperation}' ORDER BY content_revision ASC LIMIT 1;").Trim();
-        fixture.Stack.AttackerSqlStdin($"UPDATE file_attachment_versions SET content_change_operation_id = '{historicOperation}', content_revision = 99, row_signature = (SELECT row_signature FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 1 AND content_change_operation_id = '{historicOperation}'), version_state = 'Superseded' WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 2 AND content_change_operation_id = '{NoOperation}';");
+        var historicOperation = fixture.Stack.AttackerSql($"SELECT content_change_operation_id FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 1 AND content_change_operation_id <> '{NoOperation}' ORDER BY content_revision ASC LIMIT 1;").Trim();
+        fixture.Stack.AttackerSql($"UPDATE file_attachment_versions SET content_change_operation_id = '{historicOperation}', content_revision = 99, row_signature = (SELECT row_signature FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 1 AND content_change_operation_id = '{historicOperation}'), version_state = 'Superseded' WHERE file_attachment_id = '{attachmentId:D}' AND version_number = 2 AND content_change_operation_id = '{NoOperation}';");
 
         // C10 owner decision 2 (C-197): a copy is used only when the Authority's accepted history names its operation for its revision, so
         // the forged copy (revision 99) is never consulted and the version is not found; it is never released. Detection of the unexpected
@@ -213,7 +213,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
 
         // An expired session refuses more plaintext immediately and the sweep purges what it holds.
         var expired = await OpenWithOneChunkAsync("expired.bin");
-        fixture.Stack.AttackerSqlStdin($"UPDATE upload_sessions SET session_expires_on = now() - interval '1 minute' WHERE upload_session_id = '{expired:D}';");
+        fixture.Stack.AttackerSql($"UPDATE upload_sessions SET session_expires_on = now() - interval '1 minute' WHERE upload_session_id = '{expired:D}';");
         var late = await fixture.PutBytesAsync($"/api/v1/upload-sessions/{expired:D}/chunks/1", s.Token(s.Clerk), chunk.AsSpan(0, 10).ToArray());
         Assert.Equal("UPLOAD_SESSION_EXPIRED", late.ErrorCode);
         Assert.Equal("UPLOAD_SESSION_EXPIRED", (await fixture.Api.PostAsync($"/api/v1/upload-sessions/{expired:D}/complete", s.Token(s.Clerk), new { })).ErrorCode);
@@ -241,7 +241,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         var bytes = StageBScenario.SyntheticBytes(20_000, 71);
         var committed = await s.UploadAsync(s.Clerk, accused, "to-remove.bin", "application/octet-stream", bytes);
         var attachmentId = committed.GetProperty("fileAttachmentId").GetGuid();
-        var objectKey = fixture.Stack.AttackerSqlStdin($"SELECT DISTINCT storage_object_key FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}';").Trim();
+        var objectKey = fixture.Stack.AttackerSql($"SELECT DISTINCT storage_object_key FROM file_attachment_versions WHERE file_attachment_id = '{attachmentId:D}';").Trim();
 
         var head = await s.WaitProjectionAsync(s.Clerk, accused);
         var remove = await fixture.Api.PostAsync($"/api/v1/form-records/{accused:D}/documents/{attachmentId:D}/remove", s.Token(s.Clerk), new { expectedContentRevision = head.Root.GetProperty("record").GetProperty("contentRevision").GetInt64(), removalReason = "audit check" });
@@ -262,7 +262,7 @@ public sealed class DocumentEncryptionAuditTests(StageBFixture fixture)
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(120);
         while (DateTime.UtcNow < deadline)
         {
-            if (fixture.Stack.AttackerSqlStdin($"SELECT staging_object_purged_on IS NOT NULL FROM upload_sessions WHERE upload_session_id = '{sessionId:D}';").Trim() == "t")
+            if (fixture.Stack.AttackerSql($"SELECT staging_object_purged_on IS NOT NULL FROM upload_sessions WHERE upload_session_id = '{sessionId:D}';").Trim() == "t")
             {
                 return;
             }

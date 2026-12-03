@@ -136,10 +136,10 @@ public sealed class RecordLifecycleTests(StageBFixture fixture)
     {
         var (s, record) = await AccusedAsync("c6-preserve", withDocument: true);
         string OperationOf() => AuthorityOracle.Head(fixture.Stack, record).OperationId!.Value.ToString("D");
-        string Ciphertext(string op, string fieldKey) => fixture.Stack.AttackerSqlStdin(
+        string Ciphertext(string op, string fieldKey) => fixture.Stack.AttackerSql(
             $"SELECT encode(e.encrypted_value_bytes,'hex') || ':' || encode(e.encryption_nonce_bytes,'hex') || ':' || encode(e.wrapped_data_key_bytes,'hex') FROM field_encrypted_values e JOIN field_definitions f ON f.field_definition_id = e.field_definition_id WHERE e.form_record_id = '{record:D}' AND f.field_key = '{fieldKey}' AND e.content_change_operation_id = '{op}';").Trim();
-        string Document(string op) => fixture.Stack.AttackerSqlStdin($"SELECT storage_object_key || ':' || encode(ciphertext_sha256,'hex') || ':' || encode(wrapped_data_key,'hex') FROM file_attachment_versions WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{op}';").Trim();
-        string Plaintext(string op, string table, string valueColumn) => fixture.Stack.AttackerSqlStdin($"SELECT string_agg({valueColumn}::text, ',' ORDER BY field_value_item_id) FROM {table} WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{op}';").Trim();
+        string Document(string op) => fixture.Stack.AttackerSql($"SELECT storage_object_key || ':' || encode(ciphertext_sha256,'hex') || ':' || encode(wrapped_data_key,'hex') FROM file_attachment_versions WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{op}';").Trim();
+        string Plaintext(string op, string table, string valueColumn) => fixture.Stack.AttackerSql($"SELECT string_agg({valueColumn}::text, ',' ORDER BY field_value_item_id) FROM {table} WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{op}';").Trim();
 
         var before = OperationOf();
         var givenBefore = Ciphertext(before, "given_name");
@@ -410,23 +410,23 @@ public sealed class RecordLifecycleTests(StageBFixture fixture)
         var submitted = await StepAsync(s, record, "submit");
 
         // (1) Flipping the unsigned listing projection does not unlock anything: the decision uses the verified signed header.
-        fixture.Stack.AttackerSqlStdin($"UPDATE form_records SET record_status = 'Draft', submitted_on = NULL WHERE form_record_id = '{record:D}';");
+        fixture.Stack.AttackerSql($"UPDATE form_records SET record_status = 'Draft', submitted_on = NULL WHERE form_record_id = '{record:D}';");
         var edit = await EditAsync(s, s.Clerk, record, new() { ["family_name"] = "Unlocked-By-DBA" }, Revision(submitted));
         Assert.Equal("RECORD_NOT_EDITABLE", edit.ErrorCode);
         var reread = await ViewAsync(s, s.Clerk, record);
         Assert.Equal("Submitted", Status(reread));
         // The next verified read repaired the projection from the signed header.
-        Assert.Equal("Submitted", fixture.Stack.AttackerSqlStdin($"SELECT record_status FROM form_records WHERE form_record_id = '{record:D}';").Trim());
+        Assert.Equal("Submitted", fixture.Stack.AttackerSql($"SELECT record_status FROM form_records WHERE form_record_id = '{record:D}';").Trim());
 
         // (2) Hiding a Draft record by faking Archived in the projection only affects the unsigned list, and opening the record repairs it.
         var (s2, draftRecord) = await AccusedAsync("c6-tamper-hide");
-        fixture.Stack.AttackerSqlStdin($"UPDATE form_records SET record_status = 'Archived' WHERE form_record_id = '{draftRecord:D}';");
+        fixture.Stack.AttackerSql($"UPDATE form_records SET record_status = 'Archived' WHERE form_record_id = '{draftRecord:D}';");
         Assert.Equal("Draft", Status(await ViewAsync(s2, s2.Clerk, draftRecord)));
         Assert.Contains(draftRecord, await ListedAsync(s2, s2.Clerk));
 
         // (3) Altering the signed header row itself breaks verification: nothing is released, no transition can be built on it.
         var head = AuthorityOracle.Head(fixture.Stack, record);
-        fixture.Stack.AttackerSqlStdin($"UPDATE form_record_revisions SET record_status = 'Draft', submitted_on = NULL WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{head.OperationId:D}';");
+        fixture.Stack.AttackerSql($"UPDATE form_record_revisions SET record_status = 'Draft', submitted_on = NULL WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{head.OperationId:D}';");
         var tampered = await s.ProjectionAsync(s.Clerk, record);
         Assert.Equal(HttpStatusCode.Locked, tampered.Status);
         var reopen = await TransitionAsync(s, s.Clerk, record, "reopen", head.ContentRevision, "Submitted", "tampered");

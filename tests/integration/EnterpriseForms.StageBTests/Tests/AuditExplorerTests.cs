@@ -41,7 +41,7 @@ public sealed class AuditExplorerTests(StageBFixture fixture)
         var json = JsonSerializer.Serialize(metadata ?? new { }).Replace("'", "''", StringComparison.Ordinal);
         static string Nullable(Guid? value) => value is { } v ? $"'{v:D}'" : "NULL";
         static string Text(string? value) => value is null ? "NULL" : "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
-        fixture.Stack.AttackerSqlStdin($"""
+        fixture.Stack.AttackerSql($"""
             INSERT INTO audit_events (audit_event_id, tenant_id, event_occurred_on, event_category, event_action, event_outcome, actor_user_id, actor_type, form_record_id, target_entity_type, target_entity_id, correlation_identifier, event_description, event_metadata_json, event_schema_version)
             VALUES ('{id:D}', '{tenant:D}', '{at.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)}', {Text(category)}, {Text(action)}, {Text(outcome)}, {Nullable(actor)}, 'User', {Nullable(record)}, {Text(entityType)}, {Nullable(entityId)}, '{correlation ?? Guid.CreateVersion7():D}', {Text(description)}, '{json}', 1);
             """);
@@ -186,7 +186,7 @@ public sealed class AuditExplorerTests(StageBFixture fixture)
         Assert.Equal(ComparableProblem(unknown.Root), ComparableProblem(foreign.Root)); // same body apart from per-request identifiers
 
         // the delivery rows for the two misses are indistinguishable apart from the requested id
-        var outcomes = fixture.Stack.AttackerSqlStdin($"SELECT (event_metadata_json - 'filterDigest')::text || '|' || event_outcome || '|' || event_description FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'AUDIT_EVENT_VIEWED' AND target_entity_id IN ('{theirs:D}', '{unknownId:D}') ORDER BY audit_sequence;")
+        var outcomes = fixture.Stack.AttackerSql($"SELECT (event_metadata_json - 'filterDigest')::text || '|' || event_outcome || '|' || event_description FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'AUDIT_EVENT_VIEWED' AND target_entity_id IN ('{theirs:D}', '{unknownId:D}') ORDER BY audit_sequence;")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(r => r.Replace(theirs.ToString("D"), "ID", StringComparison.Ordinal).Replace(unknownId.ToString("D"), "ID", StringComparison.Ordinal))
             .Select(r => System.Text.RegularExpressions.Regex.Replace(r, "\"authorityJournalRevision\": ?\\d+", "\"authorityJournalRevision\": N"))
@@ -194,7 +194,7 @@ public sealed class AuditExplorerTests(StageBFixture fixture)
         Assert.Equal(2, outcomes.Count);
         Assert.Equal(outcomes[0], outcomes[1]);
         Assert.Contains("NotFound", outcomes[0], StringComparison.Ordinal);
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{other.OrganizationId:D}' AND event_action = 'AUDIT_EVENT_VIEWED';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{other.OrganizationId:D}' AND event_action = 'AUDIT_EVENT_VIEWED';").Trim());
     }
 
     /// <summary>A problem body without the per-request identifiers, for comparing two refusals.</summary>
@@ -260,7 +260,7 @@ public sealed class AuditExplorerTests(StageBFixture fixture)
         Assert.True((await ReadAsync($"{Explorer}/{eventId:D}", s.Token(s.Reader))).IsSuccess);
         Assert.Equal(HttpStatusCode.NotFound, (await ReadAsync($"{Explorer}/{Guid.CreateVersion7():D}", s.Token(s.Reader))).Status);
 
-        var rows = fixture.Stack.AttackerSqlStdin($"SELECT event_action || '|' || (event_metadata_json->>'deliveryOutcome') || '|' || (event_metadata_json->>'authorityJournalRevision') FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('AUDIT_EVENTS_VIEWED', 'AUDIT_EVENT_VIEWED') ORDER BY audit_sequence;")
+        var rows = fixture.Stack.AttackerSql($"SELECT event_action || '|' || (event_metadata_json->>'deliveryOutcome') || '|' || (event_metadata_json->>'authorityJournalRevision') FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('AUDIT_EVENTS_VIEWED', 'AUDIT_EVENT_VIEWED') ORDER BY audit_sequence;")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         Assert.Equal(3, rows.Length);
         Assert.StartsWith("AUDIT_EVENTS_VIEWED|Delivered|", rows[0], StringComparison.Ordinal);

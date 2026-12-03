@@ -96,7 +96,7 @@ public sealed class FieldProtectionDowngradeTests(StageBFixture fixture)
 
     /// <summary>All items of the field's migrations as "record|state|attempts|last_error" lines (test diagnostics only).</summary>
     private string MigrationItemsDiagnostic(Guid fieldId) =>
-        fixture.Stack.AttackerSqlStdin($@"SELECT string_agg(i.form_record_id || '|' || i.item_state || '|' || i.attempt_count || '|' || coalesce(i.last_error_code, ''), ' ; ' ORDER BY i.form_record_id) FROM field_protection_migration_items i JOIN field_protection_migrations m ON m.field_protection_migration_id = i.field_protection_migration_id WHERE m.field_definition_id = '{fieldId:D}';", throwOnError: false).Trim();
+        fixture.Stack.AttackerSql($@"SELECT string_agg(i.form_record_id || '|' || i.item_state || '|' || i.attempt_count || '|' || coalesce(i.last_error_code, ''), ' ; ' ORDER BY i.form_record_id) FROM field_protection_migration_items i JOIN field_protection_migrations m ON m.field_protection_migration_id = i.field_protection_migration_id WHERE m.field_definition_id = '{fieldId:D}';", throwOnError: false).Trim();
 
     private static string MigrationState(JsonElement status) => status.GetProperty("migration").GetProperty("migrationState").GetString()!;
 
@@ -128,12 +128,12 @@ public sealed class FieldProtectionDowngradeTests(StageBFixture fixture)
         Assert.Equal(0, before.Root.GetProperty("legacyPlaintextRecordCount").GetInt32());
         var fullyEncryptedBefore = before.Root.GetProperty("fullyEncrypted").GetBoolean();
         var record = w.Records[0];
-        var accepted = fixture.Stack.AttackerSqlStdin($"SELECT accepted_content_change_operation_id FROM form_records WHERE form_record_id = '{record:D}';").Trim();
+        var accepted = fixture.Stack.AttackerSql($"SELECT accepted_content_change_operation_id FROM form_records WHERE form_record_id = '{record:D}';").Trim();
         Assert.True(Guid.TryParse(accepted, out _), "the accepted head is projected on every accepted commit: " + accepted);
 
         // Plant a never-accepted candidate one revision ahead: a copy of the accepted header plus a plaintext copy of the encrypted value.
         var orphan = Guid.CreateVersion7();
-        fixture.Stack.AttackerSqlStdin($@"DO $$
+        fixture.Stack.AttackerSql($@"DO $$
 DECLARE header_cols text; value_cols text;
 BEGIN
   SELECT string_agg(quote_ident(column_name), ',') INTO header_cols FROM information_schema.columns
@@ -146,8 +146,8 @@ BEGIN
   EXECUTE format('INSERT INTO field_string_values (field_string_value_id, content_change_operation_id, content_revision, row_revision, string_value, %s) SELECT %L::uuid, %L::uuid, content_revision + 1, row_revision + 1, %L, %s FROM field_encrypted_values WHERE form_record_id = %L::uuid AND field_definition_id = %L::uuid AND content_change_operation_id = %L::uuid',
     value_cols, '{Guid.CreateVersion7():D}', '{orphan:D}', 'orphaned plaintext candidate', value_cols, '{record:D}', '{w.InternalId:D}', '{accepted}');
 END $$;");
-        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE content_change_operation_id = '{orphan:D}';").Trim());
-        Assert.Equal(orphan.ToString("D"), fixture.Stack.AttackerSqlStdin($"SELECT content_change_operation_id FROM form_record_revisions WHERE form_record_id = '{record:D}' ORDER BY content_revision DESC LIMIT 1;").Trim()); // it is the highest staged revision
+        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE content_change_operation_id = '{orphan:D}';").Trim());
+        Assert.Equal(orphan.ToString("D"), fixture.Stack.AttackerSql($"SELECT content_change_operation_id FROM form_record_revisions WHERE form_record_id = '{record:D}' ORDER BY content_revision DESC LIMIT 1;").Trim()); // it is the highest staged revision
 
         var after = await StatusAsync(w, w.InternalId);
         Assert.True(after.IsSuccess, after.Body);
@@ -204,7 +204,7 @@ END $$;");
         var still = await StatusAsync(w, w.InternalId);
         Assert.Equal("ApplicationEncrypted", still.Root.GetProperty("fieldProtectionMode").GetString());
         Assert.Equal("1", EncryptedRowsInLatestSnapshots(w, w.InternalId));
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_protection_migrations WHERE field_definition_id = '{w.InternalId:D}';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_protection_migrations WHERE field_definition_id = '{w.InternalId:D}';").Trim());
     }
 
     [Fact]
@@ -216,7 +216,7 @@ END $$;");
         Assert.True(before.Root.GetProperty("fullyEncrypted").GetBoolean());
         Assert.False(before.Root.GetProperty("fullyPlaintext").GetBoolean());
         Assert.Equal("6", EncryptedRowsInLatestSnapshots(w, w.InternalId));
-        var revisionsBefore = w.Records.ToDictionary(r => r, r => long.Parse(fixture.Stack.AttackerSqlStdin($"SELECT max(content_revision) FROM form_record_revisions WHERE form_record_id = '{r:D}';").Trim(), CultureInfo.InvariantCulture));
+        var revisionsBefore = w.Records.ToDictionary(r => r, r => long.Parse(fixture.Stack.AttackerSql($"SELECT max(content_revision) FROM form_record_revisions WHERE form_record_id = '{r:D}';").Trim(), CultureInfo.InvariantCulture));
 
         // 1. The system administrator releases the field: the authority's command is the cutover; the migration is queued with the "before" counts; nothing claims plaintext yet.
         var released = await DowngradeAsync(w, w.Scenario.Administrator, w.InternalId, before.Root.GetProperty("protectionPolicyRevision").GetInt64());
@@ -231,7 +231,7 @@ END $$;");
         Assert.Contains(MigrationState(released.Root), new[] { "Queued", "Running" });
         Assert.StartsWith("Decryption", released.Root.GetProperty("migrationState").GetString(), StringComparison.Ordinal);
         var commandId = migration.GetProperty("authorityCommandId").GetGuid();
-        Assert.Equal("Standard|" + commandId.ToString("D"), fixture.Stack.AttackerSqlStdin($"SELECT field_protection_mode || '|' || protection_authority_command_id FROM field_definitions WHERE field_definition_id = '{w.InternalId:D}';").Trim());
+        Assert.Equal("Standard|" + commandId.ToString("D"), fixture.Stack.AttackerSql($"SELECT field_protection_mode || '|' || protection_authority_command_id FROM field_definitions WHERE field_definition_id = '{w.InternalId:D}';").Trim());
 
         // Overlapping changes are refused while the migration runs.
         Assert.Equal("MIGRATION_IN_PROGRESS", (await fixture.Api.PostAsync($"/api/v1/form-definitions/{w.FormId:D}/fields/{w.InternalId:D}/protection", w.Scenario.Token(w.Scenario.Designer), new { targetClassification = "Internal", targetProtectionMode = "ApplicationEncrypted", changeReason = "re-encrypt right away", expectedProtectionRevision = released.Root.GetProperty("protectionPolicyRevision").GetInt64() })).ErrorCode);
@@ -254,10 +254,10 @@ END $$;");
         Assert.Equal("6", EncryptedRowsInLatestSnapshots(w, w.ConfidentialId));
         foreach (var record in w.Records)
         {
-            Assert.Equal(revisionsBefore[record] + 1, long.Parse(fixture.Stack.AttackerSqlStdin($"SELECT max(content_revision) FROM form_record_revisions WHERE form_record_id = '{record:D}';").Trim(), CultureInfo.InvariantCulture));
+            Assert.Equal(revisionsBefore[record] + 1, long.Parse(fixture.Stack.AttackerSql($"SELECT max(content_revision) FROM form_record_revisions WHERE form_record_id = '{record:D}';").Trim(), CultureInfo.InvariantCulture));
         }
 
-        Assert.Equal("6", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_encrypted_values WHERE field_definition_id = '{w.InternalId:D}';").Trim()); // immutable history, never rewritten
+        Assert.Equal("6", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_encrypted_values WHERE field_definition_id = '{w.InternalId:D}';").Trim()); // immutable history, never rewritten
 
         // 4. Every record still verifies and reads for the clerk as plaintext; the reader is still denied (no new access from the migration).
         for (var i = 0; i < w.Records.Count; i++)
@@ -288,8 +288,8 @@ END $$;");
         var head = await w.Scenario.WaitProjectionAsync(w.Scenario.Clerk, w.Records[0]);
         var edit = await fixture.Api.PatchAsync($"/api/v1/form-records/{w.Records[0]:D}", w.Scenario.Token(w.Scenario.Clerk), new { expectedContentRevision = head.Root.GetProperty("record").GetProperty("contentRevision").GetInt64(), values = new Dictionary<string, string> { ["sealed_note"] = "written after the release" } });
         Assert.True(edit.IsSuccess, edit.Body);
-        var latest = fixture.Stack.AttackerSqlStdin($"SELECT content_change_operation_id FROM form_record_revisions WHERE form_record_id = '{w.Records[0]:D}' ORDER BY content_revision DESC LIMIT 1;").Trim();
-        Assert.Equal("written after the release", fixture.Stack.AttackerSqlStdin($"SELECT string_value FROM field_string_values WHERE form_record_id = '{w.Records[0]:D}' AND field_definition_id = '{w.InternalId:D}' AND content_change_operation_id = '{latest}';").Trim());
+        var latest = fixture.Stack.AttackerSql($"SELECT content_change_operation_id FROM form_record_revisions WHERE form_record_id = '{w.Records[0]:D}' ORDER BY content_revision DESC LIMIT 1;").Trim();
+        Assert.Equal("written after the release", fixture.Stack.AttackerSql($"SELECT string_value FROM field_string_values WHERE form_record_id = '{w.Records[0]:D}' AND field_definition_id = '{w.InternalId:D}' AND content_change_operation_id = '{latest}';").Trim());
         var strengthened = await fixture.Api.PostAsync($"/api/v1/form-definitions/{w.FormId:D}/fields/{w.InternalId:D}/protection", w.Scenario.Token(w.Scenario.Designer), new { targetClassification = "Internal", targetProtectionMode = "ApplicationEncrypted", changeReason = "re-encrypt after the exception ended", expectedProtectionRevision = done.GetProperty("protectionPolicyRevision").GetInt64() });
         Assert.True(strengthened.IsSuccess, strengthened.Body);
         Assert.Equal("Encrypt", strengthened.Root.GetProperty("migration").GetProperty("migrationDirection").GetString());
@@ -420,7 +420,7 @@ END $$;");
 
         Assert.True(writes.Count > 0, "no concurrent write ever committed; the race was not exercised");
         // Encrypted rows written by user commits after the release never reached an accepted head (the authority refuses them at prepare and at commit).
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_encrypted_values e WHERE e.field_definition_id = '{w.InternalId:D}' AND e.content_change_operation_id IN (SELECT r.content_change_operation_id FROM form_record_revisions r WHERE r.form_record_id = e.form_record_id AND r.content_revision > (SELECT max(m.completed_content_revision) FROM field_protection_migration_items m WHERE m.form_record_id = e.form_record_id));").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_encrypted_values e WHERE e.field_definition_id = '{w.InternalId:D}' AND e.content_change_operation_id IN (SELECT r.content_change_operation_id FROM form_record_revisions r WHERE r.form_record_id = e.form_record_id AND r.content_revision > (SELECT max(m.completed_content_revision) FROM field_protection_migration_items m WHERE m.form_record_id = e.form_record_id));").Trim());
         _ = refused; // observed count of barrier refusals (0 is legitimate when no writer straddled the cutover)
     }
 
@@ -431,7 +431,7 @@ END $$;");
         await PermitDowngradesAsync(w.Scenario);
         var tampered = w.Records[2];
         // A hostile database writer corrupts the committed ciphertext of one record before the migration starts.
-        fixture.Stack.AttackerSqlStdin($"UPDATE field_encrypted_values SET encrypted_value_bytes = decode('00', 'hex') || encrypted_value_bytes WHERE form_record_id = '{tampered:D}' AND field_definition_id = '{w.InternalId:D}';");
+        fixture.Stack.AttackerSql($"UPDATE field_encrypted_values SET encrypted_value_bytes = decode('00', 'hex') || encrypted_value_bytes WHERE form_record_id = '{tampered:D}' AND field_definition_id = '{w.InternalId:D}';");
 
         // The authority is unreachable: the release command cannot be accepted, so nothing changes.
         fixture.Stack.Pause("authority");
@@ -446,7 +446,7 @@ END $$;");
         }
 
         await w.Scenario.WaitGateReadyAsync();
-        Assert.Equal("ApplicationEncrypted", fixture.Stack.AttackerSqlStdin($"SELECT field_protection_mode FROM field_definitions WHERE field_definition_id = '{w.InternalId:D}';").Trim());
+        Assert.Equal("ApplicationEncrypted", fixture.Stack.AttackerSql($"SELECT field_protection_mode FROM field_definitions WHERE field_definition_id = '{w.InternalId:D}';").Trim());
         var released = await DowngradeAsync(w, w.Scenario.Administrator, w.InternalId, 1);
         Assert.True(released.IsSuccess, released.Body);
 
@@ -458,7 +458,7 @@ END $$;");
             string row;
             do
             {
-                row = fixture.Stack.AttackerSqlStdin($"SELECT migration_state || '|' || coalesce(last_error_code, '') FROM field_protection_migrations WHERE field_definition_id = '{w.InternalId:D}';").Trim();
+                row = fixture.Stack.AttackerSql($"SELECT migration_state || '|' || coalesce(last_error_code, '') FROM field_protection_migrations WHERE field_definition_id = '{w.InternalId:D}';").Trim();
                 if (row.StartsWith("Blocked|", StringComparison.Ordinal) || row.StartsWith("Completed|", StringComparison.Ordinal) || row.StartsWith("Failed|", StringComparison.Ordinal))
                 {
                     break;
@@ -493,17 +493,17 @@ END $$;");
         Assert.Equal(0, ended.GetProperty("estimateUnresolvedRecordCount").GetInt32());
         Assert.Equal(1, ended.GetProperty("verification").GetProperty("remainingRecordCount").GetInt32());
         Assert.Equal(string.Empty, AuthorityOracle.ProjectionMismatches(fixture.Stack, w.Records));
-        Assert.Equal("Failed", fixture.Stack.AttackerSqlStdin($"SELECT item_state FROM field_protection_migration_items WHERE form_record_id = '{tampered:D}';").Trim());
+        Assert.Equal("Failed", fixture.Stack.AttackerSql($"SELECT item_state FROM field_protection_migration_items WHERE form_record_id = '{tampered:D}';").Trim());
         Assert.Contains(await ActionsAsync(w, w.Scenario.Administrator), a => a == "FIELD_PROTECTION_MIGRATION_FAILED");
 
         // Forged completion in the business database does not make the field report as fully plaintext (the status recounts against the authority-accepted heads).
-        fixture.Stack.AttackerSqlStdin($"UPDATE field_protection_migrations SET migration_state = 'Completed', failed_record_count = 0, completed_record_count = 5, migration_verified_on = now() WHERE field_definition_id = '{w.InternalId:D}'; UPDATE field_protection_migration_items SET item_state = 'Completed' WHERE form_record_id = '{tampered:D}';");
+        fixture.Stack.AttackerSql($"UPDATE field_protection_migrations SET migration_state = 'Completed', failed_record_count = 0, completed_record_count = 5, migration_verified_on = now() WHERE field_definition_id = '{w.InternalId:D}'; UPDATE field_protection_migration_items SET item_state = 'Completed' WHERE form_record_id = '{tampered:D}';");
         var forged = await StatusAsync(w, w.InternalId);
         Assert.False(forged.Root.GetProperty("fullyPlaintext").GetBoolean());
         Assert.NotEqual("Plaintext", forged.Root.GetProperty("migrationState").GetString());
 
         // Retrying a decrypt migration is an administrator action (designers may retry encrypt migrations only); the tampered record stays refused.
-        fixture.Stack.AttackerSqlStdin($"UPDATE field_protection_migrations SET migration_state = 'Failed', failed_record_count = 1, completed_record_count = 4, migration_verified_on = NULL WHERE field_definition_id = '{w.InternalId:D}'; UPDATE field_protection_migration_items SET item_state = 'Failed' WHERE form_record_id = '{tampered:D}';");
+        fixture.Stack.AttackerSql($"UPDATE field_protection_migrations SET migration_state = 'Failed', failed_record_count = 1, completed_record_count = 4, migration_verified_on = NULL WHERE field_definition_id = '{w.InternalId:D}'; UPDATE field_protection_migration_items SET item_state = 'Failed' WHERE form_record_id = '{tampered:D}';");
         Assert.Contains((await fixture.Api.PostAsync($"/api/v1/form-definitions/{w.FormId:D}/fields/{w.InternalId:D}/protection/retry", w.Scenario.Token(w.Scenario.DesignerOnly), new { retryReason = "designer tries" })).Status, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
         var retried = await fixture.Api.PostAsync($"/api/v1/form-definitions/{w.FormId:D}/fields/{w.InternalId:D}/protection/retry", w.Scenario.Token(w.Scenario.Administrator), new { retryReason = "after investigating the record" });
         Assert.True(retried.IsSuccess, retried.Body);
@@ -531,15 +531,15 @@ END $$;");
         var rollback = cancelled.Root.GetProperty("migration");
         Assert.Equal("Encrypt", rollback.GetProperty("migrationDirection").GetString());
         Assert.Equal(decryptId, rollback.GetProperty("rollbackOfMigrationId").GetGuid());
-        Assert.Equal("Cancelled", fixture.Stack.AttackerSqlStdin($"SELECT migration_state FROM field_protection_migrations WHERE field_protection_migration_id = '{decryptId:D}';").Trim());
+        Assert.Equal("Cancelled", fixture.Stack.AttackerSql($"SELECT migration_state FROM field_protection_migrations WHERE field_protection_migration_id = '{decryptId:D}';").Trim());
         Assert.Equal("NO_DOWNGRADE_TO_CANCEL", (await CancelAsync(w, w.Scenario.Administrator, w.InternalId)).ErrorCode);
 
         var done = await WaitMigrationAsync(w, w.InternalId, s => s.GetProperty("fullyEncrypted").GetBoolean(), TimeSpan.FromSeconds(420));
         Assert.Equal("Encrypted", done.GetProperty("migrationState").GetString());
         Assert.Equal("0", PlaintextRowsInLatestSnapshots(w, w.InternalId));
         Assert.Equal("8", EncryptedRowsInLatestSnapshots(w, w.InternalId));
-        Assert.Equal("Completed", fixture.Stack.AttackerSqlStdin($"SELECT migration_state FROM field_protection_migrations WHERE rollback_of_migration_id = '{decryptId:D}';").Trim());
-        Assert.Equal("Cancelled", fixture.Stack.AttackerSqlStdin($"SELECT migration_state FROM field_protection_migrations WHERE field_protection_migration_id = '{decryptId:D}';").Trim()); // the cancelled migration never resumes
+        Assert.Equal("Completed", fixture.Stack.AttackerSql($"SELECT migration_state FROM field_protection_migrations WHERE rollback_of_migration_id = '{decryptId:D}';").Trim());
+        Assert.Equal("Cancelled", fixture.Stack.AttackerSql($"SELECT migration_state FROM field_protection_migrations WHERE field_protection_migration_id = '{decryptId:D}';").Trim()); // the cancelled migration never resumes
 
         // Values read correctly and are encrypted again; the audit records the cancellation with the exposure window, and states plainly that historical plaintext is not reversible.
         for (var i = 0; i < w.Records.Count; i++)
@@ -553,9 +553,9 @@ END $$;");
         var activity = await fixture.Api.GetAsync("/api/v1/my-activity?limit=300", w.Scenario.Token(w.Scenario.Designer));
         var cancelEvent = activity.Root.EnumerateArray().Single(e => e.GetProperty("eventAction").GetString() == "FIELD_PROTECTION_DOWNGRADE_CANCELLED");
         Assert.Contains("not reversible", cancelEvent.GetProperty("eventDescription").GetString(), StringComparison.Ordinal);
-        Assert.Contains("exposureWindowStart", fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json FROM audit_events WHERE audit_event_id = '{cancelEvent.GetProperty("auditEventId").GetGuid():D}';"), StringComparison.Ordinal);
+        Assert.Contains("exposureWindowStart", fixture.Stack.AttackerSql($"SELECT event_metadata_json FROM audit_events WHERE audit_event_id = '{cancelEvent.GetProperty("auditEventId").GetGuid():D}';"), StringComparison.Ordinal);
         // The plaintext written during the window is still in the immutable history of the business database: the test states the residual, it does not hide it.
-        Assert.True(int.Parse(fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE field_definition_id = '{w.InternalId:D}';").Trim(), CultureInfo.InvariantCulture) >= 2);
+        Assert.True(int.Parse(fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE field_definition_id = '{w.InternalId:D}';").Trim(), CultureInfo.InvariantCulture) >= 2);
     }
 
     /// <summary>
@@ -604,7 +604,7 @@ END $$;");
             Assert.Equal(commandId, AuthorityOracle.ReprotectionCommandOf(fixture.Stack, head.OperationId!.Value));
         }
 
-        Assert.Equal("2", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_protection_migration_items i JOIN field_protection_migrations m ON m.field_protection_migration_id = i.field_protection_migration_id WHERE m.field_definition_id = '{w.InternalId:D}' AND i.completed_by_operation_kind = 'MigrationWorker' AND i.completed_by_user_commit = false;").Trim());
+        Assert.Equal("2", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_protection_migration_items i JOIN field_protection_migrations m ON m.field_protection_migration_id = i.field_protection_migration_id WHERE m.field_definition_id = '{w.InternalId:D}' AND i.completed_by_operation_kind = 'MigrationWorker' AND i.completed_by_user_commit = false;").Trim());
     }
 
     private static int CountOccurrences(string text, string marker)
@@ -668,7 +668,7 @@ END $$;");
         Assert.Equal(0, done.GetProperty("migration").GetProperty("failedRecordCount").GetInt32());
         Assert.Equal((2, 2), AuthorityOracle.RowsInAcceptedHeads(fixture.Stack, "field_option_values", fieldId, records));
         var head = AuthorityOracle.Head(fixture.Stack, records[0]);
-        Assert.Equal(retiredId.ToString("D"), fixture.Stack.AttackerSqlStdin($"SELECT field_option_id FROM field_option_values WHERE form_record_id = '{records[0]:D}' AND field_definition_id = '{fieldId:D}' AND content_change_operation_id = '{head.OperationId:D}';").Trim());
+        Assert.Equal(retiredId.ToString("D"), fixture.Stack.AttackerSql($"SELECT field_option_id FROM field_option_values WHERE form_record_id = '{records[0]:D}' AND field_definition_id = '{fieldId:D}' AND content_change_operation_id = '{head.OperationId:D}';").Trim());
         var value = (await s.WaitProjectionAsync(s.Clerk, records[0])).Root.GetProperty("record").GetProperty("values").EnumerateArray().Single(v => v.GetProperty("fieldKey").GetString() == "case_status");
         Assert.Equal("retired", value.GetProperty("stringValue").GetString());
         Assert.False(value.GetProperty("applicationEncrypted").GetBoolean());

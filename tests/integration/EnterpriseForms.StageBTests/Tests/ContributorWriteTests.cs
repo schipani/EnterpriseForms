@@ -107,10 +107,10 @@ public sealed class ContributorWriteTests(StageBFixture fixture)
         {
             await SetContributorWritesAsync(true);
             await ShareAsync(s, record, s.Designer, "Contributor", "given_name", "case_status");
-            var operationBefore = fixture.Stack.AttackerSqlStdin($"SELECT accepted_content_change_operation_id FROM form_records WHERE form_record_id = '{record:D}';").Trim();
-            string Ciphertext(string op, string fieldKey) => fixture.Stack.AttackerSqlStdin(
+            var operationBefore = fixture.Stack.AttackerSql($"SELECT accepted_content_change_operation_id FROM form_records WHERE form_record_id = '{record:D}';").Trim();
+            string Ciphertext(string op, string fieldKey) => fixture.Stack.AttackerSql(
                 $"SELECT encode(e.encrypted_value_bytes,'hex') || ':' || encode(e.encryption_nonce_bytes,'hex') || ':' || encode(e.wrapped_data_key_bytes,'hex') FROM field_encrypted_values e JOIN field_definitions f ON f.field_definition_id = e.field_definition_id WHERE e.form_record_id = '{record:D}' AND f.field_key = '{fieldKey}' AND e.content_change_operation_id = '{op}';").Trim();
-            string Document(string op) => fixture.Stack.AttackerSqlStdin($"SELECT storage_object_key || ':' || encode(ciphertext_sha256,'hex') || ':' || encode(wrapped_data_key,'hex') FROM file_attachment_versions WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{op}';").Trim();
+            string Document(string op) => fixture.Stack.AttackerSql($"SELECT storage_object_key || ':' || encode(ciphertext_sha256,'hex') || ':' || encode(wrapped_data_key,'hex') FROM file_attachment_versions WHERE form_record_id = '{record:D}' AND content_change_operation_id = '{op}';").Trim();
             var familyBefore = Ciphertext(operationBefore, "family_name");
             var givenBefore = Ciphertext(operationBefore, "given_name");
             var documentBefore = Document(operationBefore);
@@ -131,12 +131,12 @@ public sealed class ContributorWriteTests(StageBFixture fixture)
             Assert.Single(ownerView.Root.GetProperty("documents").EnumerateArray());
 
             // D15: the out-of-scope ciphertext and the document version are the same bytes under the new operation; the edited value is a new envelope.
-            var operationAfter = fixture.Stack.AttackerSqlStdin($"SELECT accepted_content_change_operation_id FROM form_records WHERE form_record_id = '{record:D}';").Trim();
+            var operationAfter = fixture.Stack.AttackerSql($"SELECT accepted_content_change_operation_id FROM form_records WHERE form_record_id = '{record:D}';").Trim();
             Assert.NotEqual(operationBefore, operationAfter);
             Assert.Equal(familyBefore, Ciphertext(operationAfter, "family_name"));
             Assert.Equal(documentBefore, Document(operationAfter));
             Assert.NotEqual(givenBefore, Ciphertext(operationAfter, "given_name"));
-            Assert.Contains("\"editBasis\":\"share\"", fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json::text FROM audit_events WHERE form_record_id = '{record:D}' AND event_action = 'RECORD_UPDATED' ORDER BY audit_sequence DESC LIMIT 1;").Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.Contains("\"editBasis\":\"share\"", fixture.Stack.AttackerSql($"SELECT event_metadata_json::text FROM audit_events WHERE form_record_id = '{record:D}' AND event_action = 'RECORD_UPDATED' ORDER BY audit_sequence DESC LIMIT 1;").Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         }
         finally
         {

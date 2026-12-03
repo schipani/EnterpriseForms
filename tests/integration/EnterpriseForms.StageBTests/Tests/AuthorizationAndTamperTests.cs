@@ -108,7 +108,7 @@ public sealed class AuthorizationAndTamperTests(StageBFixture fixture)
 
         // (a) Mutating a typed date value (signature untouched) quarantines the record projection.
         // Candidates are immutable and insert-only: revision 1 and the document-commit revision each hold a date row; all are mutated.
-        var dateRows = fixture.Stack.AttackerSqlStdin($"UPDATE field_date_values SET date_value = DATE '2001-01-01' WHERE form_record_id = '{accused:D}'; SELECT count(*) FROM field_date_values WHERE form_record_id = '{accused:D}' AND date_value = DATE '2001-01-01';").Trim();
+        var dateRows = fixture.Stack.AttackerSql($"UPDATE field_date_values SET date_value = DATE '2001-01-01' WHERE form_record_id = '{accused:D}'; SELECT count(*) FROM field_date_values WHERE form_record_id = '{accused:D}' AND date_value = DATE '2001-01-01';").Trim();
         Assert.True(int.Parse(dateRows, System.Globalization.CultureInfo.InvariantCulture) >= 1, dateRows);
         var read = await s.ProjectionAsync(s.Clerk, accused);
         Assert.Equal(HttpStatusCode.Locked, read.Status);
@@ -126,7 +126,7 @@ public sealed class AuthorizationAndTamperTests(StageBFixture fixture)
         var committed2 = await s.UploadAsync(s.Clerk, second, "evidence2.bin", "application/octet-stream", StageBScenario.SyntheticBytes(16 * 1024, 10));
         var attachment2 = committed2.GetProperty("fileAttachmentId").GetGuid();
         // Two rows per attachment by design: the worker's processed row (operation 0) and the user-committed signed copy.
-        var versionRows = fixture.Stack.AttackerSqlStdin($"UPDATE file_attachment_versions SET ciphertext_sha256 = decode(repeat('ab', 32), 'hex') WHERE file_attachment_id = '{attachment2:D}'; SELECT count(*) FROM file_attachment_versions WHERE file_attachment_id = '{attachment2:D}';").Trim();
+        var versionRows = fixture.Stack.AttackerSql($"UPDATE file_attachment_versions SET ciphertext_sha256 = decode(repeat('ab', 32), 'hex') WHERE file_attachment_id = '{attachment2:D}'; SELECT count(*) FROM file_attachment_versions WHERE file_attachment_id = '{attachment2:D}';").Trim();
         Assert.True(int.Parse(versionRows, System.Globalization.CultureInfo.InvariantCulture) >= 1, versionRows);
         var tamperedDownload = await fixture.DownloadAsync($"/api/v1/form-records/{second:D}/documents/{attachment2:D}/download", s.Token(s.Clerk));
         Assert.True(tamperedDownload.Status is HttpStatusCode.Locked or HttpStatusCode.Conflict or HttpStatusCode.InternalServerError, tamperedDownload.Status.ToString());
@@ -136,7 +136,7 @@ public sealed class AuthorizationAndTamperTests(StageBFixture fixture)
 
         // (c) An unsigned extra option row injected into a third record is detected against the accepted manifest.
         var third = await s.CreateAccusedAsync(s.Clerk, StageBScenario.AccusedValues("Third", "Record"));
-        var injected = fixture.Stack.AttackerSqlStdin($"UPDATE field_boolean_values SET boolean_value = NOT boolean_value WHERE form_record_id = '{third:D}'; SELECT count(*) FROM field_boolean_values WHERE form_record_id = '{third:D}';").Trim();
+        var injected = fixture.Stack.AttackerSql($"UPDATE field_boolean_values SET boolean_value = NOT boolean_value WHERE form_record_id = '{third:D}'; SELECT count(*) FROM field_boolean_values WHERE form_record_id = '{third:D}';").Trim();
         Assert.True(int.Parse(injected, System.Globalization.CultureInfo.InvariantCulture) >= 1, injected);
         var read3 = await s.ProjectionAsync(s.Clerk, third);
         Assert.Equal(HttpStatusCode.Locked, read3.Status);

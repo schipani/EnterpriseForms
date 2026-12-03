@@ -208,7 +208,7 @@ public sealed class C14LocalizationHarness(StageBScenario s)
 
     // ------------------------------------------------------------------ evidence
 
-    public string Business(string sql) => Fixture.Stack.AttackerSqlStdin(sql).Trim();
+    public string Business(string sql) => Fixture.Stack.AttackerSql(sql).Trim();
 
     public int BusinessCount(string sql) => int.Parse(Business(sql), CultureInfo.InvariantCulture);
 

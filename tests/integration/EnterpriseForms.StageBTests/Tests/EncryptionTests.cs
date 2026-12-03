@@ -80,13 +80,13 @@ public sealed class EncryptionTests(StageBFixture fixture)
         Assert.True(created.Root.GetProperty("values").EnumerateArray().Single(v => v.GetProperty("fieldKey").GetString() == "case_notes").GetProperty("applicationEncrypted").GetBoolean());
 
         // Business PostgreSQL holds ciphertext: no plaintext row for the encrypted fields, no plaintext bytes anywhere in the encrypted table, plaintext for the Standard field.
-        var stringRows = fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{recordId:D}';").Trim();
+        var stringRows = fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{recordId:D}';").Trim();
         Assert.Equal("0", stringRows);
-        var dateRows = fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_date_values WHERE form_record_id = '{recordId:D}';").Trim();
+        var dateRows = fixture.Stack.AttackerSql($"SELECT count(*) FROM field_date_values WHERE form_record_id = '{recordId:D}';").Trim();
         Assert.Equal("0", dateRows);
-        var encryptedRows = fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';").Trim();
+        var encryptedRows = fixture.Stack.AttackerSql($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';").Trim();
         Assert.Equal("3", encryptedRows);
-        var dump = fixture.Stack.AttackerSqlStdin($"SELECT encode(encrypted_value_bytes,'hex') || ' ' || encode(encryption_nonce_bytes,'hex') || ' ' || encode(wrapped_data_key_bytes,'hex') || ' ' || encryption_key_reference || ' ' || encrypted_logical_type FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';");
+        var dump = fixture.Stack.AttackerSql($"SELECT encode(encrypted_value_bytes,'hex') || ' ' || encode(encryption_nonce_bytes,'hex') || ' ' || encode(wrapped_data_key_bytes,'hex') || ' ' || encryption_key_reference || ' ' || encrypted_logical_type FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';");
         var hexOfNotes = Convert.ToHexStringLower(System.Text.Encoding.UTF8.GetBytes(notes));
         var hexOfInformant = Convert.ToHexStringLower(System.Text.Encoding.UTF8.GetBytes(informant));
         Assert.DoesNotContain(hexOfNotes, dump, StringComparison.OrdinalIgnoreCase);
@@ -94,12 +94,12 @@ public sealed class EncryptionTests(StageBFixture fixture)
         Assert.DoesNotContain("marina", dump, StringComparison.OrdinalIgnoreCase);
         // Key reference only, never key material. E-1: every value is wrapped under this organization's scoped field-value key
         // (localdev:{organization}:field-value:{version}); the legacy local-dev-kek-v1 reference is decrypt-only (F-3).
-        var keyReferences = fixture.Stack.AttackerSqlStdin($"SELECT DISTINCT encryption_key_reference FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';").Trim();
+        var keyReferences = fixture.Stack.AttackerSql($"SELECT DISTINCT encryption_key_reference FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';").Trim();
         Assert.Equal($"localdev:{s.OrganizationId:D}:field-value:1", keyReferences);
         Assert.DoesNotContain("local-dev-kek-v1", dump, StringComparison.Ordinal);
-        var plainCount = fixture.Stack.AttackerSqlStdin($"SELECT integer_value FROM field_integer_values WHERE form_record_id = '{recordId:D}';").Trim();
+        var plainCount = fixture.Stack.AttackerSql($"SELECT integer_value FROM field_integer_values WHERE form_record_id = '{recordId:D}';").Trim();
         Assert.Equal("3", plainCount);
-        var hostileSelect = fixture.Stack.AttackerSqlStdin($"SELECT coalesce(string_agg(convert_from(encrypted_value_bytes, 'SQL_ASCII'), '|'), '') FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';", throwOnError: false);
+        var hostileSelect = fixture.Stack.AttackerSql($"SELECT coalesce(string_agg(convert_from(encrypted_value_bytes, 'SQL_ASCII'), '|'), '') FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';", throwOnError: false);
         Assert.DoesNotContain("marina", hostileSelect, StringComparison.OrdinalIgnoreCase);
 
         // Authorized reader (owner) receives decrypted values; unauthorized reader and another organization do not.
@@ -130,7 +130,7 @@ public sealed class EncryptionTests(StageBFixture fixture)
         Assert.True(edit.IsSuccess, edit.Body);
         var after = await s.WaitProjectionAsync(s.Clerk, recordId);
         Assert.Equal(notes + " (amended)", ValuesByKey(after.Root)["case_notes"].GetProperty("stringValue").GetString());
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{recordId:D}';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{recordId:D}';").Trim());
 
         // Audit and error surfaces never carry the plaintext.
         var activity = await fixture.Api.GetAsync($"/api/v1/form-records/{recordId:D}/activity", s.Token(s.Clerk));
@@ -142,7 +142,7 @@ public sealed class EncryptionTests(StageBFixture fixture)
         Assert.DoesNotContain(informant, invalid.Body, StringComparison.Ordinal);
 
         // Hostile DBA: flipping one ciphertext byte is caught by the signed manifest before any decryption; nothing is released.
-        var flipped = fixture.Stack.AttackerSqlStdin($"UPDATE field_encrypted_values SET encrypted_value_bytes = set_byte(encrypted_value_bytes, 0, (get_byte(encrypted_value_bytes, 0) # 1)) WHERE form_record_id = '{recordId:D}' AND field_definition_id = '{secretId:D}' AND content_change_operation_id = (SELECT content_change_operation_id FROM form_record_revisions WHERE form_record_id = '{recordId:D}' ORDER BY content_revision DESC LIMIT 1); SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';", throwOnError: false);
+        var flipped = fixture.Stack.AttackerSql($"UPDATE field_encrypted_values SET encrypted_value_bytes = set_byte(encrypted_value_bytes, 0, (get_byte(encrypted_value_bytes, 0) # 1)) WHERE form_record_id = '{recordId:D}' AND field_definition_id = '{secretId:D}' AND content_change_operation_id = (SELECT content_change_operation_id FROM form_record_revisions WHERE form_record_id = '{recordId:D}' ORDER BY content_revision DESC LIMIT 1); SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{recordId:D}';", throwOnError: false);
         var tampered = await s.ProjectionAsync(s.Clerk, recordId);
         Assert.Equal(HttpStatusCode.Locked, tampered.Status);
         Assert.DoesNotContain("marina", tampered.Body, StringComparison.OrdinalIgnoreCase);
@@ -167,7 +167,7 @@ public sealed class EncryptionTests(StageBFixture fixture)
         Assert.Equal(HttpStatusCode.Created, created.Status);
         var recordId = created.Root.GetProperty("formRecordId").GetGuid();
         var first = await s.WaitProjectionAsync(s.Clerk, recordId);
-        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{recordId:D}';").Trim());
+        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{recordId:D}';").Trim());
 
         var status = await fixture.Api.GetAsync($"/api/v1/form-definitions/{formId:D}/fields/{noteId:D}/protection", s.Token(s.Designer));
         Assert.True(status.IsSuccess, status.Body);
@@ -218,8 +218,8 @@ public sealed class EncryptionTests(StageBFixture fixture)
         // The accepted head comes from the Authority (Phase C6 M0 oracle): after a lost commit race two staged candidates can share
         // the highest revision, so "the highest staged revision" is not the record's state.
         var latestOperation = AuthorityOracle.Head(fixture.Stack, recordId).OperationId!.Value.ToString("D");
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{recordId:D}' AND content_change_operation_id = '{latestOperation}';").Trim());
-        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{recordId:D}' AND content_change_operation_id = '{latestOperation}';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{recordId:D}' AND content_change_operation_id = '{latestOperation}';").Trim());
+        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_encrypted_values WHERE form_record_id = '{recordId:D}' AND content_change_operation_id = '{latestOperation}';").Trim());
         var deadline = DateTime.UtcNow.AddSeconds(120);
         HttpResult done;
         do

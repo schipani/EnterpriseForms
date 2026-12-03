@@ -164,7 +164,7 @@ public sealed class SharingWorkloadMeasurementTests(StageBFixture fixture)
 
         // The blocked form: one record forged by the business database administrator before approval (as R-52).
         var forged = records[forms[2].Form][0];
-        fixture.Stack.AttackerSqlStdin($"UPDATE field_integer_values SET integer_value = integer_value + 100000 WHERE form_record_id = '{forged:D}';");
+        fixture.Stack.AttackerSql($"UPDATE field_integer_values SET integer_value = integer_value + 100000 WHERE form_record_id = '{forged:D}';");
         foreach (var form in forms)
         {
             await ApproveAsync(form.Form, form.Count, form.Status);

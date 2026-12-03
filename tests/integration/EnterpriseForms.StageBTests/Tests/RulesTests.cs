@@ -240,8 +240,8 @@ public sealed class RulesTests(StageBFixture fixture)
         Assert.Equal("Acme Synthetic Ltd", initial["company_name"]);
         // Show in form = false is presentation only: the API stored it and the owner can read it; the sensitive company name is ciphertext in the database.
         Assert.Equal("api-only reference", initial["reference_note"]);
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}';").Trim());
-        Assert.DoesNotContain("Acme", fixture.Stack.AttackerSqlStdin($"SELECT encode(encrypted_value_bytes,'escape') FROM field_encrypted_values WHERE form_record_id = '{record:D}';"), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_string_values WHERE form_record_id = '{record:D}';").Trim());
+        Assert.DoesNotContain("Acme", fixture.Stack.AttackerSql($"SELECT encode(encrypted_value_bytes,'escape') FROM field_encrypted_values WHERE form_record_id = '{record:D}';"), StringComparison.OrdinalIgnoreCase);
 
         // Switching to a person hides both fields. The edit form sends the unchanged values: the sensitive one is retained (still ciphertext),
         // the one with clear-when-hidden is removed â€” only because the designer opted in.
@@ -251,7 +251,7 @@ public sealed class RulesTests(StageBFixture fixture)
         Assert.Equal("Acme Synthetic Ltd", hidden["company_name"]);
         Assert.False(hidden.ContainsKey("side_note"));
         Assert.Equal("person", hidden["applicant_kind"]);
-        Assert.Equal("1", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM field_encrypted_values e JOIN field_definitions f ON f.field_definition_id = e.field_definition_id WHERE e.form_record_id = '{record:D}' AND f.field_key = 'company_name' AND e.content_change_operation_id = '{AuthorityOracle.Head(fixture.Stack, record).OperationId!.Value:D}';").Trim());
+        Assert.Equal("1", fixture.Stack.AttackerSql($"SELECT count(*) FROM field_encrypted_values e JOIN field_definitions f ON f.field_definition_id = e.field_definition_id WHERE e.form_record_id = '{record:D}' AND f.field_key = 'company_name' AND e.content_change_operation_id = '{AuthorityOracle.Head(fixture.Stack, record).OperationId!.Value:D}';").Trim());
 
         // While hidden, the value cannot be changed or cleared; switching back shows the retained value again, and the cleared one starts empty.
         Assert.Equal("FIELD_HIDDEN_BY_RULE", (await EditAsync(s, record, s.Clerk, new() { ["company_name"] = "Changed" })).ErrorCode);

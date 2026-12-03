@@ -90,7 +90,7 @@ public sealed class SecurityAuditorTests(StageBFixture fixture)
         fixture.Stack.AuthorityObserverSql($"SELECT coalesce(string_agg(command_payload_json::text || ' | ' || coalesce(command_reason_text, ''), ' ;; '), '') FROM security_commands WHERE organization_id = '{s.OrganizationId:D}' AND command_state_name = 'Rejected' AND command_kind_name IN ('GrantSystemRole', 'RevokeSystemRole');").Trim();
 
     private string BusinessAudit(StageBScenario s, string action) =>
-        fixture.Stack.AttackerSqlStdin($"SELECT coalesce(string_agg(actor_user_id || '|' || target_entity_id || '|' || event_metadata_json::text, ' ;; '), '') FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = '{action}';").Trim();
+        fixture.Stack.AttackerSql($"SELECT coalesce(string_agg(actor_user_id || '|' || target_entity_id || '|' || event_metadata_json::text, ' ;; '), '') FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = '{action}';").Trim();
 
     private async Task<JsonElement> MemberAsync(StageBScenario s, TestUser viewer, Guid userId)
     {
@@ -178,7 +178,7 @@ public sealed class SecurityAuditorTests(StageBFixture fixture)
         var business = BusinessAudit(s, "SECURITY_AUDITOR_APPOINTED");
         Assert.StartsWith($"{s.Administrator.AuthorityUserId:D}|{s.Clerk.AuthorityUserId:D}|", business, StringComparison.Ordinal);
         Assert.Contains("\"reasonCode\": \"InvestigationSupport\"", business, StringComparison.Ordinal); // jsonb text form
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE event_metadata_json::text LIKE '%NOTE-SENTINEL%' OR event_description LIKE '%NOTE-SENTINEL%';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE event_metadata_json::text LIKE '%NOTE-SENTINEL%' OR event_description LIKE '%NOTE-SENTINEL%';").Trim());
     }
 
     /// <summary>The business list equals the owner-approved list (C-110) and the Authority accepts every code for its direction.</summary>
@@ -280,7 +280,7 @@ public sealed class SecurityAuditorTests(StageBFixture fixture)
         Assert.Equal(string.Empty, AuditorEdges(s));
         Assert.DoesNotContain("SecurityAuditor", Strings(await MemberAsync(s, s.Administrator, s.Clerk.AuthorityUserId), "authorityRoles"));
         Assert.Contains("\"reasonCode\": \"ConflictOfInterest\"", BusinessAudit(s, "SECURITY_AUDITOR_REMOVED"), StringComparison.Ordinal); // jsonb text form
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE event_metadata_json::text LIKE '%NOTE-SENTINEL%';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE event_metadata_json::text LIKE '%NOTE-SENTINEL%';").Trim());
 
         // Another administrator performs the administrator removal that self-removal no longer allows.
         Assert.Equal(HttpStatusCode.NoContent, (await fixture.Api.PostAsync($"/api/v1/organization/security-administrators/{s.Clerk.AuthorityUserId:D}/remove", s.Token(s.Administrator), new { reason = "dual holder test done", useDevelopmentStepUp = true })).Status);
@@ -346,7 +346,7 @@ public sealed class SecurityAuditorTests(StageBFixture fixture)
     public async Task ABusinessDatabaseForgeryGrantsNoAuditAccess()
     {
         var s = await ScenarioAsync("aud-forge");
-        fixture.Stack.AttackerSqlStdin($$"""
+        fixture.Stack.AttackerSql($$"""
             INSERT INTO audit_events (audit_event_id, tenant_id, event_occurred_on, event_category, event_action, event_outcome, actor_user_id, actor_type, target_entity_type, target_entity_id, correlation_identifier, event_description, event_metadata_json, event_schema_version)
             VALUES ('{{Guid.CreateVersion7():D}}', '{{s.OrganizationId:D}}', now(), 'Security', 'SECURITY_AUDITOR_APPOINTED', 'Success', '{{s.Administrator.AuthorityUserId:D}}', 'User', 'user', '{{s.Reader.AuthorityUserId:D}}', '{{Guid.CreateVersion7():D}}', 'Security Auditor appointed', '{"reasonCode":"AuditCoverageAssignment"}', 1);
             """);

@@ -71,7 +71,7 @@ public sealed class FormVersionBehaviorTests(StageBFixture fixture)
     private Task<HttpResult> PatchAsync(StageBScenario s, TestUser user, Guid record, long revision, Dictionary<string, string> values, Guid? expectedLayout = null) =>
         fixture.Api.PatchAsync($"/api/v1/form-records/{record:D}", s.Token(user), new { expectedContentRevision = revision, values, expectedLayoutVersionId = expectedLayout });
 
-    private string LastEdited(Guid record) => fixture.Stack.AttackerSqlStdin($"SELECT coalesce(last_edited_form_version_id::text, '') FROM form_records WHERE form_record_id = '{record:D}';").Trim();
+    private string LastEdited(Guid record) => fixture.Stack.AttackerSql($"SELECT coalesce(last_edited_form_version_id::text, '') FROM form_records WHERE form_record_id = '{record:D}';").Trim();
 
     private async Task<Guid> CreateRecordAsync(StageBScenario s, TestUser user, Guid formId, Dictionary<string, string> values)
     {
@@ -201,7 +201,7 @@ public sealed class FormVersionBehaviorTests(StageBFixture fixture)
 
         // ---- A missing edit layout fails closed and is never substituted ----
         await SetBehaviorAsync(s, form.FormId, "Latest");
-        fixture.Stack.AttackerSqlStdin($"UPDATE form_definitions SET current_form_version_id = NULL WHERE form_definition_id = '{form.FormId:D}';");
+        fixture.Stack.AttackerSql($"UPDATE form_definitions SET current_form_version_id = NULL WHERE form_definition_id = '{form.FormId:D}';");
         try
         {
             var unavailable = await EditProjectionAsync(s, s.Clerk, r1);
@@ -216,7 +216,7 @@ public sealed class FormVersionBehaviorTests(StageBFixture fixture)
         }
         finally
         {
-            fixture.Stack.AttackerSqlStdin($"UPDATE form_definitions SET current_form_version_id = '{form.V2:D}' WHERE form_definition_id = '{form.FormId:D}';");
+            fixture.Stack.AttackerSql($"UPDATE form_definitions SET current_form_version_id = '{form.V2:D}' WHERE form_definition_id = '{form.FormId:D}';");
         }
 
         // The three behaviour changes above never created a version or touched a value.
@@ -340,8 +340,8 @@ public sealed class FormVersionBehaviorTests(StageBFixture fixture)
 
         // A parent without an edit layout refuses uploads and new children (fail closed); reading still works.
         await SetBehaviorAsync(s, s.AccusedFormId, "Latest");
-        var current = fixture.Stack.AttackerSqlStdin($"SELECT current_form_version_id FROM form_definitions WHERE form_definition_id = '{s.AccusedFormId:D}';").Trim();
-        fixture.Stack.AttackerSqlStdin($"UPDATE form_definitions SET current_form_version_id = NULL WHERE form_definition_id = '{s.AccusedFormId:D}';");
+        var current = fixture.Stack.AttackerSql($"SELECT current_form_version_id FROM form_definitions WHERE form_definition_id = '{s.AccusedFormId:D}';").Trim();
+        fixture.Stack.AttackerSql($"UPDATE form_definitions SET current_form_version_id = NULL WHERE form_definition_id = '{s.AccusedFormId:D}';");
         try
         {
             var pdf = await fixture.Api.PostAsync("/api/v1/upload-sessions", s.Token(s.Clerk), new { formRecordId = accused, fieldDefinitionId = s.AccusedFields["case_documents"], originalFileName = "a.pdf", contentType = "application/pdf", sizeBytes = bytes.LongLength, replacesFileAttachmentId = (Guid?)null });
@@ -352,7 +352,7 @@ public sealed class FormVersionBehaviorTests(StageBFixture fixture)
         }
         finally
         {
-            fixture.Stack.AttackerSqlStdin($"UPDATE form_definitions SET current_form_version_id = '{current}' WHERE form_definition_id = '{s.AccusedFormId:D}';");
+            fixture.Stack.AttackerSql($"UPDATE form_definitions SET current_form_version_id = '{current}' WHERE form_definition_id = '{s.AccusedFormId:D}';");
         }
     }
 
@@ -411,13 +411,13 @@ public sealed class FormVersionBehaviorTests(StageBFixture fixture)
         Assert.Equal("Historical", after.GetProperty("versionBehavior").GetString());
 
         // One audit event, by the designer, with both behaviours; refused attempts wrote none.
-        var audit = fixture.Stack.AttackerSqlStdin($"SELECT form_definition_id || '|' || actor_user_id || '|' || event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'FORM_VERSION_BEHAVIOR_CHANGED' ORDER BY audit_sequence;")
+        var audit = fixture.Stack.AttackerSql($"SELECT form_definition_id || '|' || actor_user_id || '|' || event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action = 'FORM_VERSION_BEHAVIOR_CHANGED' ORDER BY audit_sequence;")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var single = Assert.Single(audit);
         Assert.StartsWith($"{form.FormId:D}|{s.Designer.AuthorityUserId:D}|", single, StringComparison.Ordinal);
         Assert.Contains("\"previousVersionBehavior\": \"Latest\"", single, StringComparison.Ordinal);
         Assert.Contains("\"versionBehavior\": \"Historical\"", single, StringComparison.Ordinal);
         Assert.Contains("\"changeReason\": \"keep records on their version\"", single, StringComparison.Ordinal);
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM audit_events WHERE tenant_id = '{other.OrganizationId:D}' AND event_action = 'FORM_VERSION_BEHAVIOR_CHANGED';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM audit_events WHERE tenant_id = '{other.OrganizationId:D}' AND event_action = 'FORM_VERSION_BEHAVIOR_CHANGED';").Trim());
     }
 }

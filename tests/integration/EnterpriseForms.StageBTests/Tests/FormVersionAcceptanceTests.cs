@@ -99,7 +99,7 @@ public sealed class FormVersionAcceptanceTests(StageBFixture fixture)
     private Task<HttpResult> CompareAsync(StageBScenario s, Guid formId, Guid from, Guid to) =>
         fixture.Api.GetAsync($"/api/v1/form-definitions/{formId:D}/versions/compare?from={from:D}&to={to:D}", s.Token(s.Designer));
 
-    private string Sql(string query) => fixture.Stack.AttackerSqlStdin(query).Trim();
+    private string Sql(string query) => fixture.Stack.AttackerSql(query).Trim();
 
     private string CreatedVersion(Guid record) => Sql($"SELECT created_form_version_id::text FROM form_records WHERE form_record_id = '{record:D}';");
 

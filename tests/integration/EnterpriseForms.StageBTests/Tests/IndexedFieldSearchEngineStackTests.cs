@@ -329,7 +329,7 @@ public sealed class IndexedFieldSearchEngineStackTests(StageBFixture fixture)
         await WaitCompleteAsync(w);
         var session = await SessionAsync(w, w.S.Clerk);
         var operation = Scalar($"SELECT committed_operation_id FROM record_content_heads WHERE form_record_id = '{victim:D}';");
-        fixture.Stack.AttackerSqlStdin($"UPDATE field_string_values SET string_value = 'BC-99' WHERE form_record_id = '{victim:D}' AND content_change_operation_id = '{operation}' AND field_definition_id = '{w.Reference:D}';");
+        fixture.Stack.AttackerSql($"UPDATE field_string_values SET string_value = 'BC-99' WHERE form_record_id = '{victim:D}' AND content_change_operation_id = '{operation}' AND field_definition_id = '{w.Reference:D}';");
 
         var found = await SearchAsync(w, w.S.Clerk, session, [Cond(w.Reference, "equals", "String", "BC-02")]);
         Assert.Equal([victim], Ids(found)); // evaluated on the accepted content, not on the damaged business copy

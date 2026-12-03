@@ -143,9 +143,9 @@ public sealed class C12ExportHarness(StageBScenario s) : IDisposable
         }
     }
 
-    public int BusinessCount(string sql) => int.Parse(Fixture.Stack.AttackerSqlStdin(sql).Trim(), CultureInfo.InvariantCulture);
+    public int BusinessCount(string sql) => int.Parse(Fixture.Stack.AttackerSql(sql).Trim(), CultureInfo.InvariantCulture);
 
-    public string BusinessScalar(string sql) => Fixture.Stack.AttackerSqlStdin(sql).Trim();
+    public string BusinessScalar(string sql) => Fixture.Stack.AttackerSql(sql).Trim();
 
     public static string? Code(HttpResult result) => result.ErrorCode;
 
@@ -166,11 +166,11 @@ public sealed class C12ExportHarness(StageBScenario s) : IDisposable
     {
         var disable = string.Concat(tables.Select(t => $"ALTER TABLE {t} DISABLE TRIGGER USER; "));
         var enable = string.Concat(tables.Select(t => $"ALTER TABLE {t} ENABLE TRIGGER USER; "));
-        return Fixture.Stack.AttackerSqlStdin(disable + sql + " " + enable);
+        return Fixture.Stack.AttackerSql(disable + sql + " " + enable);
     }
 
     /// <summary>SQL as the business API's own runtime role (not a superuser), rolled back; returns psql output including the error text.</summary>
-    public string BusinessRuntimeSql(string sql) => Fixture.Stack.AttackerSqlStdin($"BEGIN; SET LOCAL ROLE {BusinessRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);
+    public string BusinessRuntimeSql(string sql) => Fixture.Stack.AttackerSql($"BEGIN; SET LOCAL ROLE {BusinessRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);
 
     /// <summary>SQL as the Authority's runtime role (inside authority-db), rolled back; returns psql output including the error text.</summary>
     public string AuthorityRuntimeSql(string sql) => Fixture.Stack.AuthorityAdministratorSql($"BEGIN; SET LOCAL ROLE {AuthorityRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);

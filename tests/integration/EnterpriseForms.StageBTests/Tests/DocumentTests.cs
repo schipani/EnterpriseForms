@@ -72,7 +72,7 @@ public sealed class DocumentTests(StageBFixture fixture)
         Assert.Equal("nosniff", download.NoSniff);
 
         // The stored object is ciphertext: the attacker reads the business row and the blob can never equal the plaintext hash.
-        var hashes = fixture.Stack.AttackerSqlStdin($"SELECT encode(plaintext_sha256,'hex') || ' ' || encode(ciphertext_sha256,'hex') FROM file_attachment_versions WHERE form_record_id = '{accused:D}' AND original_file_name = 'large.bin';").Trim().Split(' ');
+        var hashes = fixture.Stack.AttackerSql($"SELECT encode(plaintext_sha256,'hex') || ' ' || encode(ciphertext_sha256,'hex') FROM file_attachment_versions WHERE form_record_id = '{accused:D}' AND original_file_name = 'large.bin';").Trim().Split(' ');
         Assert.Equal(StageBScenario.Sha256Hex(large), hashes[0]);
         Assert.NotEqual(hashes[0], hashes[1]);
 
@@ -125,7 +125,7 @@ public sealed class DocumentTests(StageBFixture fixture)
         Assert.Equal(1, projection.Root.GetProperty("record").GetProperty("contentRevision").GetInt64());
 
         // The rejected staging object does not leak into the committed documents container (business DB has no version row).
-        var rows = fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM file_attachment_versions WHERE form_record_id = '{accused:D}';").Trim();
+        var rows = fixture.Stack.AttackerSql($"SELECT count(*) FROM file_attachment_versions WHERE form_record_id = '{accused:D}';").Trim();
         Assert.Equal("0", rows);
     }
 

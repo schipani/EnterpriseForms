@@ -89,6 +89,6 @@ public sealed class C14ProblemDetailsTests(StageBFixture fixture)
         Assert.DoesNotContain("$.translations", malformed.Body, StringComparison.Ordinal);
 
         // Nothing was written by any of these requests.
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM form_definition_translations WHERE form_definition_id = '{form:D}';").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM form_definition_translations WHERE form_definition_id = '{form:D}';").Trim());
     }
 }

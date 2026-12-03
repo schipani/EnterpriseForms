@@ -137,7 +137,7 @@ public sealed class PendingAuthorityCommandTests(StageBFixture fixture)
     }
 
     private int ActiveProjectionRows(StageBScenario s, Guid teamId) =>
-        int.Parse(fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM team_memberships WHERE tenant_id = '{s.OrganizationId:D}' AND team_id = '{teamId:D}' AND removed_on IS NULL").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        int.Parse(fixture.Stack.AttackerSql($"SELECT count(*) FROM team_memberships WHERE tenant_id = '{s.OrganizationId:D}' AND team_id = '{teamId:D}' AND removed_on IS NULL").Trim(), System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>C8-M1-01: repeated and concurrent same-key checks converge on exactly one membership and one projection row.</summary>
     [Fact]
@@ -213,7 +213,7 @@ public sealed class PendingAuthorityCommandTests(StageBFixture fixture)
 
         // Only the legitimate pending command is projected (by the Worker): the replayed member never appears; the other organization gets nothing.
         Assert.Equal(1, await WaitActiveProjectionRowsAsync(s, teamId, 1));
-        Assert.Equal("0", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM team_memberships WHERE team_id = '{teamId:D}' AND user_id = '{s.Reader.AuthorityUserId:D}'").Trim());
+        Assert.Equal("0", fixture.Stack.AttackerSql($"SELECT count(*) FROM team_memberships WHERE team_id = '{teamId:D}' AND user_id = '{s.Reader.AuthorityUserId:D}'").Trim());
         Assert.Equal(0, ActiveProjectionRows(other, teamId));
 
         var owner = await fixture.Api.PostAsync($"/api/v1/teams/{teamId:D}/members", s.Token(s.Designer), new { userId = s.Clerk.AuthorityUserId }, key);

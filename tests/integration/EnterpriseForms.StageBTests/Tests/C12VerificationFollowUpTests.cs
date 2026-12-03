@@ -50,7 +50,7 @@ public sealed class C12VerificationFollowUpTests(StageBFixture fixture)
 
         // Test-only crash point (no product seam): a superuser trigger holds this job's business Ready UPDATE, which runs only after the
         // Authority BindPublication call has returned, so the API can be killed with the bind committed and Ready not.
-        fixture.Stack.AttackerSqlStdin(
+        fixture.Stack.AttackerSql(
             "CREATE OR REPLACE FUNCTION c12vf1_hold_ready() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN " +
             $"IF NEW.export_job_id = '{job:D}' AND NEW.export_job_state = 'Ready' AND OLD.export_job_state <> 'Ready' THEN PERFORM pg_sleep(300); END IF; RETURN NEW; END $$; " +
             "DROP TRIGGER IF EXISTS c12vf1_hold_ready ON export_jobs; CREATE TRIGGER c12vf1_hold_ready BEFORE UPDATE ON export_jobs FOR EACH ROW EXECUTE FUNCTION c12vf1_hold_ready();");
@@ -85,12 +85,12 @@ public sealed class C12VerificationFollowUpTests(StageBFixture fixture)
             {
                 var early = publish.IsCompleted ? (await publish).Status + " " + (await publish).Body : "advance still running";
                 Assert.Fail("the Authority never bound the publication; advance: " + early + "; business state " + h.State(job)
-                    + "; sleeping " + fixture.Stack.AttackerSqlStdin("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';").Trim()
+                    + "; sleeping " + fixture.Stack.AttackerSql("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';").Trim()
                     + "; parts " + h.BusinessScalar($"SELECT count(*) || '/' || count(part_committed_on) FROM export_job_parts WHERE export_job_id = '{job:D}';"));
             }
             // The business transition is held in the trigger (pg_sleep), not committed.
             var held = DateTimeOffset.UtcNow.AddSeconds(30);
-            while (fixture.Stack.AttackerSqlStdin("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';").Trim() == "0" && DateTimeOffset.UtcNow < held)
+            while (fixture.Stack.AttackerSql("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep';").Trim() == "0" && DateTimeOffset.UtcNow < held)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
             }
@@ -109,8 +109,8 @@ public sealed class C12VerificationFollowUpTests(StageBFixture fixture)
         finally
         {
             // The killed API's backend is still asleep inside the uncommitted UPDATE (holding the row lock): end it, then remove the trigger.
-            fixture.Stack.AttackerSqlStdin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid();");
-            fixture.Stack.AttackerSqlStdin("DROP TRIGGER IF EXISTS c12vf1_hold_ready ON export_jobs; DROP FUNCTION IF EXISTS c12vf1_hold_ready();");
+            fixture.Stack.AttackerSql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid();");
+            fixture.Stack.AttackerSql("DROP TRIGGER IF EXISTS c12vf1_hold_ready ON export_jobs; DROP FUNCTION IF EXISTS c12vf1_hold_ready();");
         }
 
         Assert.Equal("Publishing", h.State(job)); // the crash lost the business Ready commit

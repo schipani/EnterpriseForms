@@ -56,7 +56,7 @@ public sealed class C10DownloadRecheckTests(StageBFixture fixture)
 
     /// <summary>The DOCUMENT_DOWNLOAD_FAILED events of the record: reason code and server time.</summary>
     private (string Reason, DateTimeOffset At)[] DownloadFailures(Workspace w) =>
-        [.. fixture.Stack.AttackerSqlStdin($"SELECT (event_metadata_json->>'reasonCode') || '|' || to_char(event_occurred_on AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM audit_events WHERE tenant_id = '{w.S.OrganizationId:D}' AND form_record_id = '{w.Record:D}' AND event_action = 'DOCUMENT_DOWNLOAD_FAILED' ORDER BY audit_sequence;")
+        [.. fixture.Stack.AttackerSql($"SELECT (event_metadata_json->>'reasonCode') || '|' || to_char(event_occurred_on AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM audit_events WHERE tenant_id = '{w.S.OrganizationId:D}' AND form_record_id = '{w.Record:D}' AND event_action = 'DOCUMENT_DOWNLOAD_FAILED' ORDER BY audit_sequence;")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(line => line.Split('|'))
             .Select(parts => (parts[0], DateTimeOffset.Parse(parts[1], CultureInfo.InvariantCulture)))];

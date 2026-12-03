@@ -75,9 +75,9 @@ public sealed class C11AccessRequestTests(StageBFixture fixture)
         return node.ToJsonString();
     }
 
-    private int BusinessCount(string sql) => int.Parse(fixture.Stack.AttackerSqlStdin(sql).Trim(), CultureInfo.InvariantCulture);
+    private int BusinessCount(string sql) => int.Parse(fixture.Stack.AttackerSql(sql).Trim(), CultureInfo.InvariantCulture);
 
-    private string RequestStatus(Guid request) => fixture.Stack.AttackerSqlStdin($"SELECT request_status_name FROM record_access_requests WHERE record_access_request_id = '{request:D}';").Trim();
+    private string RequestStatus(Guid request) => fixture.Stack.AttackerSql($"SELECT request_status_name FROM record_access_requests WHERE record_access_request_id = '{request:D}';").Trim();
 
     private int ReaderShares(Guid record, TestUser reader) =>
         BusinessCount($"SELECT count(*) FROM record_shares WHERE form_record_id = '{record:D}' AND recipient_user_id = '{reader.AuthorityUserId:D}' AND share_status = 'Active';");

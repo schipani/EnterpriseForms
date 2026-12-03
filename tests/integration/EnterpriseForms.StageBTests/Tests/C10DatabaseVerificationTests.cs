@@ -45,7 +45,7 @@ public sealed class C10DatabaseVerificationTests(StageBFixture fixture)
 
         // Business: the version-row unique index applies to operation-bound copies only (owner decision 2).
         Assert.Contains("WHERE (content_change_operation_id <> '00000000-0000-0000-0000-000000000000'::uuid)",
-            fixture.Stack.AttackerSqlStdin("SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_file_attachment_versions_number_operation';"), StringComparison.Ordinal);
+            fixture.Stack.AttackerSql("SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_file_attachment_versions_number_operation';"), StringComparison.Ordinal);
 
         // Triggers: a terminal (Expired or Invalidated, WP-0 §4 test 6) share never returns to Active; a command's target record is
         // immutable (C10 D6). Refused even to the AuthorityDb administrator; nothing is changed (ROLLBACK). The terminal share here is a

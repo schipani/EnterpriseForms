@@ -91,7 +91,7 @@ public sealed class FormVersionComparisonTests(StageBFixture fixture)
 
         // Publishing: the change summary is audited (counts only); stored values are unchanged.
         var v2 = (await s.PublishAsync(formId, "intake v2")).GetProperty("formVersionId").GetGuid();
-        var audit = fixture.Stack.AttackerSqlStdin($"SELECT event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND form_definition_id = '{formId:D}' AND event_action = 'FORM_VERSION_PUBLISHED' ORDER BY audit_sequence DESC LIMIT 1;").Replace(" ", string.Empty, StringComparison.Ordinal);
+        var audit = fixture.Stack.AttackerSql($"SELECT event_metadata_json::text FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND form_definition_id = '{formId:D}' AND event_action = 'FORM_VERSION_PUBLISHED' ORDER BY audit_sequence DESC LIMIT 1;").Replace(" ", string.Empty, StringComparison.Ordinal);
         Assert.Contains("\"addedElements\":1", audit, StringComparison.Ordinal);
         Assert.Contains("\"removedElements\":1", audit, StringComparison.Ordinal);
         Assert.Contains("\"behaviourChanges\":1", audit, StringComparison.Ordinal);

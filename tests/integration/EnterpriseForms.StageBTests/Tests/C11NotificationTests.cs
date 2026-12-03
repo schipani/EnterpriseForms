@@ -32,7 +32,7 @@ public sealed class C11NotificationTests(StageBFixture fixture)
         return (s, await s.CreateAccusedAsync(s.Clerk));
     }
 
-    private int BusinessCount(string sql) => int.Parse(fixture.Stack.AttackerSqlStdin(sql).Trim(), CultureInfo.InvariantCulture);
+    private int BusinessCount(string sql) => int.Parse(fixture.Stack.AttackerSql(sql).Trim(), CultureInfo.InvariantCulture);
 
     private static async Task<HttpResult> NoticesAsync(StageBScenario s, TestUser user)
     {
@@ -55,7 +55,7 @@ public sealed class C11NotificationTests(StageBFixture fixture)
 
         Assert.Equal(1, BusinessCount($"SELECT count(*) FROM user_notifications WHERE recipient_user_id = '{s.Reader.AuthorityUserId:D}' AND notification_kind_name = 'ShareGranted' AND target_form_record_id = '{record:D}';"));
         Assert.Equal(0, BusinessCount($"SELECT count(*) FROM user_notifications WHERE recipient_user_id = '{s.Clerk.AuthorityUserId:D}';")); // never for one's own action
-        var textColumns = fixture.Stack.AttackerSqlStdin("SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'user_notifications' AND data_type IN ('text', 'character varying', 'character');").Trim();
+        var textColumns = fixture.Stack.AttackerSql("SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'user_notifications' AND data_type IN ('text', 'character varying', 'character');").Trim();
         Assert.Equal("notification_kind_name", textColumns);
         Assert.Equal(0, BusinessCount("SELECT count(*) FROM information_schema.columns WHERE table_name = 'user_notifications' AND column_name LIKE '%actor%';"));
 

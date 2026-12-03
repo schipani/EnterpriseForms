@@ -268,7 +268,7 @@ public sealed class SessionRevocationTests(StageBFixture fixture)
         Assert.True(long.Parse(recent, System.Globalization.CultureInfo.InvariantCulture) >= 1);
 
         // The business database administrator (the hostile DBA of the threat model) has no session state to alter.
-        var inBusinessDb = fixture.Stack.AttackerSqlStdin("SELECT count(*) FROM pg_class WHERE relname = 'authenticated_sessions';").Trim();
+        var inBusinessDb = fixture.Stack.AttackerSql("SELECT count(*) FROM pg_class WHERE relname = 'authenticated_sessions';").Trim();
         Assert.Equal("0", inBusinessDb);
         Assert.True(await AuthenticatedAsync(browser.Copy()));
     }

@@ -47,7 +47,7 @@ public sealed class TeamMembershipReconciliationTests(StageBFixture fixture)
     private Task<HttpResult> RemoveAsync(StageBScenario s, Guid teamId, TestUser actor, TestUser member, string key) =>
         fixture.Api.PostAsync($"/api/v1/teams/{teamId:D}/members/{member.AuthorityUserId:D}/remove", s.Token(actor), new { }, key);
 
-    private string Sql(string sql) => fixture.Stack.AttackerSqlStdin(sql);
+    private string Sql(string sql) => fixture.Stack.AttackerSql(sql);
 
     private JsonElement? Operation(StageBScenario s, string authorityKey)
     {
@@ -890,7 +890,7 @@ public sealed class TeamMembershipReconciliationTests(StageBFixture fixture)
         await WaitProjectedAsync(s, "team-add:" + key);
         var role = Sql("SELECT grantee FROM information_schema.role_table_grants WHERE table_name = 'authority_command_operations' AND privilege_type = 'INSERT' AND grantee NOT IN (SELECT rolname FROM pg_roles WHERE rolsuper) LIMIT 1").Trim();
         Assert.False(string.IsNullOrEmpty(role));
-        string AsRuntime(string sql) => fixture.Stack.AttackerSqlStdin($"SET ROLE {role}; {sql}", throwOnError: false);
+        string AsRuntime(string sql) => fixture.Stack.AttackerSql($"SET ROLE {role}; {sql}", throwOnError: false);
         var where = $"tenant_id = '{s.OrganizationId:D}' AND authority_idempotency_key = 'team-add:{key}'";
 
         Assert.Contains("permission denied", AsRuntime($"DELETE FROM authority_command_operations WHERE {where}"), StringComparison.OrdinalIgnoreCase);

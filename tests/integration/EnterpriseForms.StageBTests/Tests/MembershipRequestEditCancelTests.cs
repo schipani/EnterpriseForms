@@ -59,7 +59,7 @@ public sealed class MembershipRequestEditCancelTests(StageBFixture fixture)
         fixture.Stack.AuthorityObserverSql($"SELECT count(*) FROM security_commands WHERE organization_id = '{s.OrganizationId:D}' AND command_kind_name = '{commandKind}' AND command_state_name <> 'Rejected';").Trim();
 
     private string BusinessAudit(StageBScenario s) =>
-        fixture.Stack.AttackerSqlStdin($"SELECT string_agg(event_action, ',' ORDER BY audit_sequence) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('MEMBERSHIP_REQUEST_CANCELLED','MEMBERSHIP_REQUEST_REPLACED');").Trim();
+        fixture.Stack.AttackerSql($"SELECT string_agg(event_action, ',' ORDER BY audit_sequence) FROM audit_events WHERE tenant_id = '{s.OrganizationId:D}' AND event_action IN ('MEMBERSHIP_REQUEST_CANCELLED','MEMBERSHIP_REQUEST_REPLACED');").Trim();
 
     [Fact]
     public async Task EditingReplacesTheRequestWithLineageAFreshExpiryNoCarriedApprovalAndTheIdentityUntouched()

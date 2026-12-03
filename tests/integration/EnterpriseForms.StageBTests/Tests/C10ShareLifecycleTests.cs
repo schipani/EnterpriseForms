@@ -433,7 +433,7 @@ public sealed class C10ShareLifecycleTests(StageBFixture fixture)
         Assert.True(detail.IsSuccess, detail.Body);
         var current = detail.Root.GetProperty("versions").EnumerateArray().Single(v => v.GetProperty("versionState").GetString() == "Current");
         Assert.Equal((2, "c10-numbers-v2.txt"), (current.GetProperty("versionNumber").GetInt32(), current.GetProperty("originalFileName").GetString()));
-        Assert.Equal("2", fixture.Stack.AttackerSqlStdin($"SELECT count(*) FROM file_attachment_versions WHERE file_attachment_id = '{attachment:D}' AND version_number = 2 AND content_change_operation_id = '00000000-0000-0000-0000-000000000000';").Trim());
+        Assert.Equal("2", fixture.Stack.AttackerSql($"SELECT count(*) FROM file_attachment_versions WHERE file_attachment_id = '{attachment:D}' AND version_number = 2 AND content_change_operation_id = '00000000-0000-0000-0000-000000000000';").Trim());
 
         // The abandoned upload is now stale: its commit is refused before anything is staged.
         var stale = await fixture.Api.PostAsync($"/api/v1/upload-sessions/{abandoned.GetProperty("uploadSessionId").GetGuid():D}/commit", s.Token(s.Clerk), new { });

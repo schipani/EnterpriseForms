@@ -577,7 +577,7 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     /// runtime role in the same transaction, rolled back; returns psql output including the error text.
     /// </summary>
     public string RuntimeAfterSetupSql(string setup, string sql) =>
-        Fixture.Stack.AttackerSqlStdin($"BEGIN; {setup} SET LOCAL ROLE {C12ExportHarness.BusinessRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);
+        Fixture.Stack.AttackerSql($"BEGIN; {setup} SET LOCAL ROLE {C12ExportHarness.BusinessRuntimeRole}; {sql} ROLLBACK;", throwOnError: false);
 
     /// <summary>
     /// Approves a 40-row duplicate-detecting Accused job and advances it until the Authority shows at least one record committed under it; a
@@ -643,7 +643,7 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     /// </summary>
     /// <remarks><paramref name="operation"/> is INSERT or UPDATE (an UPDATE condition may also name OLD).</remarks>
     public void HoldInsert(string name, string table, string condition, string operation = "INSERT") =>
-        Fixture.Stack.AttackerSqlStdin(
+        Fixture.Stack.AttackerSql(
             $"CREATE OR REPLACE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF {condition} THEN PERFORM pg_sleep(300); END IF; RETURN NEW; END $$; " +
             $"DROP TRIGGER IF EXISTS {name} ON {table}; CREATE TRIGGER {name} BEFORE {operation} ON {table} FOR EACH ROW EXECUTE FUNCTION {name}();");
 
@@ -680,7 +680,7 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
 
     /// <summary>Ends the sleeping superuser session of one hold (by its marker), leaving every other hold in place.</summary>
     public void ReleaseSleeper(string marker) =>
-        Fixture.Stack.AttackerSqlStdin($"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND query LIKE '%{marker}%' AND pid <> pg_backend_pid();", throwOnError: false);
+        Fixture.Stack.AttackerSql($"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND query LIKE '%{marker}%' AND pid <> pg_backend_pid();", throwOnError: false);
 
     /// <summary>
     /// A releasable gate: a superuser SECURITY DEFINER BEFORE UPDATE trigger on <paramref name="table"/> that, when <paramref name="condition"/>
@@ -688,13 +688,13 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     /// <see cref="HoldAdvisoryLockAsync"/> holds that lock the update waits, and once the holder is ended it continues normally.
     /// </summary>
     public void GateUpdate(string name, string table, string condition, int gateKey) =>
-        Fixture.Stack.AttackerSqlStdin(
+        Fixture.Stack.AttackerSql(
             $"CREATE OR REPLACE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN IF {condition} THEN PERFORM pg_advisory_xact_lock_shared({TestGateLockClass}, {gateKey}); END IF; RETURN NEW; END $$; " +
             $"DROP TRIGGER IF EXISTS {name} ON {table}; CREATE TRIGGER {name} BEFORE UPDATE ON {table} FOR EACH ROW EXECUTE FUNCTION {name}();");
 
     /// <summary>Removes a gate or hold trigger and its function, and nothing else.</summary>
     public void DropTrigger(string name, string table) =>
-        Fixture.Stack.AttackerSqlStdin($"DROP TRIGGER IF EXISTS {name} ON {table}; DROP FUNCTION IF EXISTS {name}();", throwOnError: false);
+        Fixture.Stack.AttackerSql($"DROP TRIGGER IF EXISTS {name} ON {table}; DROP FUNCTION IF EXISTS {name}();", throwOnError: false);
 
     /// <summary>Polls <paramref name="done"/> every 200 ms; fails with <paramref name="what"/> after <paramref name="timeout"/>.</summary>
     public static async Task WaitUntilAsync(Func<bool> done, TimeSpan timeout, string what)
@@ -736,13 +736,13 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     /// <see cref="ReleaseSleepers"/> ends it, so a step that reads the table waits there (test-only; no product seam).
     /// </summary>
     public Task HoldTableLockAsync(string table) =>
-        Task.Run(() => Fixture.Stack.AttackerSqlStdin($"BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(300); COMMIT;", throwOnError: false));
+        Task.Run(() => Fixture.Stack.AttackerSql($"BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(300); COMMIT;", throwOnError: false));
 
     /// <summary>Business backends waiting for a lock in a statement that names <paramref name="table"/>.</summary>
     public int LockWaiters(string table) => BusinessCount($"SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%{table}%';");
 
     /// <summary>Ends every sleeping business backend (a hold trigger's or a lock holder's; its transaction rolls back).</summary>
-    public void ReleaseSleepers() => Fixture.Stack.AttackerSqlStdin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid();");
+    public void ReleaseSleepers() => Fixture.Stack.AttackerSql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid();");
 
     /// <summary>Waits until a business backend sleeps in a hold trigger; fails when <paramref name="pending"/> ends first (the hold never fired).</summary>
     public async Task WaitHeldAsync(Task<HttpResult> pending, TimeSpan timeout, string what)
@@ -786,8 +786,8 @@ public sealed class C13ImportHarness(StageBScenario s) : IDisposable
     /// <summary>Ends sleeping backends and removes a hold (also a finally for tests that fail before the kill).</summary>
     public void DropHold(string name, string table)
     {
-        Fixture.Stack.AttackerSqlStdin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid();");
-        Fixture.Stack.AttackerSqlStdin($"DROP TRIGGER IF EXISTS {name} ON {table}; DROP FUNCTION IF EXISTS {name}();");
+        Fixture.Stack.AttackerSql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid();");
+        Fixture.Stack.AttackerSql($"DROP TRIGGER IF EXISTS {name} ON {table}; DROP FUNCTION IF EXISTS {name}();");
     }
 
     /// <summary>Waits (Worker import sweeper, <c>Imports:SweepIntervalSeconds</c> 60 s on this stack) until <paramref name="done"/> holds.</summary>
