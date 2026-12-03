@@ -225,8 +225,11 @@ public sealed class AuthorityClientException(string errorCode, int httpStatusCod
     /// <summary>C-235: the Authority's structured <c>not_ready_reason</c> (<c>AUTHORITY_NOT_READY</c>: AwaitingProjection or AwaitingArchive).</summary>
     public string? NotReadyReason { get; init; }
 
-    /// <summary>Phase C15: when the Authority may be asked again (its <c>Retry-After</c> or <c>locked_out_until</c>), e.g. a challenge lockout (429).</summary>
-    public TimeSpan? RetryAfter { get; init; }
+    /// <summary>
+    /// Phase C15: when the Authority may be asked again (its <c>locked_out_until</c>, else its <c>Retry-After</c> from the time of the
+    /// answer), e.g. the end of a record challenge lockout (429). Null when the Authority gave neither.
+    /// </summary>
+    public DateTimeOffset? LockedOutUntil { get; init; }
 }
 
 /// <summary>The verified end-user context forwarded to the authority: the raw assertion is forwarded unchanged; no claims are re-asserted by the business API.</summary>

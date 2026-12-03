@@ -36,6 +36,12 @@ public static class RecordChallengeErrorCodes
     public const string VersionConflict = "RECORD_CHALLENGE_VERSION_CONFLICT";
 }
 
+/// <summary>Phase C15: the documented lockout (5 failures per user and record, or 20 per record and hour), used when the Authority gives no end.</summary>
+public static class RecordChallengeLockout
+{
+    public static readonly TimeSpan DefaultDuration = TimeSpan.FromMinutes(15);
+}
+
 /// <summary>A record's challenge state as the caller may see it (requires <c>discover</c>; otherwise the Authority answers 404).</summary>
 public sealed record RecordChallengeState(
     Guid OrganizationId,

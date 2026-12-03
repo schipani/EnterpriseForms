@@ -291,19 +291,21 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
                 LimitKind = error?.LimitKind,
                 OwnedRecordCount = error?.OwnedRecordCount,
                 NotReadyReason = error?.NotReadyReason,
-                RetryAfter = RetryAfterOf(response, error),
+                LockedOutUntil = LockedOutUntilOf(response, error),
             };
         }
     }
 
-    /// <summary>Phase C15: the Authority's <c>Retry-After</c> (seconds or date), else its <c>locked_out_until</c>; null when it gave neither.</summary>
-    private TimeSpan? RetryAfterOf(HttpResponseMessage response, ErrorBody? error)
+    /// <summary>Phase C15: the Authority's <c>locked_out_until</c>, else its <c>Retry-After</c> (seconds or date) from now; null when it gave neither.</summary>
+    private DateTimeOffset? LockedOutUntilOf(HttpResponseMessage response, ErrorBody? error)
     {
-        var now = clock.GetUtcNow();
+        if (error?.LockedOutUntil is { } until)
+        {
+            return until.ToUniversalTime();
+        }
+
         var header = response.Headers.RetryAfter;
-        TimeSpan? wait = header?.Delta ?? (header?.Date is { } date ? date - now : null);
-        wait ??= error?.LockedOutUntil is { } until ? until - now : null;
-        return wait is { } value ? (value < TimeSpan.Zero ? TimeSpan.Zero : value) : null;
+        return header?.Delta is { } delta ? clock.GetUtcNow() + (delta < TimeSpan.Zero ? TimeSpan.Zero : delta) : header?.Date?.ToUniversalTime();
     }
 
     private string MintWorkloadToken(AuthorityClientOptions settings)

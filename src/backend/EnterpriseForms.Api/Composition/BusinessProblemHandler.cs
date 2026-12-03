@@ -90,12 +90,14 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 problem.Extensions["retryable"] = ex.Retryable;
                 // C-235: the refusal's typed fields as its C14 reason (the owned-record count of OWNS_RECORDS; the not-ready reason of
                 // AUTHORITY_NOT_READY). Never from the detail text; the 5xx detail above stays fixed.
-                AddReason(problem, AuthorityRefusalReasons.For(ex));
+                var answeredOn = DateTimeOffset.UtcNow;
+                AddReason(problem, AuthorityRefusalReasons.For(ex, answeredOn));
                 if (ex.HttpStatusCode == StatusCodes.Status429TooManyRequests)
                 {
-                    // Phase C15: a lockout says when to try again (the Authority's time, else the documented 15-minute challenge lockout).
-                    var wait = ex.RetryAfter ?? (ex.ErrorCode == RecordChallengeErrorCodes.Locked ? TimeSpan.FromMinutes(15) : TimeSpan.FromMinutes(1));
-                    var seconds = Math.Max(1L, (long)Math.Ceiling(wait.TotalSeconds));
+                    // Phase C15: a lockout says when to try again: Retry-After for HTTP clients, and the reason parameter lockedOutUntil
+                    // (ISO 8601 UTC) for the web client (the Authority's time, else the documented 15-minute challenge lockout).
+                    var until = ex.LockedOutUntil ?? answeredOn.Add(ex.ErrorCode == RecordChallengeErrorCodes.Locked ? RecordChallengeLockout.DefaultDuration : TimeSpan.FromMinutes(1));
+                    var seconds = Math.Max(1L, (long)Math.Ceiling((until - answeredOn).TotalSeconds));
                     httpContext.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     problem.Extensions["retry_after_seconds"] = seconds;
                 }

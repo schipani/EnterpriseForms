@@ -502,6 +502,7 @@ meanings are the web app's current English titles where it has one, else the ser
 | `REASON_REQUIRED` | `REOPEN_REASON_REQUIRED` | — | A reason is required to reopen a submitted record | L-BE-TEXT (FormRecords) |
 | `RECORD_CHALLENGE_FAILED` | — | — | The record could not be unlocked | L-BIZ (C15 Sharing); Authority pass-through (C15) |
 | `RECORD_CHALLENGE_LOCKED` | — | — | Too many unlock attempts; try again later | Authority pass-through (C15) |
+| `RECORD_CHALLENGE_LOCKED` | `RECORD_CHALLENGE_LOCKED_UNTIL` | lockedOutUntil:instant | Too many unlock attempts; try again after {lockedOutUntil} (an ISO 8601 UTC instant, shown in the viewer's time zone) | L-BIZ (C15 Common/Authority, AuthorityRefusalReasons) |
 | `RECORD_CHALLENGE_REQUIRED` | — | — | This record is protected by a passphrase; unlock it to continue | L-BIZ (C15 Sharing); Authority pass-through (C15) |
 | `RECORD_CHALLENGE_SECRET_INVALID` | — | — | The passphrase must be 12 to 256 characters | Authority pass-through (C15) |
 | `RECORD_CHALLENGE_VERSION_CONFLICT` | — | — | The record's challenge changed meanwhile; reload and try again | Authority pass-through (C15) |

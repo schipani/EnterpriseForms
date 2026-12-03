@@ -107,12 +107,8 @@ public sealed class RecordSecurityHandlers(IRecordChallengeAuthority authority, 
         }
     }
 
-    private async Task RecordAsync(RequestContext context, Guid formRecordId, string action, string description, object metadata, string outcome, CancellationToken cancellationToken)
-    {
-        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-        AuditRecorder.Record(scope, context, clock, AuditCategories.Security, action, description, formRecordId, metadata: metadata, outcome: outcome);
-        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-    }
+    private Task RecordAsync(RequestContext context, Guid formRecordId, string action, string description, object metadata, string outcome, CancellationToken cancellationToken) =>
+        AuditRecorder.RecordAsync(store, context, clock, AuditCategories.Security, action, description, formRecordId, outcome, metadata, cancellationToken);
 
     /// <summary>
     /// The failed attempt on the business timeline (the Authority's own attempt record is the evidence). Best effort: a business store

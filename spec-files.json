@@ -429,8 +429,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "0709a2dd7ca381a75af1c53516d29c56e4cfa0b67259787bb588f8051090af3a",
-      "bytes": 178689
+      "sha256": "46bbdf503ad703368948e8f54986328d890c38fb9d1e665ebd3890e02bbfdaaa",
+      "bytes": 180921
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
