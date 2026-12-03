@@ -115,7 +115,7 @@ test.describe("Dashboard", () => {
     await signIn(page, "owner");
     await page.goto("/app/organization");
     const nav = page.getByRole("navigation", { name: "Organization" });
-    await expect(nav.getByRole("link")).toHaveText(["Overview", "People", "Teams", "Branding", "Regional Settings", "Language", "Text Size", "Data Protection", "Security Administrators"]);
+    await expect(nav.getByRole("link")).toHaveText(["Overview", "People", "Teams", "Branding", "Regional Settings", "Language", "Text Size", "Catalogues and Availability", "Catalogue Dependencies", "Data Protection", "Security Administrators"]);
     const box = await nav.boundingBox();
     expect(Math.round(box!.width)).toBe(288);
     const link = await nav.getByRole("link", { name: "Security Administrators", exact: true }).boundingBox();

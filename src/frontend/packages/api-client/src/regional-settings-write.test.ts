@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { createApiClient } from "./index";
 
 it("sends the head revision as If-Match and a fresh Idempotency-Key for each logical settings save", async () => {
-  const transport = vi.fn(async (_input: string, _init: RequestInit) => new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
+  const transport = vi.fn<(input: string, init: RequestInit) => Promise<Response>>(async () => new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
   const coordinator = new RequestCoordinator({ fetchImpl: transport });
   coordinator.setSecurityContext({ organizationId: "org", csrfToken: "csrf", authorizationEpoch: "1" });
   const api = createApiClient(coordinator);
