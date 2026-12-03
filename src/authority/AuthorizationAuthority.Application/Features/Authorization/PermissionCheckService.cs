@@ -125,7 +125,8 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
 
     /// <summary>
     /// Phase C15: re-decides every allowed content action whose record (the record itself, or the record an item belongs to, from the
-    /// Authority's item identity registry) is challenged and not unlocked. An item whose record cannot be resolved is denied (fail closed).
+    /// Authority's item identity registry) is challenged and not unlocked. While the organization has any enabled challenge, an item whose
+    /// record cannot be resolved (no identity row, e.g. accepted before R-53 and not committed since) is denied (fail closed).
     /// </summary>
     private static async Task ApplyChallengeGateAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, IReadOnlyList<PermissionCheckRequest> requests,
         List<PermissionDecision> decisions, DateTimeOffset now, CancellationToken cancellationToken)
@@ -133,7 +134,8 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
         var gated = Enumerable.Range(0, requests.Count)
             .Where(i => decisions[i].Allowed && RecordChallenges.RecordChallengeGate.IsGatedAction(requests[i].Resource.ResourceKind, requests[i].RequestedAction))
             .ToList();
-        if (gated.Count == 0)
+        // Nothing is challenged in the organization: no item-to-record resolution and no denial (the common case).
+        if (gated.Count == 0 || !await scope.RecordChallenges.OrganizationHasEnabledChallengesAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false))
         {
             return;
         }

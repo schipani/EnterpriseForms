@@ -24,6 +24,9 @@ internal sealed class RecordChallengeStore(AuthorityDbContext context) : IRecord
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<bool> OrganizationHasEnabledChallengesAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        context.RecordAccessChallenges.AnyAsync(c => c.OrganizationId == organizationId && c.IsChallengeEnabled, cancellationToken);
+
     public void AddChallenge(RecordAccessChallenge challenge) => context.RecordAccessChallenges.Add(challenge);
 
     public async Task<List<RecordAccessUnlock>> GetUnrevokedUnlocksAsync(Guid organizationId, Guid authorityUserId, Guid authenticatedSessionId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken)

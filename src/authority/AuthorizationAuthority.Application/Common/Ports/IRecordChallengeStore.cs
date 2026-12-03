@@ -14,6 +14,9 @@ public interface IRecordChallengeStore
     /// <summary>The enabled challenges among <paramref name="formRecordIds"/> (records without one, or with a disabled one, are absent).</summary>
     Task<List<RecordAccessChallenge>> GetEnabledChallengesAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken);
 
+    /// <summary>Whether the organization has any enabled challenge (lets content checks skip item-to-record resolution entirely).</summary>
+    Task<bool> OrganizationHasEnabledChallengesAsync(Guid organizationId, CancellationToken cancellationToken);
+
     void AddChallenge(RecordAccessChallenge challenge);
 
     /// <summary>Unrevoked unlocks of the user in the session for the given records (expiry and versions are decided by the caller).</summary>

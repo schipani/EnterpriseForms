@@ -144,6 +144,84 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                 columns: new[] { "organization_id", "form_record_id", "attempt_scope_name", "authority_user_id" },
                 unique: true)
                 .Annotation("Npgsql:NullsDistinct", false);
+
+            // Phase C15: defence in depth for the Authority-held challenge state. A challenge keeps its identity and its policy version
+            // only grows; an unlock is immutable except for its single revocation; an attempt counter keeps its scope.
+            migrationBuilder.Sql("""
+                CREATE FUNCTION authority.guard_record_access_challenge_update() RETURNS trigger
+                LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+                AS $$
+                BEGIN
+                    IF NEW.record_access_challenge_id IS DISTINCT FROM OLD.record_access_challenge_id
+                       OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+                       OR NEW.form_record_id IS DISTINCT FROM OLD.form_record_id
+                       OR NEW.challenge_created_on IS DISTINCT FROM OLD.challenge_created_on
+                       OR NEW.challenge_created_by_user_id IS DISTINCT FROM OLD.challenge_created_by_user_id THEN
+                        RAISE EXCEPTION 'C15: a record access challenge keeps its identity' USING ERRCODE = 'check_violation';
+                    END IF;
+                    IF NEW.challenge_policy_version < OLD.challenge_policy_version
+                       OR (NEW.challenge_policy_version = OLD.challenge_policy_version
+                           AND (NEW.challenge_secret_hash IS DISTINCT FROM OLD.challenge_secret_hash
+                                OR NEW.challenge_hash_salt IS DISTINCT FROM OLD.challenge_hash_salt
+                                OR NEW.challenge_hash_parameters_version IS DISTINCT FROM OLD.challenge_hash_parameters_version
+                                OR NEW.is_challenge_enabled IS DISTINCT FROM OLD.is_challenge_enabled
+                                OR NEW.unlock_lifetime_minutes IS DISTINCT FROM OLD.unlock_lifetime_minutes)) THEN
+                        RAISE EXCEPTION 'C15: a challenge change advances its policy version' USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END
+                $$;
+                CREATE TRIGGER trg_record_access_challenge_update
+                    BEFORE UPDATE ON authority.record_access_challenges
+                    FOR EACH ROW EXECUTE FUNCTION authority.guard_record_access_challenge_update();
+
+                CREATE FUNCTION authority.guard_record_access_unlock_update() RETURNS trigger
+                LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+                AS $$
+                BEGIN
+                    IF NEW.record_access_unlock_id IS DISTINCT FROM OLD.record_access_unlock_id
+                       OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+                       OR NEW.form_record_id IS DISTINCT FROM OLD.form_record_id
+                       OR NEW.authority_user_id IS DISTINCT FROM OLD.authority_user_id
+                       OR NEW.authenticated_session_id IS DISTINCT FROM OLD.authenticated_session_id
+                       OR NEW.challenge_policy_version IS DISTINCT FROM OLD.challenge_policy_version
+                       OR NEW.unlock_authorization_revision IS DISTINCT FROM OLD.unlock_authorization_revision
+                       OR NEW.unlock_issued_on IS DISTINCT FROM OLD.unlock_issued_on
+                       OR NEW.unlock_expires_on IS DISTINCT FROM OLD.unlock_expires_on THEN
+                        RAISE EXCEPTION 'C15: a record access unlock is immutable' USING ERRCODE = 'check_violation';
+                    END IF;
+                    IF OLD.unlock_revoked_on IS NOT NULL AND (NEW.unlock_revoked_on IS DISTINCT FROM OLD.unlock_revoked_on
+                       OR NEW.unlock_revocation_reason IS DISTINCT FROM OLD.unlock_revocation_reason) THEN
+                        RAISE EXCEPTION 'C15: a revoked unlock is final' USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END
+                $$;
+                CREATE TRIGGER trg_record_access_unlock_update
+                    BEFORE UPDATE ON authority.record_access_unlocks
+                    FOR EACH ROW EXECUTE FUNCTION authority.guard_record_access_unlock_update();
+
+                CREATE FUNCTION authority.guard_record_challenge_attempt_update() RETURNS trigger
+                LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+                AS $$
+                BEGIN
+                    IF NEW.record_challenge_attempt_id IS DISTINCT FROM OLD.record_challenge_attempt_id
+                       OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+                       OR NEW.form_record_id IS DISTINCT FROM OLD.form_record_id
+                       OR NEW.attempt_scope_name IS DISTINCT FROM OLD.attempt_scope_name
+                       OR NEW.authority_user_id IS DISTINCT FROM OLD.authority_user_id THEN
+                        RAISE EXCEPTION 'C15: a challenge attempt counter keeps its scope' USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END
+                $$;
+                CREATE TRIGGER trg_record_challenge_attempt_update
+                    BEFORE UPDATE ON authority.record_challenge_attempts
+                    FOR EACH ROW EXECUTE FUNCTION authority.guard_record_challenge_attempt_update();
+                REVOKE ALL ON FUNCTION authority.guard_record_access_challenge_update() FROM PUBLIC;
+                REVOKE ALL ON FUNCTION authority.guard_record_access_unlock_update() FROM PUBLIC;
+                REVOKE ALL ON FUNCTION authority.guard_record_challenge_attempt_update() FROM PUBLIC;
+                """);
         }
 
         /// <inheritdoc />
@@ -160,6 +238,12 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
             migrationBuilder.DropTable(
                 name: "record_challenge_attempts",
                 schema: "authority");
+
+            migrationBuilder.Sql("""
+                DROP FUNCTION IF EXISTS authority.guard_record_access_challenge_update();
+                DROP FUNCTION IF EXISTS authority.guard_record_access_unlock_update();
+                DROP FUNCTION IF EXISTS authority.guard_record_challenge_attempt_update();
+                """);
         }
     }
 }

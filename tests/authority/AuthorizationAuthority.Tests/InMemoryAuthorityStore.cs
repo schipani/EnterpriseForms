@@ -196,6 +196,9 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         public Task<List<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge>> GetEnabledChallengesAsync(Guid organizationId, IReadOnlyCollection<Guid> formRecordIds, CancellationToken cancellationToken) =>
             Task.FromResult(owner.RecordChallenges.Where(c => c.OrganizationId == organizationId && c.IsChallengeEnabled && formRecordIds.Contains(c.FormRecordId)).ToList());
 
+        public Task<bool> OrganizationHasEnabledChallengesAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(owner.RecordChallenges.Any(c => c.OrganizationId == organizationId && c.IsChallengeEnabled));
+
         public void AddChallenge(AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge challenge)
         {
             if (owner.RecordChallenges.Any(c => c.OrganizationId == challenge.OrganizationId && c.FormRecordId == challenge.FormRecordId))
