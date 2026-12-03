@@ -123,7 +123,7 @@ export const fr = {
   "audit.event.copyId": "Copier l'identifiant",
   "audit.event.detailsCard": "Détails",
   "audit.event.noDetails": "Aucun autre détail n'est affiché pour cet événement.",
-  "audit.event.withheldCard": "Retenu en vertu de la politique",
+  "audit.event.withheldCard": "Non affiché en vertu de la politique",
   "audit.event.nothingWithheld": "Aucun élément de cet événement n'est masqué en vertu de la politique.",
   "audit.event.evidenceCard": "Preuve",
   "audit.event.thisView": "Cet affichage",

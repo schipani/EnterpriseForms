@@ -20,7 +20,8 @@ vi.mock("../api/catalogueApi", async (importOriginal) => ({ ...(await importOrig
 
 vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
-  useApi: () => ({ regional }),
+  // Countries come through the shared typed client (catalogue.page); the other catalogues through useCatalog (regional.* first page).
+  useApi: () => ({ regional, catalogue: { page: (endpointKey: string) => (endpointKey === "catalog.countries" ? regional.countries() : Promise.reject(new Error(endpointKey))), listOptions: vi.fn() } }),
   useSession: () => ({ hasCapability: (c: string) => capabilities.includes(c), session: { organizationId: "org-1" } }),
 }));
 

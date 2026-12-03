@@ -12,6 +12,8 @@ vi.mock("../../api/catalogueApi", async (importOriginal) => ({ ...(await importO
 vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()),
   useSession: () => ({ hasCapability: () => true, session: { organizationId: "org-1" } }),
+  // List items for the add pickers come through the shared typed client (readListOptions over catalogue.listOptions).
+  useApi: () => ({ catalogue: { listOptions: (listId: string, query: Record<string, unknown>) => api.listOptions(listId, query).then((result: unknown) => ({ result })) } }),
 }));
 
 const { ListDependencyEditor, sortOrders } = await import("./ListDependencyEditor");
@@ -145,5 +147,44 @@ describe("ListDependencyEditor (PG-045)", () => {
       { parentItemId: "b", parentLabel: "B", childItemId: "2", childLabel: "2", childAvailabilityStatus: "Available" },
       { parentItemId: "a", parentLabel: "A", childItemId: "3", childLabel: "3", childAvailabilityStatus: "Available" },
     ]).map((d) => d.dependencySortOrder)).toEqual([1, 1, 2]);
+  });
+
+  it("keeps focus on a sensible target after Remove, Save and Discard (WCAG 2.4.3)", async () => {
+    api.updateListDependencies.mockResolvedValue({ policyRevision: 6, maps: [map], dependencies: [], nextCursor: null });
+    const user = userEvent.setup();
+    renderWithClient(<ListDependencyEditor />);
+    await openMap(user);
+    // Removing the first row moves focus to the next row's Remove button; removing the last one to the "Add an association" heading.
+    await user.click(screen.getByRole("button", { name: "Remove Toronto" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Ottawa" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Remove Ottawa" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Add an association" })).toHaveFocus());
+    // Discard returns focus to the card heading.
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Organization dependent lists"));
+    // A successful save moves focus to the confirmation.
+    await waitFor(() => expect(screen.getAllByTestId("organization-dependency")).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Remove Toronto" }));
+    await user.type(screen.getByRole("textbox", { name: /Reason for the change/ }), "r");
+    await user.click(screen.getByRole("button", { name: "Save dependent list" }));
+    await waitFor(() => expect(screen.getByTestId("dependencies-saved")).toHaveFocus());
+  });
+
+  it("refuses to save after an incomplete read: rows that were not read would be deleted", async () => {
+    let calls = 0;
+    api.listDependencies.mockImplementation((query: { parentOptionListId?: string }) => {
+      if (!query.parentOptionListId) {
+        return Promise.resolve({ policyRevision: 5, maps: [map], dependencies: [], nextCursor: null });
+      }
+      calls += 1;
+      return Promise.resolve({ policyRevision: 5, maps: [map], dependencies: [dep(`o${calls}`, east, [`c${calls}`, `Child ${calls}`], "Organization", calls)], nextCursor: `next-${calls}` });
+    });
+    const user = userEvent.setup();
+    renderWithClient(<ListDependencyEditor />);
+    await openMap(user);
+    expect(screen.getByText("This dependent list is too large to edit here.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove Child 1" }));
+    expect(screen.getByRole("button", { name: "Save dependent list" })).toBeDisabled();
+    expect(api.updateListDependencies).not.toHaveBeenCalled();
   });
 });

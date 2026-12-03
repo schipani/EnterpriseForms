@@ -244,8 +244,8 @@ public sealed class ContentAcceptanceRuleGuardTests
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
         // Phase C14b: the organization catalogue heads, commands and bodies with their guards (not SECURITY DEFINER), and the immutable
         // catalogue fence of a content operation; no content acceptance floor.
-        Assert.Equal("20261202131505_AuthorityC14bOrganizationCatalogueHeads", ids[^1]);
-        var catalogues = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261202131505_AuthorityC14bOrganizationCatalogueHeads.cs"));
+        Assert.Equal("20261202230926_AuthorityC14bOrganizationCatalogueHeads", ids[^1]);
+        var catalogues = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261202230926_AuthorityC14bOrganizationCatalogueHeads.cs"));
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, catalogues, StringComparison.Ordinal);
         Assert.DoesNotContain("SECURITY DEFINER", catalogues, StringComparison.Ordinal);
         foreach (var guard in new[] { "guard_organization_catalog_head", "guard_organization_catalog_head_revision", "guard_organization_catalog_command", "guard_content_operation_catalog_fence" })

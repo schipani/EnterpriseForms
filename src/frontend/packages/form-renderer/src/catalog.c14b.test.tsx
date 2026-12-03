@@ -11,7 +11,7 @@ import { FormRenderer } from "./FormRenderer";
 import type { GroupValueMap } from "./groups";
 import { newOccurrence } from "./groups";
 import type { FormLayout } from "./layout";
-import { validateValues, type RendererField } from "./validation";
+import { readUnparsedNumber, unparsedNumberValue, validateValues, type RendererField } from "./validation";
 
 /**
  * Phase C14b in the renderer (WP-0 §3.4, §3.6, §3.10; AC-C14b-05, 08, 13, 17, 24, 26): organization availability of options,
@@ -242,15 +242,111 @@ describe("strict locale-aware number input (§11 #44, AC-C14b-24)", () => {
     expect(input).toHaveValue("1 234,5");
   });
 
-  it("en-CA: an ambiguous « 1,234 » is kept as typed and named by validation, never reinterpreted", () => {
-    setActiveFormatting({ ...FALLBACK_SETTINGS, numberLocale: "en-CA" });
-    render(<Harness initial={{}} catalog={{}} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Count" }), { target: { value: "1,234" } });
-    expect(valuesOf().count).toBe("1,234");
-    expect(validateValues(layout, fields, { count: "1,234" })).toEqual({ count: "Count could be read as two different numbers; write it without a thousands separator, or with another digit after the decimal separator" });
-    expect(validateValues(layout, fields, { count: "1,234" }, "create", { applyRules: true, language: "fr" }).count).toMatch(/^Count peut être lu comme deux nombres différents/);
-    fireEvent.change(screen.getByRole("textbox", { name: "Count" }), { target: { value: "1,234.5" } });
-    expect(valuesOf().count).toBe("1234.5");
+  const AMBIGUOUS = "Count could be read as two different numbers; write it without a thousands separator, or with another digit after the decimal separator";
+  const NOT_A_DECIMAL = "Count must be a number with at most four decimal places";
+
+  /** Types into the Count (Decimal) input under a preset and returns the value handed on plus the validation of the record. */
+  function typeNumber(locale: string, text: string) {
+    setActiveFormatting({ ...FALLBACK_SETTINGS, numberLocale: locale });
+    const view = render(<Harness initial={{}} catalog={{}} />);
+    const input = screen.getByRole("textbox", { name: "Count" });
+    fireEvent.change(input, { target: { value: text } });
+    const value = valuesOf().count ?? "";
+    const shown = (input as HTMLInputElement).value;
+    view.unmount();
+    return { value, shown, errors: validateValues(layout, fields, { count: value }) };
+  }
+
+  it("B-1: text the preset refuses is never handed on as an invariant number; submission is blocked with the right message", () => {
+    const cases: Array<[string, string, string]> = [
+      ["de-DE", "1.234", AMBIGUOUS], // one thousand two hundred thirty-four, never 1.234
+      ["de-DE", "2.500", AMBIGUOUS], // never 2.5
+      ["de-DE", "12.50", NOT_A_DECIMAL], // a misplaced group separator, never 12.5
+      ["fr-CA", "1.5", NOT_A_DECIMAL], // the period is not a separator in fr-CA, never 1.5
+      ["en-CA", "1.234", AMBIGUOUS], // exactly as designed: a lone separator before three digits is ambiguous
+      ["en-CA", "1,234", AMBIGUOUS],
+    ];
+    for (const [locale, text, message] of cases) {
+      const { value, shown, errors } = typeNumber(locale, text);
+      expect(readUnparsedNumber(value), `${locale} ${text}`).toBeDefined();
+      expect(/^-?\d{1,15}(\.\d{1,4})?$/.test(value), `${locale} ${text} must not look invariant`).toBe(false);
+      expect(shown, `${locale} ${text} stays as typed`).toBe(text);
+      expect(errors, `${locale} ${text}`).toEqual({ count: message });
+    }
+    expect(validateValues(layout, fields, { count: unparsedNumberValue("ambiguous", "1,234") }, "create", { applyRules: true, language: "fr" }).count).toMatch(/^Count peut être lu comme deux nombres différents/);
+  });
+
+  it("well-formed input in each preset is handed on as the invariant value (no-break and narrow no-break group spaces in French)", () => {
+    const cases: Array<[string, string, string]> = [
+      ["de-DE", "1.234,5", "1234.5"],
+      ["de-DE", "2,5", "2.5"],
+      ["fr-CA", "1\u00a0234,5", "1234.5"],
+      ["fr-CA", "1\u202f234,5", "1234.5"],
+      ["fr-CA", "1 234,5", "1234.5"],
+      ["en-CA", "1,234.5", "1234.5"],
+      ["en-CA", "1.2340", "1.2340"],
+      ["en-CA", "0.234", "0.234"],
+    ];
+    for (const [locale, text, expected] of cases) {
+      const { value, errors } = typeNumber(locale, text);
+      expect(value, `${locale} ${text}`).toBe(expected);
+      expect(errors, `${locale} ${text}`).toEqual({});
+    }
+  });
+});
+
+describe("after-load dependent rechecks follow the entry, not its position (N-14)", () => {
+  it("a removed or reordered entry never receives another entry's recheck", () => {
+    const COUNTRY_IN_ENTRY = "0199a2b3-c4d5-7e6f-8123-000000000021";
+    const PROVINCE_IN_ENTRY = "0199a2b3-c4d5-7e6f-8123-000000000022";
+    const GROUP = "0199a2b3-c4d5-7e6f-8123-000000000099";
+    const entryFields: RendererField[] = [
+      { ...fields[0]!, fieldDefinitionId: COUNTRY_IN_ENTRY, fieldKey: "entry_country", groupDefinitionId: GROUP },
+      { ...fields[1]!, fieldDefinitionId: PROVINCE_IN_ENTRY, fieldKey: "entry_province", groupDefinitionId: GROUP },
+    ];
+    const repeating: FormLayout = {
+      layoutSchemaVersion: 3,
+      sourceLanguage: "en",
+      title: "Addresses",
+      sections: [
+        {
+          sectionKey: "addresses",
+          gridColumns: 4,
+          repeat: { groupDefinitionId: GROUP, minOccurrences: 0, maxOccurrences: 5, allowAdd: true, allowRemove: true, allowReorder: true },
+          elements: [
+            { kind: "field", fieldDefinitionId: COUNTRY_IN_ENTRY, control: "select", label: "Country", required: false, layout: { columnSpan: 2, startOnNewRow: false } },
+            { kind: "field", fieldDefinitionId: PROVINCE_IN_ENTRY, control: "select", label: "Province", required: false, layout: { columnSpan: 2, startOnNewRow: false }, optionDependency: { parentFieldDefinitionId: COUNTRY_IN_ENTRY } },
+          ],
+        },
+      ],
+    };
+    const infos = [{ groupDefinitionId: GROUP, groupKey: "addresses" }];
+    let ready = false;
+    let latest: GroupValueMap = {};
+    function Live() {
+      const [groups, setGroups] = useState<GroupValueMap>({
+        addresses: [
+          { formRecordGroupId: null, clientKey: "first", values: { entry_country: "ca", entry_province: "on" } },
+          { formRecordGroupId: null, clientKey: "second", values: { entry_country: "us", entry_province: "on" } },
+        ],
+      });
+      latest = groups;
+      const catalog: RendererCatalog = ready ? { dependentChoices: { [PROVINCE_IN_ENTRY]: { ca: ["on", "qc"], us: ["ny"], mx: ["jal"] } } } : { dependentChoices: { [PROVINCE_IN_ENTRY]: { ca: ["on", "qc"], us: ["ny"] } } };
+      return <FormRenderer layout={repeating} fields={entryFields} values={{}} groups={groups} groupInfos={infos} onGroupsChange={setGroups} catalog={catalog} breakpoint="desktop" onChange={() => undefined} />;
+    }
+    const view = render(<Live />);
+    // Entry 1 changes its country to Mexico, whose provinces are not loaded yet: nothing is cleared meanwhile.
+    const countries = screen.getAllByRole("combobox", { name: "Country" });
+    fireEvent.keyDown(countries[0]!, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Mexico" }));
+    expect(latest.addresses!.map((entry) => entry.values.entry_province)).toEqual(["on", "on"]);
+    // The changed entry is removed before the choices arrive. The remaining entry (now at index 0) holds a stored historical pair
+    // (United States / Ontario) that a position-keyed recheck would have cleared; it must be kept.
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0]!);
+    expect(latest.addresses!.map((entry) => entry.clientKey)).toEqual(["second"]);
+    ready = true;
+    view.rerender(<Live />);
+    expect(latest.addresses!.map((entry) => [entry.clientKey, entry.values.entry_country, entry.values.entry_province])).toEqual([["second", "us", "on"]]);
   });
 });
 

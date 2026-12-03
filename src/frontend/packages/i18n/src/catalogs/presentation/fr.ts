@@ -185,9 +185,9 @@ export const fr = {
   "presentation.catalogType.NUMBER_FORMAT": "Formats de nombre",
   "presentation.catalogType.LIST_OPTION": "Listes de l'organisation",
   "presentation.catalogType.FIELD_OPTION": "Options des listes déroulantes des formulaires",
-  "presentation.contextReason.ORGANIZATION_COUNTRY": "Liée au pays de votre organisation",
-  "presentation.contextReason.ORGANIZATION_REGION": "Liée à la région de votre organisation",
+  "presentation.contextReason.ORGANIZATION_COUNTRY": "En lien avec le pays de votre organisation",
+  "presentation.contextReason.ORGANIZATION_REGION": "En lien avec la région de votre organisation",
   "presentation.contextReason.OTHER": "Autres",
-  "presentation.statement.CATALOG_IMPACT_DISCOVERABLE_RECORDS_APPROXIMATE": "Les nombres ne visent que les fiches que vous pouvez trouver et sont approximatifs ; les valeurs des champs Confidentiels et Restreints ne sont jamais comptées.",
+  "presentation.statement.CATALOG_IMPACT_DISCOVERABLE_RECORDS_APPROXIMATE": "Les décomptes ne portent que sur les fiches que vous pouvez trouver et sont approximatifs ; les valeurs des champs Confidentiels et Restreints ne sont jamais comptées.",
   "presentation.statement.FIELD_OPTION_RESTRICTIONS_ON_UNREADABLE_FORMS": "Votre organisation restreint aussi des options de formulaires que vous ne pouvez pas consulter. Elles restent restreintes ; pour les examiner, obtenez l'accès à ces formulaires selon le processus habituel de votre organisation.",
 } as const satisfies Translation<typeof en>;

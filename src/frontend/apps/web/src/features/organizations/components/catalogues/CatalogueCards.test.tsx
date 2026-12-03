@@ -6,8 +6,8 @@ import { axeViolations, option, policiesPage, policyEntry, renderWithClient } fr
 // User-event interactions over Radix controls are slow on a loaded CI machine; the default 5 s is too tight.
 vi.setConfig({ testTimeout: 30_000 });
 
-const api = { lookup: vi.fn(), listOptions: vi.fn(), policies: vi.fn(), updatePolicies: vi.fn(), bulkUpdatePolicies: vi.fn(), listDependencies: vi.fn(), updateListDependencies: vi.fn() };
-const shared = { regional: { settings: vi.fn() }, forms: { list: vi.fn() }, optionLists: { list: vi.fn() } };
+const api = { lookup: vi.fn(), listOptions: vi.fn(), policies: vi.fn(), updatePolicies: vi.fn(), bulkUpdatePolicies: vi.fn(), listDependencies: vi.fn(), updateListDependencies: vi.fn(), catalogLists: vi.fn(), updateListConfiguration: vi.fn() };
+const shared = { regional: { settings: vi.fn() } };
 
 vi.mock("../../api/catalogueApi", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../api/catalogueApi")>()), useCatalogueApi: () => api }));
 vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
@@ -19,27 +19,53 @@ vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({
 const { FieldOptionPolicyCard, ListOptionPolicyCard, SubdivisionPolicyCard, CountryPolicyCard } = await import("./CatalogueCards");
 
 const FORM_ID = "0199a2b3-c4d5-7e6f-8123-456789abc001";
+const OTHER_FORM_ID = "0199a2b3-c4d5-7e6f-8123-456789abc002";
+
+const fieldOption = (optionKey: string, label: string, formDefinitionId: string, formName: string, fieldDefinitionId: string, fieldLabel: string) =>
+  policyEntry({ optionKey, label, formDefinitionId, formName, fieldDefinitionId, fieldKey: fieldLabel.toLowerCase(), fieldLabel });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  shared.forms.list.mockResolvedValue({ result: [{ formDefinitionId: FORM_ID, formDefinitionName: "Intake" }] });
-  shared.optionLists.list.mockRejectedValue(new Error("not a designer"));
 });
 
 describe("field options (OD-C14b-9 C)", () => {
-  it("lists only what the server returned, names the readable form, and shows restrictions on unreadable forms as a count only", async () => {
-    api.policies.mockResolvedValue(policiesPage("FIELD_OPTION", [policyEntry({ optionKey: "red", label: "Red", formDefinitionId: FORM_ID, fieldDefinitionId: "fd-1" })], { unreadableFormRestrictionCount: 3 }));
+  it("groups the server's rows by form and field (formName, fieldLabel), tells same-label options apart, and shows restrictions on unreadable forms as a count only", async () => {
+    api.policies.mockResolvedValue(
+      policiesPage(
+        "FIELD_OPTION",
+        [
+          fieldOption("yes", "Yes", FORM_ID, "Intake", "fd-1", "Consent given"),
+          fieldOption("no", "No", FORM_ID, "Intake", "fd-1", "Consent given"),
+          fieldOption("yes", "Yes", FORM_ID, "Intake", "fd-2", "Interpreter needed"),
+          fieldOption("other", "Other", OTHER_FORM_ID, "Follow-up", "fd-3", "Outcome"),
+        ],
+        { unreadableFormRestrictionCount: 3 },
+      ),
+    );
     const { container } = renderWithClient(<FieldOptionPolicyCard />);
     const notice = await screen.findByText("3 restrictions on forms you cannot read");
     expect(screen.getByTestId("unreadable-restrictions")).toHaveTextContent(/stay restricted; to review them, obtain access to those forms/);
     // Count only: no ids, labels or form names of the unreadable forms (the server sends none and the client invents none).
     expect(notice.closest("[role]")?.textContent ?? "").not.toMatch(/[0-9a-f]{8}-/);
-    const entry = await screen.findByTestId("catalog-entry");
-    expect(entry).toHaveTextContent("Form: Intake");
-    expect(entry).not.toHaveTextContent(FORM_ID);
+    const groups = await screen.findAllByTestId("catalog-group");
+    expect(groups.map((g) => within(g).getByRole("heading").textContent)).toEqual(["Intake — Consent given", "Intake — Interpreter needed", "Follow-up — Outcome"]);
+    expect(within(groups[0]!).getAllByTestId("catalog-entry").map((e) => e.getAttribute("data-entry-key"))).toEqual(["yes", "no"]);
+    expect(within(groups[1]!).getAllByTestId("catalog-entry").map((e) => e.getAttribute("data-entry-key"))).toEqual(["yes"]);
+    expect(container.textContent).not.toContain(FORM_ID);
     // Field options appear in their forms: no picker preview.
     expect(screen.queryByText("Preview of the picker")).not.toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("filters by one readable form (formDefinitionId) chosen from the forms the server returned", async () => {
+    api.policies.mockResolvedValue(policiesPage("FIELD_OPTION", [fieldOption("yes", "Yes", FORM_ID, "Intake", "fd-1", "Consent given"), fieldOption("other", "Other", OTHER_FORM_ID, "Follow-up", "fd-3", "Outcome")]));
+    const user = userEvent.setup();
+    renderWithClient(<FieldOptionPolicyCard />);
+    await screen.findAllByTestId("catalog-group");
+    await user.click(screen.getByRole("combobox", { name: /Form/ }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All forms you can read", "Intake", "Follow-up"]);
+    await user.click(screen.getByRole("option", { name: "Follow-up" }));
+    await waitFor(() => expect(api.policies).toHaveBeenLastCalledWith("FIELD_OPTION", expect.objectContaining({ formDefinitionId: OTHER_FORM_ID }), expect.anything()));
   });
 
   it("shows no notice when there are no restrictions on unreadable forms", async () => {
@@ -51,9 +77,9 @@ describe("field options (OD-C14b-9 C)", () => {
 });
 
 describe("organization lists", () => {
-  it("asks for a list first, then loads that list's items with its id", async () => {
-    api.listDependencies.mockResolvedValue({ policyRevision: 2, maps: [{ parentOptionListId: "L1", parentListName: "Countries", parentListScope: "Global", childOptionListId: "L2", childListName: "Offices", childListScope: "Organization", globalDependencyCount: 0, organizationDependencyCount: 1 }], dependencies: [], nextCursor: null });
-    api.policies.mockResolvedValue(policiesPage("LIST_OPTION", [policyEntry({ optionKey: "toronto", label: "Toronto office", optionListId: "L2" })]));
+  it("asks for a list first (from GET /organization/catalog-lists), then loads that list's items with its id", async () => {
+    api.catalogLists.mockResolvedValue({ policyRevision: 21, listOptionPolicyRevision: 4, lists: [{ optionListId: "L1", optionListName: "Countries", listScope: "Global", globalListKey: "countries", itemCount: 4, isListEnabled: true, defaultOptionListItemId: null, boundFieldCount: 0 }, { optionListId: "L2", optionListName: "Offices", listScope: "Organization", globalListKey: null, itemCount: 2, isListEnabled: true, defaultOptionListItemId: null, boundFieldCount: 1 }] });
+    api.policies.mockResolvedValue(policiesPage("LIST_OPTION", [policyEntry({ optionKey: "toronto", label: "Toronto office", optionListId: "L2", optionListName: "Offices" })]));
     const user = userEvent.setup();
     renderWithClient(<ListOptionPolicyCard />);
     expect(await screen.findByText("Choose a list to see its options.")).toBeInTheDocument();

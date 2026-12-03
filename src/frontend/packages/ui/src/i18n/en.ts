@@ -14,6 +14,4 @@ export const en = {
   "uiCatalogue.instruction.DisabledByOrganization": "Your organization has disabled this choice. The saved value is kept; choose an available option before saving changes.",
   "uiCatalogue.instruction.DeactivatedByDesigner": "This choice is no longer available. The saved value is kept; choose an available option before saving changes.",
   "uiCatalogue.instruction.IncompatibleWithParent": "This choice does not fit the selected parent value. The saved value is kept; choose a compatible option before saving changes.",
-  "uiCatalogue.number.ambiguous": "This number could be read as two different numbers. Write it without a thousands separator, or with another digit after the decimal separator.",
-  "uiCatalogue.number.invalid": "Write a number such as {example}.",
 } as const satisfies Catalog;

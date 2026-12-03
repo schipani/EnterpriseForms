@@ -7,7 +7,7 @@ import { axeViolations, option, policiesPage, policyEntry, problem, renderWithCl
 // User-event interactions over Radix controls are slow on a loaded CI machine; the default 5 s is too tight.
 vi.setConfig({ testTimeout: 30_000 });
 
-const api = { lookup: vi.fn(), listOptions: vi.fn(), policies: vi.fn(), updatePolicies: vi.fn(), bulkUpdatePolicies: vi.fn(), listDependencies: vi.fn(), updateListDependencies: vi.fn() };
+const api = { lookup: vi.fn(), listOptions: vi.fn(), policies: vi.fn(), updatePolicies: vi.fn(), bulkUpdatePolicies: vi.fn(), listDependencies: vi.fn(), updateListDependencies: vi.fn(), catalogLists: vi.fn(), updateListConfiguration: vi.fn() };
 const shared = { regional: { settings: vi.fn() }, forms: { list: vi.fn() }, optionLists: { list: vi.fn() } };
 let capabilities: string[] = ["organization.manage"];
 
@@ -27,6 +27,7 @@ beforeEach(() => {
   shared.forms.list.mockResolvedValue({ result: [] });
   shared.optionLists.list.mockResolvedValue({ result: [] });
   api.listDependencies.mockResolvedValue({ policyRevision: 1, maps: [], dependencies: [], nextCursor: null });
+  api.catalogLists.mockResolvedValue({ policyRevision: 1, listOptionPolicyRevision: 1, lists: [] });
   api.lookup.mockResolvedValue({ effectiveOptions: [option({ key: "CA", label: "Canada" })], policyRevision: 1, nextCursor: null, defaultOptionId: null });
   api.policies.mockImplementation((type: string) =>
     type === "TIME_ZONE" ? Promise.reject(problem(503, "CATALOG_INTEGRITY_UNVERIFIED")) : Promise.resolve(policiesPage(type, [policyEntry({ optionKey: `${type}-1`, label: `${type} entry` })])),
@@ -41,6 +42,7 @@ describe("PG-044 Organization Catalogues and Availability", () => {
     for (const type of ["REGION", "COUNTRY", "ADMINISTRATIVE_DIVISION", "TIME_ZONE", "LANGUAGE", "DATE_FORMAT", "NUMBER_FORMAT", "LIST_OPTION", "FIELD_OPTION"]) {
       expect(screen.getByTestId(`catalog-card-${type}`)).toBeInTheDocument();
     }
+    expect(screen.getByTestId("list-configuration-card")).toBeInTheDocument();
     expect(await within(screen.getByTestId("catalog-card-TIME_ZONE")).findByText("This catalogue could not be verified")).toBeInTheDocument();
     expect(await within(screen.getByTestId("catalog-card-COUNTRY")).findByText("COUNTRY entry")).toBeInTheDocument();
     expect(await within(screen.getByTestId("catalog-card-LANGUAGE")).findByText("LANGUAGE entry")).toBeInTheDocument();

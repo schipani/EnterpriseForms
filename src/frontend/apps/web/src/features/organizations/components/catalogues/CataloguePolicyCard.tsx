@@ -2,7 +2,7 @@ import { presentError, useApi } from "@enterpriseforms/app-runtime";
 import { statementText, useRenderedLanguage } from "@enterpriseforms/i18n";
 import { ActionIcons, Badge, Button, Card, Checkbox, EmptyState, LoadingBlock, Select, StatusMessage, TextArea, TextInput, VisuallyHidden, useDebouncedValue, useFormatter } from "@enterpriseforms/ui";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ErrorPanel } from "../../../support";
 import { useText } from "../../i18n";
 import {
@@ -39,6 +39,13 @@ export interface CataloguePolicyCardProps {
   preview?: false | { countryCode?: string | undefined; optionListId?: string | undefined };
   /** Notices shown above the list (for example the count of restrictions on forms the caller cannot read). */
   notices?: (response: { unreadableFormRestrictionCount: number | null }) => ReactNode;
+  /**
+   * Groups consecutive entries under a heading (for example form and field of a field option). Presentation only: runs follow the
+   * server's order and no entry ever moves.
+   */
+  groupOf?: ((entry: CatalogOptionPolicyResponse) => { key: string; heading: ReactNode }) | undefined;
+  /** Receives the loaded entries (for example to build a filter from the forms the server returned). */
+  onEntries?: ((entries: CatalogOptionPolicyResponse[]) => void) | undefined;
 }
 
 type DraftEntry = { entry: CatalogOptionPolicyResponse; enabled: boolean };
@@ -56,7 +63,7 @@ function isLocked(catalogTypeKey: CatalogTypeKey, entry: CatalogOptionPolicyResp
  * A configured default can only be disabled together with its replacement, which is offered here and sent in the same bulk command.
  * Every decision (permission, availability, counts, emptiness, required fields) is the server's; the card only presents it.
  */
-export function CataloguePolicyCard({ catalogTypeKey, title, description, filter = {}, filterControl, filterPrompt, entryContext, preview, notices }: CataloguePolicyCardProps) {
+export function CataloguePolicyCard({ catalogTypeKey, title, description, filter = {}, filterControl, filterPrompt, entryContext, preview, notices, groupOf, onEntries }: CataloguePolicyCardProps) {
   const api = useCatalogueApi();
   const sharedApi = useApi();
   const t = useText();
@@ -79,6 +86,13 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
   const [serverAskedForReplacement, setServerAskedForReplacement] = useState(false);
   const [applied, setApplied] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // The head revision the unapplied changes were chosen at (review M-4): they are sent with it, and dropped with a notice when the
+  // card shows another revision (after a refresh, a search or a filter change), so changes chosen at N are never sent as of N+1.
+  const [draftRevision, setDraftRevision] = useState<number | null>(null);
+  const [draftDropped, setDraftDropped] = useState(false);
+  const [focusTarget, setFocusTarget] = useState<"heading" | "applied" | null>(null);
+  const headingRef = useRef<HTMLSpanElement>(null);
+  const appliedRef = useRef<HTMLDivElement>(null);
   const idempotency = useRef<{ payload: string; key: string; reusable: boolean } | null>(null);
 
   const enabled = filterPrompt === undefined;
@@ -90,11 +104,14 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
     enabled,
   });
 
-  const pages = policies.data?.pages ?? [];
+  const pages = useMemo(() => policies.data?.pages ?? [], [policies.data]);
   const first = pages[0];
   const revision = first ? Number(first.policyRevision) : null;
   const revisionDrift = pages.some((page) => Number(page.policyRevision) !== revision);
   const entries = useMemo(() => pages.flatMap((page) => page.policies), [pages]);
+  useEffect(() => {
+    onEntries?.(entries);
+  }, [entries, onEntries]);
 
   const pending = [...draft.values()].filter((d) => d.enabled !== d.entry.isOptionEnabled);
   const disablesDefault = catalogTypeKey !== "FIELD_OPTION" && pending.some((d) => !d.enabled && d.entry.isDefault);
@@ -102,11 +119,38 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
   const effectiveEnabled = (entry: CatalogOptionPolicyResponse) => draft.get(entry.catalogOptionId)?.enabled ?? entry.isOptionEnabled;
   const replacementCandidates = entries.filter((e) => e.isGloballyActive && effectiveEnabled(e) && !e.isDefault);
 
-  // The ORGANIZATION_DEFAULTS head revision, needed only when a default is replaced in the same command (multi-head CAS, M6).
-  const settings = useQuery({ queryKey: ["organization", "settings"], queryFn: () => sharedApi.regional.settings().then((r) => r.result), enabled: needsReplacement });
+  // The ORGANIZATION_DEFAULTS head revision, needed only when a default is replaced in the same command (multi-head CAS, M6). A
+  // replacement is never sent without it (review M-5).
+  const settings = useQuery({ queryKey: ["organization", organization, "settings"], queryFn: ({ signal }) => sharedApi.regional.settings(signal).then((r) => r.result), enabled: needsReplacement });
+  const defaultsHead = settings.data?.headRevisions?.[ORGANIZATION_DEFAULTS_HEAD];
+  const defaultsRevision = defaultsHead === undefined || defaultsHead === null || !Number.isFinite(Number(defaultsHead)) ? null : Number(defaultsHead);
+  const defaultsUnknown = needsReplacement && defaultsRevision === null;
+
+  useEffect(() => {
+    if (draftRevision !== null && revision !== null && revision !== draftRevision) {
+      setDraft(new Map());
+      setSelected(new Map());
+      setDraftRevision(null);
+      setServerAskedForReplacement(false);
+      setReplacementId(undefined);
+      setDraftDropped(true);
+    }
+  }, [revision, draftRevision]);
+
+  useEffect(() => {
+    if (focusTarget === "heading") {
+      headingRef.current?.focus();
+    } else if (focusTarget === "applied") {
+      appliedRef.current?.focus();
+    }
+    if (focusTarget) {
+      setFocusTarget(null);
+    }
+  }, [focusTarget]);
 
   const resetChanges = () => {
     setDraft(new Map());
+    setDraftRevision(null);
     setSelected(new Map());
     setReason("");
     setReasonMissing(false);
@@ -117,32 +161,37 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
 
   const apply = useMutation({
     mutationFn: async () => {
-      if (revision === null) {
+      const chosenAt = draftRevision ?? revision;
+      if (chosenAt === null) {
         throw new Error("no revision");
       }
       const replacement = needsReplacement ? entries.find((e) => e.catalogOptionId === replacementId) : undefined;
       if (replacement) {
-        const defaultsRevision = settings.data?.headRevisions?.[ORGANIZATION_DEFAULTS_HEAD];
+        if (defaultsRevision === null) {
+          throw new Error("ORGANIZATION_DEFAULTS head revision unknown");
+        }
         const request: CatalogPolicyBulkUpdateRequest = {
           changes: pending.map((d) => ({ catalogTypeKey, entryId: d.entry.catalogOptionId, isOptionEnabled: d.enabled })),
           reasonText: reason.trim(),
-          expectedHeadRevisions: { [catalogTypeKey]: revision, ...(defaultsRevision !== undefined ? { [ORGANIZATION_DEFAULTS_HEAD]: Number(defaultsRevision) } : {}) },
+          expectedHeadRevisions: { [catalogTypeKey]: chosenAt, [ORGANIZATION_DEFAULTS_HEAD]: defaultsRevision },
           defaultReplacements: [{ catalogTypeKey, defaultOptionId: replacement.catalogOptionId, ...(replacement.optionListId ? { optionListId: replacement.optionListId } : {}) }],
         };
         return api.bulkUpdatePolicies(request, keyFor(JSON.stringify(["bulk", request])));
       }
       const request: UpdateCatalogOptionPoliciesRequest = { changes: pending.map((d) => ({ entryId: d.entry.catalogOptionId, isOptionEnabled: d.enabled })), reasonText: reason.trim() };
-      return api.updatePolicies(catalogTypeKey, request, revision, keyFor(JSON.stringify(["put", catalogTypeKey, revision, request])));
+      return api.updatePolicies(catalogTypeKey, request, chosenAt, keyFor(JSON.stringify(["put", catalogTypeKey, chosenAt, request])));
     },
     onSuccess: async () => {
       idempotency.current = null;
       setApplied(pending.length);
       resetChanges();
+      // The review section disappears: focus moves to the confirmation (WCAG 2.4.3, review M-3).
+      setFocusTarget("applied");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["organization", organization, "catalog-policies"] }),
-        // Every picker cache of every feature (staleTime Infinity) holds effective options: they must be read again.
+        // Every picker cache of every feature holds effective options: they must be read again.
         queryClient.invalidateQueries({ queryKey: ["catalog"] }),
-        queryClient.invalidateQueries({ queryKey: ["organization", "settings"] }),
+        queryClient.invalidateQueries({ queryKey: ["organization", organization, "settings"] }),
       ]);
     },
     onError: (error) => {
@@ -166,8 +215,16 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
     return key;
   }
 
-  const setEntry = (entry: CatalogOptionPolicyResponse, value: boolean) => {
+  const startDraft = () => {
     setApplied(null);
+    setDraftDropped(false);
+    if (draftRevision === null) {
+      setDraftRevision(revision);
+    }
+  };
+
+  const setEntry = (entry: CatalogOptionPolicyResponse, value: boolean) => {
+    startDraft();
     setDraft((current) => {
       const next = new Map(current);
       if (value === entry.isOptionEnabled) {
@@ -181,7 +238,7 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
 
   const applyToSelection = (value: boolean) => {
     const applicable = [...selected.values()].filter((entry) => value || !isLocked(catalogTypeKey, entry));
-    setApplied(null);
+    startDraft();
     setDraft((current) => {
       const next = new Map(current);
       for (const entry of applicable) {
@@ -201,7 +258,7 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
     const missingReplacement = needsReplacement && !replacementCandidates.some((e) => e.catalogOptionId === replacementId);
     setReasonMissing(missingReason);
     setReplacementMissing(missingReplacement);
-    if (!missingReason && !missingReplacement && pending.length > 0) {
+    if (!missingReason && !missingReplacement && !defaultsUnknown && pending.length > 0) {
       apply.mutate();
     }
   };
@@ -213,6 +270,30 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
     void queryClient.invalidateQueries({ queryKey: ["organization", organization, "catalog-policies", catalogTypeKey] });
   };
 
+  const renderRow = (entry: CatalogOptionPolicyResponse) => (
+    <PolicyRow
+      key={entry.catalogOptionId}
+      catalogTypeKey={catalogTypeKey}
+      entry={entry}
+      selected={selected.has(entry.catalogOptionId)}
+      onSelectedChange={(value) =>
+        setSelected((current) => {
+          const next = new Map(current);
+          if (value) {
+            next.set(entry.catalogOptionId, entry);
+          } else {
+            next.delete(entry.catalogOptionId);
+          }
+          return next;
+        })
+      }
+      desired={effectiveEnabled(entry)}
+      onToggle={() => setEntry(entry, !effectiveEnabled(entry))}
+      approximate={first?.impactCountsAreApproximate === true}
+      context={entryContext?.(entry)}
+    />
+  );
+
   const refreshButton = (
     <Button size="sm" variant="ghost" icon={ActionIcons.refresh} busy={policies.isFetching && !policies.isFetchingNextPage} aria-label={t("organizations.catalogs.card.refresh", { title: cardTitle })} onClick={() => void policies.refetch()} disabled={!enabled}>
       {t("organizations.catalogs.card.refreshShort")}
@@ -220,7 +301,15 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
   );
 
   return (
-    <Card title={<span id={headingId}>{cardTitle}</span>} aria-labelledby={headingId} actions={refreshButton}>
+    <Card
+      title={
+        <span id={headingId} ref={headingRef} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-focus">
+          {cardTitle}
+        </span>
+      }
+      aria-labelledby={headingId}
+      actions={refreshButton}
+    >
       <div className="flex min-w-0 flex-col gap-4" data-testid={`catalog-card-${catalogTypeKey}`}>
         <p className="m-0 text-sm text-muted">{description}</p>
         {filterControl}
@@ -247,6 +336,11 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
         ) : (
           <>
             <TextInput type="search" label={t("organizations.catalogs.card.search", { title: cardTitle })} value={search} onChange={(event) => setSearch(event.target.value)} autoComplete="off" />
+            {draftDropped ? (
+              <StatusMessage tone="warning" title={t("organizations.catalogs.card.draftDroppedTitle")}>
+                <p className="m-0">{t("organizations.catalogs.card.draftDroppedBody")}</p>
+              </StatusMessage>
+            ) : null}
             {revisionDrift ? (
               <StatusMessage tone="warning" title={t("organizations.catalogs.card.driftTitle")} actions={<Button size="sm" variant="secondary" onClick={reload}>{t("organizations.catalogs.write.reload")}</Button>}>
                 <p className="m-0">{t("organizations.catalogs.card.driftBody")}</p>
@@ -282,29 +376,14 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
                   <span aria-live="polite">{announcement}</span>
                 </VisuallyHidden>
                 <ul className="m-0 flex list-none flex-col divide-y divide-border p-0" aria-label={t("organizations.catalogs.card.listLabel", { title: cardTitle })}>
-                  {entries.map((entry) => (
-                    <PolicyRow
-                      key={entry.catalogOptionId}
-                      catalogTypeKey={catalogTypeKey}
-                      entry={entry}
-                      selected={selected.has(entry.catalogOptionId)}
-                      onSelectedChange={(value) =>
-                        setSelected((current) => {
-                          const next = new Map(current);
-                          if (value) {
-                            next.set(entry.catalogOptionId, entry);
-                          } else {
-                            next.delete(entry.catalogOptionId);
-                          }
-                          return next;
-                        })
-                      }
-                      desired={effectiveEnabled(entry)}
-                      onToggle={() => setEntry(entry, !effectiveEnabled(entry))}
-                      approximate={first?.impactCountsAreApproximate === true}
-                      context={entryContext?.(entry)}
-                    />
-                  ))}
+                  {groupOf
+                    ? groupRuns(entries, groupOf).map((run) => (
+                        <li key={run.key} className="py-2" data-testid="catalog-group">
+                          <h3 className="m-0 text-base font-semibold">{run.heading}</h3>
+                          <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">{run.entries.map(renderRow)}</ul>
+                        </li>
+                      ))
+                    : entries.map(renderRow)}
                 </ul>
                 {policies.hasNextPage ? (
                   <div>
@@ -315,7 +394,11 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
                 ) : null}
               </>
             )}
-            {applied !== null ? <StatusMessage tone="success" title={t("organizations.catalogs.write.applied", { count: applied })} /> : null}
+            {applied !== null ? (
+              <div ref={appliedRef} tabIndex={-1} className="outline-none" data-testid="catalog-applied">
+                <StatusMessage tone="success" title={t("organizations.catalogs.write.applied", { count: applied })} />
+              </div>
+            ) : null}
             {pending.length > 0 || needsReplacement ? (
               <section className="flex flex-col gap-3 rounded-control border border-border p-3" aria-labelledby={`${headingId}-review`}>
                 <h3 id={`${headingId}-review`} className="m-0 text-base font-semibold">
@@ -352,15 +435,26 @@ export function CataloguePolicyCard({ catalogTypeKey, title, description, filter
                     setReasonMissing(false);
                   }}
                 />
+                {defaultsUnknown && settings.isError ? <ErrorPanel error={settings.error} onRetry={() => void settings.refetch()} /> : null}
+                {defaultsUnknown && !settings.isFetching ? (
+                  <StatusMessage tone="warning" title={t("organizations.catalogs.review.defaultsUnknownTitle")}>
+                    <p className="m-0">{t("organizations.catalogs.review.defaultsUnknownBody")}</p>
+                  </StatusMessage>
+                ) : null}
                 {apply.isError ? <CatalogWriteProblem error={apply.error} onReload={reload} onRetry={submit} /> : null}
                 <div className="flex flex-wrap gap-2">
-                  <Button busy={apply.isPending || (needsReplacement && settings.isFetching)} disabled={pending.length === 0} onClick={submit}>
+                  <Button busy={apply.isPending || (needsReplacement && settings.isFetching)} disabled={pending.length === 0 || (defaultsUnknown && !settings.isFetching)} onClick={submit}>
                     {t("organizations.catalogs.review.apply", { count: pending.length })}
                   </Button>
-                  <Button variant="secondary" onClick={() => {
-                    resetChanges();
-                    apply.reset();
-                  }}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      resetChanges();
+                      apply.reset();
+                      // The review section disappears: focus returns to the card heading (WCAG 2.4.3, review M-3).
+                      setFocusTarget("heading");
+                    }}
+                  >
                     {t("organizations.catalogs.review.discard")}
                   </Button>
                 </div>
@@ -424,4 +518,19 @@ function PolicyRow({ catalogTypeKey, entry, selected, onSelectedChange, desired,
       </Button>
     </li>
   );
+}
+
+/** Consecutive entries of the same group, in the server's order (no entry moves). */
+function groupRuns(entries: CatalogOptionPolicyResponse[], groupOf: (entry: CatalogOptionPolicyResponse) => { key: string; heading: ReactNode }) {
+  const runs: { key: string; heading: ReactNode; entries: CatalogOptionPolicyResponse[] }[] = [];
+  for (const entry of entries) {
+    const group = groupOf(entry);
+    const last = runs[runs.length - 1];
+    if (last && last.key.startsWith(`${group.key}#`)) {
+      last.entries.push(entry);
+    } else {
+      runs.push({ key: `${group.key}#${runs.length}`, heading: group.heading, entries: [entry] });
+    }
+  }
+  return runs;
 }

@@ -454,7 +454,7 @@
       "time_zone_sort_order": 118,
       "names": {
         "en": "Knox",
-        "fr": "Knox [Indiana]"
+        "fr": "Knox (Indiana)"
       }
     },
     {
@@ -462,7 +462,7 @@
       "time_zone_sort_order": 119,
       "names": {
         "en": "Marengo",
-        "fr": "Marengo [Indiana]"
+        "fr": "Marengo (Indiana)"
       }
     },
     {
@@ -470,7 +470,7 @@
       "time_zone_sort_order": 120,
       "names": {
         "en": "Petersburg",
-        "fr": "Petersburg [Indiana]"
+        "fr": "Petersburg (Indiana)"
       }
     },
     {
@@ -478,7 +478,7 @@
       "time_zone_sort_order": 121,
       "names": {
         "en": "Tell City",
-        "fr": "Tell City [Indiana]"
+        "fr": "Tell City (Indiana)"
       }
     },
     {
@@ -486,7 +486,7 @@
       "time_zone_sort_order": 122,
       "names": {
         "en": "Vevay",
-        "fr": "Vevay [Indiana]"
+        "fr": "Vevay (Indiana)"
       }
     },
     {
@@ -494,7 +494,7 @@
       "time_zone_sort_order": 123,
       "names": {
         "en": "Vincennes",
-        "fr": "Vincennes [Indiana]"
+        "fr": "Vincennes (Indiana)"
       }
     },
     {
@@ -502,7 +502,7 @@
       "time_zone_sort_order": 124,
       "names": {
         "en": "Winamac",
-        "fr": "Winamac [Indiana]"
+        "fr": "Winamac (Indiana)"
       }
     },
     {
@@ -526,7 +526,7 @@
       "time_zone_sort_order": 127,
       "names": {
         "en": "Monticello",
-        "fr": "Monticello [Kentucky]"
+        "fr": "Monticello (Kentucky)"
       }
     },
     {
@@ -598,7 +598,7 @@
       "time_zone_sort_order": 136,
       "names": {
         "en": "Bahia Banderas",
-        "fr": "Bahia de Banderas"
+        "fr": "Bahía de Banderas"
       }
     },
     {
@@ -606,7 +606,7 @@
       "time_zone_sort_order": 137,
       "names": {
         "en": "Ciudad Juarez",
-        "fr": "Ciudad Juarez"
+        "fr": "Ciudad Juárez"
       }
     },
     {
@@ -630,7 +630,7 @@
       "time_zone_sort_order": 140,
       "names": {
         "en": "Mazatlan",
-        "fr": "Mazatlan"
+        "fr": "Mazatlán"
       }
     },
     {
@@ -638,7 +638,7 @@
       "time_zone_sort_order": 141,
       "names": {
         "en": "Merida",
-        "fr": "Merida"
+        "fr": "Mérida"
       }
     },
     {
@@ -654,7 +654,7 @@
       "time_zone_sort_order": 143,
       "names": {
         "en": "Busingen",
-        "fr": "Busingen"
+        "fr": "Büsingen"
       }
     },
     {
@@ -718,7 +718,7 @@
       "time_zone_sort_order": 151,
       "names": {
         "en": "Tirane",
-        "fr": "Tirane"
+        "fr": "Tirana"
       }
     },
     {
@@ -806,7 +806,7 @@
       "time_zone_sort_order": 162,
       "names": {
         "en": "Cordoba",
-        "fr": "Cordoba"
+        "fr": "Córdoba"
       }
     },
     {
@@ -838,7 +838,7 @@
       "time_zone_sort_order": 166,
       "names": {
         "en": "Rio Gallegos",
-        "fr": "Rio Gallegos"
+        "fr": "Río Gallegos"
       }
     },
     {
@@ -870,7 +870,7 @@
       "time_zone_sort_order": 170,
       "names": {
         "en": "Tucuman",
-        "fr": "Tucuman"
+        "fr": "Tucumán"
       }
     },
     {
@@ -894,7 +894,7 @@
       "time_zone_sort_order": 173,
       "names": {
         "en": "Macquarie Island",
-        "fr": "Macquarie"
+        "fr": "Île Macquarie"
       }
     },
     {
@@ -958,7 +958,7 @@
       "time_zone_sort_order": 181,
       "names": {
         "en": "Lord Howe Island",
-        "fr": "Lord Howe"
+        "fr": "Île Lord Howe"
       }
     },
     {
@@ -1038,7 +1038,7 @@
       "time_zone_sort_order": 191,
       "names": {
         "en": "Araguaina",
-        "fr": "Araguaina"
+        "fr": "Araguaína"
       }
     },
     {
@@ -1054,7 +1054,7 @@
       "time_zone_sort_order": 193,
       "names": {
         "en": "Belem",
-        "fr": "Belem"
+        "fr": "Belém"
       }
     },
     {
@@ -1078,7 +1078,7 @@
       "time_zone_sort_order": 196,
       "names": {
         "en": "Cuiaba",
-        "fr": "Cuiaba"
+        "fr": "Cuiabá"
       }
     },
     {
@@ -1086,7 +1086,7 @@
       "time_zone_sort_order": 197,
       "names": {
         "en": "Eirunepe",
-        "fr": "Eirunepe"
+        "fr": "Eirunepé"
       }
     },
     {
@@ -1102,7 +1102,7 @@
       "time_zone_sort_order": 199,
       "names": {
         "en": "Maceio",
-        "fr": "Maceio"
+        "fr": "Maceió"
       }
     },
     {
@@ -1110,7 +1110,7 @@
       "time_zone_sort_order": 200,
       "names": {
         "en": "Manaus",
-        "fr": "Manaos"
+        "fr": "Manaus"
       }
     },
     {
@@ -1150,7 +1150,7 @@
       "time_zone_sort_order": 205,
       "names": {
         "en": "Santarem",
-        "fr": "Santarem"
+        "fr": "Santarém"
       }
     },
     {
@@ -1158,7 +1158,7 @@
       "time_zone_sort_order": 206,
       "names": {
         "en": "Sao Paulo",
-        "fr": "Sao Paulo"
+        "fr": "São Paulo"
       }
     },
     {
@@ -1254,7 +1254,7 @@
       "time_zone_sort_order": 218,
       "names": {
         "en": "Bogota",
-        "fr": "Bogota"
+        "fr": "Bogotá"
       }
     },
     {
@@ -1334,7 +1334,7 @@
       "time_zone_sort_order": 228,
       "names": {
         "en": "Galápagos Islands",
-        "fr": "Galapagos"
+        "fr": "Îles Galápagos"
       }
     },
     {
@@ -1390,7 +1390,7 @@
       "time_zone_sort_order": 235,
       "names": {
         "en": "Faroe",
-        "fr": "Faroe"
+        "fr": "Féroé"
       }
     },
     {
@@ -1574,7 +1574,7 @@
       "time_zone_sort_order": 258,
       "names": {
         "en": "Kolkata",
-        "fr": "Kolkata"
+        "fr": "Calcutta"
       }
     },
     {
@@ -1582,7 +1582,7 @@
       "time_zone_sort_order": 259,
       "names": {
         "en": "Chagos Archipelago",
-        "fr": "Chagos"
+        "fr": "Archipel des Chagos"
       }
     },
     {
@@ -1686,7 +1686,7 @@
       "time_zone_sort_order": 272,
       "names": {
         "en": "Almaty",
-        "fr": "Alma Ata"
+        "fr": "Almaty"
       }
     },
     {
@@ -1702,7 +1702,7 @@
       "time_zone_sort_order": 274,
       "names": {
         "en": "Aqtobe",
-        "fr": "Aktioubinsk"
+        "fr": "Aktobe"
       }
     },
     {
@@ -1718,7 +1718,7 @@
       "time_zone_sort_order": 276,
       "names": {
         "en": "Oral",
-        "fr": "Ouralsk"
+        "fr": "Oral"
       }
     },
     {
@@ -1734,7 +1734,7 @@
       "time_zone_sort_order": 278,
       "names": {
         "en": "Kyzylorda",
-        "fr": "Kzyl Orda"
+        "fr": "Kyzylorda"
       }
     },
     {
@@ -1806,7 +1806,7 @@
       "time_zone_sort_order": 287,
       "names": {
         "en": "Kwajalein Atoll",
-        "fr": "Kwajalein"
+        "fr": "Atoll de Kwajalein"
       }
     },
     {
@@ -1814,7 +1814,7 @@
       "time_zone_sort_order": 288,
       "names": {
         "en": "Yangon",
-        "fr": "Yangon"
+        "fr": "Rangoun"
       }
     },
     {
@@ -1838,7 +1838,7 @@
       "time_zone_sort_order": 291,
       "names": {
         "en": "Macau",
-        "fr": "Macau"
+        "fr": "Macao"
       }
     },
     {
@@ -1902,7 +1902,7 @@
       "time_zone_sort_order": 299,
       "names": {
         "en": "Noumea",
-        "fr": "Noumea"
+        "fr": "Nouméa"
       }
     },
     {
@@ -1910,7 +1910,7 @@
       "time_zone_sort_order": 300,
       "names": {
         "en": "Norfolk Island",
-        "fr": "Norfolk"
+        "fr": "Île Norfolk"
       }
     },
     {
@@ -1934,7 +1934,7 @@
       "time_zone_sort_order": 303,
       "names": {
         "en": "Kathmandu",
-        "fr": "Kathmandu"
+        "fr": "Katmandou"
       }
     },
     {
@@ -1966,7 +1966,7 @@
       "time_zone_sort_order": 307,
       "names": {
         "en": "Chatham Islands",
-        "fr": "Chatham"
+        "fr": "Îles Chatham"
       }
     },
     {
@@ -1998,7 +1998,7 @@
       "time_zone_sort_order": 311,
       "names": {
         "en": "Marquesas Islands",
-        "fr": "Marquises"
+        "fr": "Îles Marquises"
       }
     },
     {
@@ -2054,7 +2054,7 @@
       "time_zone_sort_order": 318,
       "names": {
         "en": "Pitcairn Islands",
-        "fr": "Pitcairn"
+        "fr": "Îles Pitcairn"
       }
     },
     {
@@ -2094,7 +2094,7 @@
       "time_zone_sort_order": 323,
       "names": {
         "en": "Asuncion",
-        "fr": "Asuncion"
+        "fr": "Asunción"
       }
     },
     {
@@ -2390,7 +2390,7 @@
       "time_zone_sort_order": 360,
       "names": {
         "en": "Sao Tome",
-        "fr": "Sao Tome"
+        "fr": "São Tomé"
       }
     },
     {
@@ -2422,7 +2422,7 @@
       "time_zone_sort_order": 364,
       "names": {
         "en": "Ndjamena",
-        "fr": "Ndjamena"
+        "fr": "N'Djamena"
       }
     },
     {
@@ -2542,7 +2542,7 @@
       "time_zone_sort_order": 379,
       "names": {
         "en": "Ho Chi Minh",
-        "fr": "Ho Chi Minh"
+        "fr": "Hô-Chi-Minh-Ville"
       }
     },
     {

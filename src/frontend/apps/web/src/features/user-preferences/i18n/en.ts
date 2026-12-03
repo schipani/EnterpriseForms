@@ -92,4 +92,6 @@ export const en = {
   "userPreferences.availability.pending": "Your organization is applying a change to the available options. Try again in a moment.",
   "userPreferences.availability.retry": "Try again",
   "userPreferences.availability.storedValue": "Saved choice",
+  "userPreferences.availability.otherPage": "Your organization has disabled the {setting} you chose on another page. Every save includes it, so nothing can be saved here until you replace it there.",
+  "userPreferences.availability.otherPageLink": "Open {page}",
 } as const satisfies Catalog;

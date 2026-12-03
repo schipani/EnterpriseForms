@@ -288,6 +288,76 @@ regions = [{"region_code": r, "legacy_region_code": l, "display_sort_order": o,
 zones = [{"iana_time_zone_id": i, "time_zone_sort_order": o, "names": {"en": en, "fr": nfc(fr)}} for i, en, fr, _, o in ALL_ZONES]
 
 
+# ---- C-233 AI French review overrides (NOT CLDR) ------------------------------------------------------------------------------
+# Reviewed French (Canada) names that replace the generated or hand-written value: (key, value before review, reviewed value).
+# Applied last; the generator asserts the "before" value so a change of inputs is noticed. Source: the C-233 AI linguistic review
+# (refdata_applied.json), 55 names: 49 time zones, 6 date-format presets.
+FR_REVIEW_ZONES = [
+    ("America/Indiana/Knox", "Knox [Indiana]", "Knox (Indiana)"),
+    ("America/Indiana/Marengo", "Marengo [Indiana]", "Marengo (Indiana)"),
+    ("America/Indiana/Petersburg", "Petersburg [Indiana]", "Petersburg (Indiana)"),
+    ("America/Indiana/Tell_City", "Tell City [Indiana]", "Tell City (Indiana)"),
+    ("America/Indiana/Vevay", "Vevay [Indiana]", "Vevay (Indiana)"),
+    ("America/Indiana/Vincennes", "Vincennes [Indiana]", "Vincennes (Indiana)"),
+    ("America/Indiana/Winamac", "Winamac [Indiana]", "Winamac (Indiana)"),
+    ("America/Kentucky/Monticello", "Monticello [Kentucky]", "Monticello (Kentucky)"),
+    ("America/Bahia_Banderas", "Bahia de Banderas", "Bahía de Banderas"),
+    ("America/Ciudad_Juarez", "Ciudad Juarez", "Ciudad Juárez"),
+    ("America/Mazatlan", "Mazatlan", "Mazatlán"),
+    ("America/Merida", "Merida", "Mérida"),
+    ("Europe/Busingen", "Busingen", "Büsingen"),
+    ("Europe/Tirane", "Tirane", "Tirana"),
+    ("America/Argentina/Cordoba", "Cordoba", "Córdoba"),
+    ("America/Argentina/Rio_Gallegos", "Rio Gallegos", "Río Gallegos"),
+    ("America/Argentina/Tucuman", "Tucuman", "Tucumán"),
+    ("Antarctica/Macquarie", "Macquarie", "Île Macquarie"),
+    ("Australia/Lord_Howe", "Lord Howe", "Île Lord Howe"),
+    ("America/Araguaina", "Araguaina", "Araguaína"),
+    ("America/Belem", "Belem", "Belém"),
+    ("America/Cuiaba", "Cuiaba", "Cuiabá"),
+    ("America/Eirunepe", "Eirunepe", "Eirunepé"),
+    ("America/Maceio", "Maceio", "Maceió"),
+    ("America/Manaus", "Manaos", "Manaus"),
+    ("America/Santarem", "Santarem", "Santarém"),
+    ("America/Sao_Paulo", "Sao Paulo", "São Paulo"),
+    ("America/Bogota", "Bogota", "Bogotá"),
+    ("Pacific/Galapagos", "Galapagos", "Îles Galápagos"),
+    ("Atlantic/Faroe", "Faroe", "Féroé"),
+    ("Asia/Kolkata", "Kolkata", "Calcutta"),
+    ("Indian/Chagos", "Chagos", "Archipel des Chagos"),
+    ("Asia/Almaty", "Alma Ata", "Almaty"),
+    ("Asia/Aqtobe", "Aktioubinsk", "Aktobe"),
+    ("Asia/Oral", "Ouralsk", "Oral"),
+    ("Asia/Qyzylorda", "Kzyl Orda", "Kyzylorda"),
+    ("Pacific/Kwajalein", "Kwajalein", "Atoll de Kwajalein"),
+    ("Asia/Yangon", "Yangon", "Rangoun"),
+    ("Asia/Macau", "Macau", "Macao"),
+    ("Pacific/Noumea", "Noumea", "Nouméa"),
+    ("Pacific/Norfolk", "Norfolk", "Île Norfolk"),
+    ("Asia/Kathmandu", "Kathmandu", "Katmandou"),
+    ("Pacific/Chatham", "Chatham", "Îles Chatham"),
+    ("Pacific/Marquesas", "Marquises", "Îles Marquises"),
+    ("Pacific/Pitcairn", "Pitcairn", "Îles Pitcairn"),
+    ("America/Asuncion", "Asuncion", "Asunción"),
+    ("Africa/Sao_Tome", "Sao Tome", "São Tomé"),
+    ("Africa/Ndjamena", "Ndjamena", "N'Djamena"),
+    ("Asia/Ho_Chi_Minh", "Ho Chi Minh", "Hô-Chi-Minh-Ville"),
+]
+FR_REVIEW_DATE_PRESETS = [
+    ("iso-24h", "2026-11-03, format 24 heures", "2026-11-03, horloge de 24 heures"),
+    ("iso-12h", "2026-11-03, format 12 heures", "2026-11-03, horloge de 12 heures"),
+    ("dmy-24h", "03/11/2026, format 24 heures", "03/11/2026, horloge de 24 heures"),
+    ("mdy-12h", "11/03/2026, format 12 heures", "11/03/2026, horloge de 12 heures"),
+    ("dmy-text-24h", "03 nov. 2026, format 24 heures", "03 Nov 2026, horloge de 24 heures"),
+    ("mdy-text-12h", "3 nov. 2026, format 12 heures", "Nov 3, 2026, horloge de 12 heures"),
+]
+for _rows, _key, _overrides in ((zones, "iana_time_zone_id", FR_REVIEW_ZONES), (date_presets, "date_format_preset_key", FR_REVIEW_DATE_PRESETS)):
+    _by = {r[_key]: r for r in _rows}
+    for _k, _before, _after in _overrides:
+        assert _by[_k]["names"]["fr"] == _before, (_k, _by[_k]["names"]["fr"])
+        _by[_k]["names"]["fr"] = nfc(_after)
+
+
 def dump(name, rows):
     doc = {"catalog_version": CATALOG_VERSION, "rows": rows}
     with open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n") as f:
