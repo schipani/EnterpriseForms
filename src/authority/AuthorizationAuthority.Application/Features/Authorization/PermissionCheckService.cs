@@ -20,7 +20,23 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
         return decisions[0];
     }
 
-    public async Task<IReadOnlyList<PermissionDecision>> CheckBatchAsync(VerifiedActor actor, IReadOnlyList<PermissionCheckRequest> requests, Guid correlationId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The permission decisions of 1..250 checks. Phase C15: a content action (<see cref="RecordChallenges.RecordChallengeGate.IsGatedAction"/>)
+    /// that SpiceDB allowed is then denied with <c>RECORD_CHALLENGE_REQUIRED</c> when its record has an enabled access challenge and the
+    /// caller holds no valid unlock in the session named by the actor's delegated session digest. A denied permission is never
+    /// re-labelled, so challenge state is never revealed to an unauthorized caller.
+    /// </summary>
+    public Task<IReadOnlyList<PermissionDecision>> CheckBatchAsync(VerifiedActor actor, IReadOnlyList<PermissionCheckRequest> requests, Guid correlationId, CancellationToken cancellationToken) =>
+        CheckBatchCoreAsync(actor, requests, applyChallengeGate: true, correlationId, cancellationToken);
+
+    /// <summary>
+    /// Phase C15: the plain permission decisions without the record challenge gate, for the challenge service itself (verifying a
+    /// passphrase needs the caller's own access to the record first; the gate would otherwise deny exactly that access).
+    /// </summary>
+    internal Task<IReadOnlyList<PermissionDecision>> CheckBatchWithoutChallengeGateAsync(VerifiedActor actor, IReadOnlyList<PermissionCheckRequest> requests, Guid correlationId, CancellationToken cancellationToken) =>
+        CheckBatchCoreAsync(actor, requests, applyChallengeGate: false, correlationId, cancellationToken);
+
+    private async Task<IReadOnlyList<PermissionDecision>> CheckBatchCoreAsync(VerifiedActor actor, IReadOnlyList<PermissionCheckRequest> requests, bool applyChallengeGate, Guid correlationId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(requests);
         if (requests.Count is 0 or > 250)
@@ -96,10 +112,56 @@ public sealed class PermissionCheckService(IAuthorityStore store, ProjectionInte
                     correlationId));
             }
 
+            if (applyChallengeGate)
+            {
+                await ApplyChallengeGateAsync(scope, state, bound, requests, decisions, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
+            }
+
             return decisions;
         }
 
         throw AuthorityException.NotReady("authorization state moved during check");
+    }
+
+    /// <summary>
+    /// Phase C15: re-decides every allowed content action whose record (the record itself, or the record an item belongs to, from the
+    /// Authority's item identity registry) is challenged and not unlocked. An item whose record cannot be resolved is denied (fail closed).
+    /// </summary>
+    private static async Task ApplyChallengeGateAsync(IAuthorityScope scope, OrganizationAuthorizationState state, BoundActor bound, IReadOnlyList<PermissionCheckRequest> requests,
+        List<PermissionDecision> decisions, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var gated = Enumerable.Range(0, requests.Count)
+            .Where(i => decisions[i].Allowed && RecordChallenges.RecordChallengeGate.IsGatedAction(requests[i].Resource.ResourceKind, requests[i].RequestedAction))
+            .ToList();
+        if (gated.Count == 0)
+        {
+            return;
+        }
+
+        var itemIds = gated.Where(i => requests[i].Resource.ResourceKind != ResourceKind.FormRecord).Select(i => requests[i].Resource.ResourceId).Distinct().ToList();
+        var itemRecords = itemIds.Count == 0 ? new Dictionary<Guid, Guid>()
+            : (await scope.FindItemIdentitiesAsync(itemIds, cancellationToken).ConfigureAwait(false))
+                .Where(identity => identity.OrganizationId == state.OrganizationId)
+                .ToDictionary(identity => identity.ManifestItemId, identity => identity.FormRecordId);
+        var recordOf = new Dictionary<int, Guid?>();
+        foreach (var i in gated)
+        {
+            var resource = requests[i].Resource;
+            recordOf[i] = resource.ResourceKind == ResourceKind.FormRecord ? resource.ResourceId : itemRecords.TryGetValue(resource.ResourceId, out var record) ? record : null;
+        }
+
+        var locked = await RecordChallenges.RecordChallengeGate.LockedRecordsForActorAsync(scope, state, bound, recordOf.Values.OfType<Guid>().Distinct().ToList(), now, cancellationToken).ConfigureAwait(false);
+        foreach (var i in gated)
+        {
+            if (recordOf[i] is not { } record)
+            {
+                decisions[i] = decisions[i] with { Allowed = false, DenialReasonCode = AuthorityErrorCodes.ResourceNotRegistered };
+            }
+            else if (locked.Contains(record))
+            {
+                decisions[i] = decisions[i] with { Allowed = false, DenialReasonCode = RecordChallenges.RecordChallengeGate.ChallengeRequired };
+            }
+        }
     }
 
     /// <summary>

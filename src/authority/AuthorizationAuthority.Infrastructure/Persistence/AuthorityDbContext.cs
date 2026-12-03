@@ -174,6 +174,13 @@ public sealed class AuthorityDbContext(DbContextOptions<AuthorityDbContext> opti
 
     public DbSet<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision> OrganizationCatalogHeadRevisions => Set<AuthorizationAuthority.Domain.Features.OrganizationCatalogs.OrganizationCatalogHeadRevision>();
 
+    /// <summary>Phase C15: Authority-held record access challenges, their unlocks and the durable attempt counters (evidence, never security commands).</summary>
+    public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge> RecordAccessChallenges => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessChallenge>();
+
+    public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock> RecordAccessUnlocks => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordAccessUnlock>();
+
+    public DbSet<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt> RecordChallengeAttempts => Set<AuthorizationAuthority.Domain.Features.RecordChallenges.RecordChallengeAttempt>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

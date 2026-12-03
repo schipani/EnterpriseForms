@@ -39,6 +39,9 @@ public static class AuthorityRuntimeGrants
         // Phase C14b: catalogue heads (revision, registered digest, pending pointer and state are updates) and commands (resolution
         // stamps are updates), guarded by triggers; never deleted by the runtime.
         "organization_catalog_heads", "organization_catalog_commands",
+        // Phase C15: record access challenges (enable, rotate, disable are updates), unlocks (revocation is an update) and attempt
+        // counters (updated in place); never deleted by the runtime.
+        "record_access_challenges", "record_access_unlocks", "record_challenge_attempts",
     ];
 
     /// <summary>

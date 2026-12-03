@@ -2551,6 +2551,173 @@
         }
       }
     },
+    "/internal/v1/records/{formRecordId}/challenge": {
+      "get": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15: the record's challenge state (enabled, type, policy version, unlock lifetime), whether the caller may manage it, and the caller's own unlock expiry and lockout in the presented session. Requires discover (concealment 404 otherwise).",
+        "operationId": "GetRecordChallengeState",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/records/{formRecordId}/challenge/configure": {
+      "post": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15: Enable, Rotate or Disable the record's passphrase challenge (record owner or owning-team member, step-up, Idempotency-Key). Increments the policy version and revokes every unlock. 422 RECORD_CHALLENGE_SECRET_INVALID, 409 RECORD_CHALLENGE_VERSION_CONFLICT.",
+        "operationId": "ConfigureRecordChallenge",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureRecordChallengeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/records/{formRecordId}/challenge/verify": {
+      "post": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15: verifies the passphrase after the caller's own access to the record (concealment 404 otherwise) and issues an unlock bound to the user, the live session, the policy version and the authorization revision. Generic 403 RECORD_CHALLENGE_FAILED; 429 RECORD_CHALLENGE_LOCKED with Retry-After.",
+        "operationId": "VerifyRecordChallenge",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRecordChallengeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordUnlockResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/records/{formRecordId}/challenge/revoke-unlocks": {
+      "post": {
+        "tags": [
+          "RecordChallenges"
+        ],
+        "summary": "Phase C15: revokes every live unlock of the record (record owner or owning-team member, step-up).",
+        "operationId": "RevokeRecordUnlocks",
+        "parameters": [
+          {
+            "name": "formRecordId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRecordUnlocksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordChallengeState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/operator/organizations": {
       "post": {
         "tags": [
@@ -5598,6 +5765,52 @@
             "items": {
               "$ref": "#/components/schemas/StagedContentItem"
             }
+          }
+        }
+      },
+      "ConfigureRecordChallengeRequest": {
+        "required": [
+          "organization_id",
+          "challenge_action"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "challenge_action": {
+            "type": "string"
+          },
+          "challenge_secret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unlock_lifetime_minutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expected_challenge_policy_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -14522,6 +14735,69 @@
           }
         }
       },
+      "RecordChallengeState": {
+        "required": [
+          "organization_id",
+          "form_record_id",
+          "is_challenge_enabled",
+          "challenge_type_name",
+          "challenge_policy_version",
+          "unlock_lifetime_minutes",
+          "can_manage_challenge",
+          "caller_unlock_expires_on",
+          "caller_locked_out_until"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "form_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_challenge_enabled": {
+            "type": "boolean"
+          },
+          "challenge_type_name": {
+            "type": "string"
+          },
+          "challenge_policy_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "unlock_lifetime_minutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "can_manage_challenge": {
+            "type": "boolean"
+          },
+          "caller_unlock_expires_on": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "caller_locked_out_until": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "RecordExportersRequest": {
         "required": [
           "organization_id",
@@ -14773,6 +15049,18 @@
           }
         }
       },
+      "RecordUnlockResult": {
+        "required": [
+          "unlock_expires_on"
+        ],
+        "type": "object",
+        "properties": {
+          "unlock_expires_on": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ReferenceListDependency": {
         "required": [
           "parent_option_list_item_id",
@@ -14932,6 +15220,24 @@
           },
           "reason_code": {
             "type": "string"
+          }
+        }
+      },
+      "RevokeRecordUnlocksRequest": {
+        "required": [
+          "organization_id"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "step_up_evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17652,6 +17958,25 @@
           }
         }
       },
+      "VerifyRecordChallengeRequest": {
+        "required": [
+          "organization_id",
+          "challenge_secret"
+        ],
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "challenge_secret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "VerifyRecordProjectionRequest": {
         "required": [
           "organization_id",
@@ -17872,6 +18197,9 @@
     },
     {
       "name": "Operator"
+    },
+    {
+      "name": "RecordChallenges"
     },
     {
       "name": "Platform"

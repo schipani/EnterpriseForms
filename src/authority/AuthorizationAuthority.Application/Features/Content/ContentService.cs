@@ -222,6 +222,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             }
 
             AuthorizeMutations(graph, bound, request.FormRecordId, mutations, replaceable, notLive);
+            // Phase C15: a permitted edit of a challenged record also needs the editor's own unlock in the presented session.
+            await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, request.FormRecordId, decisionInstant, cancellationToken).ConfigureAwait(false);
             // C10 (review D-1): each attachment is the same version with unchanged content or exactly the next version (re-derived at Commit).
             AttachmentVersionRules.Require(
                 parsed.Where(p => p.Kind == ManifestItemKind.Attachment).Select(p => (p.ItemId, p.Document.Column("version_number")?.AsInt32(), AttachmentVersionRules.Fingerprint(p.Document))),
@@ -891,6 +893,9 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false); // concealment-safe
         }
 
+        // Phase C15: history is record content; a challenged record needs the reader's own unlock in the presented session.
+        await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
+
         if (head.ContentHeadQuarantined)
         {
             throw AuthorityException.Quarantined("record content is quarantined");
@@ -1037,11 +1042,13 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                 var readable = !result.Verified ? [] : result.IsCompleteProjection ? result.AuthorizedItems : result.ReadableItems ?? [];
                 results.Add(new BatchVerificationResult(item.FormRecordId, result.Verified, result.FailureReasonCode, result.CommittedContentRevision, result.CommittedOperationId, result.IsCompleteProjection, readable));
             }
-            catch (AuthorityException ex) when (ex.ErrorCode is AuthorityErrorCodes.NotFound or AuthorityErrorCodes.IntegrityQuarantine || (ex.ErrorCode == AuthorityErrorCodes.AuthorityNotReady && ex.NotReadyReason == AuthorityNotReadyReasons.AwaitingArchive) || (ex.ErrorCode == AuthorityErrorCodes.KeyUnavailable && !ex.Retryable))
+            catch (AuthorityException ex) when (ex.ErrorCode is AuthorityErrorCodes.NotFound or AuthorityErrorCodes.IntegrityQuarantine or RecordChallenges.RecordChallengeGate.ChallengeRequired || (ex.ErrorCode == AuthorityErrorCodes.AuthorityNotReady && ex.NotReadyReason == AuthorityNotReadyReasons.AwaitingArchive) || (ex.ErrorCode == AuthorityErrorCodes.KeyUnavailable && !ex.Retryable))
             {
                 var code = ex.ErrorCode switch
                 {
                     AuthorityErrorCodes.NotFound => RecordUnavailable,
+                    // Phase C15: a challenged record without the caller's unlock is a typed per-record result (search callers exclude it).
+                    RecordChallenges.RecordChallengeGate.ChallengeRequired => RecordChallenges.RecordChallengeGate.ChallengeRequired,
                     AuthorityErrorCodes.IntegrityQuarantine => "QUARANTINED",
                     AuthorityErrorCodes.AuthorityNotReady => "AWAITING_ARCHIVE",
                     _ => AuthorityErrorCodes.KeyUnavailable,
@@ -1281,6 +1288,10 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                 throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
             }
         }
+
+        // Phase C15: after the caller's access was established, a challenged record releases nothing (no items, no readable or
+        // downloadable subset) without the caller's own unlock in the presented session.
+        await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
 
         if (head.ContentHeadQuarantined)
         {

@@ -280,6 +280,9 @@ public sealed class AuthorityException(string errorCode, int httpStatusCode, boo
     /// </summary>
     public string? NotReadyReason { get; init; }
 
+    /// <summary>Phase C15: seconds until a refused (429) operation may be retried; sent as the <c>Retry-After</c> response header.</summary>
+    public int? RetryAfterSeconds { get; init; }
+
     public static AuthorityException Forbidden(string? detail = null) => new(AuthorityErrorCodes.Forbidden, 403, false, detail);
 
     public static AuthorityException NotReady(string detail) => new(AuthorityErrorCodes.AuthorityNotReady, 503, true, detail);
