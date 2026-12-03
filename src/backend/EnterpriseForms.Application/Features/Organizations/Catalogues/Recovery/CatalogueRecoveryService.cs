@@ -156,12 +156,8 @@ public sealed class CatalogueRecoveryService(
                     report = await ReconcileCommittedAsync(organizationId, change.OrganizationCatalogChangeId, reference, report, cancellationToken).ConfigureAwait(false);
                     break;
                 case OrganizationCatalogCommandStates.RecoveryBlocked:
-                    await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        await scope.MarkRecoveryBlockedAsync(organizationId, change.OrganizationCatalogChangeId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-                        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-                    }
-
+                    // Blocked at the Authority (for example by an integrity report on its head): mark it and release its rows (AC-02).
+                    await executor.MarkRecoveryBlockedAsync(organizationId, change.OrganizationCatalogChangeId, confirmedByAuthority: true, cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
@@ -190,7 +186,12 @@ public sealed class CatalogueRecoveryService(
                 return report with { Finalized = report.Finalized + 1 };
             }
 
-            await authority.BlockCommandAsync(commandId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCHED_ROWS_UNVERIFIED", observed), cancellationToken).ConfigureAwait(false);
+            var blockedSwitched = await authority.BlockCommandAsync(commandId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCHED_ROWS_UNVERIFIED", observed), cancellationToken).ConfigureAwait(false);
+            if (blockedSwitched.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
+            {
+                await executor.MarkRecoveryBlockedAsync(organizationId, commandId, confirmedByAuthority: true, cancellationToken).ConfigureAwait(false);
+            }
+
             return report with { Blocked = report.Blocked + 1 };
         }
 
@@ -298,6 +299,12 @@ public sealed class CatalogueRecoveryService(
         {
             settledWithoutRecord.TryAdd(commandId, 0);
         }
+        else if (after.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
+        {
+            // AC-02: rows that still reference the command (a record set to Abandoned or Registered by a hostile edit, or rows left behind)
+            // are tombstoned and released, so the operator reconciliation rebuild of the same rows succeeds.
+            await executor.MarkRecoveryBlockedAsync(organizationId, commandId, confirmedByAuthority: true, cancellationToken).ConfigureAwait(false);
+        }
 
         return report with { Blocked = report.Blocked + 1 };
     }
@@ -315,9 +322,7 @@ public sealed class CatalogueRecoveryService(
         var after = await authority.BlockCommandAsync(commandId, new BlockOrganizationCatalogCommandRequest(organizationId, SwitchFailedReason, Observed(command, rows, reference)), cancellationToken).ConfigureAwait(false);
         if (after.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
         {
-            await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
-            await scope.MarkRecoveryBlockedAsync(organizationId, commandId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            await executor.MarkRecoveryBlockedAsync(organizationId, commandId, confirmedByAuthority: true, cancellationToken).ConfigureAwait(false);
         }
         else
         {

@@ -145,6 +145,15 @@ public interface IOrganizationCatalogueScope : IAsyncDisposable
     Task MarkRecoveryBlockedAsync(Guid organizationId, Guid organizationCatalogChangeId, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>
+    /// PD-1 follow-up (AC-02): once the Authority holds the change's command RecoveryBlocked, its row versions can never be switched. Its
+    /// Staged rows (and Staged settings candidate) are tombstoned as Abandoned and the retirement marks it set on Effective rows are released,
+    /// whether or not its change record still exists, so a later operator reconciliation rebuild of the same rows never collides with them
+    /// (<c>uq_*_staged</c>, the "already retired" refusal). Rows are never deleted; Superseded rows are final and untouched. Idempotent.
+    /// Called only after the Authority confirmed the block (a block that did not arrive keeps the rows for the next switch attempt).
+    /// </summary>
+    Task ReleaseBlockedChangeRowsAsync(Guid organizationId, Guid organizationCatalogChangeId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Creates the organization's <c>organization_settings</c> row from the Authority's committed ORGANIZATION_DEFAULTS body when the
     /// organization has none (a NEW organization whose defaults head was registered at onboarding). Never overwrites an existing row.
     /// Returns false when a row already exists.

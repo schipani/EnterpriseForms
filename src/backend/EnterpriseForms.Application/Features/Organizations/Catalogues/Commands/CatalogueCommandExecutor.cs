@@ -506,9 +506,10 @@ public sealed class CatalogueCommandExecutor(
         }
 
         // Neither the staged candidate nor the switched rows reproduce the committed digest: RecoveryBlocked (CM-1), never repaired.
+        AuthorityCatalogCommand? blocked = null;
         try
         {
-            await authority.BlockCommandAsync(changeId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCH_UNVERIFIED", observed), cancellationToken).ConfigureAwait(false);
+            blocked = await authority.BlockCommandAsync(changeId, new BlockOrganizationCatalogCommandRequest(organizationId, "SWITCH_UNVERIFIED", observed), cancellationToken).ConfigureAwait(false);
         }
         catch (AuthorityClientException)
         {
@@ -517,13 +518,27 @@ public sealed class CatalogueCommandExecutor(
         {
         }
 
-        await using (var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false))
-        {
-            await scope.MarkRecoveryBlockedAsync(organizationId, changeId, now, cancellationToken).ConfigureAwait(false);
-            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await MarkRecoveryBlockedAsync(organizationId, changeId, blocked?.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked, cancellationToken).ConfigureAwait(false);
 
         return null;
+    }
+
+    /// <summary>
+    /// Marks a change RecoveryBlocked locally. PD-1 follow-up (AC-02): when <paramref name="confirmedByAuthority"/> (the Authority holds its
+    /// command RecoveryBlocked), its Staged rows are tombstoned and its retirement marks released in the same transaction, so the operator
+    /// reconciliation rebuild of the same rows cannot collide with them. Without confirmation the rows stay for the next switch attempt.
+    /// </summary>
+    public async Task MarkRecoveryBlockedAsync(Guid organizationId, Guid changeId, bool confirmedByAuthority, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        await using var scope = await store.BeginScopeAsync(cancellationToken).ConfigureAwait(false);
+        await scope.MarkRecoveryBlockedAsync(organizationId, changeId, now, cancellationToken).ConfigureAwait(false);
+        if (confirmedByAuthority)
+        {
+            await scope.ReleaseBlockedChangeRowsAsync(organizationId, changeId, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

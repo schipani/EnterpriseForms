@@ -490,6 +490,71 @@ public sealed class C14bAuthorityCatalogueProtocolTests(StageBFixture fixture)
         Assert.True((await c.LookupAsync(c.S.Clerk, "catalog/languages")).IsSuccess);
     }
 
+    /// <summary>
+    /// C14b PD-1 follow-up (AC-02): a committed command whose staged candidate does not verify is blocked at the switch (SWITCH_UNVERIFIED).
+    /// Once the Authority confirms the block, the business tombstones the command's Staged row (Abandoned, never deleted) and releases the
+    /// retirement mark it set on an Effective row, so the dual-approved operator reconciliation can rebuild the SAME rows — a staged row with
+    /// the natural key of the tombstoned one (<c>uq_organization_catalog_option_policies_staged</c>) and the retirement of the row the blocked
+    /// command had marked — and the head ends Finalized on the Authority's journalled body.
+    /// </summary>
+    [Fact]
+    public async Task ABlockedCommandReleasesItsRowsSoTheOperatorReconciliationRebuildOfTheSameRowsFinalizes()
+    {
+        var c = await C14bCatalogue.NewAsync(fixture, "c14b-proto-release");
+        var regina = c.TimeZoneId("America/Regina");
+        Assert.True((await c.SetPoliciesAsync("TIME_ZONE", (regina, false))).IsSuccess);
+        var (commandId, moncton, digest) = await CommitWithoutSwitchAsync(c, "America/Moncton");
+        // The business change of that command: the Regina row it replaces is marked retired, and its staged Moncton row was rewritten (enabled
+        // instead of disabled), so neither the staged candidate nor the current rows reproduce the committed digest.
+        const string Entries = "[{\"catalogTypeKey\":\"TIME_ZONE\"}]";
+        c.Business($"""
+            INSERT INTO organization_catalog_changes (organization_catalog_change_id, tenant_id, catalog_change_kind_name, candidate_head_entries_json, idempotency_key_digest, change_reason_text, change_state_name, change_staged_on, change_staged_by_user_id)
+            VALUES ('{commandId:D}', '{c.Org}', 'OptionPolicies', '{Entries}'::jsonb, '{new string('b', 64)}', 'C14b Stage B', 'Staged', now(), '{c.S.Designer.AuthorityUserId:D}');
+            INSERT INTO organization_catalog_option_policies (organization_catalog_option_policy_id, tenant_id, catalog_type_key, time_zone_catalog_id, is_option_enabled, policy_reason_text, policy_revision, policy_modified_on, policy_modified_by_user_id, row_version_state_name, staged_by_organization_catalog_change_id)
+            VALUES ('{Guid.CreateVersion7():D}', '{c.Org}', 'TIME_ZONE', '{moncton:D}', true, 'C14b Stage B', 1, now(), '{c.S.Designer.AuthorityUserId:D}', 'Staged', '{commandId:D}');
+            UPDATE organization_catalog_option_policies SET retired_by_organization_catalog_change_id = '{commandId:D}'
+            WHERE tenant_id = '{c.Org}' AND time_zone_catalog_id = '{regina:D}' AND row_version_state_name = 'Effective';
+            """);
+        AssertState(await CommitAsync(c, commandId, c.S.Designer), "Committed");
+
+        // Recovery switches, finds the mismatch and blocks; on the confirmed block the rows are released.
+        await C14bCatalogue.WaitAsync(() => c.CommandState(commandId) == "RecoveryBlocked", RecoveryWait, "recovery to block the unverifiable staged candidate");
+        await C14bCatalogue.WaitAsync(() => c.Business($"SELECT change_state_name FROM organization_catalog_changes WHERE organization_catalog_change_id = '{commandId:D}';") == "RecoveryBlocked",
+            RecoveryWait, "the business change to be marked RecoveryBlocked");
+        Assert.Equal("Abandoned", c.Business($"SELECT row_version_state_name FROM organization_catalog_option_policies WHERE staged_by_organization_catalog_change_id = '{commandId:D}';"));
+        Assert.Equal(0, c.BusinessCount($"SELECT count(*) FROM organization_catalog_option_policies WHERE retired_by_organization_catalog_change_id = '{commandId:D}';"));
+        Assert.Equal(1, c.BusinessCount($"SELECT count(*) FROM organization_catalog_option_policies WHERE tenant_id = '{c.Org}' AND time_zone_catalog_id = '{regina:D}' AND row_version_state_name = 'Effective';"));
+        C14bCatalogue.AssertRefused(await c.LookupAsync(c.S.Clerk, "catalog/time-zones"), HttpStatusCode.ServiceUnavailable, "CATALOG_INTEGRITY_UNVERIFIED");
+
+        // The dual-approved operator reconciliation re-registers the committed body (Moncton disabled; Regina no longer disabled).
+        var operationId = Guid.CreateVersion7();
+        var path = $"/internal/v1/operator/organizations/{c.S.OrganizationId:D}/catalog-heads/reconciliation";
+        object Request(bool dryRun, string[]? approvals = null) => new { operation_id = operationId, confirm_organization_id = c.S.OrganizationId, catalog_type_key = "TIME_ZONE", justification = "C14b Stage B blocked staged candidate", incident_reference = "STAGE-B-C14B-PD1", dry_run = dryRun, approvals };
+        var preview = await fixture.Authority.OperatorAsync(HttpMethod.Post, path, Request(true));
+        Assert.True(preview.IsSuccess && preview.Root.GetProperty("eligible").GetBoolean(), preview.Body);
+        Assert.Equal(digest, preview.Root.GetProperty("committed_policy_digest_hex").GetString());
+        var shim = JsonDocument.Parse(new JsonObject
+        {
+            ["approval_statement_sha256"] = preview.Root.GetProperty("approval_statement_sha256").GetString(),
+            ["operation_id"] = operationId.ToString("D"),
+            ["operation_kind"] = preview.Root.GetProperty("operation_kind").GetString(),
+            ["organization_id"] = c.Org,
+            ["target"] = new JsonObject { ["authority_user_id"] = Guid.Empty.ToString("D") },
+        }.ToJsonString()).RootElement;
+        var reconciled = await fixture.Authority.OperatorAsync(HttpMethod.Post, path, Request(false, [TestIdentity.OperatorApproval(shim, "test-synthetic-approver-1"), TestIdentity.OperatorApproval(shim, "test-synthetic-approver-2")]));
+        Assert.True(reconciled.IsSuccess, reconciled.Body);
+
+        // The rebuild stages Moncton again (same natural key as the tombstoned row) and retires the Regina row (mark released): Finalized.
+        await C14bCatalogue.WaitAsync(() => c.Head("TIME_ZONE").State == "Finalized", RecoveryWait, "the business to rebuild and finalize the reconciled head");
+        Assert.Equal(digest, c.Head("TIME_ZONE").Digest);
+        Assert.True(c.AuthorityJournalCount("OrganizationCatalogRecoveryBlocked") >= 1);
+        var zones = await c.LookupKeysAsync(c.S.Clerk, "catalog/time-zones");
+        Assert.DoesNotContain("America/Moncton", zones);
+        Assert.Contains("America/Regina", zones);
+        Assert.Equal(1, c.BusinessCount($"SELECT count(*) FROM organization_catalog_option_policies WHERE tenant_id = '{c.Org}' AND time_zone_catalog_id = '{regina:D}' AND row_version_state_name = 'Superseded';"));
+        Assert.Equal(0, c.BusinessCount($"SELECT count(*) FROM organization_catalog_option_policies WHERE tenant_id = '{c.Org}' AND row_version_state_name = 'Staged';"));
+    }
+
     [Fact]
     public async Task ARevertedCommittedChangeBecomesRecoveryBlockedFailsClosedAndTheDualApprovedOperatorReconciliationRestoresService()
     {

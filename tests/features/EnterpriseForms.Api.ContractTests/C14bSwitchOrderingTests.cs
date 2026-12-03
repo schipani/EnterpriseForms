@@ -237,6 +237,91 @@ public sealed class C14bSwitchOrderingTests
         }
     }
 
+    /// <summary>The three block paths of a committed reorder of the LIST_DEPENDENCY head (PD-1 follow-up, AC-02).</summary>
+    public enum BlockPath
+    {
+        SwitchFailed,
+        ChangeRecordMissing,
+        Mismatch,
+    }
+
+    /// <summary>
+    /// PD-1 follow-up (AC-02): whichever way a committed change becomes RecoveryBlocked, its Staged rows are tombstoned and its retirement marks
+    /// released once the Authority confirms the block, so the operator reconciliation rebuild of the SAME rows (same natural keys) succeeds:
+    /// it never hits <c>uq_*_staged</c> or the "already retired by another pending change" refusal, and the head ends Finalized on the
+    /// Authority's journaled body.
+    /// </summary>
+    [Theory]
+    [InlineData(BlockPath.SwitchFailed)]
+    [InlineData(BlockPath.ChangeRecordMissing)]
+    [InlineData(BlockPath.Mismatch)]
+    public async Task AfterABlockTheOperatorReconciliationRebuildsTheSameRowsAndFinalizes(BlockPath path)
+    {
+        var world = new W();
+        var (parentList, p, childList, c) = AddOrganizationLists(world);
+        await SaveDependenciesAsync(world, parentList, childList, "pd1-r1", D(p[0], c[0], 1), D(p[0], c[1], 2));
+        if (path == BlockPath.SwitchFailed)
+        {
+            world.Store.FailNextSwitches = 100;
+        }
+        else
+        {
+            world.Store.CrashAtNextSwitch = true;
+        }
+
+        await Assert.ThrowsAsync<BusinessException>(() => SaveDependenciesAsync(world, parentList, childList, "pd1-r2", D(p[0], c[0], 2), D(p[0], c[1], 1)));
+        var change = world.State.Changes.Single(ch => ch.ChangeStateName == CatalogChangeStates.Staged).OrganizationCatalogChangeId;
+        Assert.Equal(2, world.State.Dependencies.Count(d => d.RowVersionStateName == CatalogRowVersionStates.Staged));
+        Assert.Equal(2, world.State.Dependencies.Count(d => d.RetiredByOrganizationCatalogChangeId == change));
+
+        string expectedReason;
+        switch (path)
+        {
+            case BlockPath.SwitchFailed:
+                for (var pass = 0; pass < CatalogueRecoveryService.MaximumSwitchFailures; pass++)
+                {
+                    await world.Recovery.RunOnceAsync(None);
+                }
+
+                world.Store.FailNextSwitches = 0;
+                expectedReason = CatalogueRecoveryService.SwitchFailedReason;
+                break;
+            case BlockPath.ChangeRecordMissing:
+                // A hostile edit makes the record unusable (the restricting foreign keys keep a referenced record from being deleted).
+                world.State.Changes.Single(ch => ch.OrganizationCatalogChangeId == change).ChangeStateName = CatalogChangeStates.Abandoned;
+                await world.Recovery.RunOnceAsync(None);
+                expectedReason = "CHANGE_RECORD_MISSING";
+                break;
+            default:
+                // A hostile edit of a staged row: neither the staged candidate nor the current rows verify against the committed digest.
+                world.State.Dependencies.First(d => d.RowVersionStateName == CatalogRowVersionStates.Staged).DependencySortOrder = 9;
+                await world.Recovery.RunOnceAsync(None);
+                expectedReason = "SWITCH_UNVERIFIED";
+                break;
+        }
+
+        Assert.Equal(expectedReason, world.Authority.BlockReasons.Last());
+        Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, world.Authority.Heads(W.Organization)[CatalogHeadKeys.ListDependency].State);
+        // Released: no Staged row and no retirement mark of the blocked change remains (tombstoned, never deleted).
+        Assert.Contains(change, world.Store.ReleasedChanges);
+        Assert.DoesNotContain(world.State.Dependencies, d => d.RowVersionStateName == CatalogRowVersionStates.Staged);
+        Assert.DoesNotContain(world.State.Dependencies, d => d.RetiredByOrganizationCatalogChangeId == change);
+        Assert.Equal(2, world.State.Dependencies.Count(d => d.StagedByOrganizationCatalogChangeId == change && d.RowVersionStateName == CatalogRowVersionStates.Abandoned));
+        Assert.Equal("CATALOG_INTEGRITY_UNVERIFIED", (await Assert.ThrowsAsync<BusinessException>(() => SaveDependenciesAsync(world, parentList, childList, "pd1-r3", D(p[0], c[0], 3)))).ErrorCode);
+
+        // The operator reconciliation re-registers the committed body; the rebuild stages the same natural keys again and succeeds.
+        world.Authority.Reconcile(W.Organization, CatalogHeadKeys.ListDependency);
+        var rebuilt = await world.Recovery.RunOnceAsync(None);
+        Assert.Equal((1, 1, 0), (rebuilt.Switched, rebuilt.Finalized, rebuilt.Failures));
+        AssertFinalizedAndNotWedged(world, CatalogHeadKeys.ListDependency);
+        var effective = world.State.Dependencies.Where(d => d.RowVersionStateName == CatalogRowVersionStates.Effective).ToDictionary(d => d.ChildOptionListItemId, d => d.DependencySortOrder);
+        Assert.Equal((2, 1), (effective[c[0]], effective[c[1]]));
+
+        // Service resumes: the next owner command on the head is accepted.
+        await SaveDependenciesAsync(world, parentList, childList, "pd1-r4", D(p[0], c[0], 1), D(p[0], c[1], 2));
+        AssertFinalizedAndNotWedged(world, CatalogHeadKeys.ListDependency);
+    }
+
     [Fact]
     public void TheBusinessStoreSupersedesAndFlushesBeforeItActivates()
     {

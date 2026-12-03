@@ -232,6 +232,9 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
     /// <summary>PD-1: the next N switches fail with a deterministic (non-retryable) store error, as a constraint violation would.</summary>
     public int FailNextSwitches { get; set; }
 
+    /// <summary>PD-1 follow-up: the change ids whose rows were released after a confirmed block.</summary>
+    public List<Guid> ReleasedChanges { get; } = [];
+
     /// <summary>PD-1: the next staging throws this exception (once).</summary>
     public Exception? FailNextStagingWith { get; set; }
 
@@ -376,6 +379,18 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
                 work.Candidates.Add(rows.SettingCandidate);
             }
 
+            // As the PostgreSQL adapter: an Effective row already retired by another change is refused (a genuine pending condition).
+            foreach (var r in work.Policies.Where(p => rows.RetiredPolicyIds.Contains(p.OrganizationCatalogOptionPolicyId)).Cast<ICatalogRowVersion>()
+                         .Concat(work.Configurations.Where(c => rows.RetiredListConfigurationIds.Contains(c.OrganizationListConfigurationId)))
+                         .Concat(work.Dependencies.Where(d => rows.RetiredDependencyIds.Contains(d.ListOptionDependencyId)))
+                         .Concat(work.Affinities.Where(a => rows.RetiredAffinityIds.Contains(a.OptionGeographicAffinityId))))
+            {
+                if (r.RowVersionStateName == CatalogRowVersionStates.Effective && r.RetiredByOrganizationCatalogChangeId is { } holder && holder != change.OrganizationCatalogChangeId)
+                {
+                    throw new CatalogueStoreRetryableException("ROW_RETIRED_BY_PENDING_CHANGE", true);
+                }
+            }
+
             foreach (var p in work.Policies.Where(p => rows.RetiredPolicyIds.Contains(p.OrganizationCatalogOptionPolicyId)))
             {
                 p.RetiredByOrganizationCatalogChangeId = change.OrganizationCatalogChangeId;
@@ -478,6 +493,30 @@ internal sealed class MemoryCatalogueStore(C14bCatalogueWorld world) : IOrganiza
             if (work.Changes.FirstOrDefault(c => c.OrganizationCatalogChangeId == id) is { ChangeStateName: CatalogChangeStates.Staged } change)
             {
                 change.ChangeStateName = CatalogChangeStates.RecoveryBlocked;
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task ReleaseBlockedChangeRowsAsync(Guid organizationId, Guid id, DateTimeOffset now, CancellationToken cancellationToken)
+        {
+            store.ReleasedChanges.Add(id);
+            foreach (var r in work.Policies.Cast<ICatalogRowVersion>().Concat(work.Configurations).Concat(work.Dependencies).Concat(work.Affinities).Where(r => r.TenantId == organizationId))
+            {
+                if (r.RowVersionStateName == CatalogRowVersionStates.Staged && r.StagedByOrganizationCatalogChangeId == id)
+                {
+                    r.RowVersionStateName = CatalogRowVersionStates.Abandoned;
+                    r.RowVersionResolvedOn = now;
+                }
+                else if (r.RowVersionStateName == CatalogRowVersionStates.Effective && r.RetiredByOrganizationCatalogChangeId == id)
+                {
+                    r.RetiredByOrganizationCatalogChangeId = null;
+                }
+            }
+
+            if (work.Candidates.FirstOrDefault(c => c.OrganizationCatalogChangeId == id && c.CandidateStateName == OrganizationSettingCandidateStates.Staged) is { } candidate)
+            {
+                candidate.CandidateStateName = OrganizationSettingCandidateStates.Abandoned;
             }
 
             return Task.CompletedTask;

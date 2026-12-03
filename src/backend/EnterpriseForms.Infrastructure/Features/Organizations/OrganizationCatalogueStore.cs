@@ -430,6 +430,22 @@ public sealed class OrganizationCatalogueStore(IDbContextFactory<BusinessDbConte
             }
         }
 
+        public Task ReleaseBlockedChangeRowsAsync(Guid organizationId, Guid organizationCatalogChangeId, DateTimeOffset now, CancellationToken cancellationToken) =>
+            TranslateAsync(async () =>
+            {
+                var id = (Guid?)organizationCatalogChangeId;
+                await AbandonRowsAsync(context.Set<OrganizationCatalogOptionPolicy>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+                await AbandonRowsAsync(context.Set<OrganizationListConfiguration>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+                await AbandonRowsAsync(context.Set<ListOptionDependency>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+                await AbandonRowsAsync(context.Set<OptionGeographicAffinity>(), organizationId, id, now, cancellationToken).ConfigureAwait(false);
+                var candidate = await context.Set<OrganizationSettingCandidate>().FirstOrDefaultAsync(c => c.TenantId == organizationId && c.OrganizationCatalogChangeId == organizationCatalogChangeId, cancellationToken).ConfigureAwait(false);
+                if (candidate is not null && candidate.CandidateStateName == OrganizationSettingCandidateStates.Staged)
+                {
+                    candidate.CandidateStateName = OrganizationSettingCandidateStates.Abandoned;
+                    candidate.CandidateResolvedOn = now;
+                }
+            });
+
         public async Task<bool> InsertOrganizationSettingIfAbsentAsync(Guid organizationId, string defaultCountryCode, Guid? defaultRegionId, string defaultIanaTimeZoneId, string defaultLanguageCode, string defaultDateFormatPresetKey, string defaultNumberFormatPresetKey, DateTimeOffset now, CancellationToken cancellationToken)
         {
             if (await context.Set<OrganizationSetting>().AnyAsync(s => s.TenantId == organizationId, cancellationToken).ConfigureAwait(false))
