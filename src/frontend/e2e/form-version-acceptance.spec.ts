@@ -10,6 +10,8 @@ import { addField, formIdFromUrl, placeFromPicker, publish, saveAndPublish, sign
  * preview; the clerk's record is shown with v1 (the phone value is still there) and edited with v4; a version published
  * during editing asks for a reload that keeps permitted changes and lists the change it cannot carry over. Accessibility is
  * checked with axe on every new surface.
+ * G21-F-01: changing the record layout needs the organization owner as well as design, so the designer steps sign in as
+ * the owner persona (Organization Owner + Designer).
  */
 const run = Date.now().toString(36);
 const formName = `Acceptance intake ${run}`;
@@ -48,7 +50,7 @@ async function compare(page: Page, from: string, to: string) {
 
 test.describe.serial("Form version acceptance (C9 M3)", () => {
   test("v1: the designer publishes first name, last name and phone; the clerk records a phone number", async ({ page }) => {
-    await signIn(page, "designer");
+    await signIn(page, "owner");
     await page.goto("/app/forms/new");
     await page.getByLabel("Form name").fill(formName);
     await page.getByRole("checkbox", { name: /clerk/i }).check();
@@ -78,7 +80,7 @@ test.describe.serial("Form version acceptance (C9 M3)", () => {
   });
 
   test("v2: the publish review shows email added and phone removed, and that stored values are kept", async ({ page }) => {
-    await signIn(page, "designer");
+    await signIn(page, "owner");
     await openDesigner(page);
     await addField(page, "Email", "String");
     await placeFromPicker(page, "Add field", /Email/);
@@ -111,7 +113,7 @@ test.describe.serial("Form version acceptance (C9 M3)", () => {
   });
 
   test("v3 restores v1 from the Versions tab; v4 places the original email field again", async ({ page }) => {
-    await signIn(page, "designer");
+    await signIn(page, "owner");
     await openDesigner(page, /^Versions/);
     await versionRow(page, "v1").getByRole("button", { name: "Restore to draft" }).click();
     // The draft is now v1's layout: the default comparison (current version → draft) shows phone back and email out.
@@ -143,7 +145,7 @@ test.describe.serial("Form version acceptance (C9 M3)", () => {
   });
 
   test("the designer reviews the impact and switches the record layout to Hybrid", async ({ page }) => {
-    await signIn(page, "designer");
+    await signIn(page, "owner");
     await openDesigner(page, /^Settings/);
     await page.getByRole("button", { name: "Change record layout" }).click();
     const dialog = page.getByRole("dialog", { name: "Record layout" });
@@ -179,7 +181,7 @@ test.describe.serial("Form version acceptance (C9 M3)", () => {
     // Meanwhile the designer removes phone again and publishes v5.
     const designerContext = await browser.newContext();
     const designer = await designerContext.newPage();
-    await signIn(designer, "designer");
+    await signIn(designer, "owner");
     await designer.goto(`/app/forms/${formId}/design`);
     await expect(designer.getByRole("heading", { level: 1, name: formName })).toBeVisible();
     await removeFromLayout(designer, "Phone");

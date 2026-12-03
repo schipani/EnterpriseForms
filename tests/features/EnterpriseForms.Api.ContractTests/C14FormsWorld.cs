@@ -87,6 +87,9 @@ public sealed class C14FormsWorld
 
     public bool CreateAllowed { get; set; } = true;
 
+    /// <summary>G21-F-01: the organization-owner decision (ManageOrganization), needed to change a form's version behaviour; off by default.</summary>
+    public bool OwnerAllowed { get; set; }
+
     /// <summary>When set, the store refuses the next commit with this exception (a concurrent write, as the database would).</summary>
     public Exception? CommitFailure { get; set; }
 
@@ -137,7 +140,13 @@ public sealed class C14FormsWorld
     }
 
     private PermissionDecision Decide(ProtectedAction action) =>
-        new(action == ProtectedAction.DesignForm ? DesignAllowed : action == ProtectedAction.CreateRecord && CreateAllowed, null, 9, 9, null, Guid.Empty);
+        new(action switch
+        {
+            ProtectedAction.DesignForm => DesignAllowed,
+            ProtectedAction.CreateRecord => CreateAllowed,
+            ProtectedAction.ManageOrganization => OwnerAllowed,
+            _ => false,
+        }, null, 9, 9, null, Guid.Empty);
 
     private Task<SecurityCommandResult> Submit(SecurityCommandRequest request)
     {

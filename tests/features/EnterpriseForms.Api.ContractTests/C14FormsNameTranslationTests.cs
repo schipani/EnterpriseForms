@@ -271,7 +271,7 @@ public sealed class C14FormsNameTranslationTests
     [Fact]
     public async Task RenameVersionBehaviourAndPublishSucceedWhenAMapWriteCommitsInBetween()
     {
-        var world = new C14FormsWorld();
+        var world = new C14FormsWorld { OwnerAllowed = true }; // G21-F-01: a version-behaviour change needs the organization owner too
         var handlers = world.Handlers();
         var id = world.Definition.FormDefinitionId;
         void MapWriteCommittedMeanwhile() => world.Definition.NameTranslationsRevision++;

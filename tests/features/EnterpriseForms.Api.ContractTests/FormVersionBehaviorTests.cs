@@ -189,6 +189,52 @@ public sealed class FormVersionBehaviorTests
     }
 
     [Fact]
+    public async Task G21F01ADesignerWhoIsNotTheOrganizationOwnerIsForbiddenAndNothingChanges()
+    {
+        var fake = new FakeForm();
+        var error = await Assert.ThrowsAsync<BusinessException>(() => fake.Handlers(designAllowed: true, ownerAllowed: false).ChangeVersionBehaviorAsync(Context, fake.Definition.FormDefinitionId, new ChangeVersionBehaviorRequest(VersionBehaviors.Historical, 1, "keep records on their version"), CancellationToken.None));
+        Assert.Equal(403, error.HttpStatusCode);
+        Assert.Equal("FORBIDDEN", error.ErrorCode);
+        Assert.Null(error.Reason); // an authorization refusal is never refined
+        Assert.Equal(0, fake.ScopesOpened);
+        Assert.Equal(0, fake.Commits);
+        Assert.Empty(fake.AuditEvents);
+        Assert.Equal(VersionBehaviors.Latest, fake.Definition.VersionBehavior);
+        Assert.Collection(fake.Checks,
+            design => Assert.Equal((ProtectedAction.DesignForm, ProtectedResourceKind.FormDefinition, fake.Definition.FormDefinitionId), (design.RequestedAction, design.Resource.ResourceKind, design.Resource.ResourceId)),
+            owner => Assert.Equal((ProtectedAction.ManageOrganization, ProtectedResourceKind.Organization, Org), (owner.RequestedAction, owner.Resource.ResourceKind, owner.Resource.ResourceId)));
+    }
+
+    [Fact]
+    public async Task G21F01ADesignerWhoIsAlsoTheOrganizationOwnerMayChange()
+    {
+        var fake = new FakeForm();
+        var result = await fake.Handlers(designAllowed: true, ownerAllowed: true).ChangeVersionBehaviorAsync(Context, fake.Definition.FormDefinitionId, new ChangeVersionBehaviorRequest(VersionBehaviors.Historical, 1, "keep records on their version"), CancellationToken.None);
+        Assert.Equal(VersionBehaviors.Historical, result.Summary.VersionBehavior);
+        Assert.Equal(1, fake.Commits);
+        Assert.Single(fake.AuditEvents);
+        Assert.Contains(fake.Checks, c => c.RequestedAction == ProtectedAction.ManageOrganization);
+    }
+
+    [Fact]
+    public async Task G21F01AnOrganizationOwnerWithoutTheDesignPermissionStillSeesNoForm()
+    {
+        var fake = new FakeForm();
+        var error = await Assert.ThrowsAsync<BusinessException>(() => fake.Handlers(designAllowed: false, ownerAllowed: true).ChangeVersionBehaviorAsync(Context, fake.Definition.FormDefinitionId, new ChangeVersionBehaviorRequest(VersionBehaviors.Historical, 1, "keep records on their version"), CancellationToken.None));
+        Assert.Equal(404, error.HttpStatusCode);
+        Assert.Equal(0, fake.ScopesOpened);
+    }
+
+    [Fact]
+    public async Task G21F01TheImpactPreviewStaysDesignOnly()
+    {
+        var fake = new FakeForm();
+        var impact = await fake.Handlers(designAllowed: true, ownerAllowed: false).PreviewVersionBehaviorImpactAsync(Context, fake.Definition.FormDefinitionId, VersionBehaviors.Historical, CancellationToken.None);
+        Assert.Equal(VersionBehaviors.Historical, impact.TargetVersionBehavior);
+        Assert.DoesNotContain(fake.Checks, c => c.RequestedAction == ProtectedAction.ManageOrganization);
+    }
+
+    [Fact]
     public async Task AChangeUpdatesOnlyTheBehaviourAndRevisionAndIsAuditedInTheSameCommit()
     {
         var fake = new FakeForm();
@@ -350,7 +396,10 @@ public sealed class FormVersionBehaviorTests
             return record.FormRecordId;
         }
 
-        public FormDesignerHandlers Handlers(bool designAllowed)
+        public List<PermissionCheckRequest> Checks { get; } = [];
+
+        /// <param name="ownerAllowed">G21-F-01: the organization-owner decision (ManageOrganization on the organization); defaults to <paramref name="designAllowed"/>.</param>
+        public FormDesignerHandlers Handlers(bool designAllowed, bool? ownerAllowed = null)
         {
             var authority = Stubs.Create<IAuthorizationAuthorityClient>((method, args) =>
             {
@@ -358,7 +407,10 @@ public sealed class FormVersionBehaviorTests
                 switch (method.Name)
                 {
                     case nameof(IAuthorizationAuthorityClient.CheckPermissionAsync):
-                        return Task.FromResult(new PermissionDecision(designAllowed, null, 9, 9, null, Guid.Empty));
+                        var check = (PermissionCheckRequest)args[1]!;
+                        Checks.Add(check);
+                        var allowed = check.RequestedAction == ProtectedAction.ManageOrganization ? ownerAllowed ?? designAllowed : designAllowed;
+                        return Task.FromResult(new PermissionDecision(allowed, null, 9, 9, null, Guid.Empty));
                     case nameof(IAuthorizationAuthorityClient.CheckPermissionsBatchAsync):
                         return Task.FromResult<IReadOnlyList<PermissionDecision>>(((IReadOnlyList<PermissionCheckRequest>)args[1]!).Select(_ => new PermissionDecision(designAllowed, null, 9, 9, null, Guid.Empty)).ToList());
                     case nameof(IAuthorizationAuthorityClient.DiscoverAuthorizedRecordsAsync):

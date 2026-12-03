@@ -7,6 +7,8 @@ import { addField, formIdFromUrl, placeFromPicker, saveAndPublish, signIn, signO
  * original, edit with current" (Hybrid) after seeing an impact that counts only records they can see; the clerk's record
  * is then shown with the version it was created with and edited with the current one; when a newer version is published
  * while the clerk is editing, the save is refused and the clerk reloads onto the new layout, keeping their changes.
+ * G21-F-01: changing the record layout needs the organization owner as well as design, so the designer steps sign in as
+ * the owner persona (Organization Owner + Designer).
  */
 const run = Date.now().toString(36);
 const formName = `Layout intake ${run}`;
@@ -17,7 +19,7 @@ const axe = (page: import("@playwright/test").Page, scope: string) => new AxeBui
 
 test.describe.serial("Form version behaviour", () => {
   test("designer publishes v1, the clerk creates a record, the designer publishes v2 with a new field", async ({ page }) => {
-    await signIn(page, "designer");
+    await signIn(page, "owner");
     await page.goto("/app/forms/new");
     await page.getByLabel("Form name").fill(formName);
     await page.getByRole("checkbox", { name: /clerk/i }).check();
@@ -40,7 +42,7 @@ test.describe.serial("Form version behaviour", () => {
     recordUrl = page.url();
     await signOut(page);
 
-    await signIn(page, "designer");
+    await signIn(page, "owner");
     await page.goto(`/app/forms/${formId}/design`);
     await addField(page, "Alias", "String");
     await placeFromPicker(page, "Add field", /Alias/);
@@ -50,7 +52,7 @@ test.describe.serial("Form version behaviour", () => {
   });
 
   test("designer changes the record layout after reviewing an impact limited to records they can see", async ({ page }) => {
-    await signIn(page, "designer");
+    await signIn(page, "owner");
     await page.goto(`/app/forms/${formId}/design`);
     await page.getByRole("tablist", { name: "Form designer" }).getByRole("tab", { name: /^Settings/ }).click();
     await expect(page.getByText("Current published version", { exact: true })).toBeVisible();
@@ -91,7 +93,7 @@ test.describe.serial("Form version behaviour", () => {
     // Meanwhile the designer publishes v3.
     const designerContext = await browser.newContext();
     const designer = await designerContext.newPage();
-    await signIn(designer, "designer");
+    await signIn(designer, "owner");
     await designer.goto(`/app/forms/${formId}/design`);
     await addField(designer, "Nickname", "String");
     await placeFromPicker(designer, "Add field", /Nickname/);
@@ -125,7 +127,7 @@ test.describe.serial("Form version behaviour", () => {
     // Meanwhile the designer removes Nickname from the layout and publishes v4.
     const designerContext = await browser.newContext();
     const designer = await designerContext.newPage();
-    await signIn(designer, "designer");
+    await signIn(designer, "owner");
     await designer.goto(`/app/forms/${formId}/design`);
     await designer.getByRole("region", { name: "Form canvas" }).getByRole("button", { name: "Nickname", exact: true }).click();
     await designer.getByRole("button", { name: "More actions for Nickname" }).click();

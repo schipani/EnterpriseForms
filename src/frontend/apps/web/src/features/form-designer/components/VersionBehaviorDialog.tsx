@@ -118,7 +118,7 @@ export function VersionBehaviorDialog({ target, onClose, onChanged }: { target: 
       footer={
         <>
           <Button variant="secondary" onClick={close} disabled={change.isPending}>
-            {t("designer.behavior.cancel")}
+            {t("designer.page.cancel")}
           </Button>
           <Button busy={change.isPending} disabled={!changing} onClick={submit}>
             {t("designer.behavior.submit")}
