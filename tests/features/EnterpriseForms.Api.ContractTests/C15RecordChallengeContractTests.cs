@@ -326,6 +326,27 @@ public sealed class C15RecordChallengeContractTests : IDisposable
     }
 
     [Fact]
+    public async Task TheAncestorProtectionFlagCrossesTheAdapterAndThePublicRoute()
+    {
+        // C15 review (ancestor unlock): the Authority's is_protected_by_ancestor (absent: false) reaches the public isProtectedByAncestor.
+        var organization = Guid.CreateVersion7();
+        var wire = new Wire(200, JsonSerializer.Serialize(new { organization_id = organization, form_record_id = Record, is_challenge_enabled = false, challenge_type_name = "Passphrase", challenge_policy_version = 0, unlock_lifetime_minutes = 15, can_manage_challenge = true, is_protected_by_ancestor = true }));
+        Assert.True((await Client(wire).GetRecordChallengeStateAsync(User("ZGlnZXN0"), organization, Record, Ct)).IsProtectedByAncestor);
+        wire.Body = JsonSerializer.Serialize(new { organization_id = organization, form_record_id = Record, is_challenge_enabled = true, challenge_type_name = "Passphrase", challenge_policy_version = 1, unlock_lifetime_minutes = 15, can_manage_challenge = true });
+        Assert.False((await Client(wire).GetRecordChallengeStateAsync(User("ZGlnZXN0"), organization, Record, Ct)).IsProtectedByAncestor);
+
+        var session = SessionTestSupport.Issue(api, sessions);
+        authority.State = State(enabled: false) with { IsProtectedByAncestor = true };
+        var response = await SendAsync("GET", $"/api/v1/form-records/{Record:D}/security", session);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal((false, true), (body.GetProperty("isChallengeEnabled").GetBoolean(), body.GetProperty("isProtectedByAncestor").GetBoolean()));
+        // A boolean only: no ancestor identity is ever part of the response.
+        Assert.Equal(["callerLockedOutUntil", "callerUnlockExpiresOn", "canManageChallenge", "challengePolicyVersion", "challengeTypeName", "formRecordId", "isChallengeEnabled", "isProtectedByAncestor", "organizationId", "unlockLifetimeMinutes"],
+            body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task ALockoutRefusalCarriesTheAuthoritysRetryTime()
     {
         var body = JsonSerializer.Serialize(new { error_code = "RECORD_CHALLENGE_LOCKED", correlation_id = Guid.CreateVersion7(), retryable = false, detail = "locked" });

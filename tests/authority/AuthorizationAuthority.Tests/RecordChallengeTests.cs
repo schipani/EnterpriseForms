@@ -369,6 +369,121 @@ public sealed class RecordChallengeTests
         Assert.Null(await DenialAsync(child.FormRecordId));
     }
 
+    // ---- C15 review (ancestor unlock): a record locked by an ancestor is unlocked from the record itself ----
+
+    [Fact]
+    public async Task TheOwnerUnlocksAChildFromTheChildWithTheParentsPassphrase()
+    {
+        using var w = new World();
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record).FormRecordId;
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        var before = await w.StateAsync(w.W.Owner, child);
+        Assert.Equal((false, true, (DateTimeOffset?)null), (before.IsChallengeEnabled, before.IsProtectedByAncestor, before.CallerUnlockExpiresOn));
+        Assert.False((await w.StateAsync(w.W.Owner)).IsProtectedByAncestor); // the parent's own challenge
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, (await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, child, RequestedAction.Read)).DenialReasonCode);
+
+        var result = await w.VerifyAsync(w.W.Owner, Secret, child);
+
+        // The unlock is the parent's (the challenge that locked the child), bound as usual; it opens the child and the parent.
+        var unlock = Assert.Single(w.W.Store.RecordUnlocks);
+        Assert.Equal((w.Record, w.W.Owner, 1L, result.UnlockExpiresOn), (unlock.FormRecordId, unlock.AuthorityUserId, unlock.ChallengePolicyVersion, unlock.UnlockExpiresOn));
+        Assert.True((await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, child, RequestedAction.Read)).Allowed);
+        Assert.True((await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, w.Record, RequestedAction.Read)).Allowed);
+        Assert.Equal(result.UnlockExpiresOn, (await w.StateAsync(w.W.Owner, child)).CallerUnlockExpiresOn);
+        Assert.All(w.W.Store.RecordChallengeAttempts, a => Assert.Equal(w.Record, a.FormRecordId));
+    }
+
+    [Fact]
+    public async Task TwoChallengedLevelsNeedTwoVerifiesFromTheChildNearestFirst()
+    {
+        using var w = new World();
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record).FormRecordId;
+        w.W.Allow(ResourceTypeNames.FormRecord, child, "transfer_ownership", w.W.Owner);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        await w.Service.ConfigureAsync(w.Actor(w.W.Owner), child, new ConfigureRecordChallengeRequest(w.W.Org, RecordChallengeActions.Enable, OtherSecret, null, null, HumanCommandMarker), "child-key", Guid.CreateVersion7(), Ct);
+        Assert.False((await w.StateAsync(w.W.Owner, child)).IsProtectedByAncestor); // it has its own challenge
+        async Task<string?> ChildDenialAsync() => (await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, child, RequestedAction.Read)).DenialReasonCode;
+
+        // The child's own challenge is the nearest: the parent's passphrase does not match it (and counts against the child).
+        Assert.Equal(RecordChallengeErrorCodes.Failed, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Owner, Secret, child))).ErrorCode);
+        Assert.Equal(child, Assert.Single(w.W.Store.RecordChallengeAttempts.Where(a => a.FailedAttemptCount > 0).Select(a => a.FormRecordId).Distinct()));
+        await w.VerifyAsync(w.W.Owner, OtherSecret, child);
+        Assert.Equal(child, Assert.Single(w.W.Store.RecordUnlocks).FormRecordId);
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, await ChildDenialAsync()); // the parent still locks it
+        Assert.Null((await w.StateAsync(w.W.Owner, child)).CallerUnlockExpiresOn); // not every level is unlocked
+
+        // Next, from the child, the parent's passphrase.
+        await w.VerifyAsync(w.W.Owner, Secret, child);
+        Assert.Equal(new[] { child, w.Record }.Order(), w.W.Store.RecordUnlocks.Select(u => u.FormRecordId).Order());
+        Assert.Null(await ChildDenialAsync());
+        var unlocks = w.W.Store.RecordUnlocks.ToDictionary(u => u.FormRecordId, u => u.UnlockExpiresOn);
+        Assert.Equal(new[] { unlocks[child], unlocks[w.Record] }.Min(), (await w.StateAsync(w.W.Owner, child)).CallerUnlockExpiresOn);
+    }
+
+    [Fact]
+    public async Task AChildOnlyRecipientUnlocksThroughTheChildButTheParentStaysDeniedAndConcealed()
+    {
+        using var w = new World();
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record).FormRecordId;
+        w.W.Allow(ResourceTypeNames.FormRecord, child, "discover", w.W.Reader);
+        w.W.Allow(ResourceTypeNames.FormRecord, child, "read", w.W.Reader);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, (await w.CheckAsync(w.W.Reader, ResourceKind.FormRecord, child, RequestedAction.Read)).DenialReasonCode);
+        Assert.True((await w.StateAsync(w.W.Reader, child)).IsProtectedByAncestor);
+
+        // On the parent the recipient has no access at all: the concealment 404, the passphrase never evaluated.
+        var calls = w.Hasher.Calls;
+        Assert.Equal(AuthorityErrorCodes.NotFound, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Reader, Secret))).ErrorCode);
+        Assert.Equal(calls, w.Hasher.Calls);
+
+        await w.VerifyAsync(w.W.Reader, Secret, child);
+
+        Assert.True((await w.CheckAsync(w.W.Reader, ResourceKind.FormRecord, child, RequestedAction.Read)).Allowed);
+        // The parent's unlock grants nothing on the parent itself: its own permission is still denied, and its state is still concealed.
+        Assert.Equal(AuthorityErrorCodes.Forbidden, (await w.CheckAsync(w.W.Reader, ResourceKind.FormRecord, w.Record, RequestedAction.Read)).DenialReasonCode);
+        Assert.Equal(AuthorityErrorCodes.NotFound, (await Assert.ThrowsAsync<AuthorityException>(() => w.StateAsync(w.W.Reader))).ErrorCode);
+        // ... and nothing for the owner, whose session holds no unlock.
+        Assert.Equal(RecordChallengeGate.ChallengeRequired, (await w.CheckAsync(w.W.Owner, ResourceKind.FormRecord, child, RequestedAction.Read)).DenialReasonCode);
+    }
+
+    [Fact]
+    public async Task AWrongPassphraseOnTheChildCountsAgainstTheAncestorTarget()
+    {
+        using var w = new World();
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record).FormRecordId;
+        w.W.Allow(ResourceTypeNames.FormRecord, child, "discover", w.W.Reader);
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        for (var i = 0; i < RecordChallengeService.UserRecordFailureLimit; i++)
+        {
+            Assert.Equal(RecordChallengeErrorCodes.Failed, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Reader, OtherSecret, child))).ErrorCode);
+        }
+
+        Assert.All(w.W.Store.RecordChallengeAttempts, a => Assert.Equal(w.Record, a.FormRecordId));
+        Assert.Equal(RecordChallengeService.UserRecordFailureLimit, w.W.Store.RecordChallengeAttempts.Single(a => a.AttemptScopeName == RecordChallengeAttemptScopes.UserRecord).FailedAttemptCount);
+        Assert.Equal(RecordChallengeErrorCodes.Locked, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Reader, Secret, child))).ErrorCode);
+        Assert.NotNull((await w.StateAsync(w.W.Reader, child)).CallerLockedOutUntil);
+        Assert.All(w.W.Store.Journal.Where(j => j.JournalEventKind is RecordChallengeJournalKinds.UnlockFailed or RecordChallengeJournalKinds.LockedOut),
+            j => Assert.Contains(w.Record.ToString("D"), j.JournalEventBodyJson, StringComparison.Ordinal));
+        Assert.Empty(w.W.Store.RecordUnlocks);
+    }
+
+    [Fact]
+    public async Task VerifyOnARecordWithNothingLockedInItsChainFailsGenericallyWithoutSideEffects()
+    {
+        using var w = new World();
+        var unrelated = w.W.AddRecord(w.W.FormB).FormRecordId; // the organization has challenges, but none in this chain
+        var child = w.W.AddRecord(w.W.FormB, parent: w.Record).FormRecordId;
+        await w.ConfigureAsync(w.W.Owner, RecordChallengeActions.Enable, Secret);
+        await w.VerifyAsync(w.W.Owner, Secret); // the parent is now unlocked for the owner in this session
+        var (journal, calls, attempts) = (w.W.Store.Journal.Count, w.Hasher.Calls, w.W.Store.RecordChallengeAttempts.Count);
+
+        Assert.Equal(RecordChallengeErrorCodes.Failed, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Owner, Secret, unrelated))).ErrorCode);
+        Assert.Equal(RecordChallengeErrorCodes.Failed, (await Assert.ThrowsAsync<AuthorityException>(() => w.VerifyAsync(w.W.Owner, Secret, child))).ErrorCode); // nothing locked, no own challenge
+
+        Assert.Equal((journal, calls, attempts, 1), (w.W.Store.Journal.Count, w.Hasher.Calls, w.W.Store.RecordChallengeAttempts.Count, w.W.Store.RecordUnlocks.Count));
+        Assert.False((await w.StateAsync(w.W.Owner, unrelated)).IsProtectedByAncestor);
+    }
+
     [Fact]
     public async Task SearchExcludesTheChildOfAChallengedParentAndTheGateSkipsTheWalkWhenNothingIsChallenged()
     {
@@ -608,10 +723,10 @@ public sealed class RecordChallengeTests
         public Task<RecordChallengeState> ConfigureAsync(Guid user, string action, string? secret, long? expected = null, int? lifetime = null, string? key = null, string? stepUp = HumanCommandMarker) =>
             Service.ConfigureAsync(Actor(user), Record, new ConfigureRecordChallengeRequest(W.Org, action, secret, lifetime, expected, stepUp), key ?? "key-" + Guid.CreateVersion7().ToString("N"), Guid.CreateVersion7(), Ct);
 
-        public Task<RecordUnlockResult> VerifyAsync(Guid user, string secret) =>
-            Service.VerifyAsync(Actor(user), Record, new VerifyRecordChallengeRequest(W.Org, secret), Guid.CreateVersion7(), Ct);
+        public Task<RecordUnlockResult> VerifyAsync(Guid user, string secret, Guid? record = null) =>
+            Service.VerifyAsync(Actor(user), record ?? Record, new VerifyRecordChallengeRequest(W.Org, secret), Guid.CreateVersion7(), Ct);
 
-        public Task<RecordChallengeState> StateAsync(Guid user) => Service.GetStateAsync(Actor(user), W.Org, Record, Guid.CreateVersion7(), Ct);
+        public Task<RecordChallengeState> StateAsync(Guid user, Guid? record = null) => Service.GetStateAsync(Actor(user), W.Org, record ?? Record, Guid.CreateVersion7(), Ct);
 
         public Task<PermissionDecision> CheckAsync(Guid user, ResourceKind kind, Guid id, RequestedAction action, string? session = null) =>
             Permissions.CheckAsync(session == string.Empty ? ExportWorld.Actor(user) : Actor(user, session), new PermissionCheckRequest(W.Org, new ResourceRef(kind, id), action), Guid.CreateVersion7(), Ct);
