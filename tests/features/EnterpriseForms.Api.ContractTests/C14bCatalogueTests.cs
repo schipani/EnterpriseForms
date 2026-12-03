@@ -275,13 +275,16 @@ public sealed class C14bCatalogueTests
         Assert.Equal(1, report.Blocked);
         Assert.Equal(0, report.Failures);
         Assert.Single(world.Authority.Calls, c => c == "block");
-        // The rows show the previous digest, which the Authority never treats as an integrity failure: the head stays Committed (writes on it
-        // are refused as pending, reads serve the previous verified state) and this process never retries the command (no loop).
-        Assert.Equal(OrganizationCatalogHeadStates.Committed, world.Authority.Heads(W.Organization)[CatalogTypeKeys.Country].State);
+        // The rows show the previous digest; the business reports the missing change record (CHANGE_RECORD_MISSING), so the Authority blocks
+        // the command and its head even on the previous digest (L-AUTH-BLOCK): the command can never be switched. The head fails closed
+        // (RecoveryBlocked, operator recovery) and this process never retries the command (no loop).
+        Assert.Equal(["CHANGE_RECORD_MISSING"], world.Authority.BlockReasons);
+        Assert.Equal(OrganizationCatalogHeadStates.RecoveryBlocked, world.Authority.Heads(W.Organization)[CatalogTypeKeys.Country].State);
         var again = await world.Recovery.RunOnceAsync(None);
         Assert.Equal(0, again.Blocked + again.Failures);
         Assert.Single(world.Authority.Calls, c => c == "block");
-        Assert.Contains((await ((IGetCountryCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None)).EffectiveOptions!, o => o.Key == "DE");
+        world.StateProvider.Invalidate(W.Organization);
+        await Assert.ThrowsAsync<BusinessException>(() => ((IGetCountryCatalogHandler)world.Lookups).HandleAsync(MemberContext, Lookup, None));
 
         // The record is missing AND the current rows were edited: blocked (RecoveryBlocked) with the observed digest.
         var tampered = new W();

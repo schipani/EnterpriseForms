@@ -214,10 +214,10 @@ public sealed class CatalogueRecoveryService(
     /// <item>a RECONCILIATION command (operator recovery, m13; review B-3) → rebuild the heads' rows from the Authority's committed bodies (never
     /// from business data) as fresh row versions carrying the canonical identifiers, switched and verified against the committed digests in one
     /// transaction under a change record whose id is the command id, then finalize; rows that still do not verify block again;</item>
-    /// <item>otherwise (a hostile removal of the record, security m-4) → block with the observed digests. When the Authority keeps the command
-    /// as is (the rows show the previous digest; the Authority never blocks on that), this process does not retry it: writes on the head stay
-    /// fail closed (CATALOG_POLICY_PENDING) and reads serve the previous verified state (stated residual: blocking a command whose change
-    /// record is missing even on the previous digest is an Authority follow-up).</item>
+    /// <item>otherwise (a hostile removal of the record, security m-4) → block with the observed digests and reason CHANGE_RECORD_MISSING: the
+    /// Authority then blocks the command and its heads (RecoveryBlocked, incident journalled on its audit stream) even when the rows show the
+    /// previous digest, which it otherwise treats as a benign race. Should the Authority still keep the command as is, this process does not
+    /// retry it: writes on the head stay fail closed (CATALOG_POLICY_PENDING) and reads serve the previous verified state.</item>
     /// </list>
     /// </summary>
     private async Task<CatalogueRecoveryReport> ReconcileWithoutChangeRecordAsync(Guid organizationId, AuthorityCatalogCommand command, OrganizationCatalogRows rows, ReferenceCatalogSnapshot reference, CatalogueRecoveryReport report, CancellationToken cancellationToken)

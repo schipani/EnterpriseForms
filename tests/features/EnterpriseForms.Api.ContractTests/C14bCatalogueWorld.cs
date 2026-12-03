@@ -547,6 +547,9 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
 
     public List<string> Calls { get; } = [];
 
+    /// <summary>The reason code of every block request, in order.</summary>
+    public List<string> BlockReasons { get; } = [];
+
     public Dictionary<string, Head> Heads(Guid organizationId) => heads[organizationId];
 
     public bool IsBootstrapped(Guid organizationId) => heads.ContainsKey(organizationId);
@@ -753,15 +756,18 @@ internal sealed class MemoryCatalogAuthority(C14bCatalogueWorld world) : IOrgani
     public Task<AuthorityCatalogCommand> BlockCommandAsync(Guid commandId, BlockOrganizationCatalogCommandRequest request, CancellationToken cancellationToken)
     {
         Calls.Add("block");
+        BlockReasons.Add(request.ReasonCode);
         var command = commands[commandId];
         if (command.View.CommandStateName == OrganizationCatalogCommandStates.RecoveryBlocked)
         {
             return Task.FromResult(command.View);
         }
 
-        // As the Authority (review M-2 b, c): observed digests equal to the committed or previous digest change nothing.
+        // As the Authority (review M-2 b, c): observed digests equal to the committed or previous digest change nothing — except that with
+        // reason CHANGE_RECORD_MISSING (the command can never be switched) only the committed digest does.
+        var previousAcceptable = request.ReasonCode != "CHANGE_RECORD_MISSING";
         if (command.View.MovedHeads.All(m => request.ObservedDigests.Single(o => o.CatalogTypeKey == m.CatalogTypeKey).PolicyDigestHex is var d
-                && (d == m.CandidatePolicyDigestHex || d == m.PreviousPolicyDigestHex)))
+                && (d == m.CandidatePolicyDigestHex || (previousAcceptable && d == m.PreviousPolicyDigestHex))))
         {
             return Task.FromResult(command.View);
         }
