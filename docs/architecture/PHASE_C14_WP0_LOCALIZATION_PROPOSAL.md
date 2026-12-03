@@ -1049,8 +1049,22 @@ as the record of the closure state.
 - **Verification:** .NET Release build with 0 warnings; architecture tests, the full Authority suite and focused contract tests;
   frontend type check, lint and focused vitest; the Canadian spelling check; strict specification validation after regenerating the
   manifest. Exact counts are in the C-235 lane report. One AI code review (a fresh-context subagent, not independent) found 0 blocking
-  defects in behaviour; its minor items were fixed or are recorded above. The lane did not run Docker, Stage B or Playwright; the
-  orchestrator adds a focused Stage B result.
+  defects in behaviour; its minor items were fixed or are recorded above. The lane did not run Docker, Stage B or Playwright.
+- **Focused Stage B (orchestrator; owner release-testing authorization of 2026-12-02 §16, C-131; isolated `enterpriseforms-sectest`
+  stack; no rerun loop):**
+  - Run 1 at `67fbc16f` (fresh stack, images rebuilt): `MembershipAdministrationTests`, `IndexedFieldSearchEngineStackTests`,
+    `IndexedSearchQueryStackTests` passed; `TeamMembershipReconciliationTests` 30/31 (RC05) and `ProtectionReconciliationTests` 13/14
+    (the stale C14 expectation above).
+  - Run 2 at `65c11add` (images rebuilt; machine heavily loaded by parallel C14b lane builds): `TeamMembershipReconciliationTests`
+    31/31 (RC05 confirmed as timing), `MembershipAdministrationTests` passed; `ProtectionReconciliationTests` 13/14
+    (`TheCatalogueCeilingEndsIncompleteAndExpiredSnapshotsAreRenewedSafely`: Incomplete instead of Complete) and
+    `IndexedSearchQueryStackTests` 20/21 (shadow matrix: a verified scan answered `SEARCH_VERIFICATION_UNAVAILABLE:AUTHORITY_UNAVAILABLE`).
+    An AI analysis found no path from the C-235 change to either (the reconciliation and search paths are unchanged); both were
+    assessed as load. The class gained diagnostic failure messages (same assertions) at `2a9834ec`.
+  - Run 3 at `2a9834ec` (images rebuilt; one isolated run of the two classes): `ProtectionReconciliationTests` 14/14 and
+    `IndexedSearchQueryStackTests` 21/21 passed.
+  - Result: every affected class passed on its latest run; three single failures were classified (one stale C14 test expectation, fixed;
+    two load-induced, passed in isolation). No assertion was weakened.
 
 **Status:** unchanged. C14 is implemented and integrated in Development/Test; formal acceptance pending; open items §18.8 except those
 marked superseded. Not production-ready.

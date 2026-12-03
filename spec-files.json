@@ -314,8 +314,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
-      "sha256": "73eb2c7d8465a8461c62cfe6d036179e5e0135b13e9e3654d7362e806fa980b7",
-      "bytes": 123427
+      "sha256": "7c36a4764d09347ad99d1a1340940a9a7fa0307afc2896aa7d13d27ee21ee45c",
+      "bytes": 124942
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -579,8 +579,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "fa8c98ac10538e006cec44225a1f341968a0e3ad78d31be601ceaaf90f3dbd7c",
-      "bytes": 429264
+      "sha256": "dc3cd9b641ff0558bfac9b6dc4d418cd5da7f68890ed71fead962390044977e8",
+      "bytes": 429598
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",
