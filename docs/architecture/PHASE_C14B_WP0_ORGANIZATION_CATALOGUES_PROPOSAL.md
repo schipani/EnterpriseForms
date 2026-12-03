@@ -5,6 +5,7 @@
 dispositioned); targeted AI re-review complete; corrections applied; approved within owner-delegated authority (C-234) (§16 "Targeted
 AI re-review (2026-12-02)": 0 blocking, 3 material, 7 minor, every finding dispositioned); implementation obligations in §17; 28 acceptance
 criteria (§6); not implemented; not an independent human review and not a formal acceptance.**
+- **Integration (2026-12-03, C-237):** implemented and integrated into `main` `fa750ed7` (PR #113, squash pinned to `89fe5b89`, tree identical; signed history `archive/c14b-final-head-89fe5b89`); formal acceptance pending; not production-ready; remaining obligations §18.9 and §18.10a.
 - **Implementation (2026-12-02/03, C-236):** implemented in Development/Test on `c14b/integration` (`9c839b56`), AI-reviewed only, not
   accepted, not production-ready; integration pending its conditions. Implementation record and acceptance-criteria reconciliation: §18.
 - Original status (C-232): proposed; owner decisions open; not to be merged. Superseded by the owner assignment of 2026-12-02, which
