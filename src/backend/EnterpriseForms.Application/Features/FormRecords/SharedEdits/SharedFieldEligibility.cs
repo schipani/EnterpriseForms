@@ -58,7 +58,7 @@ public static class SharedFieldEligibility
         return result;
     }
 
-    /// <summary>Fields whose values decide the visibility, requiredness or allowed options of a field (transitively through the inputs' visibility).</summary>
+    /// <summary>Fields whose values decide the visibility, requiredness or allowed options (option filter or relational option dependency) of a field (transitively through the inputs' visibility).</summary>
     public static IReadOnlySet<Guid> Closure(Guid fieldId, IReadOnlyDictionary<Guid, LayoutElement> elements)
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -78,6 +78,14 @@ public static class SharedFieldEligibility
                 if (element.OptionFilter is { } filter)
                 {
                     inputs = inputs.Append(filter.ParentFieldDefinitionId);
+                }
+
+                // Phase C14b (WP-0 §3.4, AC-C14b-18): a relational dependent selection's parent decides its allowed options exactly like an
+                // option filter's parent (rule R1), so a share editor can edit a dependent field only when it can read the parent, and a
+                // DEPENDENT_OPTION_INVALID refusal never reveals a parent value the editor cannot see.
+                if (element.OptionDependency is { } dependency)
+                {
+                    inputs = inputs.Append(dependency.ParentFieldDefinitionId);
                 }
             }
 

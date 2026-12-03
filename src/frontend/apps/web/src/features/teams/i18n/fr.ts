@@ -2,8 +2,7 @@ import type { Translation } from "@enterpriseforms/i18n";
 import type { en } from "./en";
 
 /**
- * Canadian French text of the teams feature. Claude-drafted Development/Test text following `packages/i18n/GLOSSARY.md`; a human
- * Canadian French language review is required before production use (C19).
+ * Canadian French text of the teams feature. Claude-drafted Development/Test text following `packages/i18n/GLOSSARY.md`; it is AI-reviewed with automated checks (C-233), not human-certified.
  */
 export const fr = {
   // Shared
@@ -65,13 +64,13 @@ export const fr = {
   "teams.pending.checksStopped": "Les vérifications automatiques de l'état sont arrêtées ; utilisez Vérifier maintenant.",
   "teams.pending.checksAutomatic": "Cette page vérifie l'état automatiquement.",
   "teams.pending.localTail":
-    "La liste des membres ne change qu'après que l'Autorité a déclaré la modification effective, et le serveur termine la modification même si vous fermez cette page.",
+    "La liste des membres ne change qu'après que l'Autorité a déclaré la modification en vigueur, et le serveur termine la modification même si vous fermez cette page.",
   "teams.pending.server": "L'Autorité d'autorisation n'a pas encore confirmé {action}. Le serveur la termine sans que personne ait à la répéter.",
   "teams.pending.serverSlow":
     "L'Autorité d'autorisation n'a pas encore confirmé {action} (cela prend plus de temps que prévu). Le serveur la termine sans que personne ait à la répéter.",
 
   // Outcomes
-  "teams.outcome.effective": "Effective",
+  "teams.outcome.effective": "En vigueur",
   "teams.outcome.rejected": "Refusée",
   "teams.outcome.attention": "Intervention requise",
   "teams.outcome.failed": "Échec",
@@ -120,7 +119,7 @@ export const fr = {
   "teams.roster.presence": "Présence",
   "teams.roster.memberSince": "Membre depuis",
   "teams.roster.command": "Commande de l'Autorité",
-  "teams.roster.effective": "Effective",
+  "teams.roster.effective": "En vigueur",
   "teams.roster.unverified": "Ligne de projection non vérifiée",
   "teams.roster.actions": "Actions",
   "teams.roster.remove": "Retirer",

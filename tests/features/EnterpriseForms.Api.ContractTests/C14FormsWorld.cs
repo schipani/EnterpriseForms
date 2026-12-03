@@ -112,7 +112,7 @@ public sealed class C14FormsWorld
         FieldClassification = type == "File" ? "Confidential" : "Internal", FieldProtectionMode = type == "File" ? "ApplicationEncrypted" : "Standard", OptionSelectionMode = "Single",
     };
 
-    public FormDesignerHandlers Handlers()
+    public FormDesignerHandlers Handlers(EnterpriseForms.Application.Features.FormRecords.Values.IOptionAvailabilitySource? availability = null)
     {
         var authority = Stubs.Create<IAuthorizationAuthorityClient>((method, args) => method.Name switch
         {
@@ -133,7 +133,7 @@ public sealed class C14FormsWorld
             ScopesOpened++;
             return Task.FromResult(Scope());
         });
-        return new FormDesignerHandlers(store, authority, new AuthorityCommandAwaiter(authority, TimeProvider.System), TimeProvider.System, null!, fieldSearch);
+        return new FormDesignerHandlers(store, authority, new AuthorityCommandAwaiter(authority, TimeProvider.System), TimeProvider.System, null!, fieldSearch, availabilitySource: availability);
     }
 
     private PermissionDecision Decide(ProtectedAction action) =>

@@ -68,6 +68,12 @@ public interface IAuthorityScope : IAsyncDisposable
     /// </summary>
     IImportAuthorizationStore ImportAuthorizations => throw new NotSupportedException("this scope holds no import authorizations");
 
+    /// <summary>
+    /// Phase C14b: the organization catalogue heads, commands and journalled head bodies, in this scope's transaction. Scopes that hold no
+    /// catalogue state do not implement it: a fenced write through such a scope fails closed instead of skipping the fence.
+    /// </summary>
+    IOrganizationCatalogStore OrganizationCatalogs => throw new NotSupportedException("this scope holds no organization catalogue heads");
+
     /// <summary>SELECT ... FOR UPDATE on the organization state row: serializes every mutation of that organization (A6).</summary>
     Task<OrganizationAuthorizationState?> LockOrganizationAsync(Guid organizationId, CancellationToken cancellationToken);
 

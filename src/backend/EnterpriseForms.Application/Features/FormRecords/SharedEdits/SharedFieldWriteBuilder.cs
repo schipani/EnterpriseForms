@@ -8,6 +8,7 @@ using EnterpriseForms.Contracts.Features;
 using EnterpriseForms.Domain.Features.Documents;
 using EnterpriseForms.Domain.Features.FormDefinitions;
 using EnterpriseForms.Domain.Features.FormRecords;
+using EnterpriseForms.Domain.Features.Organizations;
 
 namespace EnterpriseForms.Application.Features.FormRecords.SharedEdits;
 
@@ -26,10 +27,12 @@ public static class SharedFieldWriteBuilder
 
     public sealed record Result(FormRecordRevision Header, List<ISignedContentRow> Rows, List<FieldValueRowBase> EditedRows, IReadOnlyList<string> EditedFieldKeys);
 
-    public static async Task<Result> BuildAsync(VerifiedRecord verified, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groups, Guid tenantId, Guid formRecordId, DateTimeOffset now, Guid actorUserId, CancellationToken cancellationToken)
+    /// <param name="availability">Phase C14b: the organization's effective option availability (null = designer deactivation only, fixtures).</param>
+    public static async Task<Result> BuildAsync(VerifiedRecord verified, IReadOnlyDictionary<string, string> values, IReadOnlyList<RecordGroupValuesRequest>? groups, Guid tenantId, Guid formRecordId, DateTimeOffset now, Guid actorUserId, CancellationToken cancellationToken, OptionAvailability? availability = null)
     {
         ArgumentNullException.ThrowIfNull(verified);
         ArgumentNullException.ThrowIfNull(values);
+        availability ??= OptionAvailability.DesignerOnly;
         if (groups is { Count: > 0 })
         {
             throw NotEditable(null); // repeating entries are owner-only in V1 (C-17, D2)
@@ -66,6 +69,8 @@ public static class SharedFieldWriteBuilder
             return wire;
         }
 
+        // Phase C14b (§3.7.3): validation needs verified, current catalogue heads (only after every key passed the indistinguishable check).
+        availability.RequireCurrent(OptionAvailability.RecordFenceHeads(verified.Layout, verified.Fields));
         var edited = new Dictionary<Guid, FieldValueRowBase>();
         var editedKeys = new List<string>();
         var after = new Dictionary<Guid, string>();
@@ -89,7 +94,7 @@ public static class SharedFieldWriteBuilder
             }
 
             var current = fieldAccess.CurrentRow;
-            var typed = FieldValueCodec.CreateRow(field, fieldAccess.Element, verified.Options, wire, tenantId, formRecordId, current.FieldValueItemId, now, actorUserId);
+            var typed = FieldValueCodec.CreateRow(field, fieldAccess.Element, verified.Options, wire, tenantId, formRecordId, current.FieldValueItemId, now, actorUserId, availability);
             var protectedRow = await FieldValueCodec.ProtectAsync(typed, field, verified.OptionsById, verified.Encryption, cancellationToken).ConfigureAwait(false);
             if (protectedRow.EntityKind != current.EntityKind)
             {
@@ -107,8 +112,8 @@ public static class SharedFieldWriteBuilder
             throw new BusinessException("NO_CHANGE", 422, "nothing to change: every supplied value equals the stored value");
         }
 
-        await EnforceRulesAsync(verified, access, edited, after, ReadAsync).ConfigureAwait(false);
-        await EnforceHeldUnavailableOptionsAsync(verified, access, edited, after, ReadAsync).ConfigureAwait(false);
+        await EnforceRulesAsync(verified, access, edited, after, ReadAsync, availability).ConfigureAwait(false);
+        await EnforceHeldUnavailableOptionsAsync(verified, access, edited, after, ReadAsync, availability).ConfigureAwait(false);
 
         // Candidate: verbatim copies (new physical row ids, same signed schema version) + the edited rows.
         var header = CandidateBuilder.CloneHeader(verified.Header);
@@ -139,7 +144,7 @@ public static class SharedFieldWriteBuilder
     }
 
     /// <summary>R1/R2 evaluated over readable values only (the static eligibility guarantees every input is readable).</summary>
-    private static async Task EnforceRulesAsync(VerifiedRecord verified, IReadOnlyDictionary<Guid, SharedFieldAccess> access, Dictionary<Guid, FieldValueRowBase> edited, Dictionary<Guid, string> after, Func<Guid, Task<string>> read)
+    private static async Task EnforceRulesAsync(VerifiedRecord verified, IReadOnlyDictionary<Guid, SharedFieldAccess> access, Dictionary<Guid, FieldValueRowBase> edited, Dictionary<Guid, string> after, Func<Guid, Task<string>> read, OptionAvailability availability)
     {
         var fieldsById = verified.FieldsById;
         var elements = verified.Layout.Elements.Where(e => e.Kind == LayoutElementKinds.Field && e.FieldDefinitionId is not null).GroupBy(e => e.FieldDefinitionId!.Value).ToDictionary(g => g.Key, g => g.First());
@@ -175,6 +180,12 @@ public static class SharedFieldWriteBuilder
                 throw new BusinessException("DEPENDENT_OPTION_INVALID", 422, $"the selection of '{key}' is not allowed for the chosen parent value") { FieldKeys = [key] };
             }
 
+            // Phase C14b (§3.4): a relational dependent selection; its parent is in the eligibility closure, so it is readable (never hidden).
+            if (elements.GetValueOrDefault(fieldId)?.OptionDependency is { } dependency && !RelationallyCompatible(verified, availability, fieldId, wires.GetValueOrDefault(fieldId) ?? string.Empty, wires.GetValueOrDefault(dependency.ParentFieldDefinitionId) ?? string.Empty))
+            {
+                throw new BusinessException("DEPENDENT_OPTION_INVALID", 422, $"the selection of '{key}' is not allowed for the chosen parent value") { FieldKeys = [key] };
+            }
+
             foreach (var (dependent, element) in elements.Where(e => e.Key != fieldId && SharedFieldEligibility.Closure(e.Key, elements).Contains(fieldId)))
             {
                 var present = wires.GetValueOrDefault(dependent) is { Length: > 0 };
@@ -182,7 +193,9 @@ public static class SharedFieldWriteBuilder
                 var violation = dependentState is null
                     || (!dependentState.Visible && element.ClearWhenHidden && present)
                     || (dependentState.Required && !present)
-                    || (present && element.OptionFilter is { } childFilter && FormRules.DependentOptionViolation(childFilter, fieldsById[dependent], wires[dependent], wires.GetValueOrDefault(childFilter.ParentFieldDefinitionId) ?? string.Empty) is not null);
+                    || (present && element.OptionFilter is { } childFilter && FormRules.DependentOptionViolation(childFilter, fieldsById[dependent], wires[dependent], wires.GetValueOrDefault(childFilter.ParentFieldDefinitionId) ?? string.Empty) is not null)
+                    || (present && element.OptionDependency is { } childDependency && childDependency.ParentFieldDefinitionId == fieldId
+                        && !RelationallyCompatible(verified, availability, dependent, wires[dependent], wires.GetValueOrDefault(fieldId) ?? string.Empty));
                 if (violation)
                 {
                     // Generic: the editor can read every input here, but the refusal never describes other fields.
@@ -201,7 +214,7 @@ public static class SharedFieldWriteBuilder
     /// editor's read scope is decrypted and fields the editor cannot read or change never produce a refusal. Edited fields were
     /// already validated against the active catalog when their new value was encoded.
     /// </summary>
-    private static async Task EnforceHeldUnavailableOptionsAsync(VerifiedRecord verified, IReadOnlyDictionary<Guid, SharedFieldAccess> access, Dictionary<Guid, FieldValueRowBase> edited, Dictionary<Guid, string> after, Func<Guid, Task<string>> read)
+    private static async Task EnforceHeldUnavailableOptionsAsync(VerifiedRecord verified, IReadOnlyDictionary<Guid, SharedFieldAccess> access, Dictionary<Guid, FieldValueRowBase> edited, Dictionary<Guid, string> after, Func<Guid, Task<string>> read, OptionAvailability availability)
     {
         var fieldsById = verified.FieldsById;
         var elements = verified.Layout.Elements.Where(e => e.Kind == LayoutElementKinds.Field && e.FieldDefinitionId is not null).GroupBy(e => e.FieldDefinitionId!.Value).ToDictionary(g => g.Key, g => g.First());
@@ -221,15 +234,29 @@ public static class SharedFieldWriteBuilder
                 stored = verified.Options.FirstOrDefault(o => o.FieldDefinitionId == fieldId && string.Equals(o.OptionKey, storedKey, StringComparison.Ordinal));
             }
 
-            if (stored is null || stored.IsActive)
+            if (stored is null)
             {
                 continue;
             }
 
+            // Phase C14b: effective availability (designer and organization); a held relational pair whose parent (readable: closure) no
+            // longer allows it is unavailable with cause INCOMPATIBLE_WITH_PARENT. Only these causes are ever reported, for this field only.
+            var status = availability.StatusOf(stored);
             var wires = new Dictionary<Guid, string>();
             foreach (var input in SharedFieldEligibility.Closure(fieldId, elements).Where(access.ContainsKey))
             {
                 wires[input] = after.TryGetValue(input, out var changed) ? changed : await read(input).ConfigureAwait(false);
+            }
+
+            if (status == CatalogAvailabilityStatus.Available && candidate.Element?.OptionDependency is { } dependency && access.ContainsKey(dependency.ParentFieldDefinitionId)
+                && !RelationallyCompatible(verified, availability, fieldId, stored.OptionKey, wires.GetValueOrDefault(dependency.ParentFieldDefinitionId) ?? string.Empty))
+            {
+                status = CatalogAvailabilityStatus.IncompatibleWithParent;
+            }
+
+            if (status == CatalogAvailabilityStatus.Available)
+            {
+                continue;
             }
 
             if (FormRules.Evaluate(verified.Layout, fieldsById, wires).TryGetValue(fieldId, out var state) && !state.Visible)
@@ -237,13 +264,27 @@ public static class SharedFieldWriteBuilder
                 continue; // hidden by a rule after this change: outside the editable scope, carried unchanged
             }
 
-            unavailable.Add(new UnavailableOptionReference(candidate.Field.FieldKey, stored.FieldOptionId, stored.OptionKey));
+            unavailable.Add(UnavailableOptionReference.For(candidate.Field.FieldKey, stored, status));
         }
 
         if (unavailable.Count > 0)
         {
             throw new OptionUnavailableException(unavailable);
         }
+    }
+
+    /// <summary>Phase C14b (§3.4): whether the child selection is allowed for the parent's selection by the effective list dependencies.</summary>
+    private static bool RelationallyCompatible(VerifiedRecord verified, OptionAvailability availability, Guid childFieldId, string childWire, string parentWire)
+    {
+        if (childWire.Length == 0)
+        {
+            return true;
+        }
+
+        var parentFieldId = verified.Layout.Elements.First(e => e.FieldDefinitionId == childFieldId).OptionDependency!.ParentFieldDefinitionId;
+        var parent = verified.Options.FirstOrDefault(o => o.FieldDefinitionId == parentFieldId && string.Equals(o.OptionKey, parentWire, StringComparison.Ordinal));
+        return FormRules.SplitSelection(childWire).All(key => verified.Options.FirstOrDefault(o => o.FieldDefinitionId == childFieldId && string.Equals(o.OptionKey, key, StringComparison.Ordinal)) is { } child
+            && availability.IsCompatibleWithParent(child, parent));
     }
 
     private static T KeepSchema<T>(T copy, ISignedContentRow source)

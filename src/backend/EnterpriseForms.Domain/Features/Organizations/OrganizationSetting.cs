@@ -13,6 +13,12 @@ public sealed class OrganizationSetting
 
     public string DefaultCountryCode { get; set; } = "CA";
 
+    /// <summary>
+    /// Phase C14b (§4F, WP-0 §3.1): optional organization region (for example Europe) when the organization wants a region as its
+    /// geography; a concrete country is still required for country-specific rules. Null for every existing organization.
+    /// </summary>
+    public Guid? DefaultRegionId { get; set; }
+
     public string DefaultIanaTimeZoneId { get; set; } = "America/Toronto";
 
     public string DefaultLanguageCode { get; set; } = "en";
@@ -22,6 +28,12 @@ public sealed class OrganizationSetting
     public string DefaultNumberFormatPresetKey { get; set; } = "en-ca";
 
     public long OrganizationSettingRevision { get; set; } = 1;
+
+    /// <summary>
+    /// Phase C14b (WP-0 §3.7): the registered <c>ORGANIZATION_DEFAULTS</c> change whose candidate this row now holds; null for rows written
+    /// before the organization's defaults head was registered.
+    /// </summary>
+    public Guid? EffectiveOrganizationCatalogChangeId { get; set; }
 
     public DateTimeOffset SettingCreatedOn { get; set; }
 

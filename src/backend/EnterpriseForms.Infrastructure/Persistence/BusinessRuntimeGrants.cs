@@ -37,6 +37,22 @@ public static class BusinessRuntimeGrants
         // Phase C14 (WP-0 §3.5): form-name translations. Insert plus the column-level UPDATE below only (no DELETE: removal is soft);
         // identity, tenant, form, language and creation columns are never updatable, and a schema-owned trigger keeps a removed row final.
         "form_definition_translations",
+        // Phase C14b (WP-0 §3.2, §3.3, §3.7, §5; delta review M5, M7, m12): Authority-headed organization catalogue row versions, the
+        // business change records and organization-defaults candidates. Insert plus the column-level UPDATE of the state columns below only
+        // (identity and payload are never updatable; schema-owned guards keep transitions forward-only and global seeded rows immutable).
+        // No DELETE: an abandoned candidate is tombstoned by its state column.
+        "organization_catalog_option_policies", "organization_list_configurations", "list_option_dependencies", "option_geographic_affinities",
+        "organization_catalog_changes", "organization_setting_candidates",
+    ];
+
+    /// <summary>
+    /// Phase C14b (WP-0 §3.1, §5): the global reference catalogues are read-only for the runtime role (SELECT only). They change only by
+    /// migration; the loaded rows are verified against the build-compiled reference-catalog/v1 digests, so a write by anyone else is detected.
+    /// </summary>
+    private static readonly string[] ReadOnlyTables =
+    [
+        "geographic_regions", "countries", "administrative_divisions", "reference_catalog_names", "supported_languages", "time_zone_catalog",
+        "time_zone_geographic_mappings", "date_format_presets", "number_format_presets",
     ];
 
     private static readonly string[] ProjectionTables =
@@ -93,6 +109,12 @@ public static class BusinessRuntimeGrants
         ],
         ["import_job_parts"] = ["wrapped_data_key_bytes", "encryption_key_reference", "ciphertext_byte_length", "plaintext_byte_length", "ciphertext_sha256_hex", "part_committed_on", "part_purged_on"],
         ["import_job_rows"] = ["row_outcome_code", "row_issue_codes_json", "created_form_record_id", "item_candidate_digest_hex", "duplicate_mac_key_version", "source_key_mac_hex", "document_entry_count", "committed_document_version_count", "row_modified_on"],
+        ["organization_catalog_option_policies"] = ["row_version_state_name", "retired_by_organization_catalog_change_id", "row_version_resolved_on"],
+        ["organization_list_configurations"] = ["row_version_state_name", "retired_by_organization_catalog_change_id", "row_version_resolved_on"],
+        ["list_option_dependencies"] = ["row_version_state_name", "retired_by_organization_catalog_change_id", "row_version_resolved_on"],
+        ["option_geographic_affinities"] = ["row_version_state_name", "retired_by_organization_catalog_change_id", "row_version_resolved_on"],
+        ["organization_catalog_changes"] = ["change_state_name", "authority_security_command_id", "change_resolved_on", "change_resolved_by_user_id"],
+        ["organization_setting_candidates"] = ["candidate_state_name", "candidate_resolved_on"],
         ["form_definition_translations"] = ["translated_form_definition_name", "translated_form_definition_description", "translation_source_digest", "modified_on", "modified_by_user_id", "translation_removed_on", "translation_removed_by_user_id"],
         ["field_definitions"] = ["field_display_name", "field_description", "field_definition_revision", "modified_on", "modified_by_user_id", "field_classification", "field_protection_mode", "protection_policy_revision", "protection_changed_on", "protection_changed_by_user_id", "protection_authority_command_id"],
     };
@@ -112,6 +134,7 @@ public static class BusinessRuntimeGrants
             $"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {runtimeRole}",
             $"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {runtimeRole}",
         };
+        statements.AddRange(ReadOnlyTables.Select(t => $"GRANT SELECT ON public.{t} TO {runtimeRole}"));
         statements.AddRange(InsertOnlyTables.Select(t => $"GRANT SELECT, INSERT ON public.{t} TO {runtimeRole}"));
         statements.AddRange(ProjectionTables.Select(t => $"GRANT SELECT, INSERT, UPDATE ON public.{t} TO {runtimeRole}"));
         statements.AddRange(ColumnUpdateGrants.Select(grant => $"GRANT UPDATE ({string.Join(", ", grant.Value)}) ON public.{grant.Key} TO {runtimeRole}"));

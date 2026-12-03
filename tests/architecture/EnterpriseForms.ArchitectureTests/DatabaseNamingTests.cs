@@ -59,6 +59,15 @@ public sealed class DatabaseNamingTests
     [InlineData("audit_event_outbox", "audit_event_outbox_id")]
     [InlineData("organization_catalog_option_policies", "organization_catalog_option_policy_id")]
     [InlineData("form_definition_translations", "form_definition_translation_id")]
+    [InlineData("geographic_regions", "geographic_region_id")]
+    [InlineData("administrative_divisions", "administrative_division_id")]
+    [InlineData("time_zone_catalog", "time_zone_catalog_id")]
+    [InlineData("time_zone_geographic_mappings", "time_zone_geographic_mapping_id")]
+    [InlineData("option_geographic_affinities", "option_geographic_affinity_id")]
+    [InlineData("list_option_dependencies", "list_option_dependency_id")]
+    [InlineData("reference_catalog_names", "reference_catalog_name_id")]
+    [InlineData("organization_setting_candidates", "organization_setting_candidate_id")]
+    [InlineData("organization_catalog_changes", "organization_catalog_change_id")]
     public void PrimaryKeyFollowsSingularEntityNamePlusId(string table, string pk)
     {
         Assert.Null(DatabaseColumnNamingRules.EvaluatePrimaryKey(table, pk));

@@ -45,7 +45,7 @@ test.describe("Organization administration (C8 M1)", () => {
       await expect(nav.getByRole("heading", { level: 2 })).toHaveText(["Organization", "Appearance & Localization", "Security & Governance"]);
       await expect(nav.locator('a[aria-current="page"]'), path).toHaveCount(1);
       await expect(nav.getByRole("link", { name: label, exact: true }), path).toHaveAttribute("aria-current", "page");
-      await expect(nav.locator("svg[aria-hidden='true']")).toHaveCount(12);
+      await expect(nav.locator("svg[aria-hidden='true']")).toHaveCount(14);
     }
     // The group headings are labels, not links.
     await expect(nav.getByRole("link", { name: "Appearance & Localization" })).toHaveCount(0);

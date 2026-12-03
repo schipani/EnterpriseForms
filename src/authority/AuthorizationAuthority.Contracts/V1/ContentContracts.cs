@@ -32,7 +32,17 @@ public sealed record PrepareContentChangeRequest(
     string ExpectedManifestRootBase64,
     IReadOnlyList<CandidateContentItem> CandidateItems,
     Guid? ReprotectionCommandId = null,
-    IReadOnlyList<StagedContentItem>? CurrentItems = null);
+    IReadOnlyList<StagedContentItem>? CurrentItems = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogPolicyFenceEntry>? CatalogPolicyFence = null);
+
+/// <summary>
+/// Phase C14b (OD-C14b-4 A): one organization catalogue head revision a validating write checked option availability against. The
+/// fence is bound into the immutable content operation (it is part of the Prepare request digest when present; omitted from the
+/// canonical request when null, so digests of requests without a fence are unchanged). Prepare and Commit refuse with 409
+/// <c>CATALOG_POLICY_CHANGED</c> (retryable after revalidation) when a fenced head advanced, and 409 <c>CATALOG_RECOVERY_BLOCKED</c>
+/// when it is blocked. No fence = no catalogue validation happened (paths that do not validate availability).
+/// </summary>
+public sealed record CatalogPolicyFenceEntry(string CatalogTypeKey, long HeadRevision);
 
 /// <summary>
 /// Reprotection operation (workload-only, no delegated user): <c>reprotection_command_id</c> names an effective

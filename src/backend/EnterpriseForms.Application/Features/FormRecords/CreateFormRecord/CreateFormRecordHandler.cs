@@ -180,9 +180,29 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         var layout = FormLayoutCodec.Parse(version.LayoutJson);
         var now = clock.GetUtcNow();
         var formRecordId = CreateFormDefinitionHandler.DeterministicId(idempotencyKey, "record");
-        // Validate before any authority command so a bad request never registers a phantom resource.
+        // Validate before any authority command so a bad request never registers a phantom resource. Phase C14b (WP-0 §3.6): against the
+        // organization's effective option availability (also for a related child record and an import); the content commit is fenced on it.
+        var availability = await reader.AvailabilityAsync(context, cancellationToken).ConfigureAwait(false);
+        var catalogFence = availability.RecordFence(layout, fields);
+        if (import?.InterpretationTimeZoneId is { } interpretationZone)
+        {
+            // Stage B fix (WP-0 §3.7.3 fence set: TIME_ZONE for import execution): an imported record's values were interpreted in the
+            // import's zone, so its content commit is also fenced on TIME_ZONE, and the zone is re-checked against that same verified state
+            // (a zone disabled after the step's registration never commits; the step pauses or the item becomes a data error).
+            availability.RequireCurrent(Domain.Features.Organizations.CatalogTypeKeys.TimeZone);
+            if (!availability.IsTimeZoneEnabled(interpretationZone))
+            {
+                throw new BusinessException(OptionUnavailableException.Code, 422, "the import time zone is disabled by your organization; choose an enabled time zone")
+                {
+                    Reason = ErrorReason.Of("DISABLED_BY_ORGANIZATION"),
+                    FieldKeys = ["presets.timeZone"],
+                };
+            }
+
+            catalogFence = availability.Fence([.. OptionAvailability.RecordFenceHeads(layout, fields), Domain.Features.Organizations.CatalogTypeKeys.TimeZone]);
+        }
         var applied = await CandidateBuilder.ApplyValuesDetailedAsync([], values, layout, fields, options, null, context.OrganizationId, formRecordId, now, context.LocalUserId, options.ToDictionary(o => o.FieldOptionId), encryption, cancellationToken, creating: true,
-            groups: new CandidateBuilder.GroupInput(groups, [], RecordGroupWrites.From(groupValues))).ConfigureAwait(false);
+            groups: new CandidateBuilder.GroupInput(groups, [], RecordGroupWrites.From(groupValues)), availability: availability).ConfigureAwait(false);
         var candidateValues = applied.Rows;
         CandidateBuilder.EnsureWithinCeiling(candidateValues.Count + applied.Occurrences.Count + 1);
         timer.Mark("validate");
@@ -318,7 +338,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         }
         else
         {
-            accepted = await CommitInitialContentAsync(context, head, new RecordCandidateStager.CandidateInput(header, candidateValues.Cast<ISignedContentRow>().Concat(applied.Occurrences).ToList()), idempotencyKey, cancellationToken).ConfigureAwait(false)
+            accepted = await CommitInitialContentAsync(context, head, new RecordCandidateStager.CandidateInput(header, candidateValues.Cast<ISignedContentRow>().Concat(applied.Occurrences).ToList()), idempotencyKey, catalogFence, cancellationToken).ConfigureAwait(false)
                        ?? await authority.GetCommittedContentRevisionAsync(context.ToDelegatedUser(), context.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false); // another attempt of this request won
             if (accepted.CommittedContentRevision > 1)
             {
@@ -378,7 +398,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
     /// was accepted first (the head moved past revision 0). Integrity failures propagate: staged rows that do not match
     /// what the Authority signed are never replaced silently.
     /// </summary>
-    private async Task<AcceptedContentRevision?> CommitInitialContentAsync(RequestContext context, AcceptedContentRevision head, RecordCandidateStager.CandidateInput candidate, string idempotencyKey, CancellationToken cancellationToken)
+    private async Task<AcceptedContentRevision?> CommitInitialContentAsync(RequestContext context, AcceptedContentRevision head, RecordCandidateStager.CandidateInput candidate, string idempotencyKey, IReadOnlyList<CatalogPolicyFenceEntry> catalogFence, CancellationToken cancellationToken)
     {
         var formRecordId = candidate.Header.FormRecordId;
         var operationId = RecordCandidateStager.DeriveOperationId(context.OrganizationId, formRecordId, idempotencyKey);
@@ -389,7 +409,12 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         {
             try
             {
-                return await authority.CommitContentChangeAsync(context.ToDelegatedUser(), operationId, new CommitContentChangeRequest(context.OrganizationId, formRecordId, staged.Items), cancellationToken).ConfigureAwait(false);
+                return await RecordCandidateStager.CatalogFenced(() => authority.CommitContentChangeAsync(context.ToDelegatedUser(), operationId, new CommitContentChangeRequest(context.OrganizationId, formRecordId, staged.Items), cancellationToken), abandonOnPolicyChanged: true).ConfigureAwait(false);
+            }
+            catch (RecordCandidateStager.CatalogFenceAbandonedException)
+            {
+                // Phase C14b (OD-C14b-4 A): the earlier attempt was validated against a catalogue head that has since advanced; the Authority
+                // refused (and aborted) it. This request validated again against the current state above, so its own operation follows.
             }
             catch (AuthorityClientException ex) when (IsAbandonedOperation(ex.ErrorCode))
             {
@@ -405,7 +430,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         // 2. The creation's own operation (prepare is idempotent per key) — the normal first-attempt path.
         try
         {
-            return await stager.StageAndCommitAsync(context, head, candidate, idempotencyKey, cancellationToken).ConfigureAwait(false);
+            return await stager.StageAndCommitAsync(context, head, candidate, idempotencyKey, cancellationToken, catalogFence: catalogFence).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex) when (IsUnusableOperationKey(ex.ErrorCode))
         {
@@ -422,7 +447,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         var retryKey = "content-retry:" + Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(idempotencyKey))).TrimEnd('=').Replace('+', '-').Replace('/', '_') + ":" + Guid.CreateVersion7().ToString("N");
         try
         {
-            return await stager.StageAndCommitAsync(context, head, candidate, retryKey, cancellationToken).ConfigureAwait(false);
+            return await stager.StageAndCommitAsync(context, head, candidate, retryKey, cancellationToken, catalogFence: catalogFence).ConfigureAwait(false);
         }
         catch (AuthorityClientException ex) when (ex.ErrorCode == "CONTENT_REVISION_CONFLICT")
         {
@@ -474,4 +499,5 @@ public sealed record ImportedRecordCreation(
     Guid? FormRelationshipDefinitionId,
     Guid RegistrationCommandId,
     long RegistrationAuthorizationRevision,
-    string IdempotencyKey);
+    string IdempotencyKey,
+    string? InterpretationTimeZoneId = null);

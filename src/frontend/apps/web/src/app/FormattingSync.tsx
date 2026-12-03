@@ -1,13 +1,12 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { useDocumentLanguage, usePreferenceSync } from "@enterpriseforms/i18n";
 import { browserFallbackSettings, resolveFormatting, setActiveFormatting } from "@enterpriseforms/ui";
+import { formattingAvailability, useCatalog } from "../features/user-preferences";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect } from "react";
 
 /** Query keys shared with the user-preferences feature (the shell may not import a feature implementation, only its public entry). */
 export const REGIONAL_PREFERENCES_KEY = ["regional-preferences"] as const;
-export const DATE_FORMATS_KEY = ["catalog", "date-formats"] as const;
-export const NUMBER_FORMATS_KEY = ["catalog", "number-formats"] as const;
 
 /**
  * Feeds the single client formatter (C8 M3): the signed-in user's regional preferences, the active organization's defaults
@@ -32,19 +31,26 @@ export function FormattingSync() {
   const enabled = session.status === "authenticated";
   const organizationId = enabled ? (session.session?.organizationId ?? null) : null;
   const preferences = useQuery({ queryKey: REGIONAL_PREFERENCES_KEY, queryFn: () => api.regional.preferences().then((r) => r.result), enabled, staleTime: 60_000, refetchOnWindowFocus: "always" });
-  const dateFormats = useQuery({ queryKey: DATE_FORMATS_KEY, queryFn: () => api.regional.dateFormats().then((r) => r.result), enabled, staleTime: Infinity });
-  const numberFormats = useQuery({ queryKey: NUMBER_FORMATS_KEY, queryFn: () => api.regional.numberFormats().then((r) => r.result), enabled, staleTime: Infinity });
+  // Phase C14b: the whole catalogues (all pages of effectiveOptions), shared with the preferences screen, so formatting honours the
+  // organization's availability (§4G): a disabled Explicit value or browser value formats with the organization default meanwhile.
+  const dateFormats = useCatalog("dateFormats", { enabled });
+  const numberFormats = useCatalog("numberFormats", { enabled });
+  const timeZones = useCatalog("timeZones", { enabled });
+  const languages = useCatalog("languages", { enabled });
 
   const prefs = enabled ? preferences.data : undefined;
   const dates = dateFormats.data;
   const numbers = numberFormats.data;
+  const zones = timeZones.data;
+  const languageList = languages.data;
   useLayoutEffect(() => {
     if (!organizationId || !prefs || !dates || !numbers) {
       setActiveFormatting(browserFallbackSettings());
       return;
     }
-    setActiveFormatting(resolveFormatting({ preferences: prefs, organization: prefs.organizationDefaults, catalogs: { datePresets: dates.presets, numberPresets: numbers.presets } }));
-  }, [organizationId, prefs, dates, numbers]);
+    const explicitStatuses = { timeZone: prefs.timeZoneAvailabilityStatus, dateFormat: prefs.dateFormatAvailabilityStatus, numberFormat: prefs.numberFormatAvailabilityStatus, language: prefs.languageAvailabilityStatus };
+    setActiveFormatting(resolveFormatting({ preferences: prefs, organization: prefs.organizationDefaults, catalogs: { datePresets: dates.presets, numberPresets: numbers.presets }, availability: formattingAvailability({ timeZones: zones, dateFormats: dates, numberFormats: numbers, languages: languageList }, explicitStatuses) }));
+  }, [organizationId, prefs, dates, numbers, zones, languageList]);
 
   useDocumentLanguage();
 

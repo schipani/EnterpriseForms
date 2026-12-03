@@ -1,7 +1,7 @@
 import type { Translation } from "@enterpriseforms/i18n";
 import type { en } from "./en";
 
-/** French interface text of the form renderer. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** French interface text of the form renderer. Status: Claude-drafted Development/Test text, AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "formRenderer.entries.countWithMinimum": { one: "{current} sur un maximum de {count} entrée (au moins {minimum}).", other: "{current} sur un maximum de {count} entrées (au moins {minimum})." },
   "formRenderer.entries.countPlain": { one: "{current} sur un maximum de {count} entrée.", other: "{current} sur un maximum de {count} entrées." },
@@ -23,6 +23,11 @@ export const fr = {
   "formRenderer.entries.entryOf": "{label} (entrée {number})",
   "formRenderer.choices.cleared": "{fields} effacé\u00a0: ce choix n'est pas offert pour la nouvelle sélection.",
   "formRenderer.choices.noLongerAvailable": "(n'est plus offert)",
+  "formRenderer.choices.disabledByOrganization": "(désactivée par l'organisation)",
+  "formRenderer.choices.incompatibleWithParent": "(ne correspond pas à la valeur parente sélectionnée)",
+  "formRenderer.choices.loading": "Chargement des options disponibles pour cette sélection.",
+  "formRenderer.choices.historicalInstruction": "L'option enregistrée est conservée, mais ne peut plus être choisie ; choisissez une option disponible avant d'enregistrer des modifications.",
+  "formRenderer.catalog.unverified": "La disponibilité de certaines options n'a pas pu être vérifiée. Les valeurs enregistrées sont affichées telles quelles ; les modifications qui en dépendent ne peuvent pas être enregistrées pour le moment.",
   "formRenderer.choices.notAvailableFor": "(non offert pour la valeur choisie dans {parent})",
   "formRenderer.choices.notAvailableForValue": "(non offert pour la valeur choisie)",
   "formRenderer.choices.dependOn": "Les choix dépendent de {parent}.",

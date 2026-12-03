@@ -1,7 +1,7 @@
 import type { Translation } from "@enterpriseforms/i18n";
 import type { en } from "./en";
 
-/** French interface text of PG-036 and the translation aspects. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** French interface text of PG-036 and the translation aspects. Status: Claude-drafted Development/Test text, AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "translationEditor.page.title": "Traductions",
   "translationEditor.page.intro": "Traduisez les textes du formulaire dans l'une des dix langues de formulaire. Les traductions sont enregistrées avec le brouillon et ne sont visibles qu'après la publication du brouillon.",
@@ -13,6 +13,9 @@ export const fr = {
   "translationEditor.page.layoutUnreadable": "La disposition du brouillon n'a pas pu être lue\u202f; ses traductions ne peuvent donc pas être modifiées ici.",
   "translationEditor.language.target": "Traduire en",
   "translationEditor.language.source": "Langue source",
+  "translationEditor.language.disabledOption": "{language} (désactivée par l'organisation)",
+  "translationEditor.language.disabledNotice": "Votre organisation a désactivé cette langue. Ses traductions existantes sont conservées telles quelles et affichées en lecture seule ; la publication ne les supprime jamais. Il n'est pas possible d'ajouter de nouvelles traductions dans cette langue.",
+  "translationEditor.language.sourceDisabledNotice": "Votre organisation a désactivé la langue source de ce formulaire. Le formulaire la conserve et peut encore être publié, mais si vous la remplacez, vous ne pourrez plus la choisir de nouveau.",
   "translationEditor.language.sourceHelp": "La langue dans laquelle sont rédigés les textes du formulaire.",
   "translationEditor.language.changeSourceTitle": "Changer la langue source\u202f?",
   "translationEditor.language.changeSourceBody": { one: "{count} traduction dans la nouvelle langue source sera retirée, car un formulaire ne peut pas être traduit dans sa propre langue source. Les textes du formulaire ne sont pas modifiés.", other: "{count} traductions dans la nouvelle langue source seront retirées, car un formulaire ne peut pas être traduit dans sa propre langue source. Les textes du formulaire ne sont pas modifiés." },

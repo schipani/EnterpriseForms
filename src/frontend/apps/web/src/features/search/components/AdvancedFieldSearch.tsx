@@ -1,5 +1,5 @@
 import type { FieldSearchCapabilitiesResponse, FieldSearchCapabilityField } from "@enterpriseforms/api-client";
-import { ActionIcons, Badge, Button, helpTextClass, LoadingBlock, Select, StatusMessage, TextInput } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, CatalogOptionPicker, helpTextClass, isUnavailableStatus, LoadingBlock, Select, StatusMessage, TextInput } from "@enterpriseforms/ui";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { useText } from "../i18n";
 import { withElement } from "../i18n/formName";
@@ -251,7 +251,14 @@ function ConditionRow({ number, condition, field, fields, enabled, errors, remov
 function ValueControl({ label, field, text, error, enabled, onChange }: { label: string; field: FieldSearchCapabilityField | undefined; text: string; error: string | undefined; enabled: boolean; onChange: (text: string) => void }) {
   const t = useText();
   if (field?.valueType === "Option") {
-    return <Select label={label} value={text || undefined} placeholder={t("search.advanced.chooseOption")} options={field.options.map((option) => ({ value: option.fieldOptionId, label: option.displayText }))} disabled={!enabled} error={error} onValueChange={(value) => value !== "" && onChange(value)} />;
+    // OD-C14b-5 (WP-0 §3.6): options the organization disabled (or a designer deactivated) stay searchable — they find historical
+    // records — but are listed apart, in a "No longer available" group; no new value is chosen here. Every option whose
+    // `availabilityStatus` is not Available goes there (an absent status, from a server that does not send it, counts as available).
+    const statusOf = (option: FieldSearchCapabilityField["options"][number]) => option.availabilityStatus;
+    const toChoice = (option: FieldSearchCapabilityField["options"][number]) => ({ value: option.fieldOptionId, label: option.displayText });
+    const available = field.options.filter((option) => !isUnavailableStatus(statusOf(option))).map(toChoice);
+    const unavailable = field.options.filter((option) => isUnavailableStatus(statusOf(option))).map(toChoice);
+    return <CatalogOptionPicker label={label} value={text || undefined} placeholder={t("search.advanced.chooseOption")} options={available} unavailableOptions={unavailable} groupByContext={false} disabled={!enabled} error={error} onValueChange={(value) => value !== "" && onChange(value)} />;
   }
   const type = field?.valueType === "Date" ? "date" : field?.valueType === "DateTime" ? "datetime-local" : "text";
   const inputMode = field?.valueType === "Integer" ? "numeric" : field?.valueType === "Decimal" ? "decimal" : undefined;

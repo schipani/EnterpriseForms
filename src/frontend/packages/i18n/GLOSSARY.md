@@ -78,10 +78,12 @@ parameters identical in `en` and `fr`.
 | auditor (security) | | auditeur de sécurité | | role *SecurityAuditor* |
 | authority (Authorization Authority) | `authorization authority (lower case)` | Autorité d'autorisation; l'Autorité | `autorité (lower case)` | a proper name of the separate security service: capitalized in both languages |
 | authorization gate | | barrière d'autorisation | |  |
+| available (state of a catalogue option) | | disponible | | the state of an option the organization lets members choose; not *offert(e)*; the verb is *activer* / *désactiver* (an option is *activée*, *désactivée par l'organisation*) |
 | back | | retour / revenir | | button: *Retour* |
 | behaviour | `behavior` | comportement |  | *Règles et comportement du champ* |
 | branding | | image de marque | |  |
 | browser | | navigateur | | *Paramètres du navigateur* |
+| built-in list | | liste intégrée | `liste globale` | a list supplied by the application; read-only for the organization |
 | business projection / business database | | projection métier / base de données métier | `d'affaires` | *base de données métier*, *Lignes métier* |
 | byte units | | o, Kio, Mio, Gio | | binary multiples; *Mo* only where the source says MB |
 | cancel | | annuler | |  |
@@ -112,6 +114,7 @@ parameters identical in `en` and `fr`.
 | dashboard | | tableau de bord | |  |
 | deactivate | | désactiver | | options are deactivated, never deleted |
 | default (organization) | | par défaut de l'organisation | | *Utiliser la valeur par défaut (paramètres de l'organisation)* |
+| dependency (catalogue) | | dépendance | `association` | a parent option that restricts the options of a dependent list; *option parente*, *option dépendante* (not *enfant*); *mise en correspondance* is reserved for import mapping |
 | delete | | supprimer | | permanent or soft delete of an item |
 | description | | description | |  |
 | designer (role) | | concepteur | | role *Designer*; *concepteur de formulaires* |
@@ -164,6 +167,7 @@ parameters identical in `en` and `fr`.
 | licence (n.) / *license* (v.) | `license (n.)` | licence (n.f.) |  |  |
 | lifecycle | | cycle de vie | |  |
 | list | | liste | |  |
+| list option | | option | | an entry of a list or catalogue (not *élément*); *choisir* is the verb, *choix* only means the choice a person made |
 | loading | | chargement | | *Chargement…* |
 | lossy (CSV) | | avec perte | |  |
 | lower / upper bound | | borne inférieure / supérieure | |  |

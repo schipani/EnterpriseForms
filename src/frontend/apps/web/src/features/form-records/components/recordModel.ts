@@ -1,8 +1,21 @@
 import type { FieldDefinitionResponse, FormRecordResponse, RecordProjectionResponse } from "@enterpriseforms/api-client";
 import { ruleStatesFor, splitSelection, toGroupValueMap, tryParseLayout, type FormLayout, type GroupInfo, type GroupValueMap, type RendererField, type ValueMap } from "@enterpriseforms/form-renderer";
 
+/**
+ * One option for the renderer. Phase C14b (§4G): the server's current `availabilityStatus` of the option (organization policy, list or
+ * field-option overlay, or designer deactivation) makes it not selectable for NEW choices; a stored selection of it stays visible,
+ * marked, and blocks a save that keeps it in the editable scope. Absent (unverified, m3) means no status is known.
+ */
+function toRendererOption(option: FieldDefinitionResponse["options"][number]) {
+  const { availabilityStatus, unavailableCause, ...rest } = option;
+  void unavailableCause;
+  const organizationDisabled = availabilityStatus === "DisabledByOrganization";
+  const deactivated = availabilityStatus === "DeactivatedByDesigner";
+  return { ...rest, optionSortOrder: Number(option.optionSortOrder), isActive: option.isActive && !organizationDisabled && !deactivated, ...(organizationDisabled ? { organizationDisabled: true } : {}) };
+}
+
 export function toRendererFields(fields: readonly FieldDefinitionResponse[]): RendererField[] {
-  return fields.map((field) => ({ fieldDefinitionId: field.fieldDefinitionId, fieldKey: field.fieldKey, fieldDisplayName: field.fieldDisplayName, fieldDataType: field.fieldDataType, optionSelectionMode: field.optionSelectionMode, applicationEncrypted: field.fieldProtectionMode === "ApplicationEncrypted", groupDefinitionId: field.groupDefinitionId ?? null, options: field.options.map((option) => ({ ...option, optionSortOrder: Number(option.optionSortOrder) })) }));
+  return fields.map((field) => ({ fieldDefinitionId: field.fieldDefinitionId, fieldKey: field.fieldKey, fieldDisplayName: field.fieldDisplayName, fieldDataType: field.fieldDataType, optionSelectionMode: field.optionSelectionMode, applicationEncrypted: field.fieldProtectionMode === "ApplicationEncrypted", groupDefinitionId: field.groupDefinitionId ?? null, optionListId: field.optionListId ?? null, options: field.options.map(toRendererOption) }));
 }
 
 /**

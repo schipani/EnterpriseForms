@@ -29,10 +29,10 @@ export interface FormDisplayLanguage {
  * projection — and the viewer's language preference; never persisted. `requested` is the view's own choice (the record
  * workspace keeps it in the URL as `formLang`); an invalid or unavailable value falls back to the default.
  */
-export function useFormDisplayLanguage(layout: FormLayout | null | undefined, options: { fields?: readonly Pick<RendererField, "fieldDefinitionId">[] | undefined; requested?: string | null | undefined } = {}): FormDisplayLanguage {
+export function useFormDisplayLanguage(layout: FormLayout | null | undefined, options: { fields?: readonly Pick<RendererField, "fieldDefinitionId">[] | undefined; requested?: string | null | undefined; enabledLanguages?: ReadonlySet<string> | undefined } = {}): FormDisplayLanguage {
   const preference = usePreferenceLanguage();
-  const { fields, requested } = options;
-  const offered = useMemo(() => (layout ? offeredFormLanguages(layout, fields) : []), [layout, fields]);
+  const { fields, requested, enabledLanguages } = options;
+  const offered = useMemo(() => (layout ? enabledFormLanguages(offeredFormLanguages(layout, fields), enabledLanguages, sourceLanguageOf(layout)) : []), [layout, fields, enabledLanguages]);
   const sourceLanguage = layout ? sourceLanguageOf(layout) : "en";
   const defaultLanguage = defaultFormDisplayLanguage(offered, preference, sourceLanguage);
   const requestedHonoured = requested === null || requested === undefined || requested === "" || offered.includes(requested as FormLanguage);
@@ -40,10 +40,23 @@ export function useFormDisplayLanguage(layout: FormLayout | null | undefined, op
   return { language, offered, defaultLanguage, sourceLanguage, requestedHonoured };
 }
 
+/**
+ * OD-C14b-6 (WP-0 §3.10): a language the organization disabled disappears from new selections of the form display-language
+ * selector. Existing translations are untouched and the form still renders through the §4F fallback chain; when every offered
+ * language is disabled, the source language stays (the form must render in something). `enabled` undefined = no restriction.
+ */
+export function enabledFormLanguages(offered: readonly FormLanguage[], enabled: ReadonlySet<string> | undefined, sourceLanguage: FormLanguage): FormLanguage[] {
+  if (!enabled) {
+    return [...offered];
+  }
+  const kept = offered.filter((language) => enabled.has(language));
+  return kept.length > 0 ? kept : [sourceLanguage];
+}
+
 /** `useFormDisplayLanguage` with the choice kept in component state (designer previews and other views without a URL parameter). */
-export function useFormDisplayLanguageState(layout: FormLayout | null | undefined, fields?: readonly Pick<RendererField, "fieldDefinitionId">[]): FormDisplayLanguage & { choose: (language: string | null) => void } {
+export function useFormDisplayLanguageState(layout: FormLayout | null | undefined, fields?: readonly Pick<RendererField, "fieldDefinitionId">[], enabledLanguages?: ReadonlySet<string>): FormDisplayLanguage & { choose: (language: string | null) => void } {
   const [requested, setRequested] = useState<string | null>(null);
-  const state = useFormDisplayLanguage(layout, { fields, requested });
+  const state = useFormDisplayLanguage(layout, { fields, requested, enabledLanguages });
   return { ...state, choose: setRequested };
 }
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseOnboardingCountry, chooseOnboardingCountryByKeyboard } from "./c14b-support";
 import { provisionOrganizationKey } from "./helpers/keyCustody";
 import { N, RUN, expectNoAxeViolations, expectNoHorizontalPageScroll, operatorPage, signInAs } from "./support";
 
@@ -19,6 +20,7 @@ async function fillOwnerWithMouse(page: Page, n: number, subject: string): Promi
 
 async function fillRequest(page: Page, organization: string, label: string): Promise<void> {
   await page.getByRole("textbox", { name: /Organization name/ }).fill(organization);
+  await chooseOnboardingCountry(page, "Canada");
   for (const n of [1, 2, 3]) {
     await fillOwnerWithMouse(page, n, ownerSubject(label, n));
   }
@@ -100,6 +102,7 @@ test.describe("Creating a request with the keyboard only", () => {
     await expect(page.getByRole("heading", { name: "New organization", level: 1 })).toBeFocused();
     await page.getByRole("textbox", { name: /Organization name/ }).focus();
     await page.keyboard.type(N("Keyboard Org"));
+    await chooseOnboardingCountryByKeyboard(page, "Canada");
     for (const n of [1, 2, 3]) {
       await page.getByRole("textbox", { name: new RegExp(`Subject identifier \\(owner ${n}\\)`) }).focus();
       await page.keyboard.type(ownerSubject("kbd", n));

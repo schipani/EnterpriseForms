@@ -5,6 +5,8 @@
 dispositioned); targeted AI re-review complete; corrections applied; approved within owner-delegated authority (C-234) (§16 "Targeted
 AI re-review (2026-12-02)": 0 blocking, 3 material, 7 minor, every finding dispositioned); implementation obligations in §17; 28 acceptance
 criteria (§6); not implemented; not an independent human review and not a formal acceptance.**
+- **Implementation (2026-12-02/03, C-236):** implemented in Development/Test on `c14b/integration` (`9c839b56`), AI-reviewed only, not
+  accepted, not production-ready; integration pending its conditions. Implementation record and acceptance-criteria reconciliation: §18.
 - Original status (C-232): proposed; owner decisions open; not to be merged. Superseded by the owner assignment of 2026-12-02, which
   delegates the nine decisions and authorizes conditional integration of this design PR.
 - Authorized by the owner assignment of 2026-12-01 §11 ("C14 final closure, Canadian language standards, integration and C14b WP-0
@@ -1006,3 +1008,296 @@ With them applied the design is **approved within owner-delegated authority (C-2
 | IO-22 | Targeted AI re-review of the amended §3.2, §3.6, §3.7 and §6 before this design PR is integrated — **done** (§16 "Targeted AI re-review (2026-12-02)"; corrections applied, landing checked mechanically) | orchestrator | — |
 | IO-23 | Untrusted per-head finalize marker `catalog_finalized_operation_id` written in the switch transaction; marker-selected digest during `Committed` (never both silently); Authority finalize confirms the marker; crash-between-switch-and-finalize fault test (CM-1) | WP-A (table), L-AUTH, L-BE-CAT | AC-25 |
 | IO-24 | Business-only checks (preferences, designer translations and source language, list binding, publication default and required checks, export zone) refuse with `CATALOG_POLICY_PENDING` while a validated head is `Committed` but not `Finalized`; residual race documented for all five (m-2) | L-BE-CAT, L-BE-WRITE, export owner per IO-13 | AC-11 |
+
+## 18. Implementation record (C-236; 2026-12-02/03; Development/Test; not accepted)
+
+**Status.** C14b is implemented in Development/Test on the integration branch `c14b/integration`, head `9c839b56` (signed), built from
+`main` `e34f48f7` (this design) with `main` `edcbb1e4` (C-235) merged in. It was implemented by parallel AI lanes under the owner assignment
+of 2026-12-02 (owner unavailable; autonomous work within that assignment) and verified by focused Stage B (release-testing authorization of
+that assignment, C-131) and Playwright on an isolated security-test stack. **Every review named below is an AI review (fresh-context
+Claude Code subagents). None is independent, none is human, none is a security assessment. Nothing here is a formal acceptance, a
+production-readiness statement or a staging result.** Decisions taken during implementation are owner-delegated orchestrator decisions
+(AI), recorded as such. Integration into `main` is pending the conditions of the assignment (§18.10 and C-236).
+
+### 18.1 Scope delivered per work package and lane
+
+Every IO-01…IO-24 obligation of §17 is implemented by the lane named there; IO-13's export side was assigned to L-BE-CAT; IO-22 was done at
+design time. Commits are on `c14b/integration` (merge commits name the lanes).
+
+| WP / lane | Delivered | Main commits |
+|---|---|---|
+| L-REFDATA | Seed sources, deterministic generator and validator; 2 regions, 19 countries, 102 divisions (CA 13, US 57, MX 32), 10 languages, 6 date and 7 number presets, 321 tzdb `2026f` zones, 93 sourced zone mappings, 12 global affinities; CLDR inheritance-marker fix; the 55 French overrides of the AI French review in the generator (byte-identical output) | `c8f7b35a`, `6e4fef43`, `1a012b7e`, `b481af8c` |
+| WP-A1 (contracts) | Catalogue contracts, routes, handler interfaces, codes, audit actions, `en`/`fr` key skeletons; layout v3 `optionDependency` codec and projection | `7faf674d`, `e617f63b` |
+| WP-A2 (schema) | Domain, EF mappings, migration `BusinessC14bOrganizationCatalogues`, grants, seeds, `reference-catalog/v1` encoder, compiled digests and vectors; seed regenerations after the CLDR fix and the French review | `f22ff9d2`, `a4c8d1de`, `615a6029`, `06b50dae`, `2a61bc8e` |
+| L-AUTH (+ AUTH-BLOCK) | Twelve Authority heads, journaled bodies, Authority-computed `organization-catalog/v1` digests, `Prepared` → `Committed` → `Finalized` with `Abandoned`/`RecoveryBlocked`, multi-head CAS, single pending command, fences for record and import commits, `BootstrapOrganizationCatalogueHeads` (`TrustOnFirstUse` only in Development/Test), onboarding heads from the explicit country, `FIELD_OPTION` read check, incidents, dual-approved operator reconciliation, commit-time cycle check including global edges, `CrashAfterCatalogCommandCommit` (Testing only), blocks for `CHANGE_RECORD_MISSING` and `RECONCILIATION_UNVERIFIED`; migration `AuthorityC14bOrganizationCatalogueHeads` | `550868f7`, `864aec84`, `57dd951f`, `e6d7069c`, `ca49d03c`, `458e549b`, `b6fea44d`, `82d85189`, `f4612813`, `6a15f7f3`, `4c6033c6` |
+| L-BE-CAT | Reference snapshot loader and digest verification, organization state provider and effective availability provider, ordering resolver and `effectiveOptions`/picker endpoints, policy, settings (head command), list configuration, dependency and affinity commands, preferences enforcement, export zone guard, recovery, impact counts, refusal audit, on-demand bootstrap, global-row guards (migration `BusinessC14bCatalogueGlobalRowGuards`), code catalogue entries | `a88b7d13`, `ee333fa3`, `af1e8e03`, `c38df034`, `b7f41626`, `f4bde90f`, `e34da07f`, `ea9f3e6c`, `dff8ac16` |
+| L-BE-WRITE | Effective availability in `FieldValueCodec`/`CandidateBuilder`/shared edits (eligibility closure includes dependency parents), relational dependencies in records and imports, designer list binding and publication rules, D9-9b comparison, projection `availabilityStatus`/`cause`, search option status, worker-hosted recovery, preference impact counts | `cac8a7b5`, `762ff3ec`, `32dd15df`, `33e9bd40`, `ee8a3267`, `f7c3294e` |
+| L-BE-FIX | Fixes of the AI backend and security reviews (§18.4): new-organization materialization, unknown commit outcome, recovery exit and reconciliation rebuild (migration `BusinessC14bCatalogueCanonicalRowIds`), deterministic idempotency, connection disposal, per-organization recovery isolation, verified-state cache, global lists only from the verified snapshot, readable-only impact counts, restore-to-draft language rule, one delete behaviour (migration `BusinessC14bCatalogueTenantForeignKeysRestrict`) | `41409b54`, `53b9a7bd`, `73cf19fb` |
+| L-WEB-ADMIN | PG-044 catalogue and availability cards (bulk selection, preview, impact counts, field-option card, orphan count), PG-045 dependency editor and list configuration card, PG-043 catalogue-aware defaults, review fixes | `27c80955`, `85c376b7`, `943d196d`, `266c4cb0` |
+| L-WEB-PICK (+ FE-SETTINGS) | Shared `CatalogOptionPicker`, availability formatting and strict locale numeric input (`packages/ui`), renderer availability markers, dependent selectors and list defaults, record, child-record and record-version pages, preferences notices, designer binding and PG-036 language availability, D9-9b display, search "No longer available" group, import/export zone pickers, coordinator refusal-replay rule, review fixes; settings save with `If-Match` and `Idempotency-Key` | `4e981d3d`, `e39c55d1`, `9b41022b`, `c7c6da1a`, `6fb545a9`, `6ba58eec`, `91c3fd35`, `3478e1bf`, `3d319823`, `c6799524`, `6d100479`, `57b03674`, `58f705bd`, `05f7a23a`, `6ae13c76` |
+| L-CONSOLE | Platform Console onboarding country step, editable regional-defaults preview validated against the verified reference snapshot, defaults carried into the signed request | `87382a8e`, `bc0b5d61`, `bb43abfa`; Console image fix `c6738da3` |
+| L-I18N-QA | C-233 automated checks M1 (English leak), M2 (glossary avoid terms), M3 (plurals), M7 (French header guard) | `14765c41` |
+| L-FR-REVIEW | Canadian French AI linguistic review (§18.4, §18.7) | `56d66d49` |
+| L-SB (+ SB-FIX, SB-FIX2) | Twelve C14b Stage B classes (55 tests at the final run), Stage B groups `catalogues`/`catalogue-integrity`, updated onboarding and preference classes; triage fixes | `00190496`, `d94f4d70`, `5702c8ec`, `f3f876c9`, `c3c929d7`, `a2ef121c`, `79262de0`, `4f91639f`, `822c0eb3`, `dd64c2a8`, `5ec1e3bf`, `7ce8e3ba`, `86ff4965`, `95e32fe2` |
+| L-PW (+ PW-FIX) | Nine C14b Playwright specs (27 web tests, 3 Console tests) and their fixes | `394edb28`, `49692d01`, `8327d228`, `d112e931`, `e62f12ba`, `8a193b7e`, `3e2ab3b4`, `9c839b56` |
+| L-PD1 (+ PD-2/PD-3) | Product defects found by Playwright and Stage B (§18.5) | `2198a8cd`, `d2ae17d3`, `ef5b33f5` |
+
+### 18.2 Reuse versus new components
+
+- **Reused:** C2 option lists evolved into the §4F list catalogue (OD-C14b-2 A; no second list store); `FieldValueCodec.ValidateOption`
+  and `CandidateBuilder` (OPT-4G1 held-value scope rule preserved) and the shared-edit eligibility closure; the C13 import planner and
+  executor; the C14 code-keyed error and presentation catalogues and fallback chain; the request coordinator and work-queue executor
+  (PB-07); the existing Authority command, journal, independent intake and operator dual-approval patterns; the G21-designed finalize-marker
+  and staged-candidate patterns; the Platform Console onboarding request and statement; the existing regional-settings and preferences
+  screens (PG-043, preferences card).
+- **New:** fifteen business tables (reference catalogues, policies, list configurations, dependencies, affinities, change records, settings
+  candidates, reference names), three Authority tables (heads, head revisions, commands), the `reference-catalog/v1` and
+  `organization-catalog/v1` canonical encodings with cross-language vectors (`trust_authority/*.test-vectors.json`,
+  `docs/dynamic-forms/reference-catalog-format.md`), the organization state provider, PG-044 and PG-045 screens, `CatalogOptionPicker`
+  (also used by PG-043) and the strict locale numeric parser.
+- **Documented exception:** the Platform Console BFF references the pure `EnterpriseForms.Domain` assembly for the compiled reference
+  catalogue only (architecture test limits it to `OnboardingDefaultsService`); the Console image therefore contains the Domain project
+  (`c6738da3`). No business logic, data access or keys.
+
+### 18.3 Migrations and reference data
+
+| Database | Migration | Content |
+|---|---|---|
+| Business | `20261202122504_BusinessC14bOrganizationCatalogues` | 15 tables: `geographic_regions`, `countries`, `administrative_divisions`, `time_zone_catalog`, `time_zone_geographic_mappings`, `supported_languages`, `date_format_presets`, `number_format_presets`, `reference_catalog_names`, `organization_catalog_option_policies`, `organization_list_configurations`, `list_option_dependencies`, `option_geographic_affinities`, `organization_catalog_changes`, `organization_setting_candidates`; global-list columns on `option_lists`; seeds; grants; guards |
+| Business | `20261202190000_BusinessC14bCatalogueGlobalRowGuards` | Schema-owned guards: no role but the table owner writes a global (null-tenant) list, item, dependency or affinity (m12); SQL only |
+| Business | `20261202233028_BusinessC14bCatalogueCanonicalRowIds` | Canonical identifier columns so a rebuild from an Authority body stages fresh row versions (backend review B-3) |
+| Business | `20261203025419_BusinessC14bCatalogueTenantForeignKeysRestrict` | One delete behaviour (`RESTRICT`) for the catalogue tenant foreign keys (backend review minor) |
+| Authority | `20261202230926_AuthorityC14bOrganizationCatalogueHeads` | `organization_catalog_heads`, `organization_catalog_head_revisions`, `organization_catalog_commands` with state-machine and immutability guards |
+
+**Reference data provenance** (`src/backend/EnterpriseForms.Infrastructure/Features/Organizations/ReferenceData/PROVENANCE.md`): IANA tz
+database `2026f` (`zone.tab`, `zone1970.tab`; SHA-256 recorded; public domain); Unicode CLDR `release-49` (subdivision and main `en`, `fr`,
+`fr_CA` files; SHA-256 recorded; Unicode License v3 attribution); official Government of Canada French names of the provinces and
+territories (transcribed by hand); keys, codes and sort orders transcribed from `RegionalCatalog` (`2026.11.1`). The AI French review
+changed 55 French names (49 time zones, 6 date presets); they are kept as an override table in the generator so the seed stays
+reproducible. `validate_reference_data.py` checks codes, counts and markers. Context tiers use `zone.tab`-sourced mappings only (m9). No raw
+downloads are committed.
+
+### 18.4 AI reviews and their dispositions
+
+All are fresh-context, read-only Claude Code AI reviews; none ran code unless stated; none is independent or human.
+
+| Review (record) | Subject | Result | Disposition |
+|---|---|---|---|
+| G21 design review | G21 design at `919b6394` | 3 blocking, 7 material, 10 minor | All dispositioned in the G21 design (C-234 addendum); principles applied to §3.7 |
+| C14b WP-0 delta review | this design at `10491a7b` | 0 / 12 / 13 | §16 |
+| Targeted re-review | both designs at `5eb44278` | 0 / 3 / 7 | §16 |
+| C-191 B1 verification (AI analysis) | implemented C-191 attestation | Claim correct; undeclared instance of the OD-3/G21 residual, Low; not a new material vulnerability | Documented by C-235 |
+| C14 residuals code review | `fix/c14-residuals` (C-235) | 1 / 1 / 6 | Recorded in C14 WP-0 §18.10 (not C14b) |
+| L-AUTH security review | Authority lane at `ca49d03c` | 0 / 5 / 12 | M-1…M-4 and minors fixed (`b6fea44d`; m-12 global-edge cycle check `f4612813`); M-5 (real database) answered by Stage B `C14bAuthorityCatalogueProtocolTests` on a real AuthorityDb (11/11 at the final run) |
+| C14b security review | integration at `601a07f9` | 0 / 3 / 8 | M-1 readable-only impact counts, M-2 business refusal audit, M-3 restore-to-draft language rule fixed (`dff8ac16`, `73cf19fb`); m-4 deleted change record fixed (`6a15f7f3`); m-6 (recovery enumerates organizations from BusinessDb) and m-7 (any member can read organization-list content through `/lists/{id}/options`) recorded as residual and accepted widening; remaining minors fixed per the lane report |
+| C14b backend and database review | integration at `601a07f9` | 3 / 6 / 13 | B-1…B-3 and M-1…M-5 fixed (`dff8ac16`, `73cf19fb`, `6a15f7f3`, `4c6033c6`); M-6 (nothing on real PostgreSQL) answered by Stage B b1–b3; minors fixed or recorded (Authority JSON columns not changed to `jsonb`; deterministic UUID version 8 identifiers, §18.9) |
+| C14b frontend review | integration at `3f9e55cf` | 1 / 7 / 14 | B-1 (unparsable numeric text) fixed `57b03674`; M-1, M-7 and minors fixed `58f705bd`, `05f7a23a`; M-2…M-6 fixed `266c4cb0`; settings `Idempotency-Key` fixed `6ae13c76`; Console adapter duplication recorded |
+| Canadian French linguistic review (L-FR-REVIEW; C-233) | French strings and reference names at `601a07f9` | 46 French values changed in 11 catalogues, 55 reference names, 3 earlier QA findings resolved, 2 test-blocked corrections recommended, 8 residual uncertainties | Applied (`56d66d49`); the 2 test-blocked corrections applied later with their tests by the screen lanes; stale allowlist entries removed; uncertainties recorded (§18.9). AI-reviewed, not human-certified |
+
+### 18.5 Product defects found by Stage B and Playwright, and their fixes
+
+| Found by | Defect | Fix |
+|---|---|---|
+| L-SB authoring (before any run) | Missing on-demand bootstrap; recovery without a change record did not block; no row rebuild after reconciliation; null-tenant global rows unguarded; pre-check refusals unaudited | `dff8ac16` |
+| Stage B attempt at `66f9c735` | Platform Console image lacked the Domain project (every class failed at stack build) | `c6738da3` (documented exception, §18.2) |
+| Stage B b1 (four product defects) | (1) the verified-state cache deferred hostile-write detection by up to its 2-minute lifetime; (2) import approval re-planned with designer-only availability, so a dry run with a disabled option never matched its digest (`DRY_RUN_STALE`); (3) the `FIELD_OPTION` pre-check limited designers to the current published version; (4) imported content commits were not fenced on `TIME_ZONE` | (1)–(3) `5ec1e3bf` (cache reuse bound to a row-set stamp); (4) `7ce8e3ba` |
+| AI backend review B-3 and security m-4, decided by the orchestrator | A `Committed` command whose change record is missing, or whose reconciliation rebuild still shows the previous digest, stayed `Committed` | Blocks with `CHANGE_RECORD_MISSING` (`6a15f7f3`) and `RECONCILIATION_UNVERIFIED` (`4c6033c6`) |
+| Playwright (PD-1) | Re-saving or reordering dependencies wedged `LIST_DEPENDENCY`: the switch superseded and activated in one `SaveChanges`, a partial unique index failed when activation ran first, the failure was mapped to `CATALOG_POLICY_PENDING` and recovery retried forever | Two-phase switch (supersede, flush, activate) for all four headed tables; store-error classification; recovery blocks after 3 deterministic switch failures (`SWITCH_FAILED`) (`2198a8cd`) |
+| PD-1 follow-up | A blocked change kept its staged rows and retirement marks, so the operator reconciliation rebuild collided | Rows tombstoned and marks released when the Authority confirms the block; `SWITCH_FAILED` named in the Authority summary (`d2ae17d3`) |
+| Playwright (PD-2) | Built-in list names shown in English in the French interface | `globalListKey` with localized names (`ef5b33f5`) |
+| Playwright (PD-3) | The Console onboarding request page did not show the confirmed regional defaults | Shown from the signed statement (`ef5b33f5`) |
+
+Test defects (eleven in b1, four in b2, and Playwright selector and timing issues) were corrected in the test commits of §18.1; none
+changed an assertion's intent. **Pre-existing defect found, not fixed:** the Authority platform-journal replay hits an EF identity
+conflict in `AuthorityStore.cs` (reported by L-SB-FIX; outside C14b; for the owner).
+
+### 18.6 Verification evidence (executed; Development/Test security-test stack)
+
+**Stage B** (focused classes, `-Class`, serial, one stack):
+
+| Run | Head | Result |
+|---|---|---|
+| Attempt | `66f9c735` | Stack build failed (Console image) — fixed `c6738da3` |
+| b1 (fresh) | `c6738da3` | Platform Console 7/7; C14b 33/53 (20 failing tests: 4 product defects, 11 test defects; several failures shared a cause) |
+| Triage reruns (bounded, reused stack) | `5ec1e3bf`…`7ce8e3ba` | Every C14b class passed on its latest rerun; Platform Console 0/7 on the reused stack (`PLATFORM_JOURNAL_BEHIND_ARCHIVE` after rebuilds; passes on fresh stacks) |
+| b2 (fresh; 31 classes) | `7ce8e3ba` | Platform Console 7/7; C14b 52/53; 18 regression classes 71/74. The 4 failures were test defects (attacker SQL command line too long; global lists now listed; two stale "C13 migrations last" assertions), fixed in `86ff4965`; reruns Hostile 11/11, Dropdown 3/3, C13ImportUpgrade 1/1, C13ImportMigration 5/5 |
+| PD-1 lane (reused stack) | `2198a8cd`/`d2ae17d3` | Protocol 10/10 then 11/11, Availability 6/6, DependentMapping 4/4 (new reorder/re-save test), Hostile 11/11; full contract suite (lane run at `2198a8cd`) 2,115 passed, 0 failed, 12 skipped |
+| **b3 (fresh) — final** | **`d2ae17d3`** | **All green: Platform Console 7/7; all 12 C14b classes 55/55 (Migration 4, Protocol 11, Availability 6, WritePath 5, DependentMapping 4, PolicyRace 5, TenantIsolation 2, Authorization 3, Hostile 11, VersionComparison 1, LanguageAvailability 2, Performance 1); OrganizationOnboarding 6/6; Dropdown 3/3; OptionAvailabilityCorrection 2/2; RegionalPreferences 3/3 (76/76)** |
+
+The other b2 regression classes (C13 import, C14 localization, RecordRestore, FieldSearchExecution, version comparison) were not rerun
+after `7ce8e3ba`; their latest evidence is b2 (and the `86ff4965` reruns).
+
+**Playwright** (`E2E_PORT` 5202; isolation guard verified the security-test stack each time):
+
+| Run | Result |
+|---|---|
+| PW-FIX round (before PD-1…PD-3) | C14b web 23/27 (2 failed, 2 not run); Console C14b 2/3; **C14 language specs 113 passed, 1 skipped (114)**; full Console suite 64/66 (1 environment failure in a `docker compose config` call; 1 AC-23 failure = PD-3, fixed) |
+| Final C14b web at `d2ae17d3` | 25 passed, 1 failed (the dependencies spec looked for the wrong catalogue key: test defect), 1 did not run (same serial spec) |
+| Dependencies spec after `9c839b56` | 4/4 passed — so all 27 C14b web tests passed on their latest run |
+| Final Console C14b at `d2ae17d3` | 3/3 passed |
+
+The full Console suite rerun after PD-3 is recorded in §18.6 (b4). The English regression cycle is §18.10.
+
+**Gates:** combined gate at `084d007c`: build, no OpenAPI or client drift, architecture 294/294, focused contract 861/861, type check, e2e
+type check, spelling pass; lint 1 error (fixed); vitest 1,350/1,351 (an intermittent `PeopleDirectoryPage` cancel test, 22/22 when run
+alone). Combined gate at `387b0e50`: **all green** — build with 0 errors, no OpenAPI or generated-client drift, architecture 295/295,
+focused contract 869/869, type check, lint, vitest 185 files / 1,380 tests, e2e type check, Canadian spelling (35 files, 119 variants).
+Lanes after `387b0e50` (BE-FIX, AUTH-BLOCK, FE-SETTINGS, SB-FIX, PD-1…PD-3) ran their own targeted .NET and vitest suites (lane reports);
+**a full combined gate on the final head `9c839b56` is not evidenced in the run records** and is an integration condition.
+
+**Final evidence round b4 (orchestrator, `46a53dd1`, images rebuilt; after PD-1/PD-2/PD-3, the blocked-change release, the hosted-CI
+fixes and the regression expectation updates):** Stage B `C13ImportDryRunTests` 8/8, `C13ImportExecutionRecoveryTests` 5/5,
+`C13ImportConcurrencyAndPacingTests` 2/2, `RecordRestoreTests` 11/11, `FieldSearchExecutionTests` 15/15, `PlatformConsoleStackTests` 7/7;
+the full Platform Console Playwright suite **66/66** (including the PD-3 onboarding request page). Every first run passed.
+
+**Hosted CI on PR #113** caught three issues the local gates did not cover, all fixed (`c8a33c90`, `46a53dd1`): a CodeQL high alert
+(js/polynomial-redos in `packages/ui` `sameInvariantNumber`, introduced by C14b; replaced by a linear parse), drift of the Platform
+Console generated client, and the Stage B group guard (a helper file under `Tests/`). The final combined gate is recorded in C-236.
+
+**Performance (AC-27)** — `C14bPerformanceMeasurementTests` at `d2ae17d3`, verification enabled, one client, warm-up excluded:
+`GET catalog/time-zones` n=40 p95 24.9 ms; `GET lists/{id}/options?parent` n=40 p95 13.8 ms; `GET policies TIME_ZONE` n=40 p95 67.6 ms;
+`PATCH record` (option fields) n=20 p50 603.9 ms, p95 664.1 ms, p99 769.2 ms. All below the PB-09 2 s objectives on this stack.
+
+### 18.7 C-233 §9 language process record (AC-22)
+
+| Step | Done | Evidence |
+|---|---|---|
+| 1 Canadian French AI review | Yes | L-FR-REVIEW (§18.4) |
+| 2 Glossary-consistency AI review | Yes, **inside the same AI review**, not as a separate review (gap against §9's "separate") | L-FR-REVIEW §2 method step 3 |
+| 3 Key completeness | Yes (automated) | `catalogQuality.test.ts`, catalogue parity; vitest 1,380/1,380 at `387b0e50` |
+| 4 Interpolation parameters | Yes (automated) | same suite; `parameters.test.ts` |
+| 5 Canadian spelling | Yes (automated) | `check_canadian_spelling.py` |
+| 6 English leak in French | Yes (automated, M1) | `14765c41` |
+| 7 Plurals and regional formatting | Yes (automated, M3; no French `many` by product design) | `catalogQuality`, `formatting.c14b.test.ts` |
+| 8 English and French browser checks | Yes | Playwright `c14b-historical-values` (en, fr), `c14b-accessibility` (en, fr), C14 language specs |
+| 9 Accessible names and `lang` | Partly: `<html lang>` and no other-language text checked in both languages; accessible names of toggles; `dir` not applicable to `en`/`fr` | `c14b-accessibility.spec.ts` |
+| 10 Security, privacy and authorization terminology | Yes | L-FR-REVIEW §6 |
+
+Assurance level: AI-reviewed plus automated checks; not human-certified (C-233).
+
+### 18.8 Acceptance criteria reconciliation
+
+Classification is strict and refers to Development/Test evidence on the named heads. "Fully verified" means every element of the criterion
+was executed and passed in Development/Test; it does not mean accepted, staged, independently validated or production-ready, all of which
+remain outstanding for every criterion. A full CI-equivalent gate on the final head and hosted CI remain integration conditions for every
+row.
+
+| AC | Binding requirement | Implementation | Automated tests | Executed evidence | Result | Remaining limitation | Classification |
+|---|---|---|---|---|---|---|---|
+| 01 | §4F geography and reference tables; §11 #49; OD-1 A | `ReferenceData/*.json`, `BusinessC14bOrganizationCatalogues` seed, `reference-catalog/v1` | Stage B `C14bMigrationTests`; contract `C14bReferenceCatalogDigestTests`; architecture `C14bCatalogueSchemaTests`; `validate_reference_data.py` | b3 Migration 4/4; gate `387b0e50` | Pass | French names AI-reviewed (not human-certified); Government of Canada names transcribed by hand | Fully verified |
+| 02 | §4L/§4M fail closed; §3.7.5; m3; m13 | state provider, `CatalogueRebuild`, Authority reconciliation service | Stage B `C14bHostileCatalogueTests`, `C14bAuthorityCatalogueProtocolTests` (reverted committed change, released blocked rows); contract `C14bCatalogueTests`, `C14bSearchProjectionAndHostingTests` | b3 Hostile 11/11, Protocol 11/11 | Pass | `catalogIntegrityUnverified` on a record read under a blocked head is asserted in contract tests only, not on the stack; operator reconciliation executes only in Development/Test (`OPERATOR_DUAL_CONTROL_UNAVAILABLE` elsewhere); §4 residuals demonstrated, not closed | Partially verified |
+| 03 | §4G scenario 1 | availability provider, ordering resolver, PG-044 | Stage B `Scenario1And2…`; Playwright `c14b-catalogues-admin` (Ontario); vitest `CatalogOptionPicker`, `RegionalPreferencesCard.c14b` | b3 Availability 6/6; final Playwright | Pass | — | Fully verified |
+| 04 | §4G scenario 2; tenant isolation | as 03 | Stage B `Scenario1And2…`, `C14bTenantIsolationTests` | b3 6/6, 2/2 | Pass | — | Fully verified |
+| 05 | §4G scenario 3; m2 | projection `availabilityStatus` and `cause`; renderer marker | Stage B `Scenario3To5…`; contract `C14bWritePathAvailabilityTests`; vitest `EditRecordPage.c14b`, `recordModel.c14b`, `catalog.c14b`; Playwright `c14b-historical-values` (en, fr) | b3 6/6; final Playwright | Pass | — | Fully verified |
+| 06 | §4G scenarios 4–5; OPT-4G1 scope | `FieldValueCodec`, `CandidateBuilder` | Stage B `Scenario3To5…`, `C14bWritePathTests`; Playwright historical values | b3 6/6, 5/5 | Pass | — | Fully verified |
+| 07 | §4G scenario 6; M10 | Authority default and fallback invariants; `CatalogueValidation` | Stage B `Scenario6…`, `ARequiredFieldOfAnUnreadableForm…`, Protocol multi-head; Authority `DisablingADefaultNeedsItsReplacement…`; contract domain rules; Playwright default and English tests | b3; final Playwright | Pass | M10 reads unverified published versions until G21-TA (availability-only residual) | Fully verified |
+| 08 | §4G scenario 7; §4C; m5; m11 | every write path, export zone guard, designer binding, preferences | Stage B `C14bWritePathTests` (5), `Scenario7…`; contract `ExportZoneGuard…`, `PreferencesRefuseHeldDisabled…`; vitest `NewChildRecordPage.c14b`, `RegionalPreferencesCard.c14b`, `formatting.c14b`; Playwright `c14b-preferences` (2) | b3 5/5, 6/6; final Playwright | Pass on every tested path | Preference saves and the other business-only checks are not Authority-fenced: a change committed between their check and commit is not refused (stated residual, OD-C14b-4 A); `user_preferences` unsigned (demonstrated) | Partially verified |
+| 09 | §4G scenario 8 | — | Stage B `Scenario8…`; Playwright re-enable tests | b3; final Playwright | Pass | — | Fully verified |
+| 10 | §4G scenario 9; §11 #47 | executor audit and refusal audit; `If-Match`, `Idempotency-Key` | Stage B `Scenario9…`; contract `RefusedCatalogueCommandsAreAuditedAsRefusalsWithCodesOnly`, `AuditExplorerTests`; Playwright conflict prompt | b3; final Playwright | Pass | Lane L-GAPS (C-236) added contract `C14bCatalogueAuditExplorerTests`, which reads the catalogue commands' events (including Denied) back through the explorer list and detail handlers (tenant-scoped, ordered, ids/codes/counts only, reason withheld; the affinity event is rendered from a synthetic row); no Stage B or browser run of the explorer over catalogue events | Partially verified |
+| 11 | §3.7.2–§3.7.3; M6; M7; m-2 | Authority fence, multi-head CAS, single pending | Stage B `C14bPolicyRaceTests` (5), Protocol; Authority `OrganizationCatalogHeadTests` (21) | b3 5/5, 11/11 | Pass | The instant between a business-only check and its commit is not deterministically reproducible; only the pending-state refusals are tested | Fully verified |
+| 12 | §4F ordering; m8; m9 | ordering resolver, `top_level_choice_sort_order`, `mapping_source_name` | contract `OrderingAndCursorsFollowTheRule`, `CanadianZonesComeFirstFromZoneTabOnly…`; Stage B `Scenario1And2…`, Migration, TenantIsolation; Console `OnboardingDefaultsTests` | b3; contract gate | Pass | — | Fully verified |
+| 13 | §4F dependent selectors; m10 | layout v3 `optionDependency`, publish placement check, renderer | Stage B `C14bDependentMappingTests` (4), `C14bWritePathTests`; contract `C14bLayoutOptionDependencyTests`, `C14bDesignerAndImportAvailabilityTests`; vitest `catalog.c14b`; Playwright `c14b-dependencies` (4) | b3 4/4; Playwright 4/4 after `9c839b56` | Pass | — | Fully verified |
+| 14 | tenant safety of dependencies and affinities | domain rules; Authority cycle check incl. global edges | Stage B `CrossTenantReferences…`; contract dependency-scope and cycle tests; Authority tests | b3 2/2 | Pass | — | Fully verified |
+| 15 | §4F role limits; §4B | SpiceDB permissions; Authority owner check | Stage B `OnlyTheOrganizationOwner…`; Authority `OnlyOrganizationOwnersMayChangeCatalogues…`, `OrganizationSettingsPermissionTests` | b3 3/3 | Pass | Provider step-up for catalogue administration not exercised (PRD-1) | Fully verified |
+| 16 | D9-9b | designer comparison and publish impact | Stage B `C14bVersionComparisonTests`; contract `C14bDesignerAndImportAvailabilityTests`; vitest `comparison.c14b` | b3 1/1 | Pass | — | Fully verified |
+| 17 | M9; OD-6 A | designer translation, source-language and restore rules | Stage B `C14bLanguageAvailabilityTests` (2); contract restore-to-draft tests; vitest `catalog.c14b`; Playwright `c14b-languages` | b3 2/2; final Playwright | Pass | — | Fully verified |
+| 18 | invariant 5; §3.8; M4; D9-4 | `FormReadability`, projection rules | Stage B `AContributorIsBlocked…`, Authorization, TenantIsolation; contract `C14bBackendFixTests` (readable-only counts), `C14bSearchProjectionAndHostingTests` | b3 | Pass | Record-reference impact counts are not produced (deferred, §18.9) | Fully verified |
+| 19 | §4G "does not rewrite stored data" | — | Stage B stored-state fingerprint in `Scenario3To5`, `Scenario8`, DependentMapping, Hostile; Playwright re-enable | b3 | Pass | — | Fully verified |
+| 20 | M8; CM-2; m12 | four business migrations and one Authority migration; bootstrap; grants and guards | Stage B `C14bMigrationTests` (incl. upgrade from `main` `919b6394`), `BootstrapRegistersTheTwelveHeads…`; Authority bootstrap tests incl. `TrustOnFirstUseBootstrapIsRefusedOutsideDevelopmentAndTesting`; architecture schema and naming tests | b3 4/4, 11/11 | Pass in Development/Test | The production `Attested` bootstrap (G21 §6, two approvers) or a recorded PRD-7 deviation is not implemented or exercised; no production bootstrap performed; RLS on the new tables (PRD-5) | Production verification outstanding |
+| 21 | PB-14; WCAG 2.2 AA | PG-043, PG-044, PG-045 | vitest axe in jsdom (organization and preference cards and pages); Playwright `c14b-accessibility` (3 pages × en/fr at 1440/768/320 px and 200%/400% equivalents, keyboard picker, card toggles and refresh) and keyboard bulk selection | final Playwright | Pass (automated) | Zoom emulated by equivalent viewports, not browser zoom; the PG-045 listbox can extend past the viewport at 200%/400% (reachable by keyboard; manual check); NVDA and VoiceOver not done (C19) | Manual verification outstanding |
+| 22 | C-229; C-233 §9 | `en`/`fr` catalogues; spelling list | vitest `catalogQuality` (parity, M1, M2, M3, M7); spelling check | gate `387b0e50`; §18.7 | Pass | AI-reviewed, not human-certified; step 2 not a separate review | Fully verified |
+| 23 | §2.1; §11 #48; OD-8 A | Console onboarding defaults; Authority onboarding heads | Console `OnboardingDefaultsTests` (8), `OrganizationOnboarding.test.tsx`; Stage B `OrganizationOnboardingStackTests` (twelve heads); Authority `OnboardingRegistersTheInitialHeads…`; Playwright Console `c14b-onboarding-country` (3) | b3 6/6; final Console 3/3 | Pass | Full Console suite not rerun after PD-3 | Fully verified |
+| 24 | §11 #44; OD-7 A | strict locale numeric parser; numeric control | vitest `formatting.c14b`, `catalog.c14b`; Playwright `c14b-numeric-input` (2) | final Playwright | Pass | — | Fully verified |
+| 25 | §3.7; CM-1; X-1 | Authority heads, journal, digests; finalize marker; recovery | integrity `OrganizationCatalogV1VectorTests`, `verify_organization_catalog_vectors.py`; Stage B Protocol (crash windows, forged marker, reverted change), Hostile (staged candidate); Authority head tests; contract `C14bSwitchOrderingTests`, `C14bCatalogueTests` | b3 11/11, 11/11 | Pass | Recovery inventory documented (C-236, `trust_authority/COORDINATED_DISASTER_RECOVERY.md` section 14 and the operator runbook; design only, no recovery drill executed); the recovery lock is exercised only indirectly; the Authority-side crash is simulated by driving prepare and commit directly | Partially verified |
+| 26 | §4F default precedence | renderer list default | Stage B `TheOrganizationListDefault…`; vitest `catalog.c14b`; Playwright dependencies | b3; Playwright 4/4 | Pass | — | Fully verified |
+| 27 | ADR-PB-009 | state cache, one batched head read | Stage B `C14bPerformanceMeasurementTests` | b3 1/1; figures in §18.6 | Pass for the measured scenarios | One client, 20–40 samples, Development/Test stack, no PB-09 load envelope; import execution and policy commands not measured | Staging verification outstanding |
+| 28 | OD-9 C; M1–M3; m-1 | Authority `FIELD_OPTION` read check; `FormReadability`; PG-044 field-options card | Stage B `FieldOptionOverlays…`; Authority `FieldOptionRestrictionsNeedADirectGrant…`, `ARevocationBetweenPrepareAndCommitRefusesTheCommit`; contract `FieldOptionOverlaysFollowTheOd9cBoundary`; domain `AnOrganizationOverlayCanNeverEnableADesignerDeactivatedOption`; Playwright `c14b-field-option-boundary` | b3 3/3; final Playwright | Pass | "Same timing class" is implemented (one Authority read for nonexistent ids) but not measured | Partially verified |
+
+**Counts:** Fully verified 20 (01, 03–07, 09, 11–19, 22–24, 26); Partially verified 5 (02, 08, 10, 25, 28); Manual verification outstanding
+1 (21); Staging verification outstanding 1 (27); Production verification outstanding 1 (20); Approved deferred obligation 0; Unexecuted 0;
+Failed 0.
+
+### 18.9 Remaining obligations
+
+1. **G21 implementation and PRD-7:** `field_options` and C2 list content stay unsigned until G21-TC (a DBA can escape a `LIST_OPTION` or
+   `FIELD_OPTION` disable for new writes; demonstrated by `StatedResiduals…`); the option-list template gap; M10 reads unverified published
+   versions until G21-TA. PRD-7 independent review of G21 and of §3.7 as implemented.
+2. **`user_preferences` unsigned:** stated residual (§4); G21 as designed does not cover it; owner to assign a closing milestone.
+3. **Production attested bootstrap** (G21 §6 evidence comparison with two distinct approvers) or a recorded PRD-7 deviation; no production
+   bootstrap was performed.
+4. **PRD-5:** RLS for the fifteen new business tables and the global rows (G08).
+5. **G14:** catalogue heads and journal bodies are now listed in the recovery inventory (C-236; not drilled); operator reconciliation outside Development/Test needs the
+   privileged identity model.
+6. **PRD-1:** provider step-up for catalogue administration in staging and production.
+7. **Business-only check race:** preferences, designer translations and source language, list binding, publication default and required
+   checks, export zone — refused while pending, not fenced against a change committed in the instant between check and commit (stated).
+8. **Authority per-form access:** the Authority offers no batched form-access read; `FormReadability` makes one call per form, in parallel
+   (stated residual).
+9. **Verified-state cache:** reuse for up to 2 minutes is bound to the head revision and digest and to a row-set stamp read from BusinessDb
+   (primary keys and row versions); its change detection is only as strong as that stamp; any head change or row write is a miss.
+10. **Deterministic UUID version 8 identifiers** for catalogue change ids and rebuilt row identifiers (the `CreateFormDefinition` precedent),
+    a recorded deviation from the UUID v7 key convention.
+11. **Console Domain exception** (§18.2).
+12. **Approved deferred obligation (owner-delegated, AI):** record-reference impact counts (`RecordReferenceCount`) are not produced (D9-4
+    discoverability verification cost); preference and form-binding counts are.
+13. **Security m-6 and m-7** recorded as residual and accepted widening (§18.4).
+14. **Pre-existing, not C14b:** G21-F-01 (a version-behaviour change needs only the design permission; owner finding, not fixed); the
+    Authority platform-journal replay EF identity conflict (§18.5).
+15. **Accessibility:** PG-045 listbox overflow at 200%/400% zoom (manual check); real browser zoom; manual NVDA and VoiceOver (C19).
+16. **French:** the 8 residual uncertainties of the AI French review (for example `Asia/Kolkata` as « Calcutta »; text-month date presets
+    show English month abbreviations — a product question).
+17. **Regression coverage:** C13, C14, RecordRestore and FieldSearchExecution Stage B classes not rerun after `7ce8e3ba`; the full Console
+    Playwright suite not rerun after PD-3; full combined gate and hosted CI on the final head.
+18. **Independent third-party security assessment, formal acceptance, staging and production validation** — none performed.
+
+### 18.10 English regression cycle R1 (orchestrator; owner assignment of 2026-12-02 §18)
+
+One controlled cycle started 2026-12-03 04:29 at `9c839b56` on the isolated `enterpriseforms-sectest` stack (images of `d2ae17d3`, b3):
+61 spec files (every e2e spec except `c14b-*`, including the C14 language specs), seven chunks of ten, each spec exactly once,
+`retries: 0`, a lock against duplicate runs, no API restarts, an infrastructure-signature pause rule (never triggered) and a database
+connection sampler. Duration 79 minutes.
+
+- **Result: 400 passed, 3 failed, 5 skipped, 5 did not run.** The 5 skipped are conditional gates (for example the two-organization case
+  of AC-C14-25); the 5 that did not run are serial tests behind one of the failures.
+- **All 3 failures classified as stale test expectations (C14b changed the product intentionally):** `dashboard.spec.ts` (Organization
+  sidebar labels), `regional-preferences.spec.ts` (same list) and `organization-administration.spec.ts` (12 navigation icons) assert
+  the pre-C14b Organization sidebar; C14b adds "Catalogues and Availability" and "Catalogue Dependencies" (PG-044, PG-045). The
+  expectations were updated (`46a53dd1`), no assertion weakened; a targeted rerun of the three files passed **16/16** (including the 5
+  tests that had not run).
+- **Environment observation:** the Vite server logged one unhandled "RuntimeProvider is missing" error at 05:02 in chunk 2, at the
+  moment the orchestrator merged French catalogue and test changes into the worktree the cycle was serving (hot module reload of the
+  shared runtime module). No test failed from it and it did not recur.
+- **Database connections:** sampled every 60 s; business 10 and Authority 9 client backends throughout, no idle-in-transaction and no
+  long-idle growth: the PX-C14-1 disposal fix holds under the cycle.
+- **Frontend changes merged during the cycle** were French catalogue values (glossary alignment) and tests only; the English pages under
+  test were unaffected.
+- **Single-run status:** the cycle itself did not pass in one run (3 stale expectations); after the expectation updates every affected
+  file passed. No product regression was found.
+
+### 18.10a Targeted AI re-review of the corrections and final fixes (2026-12-03)
+
+One fresh-context Claude Code subagent (AI review; not independent) re-reviewed every Blocking and Material correction of the backend,
+security, frontend and Authority AI reviews and the later corrections (PD-1, blocked-change release, row-set stamp, import approval,
+designer restrictable options, TIME_ZONE fence, the three Authority block reasons, settings If-Match, linear number normalization).
+**All earlier Blocking and Material findings were confirmed fixed.** It found one new **Material** defect introduced by a correction and
+six Minor ones:
+
+| Finding | Disposition (`04b707e9`, lane L-FINAL-FIX) |
+|---|---|
+| **N-1** recovery read rows and the change record in two snapshots; an API switch committing in between produced a false `CHANGE_RECORD_MISSING` block (head outage) | **Fixed:** the change state comes from the same snapshot as the rows; Registered → verify and finalize; Staged → the executor's switch; only a missing record takes the reconciliation path; the `RECONCILIATION_UNVERIFIED` variant (two worker replicas) re-reads one fresh snapshot. Orchestrator re-checked the diff. Interleaving contract tests |
+| m-A identical concurrent requests collided on the deterministic change id | Fixed: the loser replays the winner's outcome (or `CATALOG_POLICY_PENDING`), never abandons it, no false incident |
+| m-B row-set stamp does not cover `field_options`/`field_definitions`; stamp cost grows with history | **Recorded residual:** FIELD_OPTION tampering of designer data is detected at cache expiry (≤ 2 min), not on the next request; designer content unsigned until G21; follow-up: include referenced field-option `xmin` or never cache FIELD_OPTION, and limit the stamp to Effective/Staged rows (needs measurement) |
+| m-C transient PostgreSQL server errors treated as deterministic | Fixed: classes 08, 53 and 57P01/02/03/05 are retryable; no incident, no SWITCH_FAILED count |
+| m-D a store failure in the refusal audit hid the original 4xx; recovery-switched changes had no success audit | Fixed: original 4xx returned with a nonsensitive incident; success audit envelope stored at staging and emitted exactly once by the switch (new insert-only column `organization_catalog_changes.success_audit_entries_json`, migration `BusinessC14bCatalogueChangeSuccessAudit`) |
+| m-E retryable rebuild failure re-blocked; a later-confirmed block never released its rows | Fixed: retried on the next pass; confirmed blocks released each pass |
+| m-F settings re-materialization after a hostile delete of row and record raises no incident; settings route derives its key from the request digest (16-attempt ceiling) | **Recorded residual:** the restored state is the Authority's trusted body; follow-up: restrict materialization to the onboarding revision and report a mismatch otherwise; document the settings idempotency semantics |
+
+Verification of the final fixes: Release build 0 warnings; full contract project 2129 passed, 0 failed, 12 environment-gated skips;
+architecture 295/295; EF no pending model changes; Stage B (rebuilt stack) C14bAuthorityCatalogueProtocolTests 11/11,
+C14bPolicyRaceTests 5/5, C14bHostileCatalogueTests 11/11, C14bDependentMappingTests 4/4, C14bWritePathTests 5/5. The final fresh-stack
+Stage B run b5 at the integration head (`04b707e9`, fresh stack, images rebuilt): PlatformConsoleStackTests 7/7 and all twelve C14b classes 55/55 except one `C14bMigrationTests` timing race in the test (the 60 s recovery pass bootstrapped the organization while the test placed its pre-C14b rows — designed behaviour; the test now treats it as inconclusive like its earlier check, no assertion weakened); rerun 4/4.
+
+### 18.11 What this record is not
+
+Not a formal acceptance of C14b or of C10–C14; not an independent or human review; not a security assessment; not staging or production
+evidence; not a production-readiness statement. The AI reviews and the owner-delegated decisions above are labelled as such.

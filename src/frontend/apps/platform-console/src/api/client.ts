@@ -107,12 +107,75 @@ export interface OnboardingOwnerInput {
   verificationReference: string;
 }
 
+/** C14b (OD-C14b-8 A): the explicit country and the confirmed initial regional defaults. */
+export interface OnboardingDefaultsInput {
+  countryCode: string;
+  regionId: string | null;
+  ianaTimeZoneId: string;
+  languageCode: string;
+  dateFormatPresetKey: string;
+  numberFormatPresetKey: string;
+}
+
 export interface OnboardingCreateInput {
   idempotencyKey: string;
   organizationDisplayName: string;
   initialOwners: OnboardingOwnerInput[];
   justification: string;
   dryRun: boolean;
+  defaults: OnboardingDefaultsInput;
+}
+
+// The defaults reference and suggestion (hand-written until the Console contract is regenerated at integration).
+export interface ReferenceName {
+  english: string;
+  french: string;
+}
+export interface OnboardingCountryOption {
+  countryCode: string;
+  regionId: string | null;
+  topLevelSortOrder: number | null;
+  name: ReferenceName;
+}
+export interface OnboardingRegionOption {
+  regionId: string;
+  regionCode: string;
+  name: ReferenceName;
+}
+export interface OnboardingLanguageOption {
+  languageCode: string;
+  nativeName: string;
+  name: ReferenceName;
+}
+export interface OnboardingPresetOption {
+  presetKey: string;
+  localeTag: string;
+  example: string | null;
+  name: ReferenceName;
+}
+export interface OnboardingZoneOption {
+  ianaTimeZoneId: string;
+  name: ReferenceName;
+}
+export interface OnboardingDefaultsReference {
+  catalogVersion: string;
+  tzdbVersion: string;
+  combinedDigest: string;
+  countries: OnboardingCountryOption[];
+  regions: OnboardingRegionOption[];
+  languages: OnboardingLanguageOption[];
+  datePresets: OnboardingPresetOption[];
+  numberPresets: OnboardingPresetOption[];
+  zones: OnboardingZoneOption[];
+}
+export interface OnboardingDefaultsSuggestion {
+  countryCode: string;
+  regionId: string | null;
+  ianaTimeZoneId: string;
+  languageCode: string;
+  dateFormatPresetKey: string;
+  numberFormatPresetKey: string;
+  zoneOrder: { ianaTimeZoneId: string; tier: "Country" | "Other" }[];
 }
 
 export type RecoveryCreateInput = S["RecoveryCreateInput"];
@@ -165,6 +228,8 @@ export const consoleApi = {
     }
     return request<OnboardingPage>("GET", `/organization-onboarding?${params.toString()}`);
   },
+  onboardingDefaultsReference: () => request<OnboardingDefaultsReference>("GET", "/organization-onboarding/defaults-reference"),
+  onboardingDefaultsSuggestion: (countryCode: string) => request<OnboardingDefaultsSuggestion>("GET", `/organization-onboarding/defaults-suggestion?countryCode=${encodeURIComponent(countryCode)}`),
   createOnboarding: (input: OnboardingCreateInput) => request<OnboardingCreateResponse>("POST", "/organization-onboarding", input),
   onboardingDetail: (requestId: string) => request<OnboardingDetail>("GET", `/organization-onboarding/${encodeURIComponent(requestId)}`),
   decideOnboarding: (kind: OnboardingDecisionKind, requestId: string, input: DecisionInput) =>

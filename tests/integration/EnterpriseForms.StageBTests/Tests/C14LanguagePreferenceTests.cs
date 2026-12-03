@@ -28,8 +28,8 @@ public sealed class C14LanguagePreferenceTests(StageBFixture fixture)
     {
         var current = await fixture.Api.GetAsync("/api/v1/organization/settings", token);
         Assert.True(current.IsSuccess, current.Body);
-        var revision = current.Root.GetProperty("organizationSettingRevision").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var saved = await fixture.Api.SendAsync(HttpMethod.Put, "/api/v1/organization/settings", token, Settings(language), Guid.NewGuid().ToString("N"), "\"" + revision + "\"");
+        // Phase C14b: If-Match is the served ETag (the ORGANIZATION_DEFAULTS catalogue head revision), not the settings revision.
+        var saved = await fixture.Api.SendAsync(HttpMethod.Put, "/api/v1/organization/settings", token, Settings(language), Guid.NewGuid().ToString("N"), await C14bCatalogue.SettingsETagAsync(token));
         Assert.True(saved.IsSuccess, saved.Body);
         return saved.Root.Clone();
     }

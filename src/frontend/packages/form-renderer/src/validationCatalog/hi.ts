@@ -1,6 +1,6 @@
 import type { ValidationTranslation } from "./types";
 
-/** Hindi. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** Hindi. Status: Claude-drafted Development/Test text; its human review before production stays with C19 (C-233 covers French only). */
 export const hi: ValidationTranslation = {
   required: "{label} आवश्यक है",
   maxLength: "{label} में अधिकतम {count} वर्ण हो सकते हैं",
@@ -18,6 +18,8 @@ export const hi: ValidationTranslation = {
   boolean: "{label} चयनित या अचयनित होना चाहिए",
   optionUnknown: "{label} सूचीबद्ध विकल्पों में से एक होना चाहिए",
   optionUnavailable: "{label}: चुना गया विकल्प अब उपलब्ध नहीं है; कोई दूसरा विकल्प चुनें",
+  optionDisabledByOrganization: "{label}: चुना गया विकल्प आपके संगठन ने निष्क्रिय कर दिया है; कोई दूसरा विकल्प चुनें",
+  numberAmbiguous: "{label} को दो अलग-अलग संख्याओं के रूप में पढ़ा जा सकता है; इसे हज़ार विभाजक के बिना, या दशमलव विभाजक के बाद एक और अंक के साथ लिखें",
   dependentUnavailable: "{label}: यह चयन {parent} के चुने गए मान के लिए उपलब्ध नहीं है; कोई दूसरा विकल्प चुनें",
   entriesMinimum: { one: "{title} में कम से कम {count} प्रविष्टि आवश्यक है", other: "{title} में कम से कम {count} प्रविष्टियाँ आवश्यक हैं" },
   entriesMaximum: { one: "{title} में अधिकतम {count} प्रविष्टि हो सकती है", other: "{title} में अधिकतम {count} प्रविष्टियाँ हो सकती हैं" },

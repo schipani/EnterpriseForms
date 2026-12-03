@@ -7,7 +7,7 @@ import { FIELD_DATA_TYPES } from "@enterpriseforms/form-renderer";
 import { Button, Dialog, Select, TextArea, TextInput } from "@enterpriseforms/ui";
 import { useState } from "react";
 import { ErrorPanel } from "../../support";
-import type { MessagePlaceholders } from "@enterpriseforms/i18n";
+import { globalListText, type MessagePlaceholders } from "@enterpriseforms/i18n";
 import { useText, type DesignerPageText, type DesignerPageTextKey } from "../i18n";
 import type { en } from "../i18n/en";
 
@@ -111,7 +111,10 @@ export function AddFieldDialog({ open, onOpenChange, onSubmit, pending, error, k
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => ({ optionKey: toKey(line), optionDisplayText: line }));
-  const valid = KEY.test(effectiveKey) && displayName.trim().length > 0 && (dataType !== "Option" || (useList ? optionListId !== "" : options.length > 0)) && security.allowed;
+  // Phase C14b (m11): a list the organization disabled cannot be newly bound (the server refuses with LIST_DISABLED_BY_ORGANIZATION);
+  // it is shown, marked and not selectable (`OptionListResponse.isListEnabled`).
+  const chosenDisabled = lists.some((list) => list.optionListId === optionListId && listDisabled(list));
+  const valid = !chosenDisabled && KEY.test(effectiveKey) && displayName.trim().length > 0 && (dataType !== "Option" || (useList ? optionListId !== "" : options.length > 0)) && security.allowed;
   return (
     <Dialog
       open={open}
@@ -158,9 +161,9 @@ export function AddFieldDialog({ open, onOpenChange, onSubmit, pending, error, k
               required
               placeholder={lists.length === 0 ? t("designer.addField.noLists") : t("designer.addField.chooseList")}
               disabled={lists.length === 0}
-              options={lists.map((list) => ({ value: list.optionListId, label: t("designer.addField.listChoice", { name: list.optionListName, count: list.items.filter((item) => item.isActive).length }) }))}
+              options={lists.map((list) => (listDisabled(list) ? { value: list.optionListId, label: t("designer.addField.listDisabled", { name: globalListText(list.globalListKey, "name", list.optionListName) }), disabled: true } : { value: list.optionListId, label: t("designer.addField.listChoice", { name: globalListText(list.globalListKey, "name", list.optionListName), count: list.items.filter((item) => item.isActive).length }) }))}
               onValueChange={setOptionListId}
-              helpText={t("designer.addField.listHelp")}
+              helpText={lists.some(listDisabled) ? `${t("designer.addField.listHelp")} ${t("designer.addField.listDisabledHelp")}` : t("designer.addField.listHelp")}
             />
           ) : (
             <TextArea label={t("designer.addField.options")} value={optionsText} required helpText={t("designer.addField.optionsHelp")} onChange={(event) => setOptionsText(event.target.value)} />
@@ -171,4 +174,9 @@ export function AddFieldDialog({ open, onOpenChange, onSubmit, pending, error, k
       {error ? <ErrorPanel error={error} /> : null}
     </Dialog>
   );
+}
+
+/** Whether the organization disabled a list for new bindings (Phase C14b, OD-C14b-2/m11). */
+function listDisabled(list: { isListEnabled?: boolean | null | undefined }): boolean {
+  return list.isListEnabled === false;
 }

@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French text of the `form-records` feature. Claude-drafted Development/Test text following
- * `packages/i18n/GLOSSARY.md`; a human Canadian French language review is required before production use (C19).
+ * `packages/i18n/GLOSSARY.md`; it is AI-reviewed with automated checks (C-233), not human-certified.
  */
 export const fr = {
   "formRecords.status.Draft": "Brouillon",
@@ -403,4 +403,5 @@ export const fr = {
   "formRecords.restore.exclusion.sharing": "Le partage, les accès et la propriété restent tels quels.",
   "formRecords.restore.exclusion.status": "L'état de la fiche reste Brouillon.",
   "formRecords.restore.exclusion.protection": "Les valeurs sont stockées selon les réglages de protection actuels du formulaire, et non selon ceux en vigueur lors de l'enregistrement de la version.",
+  "formRecords.edit.catalogRetry": "Enregistrer de nouveau",
 } as const satisfies Translation<typeof en>;

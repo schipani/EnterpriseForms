@@ -1,4 +1,4 @@
-import { getActiveFormatter } from "@enterpriseforms/ui";
+import { getActiveFormatter, parseLocaleNumber } from "@enterpriseforms/ui";
 import type { FieldElement, FormLayout } from "./layout";
 import { choicesFor, dependentViolation } from "./options";
 import { evaluateRuleStates, splitSelection, type FieldRuleState, type RuleField } from "./rules";
@@ -14,7 +14,13 @@ export interface RendererField {
   applicationEncrypted?: boolean;
   /** Dropdowns: "Single" (default) or "Multiple". Permanent for the field. */
   optionSelectionMode?: string;
-  options: Array<{ fieldOptionId: string; optionKey: string; optionDisplayText: string; optionSortOrder: number; isActive: boolean }>;
+  /**
+   * Phase C14b: `optionListItemId` links a copied option to its list item (copy-on-bind, §3.4); `organizationDisabled` marks an
+   * option the organization disabled (its `isActive` is then false: kept on stored values, never offered anew).
+   */
+  options: Array<{ fieldOptionId: string; optionKey: string; optionDisplayText: string; optionSortOrder: number; isActive: boolean; optionListItemId?: string | null | undefined; organizationDisabled?: boolean | undefined }>;
+  /** Phase C14b: the organization or global list this dropdown is bound to (catalogue-dependent dropdowns and list defaults). */
+  optionListId?: string | null | undefined;
   /** Fields of a repeating section (Phase C3): one value per entry. Permanent for the field. */
   groupDefinitionId?: string | null | undefined;
 }
@@ -170,14 +176,24 @@ function validateOne(element: FieldElement, field: RendererField, raw: string, m
       return undefined;
     }
     case "Integer": {
+      const unparsedInteger = readUnparsedNumber(raw);
+      if (unparsedInteger) {
+        // Checked before the invariant pattern: text the preset refused is never read as an invariant number (B-1).
+        return unparsedInteger.problem === "ambiguous" ? say("numberAmbiguous") : say("wholeNumber");
+      }
       if (!INTEGER.test(raw)) {
-        return say("wholeNumber");
+        // Phase C14b (§11 #44): an input the number preset cannot read unambiguously is named as such, never reinterpreted.
+        return isAmbiguousNumber(raw, "Integer") ? say("numberAmbiguous") : say("wholeNumber");
       }
       return range(Number(raw), rules, say);
     }
     case "Decimal": {
+      const unparsedDecimal = readUnparsedNumber(raw);
+      if (unparsedDecimal) {
+        return unparsedDecimal.problem === "ambiguous" ? say("numberAmbiguous") : say("decimal");
+      }
       if (!DECIMAL.test(raw)) {
-        return say("decimal");
+        return isAmbiguousNumber(raw, "Decimal") ? say("numberAmbiguous") : say("decimal");
       }
       return range(Number(raw), rules, say);
     }
@@ -208,6 +224,9 @@ function validateOne(element: FieldElement, field: RendererField, raw: string, m
         if (!catalog.has(key)) {
           return say("optionUnknown");
         }
+        if (catalog.get(key)!.organizationDisabled === true) {
+          return say("optionDisabledByOrganization");
+        }
         if (!catalog.get(key)!.isActive || choices.find((choice) => choice.optionKey === key)?.isActive === false) {
           return say("optionUnavailable");
         }
@@ -217,6 +236,33 @@ function validateOne(element: FieldElement, field: RendererField, raw: string, m
     default:
       return undefined;
   }
+}
+
+/** Whether a value that is not an invariant number is text the effective number preset reads as ambiguous (`1,234`). */
+function isAmbiguousNumber(raw: string, kind: "Integer" | "Decimal"): boolean {
+  const parsed = parseLocaleNumber(raw, getActiveFormatter().settings.numberLocale, kind);
+  return !parsed.ok && parsed.problem === "ambiguous";
+}
+
+/**
+ * Phase C14b (B-1, §11 #44): what a number input holds when the person's text could not be read under the effective number preset.
+ * It starts with a control character, so it can never match the invariant number patterns and can never be saved: validation reports
+ * it first (ambiguous or not a number) and blocks submission. The text after the marker is what the person typed.
+ */
+const UNPARSED_NUMBER = "\u001fnumber:";
+
+export function unparsedNumberValue(problem: "ambiguous" | "invalid", typed: string): string {
+  return `${UNPARSED_NUMBER}${problem}:${typed}`;
+}
+
+/** The problem and the typed text of an unparsed number value, or undefined for any other value. */
+export function readUnparsedNumber(value: string): { problem: "ambiguous" | "invalid"; typed: string } | undefined {
+  if (!value.startsWith(UNPARSED_NUMBER)) {
+    return undefined;
+  }
+  const rest = value.slice(UNPARSED_NUMBER.length);
+  const problem = rest.startsWith("ambiguous:") ? "ambiguous" : "invalid";
+  return { problem, typed: rest.slice(rest.indexOf(":") + 1) };
 }
 
 function range(value: number, rules: NonNullable<FieldElement["validation"]>, say: Messages["say"]): string | undefined {

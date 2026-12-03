@@ -265,6 +265,51 @@ describe("PG-072 Organizations", () => {
   });
 });
 
+const nm = (english: string, french = english) => ({ english, french });
+const defaultsReference = {
+  catalogVersion: "2026.11.1",
+  tzdbVersion: "2026f",
+  combinedDigest: "0".repeat(64),
+  countries: [
+    { countryCode: "CA", regionId: "region-na", topLevelSortOrder: 1, name: nm("Canada") },
+    { countryCode: "MX", regionId: "region-na", topLevelSortOrder: 3, name: nm("Mexico", "Mexique") },
+  ],
+  regions: [{ regionId: "region-na", regionCode: "NORTH_AMERICA", name: nm("North America", "Amérique du Nord") }],
+  languages: [
+    { languageCode: "en", nativeName: "English", name: nm("English", "Anglais") },
+    { languageCode: "fr", nativeName: "Français", name: nm("French", "Français") },
+    { languageCode: "es", nativeName: "Español", name: nm("Spanish", "Espagnol") },
+  ],
+  datePresets: [
+    { presetKey: "iso-24h", localeTag: "en-CA", example: null, name: nm("2026-03-08 24-hour") },
+    { presetKey: "mdy-12h", localeTag: "en-US", example: null, name: nm("03/08/2026 12-hour") },
+  ],
+  numberPresets: [
+    { presetKey: "en-ca", localeTag: "en-CA", example: "1,234.56", name: nm("1,234.56 (Canada)") },
+    { presetKey: "es-mx", localeTag: "es-MX", example: "1,234.56", name: nm("1,234.56 (Mexico)") },
+  ],
+  zones: [
+    { ianaTimeZoneId: "America/Toronto", name: nm("Eastern Time (Toronto)", "Heure de l'Est (Toronto)") },
+    { ianaTimeZoneId: "America/Vancouver", name: nm("Pacific Time (Vancouver)") },
+    { ianaTimeZoneId: "America/Mexico_City", name: nm("Central Time (Mexico City)") },
+  ],
+};
+const suggestions: Record<string, unknown> = {
+  CA: { countryCode: "CA", regionId: null, ianaTimeZoneId: "America/Toronto", languageCode: "en", dateFormatPresetKey: "iso-24h", numberFormatPresetKey: "en-ca", zoneOrder: [{ ianaTimeZoneId: "America/Toronto", tier: "Country" }, { ianaTimeZoneId: "America/Vancouver", tier: "Country" }, { ianaTimeZoneId: "America/Mexico_City", tier: "Other" }] },
+  MX: { countryCode: "MX", regionId: null, ianaTimeZoneId: "America/Mexico_City", languageCode: "es", dateFormatPresetKey: "iso-24h", numberFormatPresetKey: "es-mx", zoneOrder: [{ ianaTimeZoneId: "America/Mexico_City", tier: "Country" }, { ianaTimeZoneId: "America/Toronto", tier: "Other" }] },
+};
+/** The Console BFF's verified reference snapshot and its proposals (C14b). */
+const withDefaults = (inner: Handler): Handler => (c) => {
+  if (c.path === "/organization-onboarding/defaults-reference") return { status: 200, body: defaultsReference };
+  if (c.path.startsWith("/organization-onboarding/defaults-suggestion?")) return { status: 200, body: suggestions[new URL("http://x" + c.path).searchParams.get("countryCode") ?? ""] };
+  return inner(c);
+};
+const chooseCountry = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await screen.findByRole("combobox", { name: /^Country/ }, { timeout: 15_000 }));
+  await user.click(await screen.findByRole("option", { name }));
+  await screen.findByText("Proposed defaults (editable)");
+};
+
 describe("PG-073 New organization", () => {
   const fillOwners = async (user: ReturnType<typeof userEvent.setup>, count: number) => {
     for (let n = 1; n <= count; n++) {
@@ -275,6 +320,80 @@ describe("PG-073 New organization", () => {
       await user.type(screen.getByRole("textbox", { name: new RegExp(`Verification reference \\(owner ${n}\\)`) }), `TICKET-${n}`);
     }
   };
+
+  it("requires an explicit country: nothing is sent and the field says so (C14b, AC-C14b-23)", async () => {
+    window.history.replaceState(null, "", "/platform/onboarding/new");
+    const calls = installFetch(withDefaults((c) => (c.path.startsWith("/organization-onboarding?") ? { status: 200, body: queuePage([]) } : undefined)));
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("combobox", { name: /^Country/ }, { timeout: 15_000 });
+    expect(screen.queryByText("Proposed defaults (editable)")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create request" }));
+    expect(await screen.findByText("Choose the organization's country.")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  }, 90_000);
+
+  it("proposes Toronto, English and the Canadian presets for Canada, previews them, and every proposal is editable", async () => {
+    window.history.replaceState(null, "", "/platform/onboarding/new");
+    const calls = installFetch(
+      withDefaults((c) => {
+        if (c.path.startsWith("/organization-onboarding?")) return { status: 200, body: queuePage([]) };
+        if (c.path === "/organization-onboarding" && c.method === "POST") return { status: 200, body: { dryRun: true, eligible: true, refusalCode: null, refusalDetail: null, warnings: [], request: null, replayed: false, correlationId: "x" } };
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const { container } = render(<App />);
+    await chooseCountry(user, "Canada");
+    expect(screen.getByRole("combobox", { name: /^Time zone/ })).toHaveTextContent("Eastern Time (Toronto)");
+    expect(screen.getByRole("combobox", { name: /^Language/ })).toHaveTextContent("English");
+    expect(screen.getByRole("combobox", { name: /^Date and time format/ })).toHaveTextContent("2026-03-08 24-hour");
+    expect(screen.getByRole("combobox", { name: /^Number format/ })).toHaveTextContent("1,234.56 (Canada)");
+    expect(screen.getByText(/Number: -1,234.56/)).toBeInTheDocument();
+    expect(screen.getByText(/Date and time \(a sample near a daylight-saving change\)/)).toBeInTheDocument();
+
+    // Every other Canadian zone stays selectable; edit the zone.
+    await user.click(screen.getByRole("combobox", { name: /^Time zone/ }));
+    await user.click(await screen.findByRole("option", { name: /Pacific Time \(Vancouver\)/ }));
+    expect(screen.getByRole("combobox", { name: /^Time zone/ })).toHaveTextContent("Pacific Time (Vancouver)");
+
+    await user.type(screen.getByRole("textbox", { name: /Organization name/ }), "Harbour Legal");
+    await fillOwners(user, 3);
+    await user.type(screen.getByRole("textbox", { name: /Your justification/ }), "New customer contract signed.");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("Check passed — nothing was created");
+    expect(calls.find((c) => c.method === "POST")!.body!["defaults"]).toMatchObject({ countryCode: "CA", ianaTimeZoneId: "America/Vancouver", languageCode: "en" });
+
+    // A new country discards the edit and proposes afresh (Mexico: Spanish, es-MX number preset).
+    await user.click(screen.getByRole("combobox", { name: /^Country/ }));
+    await user.click(await screen.findByRole("option", { name: "Mexico" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: /^Language/ })).toHaveTextContent("Spanish"));
+    expect(screen.getByRole("combobox", { name: /^Time zone/ })).toHaveTextContent("Central Time (Mexico City)");
+    expect(screen.getByRole("combobox", { name: /^Number format/ })).toHaveTextContent("1,234.56 (Mexico)");
+
+    const axe = (await import("axe-core")).default;
+    const result = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(result.violations.map((v) => v.id + ": " + v.nodes.map((n) => n.html.slice(0, 80)).join(" | "))).toEqual([]);
+  }, 60_000);
+
+  it("shows the Authority/Console refusal of invalid defaults as a coded message", async () => {
+    window.history.replaceState(null, "", "/platform/onboarding/new");
+    installFetch(
+      withDefaults((c) => {
+        if (c.path.startsWith("/organization-onboarding?")) return { status: 200, body: queuePage([]) };
+        if (c.method === "POST") return problem(400, "ORGANIZATION_DEFAULTS_INVALID");
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await chooseCountry(user, "Canada");
+    await user.type(screen.getByRole("textbox", { name: /Organization name/ }), "Harbour Legal");
+    await fillOwners(user, 3);
+    await user.type(screen.getByRole("textbox", { name: /Your justification/ }), "New customer contract signed.");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(await screen.findByText("The regional defaults are not valid")).toBeInTheDocument();
+  }, 60_000);
 
   it("says onboarding is unavailable and disables the form when no issuer is approved", async () => {
     window.history.replaceState(null, "", "/platform/onboarding/new");
@@ -287,7 +406,7 @@ describe("PG-073 New organization", () => {
 
   it("starts with three owners, enforces two as the minimum, validates and shows the three-owner warning", async () => {
     window.history.replaceState(null, "", "/platform/onboarding/new");
-    const calls = installFetch((c) => (c.path.startsWith("/organization-onboarding?") ? { status: 200, body: queuePage([]) } : undefined));
+    const calls = installFetch(withDefaults((c) => (c.path.startsWith("/organization-onboarding?") ? { status: 200, body: queuePage([]) } : undefined)));
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByRole("heading", { name: "New organization" })).toBeInTheDocument();
@@ -299,6 +418,7 @@ describe("PG-073 New organization", () => {
     expect(screen.getByText("Fewer than 3 owners")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove owner/ })).not.toBeInTheDocument(); // two is the minimum
 
+    await chooseCountry(user, "Canada");
     await user.click(screen.getByRole("button", { name: "Create request" }));
     expect(await screen.findByText("Fix the highlighted fields")).toBeInTheDocument();
     expect(screen.getAllByText("Enter the subject identifier.").length).toBe(2);
@@ -306,12 +426,12 @@ describe("PG-073 New organization", () => {
 
     await user.type(screen.getByRole("textbox", { name: /Subject identifier \(owner 1\)/ }), "someone@example.org");
     expect(screen.getByText("Enter the stable subject, never an email address.")).toBeInTheDocument();
-  });
+  }, 60_000);
 
   it("checks with a dry run, shows warnings, then creates the request and opens its details", async () => {
     window.history.replaceState(null, "", "/platform/onboarding/new");
     const created = detailOf();
-    const calls = installFetch((c) => {
+    const calls = installFetch(withDefaults((c) => {
       if (c.path.startsWith("/organization-onboarding?")) return { status: 200, body: queuePage([]) };
       if (c.path === "/organization-onboarding" && c.method === "POST") {
         return c.body?.["dryRun"] === true
@@ -323,10 +443,11 @@ describe("PG-073 New organization", () => {
       }
       if (c.path === `/organization-onboarding/${REQUEST}`) return { status: 200, body: created };
       return undefined;
-    });
+    }));
     const user = userEvent.setup();
     render(<App />);
     await screen.findByRole("textbox", { name: /Organization name/ });
+    await chooseCountry(user, "Canada");
     await user.click(screen.getByRole("button", { name: "Remove owner 3" }));
     await user.type(screen.getByRole("textbox", { name: /Organization name/ }), "Harbour Legal");
     await fillOwners(user, 2);
@@ -337,6 +458,7 @@ describe("PG-073 New organization", () => {
     const dry = calls.find((c) => c.method === "POST")!;
     expect(dry.body).toMatchObject({ dryRun: true, organizationDisplayName: "Harbour Legal", justification: "New customer contract signed." });
     expect((dry.body!["initialOwners"] as unknown[]).length).toBe(2);
+    expect(dry.body!["defaults"]).toEqual({ countryCode: "CA", regionId: null, ianaTimeZoneId: "America/Toronto", languageCode: "en", dateFormatPresetKey: "iso-24h", numberFormatPresetKey: "en-ca" });
     expect(dry.csrf).toBe("csrf-token-1");
 
     await user.click(screen.getByRole("button", { name: "Create request" }));
@@ -346,11 +468,11 @@ describe("PG-073 New organization", () => {
     expect(posts[1]!.body).toMatchObject({ dryRun: false });
     expect(String(posts[1]!.body!["idempotencyKey"])).toMatch(/^onb-/);
     expect(posts[1]!.body!["idempotencyKey"]).toBe(posts[0]!.body!["idempotencyKey"]); // unchanged form: same key
-  }, 30_000);
+  }, 90_000);
 
   it("shows a dry-run refusal inline", async () => {
     window.history.replaceState(null, "", "/platform/onboarding/new");
-    installFetch((c) => {
+    installFetch(withDefaults((c) => {
       if (c.path.startsWith("/organization-onboarding?")) return { status: 200, body: queuePage([]) };
       if (c.method === "POST")
         return {
@@ -358,16 +480,17 @@ describe("PG-073 New organization", () => {
           body: { dryRun: true, eligible: false, refusalCode: "ORGANIZATION_NAME_CONFLICT", refusalDetail: null, warnings: [], request: null, replayed: false, correlationId: "x" },
         };
       return undefined;
-    });
+    }));
     const user = userEvent.setup();
     render(<App />);
     await screen.findByRole("textbox", { name: /Organization name/ });
+    await chooseCountry(user, "Canada");
     await user.type(screen.getByRole("textbox", { name: /Organization name/ }), "Harbour Legal");
     await fillOwners(user, 3);
     await user.type(screen.getByRole("textbox", { name: /Your justification/ }), "New customer contract signed.");
     await user.click(screen.getByRole("button", { name: "Check" }));
     expect(await screen.findByText("Organization name already in use")).toBeInTheDocument();
-  }, 30_000);
+  }, 90_000);
 });
 
 describe("PG-074 Onboarding queue", () => {
@@ -425,6 +548,24 @@ describe("PG-074 Onboarding details and decisions", () => {
     expect(screen.queryByText("Key custody")).not.toBeInTheDocument();
     await userEvent.setup().type(screen.getByRole("textbox", { name: /Your justification/ }), "Verified with the owner by phone.");
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("shows the confirmed regional defaults from the signed statement, named from the reference data", async () => {
+    const statementJson = JSON.stringify({ statement_version: 1, initial_organization_defaults: { default_country_code: "MX", default_region_id: null, default_iana_time_zone_id: "America/Mexico_City", default_language_code: "es", default_date_format_preset_key: "iso-24h", default_number_format_preset_key: "es-mx" } });
+    open(detailOf({ statementJson }), withDefaults(() => undefined));
+    render(<App />);
+    const card = (await screen.findByRole("heading", { name: "Regional defaults" })).closest("section, div, article") as HTMLElement;
+    expect(await within(card.parentElement ?? card).findByText("Mexico (MX)")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card).getByText("Central Time (Mexico City) (America/Mexico_City)")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card).getByText("Spanish (Español)")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card).getByText("2026-03-08 24-hour")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card).getByText("1,234.56 (Mexico) — 1,234.56")).toBeInTheDocument();
+  });
+
+  it("says so when a request carries no regional defaults", async () => {
+    open(detailOf());
+    render(<App />);
+    expect(await screen.findByText("This request carries no regional defaults.")).toBeInTheDocument();
   });
 
   it("disables Approve for an operator who already approved and says why", async () => {

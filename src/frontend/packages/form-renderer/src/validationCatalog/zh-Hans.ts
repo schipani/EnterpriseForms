@@ -1,6 +1,6 @@
 import type { ValidationTranslation } from "./types";
 
-/** Simplified Chinese. Status: Claude-drafted Development/Test text pending human review (C19). */
+/** Simplified Chinese. Status: Claude-drafted Development/Test text; its human review before production stays with C19 (C-233 covers French only). */
 export const zhHans: ValidationTranslation = {
   required: "{label}为必填项",
   maxLength: "{label}最多 {count} 个字符",
@@ -18,6 +18,8 @@ export const zhHans: ValidationTranslation = {
   boolean: "{label}必须为选中或未选中",
   optionUnknown: "{label}必须是列出的选项之一",
   optionUnavailable: "{label}：所选选项已不可用，请选择其他选项",
+  optionDisabledByOrganization: "{label}：所选选项已被您的组织停用，请选择其他选项",
+  numberAmbiguous: "{label}可能被理解为两个不同的数字；请不使用千位分隔符书写，或在小数分隔符后再加一位数字",
   dependentUnavailable: "{label}：所选内容不适用于所选的{parent}，请选择其他选项",
   entriesMinimum: "{title}至少需要 {count} 个条目",
   entriesMaximum: "{title}最多允许 {count} 个条目",

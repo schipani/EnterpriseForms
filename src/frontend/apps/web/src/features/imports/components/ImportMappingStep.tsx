@@ -1,6 +1,6 @@
 import type { ImportJobResponse } from "@enterpriseforms/api-client";
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
-import { Badge, Button, Card, Checkbox, LoadingBlock, RadioGroup, SearchableSelect, Select, StatusMessage, TextArea, useFormatter } from "@enterpriseforms/ui";
+import { Badge, Button, Card, Checkbox, LoadingBlock, RadioGroup, CatalogOptionPicker, Select, StatusMessage, TextArea, useFormatter } from "@enterpriseforms/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ErrorPanel } from "../../support";
@@ -9,6 +9,7 @@ import { DATE_PRESETS, NUMBER_PRESETS, mappingProblemText, mappingProblems, mapp
 import { importErrorMessage, importFormatLabel } from "../model/importText";
 import { discoverJsonKeys, isOwnershipHeader, parseKeyList, readCsvHeader, suggestField } from "../model/sourcePreview";
 import { useImportRunner, useImportRunnerEntry } from "./ImportRunnerProvider";
+import { pickerOptions, storedKeyStatus, useCatalog } from "../../user-preferences";
 
 const CLASSIFICATION_TONE: Record<string, "neutral" | "info" | "warning" | "danger"> = { Public: "neutral", Internal: "info", Confidential: "warning", Restricted: "danger" };
 
@@ -69,7 +70,9 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
   const csvFieldKeys = useMemo(() => new Set(catalog.fields.filter((field) => field.csvEligible).map((field) => field.fieldKey)), [catalog.fields]);
   const hiddenExclusions = format === "Json" ? Number(saved?.excludedSourceKeyCount ?? 0) : 0;
 
-  const zones = useQuery({ queryKey: ["catalog", "time-zones", "organization"], queryFn: ({ signal }) => api.regional.timeZones(true, signal).then((r) => r.result), staleTime: Infinity, enabled: csv });
+  // Phase C14b (m5): the interpretation zone is chosen from the organization's enabled zones, in the server's order; the import API
+  // refuses a disabled zone server-side as well.
+  const zones = useCatalog("timeZones", { enabled: csv });
   // Owner decision 2026-11-29 (item 3): only the teams the person is an active member of are offered (GET /teams/mine); this is not an
   // authorization control, the Authority validates the owner team at approval and before every record.
   const teams = useQuery({ queryKey: ["teams", session.session?.organizationId ?? "none", "mine"], queryFn: ({ signal }) => api.teams.mine(signal).then((r) => r.result), enabled: owner === "Team" });
@@ -137,10 +140,8 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
     if (save.isError) errorRef.current?.focus();
   }, [save.isError, save.failureCount]);
 
-  const zoneOptions = useMemo(() => {
-    const entries = (zones.data?.timeZones ?? []).map((zone) => ({ value: zone.ianaTimeZoneId, label: `${zone.timeZoneDisplayName} (${zone.ianaTimeZoneId})` }));
-    return entries.some((option) => option.value === timeZone) ? entries : [{ value: timeZone, label: timeZone }, ...entries];
-  }, [zones.data, timeZone]);
+  const zoneOptions = useMemo(() => pickerOptions(zones.data, (zones.data?.timeZones ?? []).map((zone) => ({ key: zone.ianaTimeZoneId, serverLabel: zone.timeZoneDisplayName, contextPriority: zone.contextPriority })), (key, name) => `${name} (${key})`), [zones.data]);
+  const zoneStatus = zones.data && !zoneOptions.some((option) => option.value === timeZone) ? (storedKeyStatus(zones.data, timeZone) ?? "DisabledByOrganization") : undefined;
 
   return (
     <div className="flex flex-col gap-4">
@@ -255,7 +256,7 @@ export function ImportMappingStep({ job, catalog, onSaved, onError }: { job: Imp
           <div className="flex flex-col gap-4">
             <Select label={t("imports.mapping.dates")} value={dateFormat} options={presetOptions(DATE_PRESETS)} onValueChange={setDateFormat} />
             <Select label={t("imports.mapping.numbers")} value={numberFormat} options={presetOptions(NUMBER_PRESETS)} onValueChange={setNumberFormat} />
-            <SearchableSelect label={t("imports.mapping.timeZone")} filterLabel={t("imports.mapping.timeZoneFilter")} value={timeZone} options={zoneOptions} onValueChange={setZoneChoice} helpText={t("imports.mapping.timeZoneHelp")} />
+            <CatalogOptionPicker label={t("imports.mapping.timeZone")} filterLabel={t("imports.mapping.timeZoneFilter")} value={timeZone} options={zoneOptions} onValueChange={setZoneChoice} helpText={t("imports.mapping.timeZoneHelp")} historical={zoneStatus ? { label: timeZone, status: zoneStatus } : undefined} />
           </div>
         </Card>
       ) : null}

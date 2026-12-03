@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French text of the identity feature. Claude-drafted Development/Test text following `packages/i18n/GLOSSARY.md`;
- * a human Canadian French language review is required before production use (C19). No translation service was used.
+ * it is AI-reviewed with automated checks (C-233), not human-certified. No translation service was used.
  * U+00A0 precedes « : » and sits inside « », U+202F precedes « ; ? ! ».
  */
 export const fr = {
@@ -304,7 +304,7 @@ export const fr = {
   "identity.approvals.requestsNoun": "demandes",
   "identity.approvals.editedRequest": "Demande modifiée (remplace une demande antérieure)",
   "identity.approvals.copied": "ID d'objet copié",
-  "identity.approvals.copyId": "Copier l'ID",
+  "identity.approvals.copyId": "Copier l'identifiant",
   "identity.approvals.editRequest": "Modifier la demande",
   "identity.approvals.cancelRequest": "Annuler la demande",
   "identity.approvals.viewDetails": "Afficher les détails",

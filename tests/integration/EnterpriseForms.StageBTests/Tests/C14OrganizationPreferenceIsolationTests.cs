@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -45,10 +44,10 @@ public sealed class C14OrganizationPreferenceIsolationTests(StageBFixture fixtur
     {
         var current = await fixture.Api.GetAsync("/api/v1/organization/settings", token);
         Assert.True(current.IsSuccess, current.Body);
-        var revision = current.Root.GetProperty("organizationSettingRevision").GetInt64().ToString(CultureInfo.InvariantCulture);
+        // Phase C14b: If-Match is the served ETag (the ORGANIZATION_DEFAULTS catalogue head revision), not the settings revision.
         var saved = await fixture.Api.SendAsync(HttpMethod.Put, "/api/v1/organization/settings", token,
             new { defaultCountryCode = country, defaultIanaTimeZoneId = timeZone, defaultLanguageCode = language, defaultDateFormatPresetKey = date, defaultNumberFormatPresetKey = number },
-            Guid.NewGuid().ToString("N"), "\"" + revision + "\"");
+            Guid.NewGuid().ToString("N"), await C14bCatalogue.SettingsETagAsync(token));
         Assert.True(saved.IsSuccess, saved.Body);
     }
 

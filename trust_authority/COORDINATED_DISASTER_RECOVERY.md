@@ -177,3 +177,25 @@ A. Implement external replayable immutable security-command archive + receipt ve
 - Azure Storage immutable blobs: https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview
 - Azure Storage replication caveats: https://learn.microsoft.com/en-us/azure/storage/blobs/object-replication-overview
 - SpiceDB ZedToken semantics: https://authzed.com/docs/spicedb/concepts/consistency
+
+## 14. C14b addition (2026-12-03, C-236): organization catalogue recovery inventory
+
+Added by Phase C14b (`docs/architecture/PHASE_C14B_WP0_ORGANIZATION_CATALOGUES_PROPOSAL.md` §3.7.4, AC-C14b-25). This is a **design and inventory
+addition, not an executed recovery drill**: no staging or production recovery of these items has been performed.
+
+**Authority plane (authoritative; restored and replayed, never inferred from BusinessDb):**
+
+- The per-organization **catalogue heads** (the twelve head keys of §3.7.1) with revision, finalized and committed digests, committed operation id and provenance (`Command`, `Attested` or `TrustOnFirstUse`).
+- The **command journal bodies** (canonical `organization-catalog/v1` bodies, replayable) and the Authority-computed digests; the finalize markers and change records of each command (`Prepared`, `Committed`, `Finalized`, `Abandoned`, `RecoveryBlocked`); the baseline provenance of every bootstrapped head.
+- A missing journal body quarantines the affected catalogue type; recovery never falls back to older rows and never re-signs or registers current rows.
+
+**Business plane (untrusted projections, verified against the Authority digests):**
+
+- The headed tables: `organization_catalog_option_policies` (all `catalog_type_key` values including `FIELD_OPTION`), `organization_settings` defaults, `organization_list_configurations`, organization rows of `list_option_dependencies` and `option_geographic_affinities`, and the per-head `catalog_finalized_operation_id` marker (untrusted).
+- The global **reference tables** (`geographic_regions`, `countries`, `administrative_divisions`, `supported_languages`, `time_zone_catalog`, `time_zone_geographic_mappings`, `date_format_presets`, `number_format_presets`, `reference_catalog_names`, `option_lists`, `option_list_items`, global `list_option_dependencies` and `option_geographic_affinities`), verified against digests compiled into the build; recovery restores them from the migration seed, not from a backup.
+
+**Anti-rollback rule.** A BusinessDb restored with older catalogue rows fails verification (`CATALOG_INTEGRITY_UNVERIFIED` for the affected type) until the headed rows are rebuilt from the Authority's journaled bodies of the committed revision by the **dual-approved operator reconciliation** through the recovery control plane (step-up and two distinct approvers, section 9 and 4R item 6). Rows are never re-signed and a restore never lowers a head revision. A restored older policy therefore cannot re-enable a disabled choice.
+
+**`RecoveryBlocked` exit.** A command whose committed digest matches neither the current rows nor the staged candidate rows is `RecoveryBlocked`; it exits only by that reconciliation (a correction is a new command, a committed change is never undone). A benign crash between the switch and finalize is finalized by automatic recovery with no operator action.
+
+**Outstanding (not claimed):** the production attested bootstrap (two approvers, evidence comparison) or an owner-recorded deviation (PRD-7); the privileged identity model for operator reconciliation outside Development/Test; Managed-HSM key-version and Confidential Ledger receipt aspects of catalogue commands are unverified in Azure staging; no recovery drill including these items has been executed. G14 stays open.

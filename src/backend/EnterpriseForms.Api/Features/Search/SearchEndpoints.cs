@@ -18,9 +18,9 @@ public static class SearchEndpoints
     {
         var search = endpoints.MapGroup(ApiVersions.V1Prefix + "/form-records").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
 
-        search.MapGet("/search-capabilities", static async Task<Ok<FieldSearchCapabilitiesResponse>> (Guid formDefinitionId, HttpContext http, FieldSearchHandler handler, CancellationToken cancellationToken) =>
+        search.MapGet("/search-capabilities", static async Task<Ok<FieldSearchCapabilitiesResponse>> (Guid formDefinitionId, bool? includeUnavailable, HttpContext http, FieldSearchHandler handler, CancellationToken cancellationToken) =>
             {
-                var response = await handler.CapabilitiesAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, cancellationToken).ConfigureAwait(false);
+                var response = await handler.CapabilitiesAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, cancellationToken, includeUnavailable ?? true).ConfigureAwait(false);
                 http.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Ok(response);
             })

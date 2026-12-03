@@ -497,7 +497,39 @@ public static partial class AuditEventCatalog
         Add(AuditActions.OrganizationSettingsUpdated, "Organization settings changed", "The organization's regional defaults or branding changed.",
             [Count("revision", "Settings revision"), Code("previous.defaultCountryCode", "Previous country"), Code("previous.defaultIanaTimeZoneId", "Previous time zone"), Code("previous.defaultLanguageCode", "Previous language"),
                 Code("previous.defaultDateFormatPresetKey", "Previous date format"), Code("previous.defaultNumberFormatPresetKey", "Previous number format"), Code("current.defaultCountryCode", "Country"),
-                Code("current.defaultIanaTimeZoneId", "Time zone"), Code("current.defaultLanguageCode", "Language"), Code("current.defaultDateFormatPresetKey", "Date format"), Code("current.defaultNumberFormatPresetKey", "Number format")]);
+                Code("current.defaultIanaTimeZoneId", "Time zone"), Code("current.defaultLanguageCode", "Language"), Code("current.defaultDateFormatPresetKey", "Date format"), Code("current.defaultNumberFormatPresetKey", "Number format"),
+                Code("previous.defaultRegionCode", "Previous region"), Code("current.defaultRegionCode", "Region")],
+            [Reason]);
+
+        // Phase C14b (WP-0 §3.8): organization catalogue availability, list defaults, dependencies and affinities. Codes, ids, counts and
+        // Authority head revisions only; the owner's reason is withheld (free text); never record values or labels.
+        foreach (var (action, label, description) in new[]
+                 {
+                     (AuditActions.OrganizationCatalogOptionDisabled, "Catalogue option disabled", "The organization disabled a catalogue option for new selections; stored values and published versions are unchanged."),
+                     (AuditActions.OrganizationCatalogOptionEnabled, "Catalogue option enabled", "The organization enabled a catalogue option again for new selections."),
+                 })
+        {
+            Add(action, label, description,
+                [Code("catalogTypeKey", "Catalogue type"), Id("catalogOptionId", "Catalogue option"), Code("catalogOptionKey", "Option key"), Count("catalogHeadRevision", "Catalogue head revision"), AuthorityCommandId],
+                [Reason]);
+        }
+
+        Add(AuditActions.OrganizationOptionPolicyUpdated, "Catalogue availability changed", "The organization changed which catalogue options are available for new selections; stored values and published versions are unchanged.",
+            [Code("catalogTypeKey", "Catalogue type"), Count("changedOptionCount", "Options changed"), Count("enabledOptionCount", "Options enabled"), Count("disabledOptionCount", "Options disabled"),
+                Status("defaultReplaced", "Default replaced"), Count("catalogHeadRevision", "Catalogue head revision"), AuthorityCommandId],
+            [Reason]);
+        Add(AuditActions.OrganizationListDefaultChanged, "List default changed", "The organization's default option of a list changed; stored values are unchanged.",
+            [Id("optionListId", "Option list"), Id("previousDefaultOptionListItemId", "Previous default option"), Id("defaultOptionListItemId", "Default option"), Status("isListEnabled", "List enabled"),
+                Count("organizationDefaultsHeadRevision", "Organization defaults head revision"), AuthorityCommandId],
+            [Reason]);
+        Add(AuditActions.OrganizationListDependencyUpdated, "List dependencies changed", "The organization's own dependent-list associations changed; global associations and stored values are unchanged.",
+            [Id("parentOptionListId", "Parent list"), Id("childOptionListId", "Child list"), Count("addedDependencyCount", "Associations added"), Count("removedDependencyCount", "Associations removed"),
+                Count("reorderedDependencyCount", "Associations reordered"), Count("catalogHeadRevision", "Catalogue head revision"), AuthorityCommandId],
+            [Reason]);
+        Add(AuditActions.OrganizationOptionAffinityUpdated, "Option affinities changed", "The organization's geographic affinity overrides changed; only the order of choices is affected.",
+            [Code("catalogTypeKey", "Catalogue type"), Count("addedAffinityCount", "Affinities added"), Count("removedAffinityCount", "Affinities removed"), Count("changedAffinityCount", "Affinities changed"),
+                Count("catalogHeadRevision", "Catalogue head revision"), AuthorityCommandId],
+            [Reason]);
         Add(AuditActions.UserPreferencesUpdated, "Personal preferences changed", "A member changed their regional preferences (modes only).",
             [Count("revision", "Preference revision"), Status("timeZone", "Time zone mode"), Status("dateFormat", "Date format mode"), Status("numberFormat", "Number format mode"), Status("language", "Language mode")]);
 

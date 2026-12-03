@@ -3,7 +3,7 @@ import type { en } from "./en";
 
 /**
  * Canadian French interface text of the search feature (Phase C14 §3.2). Claude-drafted Development/Test text following
- * `packages/i18n/GLOSSARY.md`; a human Canadian French language review is required before production use (C19).
+ * `packages/i18n/GLOSSARY.md`; it is AI-reviewed with automated checks (C-233), not human-certified.
  * Typography: U+00A0 before « : » and inside guillemets, U+202F before « ; ? ! ».
  */
 export const fr = {

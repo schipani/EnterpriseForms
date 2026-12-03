@@ -128,6 +128,12 @@ const optionFilter = z
   })
   .strict();
 
+/**
+ * Catalogue-dependent dropdown (Phase C14b, additive to layout schema v3): this list-bound dropdown's choices are the children, in the
+ * organization's list dependencies, of the option selected in the parent field. The server derives and enforces the allowed choices.
+ */
+const optionDependency = z.object({ parentFieldDefinitionId: z.guid() }).strict();
+
 /** "Allow multiple entries" (Phase C3): the section places a repeating group; its fields have one value per entry. */
 const repeat = z
   .object({
@@ -171,6 +177,8 @@ const fieldElement = z
     requiredWhen: ruleSchema.optional(),
     /** Dropdowns: choices filtered by another dropdown's selection (the server refuses combinations the filter does not allow). */
     optionFilter: optionFilter.optional(),
+    /** v3 (Phase C14b): catalogue-dependent choices; the parent's selected option filters this list-bound dropdown (server-enforced). */
+    optionDependency: optionDependency.optional(),
     /** v3: translations of the label, help text and placeholder, per form language. */
     translations: perLanguage({ label: translatedText(200).optional(), helpText: translatedText(1000).optional(), placeholder: translatedText(200).optional() }).optional(),
     /** v3 draft dropdowns: option-label translations keyed by the stable option id (a published version keeps them on its option snapshot). */
@@ -254,6 +262,7 @@ export type LayoutValidation = z.infer<typeof validation>;
 export type LayoutUploadPolicy = z.infer<typeof upload>;
 export type FieldElement = z.infer<typeof fieldElement>;
 export type LayoutOptionFilter = z.infer<typeof optionFilter>;
+export type LayoutOptionDependency = z.infer<typeof optionDependency>;
 export type LayoutRepeat = z.infer<typeof repeat>;
 export type DocumentElement = z.infer<typeof documentElement>;
 export type RelatedElement = z.infer<typeof relatedElement>;

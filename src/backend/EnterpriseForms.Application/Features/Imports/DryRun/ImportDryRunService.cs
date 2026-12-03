@@ -31,7 +31,8 @@ public sealed class ImportDryRunService(
     ImportPlanningService planning,
     ImportSourceStore sources,
     ISecurityIncidentRecorder incidents,
-    TimeProvider clock)
+    TimeProvider clock,
+    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null)
 {
     public async Task<ImportJobResponse> RunAsync(RequestContext context, Guid importJobId, CancellationToken cancellationToken)
     {
@@ -93,7 +94,9 @@ public sealed class ImportDryRunService(
         ImportPlanResult result;
         try
         {
-            result = await planning.PlanAsync(job, scan, null, cancellationToken).ConfigureAwait(false);
+            // Phase C14b (WP-0 §3.6): the dry run validates against the organization's effective option availability (AC-C13-21).
+            var availability = availabilitySource is null ? null : await availabilitySource.GetAsync(context, cancellationToken).ConfigureAwait(false);
+            result = await planning.PlanAsync(job, scan, null, cancellationToken, availability).ConfigureAwait(false);
         }
         catch (ScannerUnavailableException)
         {

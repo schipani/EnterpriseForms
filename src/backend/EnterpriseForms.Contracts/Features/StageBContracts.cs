@@ -71,7 +71,15 @@ public sealed record GroupDefinitionResponse(Guid GroupDefinitionId, string Grou
 /// <summary>Creates the stable group behind a section that allows multiple entries. The key is permanent.</summary>
 public sealed record CreateGroupDefinitionRequest(string GroupKey, string GroupDisplayName);
 
-public sealed record FieldOptionResponse(Guid FieldOptionId, string OptionKey, string OptionDisplayText, int OptionSortOrder, bool IsActive, Guid? OptionListItemId = null);
+/// <summary>
+/// Phase C14b (WP-0 §3.2, §3.6; OD-C14b-9 C): in a record's authorized view and edit projections, <c>AvailabilityStatus</c> is the option's
+/// current effective availability (<c>OptionAvailabilityStatuses</c>: Available, DisabledByOrganization, DeactivatedByDesigner) and
+/// <c>UnavailableCause</c> the matching <c>unavailable_options</c> cause, so an editor offers NEW choices only among available options (a
+/// <c>FIELD_OPTION</c> overlay can narrow a field that is not list-bound). Given only for option fields inside the caller's projection; null
+/// elsewhere, and null when the organization's option catalogue could not be verified (m3). Parent compatibility is per stored value.
+/// </summary>
+public sealed record FieldOptionResponse(Guid FieldOptionId, string OptionKey, string OptionDisplayText, int OptionSortOrder, bool IsActive, Guid? OptionListItemId = null,
+    string? AvailabilityStatus = null, string? UnavailableCause = null);
 
 /// <summary><c>AuthorityRegistered</c> (Phase C7 M2, OD-3): the publish response says whether the Authority recorded this version; only registered versions can have fields approved for search.</summary>
 /// <remarks>C-188 BF-1: <c>AuthorityRegistrationPending</c> - the version is published but its registration with the Authority is not
@@ -223,7 +231,15 @@ public sealed record UpdateFieldOptionsRequest(IReadOnlyList<FieldOptionChange> 
 public sealed record FieldOptionChange(Guid? FieldOptionId, string OptionKey, string OptionDisplayText, int OptionSortOrder, bool IsActive);
 
 /// <summary>Shared option list (Phase C2): a tenant-wide template whose items are copied into fields on bind.</summary>
-public sealed record OptionListResponse(Guid OptionListId, string OptionListName, string OptionListDescription, string LifecycleStatus, long OptionListRevision, IReadOnlyList<OptionListItemResponse> Items, int BoundFieldCount = 0);
+/// <summary>
+/// Phase C14b (WP-0 §3.2, §3.3, m11): <c>ListScopeName</c> is <c>Organization</c> (a designer-edited list of the organization) or <c>Global</c>
+/// (a built-in, build-verified list such as countries or Canadian provinces; read-only for designers). <c>IsListEnabled</c> is the
+/// organization's list configuration: a disabled list cannot be newly bound (<c>LIST_DISABLED_BY_ORGANIZATION</c>); null when the
+/// organization's configuration could not be verified (binding then fails closed) and on create and update responses, which do not report it. <c>BoundFieldCount</c> counts the organization's own
+/// fields only (0 for a global list, whose bindings are never counted across organizations). <c>GlobalListKey</c> is the stable key of a built-in list (null for an organization list); clients localize built-in list names by it.
+/// </summary>
+public sealed record OptionListResponse(Guid OptionListId, string OptionListName, string OptionListDescription, string LifecycleStatus, long OptionListRevision, IReadOnlyList<OptionListItemResponse> Items, int BoundFieldCount = 0,
+    bool? IsListEnabled = null, string? ListScopeName = null, string? GlobalListKey = null);
 
 public sealed record OptionListItemResponse(Guid OptionListItemId, string OptionKey, string OptionDisplayText, int OptionSortOrder, bool IsActive);
 

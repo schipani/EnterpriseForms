@@ -34,7 +34,7 @@ public static class AuthorizedRecordLayout
                     LayoutElementKinds.Field => e.FieldDefinitionId is { } id && authorizedFieldIds.Contains(id),
                     LayoutElementKinds.DocumentCollection => e.FieldDefinitionId is { } id && authorizedDocumentFieldIds.Contains(id),
                     _ => false,
-                }).Select(e => e with { VisibleWhen = null, RequiredWhen = null, ClearWhenHidden = false, OptionFilter = null, Layout = e.Layout with { ColumnStart = null } }).ToList(),
+                }).Select(e => e with { VisibleWhen = null, RequiredWhen = null, ClearWhenHidden = false, OptionFilter = null, OptionDependency = null, Layout = e.Layout with { ColumnStart = null } }).ToList(),
             })
             .Where(section => section.Elements.Count > 0)
             .ToList();

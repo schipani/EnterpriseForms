@@ -16,7 +16,8 @@ namespace EnterpriseForms.Application.Features.FormDesigner.OptionLists;
 /// explicitly (<see cref="FormDesignerHandlers.SyncOptionsFromListAsync"/>). Requires the organization-level design
 /// permission; lists never contain record data.
 /// </summary>
-public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, TimeProvider clock)
+public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, TimeProvider clock,
+    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null, Organizations.Catalogues.Abstractions.IGlobalListCatalogue? globalLists = null)
 {
     [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$")]
     private static partial Regex KeyPattern();
@@ -29,7 +30,17 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
         var lists = await scope.GetOptionListsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
         var items = (await scope.GetOptionListItemsAsync(lists.Select(l => l.OptionListId).ToList(), cancellationToken).ConfigureAwait(false)).GroupBy(i => i.OptionListId).ToDictionary(g => g.Key, g => g.ToList());
         var bound = await scope.CountFieldsPerOptionListAsync(lists.Select(l => l.OptionListId).ToList(), cancellationToken).ConfigureAwait(false);
-        return lists.Select(l => ToResponse(l, items.GetValueOrDefault(l.OptionListId) ?? [], bound.GetValueOrDefault(l.OptionListId))).ToList();
+        // Phase C14b (§3.3, m11): the built-in global lists from the verified reference snapshot (an unverified snapshot lists none), and each
+        // list's organization enablement (null when the organization's configuration could not be verified).
+        var availability = availabilitySource is null ? null : await availabilitySource.GetAsync(context, cancellationToken).ConfigureAwait(false);
+        bool? Enabled(Guid listId) => availability is null ? true : availability.IsReadable(Domain.Features.Organizations.CatalogHeadKeys.OrganizationDefaults) ? availability.IsListEnabled(listId) : null;
+        var result = lists.Select(l => ToResponse(l, items.GetValueOrDefault(l.OptionListId) ?? [], bound.GetValueOrDefault(l.OptionListId)) with { IsListEnabled = Enabled(l.OptionListId) }).ToList();
+        if (globalLists is not null && await globalLists.GetVerifiedListsAsync(cancellationToken).ConfigureAwait(false) is { } verified)
+        {
+            result.AddRange(verified.Select(g => ToResponse(g.List, g.Items, 0) with { IsListEnabled = Enabled(g.List.OptionListId), ListScopeName = OptionListScopes.Global }));
+        }
+
+        return result;
     }
 
     public async Task<OptionListResponse> CreateAsync(RequestContext context, CreateOptionListRequest request, CancellationToken cancellationToken)
@@ -184,5 +195,5 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
 
     private static OptionListResponse ToResponse(OptionList list, IEnumerable<OptionListItem> items, int boundFieldCount) =>
         new(list.OptionListId, list.OptionListName, list.OptionListDescription, list.LifecycleStatus, list.OptionListRevision,
-            items.OrderBy(i => i.OptionSortOrder).ThenBy(i => i.OptionKey, StringComparer.Ordinal).Select(i => new OptionListItemResponse(i.OptionListItemId, i.OptionKey, i.OptionDisplayText, i.OptionSortOrder, i.IsActive)).ToList(), boundFieldCount);
+            items.OrderBy(i => i.OptionSortOrder).ThenBy(i => i.OptionKey, StringComparer.Ordinal).Select(i => new OptionListItemResponse(i.OptionListItemId, i.OptionKey, i.OptionDisplayText, i.OptionSortOrder, i.IsActive)).ToList(), boundFieldCount, ListScopeName: list.ListScopeName, GlobalListKey: list.GlobalListKey);
 }

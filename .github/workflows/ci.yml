@@ -41,6 +41,13 @@ jobs:
           python scripts/integrity/generate_vectors.py
           python scripts/integrity/generate_envelope_schema2_vectors.py
           git diff --exit-code -- trust_authority/merkle-v1.test-vectors.json trust_authority/row-integrity-v1.test-vectors.json trust_authority/row-integrity-v1-envelope-schema2.test-vectors.json
+      - name: Phase C14b reference catalogue seed and reference-catalog/v1 / organization-catalog/v1 vectors (generated must equal committed)
+        run: |
+          python -I scripts/reference-data/generate_reference_catalog_seed.py --check
+          python -I scripts/integrity/generate_reference_catalog_vectors.py --check
+          python -I scripts/integrity/verify_organization_catalog_vectors.py
+          python -I scripts/integrity/generate_organization_catalog_vectors.py
+          git diff --exit-code -- trust_authority/organization-catalog-v1.test-vectors.json
 
   dotnet:
     name: .NET build, architecture tests, contract tests

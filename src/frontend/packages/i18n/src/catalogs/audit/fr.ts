@@ -2,8 +2,7 @@ import type { Translation } from "../../catalog";
 import type { en } from "./en";
 
 /**
- * Canadian French audit explorer text. Claude-drafted Development/Test text following packages/i18n/GLOSSARY.md; a human Canadian
- * French language review is required before production use (C19). U+00A0 precedes « : » and sits inside « », U+202F precedes « ; ? ! ».
+ * Canadian French audit explorer text. Claude-drafted Development/Test text following packages/i18n/GLOSSARY.md; it is AI-reviewed with automated checks (C-233), not human-certified. U+00A0 precedes « : » and sits inside « », U+202F precedes « ; ? ! ».
  */
 export const fr = {
   "audit.unrecognized.label": "Action non reconnue",
@@ -539,4 +538,39 @@ export const fr = {
   "audit.action.ORGANIZATION_SETTINGS_UPDATED.metadata.revision": "Révision des paramètres",
   "audit.action.USER_PREFERENCES_UPDATED.metadata.revision": "Révision des préférences",
   "audit.action.USER_PROFILE_UPDATED.metadata.revision": "Révision du profil",
+  // Phase C14b (WP-A1): organization catalogue audit actions and metadata keys
+  "audit.action.ORGANIZATION_CATALOG_OPTION_DISABLED.label": "Option de catalogue désactivée",
+  "audit.action.ORGANIZATION_CATALOG_OPTION_DISABLED.description": "L'organisation a désactivé une option de catalogue pour les nouvelles sélections ; les valeurs enregistrées et les versions publiées ne changent pas.",
+  "audit.action.ORGANIZATION_CATALOG_OPTION_ENABLED.label": "Option de catalogue activée",
+  "audit.action.ORGANIZATION_CATALOG_OPTION_ENABLED.description": "L'organisation a de nouveau activé une option de catalogue pour les nouvelles sélections.",
+  "audit.action.ORGANIZATION_OPTION_POLICY_UPDATED.label": "Disponibilité du catalogue modifiée",
+  "audit.action.ORGANIZATION_OPTION_POLICY_UPDATED.description": "L'organisation a modifié les options de catalogue disponibles pour les nouvelles sélections ; les valeurs enregistrées et les versions publiées ne changent pas.",
+  "audit.action.ORGANIZATION_LIST_DEFAULT_CHANGED.label": "Valeur par défaut de la liste modifiée",
+  "audit.action.ORGANIZATION_LIST_DEFAULT_CHANGED.description": "L'option par défaut d'une liste de l'organisation a changé ; les valeurs enregistrées ne changent pas.",
+  "audit.action.ORGANIZATION_LIST_DEPENDENCY_UPDATED.label": "Dépendances de liste modifiées",
+  "audit.action.ORGANIZATION_LIST_DEPENDENCY_UPDATED.description": "Les dépendances de listes dépendantes propres à l'organisation ont changé ; les dépendances intégrées et les valeurs enregistrées ne changent pas.",
+  "audit.action.ORGANIZATION_OPTION_AFFINITY_UPDATED.label": "Affinités d'options modifiées",
+  "audit.action.ORGANIZATION_OPTION_AFFINITY_UPDATED.description": "Les affinités géographiques propres à l'organisation ont changé ; seul l'ordre des options est touché.",
+  "audit.metadata.addedAffinityCount": "Affinités ajoutées",
+  "audit.metadata.addedDependencyCount": "Dépendances ajoutées",
+  "audit.metadata.catalogHeadRevision": "Révision courante du catalogue",
+  "audit.metadata.catalogOptionId": "Option de catalogue",
+  "audit.metadata.catalogOptionKey": "Clé de l'option",
+  "audit.metadata.catalogTypeKey": "Type de catalogue",
+  "audit.metadata.changedAffinityCount": "Affinités modifiées",
+  "audit.metadata.changedOptionCount": "Options modifiées",
+  "audit.metadata.childOptionListId": "Liste dépendante",
+  "audit.metadata.current.defaultRegionCode": "Région",
+  "audit.metadata.defaultOptionListItemId": "Option par défaut",
+  "audit.metadata.defaultReplaced": "Valeur par défaut remplacée",
+  "audit.metadata.disabledOptionCount": "Options désactivées",
+  "audit.metadata.enabledOptionCount": "Options activées",
+  "audit.metadata.isListEnabled": "Liste activée",
+  "audit.metadata.organizationDefaultsHeadRevision": "Révision courante des valeurs par défaut de l'organisation",
+  "audit.metadata.parentOptionListId": "Liste parente",
+  "audit.metadata.previous.defaultRegionCode": "Région précédente",
+  "audit.metadata.previousDefaultOptionListItemId": "Option par défaut précédente",
+  "audit.metadata.removedAffinityCount": "Affinités retirées",
+  "audit.metadata.removedDependencyCount": "Dépendances retirées",
+  "audit.metadata.reorderedDependencyCount": "Dépendances réordonnées",
 } as const satisfies Translation<typeof en>;

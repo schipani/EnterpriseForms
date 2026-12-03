@@ -1,7 +1,7 @@
 import type { Translation } from "../../catalog";
 import type { en } from "./en";
 
-/** Canadian French presentation codes. Claude-drafted Development/Test text (GLOSSARY.md); human review required (C19). */
+/** Canadian French presentation codes. Claude-drafted Development/Test text (GLOSSARY.md); AI-reviewed with automated checks (C-233), not human-certified. */
 export const fr = {
   "presentation.statement.SECURITY_COMMANDS_UNRESOLVED_LIST": "Commandes non résolues seulement, de la plus ancienne à la plus récente, {listLimit} au maximum\u202f; type, état, révision et heures seulement (les commandes refusées et effectives figurent dans la chronologie des commandes de sécurité)",
   "presentation.statement.SECURITY_ARCHIVE_LOCAL_RECEIPTS_ONLY": "État de livraison des flux du journal de l'Autorité vers l'archive configurée\u202f; hors production, l'archive n'est pas immuable et «\u00a0Ancré\u00a0» signifie seulement qu'un reçu d'archive local a été consigné",
@@ -167,4 +167,35 @@ export const fr = {
   "presentation.statement.FIELD_SEARCH_SCOPE_VERIFIED_INDEX_FALLBACK": { one: "Recherche complète : {count} fiche de ce formulaire que vous pouvez trouver a été vérifiée à un même instantané de l'Autorité d'autorisation. Créations en attente sans contenu accepté, qui ne peuvent pas correspondre : {pending}. Les conditions ne portent que sur les valeurs que vous pouvez lire ; les sections répétitives, les fiches liées, les documents et les champs chiffrés ne sont pas recherchés. L'index de recherche n'a pas pu répondre à cette recherche ; chaque fiche visée a donc été vérifiée.", other: "Recherche complète : les {count} fiches de ce formulaire que vous pouvez trouver ont été vérifiées à un même instantané de l'Autorité d'autorisation. Créations en attente sans contenu accepté, qui ne peuvent pas correspondre : {pending}. Les conditions ne portent que sur les valeurs que vous pouvez lire ; les sections répétitives, les fiches liées, les documents et les champs chiffrés ne sont pas recherchés. L'index de recherche n'a pas pu répondre à cette recherche ; chaque fiche visée a donc été vérifiée." },
   "presentation.statement.FIELD_SEARCH_SCOPE_INDEXED": { one: "Recherche complète : {count} fiche de ce formulaire que vous pouvez trouver a été parcourue à un même instantané de l'Autorité d'autorisation. Créations en attente, qui ne peuvent pas correspondre : {pending}. Les résultats reflètent le contenu que l'Autorité a accepté en dernier pour chaque fiche.", other: "Recherche complète : les {count} fiches de ce formulaire que vous pouvez trouver ont été parcourues à un même instantané de l'Autorité d'autorisation. Créations en attente, qui ne peuvent pas correspondre : {pending}. Les résultats reflètent le contenu que l'Autorité a accepté en dernier pour chaque fiche." },
   "presentation.statement.FORM_ACCESS_AUTHORITY_STATE": "Autorité d'autorisation (état souhaité indépendant, projection appliquée)",
+  // Phase C14b (WP-A1): availability statuses, catalogue types, context reasons, D9-9b notices and aspect, catalogue statements
+  "presentation.publishNotice.OPTIONS_DISABLED_BY_ORGANIZATION": "Options désactivées par l'organisation",
+  "presentation.publishNotice.DEFAULT_OPTION_UNAVAILABLE": "Options par défaut non disponibles",
+  "presentation.publishNotice.REQUIRED_WITHOUT_AVAILABLE_OPTION": "Champs obligatoires sans option disponible",
+  "presentation.comparison.aspect.OptionDisabledByOrganization": "Option désactivée par l'organisation",
+  "presentation.availability.Available": "Disponible",
+  "presentation.availability.DisabledByOrganization": "Désactivée par l'organisation",
+  "presentation.availability.DeactivatedByDesigner": "N'est plus disponible",
+  "presentation.availability.IncompatibleWithParent": "Ne correspond pas à la valeur parente sélectionnée",
+  "presentation.catalogType.REGION": "Régions",
+  "presentation.catalogType.COUNTRY": "Pays",
+  "presentation.catalogType.ADMINISTRATIVE_DIVISION": "Provinces, territoires et États",
+  "presentation.catalogType.TIME_ZONE": "Fuseaux horaires",
+  "presentation.catalogType.LANGUAGE": "Langues",
+  "presentation.catalogType.DATE_FORMAT": "Formats de date",
+  "presentation.catalogType.NUMBER_FORMAT": "Formats de nombre",
+  "presentation.catalogType.LIST_OPTION": "Listes de l'organisation",
+  "presentation.catalogType.FIELD_OPTION": "Options des listes déroulantes des formulaires",
+  "presentation.contextReason.ORGANIZATION_COUNTRY": "En lien avec le pays de votre organisation",
+  "presentation.contextReason.ORGANIZATION_REGION": "En lien avec la région de votre organisation",
+  "presentation.contextReason.OTHER": "Autres",
+  "presentation.statement.CATALOG_IMPACT_DISCOVERABLE_RECORDS_APPROXIMATE": "Les décomptes ne portent que sur les fiches que vous pouvez trouver et sont approximatifs ; les valeurs des champs Confidentiels et Restreints ne sont jamais comptées.",
+  "presentation.statement.FIELD_OPTION_RESTRICTIONS_ON_UNREADABLE_FORMS": "Votre organisation restreint aussi des options de formulaires que vous ne pouvez pas consulter. Elles restent restreintes ; pour les examiner, obtenez l'accès à ces formulaires selon le processus habituel de votre organisation.",
+  "presentation.globalList.countries.name": "Pays",
+  "presentation.globalList.countries.description": "Pays du catalogue de référence (ISO 3166-1 alpha-2).",
+  "presentation.globalList.administrative_divisions_ca.name": "Provinces et territoires du Canada",
+  "presentation.globalList.administrative_divisions_ca.description": "Les 13 provinces et territoires du Canada (ISO 3166-2).",
+  "presentation.globalList.administrative_divisions_us.name": "États, district et territoires des États-Unis",
+  "presentation.globalList.administrative_divisions_us.description": "Les États, le district de Columbia et les territoires des États-Unis (ISO 3166-2).",
+  "presentation.globalList.administrative_divisions_mx.name": "Entités fédératives du Mexique",
+  "presentation.globalList.administrative_divisions_mx.description": "Les 32 entités fédératives du Mexique (ISO 3166-2).",
 } as const satisfies Translation<typeof en>;

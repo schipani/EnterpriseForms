@@ -141,6 +141,16 @@ public static class AuditActions
     public const string OrganizationSettingsUpdated = "ORGANIZATION_SETTINGS_UPDATED";
     public const string UserPreferencesUpdated = "USER_PREFERENCES_UPDATED";
 
+    // Phase C14b (WP-0 §3.8): organization catalogue availability, list defaults, list dependencies and affinity overrides (OrganizationOwner
+    // commands, Authority-anchored). Codes, ids, counts and head revisions only; the owner's reason text is withheld; never record values.
+    // Refused changes are recorded with the same action and a refusal outcome.
+    public const string OrganizationCatalogOptionDisabled = "ORGANIZATION_CATALOG_OPTION_DISABLED";
+    public const string OrganizationCatalogOptionEnabled = "ORGANIZATION_CATALOG_OPTION_ENABLED";
+    public const string OrganizationOptionPolicyUpdated = "ORGANIZATION_OPTION_POLICY_UPDATED";
+    public const string OrganizationListDefaultChanged = "ORGANIZATION_LIST_DEFAULT_CHANGED";
+    public const string OrganizationListDependencyUpdated = "ORGANIZATION_LIST_DEPENDENCY_UPDATED";
+    public const string OrganizationOptionAffinityUpdated = "ORGANIZATION_OPTION_AFFINITY_UPDATED";
+
     // Phase C8 (C8-M1-01, D8-17): reconciler failures and operator actions. Service actor; the initiator is in metadata only.
     public const string TeamMembershipReconciliationFailed = "TEAM_MEMBERSHIP_RECONCILIATION_FAILED";
     public const string TeamMembershipProjectionDrift = "TEAM_MEMBERSHIP_PROJECTION_DRIFT";

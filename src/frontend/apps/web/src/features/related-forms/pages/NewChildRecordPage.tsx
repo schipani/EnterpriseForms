@@ -1,11 +1,11 @@
-import { useApi } from "@enterpriseforms/app-runtime";
-import { FormLanguageSelector, FormRenderer, groupPayload, initialGroups, initialValues, tryParseLayout, useFormDisplayLanguageState, validateAll, type GroupValueMap, type RecordGroupPayload, type ValueMap } from "@enterpriseforms/form-renderer";
+import { OperationError, useApi } from "@enterpriseforms/app-runtime";
+import { FormLanguageSelector, FormRenderer, catalogInitialValues, groupPayload, initialGroups, initialValues, tryParseLayout, unavailableOptionErrors, useFormDisplayLanguageState, validateAll, type GroupValueMap, type RecordGroupPayload, type ValueMap } from "@enterpriseforms/form-renderer";
 import { Button, LoadingBlock, PageHeader, StatusMessage } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { FORM_NAME_SLOT, FormNameMessage, childFormNameSource } from "../../form-catalog";
-import { layoutValues, toGroupInfos, toRendererFields } from "../../form-records";
+import { layoutValues, toGroupInfos, toRendererFields, useRecordCatalog } from "../../form-records";
 import { ErrorPanel } from "../../support";
 import { useText } from "../i18n";
 
@@ -27,12 +27,18 @@ export function NewChildRecordPage() {
   const parsedLayout = useMemo(() => (childForm.data?.currentVersion ? tryParseLayout(childForm.data.currentVersion.layoutJson) : null), [childForm.data]);
   const rendererFields = useMemo(() => (childForm.data ? toRendererFields(childForm.data.fields) : undefined), [childForm.data]);
   // Phase C14 (OD-C14-15 B): the form display language of this view, offered from the published layout this page received.
-  const display = useFormDisplayLanguageState(parsedLayout?.ok ? parsedLayout.layout : null, rendererFields);
+  // Phase C14b: organization availability, list defaults and catalogue-dependent choices of the child form (presentation; the server
+  // enforces them). A language the organization disabled is not offered as a new form display language (OD-C14b-6).
+  const startingValues = useMemo(() => (parsedLayout?.ok && rendererFields ? initialValues(parsedLayout.layout, rendererFields) : {}), [parsedLayout, rendererFields]);
+  const { catalog, ready: catalogReady, enabledLanguages } = useRecordCatalog(parsedLayout?.ok ? parsedLayout.layout : null, rendererFields, values ?? startingValues, groups ?? {});
+  const display = useFormDisplayLanguageState(parsedLayout?.ok ? parsedLayout.layout : null, rendererFields, enabledLanguages);
+  // Initial entries wait for the organization's list defaults so they start with them (§4F precedence, AC-C14b-26).
   useEffect(() => {
-    if (groups === null && childForm.data && parsedLayout?.ok) {
-      setGroups(initialGroups(parsedLayout.layout, toRendererFields(childForm.data.fields), toGroupInfos(childForm.data.groups)));
+    if (groups === null && childForm.data && parsedLayout?.ok && catalogReady) {
+      const childFields = toRendererFields(childForm.data.fields);
+      setGroups(initialGroups(parsedLayout.layout, childFields, toGroupInfos(childForm.data.groups), catalog, catalogInitialValues(parsedLayout.layout, childFields, catalog, initialValues(parsedLayout.layout, childFields))));
     }
-  }, [childForm.data, groups, parsedLayout]);
+  }, [childForm.data, groups, parsedLayout, catalogReady, catalog]);
   const create = useMutation({
     mutationFn: (payload: { values: Record<string, string>; groups: RecordGroupPayload[] }) => api.related.create(formRecordId, { formRelationshipDefinitionId, values: payload.values, groups: payload.groups }).then((r) => r.result),
     onSuccess: async () => {
@@ -67,8 +73,9 @@ export function NewChildRecordPage() {
     );
   }
   const fields = toRendererFields(child.fields);
-  // A new child starts with each dropdown's default selection; the server re-validates whatever is sent.
-  const starting = initialValues(parsed.layout, fields);
+  // A new child starts with each dropdown's default — the organization's list default when available and parent-compatible, else the
+  // form's (§4F, AC-C14b-26); the server re-validates whatever is sent.
+  const starting = catalogInitialValues(parsed.layout, fields, catalog, initialValues(parsed.layout, fields));
   const current = values ?? starting;
   const infos = toGroupInfos(child.groups);
   const currentGroups = groups ?? {};
@@ -81,7 +88,11 @@ export function NewChildRecordPage() {
     }
   };
   // After a switch of the form display language the messages are produced again in the new language (never stale).
-  const shownErrors = errorsLanguage !== null && errorsLanguage !== display.language && Object.keys(errors).length > 0 ? validateAll(parsed.layout, fields, current, currentGroups, infos, "create", true, display.language) : errors;
+  const clientErrors = errorsLanguage !== null && errorsLanguage !== display.language && Object.keys(errors).length > 0 ? validateAll(parsed.layout, fields, current, currentGroups, infos, "create", true, display.language) : errors;
+  // Phase C14b (m2): a refusal's unavailable_options name each field by cause (interface language); the value is never cleared.
+  const refused = create.isError && create.error instanceof OperationError ? unavailableOptionErrors(create.error.problem) : {};
+  const shownErrors = { ...clientErrors, ...refused };
+  const interfaceErrorKeys = new Set(Object.keys(refused));
   return (
     <>
       <PageHeader title={<FormNameMessage message={t("relatedForms.newChild.title", { name: FORM_NAME_SLOT })} form={childFormNameSource(relationship)} />} lead={<FormNameMessage message={t("relatedForms.newChild.lead", { relationship: relationship.relationshipDisplayName, parent: FORM_NAME_SLOT })} form={parent.data} />} />
@@ -94,7 +105,7 @@ export function NewChildRecordPage() {
           submit();
         }}
       >
-        <FormRenderer layout={parsed.layout} fields={fields} values={current} errors={shownErrors} displayLanguage={display.language} groups={currentGroups} groupInfos={infos} onGroupsChange={setGroups} onChange={(key, value) => setValues((previous) => ({ ...(previous ?? starting), [key]: value }))} />
+        <FormRenderer catalog={catalog} interfaceErrorKeys={interfaceErrorKeys} layout={parsed.layout} fields={fields} values={current} errors={shownErrors} displayLanguage={display.language} groups={currentGroups} groupInfos={infos} onGroupsChange={setGroups} onChange={(key, value) => setValues((previous) => ({ ...(previous ?? starting), [key]: value }))} />
         {create.isError ? <ErrorPanel error={create.error} /> : null}
         <div className="flex gap-2">
           <Button type="submit" busy={create.isPending}>

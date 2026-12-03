@@ -43,6 +43,11 @@ export type TimeZoneCatalogEntry = S["TimeZoneCatalogEntry"];
 export type LanguageCatalogResponse = S["LanguageCatalogResponse"];
 export type DateFormatCatalogResponse = S["DateFormatCatalogResponse"];
 export type NumberFormatCatalogResponse = S["NumberFormatCatalogResponse"];
+/** Phase C14b: one effective option of a picker lookup and a page of them (WP-0 §3.5). */
+export type CatalogOptionResponse = S["CatalogOptionResponse"];
+export type CatalogOptionsResponse = S["CatalogOptionsResponse"];
+/** Phase C14b: the query of every picker lookup (`includeUnavailable` only for record search pickers, OD-C14b-5). */
+export type CatalogLookupQuery = { languageCode?: string | undefined; includeUnavailable?: boolean | undefined; cursor?: string | undefined; pageSize?: number | undefined };
 export type DevelopmentPersonaResponse = S["DevelopmentPersonaResponse"];
 export type DashboardResponse = S["DashboardResponse"];
 export type DashboardCountResponse = S["DashboardCountResponse"];
@@ -706,9 +711,19 @@ export function createApiClient(coordinator: IRequestCoordinator) {
       cancel: (importJobId: string) => write<ImportJobResponse>("POST", "imports.cancel", { importJobId }, undefined, { resourceKey: `import:${importJobId}` }),
     },
     /** C8 M3: regional defaults, personal regional preferences (If-Match carries the revision read) and the typed catalog. */
+    /**
+     * Phase C14b (WP-0 §3.5, §5): organization catalogue picker lookups shared by every feature. `page` reads a further page of one of
+     * the catalogue lookups by the server's opaque cursor; `listOptions` reads the effective items of a global or organization list,
+     * optionally only the children of a parent item (dependent dropdowns). Disabled entries are never served unless asked for.
+     */
+    catalogue: {
+      page: <T = CatalogOptionsResponse>(endpointKey: "catalog.regions" | "catalog.countries" | "catalog.administrativeDivisions" | "catalog.timeZones" | "catalog.languages" | "catalog.dateFormats" | "catalog.numberFormats", query: CatalogLookupQuery & { organizationContext?: boolean | undefined; countryCode?: string | undefined }, signal?: AbortSignal) =>
+        read<T>(endpointKey, undefined, query, "interactive-read", signal),
+      listOptions: (optionListId: string, query: CatalogLookupQuery & { parentOptionId?: string | undefined } = {}, signal?: AbortSignal) => read<CatalogOptionsResponse>("lists.options", { optionListId }, query, "interactive-read", signal),
+    },
     regional: {
       settings: (signal?: AbortSignal) => read<OrganizationSettingsResponse>("organization.settings", undefined, undefined, "interactive-read", signal),
-      updateSettings: (request: UpdateOrganizationSettingsRequest, expectedRevision: number) => write<OrganizationSettingsResponse>("PUT", "organization.updateSettings", undefined, request, { resourceKey: "organization-settings", expectedRevision: String(expectedRevision) }),
+      updateSettings: (request: UpdateOrganizationSettingsRequest, expectedRevision: number) => write<OrganizationSettingsResponse>("PUT", "organization.updateSettings", undefined, request, { idempotent: true, resourceKey: "organization-settings", expectedRevision: String(expectedRevision) }),
       preferences: (signal?: AbortSignal) => read<UserPreferencesResponse>("regional.get", undefined, undefined, "interactive-read", signal),
       updatePreferences: (request: UpdateUserPreferencesRequest, expectedRevision: number) => write<UserPreferencesResponse>("PUT", "regional.update", undefined, request, { resourceKey: "regional-preferences", expectedRevision: String(expectedRevision) }),
       countries: (signal?: AbortSignal) => read<CountryCatalogResponse>("catalog.countries", undefined, undefined, "background-read", signal),
