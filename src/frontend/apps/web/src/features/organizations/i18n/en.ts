@@ -419,6 +419,8 @@ export const en = {
   "organizations.regional.disabledMarker": "({status})",
   "organizations.regional.staleTitle": "A current default is no longer available",
   "organizations.regional.staleBody": "Your organization has disabled an option that is still a default. It is shown and marked; choose an available option before saving.",
+  "organizations.regional.headMissingTitle": "Cannot save yet",
+  "organizations.regional.headMissingBody": "The current version of the organization defaults could not be verified, so saving is blocked to protect against overwriting a newer change. Reload the page and try again.",
   "organizations.regional.reason": "Reason for the change (optional)",
   "organizations.regional.reasonHelp": "Recorded in the audit history. Do not include personal or confidential information.",
   "organizations.catalogs.card.draftDroppedTitle": "Your unapplied changes were cleared",

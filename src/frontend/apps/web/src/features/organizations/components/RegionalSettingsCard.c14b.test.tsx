@@ -78,7 +78,7 @@ describe("RegionalSettingsCard with organization catalogues (PG-043, C14b)", () 
         reasonText: "Head office region",
         expectedHeadRevisions: { ORGANIZATION_DEFAULTS: 21, REGION: 6, COUNTRY: 3, TIME_ZONE: 5, LANGUAGE: 2, DATE_FORMAT: 1, NUMBER_FORMAT: 1 },
       },
-      4,
+      21,
     );
   });
 

@@ -723,7 +723,7 @@ export function createApiClient(coordinator: IRequestCoordinator) {
     },
     regional: {
       settings: (signal?: AbortSignal) => read<OrganizationSettingsResponse>("organization.settings", undefined, undefined, "interactive-read", signal),
-      updateSettings: (request: UpdateOrganizationSettingsRequest, expectedRevision: number) => write<OrganizationSettingsResponse>("PUT", "organization.updateSettings", undefined, request, { resourceKey: "organization-settings", expectedRevision: String(expectedRevision) }),
+      updateSettings: (request: UpdateOrganizationSettingsRequest, expectedRevision: number) => write<OrganizationSettingsResponse>("PUT", "organization.updateSettings", undefined, request, { idempotent: true, resourceKey: "organization-settings", expectedRevision: String(expectedRevision) }),
       preferences: (signal?: AbortSignal) => read<UserPreferencesResponse>("regional.get", undefined, undefined, "interactive-read", signal),
       updatePreferences: (request: UpdateUserPreferencesRequest, expectedRevision: number) => write<UserPreferencesResponse>("PUT", "regional.update", undefined, request, { resourceKey: "regional-preferences", expectedRevision: String(expectedRevision) }),
       countries: (signal?: AbortSignal) => read<CountryCatalogResponse>("catalog.countries", undefined, undefined, "background-read", signal),

@@ -416,6 +416,8 @@ export const fr = {
   "organizations.regional.disabledMarker": "({status})",
   "organizations.regional.staleTitle": "Une valeur par défaut actuelle n'est plus offerte",
   "organizations.regional.staleBody": "Votre organisation a désactivé une option qui est encore une valeur par défaut. Elle est affichée et signalée ; choisissez une option offerte avant d'enregistrer.",
+  "organizations.regional.headMissingTitle": "Enregistrement impossible pour le moment",
+  "organizations.regional.headMissingBody": "La version actuelle des valeurs par défaut de l'organisation n'a pas pu être vérifiée ; l'enregistrement est donc bloqué afin d'éviter d'écraser une modification plus récente. Rechargez la page et réessayez.",
   "organizations.regional.reason": "Motif de la modification (facultatif)",
   "organizations.regional.reasonHelp": "Consigné dans l'historique d'audit. N'y incluez aucun renseignement personnel ou confidentiel.",
   "organizations.catalogs.card.draftDroppedTitle": "Vos changements non appliqués ont été effacés",
