@@ -50,6 +50,9 @@ export function errorReasonText(code: string, reason: string, parameters: Reason
     const type = types[name];
     if (typeof value === "boolean") {
       params[name] = errorText.lookup(value ? "errors.generic.yes" : "errors.generic.no", undefined, language) ?? String(value);
+    } else if (typeof value === "number" && type === "pluralCount") {
+      // C-235: the count of a plural message stays a number so it selects the plural form; the plural rendering formats it.
+      params[name] = value;
     } else if (typeof value === "number" && (type === undefined || type === "number" || type === "decimal")) {
       params[name] = formatCount(value);
     } else if (typeof value === "string" && type === "decimal" && /^-?\d+(\.\d+)?$/.test(value)) {

@@ -99,8 +99,8 @@
     },
     {
       "path": "docs/PHASE_C9_STATUS.md",
-      "sha256": "bfb2a71eec9ee2e519b1afa87250681b1c48dcfefc55da9ef1673051ec547dbc",
-      "bytes": 81852
+      "sha256": "bf1f089cda7dad071b15b7a95e569c89bcffd9c3304de71f48782659818bc004",
+      "bytes": 83379
     },
     {
       "path": "docs/PREBUILD_OPEN_ITEMS.md",
@@ -314,8 +314,8 @@
     },
     {
       "path": "docs/architecture/PHASE_C14_WP0_LOCALIZATION_PROPOSAL.md",
-      "sha256": "5c47ab39a8e55d1d336533437fdadb95badf1988b680787592bce271b89bdfa5",
-      "bytes": 116881
+      "sha256": "7c36a4764d09347ad99d1a1340940a9a7fa0307afc2896aa7d13d27ee21ee45c",
+      "bytes": 124942
     },
     {
       "path": "docs/architecture/PHASE_C3_REPEATING_GROUPS_AND_DEPENDENT_DROPDOWNS.md",
@@ -429,8 +429,8 @@
     },
     {
       "path": "docs/architecture/c14-handoff/be-text-codes.md",
-      "sha256": "c6bc3cc11487f5dd8e41d0c87127cbb2bdf512346e5bd25e79818362bc2e854d",
-      "bytes": 162801
+      "sha256": "a53ed740dadce46f2758680ad80d6510cd48d2802a6d5a8ec8f62f8563c6b2cd",
+      "bytes": 163633
     },
     {
       "path": "docs/architecture/c14-handoff/requests-l-be-forms.md",
@@ -579,8 +579,8 @@
     },
     {
       "path": "docs/decisions/PHASE_C_DECISION_LOG.md",
-      "sha256": "85731d750cb9c942543bfec50791aabc8e92696dfa9b0e7f0fa4ee80fb3750c1",
-      "bytes": 427167
+      "sha256": "dc3cd9b641ff0558bfac9b6dc4d418cd5da7f68890ed71fead962390044977e8",
+      "bytes": 429598
     },
     {
       "path": "docs/decisions/PREBUILD_DECISION_REGISTER.md",

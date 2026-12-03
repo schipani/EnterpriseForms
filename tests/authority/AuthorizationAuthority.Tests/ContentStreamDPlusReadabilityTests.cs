@@ -56,7 +56,9 @@ public sealed class ContentStreamDPlusReadabilityTests : IDisposable
     private async Task AssertNotReleasedAsync(string because)
     {
         var refused = await Assert.ThrowsAsync<AuthorityException>(ReadHeadAsync);
-        Assert.True(refused.ErrorCode == AuthorityErrorCodes.AuthorityNotReady && refused.Message == "AwaitingArchive", because + ": " + refused.ErrorCode + " " + refused.Message);
+        // C-235: the typed reason decides (the detail stays "AwaitingArchive" on the wire for compatibility).
+        Assert.True(refused.ErrorCode == AuthorityErrorCodes.AuthorityNotReady && refused.NotReadyReason == AuthorityNotReadyReasons.AwaitingArchive && refused.Detail == "AwaitingArchive",
+            because + ": " + refused.ErrorCode + " " + refused.NotReadyReason);
     }
 
     private async Task<long> PassAsync() => await Processor().ProcessOrganizationAsync(h.Org, Ct);
@@ -78,6 +80,40 @@ public sealed class ContentStreamDPlusReadabilityTests : IDisposable
         var failed = ContentRows.Single(r => r.JournalStreamRevision == predecessor.JournalStreamRevision + 1);
         Assert.Equal((ArchiveDeliveryStates.VerificationFailed, "DPLUS_" + JournalFindingCodes.PredecessorMissing), (failed.ArchiveDeliveryState, failed.LastArchiveErrorCode));
         return (predecessor, failed);
+    }
+
+    /// <summary>
+    /// C-235: the batch verifier recognizes an undelivered checkpoint by the typed <see cref="AuthorityException.NotReadyReason"/> (formerly
+    /// by the message text) and withholds only that record as <c>AWAITING_ARCHIVE</c>, releasing nothing of it; once delivered it verifies.
+    /// </summary>
+    [Fact]
+    public async Task TheBatchVerifierWithholdsAnUndeliveredRecordByItsTypedReason()
+    {
+        await h.WriteAsync("value 1");
+        var operation = h.Head.CommittedOperationId!.Value;
+        var item = new BatchVerificationItem(h.Record, operation, h.Snapshots[h.Head.CommittedContentRevision]);
+        Task<VerifyRecordProjectionsResponse> BatchAsync() =>
+            h.Service.VerifyProjectionsAsync(ContentHistoryTests.Harness.Actor(h.Owner), new VerifyRecordProjectionsRequest(h.Org, [item]), Guid.CreateVersion7(), Ct);
+
+        var held = Assert.Single((await BatchAsync()).Results);
+        Assert.Equal((false, "AWAITING_ARCHIVE", 0), (held.Verified, held.FailureReasonCode, held.ReadableItems.Count));
+
+        Assert.True(await PassAsync() > 0);
+        var released = Assert.Single((await BatchAsync()).Results);
+        Assert.True(released.Verified);
+        Assert.Null(released.FailureReasonCode);
+    }
+
+    /// <summary>C-235: a closed organization gate carries its state as the typed not-ready reason; the detail stays the state's name.</summary>
+    [Theory]
+    [InlineData(ProjectionGateState.AwaitingArchive)]
+    [InlineData(ProjectionGateState.AwaitingProjection)]
+    public void AClosedGateRefusalCarriesItsTypedReason(ProjectionGateState gate)
+    {
+        var refused = Assert.Throws<AuthorityException>(() => OrganizationGate.RequireOpen(gate));
+        Assert.Equal((AuthorityErrorCodes.AuthorityNotReady, 503, true, gate.ToString(), gate.ToString()), (refused.ErrorCode, refused.HttpStatusCode, refused.Retryable, refused.NotReadyReason, refused.Detail));
+        Assert.Null(Record.Exception(() => OrganizationGate.RequireOpen(ProjectionGateState.Ready)));
+        Assert.Equal(AuthorityErrorCodes.IntegrityQuarantine, Assert.Throws<AuthorityException>(() => OrganizationGate.RequireOpen(ProjectionGateState.Quarantined)).ErrorCode);
     }
 
     /// <summary>RD-5, RD-7: normal access, restart, forged row reset and archive outage never release a revision whose checkpoint D+ refused.</summary>

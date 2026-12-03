@@ -376,7 +376,7 @@ public static partial class CommandPlanner
             var active = (await scope.GetActiveRecordIdsAsync(organizationId, cancellationToken).ConfigureAwait(false)).Count(directlyOwned.Contains);
             if (active > 0)
             {
-                throw new AuthorityException(AuthorityErrorCodes.OwnsRecords, 409, false, $"the person directly owns {active} active record(s); transfer their ownership before disabling the membership");
+                throw new AuthorityException(AuthorityErrorCodes.OwnsRecords, 409, false, $"the person directly owns {active} active record(s); transfer their ownership before disabling the membership") { OwnedRecordCount = active }; // C-235: the count only, to an authorized owner
             }
         }
     }

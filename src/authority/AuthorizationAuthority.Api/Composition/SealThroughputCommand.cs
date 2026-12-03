@@ -70,6 +70,16 @@ public static class SealThroughputCommand
         return index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? Math.Clamp(value, minimum, maximum) : fallback;
     }
 
+    /// <summary>
+    /// C-235: the measurement's failure label from the provider's typed HTTP status (429 -> THROTTLED), never from the message text.
+    /// Operator diagnostic only; it decides nothing about a request.
+    /// </summary>
+    public static string FailureKind(SearchSealUnavailableException failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        return failure.ProviderStatusCode == 429 ? "THROTTLED" : "UNAVAILABLE";
+    }
+
     public static async Task<int> RunAsync(IServiceProvider services, int count, int concurrency)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -108,7 +118,7 @@ public static class SealThroughputCommand
                 }
                 catch (SearchSealUnavailableException ex)
                 {
-                    failures.AddOrUpdate(ex.Message.Contains("429", StringComparison.Ordinal) ? "THROTTLED" : "UNAVAILABLE", 1, (_, n) => n + 1);
+                    failures.AddOrUpdate(FailureKind(ex), 1, (_, n) => n + 1);
                 }
             }
         })).ConfigureAwait(false);

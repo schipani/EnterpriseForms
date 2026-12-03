@@ -180,22 +180,22 @@ public sealed class ManagedHsmSearchSealSigner(IHttpClientFactory httpClientFact
             using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == (HttpStatusCode)429)
             {
-                throw new SearchSealUnavailableException("Managed HSM throttled the seal operation (429)");
+                throw new SearchSealUnavailableException("Managed HSM throttled the seal operation (429)") { ProviderStatusCode = 429 };
             }
 
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                throw new SearchSealUnavailableException($"Managed HSM refused the Authority identity ({(int)response.StatusCode})");
+                throw new SearchSealUnavailableException($"Managed HSM refused the Authority identity ({(int)response.StatusCode})") { ProviderStatusCode = (int)response.StatusCode };
             }
 
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                throw new SearchSealUnavailableException("the Managed HSM seal key or version does not exist");
+                throw new SearchSealUnavailableException("the Managed HSM seal key or version does not exist") { ProviderStatusCode = 404 };
             }
 
             if (!response.IsSuccessStatusCode)
             {
-                throw new SearchSealUnavailableException($"Managed HSM returned {(int)response.StatusCode} for the seal key");
+                throw new SearchSealUnavailableException($"Managed HSM returned {(int)response.StatusCode} for the seal key") { ProviderStatusCode = (int)response.StatusCode };
             }
 
             return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), cancellationToken: cancellationToken).ConfigureAwait(false);

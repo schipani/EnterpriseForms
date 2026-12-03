@@ -5265,6 +5265,36 @@
               "null",
               "string"
             ]
+          },
+          "condition_number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "limit_kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "owned_record_count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "not_ready_reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

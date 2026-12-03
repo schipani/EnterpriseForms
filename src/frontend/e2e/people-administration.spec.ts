@@ -115,10 +115,12 @@ test("an owner makes and removes a designer, and cannot disable a member who sti
   await dialog.getByRole("checkbox", { name: /development-only step-up/ }).check();
   await dialog.getByRole("button", { name: "Disable membership" }).click();
   await expect(dialog.getByRole("alert")).toContainText("The person still owns records");
-  // C14 (OD-C14-12 B): server sentences are never shown; the refusal reads as its catalogue title with its stable code. (The count of
-  // owned records lived only in the server sentence; a structured count is a recorded C16 item.)
+  // C14 (OD-C14-12 B): server sentences are never shown; the refusal reads as its catalogue title with its stable code. C-235: the
+  // number of owned records comes back as the structured reason parameter `count` and is rendered from the catalogue (plural forms);
+  // the server's own sentence ("… active record(s); …") is never shown.
   await expect(dialog.getByRole("alert")).toContainText("OWNS_RECORDS");
-  await expect(dialog.getByRole("alert")).not.toContainText(/owns \d+ active record/);
+  await expect(dialog.getByRole("alert")).toContainText(/The person directly owns \d+ active records?; transfer/);
+  await expect(dialog.getByRole("alert")).not.toContainText("record(s)");
   await axe(page);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(row(page, /Riley Reader/)).toContainText("Active");

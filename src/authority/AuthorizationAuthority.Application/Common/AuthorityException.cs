@@ -265,13 +265,52 @@ public sealed class AuthorityException(string errorCode, int httpStatusCode, boo
 
     public string? Detail { get; } = detail;
 
+    /// <summary>C-235: the refused condition's 1-based position (indexed search); serialized as <c>condition_number</c>.</summary>
+    public int? ConditionNumber { get; init; }
+
+    /// <summary>C-235: the limit that was reached (<c>SEARCH_VERIFICATION_LIMIT</c>); serialized as <c>limit_kind</c>.</summary>
+    public string? LimitKind { get; init; }
+
+    /// <summary>C-235: the number of active records the person directly owns (<c>OWNS_RECORDS</c>); serialized as <c>owned_record_count</c>.</summary>
+    public int? OwnedRecordCount { get; init; }
+
+    /// <summary>
+    /// C-235: the typed sub-reason of an <see cref="AuthorityErrorCodes.AuthorityNotReady"/> refusal (<see cref="AuthorityNotReadyReasons"/>),
+    /// serialized as <c>not_ready_reason</c>. Callers test this, never <see cref="Exception.Message"/> or the detail.
+    /// </summary>
+    public string? NotReadyReason { get; init; }
+
     public static AuthorityException Forbidden(string? detail = null) => new(AuthorityErrorCodes.Forbidden, 403, false, detail);
 
     public static AuthorityException NotReady(string detail) => new(AuthorityErrorCodes.AuthorityNotReady, 503, true, detail);
+
+    /// <summary>
+    /// C-235: the organization gate is closed (<see cref="OrganizationGate.RequireOpen"/>). The detail stays the gate state's name
+    /// (wire-compatible); the typed <see cref="NotReadyReason"/> carries it for callers.
+    /// </summary>
+    public static AuthorityException GateClosed(string gateState) =>
+        new(AuthorityErrorCodes.AuthorityNotReady, 503, true, gateState) { NotReadyReason = gateState };
+
+    /// <summary>
+    /// SEC-P12 / E-7: the record's content checkpoint has no trusted archive receipt yet, so its protected bytes are not released.
+    /// The detail stays "AwaitingArchive" (wire-compatible); the typed <see cref="NotReadyReason"/> is what callers test.
+    /// </summary>
+    public static AuthorityException AwaitingArchive() =>
+        new(AuthorityErrorCodes.AuthorityNotReady, 503, true, AuthorityNotReadyReasons.AwaitingArchive) { NotReadyReason = AuthorityNotReadyReasons.AwaitingArchive };
 
     public static AuthorityException Invalid(string detail) => new(AuthorityErrorCodes.InvalidCommand, 422, false, detail);
 
     public static AuthorityException NotRegistered(string detail) => new(AuthorityErrorCodes.ResourceNotRegistered, 404, false, detail);
 
     public static AuthorityException Quarantined(string detail) => new(AuthorityErrorCodes.IntegrityQuarantine, 423, false, detail);
+}
+
+/// <summary>C-235: typed sub-reasons of <see cref="AuthorityErrorCodes.AuthorityNotReady"/> that Authority code decides on.</summary>
+public static class AuthorityNotReadyReasons
+{
+    /// <summary>A record's accepted content checkpoint awaits its trusted archive receipt (SEC-P12): nothing of it is released yet.</summary>
+    public const string AwaitingArchive = "AwaitingArchive";
+
+    /// <summary>The organization's committed authorization revision is not yet applied to its relationship projection.</summary>
+    public const string AwaitingProjection = "AwaitingProjection";
 }
