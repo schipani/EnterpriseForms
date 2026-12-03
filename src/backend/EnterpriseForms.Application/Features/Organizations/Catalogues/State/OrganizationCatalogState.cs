@@ -260,6 +260,8 @@ public sealed class OrganizationCatalogState : IOrganizationCatalogState
             : new(CatalogAvailabilityStatus.DisabledByOrganization, OptionUnavailabilityCause.DisabledByOrganization);
     }
 
+    public bool IsKnownReferenceKey(string catalogTypeKey, string naturalKey) => Reference?.FindByKey(catalogTypeKey, naturalKey) is not null;
+
     /// <summary>The list that holds an item (global or the organization's own), or null.</summary>
     public Guid? ListOf(Guid optionListItemId) =>
         Reference?.GlobalListItemsById.TryGetValue(optionListItemId, out var g) == true ? g.OptionListId

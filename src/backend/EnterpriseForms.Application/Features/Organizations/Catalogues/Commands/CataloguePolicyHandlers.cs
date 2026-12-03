@@ -59,8 +59,11 @@ public sealed class CataloguePolicyHandlers(
 
                 var defaultItem = state.ListDefaultItemId(list.OptionListId);
                 var items = list.TenantId is null ? reference.GlobalListItems.Where(i => i.OptionListId == list.OptionListId) : state.Rows.OrganizationListItems.Where(i => i.OptionListId == list.OptionListId);
-                var bindings = (await store.LoadPublishedOptionFormsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false))
-                    .SelectMany(f => f.LiveOptions).Where(o => o.OptionListItemId is not null).ToLookup(o => o.OptionListItemId!.Value);
+                // Security review M-1: bindings are counted only over the forms (and, for create_record only, the published options) the caller
+                // may read; a form the caller cannot read contributes nothing (neither listed nor counted).
+                var bindingForms = await store.LoadPublishedOptionFormsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
+                var bindingAccess = await readability.GetManyAsync(context, bindingForms.Select(f => f.FormDefinitionId), cancellationToken).ConfigureAwait(false);
+                var bindings = FormReadability.ReadableOptions(bindingForms, bindingAccess).Where(o => o.OptionListItemId is not null).ToLookup(o => o.OptionListItemId!.Value);
                 foreach (var i in items)
                 {
                     var active = list.TenantId is not null || i.IsActive;
@@ -76,7 +79,15 @@ public sealed class CataloguePolicyHandlers(
             case CatalogTypeKeys.FieldOption:
                 var forms = await store.LoadPublishedOptionFormsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
                 var candidateForms = query.FormDefinitionId is { } only ? forms.Where(f => f.FormDefinitionId == only).ToList() : forms.ToList();
-                var access = await readability.GetManyAsync(context, candidateForms.Select(f => f.FormDefinitionId), cancellationToken).ConfigureAwait(false);
+                // One readability batch per request (review M-4): the listed forms and the forms of the organization's own restrictions.
+                var access = await readability.GetManyAsync(context,
+                    candidateForms.Select(f => f.FormDefinitionId).Concat(state.Rows.PolicyFieldOptions.Values.Select(f => f.FormDefinitionId)), cancellationToken).ConfigureAwait(false);
+                if (query.FormDefinitionId is not null && candidateForms.Count == 0)
+                {
+                    // Security m-3: a nonexistent form costs the same Authority read as an unreadable one.
+                    await readability.EqualizeTimingAsync(context, cancellationToken).ConfigureAwait(false);
+                }
+
                 if (query.FormDefinitionId is not null && (candidateForms.Count == 0 || access[candidateForms[0].FormDefinitionId] == FormReadAccess.None))
                 {
                     // An unreadable form is answered exactly like a nonexistent one.
@@ -87,12 +98,14 @@ public sealed class CataloguePolicyHandlers(
                 {
                     var published = FormReadability.PublishedOptionIds(form);
                     var labels = FormReadability.PublishedFieldLabels(form);
+                    // Security m-1: option labels come from the published snapshot (a designer's unpublished rename is never shown here).
+                    var optionLabels = FormReadability.PublishedOptionLabels(form);
                     // Only options of the registered published version can be restricted (draft-only options are not policy targets; the
                     // Authority refuses them). A create_record-only caller also sees nothing else (M1).
                     foreach (var o in form.LiveOptions.Where(o => published.Contains(o.FieldOptionId)))
                     {
                         var enabled = !state.IsDisabled(catalogTypeKey, o.FieldOptionId);
-                        entries.Add(new CatalogOptionPolicyResponse(o.FieldOptionId, o.OptionKey, o.OptionDisplayText, o.OptionSortOrder, o.IsActive, enabled, false,
+                        entries.Add(new CatalogOptionPolicyResponse(o.FieldOptionId, o.OptionKey, optionLabels.GetValueOrDefault(o.FieldOptionId) ?? o.OptionDisplayText, o.OptionSortOrder, o.IsActive, enabled, false,
                             !o.IsActive ? OptionAvailabilityStatuses.DeactivatedByDesigner : Status(true, enabled), FormDefinitionId: form.FormDefinitionId, FieldDefinitionId: o.FieldDefinitionId,
                             PolicyModifiedOn: Modified(state, catalogTypeKey, o.FieldOptionId), FormName: form.FormDefinitionName,
                             FieldKey: form.FieldKeys.GetValueOrDefault(o.FieldDefinitionId), FieldLabel: labels.GetValueOrDefault(o.FieldDefinitionId)));
@@ -100,8 +113,7 @@ public sealed class CataloguePolicyHandlers(
                 }
 
                 // M3: the organization's own restrictions on forms the caller cannot read — a count of policy rows only.
-                var readableFormIds = (await readability.GetManyAsync(context, state.Rows.PolicyFieldOptions.Values.Select(f => f.FormDefinitionId), cancellationToken).ConfigureAwait(false))
-                    .Where(a => a.Value != FormReadAccess.None).Select(a => a.Key).ToHashSet();
+                var readableFormIds = access.Where(a => a.Value != FormReadAccess.None).Select(a => a.Key).ToHashSet();
                 unreadable = state.Rows.Policies.Count(p => p.CatalogTypeKey == catalogTypeKey && p.FieldOptionId is { } id && !(state.Rows.PolicyFieldOptions.TryGetValue(id, out var fact) && readableFormIds.Contains(fact.FormDefinitionId)));
                 break;
             default:
@@ -215,6 +227,12 @@ public sealed class CataloguePolicyHandlers(
         {
             var forms = await store.LoadPublishedOptionFormsAsync(context.OrganizationId, cancellationToken).ConfigureAwait(false);
             var access = await readability.GetManyAsync(context, fieldFacts.Values.Select(f => f.FormDefinitionId), cancellationToken).ConfigureAwait(false);
+            if (fieldOptionIds.Any(id => !fieldFacts.ContainsKey(id)))
+            {
+                // Security m-3: an unknown option costs the same Authority read as an option of an unreadable form.
+                await readability.EqualizeTimingAsync(context, cancellationToken).ConfigureAwait(false);
+            }
+
             foreach (var id in fieldOptionIds)
             {
                 // Form ids come from the organization's own rows, never from the request; only published options can be restricted.

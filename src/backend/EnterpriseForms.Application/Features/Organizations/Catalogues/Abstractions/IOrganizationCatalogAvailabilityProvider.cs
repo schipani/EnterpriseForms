@@ -153,6 +153,9 @@ public interface IOrganizationCatalogState
     /// Unknown keys resolve as DisabledByOrganization (never Available). Needs the head of <paramref name="catalogTypeKey"/>.
     /// </summary>
     OptionAvailabilityResolution ResolveReferenceEntry(string catalogTypeKey, string naturalKey);
+
+    /// <summary>Whether the natural key names an entry of the verified reference snapshot (known, whatever its availability).</summary>
+    bool IsKnownReferenceKey(string catalogTypeKey, string naturalKey) => false;
 }
 
 /// <summary>Phase C14b: the effective availability provider (see the file header).</summary>
@@ -164,6 +167,10 @@ public interface IOrganizationCatalogAvailabilityProvider
     /// worker). Never throws for an unverified head (the state reports it); throws only for invalid arguments or cancellation.
     /// </summary>
     Task<IOrganizationCatalogState> GetStateAsync(DelegatedUserContext? user, Guid organizationId, IReadOnlyCollection<string> headKeys, CancellationToken cancellationToken);
+
+    /// <summary>As above; <paramref name="observerUserId"/> labels any incident the verification raises (the caller, for triage).</summary>
+    Task<IOrganizationCatalogState> GetStateAsync(DelegatedUserContext? user, Guid organizationId, IReadOnlyCollection<string> headKeys, Guid? observerUserId, CancellationToken cancellationToken) =>
+        GetStateAsync(user, organizationId, headKeys, cancellationToken);
 }
 
 /// <summary>The head-key sets the write paths consult (delta review M5; never OPTION_AFFINITY).</summary>

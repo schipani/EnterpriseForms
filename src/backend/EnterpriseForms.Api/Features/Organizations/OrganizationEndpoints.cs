@@ -83,7 +83,7 @@ public static class OrganizationEndpoints
         settings.MapGet("/", static async Task<Ok<OrganizationSettingsResponse>> (HttpContext http, RegionalSettingsHandlers handlers, CancellationToken cancellationToken) =>
             {
                 var response = await handlers.GetAsync(BusinessAuthentication.RequireContext(http), cancellationToken).ConfigureAwait(false);
-                http.Response.Headers.ETag = RevisionEtag(SettingsEtag(response));
+                SetSettingsEtag(http, response);
                 return TypedResults.Ok(response);
             })
             .WithName("GetOrganizationSettings")
@@ -91,7 +91,7 @@ public static class OrganizationEndpoints
         settings.MapPut("/", static async Task<Ok<OrganizationSettingsResponse>> (UpdateOrganizationSettingsRequest request, HttpContext http, RegionalSettingsHandlers handlers, CancellationToken cancellationToken) =>
             {
                 var response = await handlers.UpdateAsync(BusinessAuthentication.RequireContext(http), request, RequireIfMatch(http), cancellationToken).ConfigureAwait(false);
-                http.Response.Headers.ETag = RevisionEtag(SettingsEtag(response));
+                SetSettingsEtag(http, response);
                 return TypedResults.Ok(response);
             })
             .WithName("UpdateOrganizationSettings")
@@ -243,9 +243,18 @@ public static class OrganizationEndpoints
         return endpoints;
     }
 
-    /// <summary>Phase C14b: the settings ETag is the ORGANIZATION_DEFAULTS head revision when verified, else the settings revision (a save then fails closed).</summary>
-    private static long SettingsEtag(OrganizationSettingsResponse response) =>
-        response.HeadRevisions is { } heads && heads.TryGetValue("ORGANIZATION_DEFAULTS", out var revision) ? revision : response.OrganizationSettingRevision;
+    /// <summary>
+    /// Phase C14b (review minor): the settings ETag lives in ONE revision space, the ORGANIZATION_DEFAULTS head revision (what If-Match of a
+    /// save must carry). When that head is not verified there is no ETag at all (a save would fail closed anyway); the settings row's own
+    /// revision is reported only in <c>organizationSettingRevision</c> and is never an ETag.
+    /// </summary>
+    private static void SetSettingsEtag(HttpContext http, OrganizationSettingsResponse response)
+    {
+        if (response.HeadRevisions is { } heads && heads.TryGetValue("ORGANIZATION_DEFAULTS", out var revision))
+        {
+            http.Response.Headers.ETag = RevisionEtag(revision);
+        }
+    }
 
     private static string RevisionEtag(long revision) => "\"" + revision.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"";
 

@@ -97,6 +97,9 @@ public sealed class OrganizationCatalogStateProvider(
     async Task<IOrganizationCatalogState> IOrganizationCatalogAvailabilityProvider.GetStateAsync(DelegatedUserContext? user, Guid organizationId, IReadOnlyCollection<string> headKeys, CancellationToken cancellationToken) =>
         await GetStateAsync(user, organizationId, headKeys, null, cancellationToken).ConfigureAwait(false);
 
+    async Task<IOrganizationCatalogState> IOrganizationCatalogAvailabilityProvider.GetStateAsync(DelegatedUserContext? user, Guid organizationId, IReadOnlyCollection<string> headKeys, Guid? observerUserId, CancellationToken cancellationToken) =>
+        await GetStateAsync(user, organizationId, headKeys, observerUserId, cancellationToken).ConfigureAwait(false);
+
     /// <summary>The concrete state (catalogue feature use). <paramref name="observerUserId"/> labels incidents (null for the workload).</summary>
     public async Task<OrganizationCatalogState> GetStateAsync(DelegatedUserContext? user, Guid organizationId, IReadOnlyCollection<string> headKeys, Guid? observerUserId, CancellationToken cancellationToken)
     {

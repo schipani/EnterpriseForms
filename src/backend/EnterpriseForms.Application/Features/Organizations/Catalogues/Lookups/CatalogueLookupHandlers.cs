@@ -1,5 +1,6 @@
 using System.Globalization;
 using EnterpriseForms.Application.Common;
+using EnterpriseForms.Application.Common.Authority;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Abstractions;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Ordering;
 using EnterpriseForms.Application.Features.Organizations.Catalogues.Reference;
@@ -17,8 +18,12 @@ namespace EnterpriseForms.Application.Features.Organizations.Catalogues.Lookups;
 /// global entries come from the verified reference snapshot only. Any of them unverified → 503 <c>CATALOG_INTEGRITY_UNVERIFIED</c> for this
 /// type (other types keep working). Any bound member may look up (the Authority head read refuses non-members). Legacy response fields keep
 /// their pre-C14b content; <c>EffectiveOptions</c> is the organization's server-ordered, policy-filtered list.
+/// Security review m-2 (§4G): <c>includeUnavailable=true</c> (the organization-disabled group) is honoured only for a caller holding the
+/// matching manage permission (LANGUAGE: <c>manage_organization_localization</c>, every other type <c>manage_organization_catalog</c>); for
+/// every other member the flag is ignored. Review minor: cursors bind every head revision the ordering depends on (the type, and
+/// ORGANIZATION_DEFAULTS, OPTION_AFFINITY and, for a dependent lookup, LIST_DEPENDENCY), so a change between pages invalidates the cursor.
 /// </summary>
-public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider provider, TimeProvider clock) :
+public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider provider, TimeProvider clock, IAuthorizationAuthorityClient? authority = null) :
     IGetRegionCatalogHandler, IGetCountryCatalogHandler, IGetAdministrativeDivisionCatalogHandler, IGetTimeZoneCatalogHandler,
     IGetLanguageCatalogHandler, IGetDateFormatCatalogHandler, IGetNumberFormatCatalogHandler, IGetListOptionsHandler
 {
@@ -84,6 +89,7 @@ public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider pro
             throw CatalogueErrors.IntegrityUnverified(CatalogTypeKeys.ListOption);
         }
 
+
         var (defaults, countryId, regionId) = OrganizationContext(state);
         language ??= defaults.DefaultLanguageCode;
         var items = list.TenantId is null
@@ -100,7 +106,8 @@ public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider pro
         var all = items.ToList();
         bool IsGloballyActive(OptionListItem i) => list.TenantId is not null || (i.IsActive && list.LifecycleStatus == "Active");
         var available = listEnabled ? all.Where(i => IsGloballyActive(i) && !state.IsDisabled(CatalogTypeKeys.ListOption, i.OptionListItemId)).ToList() : [];
-        var unavailable = query.IncludeUnavailable ? all.Except(available).ToList() : [];
+        var includeUnavailable = await IncludeUnavailableAsync(context, CatalogTypeKeys.ListOption, query, cancellationToken).ConfigureAwait(false);
+        var unavailable = includeUnavailable ? all.Except(available).ToList() : [];
         var affinities = TypeAffinities(state, CatalogTypeKeys.ListOption);
         OrderingCandidate Candidate(OptionListItem i)
         {
@@ -135,7 +142,8 @@ public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider pro
         }
 
         var revision = state.HeadRevision(CatalogTypeKeys.ListOption);
-        var binding = CatalogCursor.Binding(context.LocalUserId, context.OrganizationId, CatalogTypeKeys.ListOption, revision, optionListId.ToString("N"), parentOptionId?.ToString("N"), language, query.IncludeUnavailable ? "1" : "0");
+        var binding = CatalogCursor.Binding(context.LocalUserId, context.OrganizationId, CatalogTypeKeys.ListOption, revision, optionListId.ToString("N"), parentOptionId?.ToString("N"), language, includeUnavailable ? "1" : "0",
+            OrderingRevisions(state, parentOptionId is not null));
         var (page, next) = Page(ordered, query, binding);
         return new CatalogOptionsResponse(CatalogTypeKeys.ListOption, state.CatalogVersion, revision, [.. page.Select(Map)], next,
             defaultItem is { } di && available.Any(i => i.OptionListItemId == di) ? di : null, defaults.DefaultCountryCode, RegionCode(reference, regionId), OptionListId: optionListId);
@@ -160,7 +168,8 @@ public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider pro
         language ??= defaults.DefaultLanguageCode;
         var entries = reference.EntriesOf(type).Where(e => parentKey is null || string.Equals(e.ParentKey, parentKey, StringComparison.Ordinal)).ToList();
         var available = entries.Where(e => e.IsGloballyActive && !state.IsDisabled(type, e.EntryId)).ToList();
-        var unavailable = query.IncludeUnavailable ? entries.Except(available).ToList() : [];
+        var includeUnavailable = await IncludeUnavailableAsync(context, type, query, cancellationToken).ConfigureAwait(false);
+        var unavailable = includeUnavailable ? entries.Except(available).ToList() : [];
         var affinities = TypeAffinities(state, type);
         OrderingCandidate Candidate(ReferenceEntry e)
         {
@@ -220,10 +229,37 @@ public sealed class CatalogueLookupHandlers(OrganizationCatalogStateProvider pro
         }
 
         var revision = state.HeadRevision(type);
-        var binding = CatalogCursor.Binding(context.LocalUserId, context.OrganizationId, type, revision, parentKey, language, query.IncludeUnavailable ? "1" : "0", query.OrganizationContext ? "1" : "0");
+        var binding = CatalogCursor.Binding(context.LocalUserId, context.OrganizationId, type, revision, parentKey, language, includeUnavailable ? "1" : "0", query.OrganizationContext ? "1" : "0",
+            OrderingRevisions(state, false));
         var (page, next) = Page(ordered, query, binding);
         return new CatalogOptionsResponse(type, state.CatalogVersion, revision, [.. page.Select(Map)], next, defaultId is { } id && availableIds.Contains(id) ? id : null,
             defaults.DefaultCountryCode, RegionCode(reference, regionId), type == CatalogTypeKeys.TimeZone ? referenceInstant : null);
+    }
+
+    /// <summary>The revisions of the heads (besides the type's own) the ordering and filtering depend on, for the cursor binding.</summary>
+    private static string OrderingRevisions(OrganizationCatalogState state, bool dependent) =>
+        string.Join("/", "od", state.HeadRevision(CatalogHeadKeys.OrganizationDefaults).ToString(CultureInfo.InvariantCulture), "oa", state.HeadRevision(CatalogHeadKeys.OptionAffinity).ToString(CultureInfo.InvariantCulture),
+            dependent ? "ld" + state.HeadRevision(CatalogHeadKeys.ListDependency).ToString(CultureInfo.InvariantCulture) : "-");
+
+    /// <summary>Security review m-2: the disabled group only for a caller holding the type's manage permission (the flag is ignored otherwise).</summary>
+    private async Task<bool> IncludeUnavailableAsync(RequestContext context, string type, CatalogLookupQuery query, CancellationToken cancellationToken)
+    {
+        if (!query.IncludeUnavailable || authority is null)
+        {
+            return false;
+        }
+
+        var action = type == CatalogTypeKeys.Language ? ProtectedAction.ManageOrganizationLocalization : ProtectedAction.ManageOrganizationCatalog;
+        try
+        {
+            var decision = await authority.CheckPermissionAsync(context.ToDelegatedUser(),
+                new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.Organization, context.OrganizationId), action), cancellationToken).ConfigureAwait(false);
+            return decision.Allowed;
+        }
+        catch (AuthorityClientException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The organization defaults (system defaults without a settings row), its country id and its region (configured, else the country's region).</summary>

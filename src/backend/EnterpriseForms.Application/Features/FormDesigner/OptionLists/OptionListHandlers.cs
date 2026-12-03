@@ -17,7 +17,7 @@ namespace EnterpriseForms.Application.Features.FormDesigner.OptionLists;
 /// permission; lists never contain record data.
 /// </summary>
 public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, TimeProvider clock,
-    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null, Organizations.Catalogues.Reference.IReferenceCatalogSnapshotProvider? referenceCatalog = null)
+    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null, Organizations.Catalogues.Abstractions.IGlobalListCatalogue? globalLists = null)
 {
     [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$")]
     private static partial Regex KeyPattern();
@@ -35,12 +35,9 @@ public sealed partial class OptionListHandlers(IBusinessStore store, IAuthorizat
         var availability = availabilitySource is null ? null : await availabilitySource.GetAsync(context, cancellationToken).ConfigureAwait(false);
         bool? Enabled(Guid listId) => availability is null ? true : availability.IsReadable(Domain.Features.Organizations.CatalogHeadKeys.OrganizationDefaults) ? availability.IsListEnabled(listId) : null;
         var result = lists.Select(l => ToResponse(l, items.GetValueOrDefault(l.OptionListId) ?? [], bound.GetValueOrDefault(l.OptionListId)) with { IsListEnabled = Enabled(l.OptionListId) }).ToList();
-        if (referenceCatalog is not null && await referenceCatalog.GetAsync(cancellationToken).ConfigureAwait(false) is { } snapshot
-            && !snapshot.UnverifiedTables.Contains(Domain.Features.Organizations.ReferenceCatalog.ReferenceCatalogDigests.OptionListsTable)
-            && !snapshot.UnverifiedTables.Contains(Domain.Features.Organizations.ReferenceCatalog.ReferenceCatalogDigests.OptionListItemsTable))
+        if (globalLists is not null && await globalLists.GetVerifiedListsAsync(cancellationToken).ConfigureAwait(false) is { } verified)
         {
-            result.AddRange(snapshot.GlobalLists.Where(l => l.LifecycleStatus == "Active").OrderBy(l => l.OptionListName, StringComparer.Ordinal)
-                .Select(l => ToResponse(l, snapshot.GlobalListItems.Where(i => i.OptionListId == l.OptionListId), 0) with { IsListEnabled = Enabled(l.OptionListId), ListScopeName = OptionListScopes.Global }));
+            result.AddRange(verified.Select(g => ToResponse(g.List, g.Items, 0) with { IsListEnabled = Enabled(g.List.OptionListId), ListScopeName = OptionListScopes.Global }));
         }
 
         return result;

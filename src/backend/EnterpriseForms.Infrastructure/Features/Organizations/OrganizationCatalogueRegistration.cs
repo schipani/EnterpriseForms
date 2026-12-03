@@ -22,6 +22,7 @@ public static class OrganizationCatalogueRegistration
     {
         services.AddSingleton<IOrganizationCatalogueStore, OrganizationCatalogueStore>();
         services.AddSingleton<IReferenceCatalogSnapshotProvider, ReferenceCatalogSnapshotProvider>();
+        services.AddSingleton<IGlobalListCatalogue, GlobalListCatalogue>();
         services.AddSingleton<OrganizationCatalogStateProvider>();
         services.AddSingleton<IOrganizationCatalogAvailabilityProvider>(sp => sp.GetRequiredService<OrganizationCatalogStateProvider>());
         services.AddSingleton<CatalogueCommandExecutor>();

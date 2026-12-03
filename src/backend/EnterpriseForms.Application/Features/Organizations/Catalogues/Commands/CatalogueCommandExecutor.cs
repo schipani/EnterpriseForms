@@ -195,6 +195,13 @@ public sealed class CatalogueCommandExecutor(
             RequireNotPending(state, key, changeId);
         }
 
+        // Security review m-5: the client states the revision it saw of EVERY head the command moves (lost-update protection); the Authority's
+        // multi-head CAS additionally uses the server-verified revision of every validated head.
+        if (plan.CandidateBodies.Keys.Any(k => !plan.ClientExpectedRevisions.ContainsKey(k)))
+        {
+            throw new BusinessException("PRECONDITION_REQUIRED", 428, "the expected revision of every changed catalogue head is required");
+        }
+
         foreach (var (key, expected) in plan.ClientExpectedRevisions)
         {
             if (!CatalogHeadKeys.IsKnown(key) || !state.IsVerified(key) || state.HeadRevision(key) != expected)

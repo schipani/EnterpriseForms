@@ -44,9 +44,9 @@ internal sealed class C14bCatalogueWorld
         Executor = new CatalogueCommandExecutor(Authority, Store, StateProvider, Clock);
         Permissions = C14bStubs.Create<IAuthorizationAuthorityClient>(AuthorityClient);
         Readability = new FormReadability(Permissions);
-        Lookups = new CatalogueLookupHandlers(StateProvider, Clock);
+        Lookups = new CatalogueLookupHandlers(StateProvider, Clock, Permissions);
         Policies = new CataloguePolicyHandlers(Permissions, Store, StateProvider, Executor, Readability, Clock);
-        Lists = new ListConfigurationHandlers(Permissions, Store, StateProvider, Executor, Clock);
+        Lists = new ListConfigurationHandlers(Permissions, Store, StateProvider, Executor, Readability, Clock);
         Dependencies = new ListDependencyAndAffinityHandlers(Permissions, StateProvider, Executor, Clock);
         Recovery = new CatalogueRecoveryService(Authority, Store, Reference, Executor, Clock);
         BusinessStore = C14bStubs.Create<IBusinessStore>((m, a) => m.Name == nameof(IBusinessStore.BeginScopeAsync) ? Task.FromResult(BusinessScope()) : throw new NotSupportedException(m.Name));

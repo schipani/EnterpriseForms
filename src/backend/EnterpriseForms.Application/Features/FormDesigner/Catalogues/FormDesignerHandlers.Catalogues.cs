@@ -1,7 +1,6 @@
 using EnterpriseForms.Application.Common;
 using EnterpriseForms.Application.Features.FormDefinitions.Layout;
 using EnterpriseForms.Application.Features.FormRecords.Values;
-using EnterpriseForms.Application.Features.Organizations.Catalogues.Reference;
 using EnterpriseForms.Domain.Features.FormDefinitions;
 using EnterpriseForms.Domain.Features.Organizations;
 using EnterpriseForms.Domain.Features.Organizations.ReferenceCatalog;
@@ -32,31 +31,17 @@ public sealed partial class FormDesignerHandlers
     }
 
     /// <summary>
-    /// A global list and its items from the verified reference snapshot, or null when <paramref name="optionListId"/> is not a global list.
-    /// An unverified snapshot of the list tables fails closed (<c>CATALOG_INTEGRITY_UNVERIFIED</c>).
+    /// A global list and its items from the verified reference snapshot (through the Organizations feature's public port), or null when
+    /// <paramref name="optionListId"/> is not a global list. An unverified snapshot of the list tables fails closed (<c>CATALOG_INTEGRITY_UNVERIFIED</c>).
     /// </summary>
-    private async Task<(OptionList List, List<OptionListItem> Items, ReferenceCatalogSnapshot Snapshot)?> GlobalListAsync(Guid optionListId, CancellationToken cancellationToken)
+    private async Task<(OptionList List, List<OptionListItem> Items)?> GlobalListAsync(Guid optionListId, CancellationToken cancellationToken)
     {
-        if (referenceCatalog is null)
+        if (globalLists is null)
         {
             return null;
         }
 
-        var snapshot = await referenceCatalog.GetAsync(cancellationToken).ConfigureAwait(false);
-        if (snapshot is null || !snapshot.GlobalListsById.TryGetValue(optionListId, out var list))
-        {
-            return snapshot is null && ReferenceCatalogSeed.GlobalLists.Any(l => l.OptionListId == optionListId)
-                ? throw new BusinessException(CatalogPolicyCodes.IntegrityUnverified, 503, "the built-in lists could not be verified; nothing was changed")
-                : null;
-        }
-
-        if (snapshot.UnverifiedTables.Contains(ReferenceCatalogDigests.OptionListsTable) || snapshot.UnverifiedTables.Contains(ReferenceCatalogDigests.OptionListItemsTable))
-        {
-            throw new BusinessException(CatalogPolicyCodes.IntegrityUnverified, 503, "the built-in lists could not be verified; nothing was changed");
-        }
-
-        var items = snapshot.GlobalListItems.Where(i => i.OptionListId == optionListId).OrderBy(i => i.OptionSortOrder).ThenBy(i => i.OptionKey, StringComparer.Ordinal).ToList();
-        return (list, items, snapshot);
+        return await globalLists.FindVerifiedListAsync(optionListId, cancellationToken).ConfigureAwait(false) is { } global ? (global.List, [.. global.Items]) : null;
     }
 
     /// <summary>
@@ -70,18 +55,19 @@ public sealed partial class FormDesignerHandlers
         var previouslyPlaced = before.Elements.Where(e => e.FieldDefinitionId is not null).Select(e => e.FieldDefinitionId!.Value).ToHashSet();
         var candidates = after.Elements.Where(e => e.Kind == LayoutElementKinds.Field && e.FieldDefinitionId is { } id && !previouslyPlaced.Contains(id)
             && fields.TryGetValue(id, out var f) && f.OptionListId is { } listId && ReferenceCatalogSeed.GlobalLists.Any(l => l.OptionListId == listId)).ToList();
-        if (candidates.Count == 0 || referenceCatalog is null)
+        if (candidates.Count == 0 || globalLists is null)
         {
             return after;
         }
 
-        var snapshot = await referenceCatalog.GetAsync(cancellationToken).ConfigureAwait(false);
-        if (snapshot is null || snapshot.UnverifiedTables.Contains(ReferenceCatalogDigests.ReferenceCatalogNamesTable) || snapshot.UnverifiedTables.Contains(ReferenceCatalogDigests.OptionListItemsTable))
+        var languages = FormLanguages.All.Where(l => !string.Equals(l, after.EffectiveSourceLanguage, StringComparison.Ordinal) && availability.IsLanguageEnabled(l)).ToList();
+        var itemIds = candidates.SelectMany(e => optionsByField.GetValueOrDefault(e.FieldDefinitionId!.Value) ?? []).Where(o => o.OptionListItemId is not null).Select(o => o.OptionListItemId!.Value).ToList();
+        var names = await globalLists.GetItemNamesAsync(itemIds, languages, cancellationToken).ConfigureAwait(false);
+        if (names is null)
         {
             return after; // names are presentation; an unverified snapshot copies nothing (the designer can translate by hand)
         }
 
-        var languages = FormLanguages.All.Where(l => !string.Equals(l, after.EffectiveSourceLanguage, StringComparison.Ordinal) && availability.IsLanguageEnabled(l)).ToList();
         var seeded = new Dictionary<Guid, IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, LayoutText>>>();
         foreach (var element in candidates)
         {
@@ -89,13 +75,7 @@ public sealed partial class FormDesignerHandlers
             var map = (element.OptionTranslations ?? new Dictionary<Guid, IReadOnlyDictionary<string, LayoutText>>()).ToDictionary(kv => kv.Key, kv => kv.Value);
             foreach (var option in optionsByField.GetValueOrDefault(fieldId) ?? [])
             {
-                if (option.OptionListItemId is not { } itemId || !snapshot.GlobalListItemsById.TryGetValue(itemId, out var item))
-                {
-                    continue;
-                }
-
-                var (type, entryId) = item.CountryId is { } country ? (CatalogTypeKeys.Country, country) : item.AdministrativeDivisionId is { } division ? (CatalogTypeKeys.AdministrativeDivision, division) : (null, Guid.Empty);
-                if (type is null)
+                if (option.OptionListItemId is not { } itemId)
                 {
                     continue;
                 }
@@ -103,8 +83,7 @@ public sealed partial class FormDesignerHandlers
                 var texts = map.TryGetValue(option.FieldOptionId, out var existing) ? existing.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal) : new Dictionary<string, LayoutText>(StringComparer.Ordinal);
                 foreach (var language in languages.Where(l => !texts.ContainsKey(l)))
                 {
-                    var (label, labelLanguage) = snapshot.Label(type, entryId, language, item.OptionKey);
-                    if (string.Equals(labelLanguage, language, StringComparison.Ordinal))
+                    if (names.TryGetValue((itemId, language), out var label))
                     {
                         texts[language] = new LayoutText(FormLayoutCodec.Nfc(label));
                     }

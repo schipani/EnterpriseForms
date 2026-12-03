@@ -26,7 +26,7 @@ namespace EnterpriseForms.Application.Features.FormDesigner;
 /// by registration status and recovery; optional so hosts and tests without it keep working (those two operations then answer 503).</param>
 /// <param name="faults">Testing-only fault seam (C-188 BF-1 publication checkpoints); <see cref="NoWriteFaults"/> elsewhere.</param>
 public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthorizationAuthorityClient authority, AuthorityCommandAwaiter awaiter, TimeProvider clock, FormRecords.Encryption.IFieldEncryptionService encryption, IFieldSearchPolicyAuthority? fieldSearchPolicy = null, IWriteFaultInjector? faults = null, FormPublicationAbandonmentAttestor? abandonmentAttestor = null,
-    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null, Organizations.Catalogues.Reference.IReferenceCatalogSnapshotProvider? referenceCatalog = null)
+    FormRecords.Values.IOptionAvailabilitySource? availabilitySource = null, Organizations.Catalogues.Abstractions.IGlobalListCatalogue? globalLists = null)
 {
     [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$")]
     private static partial Regex KeyPattern();
@@ -1410,6 +1410,20 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         }
 
         var draft = await scope.FindDraftAsync(formDefinitionId, cancellationToken).ConfigureAwait(false);
+
+        // Phase C14b (security review M-3; M9): restoring is allowed and the version's translations come back as RETAINED (they were published;
+        // retained translations in a disabled language never block, and publication does not re-check them), but the restore must not SET the
+        // form's source language to a language the organization disabled (LANGUAGE_DISABLED_BY_ORGANIZATION). A draft whose source language is
+        // already that language keeps it.
+        var restoredLayout = FormLayoutCodec.Parse(source.LayoutJson);
+        var currentSource = draft is null ? null : FormLayoutCodec.Parse(draft.LayoutJson).EffectiveSourceLanguage;
+        if (!string.Equals(currentSource, restoredLayout.EffectiveSourceLanguage, StringComparison.Ordinal))
+        {
+            var retained = Catalogues.FormDesignerCatalogueRules.TranslationTexts(restoredLayout);
+            Catalogues.FormDesignerCatalogueRules.RequireTranslationLanguages(retained, retained, currentSource, restoredLayout.EffectiveSourceLanguage,
+                await CatalogueAvailabilityAsync(context, cancellationToken).ConfigureAwait(false));
+        }
+
         var now = clock.GetUtcNow();
         if (draft is null)
         {
@@ -1419,7 +1433,7 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
 
         // Phase C14: the version's option-label translations move back into the draft's optionTranslations (WP-0 §3.4), so draft ->
         // publish -> restore -> draft round-trips every translation; a v1/v2 version becomes a v3 draft (texts normalized to NFC).
-        draft.LayoutJson = CanonicalCurrent(FormLayoutCodec.ToCurrentVersion(RestoreOptionTranslations(FormLayoutCodec.Parse(source.LayoutJson))));
+        draft.LayoutJson = CanonicalCurrent(FormLayoutCodec.ToCurrentVersion(RestoreOptionTranslations(restoredLayout)));
         draft.LayoutSchemaVersion = FormLayout.CurrentSchemaVersion;
         draft.BasedOnFormVersionId = source.FormVersionId;
         draft.DraftRevision++;
