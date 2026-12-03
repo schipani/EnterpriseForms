@@ -34,9 +34,12 @@ public sealed class AuthorityClientOptions
 /// independently. Every non-2xx response maps to <see cref="AuthorityClientException"/>; transport failures map to
 /// AUTHORITY_UNAVAILABLE (fail closed). There is no method that can request an arbitrary signature.
 /// </summary>
-public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFactory, IOptions<AuthorityClientOptions> options, TimeProvider clock) : IAuthorizationAuthorityClient, IBrowserSessionStateAuthority, IFieldSearchPolicyAuthority, ISecurityAdministratorAuthority, IOrganizationRosterAuthority, IOwnerRecoveryNoticeAuthority, ITestStackIdentityAuthority, IAuditAccessAuthority, ISecurityCommandTimelineAuthority, ISecurityOverviewAuthority, ISearchIndexAdministrationAuthority, IIndexedSearchAuthority, IIndexedRecordListAuthority, IShareDetailsAuthority, IRecordExportersAuthority
+public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFactory, IOptions<AuthorityClientOptions> options, TimeProvider clock) : IAuthorizationAuthorityClient, IBrowserSessionStateAuthority, IFieldSearchPolicyAuthority, ISecurityAdministratorAuthority, IOrganizationRosterAuthority, IOwnerRecoveryNoticeAuthority, ITestStackIdentityAuthority, IAuditAccessAuthority, ISecurityCommandTimelineAuthority, ISecurityOverviewAuthority, ISearchIndexAdministrationAuthority, IIndexedSearchAuthority, IIndexedRecordListAuthority, IShareDetailsAuthority, IRecordExportersAuthority, IRecordChallengeAuthority
 {
     public const string HttpClientName = "trust-authority";
+
+    /// <summary>Phase C15: the header carrying <see cref="DelegatedUserContext.SessionDigestBase64"/> (sent only when present).</summary>
+    public const string DelegatedSessionDigestHeader = "X-Delegated-Session-Digest";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -221,6 +224,11 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
         if (user is not null)
         {
             request.Headers.Add("X-Delegated-User-Assertion", user.RawAssertion);
+            if (!string.IsNullOrEmpty(user.SessionDigestBase64))
+            {
+                // Phase C15: the browser session the caller acts in (digest only); the Authority binds and checks record unlocks against it.
+                request.Headers.Add(DelegatedSessionDigestHeader, user.SessionDigestBase64);
+            }
         }
 
         request.Headers.Add("X-Correlation-Id", Guid.CreateVersion7().ToString("D"));
@@ -283,8 +291,19 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
                 LimitKind = error?.LimitKind,
                 OwnedRecordCount = error?.OwnedRecordCount,
                 NotReadyReason = error?.NotReadyReason,
+                RetryAfter = RetryAfterOf(response, error),
             };
         }
+    }
+
+    /// <summary>Phase C15: the Authority's <c>Retry-After</c> (seconds or date), else its <c>locked_out_until</c>; null when it gave neither.</summary>
+    private TimeSpan? RetryAfterOf(HttpResponseMessage response, ErrorBody? error)
+    {
+        var now = clock.GetUtcNow();
+        var header = response.Headers.RetryAfter;
+        TimeSpan? wait = header?.Delta ?? (header?.Date is { } date ? date - now : null);
+        wait ??= error?.LockedOutUntil is { } until ? until - now : null;
+        return wait is { } value ? (value < TimeSpan.Zero ? TimeSpan.Zero : value) : null;
     }
 
     private string MintWorkloadToken(AuthorityClientOptions settings)
@@ -316,5 +335,5 @@ public sealed partial class AuthorityHttpClient(IHttpClientFactory httpClientFac
 
     private sealed record IndexedSearchPageBody(Guid OrganizationId, string SessionDigestBase64, string QueryNonceBase64, AuthorityIndexedSearchQuery Query, int Offset);
 
-    private sealed record ErrorBody(string? ErrorCode, Guid? CorrelationId, bool? Retryable, string? Detail, int? ConditionNumber = null, string? LimitKind = null, int? OwnedRecordCount = null, string? NotReadyReason = null);
+    private sealed record ErrorBody(string? ErrorCode, Guid? CorrelationId, bool? Retryable, string? Detail, int? ConditionNumber = null, string? LimitKind = null, int? OwnedRecordCount = null, string? NotReadyReason = null, DateTimeOffset? LockedOutUntil = null);
 }

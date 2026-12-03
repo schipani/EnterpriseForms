@@ -448,6 +448,16 @@ public static partial class AuditEventCatalog
         Add(AuditActions.RecordAccessRevoked, "Record share revoked", "A share was revoked at the Authority barrier.", [CommandId]);
         Add(AuditActions.RecordOwnershipTransferred, "Record ownership transferred", "The record's owner changed.", [CommandId], [Reason]);
         Add(AuditActions.AccessDenied, "Access denied", "An operation was refused.", [Code("code", "Refusal code")]);
+        // Phase C15 (CLAUDE.md §4C.5): record access challenges; policy versions, lifetimes, expiry times and refusal codes only (never the secret).
+        Add(AuditActions.RecordChallengeEnabled, "Record challenge enabled", "The record's owner enabled a passphrase challenge at the Authority; every unlock was revoked.",
+            [Count("challengePolicyVersion", "Challenge policy version"), Count("unlockLifetimeMinutes", "Unlock lifetime (minutes)")]);
+        Add(AuditActions.RecordChallengeRotated, "Record challenge passphrase changed", "The record's owner changed the challenge passphrase at the Authority; every unlock was revoked.",
+            [Count("challengePolicyVersion", "Challenge policy version"), Count("unlockLifetimeMinutes", "Unlock lifetime (minutes)")]);
+        Add(AuditActions.RecordChallengeDisabled, "Record challenge disabled", "The record's owner disabled the passphrase challenge at the Authority; every unlock was revoked.",
+            [Count("challengePolicyVersion", "Challenge policy version"), Count("unlockLifetimeMinutes", "Unlock lifetime (minutes)")]);
+        Add(AuditActions.RecordUnlocksRevoked, "Record unlocks revoked", "The record's owner revoked every current unlock of the record at the Authority.", [Count("challengePolicyVersion", "Challenge policy version")]);
+        Add(AuditActions.RecordUnlockSucceeded, "Record unlocked", "The Authority verified the record's passphrase and unlocked the record for this user's session.", [Code("unlockExpiresOn", "Unlock expires")]);
+        Add(AuditActions.RecordUnlockFailed, "Record unlock refused", "The Authority refused an attempt to unlock the record (wrong passphrase or attempts locked out).", [Code("code", "Refusal code")]);
         Add(AuditActions.AccessRequestSubmitted, "Access requested", "A member asked for more access to a record they can discover.", [Code("requestedRole", "Requested role"), Code("reasonCode", "Reason code")]);
         Add(AuditActions.AccessRequestCancelled, "Access request cancelled", "The requester cancelled their access request.", []);
         Add(AuditActions.AccessRequestDeclined, "Access request declined", "An owner or access manager declined an access request.", []);

@@ -500,6 +500,11 @@ meanings are the web app's current English titles where it has one, else the ser
 | `REASON_REQUIRED` | — | — | A reason is required | L-BE-TEXT (FormRecords) |
 | `REASON_REQUIRED` | `REASON_LENGTH_INVALID` | minLength:number, maxLength:number | Give a reason of {minLength} to {maxLength} characters | L-BE-TEXT (FormRecords) |
 | `REASON_REQUIRED` | `REOPEN_REASON_REQUIRED` | — | A reason is required to reopen a submitted record | L-BE-TEXT (FormRecords) |
+| `RECORD_CHALLENGE_FAILED` | — | — | The record could not be unlocked | L-BIZ (C15 Sharing); Authority pass-through (C15) |
+| `RECORD_CHALLENGE_LOCKED` | — | — | Too many unlock attempts; try again later | Authority pass-through (C15) |
+| `RECORD_CHALLENGE_REQUIRED` | — | — | This record is protected by a passphrase; unlock it to continue | L-BIZ (C15 Sharing); Authority pass-through (C15) |
+| `RECORD_CHALLENGE_SECRET_INVALID` | — | — | The passphrase must be 12 to 256 characters | Authority pass-through (C15) |
+| `RECORD_CHALLENGE_VERSION_CONFLICT` | — | — | The record's challenge changed meanwhile; reload and try again | Authority pass-through (C15) |
 | `RECORD_ENTRY_MISSING` | — | — | Record entry missing | L-BE-TEXT (Exports) |
 | `RECORD_IDENTITY_CHANGED` | — | — | Record identity changed | L-BE-TEXT (Exports) |
 | `RECORD_LIST_INDEX_INCOMPLETE` | — | — | Not every listed record has a current verified index entry | Authority pass-through (IndexedSearchErrorCodes) |
@@ -759,6 +764,9 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `RECORD_ACCESS_GRANTED` | Record shared | A field-scoped share was committed by the Authority. | L-BE-TEXT (Audit) |
 | `RECORD_ACCESS_REVOKED` | Record share revoked | A share was revoked at the Authority barrier. | L-BE-TEXT (Audit) |
 | `RECORD_ARCHIVED` | Record archived | The record's status changed. | L-BE-TEXT (Audit) |
+| `RECORD_CHALLENGE_DISABLED` | Record challenge disabled | The record's owner disabled the passphrase challenge at the Authority; every unlock was revoked. | L-BIZ (C15 Audit) |
+| `RECORD_CHALLENGE_ENABLED` | Record challenge enabled | The record's owner enabled a passphrase challenge at the Authority; every unlock was revoked. | L-BIZ (C15 Audit) |
+| `RECORD_CHALLENGE_ROTATED` | Record challenge passphrase changed | The record's owner changed the challenge passphrase at the Authority; every unlock was revoked. | L-BIZ (C15 Audit) |
 | `RECORD_CREATED` | Record created | A record was registered with the Authorization Authority. | L-BE-TEXT (Audit) |
 | `RECORD_EXPORTERS_CHANGED` | Record export permission changed | Who may export the form's records changed (users only; committed by the Authority). | L-BE-TEXT (Audit) |
 | `RECORD_IMPORTERS_CHANGED` | Record import permission changed | Who may import records into the form changed (users only; committed by the Authority). | L-BE-TEXT (Audit) |
@@ -768,6 +776,9 @@ are the C14 actions requested by L-BE-FORMS (codes and counts only).
 | `RECORD_REOPENED` | Record reopened | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_SUBMITTED` | Record submitted | The record's status changed. | L-BE-TEXT (Audit) |
 | `RECORD_UNARCHIVED` | Record unarchived | The record's status changed. | L-BE-TEXT (Audit) |
+| `RECORD_UNLOCKS_REVOKED` | Record unlocks revoked | The record's owner revoked every current unlock of the record at the Authority. | L-BIZ (C15 Audit) |
+| `RECORD_UNLOCK_FAILED` | Record unlock refused | The Authority refused an attempt to unlock the record (wrong passphrase or attempts locked out). | L-BIZ (C15 Audit) |
+| `RECORD_UNLOCK_SUCCEEDED` | Record unlocked | The Authority verified the record's passphrase and unlocked the record for this user's session. | L-BIZ (C15 Audit) |
 | `RECORD_UPDATED` | Record edited | A new accepted content revision of the record was committed. | L-BE-TEXT (Audit) |
 | `RECORD_VERSION_RESTORED` | Earlier record version restored | An earlier version of the record was restored as a new revision. | L-BE-TEXT (Audit) |
 | `RECORD_VERSION_VIEWED` | Earlier record version viewed | An earlier verified version of the record was opened read-only. | L-BE-TEXT (Audit) |
@@ -826,6 +837,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `catalogOptionId` | — | Identifier | Catalogue option | L-BE-TEXT (Audit) |
 | `catalogOptionKey` | — | Code | Option key | L-BE-TEXT (Audit) |
 | `catalogTypeKey` | — | Code | Catalogue type | L-BE-TEXT (Audit) |
+| `challengePolicyVersion` | — | Count | Challenge policy version | L-BIZ (C15 Audit) |
 | `change` | — | Code | Change | L-BE-TEXT (Audit) |
 | `changeReason` | — | Withheld FREE_TEXT | Change reason | L-BE-TEXT (Audit) |
 | `changedAffinityCount` | — | Count | Affinities changed | L-BE-TEXT (Audit) |
@@ -1073,6 +1085,8 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `translatedTextCount` | — | Count | Translated texts | L-BE-TEXT (Audit) |
 | `translationLanguageCount` | — | Count | Translation languages (count) | L-BE-TEXT (Audit) |
 | `translationLanguages` | — | Code | Translation languages | L-BE-TEXT (Audit) |
+| `unlockExpiresOn` | — | Code | Unlock expires | L-BIZ (C15 Audit) |
+| `unlockLifetimeMinutes` | — | Count | Unlock lifetime (minutes) | L-BIZ (C15 Audit) |
 | `unverified` | — | Count | Unverified | L-BE-TEXT (Audit) |
 | `unverifiedRecordCount` | — | Count | Unverified records | L-BE-TEXT (Audit) |
 | `validItemCount` | — | Count | Valid items | L-BE-TEXT (Audit) |

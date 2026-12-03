@@ -77,6 +77,12 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 problem = Build(StatusCodes.Status503ServiceUnavailable, "SERVICE_UNAVAILABLE", "the service cannot process this request at the moment");
                 problem.Extensions["retryable"] = false;
                 break;
+            case AuthorityClientException ex when RecordChallengeDenial.IsChallengeRequired(ex):
+                // Phase C15: the Authority's content gate refused because the record is locked; always the 403 the client unlocks from,
+                // whatever status a content route of the Authority used (the single business mapping of this denial).
+                problem = Build(StatusCodes.Status403Forbidden, RecordChallengeErrorCodes.Required, "this record is protected by an access challenge; unlock it to continue");
+                problem.Extensions["retryable"] = false;
+                break;
             case AuthorityClientException ex:
                 // A refusal passes the Authority's code and its authored detail through; an unavailable Authority (5xx) gets a
                 // fixed detail, because the client's own message may carry transport exception text (C14 §3.3).
@@ -85,6 +91,15 @@ public sealed class BusinessProblemHandler : IExceptionHandler
                 // C-235: the refusal's typed fields as its C14 reason (the owned-record count of OWNS_RECORDS; the not-ready reason of
                 // AUTHORITY_NOT_READY). Never from the detail text; the 5xx detail above stays fixed.
                 AddReason(problem, AuthorityRefusalReasons.For(ex));
+                if (ex.HttpStatusCode == StatusCodes.Status429TooManyRequests)
+                {
+                    // Phase C15: a lockout says when to try again (the Authority's time, else the documented 15-minute challenge lockout).
+                    var wait = ex.RetryAfter ?? (ex.ErrorCode == RecordChallengeErrorCodes.Locked ? TimeSpan.FromMinutes(15) : TimeSpan.FromMinutes(1));
+                    var seconds = Math.Max(1L, (long)Math.Ceiling(wait.TotalSeconds));
+                    httpContext.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    problem.Extensions["retry_after_seconds"] = seconds;
+                }
+
                 break;
             case PendingCommandException ex:
                 problem = Build(StatusCodes.Status202Accepted, "COMMAND_PENDING", "security command committed but not yet effective; poll the command");

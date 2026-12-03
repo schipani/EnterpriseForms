@@ -224,10 +224,18 @@ public sealed class AuthorityClientException(string errorCode, int httpStatusCod
 
     /// <summary>C-235: the Authority's structured <c>not_ready_reason</c> (<c>AUTHORITY_NOT_READY</c>: AwaitingProjection or AwaitingArchive).</summary>
     public string? NotReadyReason { get; init; }
+
+    /// <summary>Phase C15: when the Authority may be asked again (its <c>Retry-After</c> or <c>locked_out_until</c>), e.g. a challenge lockout (429).</summary>
+    public TimeSpan? RetryAfter { get; init; }
 }
 
 /// <summary>The verified end-user context forwarded to the authority: the raw assertion is forwarded unchanged; no claims are re-asserted by the business API.</summary>
-public sealed record DelegatedUserContext(string IssuerUri, string SubjectIdentifier, Guid OrganizationId, string RawAssertion);
+/// <param name="SessionDigestBase64">
+/// Phase C15: the SHA-256 (base64) of the caller's browser session secret, when the request is authenticated by the session cookie
+/// (<see cref="RequestContext.SessionDigestBase64"/>); sent as <c>X-Delegated-Session-Digest</c> so the Authority can bind record unlocks
+/// to the session and check them. Null for bearer callers, workers and jobs (a challenged record then stays locked for them).
+/// </param>
+public sealed record DelegatedUserContext(string IssuerUri, string SubjectIdentifier, Guid OrganizationId, string RawAssertion, string? SessionDigestBase64 = null);
 
 public interface IAuthorizationAuthorityClient
 {

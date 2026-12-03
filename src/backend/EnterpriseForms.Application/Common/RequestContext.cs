@@ -10,7 +10,7 @@ namespace EnterpriseForms.Application.Common;
 /// </summary>
 public sealed record RequestContext(Guid OrganizationId, Guid LocalUserId, string IssuerUri, string SubjectIdentifier, string DisplayName, string RawAssertion, Guid CorrelationId)
 {
-    public DelegatedUserContext ToDelegatedUser() => new(IssuerUri, SubjectIdentifier, OrganizationId, RawAssertion);
+    public DelegatedUserContext ToDelegatedUser() => new(IssuerUri, SubjectIdentifier, OrganizationId, RawAssertion, SessionDigestBase64);
 
     /// <summary>
     /// IX-3: SHA-256 (base64) of the browser session secret when the request is authenticated by the session cookie; null for bearer

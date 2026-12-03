@@ -101,6 +101,7 @@ public sealed class CreateFormRecordHandler(IBusinessStore store, IAuthorization
         var parentEdit = await authority.CheckPermissionAsync(context.ToDelegatedUser(), new PermissionCheckRequest(context.OrganizationId, new ResourceReference(ProtectedResourceKind.FormRecord, parentFormRecordId), ProtectedAction.Edit), cancellationToken).ConfigureAwait(false);
         if (!parentEdit.Allowed)
         {
+            RecordChallengeDenial.ThrowIfChallengeRequired(parentEdit); // Phase C15: the parent is locked for this session
             throw new BusinessException("NOT_FOUND", 404, "parent record not found");
         }
 

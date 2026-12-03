@@ -71,6 +71,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<ISecurityCommandTimelineAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-3 (AC-8.2)
         services.AddSingleton<ISecurityOverviewAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C8 M4-4 (AC-8.4/8.5)
         services.AddSingleton<IShareDetailsAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // C10 M2 (WP-0 Section 3.5)
+        services.AddSingleton<IRecordChallengeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>()); // Phase C15 record access challenges
         services.AddSingleton<IOrganizationRosterAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<IOwnerRecoveryNoticeAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
         services.AddSingleton<ITestStackIdentityAuthority>(sp => sp.GetRequiredService<AuthorityHttpClient>());
@@ -117,6 +118,7 @@ public static class BusinessInfrastructureRegistration
         services.AddSingleton<EnterpriseForms.Application.Features.Sharing.MyAccess.MyAccessHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Sharing.MyAccess.ReassignRecordsHandler>();
         services.AddSingleton<ListSharesHandler>();
+        services.AddSingleton<EnterpriseForms.Application.Features.Sharing.RecordSecurity.RecordSecurityHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Sharing.AccessRequests.AccessRequestHandlers>();
         services.AddSingleton<EnterpriseForms.Application.Features.Notifications.NotificationHandlers>();
         services.AddSingleton<CreateTeamHandler>();
