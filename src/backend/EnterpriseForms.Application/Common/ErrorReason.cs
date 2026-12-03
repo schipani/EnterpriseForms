@@ -29,6 +29,12 @@ public enum ErrorReasonParameterKind
     /// trailing fraction zeros) so no precision is lost; the client parses it and formats it in the rendered language.
     /// </summary>
     DecimalNumber,
+
+    /// <summary>
+    /// Phase C15: an instant, emitted as ISO 8601 UTC to the second (<c>yyyy-MM-ddTHH:mm:ssZ</c>); the client formats it in the viewer's
+    /// time zone and language (for example the end of a record challenge lockout).
+    /// </summary>
+    Instant,
 }
 
 /// <summary>One safe reason parameter: a camelCase name, its type and its invariant value (never protected or free text).</summary>
@@ -87,6 +93,10 @@ public sealed partial class ErrorReason
 
     /// <summary>A structured code; dropped when <paramref name="value"/> is not of the code shape.</summary>
     public ErrorReason Code(string name, string? value) => value is not null && ValueCodePattern().IsMatch(value) ? With(name, ErrorReasonParameterKind.Code, value) : Checked(name);
+
+    /// <summary>Phase C15: an instant as ISO 8601 UTC to the second.</summary>
+    public ErrorReason Instant(string name, DateTimeOffset value) =>
+        With(name, ErrorReasonParameterKind.Instant, value.ToUniversalTime().ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'", CultureInfo.InvariantCulture));
 
     public ErrorReason Identifier(string name, Guid value) => With(name, ErrorReasonParameterKind.Identifier, value.ToString("D", CultureInfo.InvariantCulture));
 

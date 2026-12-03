@@ -4,7 +4,7 @@ namespace EnterpriseForms.Application.Common.Authority;
 
 internal static class HumanCommandPayload
 {
-    private const string SyntheticStepUpMarker = "synthetic-development-step-up";
+    internal const string SyntheticStepUpMarker = "synthetic-development-step-up";
 
     public static JsonElement Serialize<T>(T fields, bool useDevelopmentStepUp)
     {

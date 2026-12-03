@@ -19,9 +19,20 @@ public static class AuthorityRefusalReasons
     /// organization owner allowed to administer that member (owner actor, not self, step-up), and returns a count only — never record
     /// identifiers, names or other metadata. A missing or non-positive count yields no reason (the client shows the code's title).
     /// </summary>
-    public static ErrorReason? For(AuthorityClientException refusal)
+    /// <param name="now">
+    /// Phase C15: the time of the answer, for a <c>RECORD_CHALLENGE_LOCKED</c> refusal that carries no lockout end (the documented
+    /// 15-minute lockout is assumed from now). Without it such a refusal has no reason.
+    /// </param>
+    public static ErrorReason? For(AuthorityClientException refusal, DateTimeOffset? now = null)
     {
         ArgumentNullException.ThrowIfNull(refusal);
+        if (refusal.ErrorCode == RecordChallengeErrorCodes.Locked)
+        {
+            // Phase C15: the end of the lockout (the client cannot read Retry-After through the request coordinator).
+            var until = refusal.LockedOutUntil ?? now?.Add(RecordChallengeLockout.DefaultDuration);
+            return until is { } end ? ErrorReason.Of("RECORD_CHALLENGE_LOCKED_UNTIL").Instant("lockedOutUntil", end) : null;
+        }
+
         if (refusal.ErrorCode == OwnsRecordsCode)
         {
             return refusal.HttpStatusCode < 500 && refusal.OwnedRecordCount is { } owned && owned > 0 ? ErrorReason.Of("OWNS_ACTIVE_RECORDS").Number("count", owned) : null;
