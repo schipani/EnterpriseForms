@@ -1,5 +1,7 @@
 using AuthorizationAuthority.Application.Common;
+using AuthorizationAuthority.Application.Features.Content;
 using AuthorizationAuthority.Contracts.V1;
+using AuthorizationAuthority.Domain.Features.Content;
 using EnterpriseForms.Integrity.Canonical;
 using Xunit;
 using static AuthorizationAuthority.Tests.ContributorWriteFixtures;
@@ -104,5 +106,22 @@ public sealed partial class ContributorWriteProtocolTests
         await h.WriteAsync(h.Owner, NestedRows(h, n), withCurrent: true);
         var withoutBranch = NestedRows(h, n).Where(r => r.ItemId != n.InnerA && r.ItemId != n.Innermost && r.ItemId != n.ValueA && r.ItemId != n.ValueC).ToList();
         Assert.Equal(2, (await h.WriteAsync(h.Owner, withoutBranch, withCurrent: true)).CommittedContentRevision);
+    }
+
+    [Fact]
+    public async Task C16CommitReDerivesTheTreeRuleForAnOperationPreparedWithoutIt()
+    {
+        // C16 integration: an operation prepared by a build that did not enforce the tree rule (seeded as Prepared directly) is
+        // aborted at Commit, so the rule needs no content acceptance rule version bump (as S-9, E3-M2b-2 D-2).
+        var h = await new Harness().CreatedAsync();
+        var n = NewNested();
+        var headBefore = h.Head.CommittedContentRevision;
+        var orphan = NestedRows(h, n).Where(r => r.ItemId != n.InnerA).ToList();
+        var operation = Guid.CreateVersion7();
+        var staged = await SeedPreparedAsync(h, operation, h.Stage(orphan, operation), ContentAcceptanceRules.CurrentVersion);
+
+        Assert.Equal(AuthorityErrorCodes.GroupStructureInvalid, (await Assert.ThrowsAsync<AuthorityException>(() => CommitStagedAsync(h, operation, staged))).ErrorCode);
+        Assert.Equal((ContentOperationStates.Aborted, "GROUP_STRUCTURE_INVALID_AT_COMMIT"), (Operation(h, operation).OperationStateName, Operation(h, operation).OperationQuarantineReasonCode));
+        Assert.Equal(headBefore, h.Head.CommittedContentRevision);
     }
 }

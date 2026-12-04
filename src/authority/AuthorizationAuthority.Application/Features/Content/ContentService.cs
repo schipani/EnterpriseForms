@@ -637,6 +637,21 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             newBindings = bindingsOfOperation;
         }
 
+        // Phase C16 (nested repeating groups): the group-entry tree rule is re-derived at Commit from the verified staged bytes of the
+        // complete manifest, so it holds for an operation prepared by a build that did not enforce it and needs no rule-version bump
+        // (as S-9, E3-M2b-2 D-2).
+        try
+        {
+            ContentItemIdentityRules.EnforceGroupTree(stagedDocuments);
+        }
+        catch (AuthorityException)
+        {
+            operation.OperationStateName = ContentOperationStates.Aborted;
+            operation.OperationQuarantineReasonCode = "GROUP_STRUCTURE_INVALID_AT_COMMIT";
+            await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
         var newIdentities = await ContentItemIdentityRules.BindAtCommitAsync(scope, state.OrganizationId, request.FormRecordId, operationId, stagedDocuments, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
 
         // C10 (review D-1): the attachment version and content rule, re-derived from the verified staged rows and the accepted evidence
