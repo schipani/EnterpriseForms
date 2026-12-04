@@ -124,7 +124,7 @@ export function OnboardingQueuePage() {
   const pageStart = (cursors.length - 1) * PAGE_SIZE + 1;
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold">
             {t("console.onboarding.heading")}

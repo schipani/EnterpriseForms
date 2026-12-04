@@ -3,7 +3,7 @@ import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { DesignerCanvas, GRID_OPERATION_LABEL, addEmptyRow, appendRow, carryEmptyRows, columnSlotFor, droppedPositions, duplicateSection, elementKey, emptyCells, emptyRowsSignature, findElement, findOptionFilterCycle, findRuleCycle, insertSection, locateField, moveSection, newSectionKey, nextEmptyCell, placeAtCell, placedIds, planGridOperation, refusalMessage, removeFromGrid, sectionGrid, selectionAfter, setSectionRepeat, updateElement, type CrossScopeMoveRequest, type DesignerSelection, type GridOperation, type GridOperationPlan } from "@enterpriseforms/form-designer";
 import { ConditionSummary, FormRenderer, emptyLayout, sourceLanguageOf, initialValues, serializeLayout, tryParseLayout, type Breakpoint, type FieldElement, type FormLayout, type RendererField } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
-import { ActionIcons, Badge, Button, Card, DataTable, Dialog, FieldLayoutProvider, LoadingBlock, menuContentClass, menuItemClass, RowActions, Select, SideNavTabs, StatusMessage, TextInput, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Card, DataTable, Dialog, FieldLayoutProvider, LoadingBlock, menuContentClass, menuItemClass, RowActions, Select, SideNavTabs, StatusMessage, TextInput, ToggleButtonGroup, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useParams } from "@tanstack/react-router";
@@ -709,13 +709,18 @@ export function DesignerPage() {
 
   const designView = layout ? (
     <div className="flex flex-col gap-3">
-      <div role="group" aria-label={t("designer.views.panesLabel")} className="flex gap-2 lg:hidden">
-        {(["canvas", "properties"] as const).map((option) => (
-          <Button key={option} variant={pane === option ? "primary" : "secondary"} aria-pressed={pane === option} onClick={() => setPane(option)} className="flex-1">
-            {option === "canvas" ? t("designer.views.paneCanvas") : t("designer.views.paneProperties")}
-          </Button>
-        ))}
-      </div>
+      <ToggleButtonGroup
+        legend={t("designer.views.panesLabel")}
+        hideLegend
+        stretch
+        className="lg:hidden"
+        value={pane}
+        onValueChange={setPane}
+        options={[
+          { value: "canvas", label: t("designer.views.paneCanvas") },
+          { value: "properties", label: t("designer.views.paneProperties") },
+        ]}
+      />
       {/* lg:items-start: without it, CSS Grid's default align-items:stretch makes the inspector column match the
           canvas's full (often very tall) height, and a position:sticky element stretched to span its entire
           scrollable range does not stick in Chromium — it just tracks normal flow. SideNavTabs' own grid already has
@@ -1294,13 +1299,17 @@ function PreviewView({ layout, fields }: { layout: FormLayout; fields: RendererF
     <Card
       title={t("designer.views.preview")}
       actions={
-        <div role="group" aria-label={t("designer.views.previewWidth")} className="flex flex-wrap gap-1">
-          {(["phone", "tablet", "desktop"] as const).map((option) => (
-            <Button key={option} size="sm" variant={breakpoint === option ? "primary" : "secondary"} aria-pressed={breakpoint === option} onClick={() => setBreakpoint(option)}>
-              {option === "phone" ? t("designer.views.previewPhone") : option === "tablet" ? t("designer.views.previewTablet") : t("designer.views.previewDesktop")}
-            </Button>
-          ))}
-        </div>
+        <ToggleButtonGroup
+          legend={t("designer.views.previewWidth")}
+          hideLegend
+          value={breakpoint}
+          onValueChange={setBreakpoint}
+          options={[
+            { value: "phone", label: t("designer.views.previewPhone") },
+            { value: "tablet", label: t("designer.views.previewTablet") },
+            { value: "desktop", label: t("designer.views.previewDesktop") },
+          ]}
+        />
       }
     >
       <p className="text-sm text-muted">{t("designer.views.previewIntro")}</p>

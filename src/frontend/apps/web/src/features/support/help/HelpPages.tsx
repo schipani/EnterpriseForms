@@ -1,6 +1,6 @@
 import { PRODUCT_RELEASE, useSession } from "@enterpriseforms/app-runtime";
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
-import { Button, Card, StatusMessage, buttonClass } from "@enterpriseforms/ui";
+import { Button, Card, StatusMessage, TextArea, buttonClass } from "@enterpriseforms/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useText } from "../i18n";
@@ -134,10 +134,7 @@ function SupportSections() {
         </div>
         {report !== null ? (
           <>
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              {t("support.help.report.label")}
-              <textarea readOnly rows={7} value={report} className="w-full rounded-control border border-line bg-surface p-2 font-mono text-sm font-normal" />
-            </label>
+            <TextArea label={t("support.help.report.label")} readOnly rows={7} value={report} />
             <div className="flex flex-wrap items-center gap-3">
               <Button onClick={copyReport}>{t("support.help.report.copy")}</Button>
               <span role="status" className="text-sm">

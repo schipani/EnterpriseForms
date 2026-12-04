@@ -1,6 +1,6 @@
 import { useApi } from "@enterpriseforms/app-runtime";
 import type { FormVersionResponse, VersionComparisonResponse } from "@enterpriseforms/api-client";
-import { Button, Card, LoadingBlock, Select, StatusMessage } from "@enterpriseforms/ui";
+import { Button, Card, FieldRow, LoadingBlock, Select, StatusMessage } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
@@ -100,25 +100,28 @@ export function VersionComparePanel({ formDefinitionId, versions, draftRevision 
           {t("designer.compare.resetBody", { comparison: to ? t("designer.compare.resetPair", { from: nameOf(from) || t("designer.compare.resetDefaults"), to: nameOf(to) }) : nameOf(from) || t("designer.compare.resetDefaults") })}
         </StatusMessage>
       ) : null}
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-48 flex-1">
-          <Select label={t("designer.compare.compareFrom")} value={valid(from) ? from : undefined} options={options} placeholder={t("designer.compare.chooseVersion")} onValueChange={(value) => choose("from", value)} />
-        </div>
-        <div className="min-w-48 flex-1">
-          <Select label={t("designer.compare.compareTo")} value={valid(to) ? to : undefined} options={options} placeholder={t("designer.compare.chooseVersion")} onValueChange={(value) => choose("to", value)} />
-        </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={!valid(from) || !valid(to)}
-          onClick={() => {
-            setResetNotice(false);
-            setSelection((current) => ({ from: current.to, to: current.from, chosen: true }));
-          }}
-        >
-          {t("designer.compare.swap")}
-        </Button>
-      </div>
+      <FieldRow columns={2}>
+        <Select label={t("designer.compare.compareFrom")} value={valid(from) ? from : undefined} options={options} placeholder={t("designer.compare.chooseVersion")} onValueChange={(value) => choose("from", value)} />
+        <Select
+          label={t("designer.compare.compareTo")}
+          value={valid(to) ? to : undefined}
+          options={options}
+          placeholder={t("designer.compare.chooseVersion")}
+          onValueChange={(value) => choose("to", value)}
+          actions={
+            <Button
+              variant="secondary"
+              disabled={!valid(from) || !valid(to)}
+              onClick={() => {
+                setResetNotice(false);
+                setSelection((current) => ({ from: current.to, to: current.from, chosen: true }));
+              }}
+            >
+              {t("designer.compare.swap")}
+            </Button>
+          }
+        />
+      </FieldRow>
       {!ready ? <p className="m-0 text-sm">{t("designer.compare.chooseTwo")}</p> : null}
       {ready && comparison.isPending ? <LoadingBlock label={t("designer.compare.comparing")} /> : null}
       {ready && comparison.isError ? <ErrorPanel error={comparison.error} onRetry={() => void comparison.refetch()} /> : null}

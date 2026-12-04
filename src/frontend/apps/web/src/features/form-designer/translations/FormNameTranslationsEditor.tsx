@@ -1,9 +1,9 @@
 import { OperationError, useApi } from "@enterpriseforms/app-runtime";
 import { FORM_LANGUAGES, translationTextProblem, type FormLanguage } from "@enterpriseforms/form-renderer";
 import { langAttributes } from "@enterpriseforms/i18n";
-import { Badge, Button, Card, LoadingBlock, StatusMessage, availabilityStatusText, fieldLabelClass, helpTextClass, inputClass, errorTextClass } from "@enterpriseforms/ui";
+import { Badge, Button, Card, LoadingBlock, Select, StatusMessage, TextArea, TextInput, availabilityStatusText, helpTextClass } from "@enterpriseforms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { ErrorPanel } from "../../support";
 import { enabledKeysOf, useCatalog } from "../../user-preferences";
 import { useText } from "./i18n";
@@ -90,7 +90,6 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
   const api = useApi();
   const client = nameTranslationsClient(api);
   const queryClient = useQueryClient();
-  const idPrefix = useId();
   const queryKey = ["forms", formDefinitionId, "name-translations"] as const;
   const query = useQuery({ queryKey, queryFn: ({ signal }) => client!.nameTranslations(formDefinitionId, signal).then((r) => r.result), enabled: client !== null, retry: false });
   const [state, setState] = useState<NameTranslationsState | null>(null);
@@ -155,26 +154,21 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
     <Card title={t("translationEditor.names.title")}>
       <div className="flex flex-col gap-4" data-name-translations>
         <p className="m-0 text-sm text-muted">{t("translationEditor.names.intro")}</p>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${idPrefix}-source`} className={fieldLabelClass}>
-            {t("translationEditor.names.sourceLanguage")}
-          </label>
-          <select
-            id={`${idPrefix}-source`}
-            className={`${inputClass} w-auto max-w-full`}
+        <div className="max-w-sm">
+          <Select
+            label={t("translationEditor.names.sourceLanguage")}
             value={state.nameSourceLanguage}
             disabled={!canEdit}
-            onChange={(event) => {
+            onValueChange={(code) => {
               setSaved(false);
-              setState({ ...state, nameSourceLanguage: event.target.value as FormLanguage });
+              setState({ ...state, nameSourceLanguage: code as FormLanguage });
             }}
-          >
-            {FORM_LANGUAGES.filter((code) => !isDisabled(code) || code === state.nameSourceLanguage).map((code) => (
-              <option key={code} value={code} {...langAttributes(code)}>
-                {isDisabled(code) ? t("translationEditor.language.disabledOption", { language: languageNameText(code) }) : languageNameText(code)}
-              </option>
-            ))}
-          </select>
+            options={FORM_LANGUAGES.filter((code) => !isDisabled(code) || code === state.nameSourceLanguage).map((code) => ({
+              value: code,
+              label: isDisabled(code) ? t("translationEditor.language.disabledOption", { language: languageNameText(code) }) : languageNameText(code),
+              ...langAttributes(code),
+            }))}
+          />
         </div>
         <dl className="m-0 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
           <dt className="font-medium">{t("translationEditor.names.sourceName")}</dt>
@@ -195,8 +189,6 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
           {state.entries.map((entry) => {
             const problem = problems.get(entry.languageCode);
             const attributes = langAttributes(entry.languageCode);
-            const nameId = `${idPrefix}-${entry.languageCode}-name`;
-            const descriptionId = `${idPrefix}-${entry.languageCode}-description`;
             return (
               <li key={entry.languageCode} className="flex flex-col gap-2 rounded-control border border-line p-3" data-name-translation={entry.languageCode}>
                 <h3 className="m-0 flex flex-wrap items-center gap-2 text-base font-semibold">
@@ -214,28 +206,8 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
                     ) : null}
                   </div>
                 ) : null}
-                <div className="flex flex-col gap-1">
-                  <label htmlFor={nameId} className={fieldLabelClass}>
-                    {t("translationEditor.names.name")}
-                  </label>
-                  <input id={nameId} className={inputClass} {...attributes} value={entry.formDefinitionName} maxLength={200} readOnly={!canEdit || isDisabled(entry.languageCode)} aria-invalid={problem?.name ? true : undefined} aria-describedby={problem?.name ? `${nameId}-error` : undefined} onChange={(event) => update(entry.languageCode, { formDefinitionName: event.target.value })} />
-                  {problem?.name ? (
-                    <p id={`${nameId}-error`} className={errorTextClass}>
-                      {problemText(problem.name, 200)}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor={descriptionId} className={fieldLabelClass}>
-                    {t("translationEditor.names.description")}
-                  </label>
-                  <textarea id={descriptionId} className={`${inputClass} min-h-20`} {...attributes} value={entry.formDefinitionDescription} maxLength={2000} readOnly={!canEdit || isDisabled(entry.languageCode)} aria-invalid={problem?.description ? true : undefined} aria-describedby={problem?.description ? `${descriptionId}-error` : undefined} onChange={(event) => update(entry.languageCode, { formDefinitionDescription: event.target.value })} />
-                  {problem?.description ? (
-                    <p id={`${descriptionId}-error`} className={errorTextClass}>
-                      {problemText(problem.description, 2000)}
-                    </p>
-                  ) : null}
-                </div>
+                <TextInput label={t("translationEditor.names.name")} {...attributes} value={entry.formDefinitionName} maxLength={200} readOnly={!canEdit || isDisabled(entry.languageCode)} error={problem?.name ? problemText(problem.name, 200) : undefined} onChange={(event) => update(entry.languageCode, { formDefinitionName: event.target.value })} />
+                <TextArea label={t("translationEditor.names.description")} {...attributes} rows={3} value={entry.formDefinitionDescription} maxLength={2000} readOnly={!canEdit || isDisabled(entry.languageCode)} error={problem?.description ? problemText(problem.description, 2000) : undefined} onChange={(event) => update(entry.languageCode, { formDefinitionDescription: event.target.value })} />
                 {canEdit ? (
                   <div>
                     <Button
@@ -255,33 +227,28 @@ export function FormNameTranslationsEditor({ formDefinitionId, canEdit }: { form
           })}
         </ul>
         {canEdit && addable.length > 0 ? (
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="flex flex-col gap-1">
-              <label htmlFor={`${idPrefix}-add`} className={fieldLabelClass}>
-                {t("translationEditor.names.add")}
-              </label>
-              <select id={`${idPrefix}-add`} className={`${inputClass} w-auto`} value={adding} onChange={(event) => setAdding(event.target.value as FormLanguage | "")}>
-                <option value="" />
-                {addable.map((code) => (
-                  <option key={code} value={code} {...langAttributes(code)}>
-                    {languageNameText(code)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Button
-              variant="secondary"
-              disabled={adding === ""}
-              onClick={() => {
-                if (adding !== "") {
-                  setSaved(false);
-                  setState({ ...state, entries: [...state.entries, { languageCode: adding, formDefinitionName: "", formDefinitionDescription: "", sourceChanged: false, refreshSourceDigest: false }] });
-                  setAdding("");
-                }
-              }}
-            >
-              {t("translationEditor.names.addButton")}
-            </Button>
+          <div className="max-w-xl">
+            <Select
+              label={t("translationEditor.names.add")}
+              value={adding === "" ? undefined : adding}
+              onValueChange={(code) => setAdding(code as FormLanguage)}
+              options={addable.map((code) => ({ value: code, label: languageNameText(code), ...langAttributes(code) }))}
+              actions={
+                <Button
+                  variant="secondary"
+                  disabled={adding === ""}
+                  onClick={() => {
+                    if (adding !== "") {
+                      setSaved(false);
+                      setState({ ...state, entries: [...state.entries, { languageCode: adding, formDefinitionName: "", formDefinitionDescription: "", sourceChanged: false, refreshSourceDigest: false }] });
+                      setAdding("");
+                    }
+                  }}
+                >
+                  {t("translationEditor.names.addButton")}
+                </Button>
+              }
+            />
           </div>
         ) : null}
         {conflict !== null ? (

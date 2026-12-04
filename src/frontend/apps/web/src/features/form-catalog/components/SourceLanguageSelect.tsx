@@ -1,6 +1,5 @@
 import { SUPPORTED_LANGUAGES, langAttributes } from "@enterpriseforms/i18n";
-import { fieldLabelClass, helpTextClass, inputClass } from "@enterpriseforms/ui";
-import { useId } from "react";
+import { Select } from "@enterpriseforms/ui";
 import { enabledKeysOf, useCatalog } from "../../user-preferences";
 
 export type LanguageChoice = { code: string; nativeName: string };
@@ -29,33 +28,14 @@ export function languageChoicesFrom(catalog: ReadonlyArray<{ languageCode: strin
 }
 
 /**
- * Picker of a form's source language (Phase C14 §3.4, §3.3 "Language pickers"). A native `<select>`, so every option can carry
- * its own `lang`/`dir`: each language is listed by its native name, never translated.
+ * Picker of a form's source language (Phase C14 §3.4, §3.3 "Language pickers"). The shared Select: every option (and the closed
+ * control) carries its own `lang`/`dir`; each language is listed by its native name, never translated.
  */
 export function SourceLanguageSelect({ label, helpText, value, onChange }: { label: string; helpText?: string; value: string; onChange: (code: string) => void }) {
-  const id = useId();
   // Review M-7: the one shared catalogue read (whole catalogue, organization in the key, finite freshness).
   const catalog = useCatalog("languages");
   // Phase C14b (M9): a source language cannot be SET to one the organization disabled; the current value is always kept.
   const enabled = enabledKeysOf(catalog.data);
   const choices = languageChoicesFrom(catalog.data?.languages).filter((choice) => enabled === undefined || enabled.has(choice.code) || choice.code === value);
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className={fieldLabelClass}>
-        {label}
-      </label>
-      <select id={id} className={inputClass} value={value} onChange={(event) => onChange(event.target.value)} aria-describedby={helpText ? `${id}-help` : undefined}>
-        {choices.map((choice) => (
-          <option key={choice.code} value={choice.code} {...langAttributes(choice.code)}>
-            {choice.nativeName}
-          </option>
-        ))}
-      </select>
-      {helpText ? (
-        <p id={`${id}-help`} className={helpTextClass}>
-          {helpText}
-        </p>
-      ) : null}
-    </div>
-  );
+  return <Select label={label} helpText={helpText} value={value} onValueChange={onChange} options={choices.map((choice) => ({ value: choice.code, label: choice.nativeName, ...langAttributes(choice.code) }))} />;
 }

@@ -4,6 +4,8 @@ export { FieldLayoutProvider, FieldShell, RequiredMarker, TextArea, TextInput, e
 export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { RadioGroup, type RadioGroupOption, type RadioGroupProps } from "./RadioGroup";
 export { Select, type SelectOption, type SelectProps } from "./Select";
+export { FieldRow, type FieldRowColumns, type FieldRowProps } from "./FieldRow";
+export { ToggleButtonGroup, type ToggleButtonGroupProps, type ToggleButtonOption } from "./ToggleButtonGroup";
 export { Dialog, type DialogProps } from "./Dialog";
 export { Tabs, type TabItem } from "./Tabs";
 export { SideNavTabs, type SideNavItem } from "./SideNavTabs";
