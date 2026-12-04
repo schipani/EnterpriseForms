@@ -3,6 +3,7 @@ using System.Text.Json;
 using EnterpriseForms.Application.Features.Exports.ArtifactFormat;
 using EnterpriseForms.Application.Features.Exports.Download;
 using EnterpriseForms.Application.Features.Exports.Ports;
+using EnterpriseForms.Application.Features.FormDefinitions.Layout;
 using EnterpriseForms.Domain.Features.Imports;
 using EnterpriseForms.Integrity.Exports;
 using Xunit;
@@ -96,10 +97,10 @@ public sealed class C17MigrationRoundTripTests
         // Records (schema 2 for a governance export), each followed by its history and its documents, as the generator writes them.
         var root = new ExportRecordEntryV1(2, p.Root, p.CaseForm, p.CaseV2, 3, ops[2], "Complete", "Submitted", p.EditedOn.AddDays(1), Zone, rootValues, [p.Child], [doc1, doc2], owner, author);
         Add(ExportEntryNames.Record(p.Root), ExportJson.Serialize(root));
-        var history1 = new ExportHistoryEntryV1(1, p.Root, p.CaseForm, p.CaseV1, 1, ops[0], "Draft", null, Zone,
-            [Text(p.FamilyName, null, "Tremblay"), Selection(p.Status, p.Open, "Open"), Text(p.Phone, null, "555-0100")], [], p.EditedOn.AddDays(-1), "Unknown", null);
-        var history2 = new ExportHistoryEntryV1(1, p.Root, p.CaseForm, p.CaseV1, 2, ops[1], "Draft", null, Zone,
-            [Text(p.FamilyName, null, "Tremblay-Roy"), Selection(p.Status, p.Open, "Open"), Text(p.Phone, null, "555-0100")], [new ExportHistoryDocumentReferenceV1(p.Attachment, 1, p.Evidence)], p.EditedOn, "User", author);
+        var history1Values = new List<ExportRecordValueV1> { Text(p.FamilyName, null, "Tremblay"), Selection(p.Status, p.Open, "Open"), Text(p.Phone, null, "555-0100") };
+        var history2Values = new List<ExportRecordValueV1> { Text(p.FamilyName, null, "Tremblay-Roy"), Selection(p.Status, p.Open, "Open"), Text(p.Phone, null, "555-0100") };
+        var history1 = new ExportHistoryEntryV1(1, p.Root, p.CaseForm, p.CaseV1, 1, ops[0], "Draft", null, Zone, history1Values, [], p.EditedOn.AddDays(-1), "Unknown", null);
+        var history2 = new ExportHistoryEntryV1(1, p.Root, p.CaseForm, p.CaseV1, 2, ops[1], "Draft", null, Zone, history2Values, [new ExportHistoryDocumentReferenceV1(p.Attachment, 1, p.Evidence)], p.EditedOn, "User", author);
         Add(ExportEntryNames.History(p.Root, 1), ExportJson.Serialize(history1));
         Add(ExportEntryNames.History(p.Root, 2), ExportJson.Serialize(history2));
         Add(doc1.EntryName, p.DocumentV1);
@@ -160,8 +161,11 @@ public sealed class C17MigrationRoundTripTests
             new(p.Child, p.AddressForm, p.AddressV1, 1, ops[3], new string('c', 64), 2, Items(childValues), [], []),
         };
         var recordSetDigest = ExportManifestSealV1.RecordSetDigest(records.Select(r => new ExportRecordLineV1(r.FormRecordId, r.FormDefinitionId, r.CommittedOperationId)));
+        // Review C17-m6: each definition version names the canonical digest of its layout (the generator reads it from the version entry).
+        var layoutOf = new Dictionary<Guid, JsonElement> { [p.CaseV1] = caseV1, [p.CaseV2] = caseV2, [p.AddressV1] = addressV1 };
         var definitions = new[] { caseDefinition, addressDefinition }.OrderBy(d => d.FormDefinitionId)
-            .Select(d => new ExportManifestDefinitionV3(d.FormDefinitionId, ExportEntryNames.DefinitionForm(d.FormDefinitionId), d.Versions.Select(v => new ExportManifestDefinitionVersionV3(v.FormVersionId, v.VersionNumber, ExportEntryNames.DefinitionVersion(v.FormVersionId))).ToList()))
+            .Select(d => new ExportManifestDefinitionV3(d.FormDefinitionId, ExportEntryNames.DefinitionForm(d.FormDefinitionId), d.Versions.Select(v => new ExportManifestDefinitionVersionV3(v.FormVersionId, v.VersionNumber, ExportEntryNames.DefinitionVersion(v.FormVersionId),
+                FormLayoutDigests.CanonicalDigestHex(layoutOf[v.FormVersionId].GetRawText()))).ToList()))
             .ToList();
         var manifest = new ExportManifestV1(ExportManifestJsonV1.SchemaVersion3, job, p.SourceOrganization, p.Intent, "JsonArchive", publishedOn.AddMinutes(-1), requester, authorization, recordSetDigest, 7,
             new ExportManifestValueConventionsV1(ExportManifestJsonV1.InvariantValueFormat, Zone), new ExportManifestIdentityMappingV1(ExportManifestJsonV1.OrganizationLocalIdentifiers, true),
@@ -173,7 +177,8 @@ public sealed class C17MigrationRoundTripTests
         {
             Governance = new ExportManifestGovernanceV3(Guid.CreateVersion7(), "Organization", null, Guid.CreateVersion7(), p.TargetOrganization, p.TargetApprovedBy, true, 1),
             Definitions = definitions,
-            Histories = [new ExportManifestHistoryV3(p.Root, [new(1, ops[0], ExportEntryNames.History(p.Root, 1)), new(2, ops[1], ExportEntryNames.History(p.Root, 2))])],
+            // Review C17-m5: each revision carries the accepted commit's leaf count and its field items.
+            Histories = [new ExportManifestHistoryV3(p.Root, [new(1, ops[0], ExportEntryNames.History(p.Root, 1), 4, Items(history1Values)), new(2, ops[1], ExportEntryNames.History(p.Root, 2), 5, Items(history2Values))])],
             IdentitiesEntryName = ExportEntryNames.Principals,
         };
         var manifestBytes = ExportManifestJsonV1.Serialize(manifest);

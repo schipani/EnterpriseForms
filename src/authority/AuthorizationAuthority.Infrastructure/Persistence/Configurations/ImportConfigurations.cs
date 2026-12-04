@@ -55,7 +55,7 @@ public sealed class ImportIdentityMappingApprovalConfiguration : IEntityTypeConf
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_import_identity_mapping_approval_digests", "octet_length(mapping_digest) = 32 AND octet_length(package_manifest_sha256) = 32");
-            t.HasCheckConstraint("ck_import_identity_mapping_approval_counts", "mapped_target_count >= 0 AND owner_mapping_count >= 0 AND owner_mapping_count <= mapped_target_count + owner_mapping_count");
+            t.HasCheckConstraint("ck_import_identity_mapping_approval_counts", "mapped_target_count >= 0 AND owner_mapping_count >= 0");
             t.HasCheckConstraint("ck_import_identity_mapping_approval_expiry", "approval_expires_on > approved_on");
         });
     }

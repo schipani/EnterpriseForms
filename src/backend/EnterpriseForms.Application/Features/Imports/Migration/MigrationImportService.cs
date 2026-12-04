@@ -29,6 +29,9 @@ public static class MigrationImportErrorCodes
     public const string FormRefused = "MIGRATION_IMPORT_FORM_REFUSED";
     public const string RecordRefused = "MIGRATION_IMPORT_RECORD_REFUSED";
     public const string ParentNotImported = "MIGRATION_IMPORT_PARENT_NOT_IMPORTED";
+
+    /// <summary>Review C17-m12: the record names a relationship the definitions phase did not create (that record fails, reported).</summary>
+    public const string RelationshipNotImported = "MIGRATION_IMPORT_RELATIONSHIP_NOT_IMPORTED";
     public const string OwnerTransferRefused = "MIGRATION_IMPORT_OWNER_TRANSFER_REFUSED";
     public const string DocumentBytesMissing = "MIGRATION_IMPORT_DOCUMENT_BYTES_MISSING";
     public const string DocumentRefused = "MIGRATION_IMPORT_DOCUMENT_REFUSED";
@@ -718,7 +721,7 @@ public sealed class MigrationImportService(
                         // Review C17-m12: a relationship the definitions phase could not create fails this record, reported, never the step.
                         if (record.ParentRelationshipDefinitionId is not { } relationshipId || !progress.Relationships.TryGetValue(relationshipId, out var targetRelationship))
                         {
-                            progress.Failed[sourceId] = MigrationImportErrorCodes.ParentNotImported;
+                            progress.Failed[sourceId] = MigrationImportErrorCodes.RelationshipNotImported;
                             return Replay.Blocked;
                         }
 

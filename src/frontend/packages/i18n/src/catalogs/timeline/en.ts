@@ -175,6 +175,8 @@ export const en = {
   "timeline.detailKey.shared_through_version": "Shared through version",
   "timeline.detailKey.signing_key_name": "Signing key name",
   "timeline.detailKey.signing_key_version": "Signing key version",
+  "timeline.detailKey.source_principal_id": "Source principal ID",
+  "timeline.detailKey.source_principal_kind": "Source principal kind",
   "timeline.detailKey.target_authority_user_id": "Target authority user ID",
   "timeline.detailKey.target_classification": "Target classification",
   "timeline.detailKey.target_user_id": "Target user ID",

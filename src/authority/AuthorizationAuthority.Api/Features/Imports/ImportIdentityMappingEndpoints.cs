@@ -22,7 +22,7 @@ public static class ImportIdentityMappingEndpoints
         mappings.MapPost("/approve", static async Task<Ok<ImportIdentityMappingApproval>> (ApproveImportIdentityMappingRequest request, HttpContext context, ImportIdentityMappingService service, DelegatedUserAssertionValidator validator, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.ApproveAsync(InternalAuthentication.RequireActor(context, validator), request, InternalAuthentication.Correlation(context), cancellationToken).ConfigureAwait(false)))
             .WithName("ApproveImportIdentityMapping")
-            .WithSummary("Phase C17 (step-up): approves a migration import's identity mapping digest. Every target must be available (422 IMPORT_IDENTITY_TARGET_UNAVAILABLE); owner-type targets require an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). Journal ImportIdentityMappingApproved on the audit stream; grants nothing and never advances the authorization revision.");
+            .WithSummary("Phase C17 (step-up): approves a migration import's identity mapping digest. Every target must be available (422 IMPORT_IDENTITY_TARGET_UNAVAILABLE); owner-type targets require an Organization Owner (403 IMPORT_IDENTITY_OWNER_APPROVAL_REQUIRED). The per-claim mapping is persisted, bound to the Authority-published package (422 IMPORT_IDENTITY_PACKAGE_NOT_RECOGNIZED); owner-type is classified by the Authority; a migration TransferOwnership is accepted only for an owner-type entry of it. Journal ImportIdentityMappingApproved on the audit stream; grants nothing and never advances the authorization revision.");
 
         return endpoints;
     }

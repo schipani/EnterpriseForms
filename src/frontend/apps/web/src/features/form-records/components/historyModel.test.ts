@@ -2,7 +2,7 @@ import type { FieldDefinitionResponse, FieldValueResponse } from "@enterprisefor
 import type { FormLayout } from "@enterpriseforms/form-renderer";
 import { resetLanguageSource, setLanguageSource } from "@enterpriseforms/i18n";
 import { describe, expect, it } from "vitest";
-import { actorText, changeText, otherRecordedValues, placedFieldIds } from "./historyModel";
+import { actorText, changeText, importedText, otherRecordedValues, placedFieldIds, type VersionItem } from "./historyModel";
 
 describe("record history presentation (Phase C6 M2)", () => {
   it("renders the change from its changeKind code, activity-log changes with their source, and never invents one", () => {
@@ -61,5 +61,35 @@ describe("record history presentation (Phase C6 M2)", () => {
       { fieldDefinitionId: "f-ref", label: "External reference", value: "0199", retired: false },
       { fieldDefinitionId: "f-old", label: "Old code", value: "X1", retired: true },
     ]);
+  });
+});
+
+describe("imported version provenance (Phase C17, review C17-m13)", () => {
+  const when = (value: string) => `[${value}]`;
+  const item = (provenance: Partial<NonNullable<VersionItem["importedProvenance"]>> | null) =>
+    ({
+      importedProvenance: provenance
+        ? { migrationImportJobId: "j", sourceOrganizationId: "o", sourceContentRevision: 2, sourceActorKind: "User", ...provenance }
+        : null,
+    }) as unknown as VersionItem;
+
+  it("shows the source revision, the original time and the mapped person, and nothing on a native version", () => {
+    expect(importedText(item(null), when)).toBeNull();
+    expect(importedText(item({ sourceAcceptedOn: "2026-12-01T10:00:00Z", mappedActorDisplayName: "Avery Owner" }), when)).toBe(
+      "Imported from a migration package: source version 2, originally saved [2026-12-01T10:00:00Z] by Avery Owner",
+    );
+    expect(importedText(item({ sourceAcceptedOn: null }), when)).toBe("Imported from a migration package: source version 2, originally by a person of the source organization");
+    expect(importedText(item({ sourceActorKind: "Unknown" }), when)).toBe("Imported from a migration package: source version 2, originally by an unknown person");
+  });
+
+  it("renders the provenance in French with a non-breaking space before the colon", () => {
+    setLanguageSource({ getLanguage: () => "fr", subscribe: () => () => undefined });
+    try {
+      expect(importedText(item({ sourceActorKind: "ProtectionMigration" }), when)).toBe(
+        "Importée d'un paquet de migration : version source 2, à l'origine par le système (mise à jour de la protection d'un champ)",
+      );
+    } finally {
+      resetLanguageSource();
+    }
   });
 });
