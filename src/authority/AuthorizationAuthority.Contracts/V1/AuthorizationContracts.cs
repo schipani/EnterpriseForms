@@ -51,6 +51,12 @@ public enum RequestedAction
 
     /// <summary>Phase C14b (§4F <c>organization.localization.manage</c>): SpiceDB <c>organization#manage_organization_localization</c> (organization owners only).</summary>
     ManageOrganizationLocalization,
+
+    /// <summary>Phase C16 (SD-2): SpiceDB <c>organization#view_security_summary</c> (organization owners and system administrators). Counts only.</summary>
+    ViewSecuritySummary,
+
+    /// <summary>Phase C16 (SD-3): SpiceDB <c>organization#view_security_incidents</c> (system administrators and security auditors). Read-only.</summary>
+    ViewSecurityIncidents,
 }
 
 public sealed record ResourceRef(ResourceKind ResourceKind, Guid ResourceId);

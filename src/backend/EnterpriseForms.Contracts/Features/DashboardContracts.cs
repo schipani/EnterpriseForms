@@ -96,6 +96,10 @@ public sealed record SecurityIncidentNoteResponse(Guid SecurityIncidentNoteId, D
 
 public sealed record SecurityIncidentInvestigatorResponse(Guid UserId, string DisplayName);
 
+/// <param name="CanManageIncident">Phase C16 (SD-3): the viewer may change status, investigator and notes (Security Administrator);
+/// Security Auditors read only.</param>
+/// <param name="JournaledDispositions">Phase C16 (SD-1): the Authority-journaled dispositions, newest first; empty when unavailable.</param>
+/// <param name="DispositionHistoryAvailable">False when the Authority could not be read (the triage copy is still shown).</param>
 public sealed record SecurityIncidentDetailResponse(
     SecurityIncidentListItemResponse Incident,
     string DetectionSourceName,
@@ -110,7 +114,10 @@ public sealed record SecurityIncidentDetailResponse(
     IReadOnlyList<AuditEventResponse> AuditTrail,
     IReadOnlyList<SecurityIncidentInvestigatorResponse> AssignableInvestigators,
     string EvidenceStatement,
-    string? EvidenceStatementCode = null);
+    string? EvidenceStatementCode = null,
+    bool CanManageIncident = false,
+    IReadOnlyList<SecurityIncidentDispositionResponse>? JournaledDispositions = null,
+    bool DispositionHistoryAvailable = false);
 
 /// <summary>
 /// Investigation change. Leave a member null to keep it; <c>ClearAssignment</c> removes the investigator. Resolved and

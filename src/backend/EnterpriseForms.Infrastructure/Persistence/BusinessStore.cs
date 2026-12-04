@@ -975,6 +975,44 @@ public sealed class BusinessStore(IDbContextFactory<BusinessDbContext> contextFa
             context.SecurityIncidentNotes.AsNoTracking().Where(n => n.SecurityIncidentId == securityIncidentId)
                 .OrderBy(n => n.NoteCreatedOn).ThenBy(n => n.SecurityIncidentNoteId).ToListAsync(cancellationToken);
 
+        public async Task<List<(Guid CorrelationIdentifier, Guid SecurityIncidentId)>> FindSecurityIncidentsByCorrelationAsync(Guid tenantId, IReadOnlyCollection<Guid> correlationIdentifiers, CancellationToken cancellationToken)
+        {
+            if (correlationIdentifiers.Count == 0)
+            {
+                return [];
+            }
+
+            var ids = correlationIdentifiers.ToList();
+            var rows = await context.SecurityIncidentOccurrences.AsNoTracking().Where(o => o.TenantId == tenantId && ids.Contains(o.RequestCorrelationIdentifier))
+                .Select(o => new { o.RequestCorrelationIdentifier, o.SecurityIncidentId }).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
+            return [.. rows.Select(r => (r.RequestCorrelationIdentifier, r.SecurityIncidentId))];
+        }
+
+        /// <summary>Phase C16 (PG-059): per-state aggregates of one queue, computed in SQL; no job payload, file or record id is read.</summary>
+        public async Task<List<JobQueueTally>> GetJobQueueTalliesAsync(Guid tenantId, string queueName, CancellationToken cancellationToken)
+        {
+            switch (queueName)
+            {
+                case JobQueueNames.Documents:
+                    var documents = await context.DocumentProcessingJobs.AsNoTracking().Where(j => j.TenantId == tenantId).GroupBy(j => j.JobState)
+                        .Select(g => new { State = g.Key, Count = g.Count(), Oldest = g.Min(j => j.JobCreatedOn), Retried = g.Count(j => j.AttemptCount > 1) })
+                        .ToListAsync(cancellationToken).ConfigureAwait(false);
+                    return [.. documents.Select(r => new JobQueueTally(r.State, r.Count, r.Oldest, r.Retried))];
+                case JobQueueNames.Exports:
+                    var exports = await context.ExportJobs.AsNoTracking().Where(j => j.TenantId == tenantId).GroupBy(j => j.ExportJobState)
+                        .Select(g => new { State = g.Key, Count = g.Count(), Oldest = g.Min(j => j.CreatedOn) })
+                        .ToListAsync(cancellationToken).ConfigureAwait(false);
+                    return [.. exports.Select(r => new JobQueueTally(r.State, r.Count, r.Oldest, null))];
+                case JobQueueNames.Imports:
+                    var imports = await context.ImportJobs.AsNoTracking().Where(j => j.TenantId == tenantId).GroupBy(j => j.ImportJobState)
+                        .Select(g => new { State = g.Key, Count = g.Count(), Oldest = g.Min(j => j.CreatedOn) })
+                        .ToListAsync(cancellationToken).ConfigureAwait(false);
+                    return [.. imports.Select(r => new JobQueueTally(r.State, r.Count, r.Oldest, null))];
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(queueName), "unknown job queue");
+            }
+        }
+
         public Task<Domain.Features.Sharing.RecordAccessRequest?> FindAccessRequestAsync(Guid tenantId, Guid recordAccessRequestId, bool lockForUpdate, CancellationToken cancellationToken) =>
             lockForUpdate
                 ? context.RecordAccessRequests.FromSqlInterpolated($"SELECT * FROM record_access_requests WHERE tenant_id = {tenantId} AND record_access_request_id = {recordAccessRequestId} FOR UPDATE").AsTracking().FirstOrDefaultAsync(cancellationToken)

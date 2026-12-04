@@ -1,7 +1,7 @@
 import { useSession } from "@enterpriseforms/app-runtime";
 import { PageHeader, Select, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useState } from "react";
-import { SecurityMonitoringSection } from "../../security-operations";
+import { SecurityMonitoringSection, SecuritySummarySection } from "../../security-operations";
 import { WelcomeDashboardCard } from "../../support";
 import { DashboardAnalytics, usePeriodOptions, type DashboardPeriod } from "../components/DashboardAnalytics";
 import { ActivitySection, FormsSection, RecordsSection, UploadsSection } from "../components/DashboardSections";
@@ -40,7 +40,7 @@ export function DashboardPage() {
           <ActivitySection />
           <FormsSection />
         </div>
-        {session.hasCapability("security.administer") ? <SecurityMonitoringSection /> : null}
+        {session.hasCapability("security.administer") ? <SecurityMonitoringSection /> : session.hasCapability("security.summary.view") ? <SecuritySummarySection /> : null}
       </div>
     </>
   );

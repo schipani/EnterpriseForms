@@ -24,8 +24,11 @@ public static class SearchAccessSchemaCoupling
     /// change the Tier 2 derivation. The digest therefore changed: after the upgrade every existing Tier 2 search-access checkpoint was
     /// derived under another digest, is treated as not ready (fail closed) and is rebuilt; Tier 2 counts as verified again only after a
     /// complete M2 following the rebuild.
+    /// <para>Upgrade note (Phase C16, SD-2/SD-3): the organization gained <c>view_security_summary</c> and
+    /// <c>view_security_incidents</c>, which do not change the Tier 2 derivation; the digest changed with the same consequence (existing
+    /// Tier 2 checkpoints are not ready and are rebuilt, verified again only after a complete M2).</para>
     /// </remarks>
-    public const string MirroredSchemaSha256Hex = "e9559f3cfb508aacb821d66ed6d80cf9f7163be9c74da2cf6c8be6f2955ad358";
+    public const string MirroredSchemaSha256Hex = "2f9cbf44404a3326068c1546fdb775c967af2ef1c4ed0dff7a52ea16748036ed";
 
     public static byte[] MirroredSchemaDigest { get; } = Convert.FromHexString(MirroredSchemaSha256Hex);
 

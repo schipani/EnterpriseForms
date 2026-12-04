@@ -23,6 +23,10 @@ export const ENDPOINTS = {
   "security.updateIncident": { method: "PATCH", path: "/api/v1/security/incidents/{securityIncidentId}" },
   "security.addIncidentNote": { method: "POST", path: "/api/v1/security/incidents/{securityIncidentId}/notes" },
   "security.overview": { method: "GET", path: "/api/v1/security/overview/{section}" },
+  // Phase C16 (SD-1, SD-2, PG-059)
+  "security.summary": { method: "GET", path: "/api/v1/security/summary" },
+  "security.journalIncidents": { method: "GET", path: "/api/v1/security/incidents/journal" },
+  "security.jobQueue": { method: "GET", path: "/api/v1/security/operations/{queue}" },
   "audit.mine": { method: "GET", path: "/api/v1/my-activity" },
   "audit.record": { method: "GET", path: "/api/v1/form-records/{formRecordId}/activity" },
   "audit.events": { method: "GET", path: "/api/v1/security/audit-events" },

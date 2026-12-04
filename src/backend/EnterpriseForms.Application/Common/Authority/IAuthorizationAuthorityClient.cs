@@ -48,6 +48,12 @@ public enum ProtectedAction
 
     /// <summary>Phase C14b (§4F <c>organization.localization.manage</c>): Authority <c>manage_organization_localization</c> (organization owners).</summary>
     ManageOrganizationLocalization,
+
+    /// <summary>Phase C16 (SD-2): Authority <c>view_security_summary</c> (organization owners and Security Administrators). Counts only.</summary>
+    ViewSecuritySummary,
+
+    /// <summary>Phase C16 (SD-3): Authority <c>view_security_incidents</c> (Security Administrators and Security Auditors). Read-only.</summary>
+    ViewSecurityIncidents,
 }
 
 public enum SecurityCommandKind
@@ -486,7 +492,11 @@ public interface ISecurityCommandTimelineAuthority
 public sealed record SecurityOverviewQuery(Guid OrganizationId, Guid CorrelationId);
 
 public sealed record AuthoritySecurityOverview(Guid OrganizationId, string Section, string AuthorizationBasis, DateTimeOffset ComputedOn,
-    AuthorityOverviewGate? Gate, AuthorityOverviewCommands? Commands, AuthorityOverviewArchive? Archive, Guid CorrelationId);
+    AuthorityOverviewGate? Gate, AuthorityOverviewCommands? Commands, AuthorityOverviewArchive? Archive, Guid CorrelationId, AuthorityOverviewTrust? Trust = null);
+
+/// <summary>Phase C16 (PG-057): signing provider, key versions and integrity-failure counts. No key material, key name or record id.</summary>
+public sealed record AuthorityOverviewTrust(string? SigningProviderName, int? CurrentSigningKeyVersion, int? MinimumVerificationKeyVersion, bool? KeyUsagePaused,
+    int QuarantinedRecordCount, int IntegrityIncidentCount, DateTimeOffset? LatestIntegrityIncidentOn, string TrustStatement);
 
 public sealed record AuthorityOverviewGate(long AuthorizationRevision, long ProjectionAppliedRevision, long ContentIntegrityRevision, string GateState, bool IntegrityQuarantined);
 
@@ -522,6 +532,40 @@ public interface ISecurityOverviewAuthority
     Task<AuthoritySecurityOverview> ReadSecurityOverviewAsync(DelegatedUserContext user, string section, SecurityOverviewQuery query, CancellationToken cancellationToken);
 
     Task<AuthoritySecurityCoverage> ReadProtectionCoverageAsync(DelegatedUserContext user, SecurityOverviewQuery query, CancellationToken cancellationToken);
+}
+
+// ---- Phase C16 (SD-1): journal-sourced integrity incidents and journaled incident dispositions (mirrors IntegrityIncidentContracts) ----
+
+public sealed record IntegrityIncidentQuery(Guid OrganizationId, int PageSize, long? BeforeStreamRevision, Guid CorrelationId);
+
+public sealed record AuthorityIntegrityIncident(Guid FormRecordId, long CommittedContentRevision, string FailureReasonCode, string ObserverKind, Guid? ObservedByUserId, string? ObservedByWorkloadName,
+    Guid? CorrelationId, string JournalStreamName, long JournalStreamRevision, string JournalEntryDigestHex, string ArchiveDeliveryState, DateTimeOffset JournalCreatedOn);
+
+public sealed record AuthorityIntegrityIncidentPage(Guid OrganizationId, List<AuthorityIntegrityIncident> Items, long? NextBeforeStreamRevision, int TotalIncidentCount, long ContentIntegrityRevision, Guid CorrelationId);
+
+public sealed record IncidentDispositionCommand(Guid OrganizationId, Guid SecurityIncidentId, string IncidentStatusName, Guid? AssignedToUserId, string? ResolutionExplanationDigestHex, long IncidentRevision, Guid CorrelationId);
+
+public sealed record AuthorityIncidentDispositionRecorded(Guid OrganizationId, Guid SecurityIncidentId, long JournalStreamRevision, string JournalEntryDigestHex, Guid CorrelationId);
+
+public sealed record IncidentDispositionQuery(Guid OrganizationId, Guid SecurityIncidentId, Guid CorrelationId);
+
+public sealed record AuthorityIncidentDisposition(long JournalStreamRevision, DateTimeOffset RecordedOn, string IncidentStatusName, Guid? AssignedToUserId, bool ResolutionExplanationDigestPresent,
+    string? ResolutionExplanationDigestHex, long IncidentRevision, Guid ActorUserId, string JournalEntryDigestHex, string ArchiveDeliveryState);
+
+public sealed record AuthorityIncidentDispositionHistory(Guid OrganizationId, Guid SecurityIncidentId, List<AuthorityIncidentDisposition> Items, Guid CorrelationId);
+
+/// <summary>
+/// Phase C16 (SD-1): the Authority's integrity-incident journal (read: view_security_incidents) and the journaled investigation
+/// dispositions (record: administer_security). Narrow port used only by SecurityOperations. Any refusal or failure is an
+/// AuthorityClientException.
+/// </summary>
+public interface IIntegrityIncidentAuthority
+{
+    Task<AuthorityIntegrityIncidentPage> QueryIntegrityIncidentsAsync(DelegatedUserContext user, IntegrityIncidentQuery query, CancellationToken cancellationToken);
+
+    Task<AuthorityIncidentDispositionRecorded> RecordIncidentDispositionAsync(DelegatedUserContext user, IncidentDispositionCommand command, CancellationToken cancellationToken);
+
+    Task<AuthorityIncidentDispositionHistory> QueryIncidentDispositionsAsync(DelegatedUserContext user, IncidentDispositionQuery query, CancellationToken cancellationToken);
 }
 
 /// <summary>Owner message 7: the Authority's Security Administrator roster (narrow port; used by Organizations, and read-only by SecurityOperations to list and validate incident investigators).</summary>

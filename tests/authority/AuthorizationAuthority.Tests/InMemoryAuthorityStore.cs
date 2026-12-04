@@ -491,9 +491,29 @@ internal sealed class InMemoryAuthorityStore : IAuthorityStore
         }
     }
 
-    private class Scope(InMemoryAuthorityStore s, bool readOnly = false) : IAuthorityScope, ISecurityOverviewScope
+    private class Scope(InMemoryAuthorityStore s, bool readOnly = false) : IAuthorityScope, ISecurityOverviewScope, IIntegrityIncidentScope
     {
         protected InMemoryAuthorityStore Store => s;
+
+        // Phase C16 (SD-1, PG-057): the same filters, order and limits as the PostgreSQL store.
+        public Task<List<SecurityJournalEntry>> GetJournalEntriesOfKindAsync(Guid organizationId, string streamName, string eventKind, long? beforeStreamRevision, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(s.Journal.Where(e => e.OrganizationId == organizationId && e.JournalStreamName == streamName && e.JournalEventKind == eventKind
+                    && (beforeStreamRevision is null || e.JournalStreamRevision < beforeStreamRevision))
+                .OrderByDescending(e => e.JournalStreamRevision).Take(limit).ToList());
+
+        public Task<JournalKindTally> CountJournalEntriesOfKindAsync(Guid organizationId, string streamName, string eventKind, CancellationToken cancellationToken)
+        {
+            var rows = s.Journal.Where(e => e.OrganizationId == organizationId && e.JournalStreamName == streamName && e.JournalEventKind == eventKind).ToList();
+            return Task.FromResult(new JournalKindTally(rows.Count, rows.Count == 0 ? null : rows.Max(e => e.JournalCreatedOn)));
+        }
+
+        public Task<List<SecurityJournalEntry>> GetIncidentDispositionEntriesAsync(Guid organizationId, string eventKind, Guid securityIncidentId, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult(s.Journal.Where(e => e.OrganizationId == organizationId && e.JournalStreamName == JournalStreamNames.Audit && e.JournalEventKind == eventKind
+                    && e.JournalEventBodyJson.Contains(securityIncidentId.ToString("D"), StringComparison.Ordinal))
+                .OrderByDescending(e => e.JournalStreamRevision).Take(limit).ToList());
+
+        public Task<int> CountQuarantinedContentHeadsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(s.Heads.Count(h => h.OrganizationId == organizationId && h.ContentHeadQuarantined));
 
         // C8 M4-4 (AC-8.4): the same aggregates as the PostgreSQL store, over the in-memory lists.
         public Task<List<CommandStateTally>> CountCommandsByStateAsync(Guid organizationId, IReadOnlyCollection<string> states, CancellationToken cancellationToken) =>

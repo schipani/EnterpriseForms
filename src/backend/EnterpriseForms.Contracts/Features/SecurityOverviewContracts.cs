@@ -14,7 +14,22 @@ public sealed record SecurityOverviewSectionResponse(
     SecurityOverviewGateResponse? Gate,
     SecurityOverviewCommandsResponse? Commands,
     SecurityOverviewArchiveResponse? Archive,
-    SecurityCoverageResponse? Coverage);
+    SecurityCoverageResponse? Coverage,
+    SecurityOverviewTrustResponse? Trust = null);
+
+/// <summary>
+/// Phase C16 (PG-057 Authority consistency and trust health): the organization's integrity-signing provider and key versions, and
+/// counts of quarantined records and journaled integrity failures. No key material, key name, record id or journal body.
+/// </summary>
+public sealed record SecurityOverviewTrustResponse(
+    string? SigningProviderName,
+    int? CurrentSigningKeyVersion,
+    int? MinimumVerificationKeyVersion,
+    bool? KeyUsagePaused,
+    int QuarantinedRecordCount,
+    int IntegrityIncidentCount,
+    DateTimeOffset? LatestIntegrityIncidentOn,
+    string TrustStatement);
 
 /// <param name="GateState">Ready, AwaitingProjection, AwaitingArchive or Quarantined.</param>
 public sealed record SecurityOverviewGateResponse(long AuthorizationRevision, long ProjectionAppliedRevision, long ContentIntegrityRevision, string GateState, bool IntegrityQuarantined);
