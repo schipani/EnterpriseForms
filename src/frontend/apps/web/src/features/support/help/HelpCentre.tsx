@@ -22,20 +22,29 @@ const LIST_SECTIONS: ReadonlyArray<{ key: SectionKey; ordered: boolean }> = [
  * Searchable help for one product release. All text is plain text from the versioned content modules; nothing here reads
  * organization data, so the same component serves the signed-in page and the public page (Phase C18, PG-011).
  */
-export function HelpCentre({ basePath, extra }: { basePath: "/app/help" | "/help"; extra?: React.ReactNode }) {
+export function HelpCentre({ basePath, extra, notice }: { basePath: "/app/help" | "/help"; extra?: React.ReactNode; notice?: React.ReactNode }) {
   const t = useText();
   const language = useRenderedLanguage() === "fr" ? "fr" : "en";
   const search = useSearch({ strict: false }) as { article?: string; release?: string };
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
+  const returnFocus = useRef<string | null>(null);
   const set = releaseSet(search.release);
   const areas = useMemo(() => areasFor(set, language), [set, language]);
   const hits = useMemo(() => searchHelp(areas, query), [areas, query]);
   const open = search.article ? areas.flatMap((area) => area.articles.map((article) => ({ area, article }))).find((entry) => entry.article.id === search.article) : undefined;
+  // Back to the contents: put the focus on the link of the article just closed, so keyboard and screen-reader users keep their place.
+  useEffect(() => {
+    if (!open && returnFocus.current) {
+      document.getElementById(`help-link-${returnFocus.current}`)?.focus();
+      returnFocus.current = null;
+    }
+  }, [open]);
   const select = (next: { article?: string; release?: string }) => void navigate({ to: basePath, search: next as never });
   return (
     <>
       <PageHeader title={t("support.help.pageTitle")} lead={t("support.help.lead")} />
+      {notice}
       {HELP_RELEASES.length > 1 || set.release !== PRODUCT_RELEASE ? (
         <div className="mb-4 max-w-sm">
           <Select
@@ -51,7 +60,11 @@ export function HelpCentre({ basePath, extra }: { basePath: "/app/help" | "/help
       ) : null}
       {search.article && !open ? <StatusMessage tone="warning" title={t("support.help.articleNotFound")} /> : null}
       {open ? (
-        <ArticleView area={open.area} article={open.article} backTo={() => select(set.release === PRODUCT_RELEASE ? {} : { release: set.release })} />
+        <ArticleView area={open.area} article={open.article} backTo={() => {
+            returnFocus.current = open.article.id;
+            select(set.release === PRODUCT_RELEASE ? {} : { release: set.release });
+          }}
+        />
       ) : (
         <div className="flex flex-col gap-4">
           <Card>
@@ -64,8 +77,8 @@ export function HelpCentre({ basePath, extra }: { basePath: "/app/help" | "/help
               </div>
             ) : null}
             {query.trim() ? (
-              <div aria-live="polite">
-                <p className="text-sm text-muted">{hits.length === 0 ? t("support.help.noResults") : t("support.help.results", { count: hits.length })}</p>
+              <div>
+                <p role="status" className="text-sm text-muted">{hits.length === 0 ? t("support.help.noResults") : t("support.help.results", { count: hits.length })}</p>
                 <ul className="mt-2 flex flex-col gap-2">
                   {hits.map(({ area, article }) => (
                     <li key={`${area.id}/${article.id}`}>
@@ -81,7 +94,7 @@ export function HelpCentre({ basePath, extra }: { basePath: "/app/help" | "/help
           </Card>
           <nav aria-label={t("support.help.contentsNav")} className="grid gap-4 md:grid-cols-2">
             {areas.map((area) => (
-              <Card key={area.id} title={area.heading} as="section" aria-label={t("support.help.areaArticles", { area: area.heading })}>
+              <Card key={area.id} title={area.heading}>
                 <ul className="flex flex-col gap-3">
                   {area.articles.map((article) => (
                     <li key={article.id}>
@@ -102,7 +115,7 @@ export function HelpCentre({ basePath, extra }: { basePath: "/app/help" | "/help
 
 function ArticleLink({ basePath, release, article }: { basePath: "/app/help" | "/help"; release: string; article: HelpArticle }) {
   return (
-    <Link to={basePath} search={{ article: article.id, ...(release === PRODUCT_RELEASE ? {} : { release }) } as never} className="font-medium underline underline-offset-4">
+    <Link id={`help-link-${article.id}`} to={basePath} search={{ article: article.id, ...(release === PRODUCT_RELEASE ? {} : { release }) } as never} className="font-medium underline underline-offset-4">
       {article.heading}
     </Link>
   );

@@ -28,7 +28,7 @@ export const search: HelpArea = {
       dependencies: ["Protected fields are encrypted for privacy and cannot be searched, so free text and documents are not searchable by default.", "Your own access limits every result."],
       steps: ["On My Records choose the form.", "Open Advanced Search, add a condition: pick a field, a condition and a value.", "Add more conditions if needed. All of them must match.", "Choose Search records."],
       outcomes: ["You see matching records you may access, or a clear message that the search could not be completed."],
-      guidance: ["Search by a reference or a date range where you can: they are usually approved for searching."],
+      guidance: ["Ask which fields your organization has approved; Advanced Search lists them."],
       refusals: ["A search that cannot be checked as complete is never shown as a partial list. You see an explanation instead, and an empty list always means nothing matched.", "A search that would match more records than can be returned asks you to narrow it.", "Advanced Search may be switched off in your organization until it can give complete answers."],
       keywords: ["advanced", "conditions", "encrypted", "not searchable", "approved fields"],
     },

@@ -1,7 +1,7 @@
-import { PRODUCT_RELEASE } from "@enterpriseforms/app-runtime";
+import { PRODUCT_RELEASE, useSession } from "@enterpriseforms/app-runtime";
 import { useRenderedLanguage } from "@enterpriseforms/i18n";
 import { Button, Card, StatusMessage, buttonClass } from "@enterpriseforms/ui";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useText } from "../i18n";
 import { HelpCentre } from "./HelpCentre";
@@ -15,18 +15,23 @@ export function HelpPage() {
 /** The public Help Centre, reachable before sign-in. It serves the same static articles and reads no organization data. */
 export function PublicHelpPage() {
   const t = useText();
+  const session = useSession();
   return (
-    <>
-      <div className="mb-4">
-        <StatusMessage tone="info" title={t("support.help.publicNote")} announce={false} />
-        <p className="mt-2">
-          <Link to="/login" className="underline underline-offset-4">
-            {t("support.help.signInLink")}
-          </Link>
-        </p>
-      </div>
-      <HelpCentre basePath="/help" />
-    </>
+    <HelpCentre
+      basePath="/help"
+      notice={
+        <div className="mb-4">
+          <StatusMessage tone="info" title={t("support.help.publicNote")} announce={false} />
+          {session.status === "authenticated" ? null : (
+            <p className="mt-2">
+              <Link to="/login" className="underline underline-offset-4">
+                {t("support.help.signInLink")}
+              </Link>
+            </p>
+          )}
+        </div>
+      }
+    />
   );
 }
 
@@ -45,7 +50,6 @@ export function PublicHelpLink() {
 function SupportSections() {
   const t = useText();
   const language = useRenderedLanguage();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [report, setReport] = useState<string | null>(null);
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const keyRows: Array<[string, string]> = [
@@ -59,8 +63,8 @@ function SupportSections() {
     setCopy("idle");
     setReport(
       buildSupportReport(
-        { release: PRODUCT_RELEASE, pathname, userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent, language, diagnosticsId: diagnosticsId(), generatedAt: new Date().toISOString() },
-        { release: t("support.help.report.release"), page: t("support.help.report.page"), browser: t("support.help.report.browser"), language: t("support.help.report.language"), diagnostics: t("support.help.report.diagnostics"), generated: t("support.help.report.generated") },
+        { release: PRODUCT_RELEASE, userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent, language, diagnosticsId: diagnosticsId(), generatedAt: new Date().toISOString() },
+        { release: t("support.help.report.release"), browser: t("support.help.report.browser"), language: t("support.help.report.language"), diagnostics: t("support.help.report.diagnostics"), generated: t("support.help.report.generated"), separator: t("support.help.report.separator") },
       ),
     );
   };

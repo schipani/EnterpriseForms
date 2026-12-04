@@ -9,15 +9,16 @@ const setLanguage = (next: string) => {
   setLanguageSource({ getLanguage: () => next, subscribe: () => () => undefined });
 };
 
+let sessionStatus = "anonymous";
+vi.mock("@enterpriseforms/app-runtime", async (importOriginal) => ({ ...(await importOriginal<typeof import("@enterpriseforms/app-runtime")>()), useSession: () => ({ status: sessionStatus }) }));
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, className, search, to }: { children: ReactNode; className?: string; search?: { article?: string }; to: string }) => (
-    <a className={className} href={`${to}${search?.article ? `?article=${search.article}` : ""}`}>
+  Link: ({ children, className, id, search, to }: { children: ReactNode; className?: string; id?: string; search?: { article?: string }; to: string }) => (
+    <a id={id} className={className} href={`${to}${search?.article ? `?article=${search.article}` : ""}`}>
       {children}
     </a>
   ),
   useSearch: () => currentSearch,
   useNavigate: () => navigate,
-  useRouterState: ({ select }: { select: (state: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: "/app/records/0199a2b3-c4d5-7e6f-8123-456789abcdef" } }),
 }));
 
 const { HelpPage, PublicHelpPage } = await import("./HelpPages");
@@ -27,6 +28,7 @@ describe("Help Centre pages (C18)", () => {
     currentSearch = {};
     setLanguage("en");
     navigate.mockReset();
+    sessionStatus = "anonymous";
   });
 
   afterEach(() => resetLanguageSource());
@@ -82,14 +84,31 @@ describe("Help Centre pages (C18)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Prepare the report" }));
     const report = (screen.getByLabelText("Support report") as HTMLTextAreaElement).value;
     expect(report).toContain("Release: 2026.12");
-    expect(report).toContain("Page: /app/records/:id");
-    expect(report).not.toMatch(/0199a2b3/);
+    expect(report.split("\n")).toHaveLength(5);
+    expect(report).not.toMatch(/Page|app\/records/);
     expect(screen.getByRole("button", { name: "Copy the report" })).toBeTruthy();
+  });
+
+  it("back to the contents puts the focus on the closed article's link", () => {
+    currentSearch = { article: "share-record" };
+    const view = render(<HelpPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Back to the contents" }));
+    currentSearch = {};
+    view.rerender(<HelpPage />);
+    expect(document.activeElement).toBe(document.getElementById("help-link-share-record"));
+  });
+
+  it("a signed-in reader of the public page is not offered a sign-in link", () => {
+    sessionStatus = "authenticated";
+    render(<PublicHelpPage />);
+    expect(screen.queryByRole("link", { name: "Back to sign-in" })).toBeNull();
   });
 
   it("the public page serves the same articles without the support sections and offers a way back to sign-in", () => {
     render(<PublicHelpPage />);
     expect(screen.getByRole("link", { name: "Back to sign-in" }).getAttribute("href")).toBe("/login");
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.compareDocumentPosition(screen.getByText(/general guides/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Prepare the report" })).toBeNull();
     const nav = screen.getByRole("navigation", { name: "Help contents by area" });
     expect(within(nav).getAllByRole("link").length).toBeGreaterThanOrEqual(20);

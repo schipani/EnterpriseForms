@@ -11,7 +11,7 @@ export const administration: HelpArea = {
       heading: "People and teams",
       summary: "See who is in your organization, and group people into teams for ownership and access.",
       purpose: "Teams let a record or a form belong to a group instead of one person, so access does not depend on who is away.",
-      prerequisites: ["Everyone can see the people directory. Creating teams and changing membership needs the matching permission."],
+      prerequisites: ["You are an organization owner or a security administrator. Creating teams and changing membership needs the matching permission."],
       dependencies: ["A team's members get the access the team has. Leaving the team ends that access on their next request, but not access they were given directly."],
       steps: ["Open Organization, then Teams.", "Create a team and give it a name.", "Add people to it from the team's page, or remove them."],
       outcomes: ["Records owned by or shared with the team are available to its members."],

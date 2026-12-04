@@ -26,11 +26,11 @@ export const records: HelpArea = {
       purpose: "A record moves from draft to submitted and can be archived. Its history lists every saved version, so you can see what changed and who changed it.",
       prerequisites: ["You must own the record to submit, archive, unarchive or reopen it."],
       dependencies: ["A submitted or archived record is read-only for everyone.", "The history shows only what you are allowed to see."],
-      steps: ["To finish a record, choose Submit. To put it away, choose Archive.", "To change it again, reopen a submitted record with a reason, or unarchive an archived one.", "Open History to see versions. Choose two to compare them, or choose Restore on an earlier one while the record is a draft."],
+      steps: ["To finish a record, choose Submit. To put it away, choose Archive.", "To change it again, reopen a submitted record with a reason, or unarchive an archived one.", "Open History to see the saved versions. Open a version to view it; while the record is a draft, choose Restore this version to see how it differs from the current record and restore it."],
       outcomes: ["Restoring creates a new version with the earlier values. Every earlier version, including the one you replaced, stays in the history."],
       guidance: ["Submit when no more changes are expected. Archive when the record should leave your working list but be kept."],
       refusals: ["A submitted or archived record cannot be edited; reopen or unarchive it first.", "A version that cannot be checked is not shown and cannot be restored; the record is held for review.", "A version cannot be restored if its values would no longer pass the current form's rules."],
-      keywords: ["submit", "archive", "reopen", "unarchive", "history", "restore version", "compare"],
+      keywords: ["submit", "archive", "reopen", "unarchive", "history", "restore version"],
     },
   ],
 };

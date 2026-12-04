@@ -13,7 +13,7 @@ export const security: HelpArea = {
       purpose: "Security home summarizes whether protection is working: access decisions, security changes still being applied, delivery of audit records and how much stored information is encrypted.",
       prerequisites: ["You are a security administrator or have been given audit viewing."],
       dependencies: ["It shows the state of your organization only.", "Incidents are problems the application noticed while serving people, such as a record that failed a check."],
-      steps: ["Open Security home from the main menu.", "Open Security incidents to see each incident, its history and notes.", "Add investigation notes, and explain the resolution before you close an incident."],
+      steps: ["Open Security home from the main menu.", "Security administrators: open Security incidents to see each incident, its history and notes.", "Add investigation notes, and explain the resolution before you close an incident."],
       outcomes: ["Each incident keeps its history and who dealt with it."],
       guidance: ["Look first at anything marked unresolved."],
       refusals: ["Pages and actions are shown only to the roles that need them. Opening one without the role shows a notice that you are not authorized.", "An incident cannot be closed without a resolution note."],
