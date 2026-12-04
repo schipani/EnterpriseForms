@@ -21,6 +21,6 @@ export interface OffboardingStageInputs {
 }
 
 /** Stages that need two different operators (the Authority enforces it; the screen only explains it). */
-export const TWO_PERSON_STAGES = new Set(["Approve", "Freeze", "Revoke", "AuthorizeDisposition", "Complete"]);
+export const TWO_PERSON_STAGES = new Set(["Approve", "Freeze", "Export", "Revoke", "AuthorizeDisposition", "Complete"]);
 
 export const OFFBOARDING_STATUS_FILTERS = ["All", "Requested", "Verified", "Approved", "Frozen", "Exported", "HoldsEvaluated", "Revoked", "Disposed", "Retained", "Completed", "Paused", "Failed", "Withdrawn", "Cancelled"] as const;

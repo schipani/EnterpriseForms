@@ -73,6 +73,13 @@ public sealed partial class ExportAuthorizationService
             throw GrantRequired();
         }
 
+        // C17 review C17-B1: the requester must still hold manage_configuration and the approver an approver role (checked before anything is
+        // resolved or staged; again at execution under the organization lock).
+        if (mode != ExportResolveModes.Preview && !await GovernanceHoldersCurrentAsync(scope, state, grant!, grant!.ExecutedExportAuthorizationId, organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false))
+        {
+            throw GrantRequired();
+        }
+
         var pin = await verifier.PinAsync(scope, state, organizationLocked: false, correlationId, cancellationToken).ConfigureAwait(false);
         var parentEdges = (await scope.GetActiveEdgesAsync(organizationId, cancellationToken).ConfigureAwait(false))
             .Where(e => e.ResourceTypeName == ResourceTypeNames.FormRecord && e.RelationshipName == "parent" && e.SubjectTypeName == ResourceTypeNames.FormRecord && e.RemovedBySecurityCommandId is null)
