@@ -391,6 +391,9 @@ function MobileMenu({ items, visibleOnWideScreens, ref }: { items: Array<{ to: s
               <DropdownMenu.Item className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: "/app/jobs" })}>
                 {t("shell.menu.jobs")}
               </DropdownMenu.Item>
+              <DropdownMenu.Item className={`${menuItemClass} min-h-11`} onSelect={() => void navigate({ to: "/app/help" })}>
+                {t("shell.menu.help")}
+              </DropdownMenu.Item>
             </div>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -438,6 +441,9 @@ function UserMenu() {
           {/* Phase C12: PG-026, the person's own exports and uploads. */}
           <DropdownMenu.Item className={menuItemClass} onSelect={() => void navigate({ to: "/app/jobs" })}>
             {t("shell.menu.jobs")}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={menuItemClass} onSelect={() => void navigate({ to: "/app/help" })}>
+            {t("shell.menu.help")}
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 h-px bg-line" />
           <DropdownMenu.Item className={menuItemClass} onSelect={signOut}>

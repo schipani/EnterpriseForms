@@ -146,7 +146,7 @@ describe("AppShellLayout header", () => {
     const user = userEvent.setup();
     await user.click(within(compactBar()).getByRole("button", { name: "Main menu" }));
     const items = (await screen.findAllByRole("menuitem")).map((i) => i.textContent);
-    expect(items).toEqual(["Dashboard", "Forms", "Uploads", "My activity", "Organization", "Security home", "Security incidents", "My Profile", "Preferences", "My jobs"]); // C8 M4-4: Security home for either role
+    expect(items).toEqual(["Dashboard", "Forms", "Uploads", "My activity", "Organization", "Security home", "Security incidents", "My Profile", "Preferences", "My jobs", "Help"]); // C8 M4-4: Security home for either role
     expect(items).not.toContain("My Records"); // records.discover is not held
     await user.click(screen.getByRole("menuitem", { name: "Organization" }));
     expect(navigate).toHaveBeenCalledWith({ to: "/app/organization" });
@@ -189,7 +189,7 @@ describe("AppShellLayout header", () => {
     // 320x256 CSS px viewport (400% zoom) a menu taller than the space below its trigger scrolls instead of running off the screen.
     expect(menu.className).toContain("max-h-[var(--radix-dropdown-menu-content-available-height)]");
     expect(menu.className).toContain("overflow-y-auto");
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["My Profile", "Preferences", "My jobs", "Sign out"]);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["My Profile", "Preferences", "My jobs", "Help", "Sign out"]);
     // Keyboard: End moves to the last item (Sign out) and Enter chooses it; focus management is Radix's own.
     await user.keyboard("{End}");
     expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toHaveFocus();
