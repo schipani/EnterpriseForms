@@ -1,6 +1,6 @@
 import { detailLangProps, presentError } from "@enterpriseforms/app-runtime";
 import { Button, StatusMessage } from "@enterpriseforms/ui";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { createContext, useContext, type ComponentType, type ReactNode } from "react";
 import { useText } from "../i18n";
 import { isDegradedFailure } from "../routeSearch";
@@ -46,14 +46,21 @@ function DefaultErrorPanel({ error, onRetry, retryLabel }: { error: unknown; onR
     <StatusMessage tone={tone} title={presented.title} actions={actions}>
       {presented.kind === "access-denied" ? <p>{t("support.error.accessDenied")}</p> : presented.detail ? <p {...detailLangProps(presented)}>{presented.detail}</p> : null}
       {/* PG-062: an outage, quarantine or catching-up Authority is explained on its own page; only the code and correlation id travel. */}
-      {isDegradedFailure(presented) ? (
-        <p className="mt-1 text-sm">
-          <Link to="/app/unavailable" search={{ code: presented.code, ...(presented.correlationId ? { correlation: presented.correlationId } : {}) }} className="underline underline-offset-4">
-            {t("support.error.whatThisMeans")}
-          </Link>
-        </p>
-      ) : null}
+      {isDegradedFailure(presented) ? <WhatThisMeansLink code={presented.code} correlationId={presented.correlationId} /> : null}
       <p className="mt-1 text-xs">{presented.correlationId ? t("support.error.codeWithCorrelation", { code: presented.code, correlationId: presented.correlationId }) : t("support.error.code", { code: presented.code })}</p>
     </StatusMessage>
   );
+}
+
+/** The explanation link needs the router; a component rendered without one (an isolated test) simply omits it. */
+function WhatThisMeansLink({ code, correlationId }: { code: string; correlationId: string | undefined }) {
+  const t = useText();
+  const router = useRouter({ warn: false });
+  return router ? (
+    <p className="mt-1 text-sm">
+      <Link to="/app/unavailable" search={{ code, ...(correlationId ? { correlation: correlationId } : {}) }} className="underline underline-offset-4">
+        {t("support.error.whatThisMeans")}
+      </Link>
+    </p>
+  ) : null;
 }
