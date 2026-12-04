@@ -1,4 +1,5 @@
 import { Outlet, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, type RouterHistory } from "@tanstack/react-router";
+import { parseHelpSearch } from "../features/support/help/routeSearch";
 import { parseNewExportSearch } from "../features/exports/routeSearch";
 import { parseImportCenterSearch } from "../features/imports/routeSearch";
 import { parseRecordsSearch, parseRecordTabSearch } from "../features/form-records/routeSearch";
@@ -17,6 +18,8 @@ const rootRoute = createRootRoute({
   notFoundComponent: lazyRouteComponent(() => import("../features/support"), "NotFoundPage"),
 });
 
+// Phase C18 (PG-011): the Help Centre; the public route serves the same static articles without a session.
+const publicHelpRoute = createRoute({ getParentRoute: () => rootRoute, path: "/help", component: lazyRouteComponent(() => import("../features/support"), "PublicHelpPage"), validateSearch: parseHelpSearch });
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: LandingRedirect });
 const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: "/login", component: lazyRouteComponent(() => import("../features/identity"), "LoginPage") });
 
@@ -48,6 +51,7 @@ const memberReassignRoute = createRoute({ getParentRoute: () => appRoute, path: 
 // C11 (WP-0 Sections 3.1-3.5): PG-065 access requests (sharing), PG-009 notifications and tasks, PG-004 welcome (support).
 const accessRequestsRoute = createRoute({ getParentRoute: () => appRoute, path: "/access-requests", component: lazyRouteComponent(() => import("../features/sharing"), "AccessRequestsPage") });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: "/notifications", component: lazyRouteComponent(() => import("../features/support"), "NotificationsPage") });
+const helpRoute = createRoute({ getParentRoute: () => appRoute, path: "/help", component: lazyRouteComponent(() => import("../features/support"), "HelpPage"), validateSearch: parseHelpSearch });
 const welcomeRoute = createRoute({ getParentRoute: () => appRoute, path: "/welcome", component: lazyRouteComponent(() => import("../features/support"), "WelcomePage") });
 const myAccessRoute = createRoute({ getParentRoute: () => appRoute, path: "/me/access", component: lazyRouteComponent(() => import("../features/sharing"), "MyAccessPage") });
 const newChildRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/related/$formRelationshipDefinitionId/new", component: lazyRouteComponent(() => import("../features/related-forms"), "NewChildRecordPage") });
@@ -113,7 +117,8 @@ const noPermissionRoute = createRoute({ getParentRoute: () => appRoute, path: "/
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
-  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, memberReassignRoute, newChildRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
+  publicHelpRoute,
+  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {

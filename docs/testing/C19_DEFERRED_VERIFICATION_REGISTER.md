@@ -34,6 +34,9 @@ end-to-end smoke; hosted CI is the integration gate. Comprehensive verification 
 | C19-V-13 | C15 | V1 and indexed search over mixed locked/unlocked records; export preview refusal for a scope containing a locked record; locked child in a parent's related list | C15 |
 | C19-V-14 | C15 | Migration and guard triggers of the three Authority challenge tables on a long-lived database; ancestor edge query performance at PB-09 volumes | C15 |
 | C19-V-15 | G21-F-01 | Playwright `form-version-behavior.spec.ts` and `form-version-acceptance.spec.ts` with the owner persona; Stage B version-behaviour classes | PR #116 |
+| C19-V-16 | C18 | Playwright + axe of `/help` and `/app/help` at 320/768/1440 px and 200 %/400 % zoom; public `/help` reachable without a session in a real browser | C18 |
+| C19-V-17 | C18 | NVDA/VoiceOver pass over the help contents, search and article view; bilingual visual check of the Help pages and the new account-menu item (full header and compact bar) | C18 |
+| C19-V-18 | C18 | Help content accuracy review against the running integrated release (permission wording, upload limits text, Advanced Search availability); exclusion-rule content review recorded per article | C18 |
 
 ## Deferred implementation recorded at the same time (not verification; listed so nothing is lost)
 

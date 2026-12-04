@@ -3,7 +3,7 @@ import { Button, Card, LoadingBlock, PageHeader, StatusMessage } from "@enterpri
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { ErrorPanel } from "../../support";
+import { ErrorPanel, PublicHelpLink } from "../../support";
 import { roleLabel } from "../components/MemberTable";
 import { useText } from "../i18n";
 
@@ -70,6 +70,7 @@ export function LoginPage() {
           </ul>
         </Card>
       )}
+      <PublicHelpLink />
     </div>
   );
 }

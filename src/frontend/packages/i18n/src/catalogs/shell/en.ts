@@ -23,6 +23,7 @@ export const en = {
   "shell.menu.profile": "My Profile",
   "shell.menu.preferences": "Preferences",
   "shell.menu.jobs": "My jobs",
+  "shell.menu.help": "Help",
   "shell.menu.signOut": "Sign out",
   "shell.menu.account": "Account menu for {name}",
   "shell.menu.defaultUserName": "User",

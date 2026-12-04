@@ -24,6 +24,7 @@ export const fr = {
   "shell.menu.profile": "Mon profil",
   "shell.menu.preferences": "Préférences",
   "shell.menu.jobs": "Mes tâches",
+  "shell.menu.help": "Aide",
   "shell.menu.signOut": "Se déconnecter",
   "shell.menu.account": "Menu du compte de {name}",
   "shell.menu.defaultUserName": "Utilisateur",
