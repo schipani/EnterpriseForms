@@ -15,7 +15,7 @@ export function SecuritySummarySection() {
   const api = useSecurityOperationsApi();
   const query = useQuery({ queryKey: ["security", "summary"], queryFn: ({ signal }) => api.summary(signal), staleTime: 0 });
   const data = query.data;
-  const n = (value: number | undefined) => (value === undefined ? "" : getActiveFormatter().number(value));
+  const n = (value: number | string | undefined) => (value === undefined ? "" : getActiveFormatter().number(Number(value)));
   return (
     <Card
       title={t("securityOperations.summary.title")}

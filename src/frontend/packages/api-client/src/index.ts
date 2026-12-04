@@ -88,14 +88,10 @@ export type PublishImpactNoticeResponse = S["PublishImpactNoticeResponse"];
 export type VersionBehavior = "Historical" | "Latest" | "Hybrid";
 /** Phase C9: a record projection read for display (`view`) or for the editor (`edit`). */
 export type RecordLayoutPurpose = "view" | "edit";
-/** Phase C16: `parentGroupDefinitionId` (nested repeating sections) is declared here until the client is regenerated at integration. */
-export type GroupDefinitionResponse = S["GroupDefinitionResponse"] & { parentGroupDefinitionId?: string | null };
-export type CreateGroupDefinitionRequest = S["CreateGroupDefinitionRequest"] & { parentGroupDefinitionId?: string | null };
-/** Phase C16: moves a field into or out of a repeating section's group (hand-written until the client is regenerated at integration). */
-export interface ChangeFieldGroupRequest {
-  groupDefinitionId: string | null;
-  expectedFieldRevision: number;
-}
+export type GroupDefinitionResponse = S["GroupDefinitionResponse"];
+export type CreateGroupDefinitionRequest = S["CreateGroupDefinitionRequest"];
+/** Phase C16: moves a field into or out of a repeating section's group. */
+export type ChangeFieldGroupRequest = S["ChangeFieldGroupRequest"];
 export type UpdateFieldDefinitionRequest = S["UpdateFieldDefinitionRequest"];
 export type FieldProtectionResponse = S["FieldProtectionResponse"];
 export type FieldSearchConfigurationResponse = S["FieldSearchConfigurationResponse"];

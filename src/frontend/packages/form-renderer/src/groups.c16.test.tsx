@@ -60,7 +60,9 @@ describe("nested repeating sections", () => {
   it("sends nested entry lists inside their parent entry, and omits a nested list that was never loaded", () => {
     const groups = stored();
     groups.people![0]!.values.person_name = "Ada";
-    groups.people![1] = { ...groups.people![1]!, children: undefined };
+    const unloaded = { ...groups.people![1]! };
+    delete unloaded.children;
+    groups.people![1] = unloaded;
     const payload = groupPayload(layout, fields, {}, groups, infos);
     expect(payload).toHaveLength(1);
     expect(payload[0]!.occurrences[0]!.groups).toEqual([{ groupKey: "phones", occurrences: [{ formRecordGroupId: T1, values: { phone_number: "111" } }] }]);

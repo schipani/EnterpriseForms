@@ -55,7 +55,7 @@ export function ImportOperationsPage() {
         <div className="flex flex-col gap-4">
           <UnresolvedJobsCard jobs={query.data.unresolvedJobs} approvals={query.data.approvals} busy={query.isFetching} onRefresh={() => void query.refetch()} onChanged={refresh} />
           <ApprovalsCard approvals={query.data.approvals} onChanged={refresh} />
-          <MacKeyCard current={query.data.currentMacKeyVersion} versions={query.data.macKeyVersions} approvals={query.data.approvals} onChanged={refresh} />
+          <MacKeyCard current={Number(query.data.currentMacKeyVersion)} versions={query.data.macKeyVersions.map((version) => ({ ...version, macKeyVersion: Number(version.macKeyVersion) }))} approvals={query.data.approvals} onChanged={refresh} />
         </div>
       )}
     </>
