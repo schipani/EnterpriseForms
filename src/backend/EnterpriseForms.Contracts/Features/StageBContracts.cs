@@ -36,6 +36,12 @@ public sealed record FormDefinitionSummaryResponse(Guid FormDefinitionId, string
 /// <summary>Phase C9: change of a form's version behaviour (no record, value or version changes). Reason 3-500 characters; ExpectedFormDefinitionRevision is the revision the editor saw.</summary>
 public sealed record ChangeVersionBehaviorRequest(string VersionBehavior, long ExpectedFormDefinitionRevision, string ChangeReason);
 
+/// <summary>Phase C16 (OD-AI-7): archive or unarchive a form (design on the form plus organization owner; step-up; audited).</summary>
+public sealed record ChangeFormArchiveStateRequest(long ExpectedFormDefinitionRevision, string ChangeReason, bool UseDevelopmentStepUp = false);
+
+/// <summary>Phase C16 (OD-AI-8): set a field's lifecycle to Available, Deprecated or Retired (design on the form; audited; values untouched).</summary>
+public sealed record ChangeFieldLifecycleRequest(string LifecycleStatus, long ExpectedFieldRevision, string? ChangeReason = null);
+
 /// <summary>
 /// Phase C9 impact preview of a version-behaviour change, limited to records the caller may discover (Authority lookup,
 /// one authorization revision). Counts are approximate: they come from unverified business metadata, and records the

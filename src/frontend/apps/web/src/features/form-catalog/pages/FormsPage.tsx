@@ -1,10 +1,10 @@
 import { useApi, useSession } from "@enterpriseforms/app-runtime";
 import { languageDirection } from "@enterpriseforms/i18n";
-import { ActionIcons, Badge, Button, Card, DataTable, LoadingBlock, PageHeader, RowActions, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
+import { ActionIcons, Badge, Button, Card, Checkbox, DataTable, LoadingBlock, PageHeader, RowActions, StatusMessage, getActiveFormatter, useFormatter } from "@enterpriseforms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { RenameFormDialog, type RenameFormTarget } from "../../form-designer";
+import { ARCHIVED_FORM_STATUS, ArchiveFormDialog, RenameFormDialog, useFormLifecycleApi, type ArchiveFormTarget, type RenameFormTarget } from "../../form-designer";
 import { ErrorPanel } from "../../support";
 import { FormName, formNameText, shownTextAttributes, usePreferenceLanguage, type ShownFormText } from "../formName";
 import { useText } from "../i18n";
@@ -16,8 +16,17 @@ export function FormsPage() {
   const preference = usePreferenceLanguage();
   const api = useApi();
   const session = useSession();
-  const forms = useQuery({ queryKey: ["forms"], queryFn: () => api.forms.list().then((r) => r.result) });
+  const lifecycle = useFormLifecycleApi();
+  const designer = session.hasCapability("forms.design");
+  // Phase C16 (OD-AI-7): archived forms are hidden unless a designer asks for them (the server lists only forms the caller may design).
+  const [showArchived, setShowArchived] = useState(false);
+  const forms = useQuery({
+    queryKey: showArchived ? ["forms", "with-archived"] : ["forms"],
+    queryFn: ({ signal }) => (showArchived ? lifecycle.list(true, signal) : api.forms.list(signal).then((r) => r.result)),
+  });
   const [renaming, setRenaming] = useState<RenameFormTarget | null>(null);
+  const [archiving, setArchiving] = useState<ArchiveFormTarget | null>(null);
+  const [archiveDone, setArchiveDone] = useState<boolean | null>(null);
   // The new source name as the designer typed it, in the form's name source language.
   const [renamed, setRenamed] = useState<ShownFormText | null>(null);
   return (
@@ -30,7 +39,7 @@ export function FormsPage() {
             <Button variant="secondary" busy={forms.isFetching} onClick={() => void forms.refetch()}>
               {t("formCatalog.list.refresh")}
             </Button>
-            {session.hasCapability("forms.design") ? (
+            {designer ? (
               <Link to="/app/forms/new">
                 <Button>{t("formCatalog.list.newForm")}</Button>
               </Link>
@@ -53,7 +62,25 @@ export function FormsPage() {
           {t("formCatalog.renamed.bodyAfter")}
         </StatusMessage>
       ) : null}
+      {archiveDone !== null ? (
+        <StatusMessage
+          tone="success"
+          title={t(archiveDone ? "formCatalog.archived.title" : "formCatalog.unarchived.title")}
+          actions={
+            <Button size="sm" variant="ghost" onClick={() => setArchiveDone(null)}>
+              {t("formCatalog.renamed.dismiss")}
+            </Button>
+          }
+        >
+          {t(archiveDone ? "formCatalog.archived.body" : "formCatalog.unarchived.body")}
+        </StatusMessage>
+      ) : null}
       <Card>
+        {designer ? (
+          <div className="mb-3">
+            <Checkbox label={t("formCatalog.list.showArchived")} checked={showArchived} onCheckedChange={(checked) => setShowArchived(checked === true)} helpText={t("formCatalog.list.showArchivedHelp")} />
+          </div>
+        ) : null}
         {forms.isPending ? <LoadingBlock label={t("formCatalog.list.loading")} /> : null}
         {forms.isError ? <ErrorPanel error={forms.error} onRetry={() => void forms.refetch()} /> : null}
         {forms.data ? (
@@ -67,14 +94,18 @@ export function FormsPage() {
                 key: "name",
                 header: t("formCatalog.column.form"),
                 isRowHeader: true,
-                render: (row) =>
-                  row.canDesign ? (
-                    <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }} className="underline-offset-4 hover:underline">
+                render: (row) => (
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    {row.canDesign ? (
+                      <Link to="/app/forms/$formDefinitionId/design" params={{ formDefinitionId: row.formDefinitionId }} className="underline-offset-4 hover:underline">
+                        <FormName form={row} />
+                      </Link>
+                    ) : (
                       <FormName form={row} />
-                    </Link>
-                  ) : (
-                    <FormName form={row} />
-                  ),
+                    )}
+                    {row.lifecycleStatus === ARCHIVED_FORM_STATUS ? <Badge tone="neutral">{t("formCatalog.status.archived")}</Badge> : null}
+                  </span>
+                ),
               },
               { key: "version", header: t("formCatalog.column.published"), render: (row) => (row.currentVersionNumber === null ? <Badge tone="neutral">{t("formCatalog.status.notPublished")}</Badge> : <Badge tone="success">{t("formCatalog.status.publishedVersion", { version: String(row.currentVersionNumber) })}</Badge>) },
               { key: "draft", header: t("formCatalog.column.draft"), render: (row) => (row.hasDraft ? <Badge tone="warning">{t("formCatalog.status.draftPending")}</Badge> : <span className="text-muted">{t("formCatalog.status.noDraft")}</span>) },
@@ -116,6 +147,20 @@ export function FormsPage() {
                                 </button>
                               ),
                             },
+                            {
+                              // Phase C16: the server also requires the organization owner and the step-up; the dialog shows its refusal.
+                              key: "archive",
+                              content: (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setArchiving({ formDefinitionId: row.formDefinitionId, formDefinitionName: row.formDefinitionName, formDefinitionRevision: row.formDefinitionRevision, formNameSourceLanguage: row.formNameSourceLanguage, archived: row.lifecycleStatus === ARCHIVED_FORM_STATUS })
+                                  }
+                                >
+                                  {t(row.lifecycleStatus === ARCHIVED_FORM_STATUS ? "formCatalog.actions.unarchive" : "formCatalog.actions.archive")}
+                                </button>
+                              ),
+                            },
                           ]
                         : []),
                       ...(row.currentVersionNumber !== null
@@ -138,6 +183,7 @@ export function FormsPage() {
           />
         ) : null}
       </Card>
+      <ArchiveFormDialog target={archiving} onClose={() => setArchiving(null)} onDone={setArchiveDone} />
       <RenameFormDialog
         target={renaming}
         onClose={() => setRenaming(null)}

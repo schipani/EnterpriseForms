@@ -699,7 +699,7 @@ public sealed partial class IndexedSearchService(
     {
         // C-188: an Active approval that is not effective now (a retained one failing its conditions, or - BF-1 - any approval of a form whose
         // publication is pending registration) is treated exactly like no approval (same denial).
-        var active = mayQuery && plaintextPermitted && facts.FormLifecycleState == ResourceLifecycleStates.Active
+        var active = mayQuery && plaintextPermitted && (facts.FormLifecycleState is ResourceLifecycleStates.Active or ResourceLifecycleStates.Archived) // C16: archived forms stay searchable
             ? facts.Approvals.Where(a => a.ApprovalStateName == FieldSearchApprovalStates.Active && !ineffective.Contains(a.FieldSearchApprovalId)).GroupBy(a => a.FieldDefinitionId).ToDictionary(g => g.Key, g => g.ToList())
             : [];
         // Pass 1, every condition (V1 order): field, value type, operator, option. Only then pass 2: coverage, so an authorization

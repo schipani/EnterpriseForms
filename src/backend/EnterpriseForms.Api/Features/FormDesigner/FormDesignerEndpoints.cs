@@ -17,10 +17,28 @@ public static class FormDesignerEndpoints
     {
         var group = endpoints.MapGroup(ApiVersions.V1Prefix + "/form-definitions").WithTags(OwnerName).WithFeatureOwner(OwnerName).RequireAuthorization(BusinessAuthentication.Policy);
 
-        group.MapGet("/", static async Task<Ok<IReadOnlyList<FormDefinitionSummaryResponse>>> (HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await handlers.ListAsync(BusinessAuthentication.RequireContext(http), cancellationToken).ConfigureAwait(false)))
+        group.MapGet("/", static async Task<Ok<IReadOnlyList<FormDefinitionSummaryResponse>>> (bool? includeArchived, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await handlers.ListAsync(BusinessAuthentication.RequireContext(http), cancellationToken, includeArchived ?? false).ConfigureAwait(false)))
             .WithName("ListFormDefinitions")
-            .WithSummary("Forms the caller may design or use (authority-filtered; no other forms are disclosed).");
+            .WithSummary("Forms the caller may design or use (authority-filtered; no other forms are disclosed). Phase C16: archived forms are omitted unless includeArchived=true, and then listed only to callers with the design permission (lifecycleStatus Archived).");
+
+        group.MapPost("/{formDefinitionId:guid}/archive", static async Task<Ok<FormDefinitionDetailResponse>> (Guid formDefinitionId, ChangeFormArchiveStateRequest request, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await handlers.ArchiveAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, request, FormDefinitionEndpoints.RequireIdempotencyKey(http), cancellationToken).ConfigureAwait(false)))
+            .WithName("ArchiveFormDefinition")
+            .WithSummary("Phase C16: archives a form through the Authority's ArchiveFormDefinition command (step-up): no new records (create, child create, import answer 409 FORM_ARCHIVED); existing records stay readable, editable and shareable; versions and permissions are unchanged. Requires the Authority design permission on the form (404 otherwise) and the organization owner (403 FORBIDDEN otherwise); 409 FORM_DEFINITION_MODIFIED_CONCURRENTLY when expectedFormDefinitionRevision is stale; 422 for a change reason outside 3-500 characters; audited (FORM_ARCHIVED). Re-sending when already archived changes nothing.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{formDefinitionId:guid}/unarchive", static async Task<Ok<FormDefinitionDetailResponse>> (Guid formDefinitionId, ChangeFormArchiveStateRequest request, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await handlers.UnarchiveAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, request, FormDefinitionEndpoints.RequireIdempotencyKey(http), cancellationToken).ConfigureAwait(false)))
+            .WithName("UnarchiveFormDefinition")
+            .WithSummary("Phase C16: returns an archived form to use through the Authority's UnarchiveFormDefinition command (step-up). Same permissions, concurrency and reason rules as archive; audited (FORM_UNARCHIVED).")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("/{formDefinitionId:guid}", static async Task<Ok<FormDefinitionDetailResponse>> (Guid formDefinitionId, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await handlers.GetAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, cancellationToken).ConfigureAwait(false)))
@@ -104,6 +122,14 @@ public static class FormDesignerEndpoints
                 TypedResults.Ok(await handlers.UpdateFieldAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, fieldDefinitionId, request, cancellationToken).ConfigureAwait(false)))
             .WithName("UpdateFieldDefinition")
             .WithSummary("Edits a field's catalog label and description (expected revision required); key and storage type are permanent and a differing value is refused.");
+
+        group.MapPut("/{formDefinitionId:guid}/fields/{fieldDefinitionId:guid}/lifecycle", static async Task<Ok<FieldDefinitionResponse>> (Guid formDefinitionId, Guid fieldDefinitionId, ChangeFieldLifecycleRequest request, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await handlers.ChangeFieldLifecycleAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, fieldDefinitionId, request, cancellationToken).ConfigureAwait(false)))
+            .WithName("ChangeFieldLifecycle")
+            .WithSummary("Phase C16: sets a field's lifecycle to Available, Deprecated (still placeable, designers are warned) or Retired (publish refuses a layout that places it: 422 FIELD_RETIRED). Stored values, attachments and history are never touched and the key is never reused. Requires the Authority design permission on the form (404 otherwise); 409 FIELD_REVISION_CONFLICT when expectedFieldRevision is stale; 422 for an unknown status; audited (FIELD_DEPRECATED, FIELD_RETIRED, FIELD_REINSTATED).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("/{formDefinitionId:guid}/fields/{fieldDefinitionId:guid}/protection", static async Task<Ok<FieldProtectionResponse>> (Guid formDefinitionId, Guid fieldDefinitionId, HttpContext http, FormDesignerHandlers handlers, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await handlers.GetProtectionAsync(BusinessAuthentication.RequireContext(http), formDefinitionId, fieldDefinitionId, cancellationToken).ConfigureAwait(false)))

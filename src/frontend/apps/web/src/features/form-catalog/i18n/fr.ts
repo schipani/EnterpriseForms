@@ -31,6 +31,16 @@ export const fr = {
   "formCatalog.renamed.dismiss": "Fermer",
   "formCatalog.renamed.bodyBefore": "Nouveau nom du formulaire : « ",
   "formCatalog.renamed.bodyAfter": " ». Ses versions, ses fiches et ses autorisations sont inchangées.",
+  // Phase C16 (OD-AI-7) : formulaires archivés.
+  "formCatalog.list.showArchived": "Afficher les formulaires archivés",
+  "formCatalog.list.showArchivedHelp": "Les formulaires archivés ne reçoivent aucune nouvelle fiche. Seuls les formulaires que vous pouvez concevoir sont affichés.",
+  "formCatalog.status.archived": "Archivé",
+  "formCatalog.actions.archive": "Archiver",
+  "formCatalog.actions.unarchive": "Désarchiver",
+  "formCatalog.archived.title": "Formulaire archivé",
+  "formCatalog.archived.body": "Aucune nouvelle fiche ne peut être créée à partir de celui-ci. Les fiches existantes ne changent pas.",
+  "formCatalog.unarchived.title": "Formulaire désarchivé",
+  "formCatalog.unarchived.body": "Des fiches peuvent de nouveau être créées à partir de celui-ci.",
 
   "formCatalog.new.title": "Nouveau formulaire",
   "formCatalog.new.lead": "Créez le modèle, puis ajoutez des champs et publiez une version avant de pouvoir créer des fiches.",

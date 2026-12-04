@@ -31,7 +31,8 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
     [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$")]
     private static partial Regex KeyPattern();
 
-    public async Task<IReadOnlyList<FormDefinitionSummaryResponse>> ListAsync(RequestContext context, CancellationToken cancellationToken)
+    /// <param name="includeArchived">Phase C16 (OD-AI-7): archived forms are listed only when asked for, and only to callers who may design them.</param>
+    public async Task<IReadOnlyList<FormDefinitionSummaryResponse>> ListAsync(RequestContext context, CancellationToken cancellationToken, bool includeArchived = false)
     {
         ArgumentNullException.ThrowIfNull(context);
         List<FormDefinition> definitions;
@@ -72,6 +73,11 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
             if (!canDesign && !canCreate)
             {
                 continue; // no existence disclosure of forms the caller may neither design nor use
+            }
+
+            if (definitions[i].LifecycleStatus == FormLifecycleStatuses.Archived && !(includeArchived && canDesign))
+            {
+                continue; // C16: hidden from the catalogue and pickers unless a designer asks for archived forms
             }
 
             result.Add(Summary(definitions[i], currentVersions.GetValueOrDefault(definitions[i].FormDefinitionId), drafts.Contains(definitions[i].FormDefinitionId), canDesign, canCreate, nameTranslations.GetValueOrDefault(definitions[i].FormDefinitionId)));
@@ -1338,6 +1344,9 @@ public sealed partial class FormDesignerHandlers(IBusinessStore store, IAuthoriz
         {
             throw new BusinessException("LAYOUT_INVALID", 422, "a published version needs at least one element") { Reason = ErrorReason.Of("LAYOUT_EMPTY") };
         }
+
+        // Phase C16 (OD-AI-8): a Retired field cannot be placed in a new version (its values and history stay untouched).
+        RefuseRetiredFields(layout.Elements.Where(e => e.FieldDefinitionId is not null).Select(e => e.FieldDefinitionId!.Value), await scope.GetFieldDefinitionsAsync(formDefinitionId, cancellationToken).ConfigureAwait(false));
 
         await ValidateCatalogueAvailabilityForPublicationAsync(scope, context, formDefinitionId, layout, cancellationToken).ConfigureAwait(false);
 

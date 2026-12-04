@@ -1024,7 +1024,7 @@ public sealed partial class OrganizationCatalogService(IAuthorityStore store, Ti
             var form = formId == Guid.Empty ? null : await scope.FindResourceAsync(organizationId, ResourceTypeNames.FormDefinition, formId, cancellationToken).ConfigureAwait(false);
             var designer = form is not null && graph.HasEdge(ResourceTypeNames.FormDefinition, formId, "designer", ResourceTypeNames.User, userId);
             var formUser = form is not null && graph.HasEdge(ResourceTypeNames.FormDefinition, formId, "form_user", ResourceTypeNames.User, userId);
-            if (form is null || form.ResourceLifecycleState != ResourceLifecycleStates.Active || !(designer || formUser))
+            if (!ResourceLifecycleStates.IsLive(form) || !(designer || formUser))
             {
                 throw EntryUnavailable();
             }

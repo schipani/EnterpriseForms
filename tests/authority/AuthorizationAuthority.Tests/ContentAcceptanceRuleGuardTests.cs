@@ -242,6 +242,14 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.DoesNotContain(migrations, f => File.ReadAllText(f).Contains("ck_content_operation_rule_floor", StringComparison.Ordinal)); // OD-M2-21: M2b-1F is a separate release
         Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix + "1", ContentAcceptanceRuleSql.UpSql, StringComparison.Ordinal);
         var ids = migrations.Select(Path.GetFileNameWithoutExtension).Where(n => n is not null && !n.EndsWith(".Designer", StringComparison.Ordinal) && n != "AuthorityDbContextModelSnapshot").Order(StringComparer.Ordinal).ToList();
+        // Phase C16 (OD-AI-7): the registry check constraint admits Archived for form definitions only; no content acceptance floor.
+        Assert.Equal("20261204033919_AuthorityC16FormArchive", ids[^1]);
+        var archive = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033919_AuthorityC16FormArchive.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, archive, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", archive, StringComparison.Ordinal);
+        Assert.Contains("(resource_type_name = 'form_definition' AND resource_lifecycle_state = 'Archived')", archive, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C15: the record access challenge, unlock and attempt tables with their update guards (not SECURITY DEFINER); no content
         // acceptance floor.
         Assert.Equal("20261203220824_AuthorityC15RecordAccessChallenges", ids[^1]);

@@ -99,6 +99,12 @@ public enum SecurityCommandKind
 
     /// <summary>Phase C13 WP1 (OD-C13-4 B): registers up to 25 approved items of one live import authorization in one command.</summary>
     RegisterImportedRecords,
+
+    /// <summary>Phase C16 (OD-AI-7): archive a form (no new records; design on the form plus organization owner, step-up).</summary>
+    ArchiveFormDefinition,
+
+    /// <summary>Phase C16 (OD-AI-7): unarchive a form (design on the form plus organization owner, step-up).</summary>
+    UnarchiveFormDefinition,
 }
 
 public enum SecurityCommandStatus

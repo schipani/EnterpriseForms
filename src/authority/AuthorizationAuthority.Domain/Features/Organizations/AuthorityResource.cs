@@ -36,6 +36,23 @@ public static class ResourceLifecycleStates
 
     /// <summary>C10 M1-WP1: terminal states for shares that cannot transition back to Active.</summary>
     public static readonly IReadOnlySet<string> TerminalShareStates = new HashSet<string> { Expired, Invalidated };
+
+    /// <summary>
+    /// C16 (OD-AI-7): a form definition taken out of use by Archive (reversible by Unarchive). No record can be registered for it (create,
+    /// child create, import); everything else about the form and its existing records stays as for an Active form.
+    /// </summary>
+    public const string Archived = "Archived";
+
+    /// <summary>
+    /// C16: whether <paramref name="resource"/> is a live registered resource: Active, or an Archived form definition (archive only stops new
+    /// records). Record registration and import check <see cref="Archived"/> themselves.
+    /// </summary>
+    public static bool IsLive(AuthorityResource? resource) =>
+        resource is not null && (resource.ResourceLifecycleState == Active || IsArchivedForm(resource));
+
+    /// <summary>C16: an Archived form definition.</summary>
+    public static bool IsArchivedForm(AuthorityResource? resource) =>
+        resource is not null && resource.ResourceLifecycleState == Archived && resource.ResourceTypeName == ResourceTypeNames.FormDefinition;
 }
 
 /// <summary>SpiceDB object type names (spicedb.schema.zed) doubling as registry type names.</summary>

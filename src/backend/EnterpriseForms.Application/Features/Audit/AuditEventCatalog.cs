@@ -310,6 +310,17 @@ public static partial class AuditEventCatalog
         Add(AuditActions.FieldConfigurationChanged, "Field settings changed", "A field's catalog settings changed; its identity, key and type are unchanged.",
             [Code("dataType", "Data type"), Status("descriptionChanged", "Description changed"), Count("fieldDefinitionRevision", "Field revision")],
             [FieldKey, DesignLabel("previousDisplayName", "Previous field label"), DesignLabel("newDisplayName", "New field label")]);
+        // C16 (OD-AI-7, OD-AI-8): form archive and field lifecycle; no record, value, version or permission changes.
+        Add(AuditActions.FormArchived, "Form archived", "The form was archived through the Authorization Authority: it takes no new records; existing records, versions and permissions are unchanged.",
+            [Count("formDefinitionRevision", "Form revision"), AuthorityCommandId], [ChangeReason]);
+        Add(AuditActions.FormUnarchived, "Form unarchived", "The form was returned to use through the Authorization Authority; records can be created again.",
+            [Count("formDefinitionRevision", "Form revision"), AuthorityCommandId], [ChangeReason]);
+        Add(AuditActions.FieldDeprecated, "Field deprecated", "A field was marked deprecated: it can still be placed but designers are warned; stored values are unchanged.",
+            [Code("previousLifecycleStatus", "Previous lifecycle"), Code("lifecycleStatus", "New lifecycle"), Count("fieldDefinitionRevision", "Field revision")], [FieldKey, ChangeReason]);
+        Add(AuditActions.FieldRetired, "Field retired", "A field was retired: new versions cannot place it; stored values, attachments and history are kept and its key is never reused.",
+            [Code("previousLifecycleStatus", "Previous lifecycle"), Code("lifecycleStatus", "New lifecycle"), Count("fieldDefinitionRevision", "Field revision")], [FieldKey, ChangeReason]);
+        Add(AuditActions.FieldReinstated, "Field reinstated", "A deprecated or retired field was made available again.",
+            [Code("previousLifecycleStatus", "Previous lifecycle"), Code("lifecycleStatus", "New lifecycle"), Count("fieldDefinitionRevision", "Field revision")], [FieldKey, ChangeReason]);
         Add(AuditActions.FieldOptionsChanged, "Field options changed", "A field's dropdown options changed or were synchronized from a shared list; ids, keys and stored selections are unchanged.",
             [Count("changes", "Changes"), Count("added", "Options added"), Count("relabeled", "Options relabeled"), Count("deactivated", "Options deactivated"), Count("reactivated", "Options reactivated"),
                 Id("optionListId", "Option list"), Count("optionListRevision", "Option list revision")],
