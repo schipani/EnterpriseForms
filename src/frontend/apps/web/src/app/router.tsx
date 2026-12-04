@@ -3,7 +3,7 @@ import { parseHelpSearch } from "../features/support/help/routeSearch";
 import { parseConflictSearch, parseUnavailableSearch } from "../features/support/routeSearch";
 import { parseNewExportSearch } from "../features/exports/routeSearch";
 import { parseImportCenterSearch } from "../features/imports/routeSearch";
-import { parseRecordsSearch, parseRecordTabSearch } from "../features/form-records/routeSearch";
+import { parseRecordCompareSearch, parseRecordsSearch, parseRecordTabSearch } from "../features/form-records/routeSearch";
 import { AppShellLayout, AuthenticatedLayout, LandingRedirect } from "./AppShellLayout";
 
 /**
@@ -54,6 +54,8 @@ const newRecordRoute = createRoute({ getParentRoute: () => appRoute, path: "/for
 const recordRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId", component: lazyRouteComponent(() => import("../features/form-records"), "RecordPage"), validateSearch: parseRecordTabSearch });
 const editRecordRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/edit", component: lazyRouteComponent(() => import("../features/form-records"), "EditRecordPage") });
 const recordVersionRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/versions/$contentRevision", component: lazyRouteComponent(() => import("../features/form-records"), "RecordVersionPage") });
+// Phase C16 FR-C6-06: two versions of a record side by side.
+const recordCompareRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/compare", component: lazyRouteComponent(() => import("../features/form-records"), "RecordComparePage"), validateSearch: parseRecordCompareSearch });
 const recordSharingRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/sharing", component: lazyRouteComponent(() => import("../features/sharing"), "RecordSharingPage") });
 const shareDetailsRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/sharing/$recordShareId", component: lazyRouteComponent(() => import("../features/sharing"), "ShareDetailsPage") });
 const ownershipTransferRoute = createRoute({ getParentRoute: () => appRoute, path: "/records/$formRecordId/ownership", component: lazyRouteComponent(() => import("../features/sharing"), "OwnershipTransferPage") });
@@ -133,7 +135,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   publicHelpRoute,
-  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, formDetailsRoute, newRecordAliasRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, relatedCollectionRoute, unavailableRoute, conflictRoute, organizationSetupRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
+  appRoute.addChildren([dashboardRoute, formsRoute, newFormRoute, formDetailsRoute, newRecordAliasRoute, designerRoute, translationsRoute, recordsRoute, newRecordRoute, recordRoute, editRecordRoute, recordVersionRoute, recordCompareRoute, recordSharingRoute, shareDetailsRoute, ownershipTransferRoute, myAccessRoute, accessRequestsRoute, notificationsRoute, welcomeRoute, helpRoute, memberReassignRoute, newChildRoute, relatedCollectionRoute, unavailableRoute, conflictRoute, organizationSetupRoute, uploadsRoute, jobsRoute, newExportRoute, importCenterRoute, activityRoute, brandingRoute, organizationOverviewRoute, organizationRegionalRoute, organizationLanguageRoute, organizationTextSizeRoute, organizationCataloguesRoute, organizationCatalogueDependenciesRoute, organizationDataProtectionRoute, organizationSecurityAdministratorsRoute, organizationPeopleRoute, organizationTeamsRoute, organizationTeamRoute, searchApprovalsRoute, securityHomeRoute, securityIncidentsRoute, securityIncidentRoute, auditExplorerRoute, securityCommandTimelineRoute, auditEventRoute, userProfileRoute, userRegionalRoute, userLanguageRoute, userTextSizeRoute, ...legacyRoutes, ...developmentRoutes, noPermissionRoute]),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {

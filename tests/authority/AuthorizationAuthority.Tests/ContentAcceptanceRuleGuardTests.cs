@@ -250,6 +250,15 @@ public sealed class ContentAcceptanceRuleGuardTests
         Assert.Contains("(resource_type_name = 'form_definition' AND resource_lifecycle_state = 'Archived')", archive, StringComparison.Ordinal);
         ids = ids.Take(ids.Count - 1).ToList();
 
+        // Phase C16 AC-3: the operation intent and restore source columns, their CHECKs and the immutability guard (not SECURITY DEFINER);
+        // no content acceptance floor.
+        Assert.Equal("20261204033830_AuthorityC16OperationIntent", ids[^1]);
+        var intents = File.ReadAllText(migrations.Single(f => Path.GetFileName(f) == "20261204033830_AuthorityC16OperationIntent.cs"));
+        Assert.DoesNotContain(ContentAcceptanceRules.DatabaseObjects.FloorConstraintPrefix, intents, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECURITY DEFINER", intents, StringComparison.Ordinal);
+        Assert.Contains("REVOKE ALL ON FUNCTION authority.guard_content_operation_intent() FROM PUBLIC;", intents, StringComparison.Ordinal);
+        ids = ids.Take(ids.Count - 1).ToList();
+
         // Phase C15: the record access challenge, unlock and attempt tables with their update guards (not SECURITY DEFINER); no content
         // acceptance floor.
         Assert.Equal("20261203220824_AuthorityC15RecordAccessChallenges", ids[^1]);

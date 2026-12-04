@@ -149,6 +149,9 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.ContentRevisionConflict, 409, false, "expected content revision/root does not match the accepted head");
         }
 
+        // Phase C16 AC-3: the stated intent is known, and a restore names an accepted earlier version of this record below the head.
+        await RequireOperationIntentAsync(scope, state.OrganizationId, request, head, reprotection is not null, cancellationToken).ConfigureAwait(false);
+
         // Phase C14b (OD-C14b-4 A): the organization catalogue heads the write validated option availability against are still in force.
         var catalogFence = OrganizationCatalogs.OrganizationCatalogFence.Normalize(request.CatalogPolicyFence);
         await OrganizationCatalogs.OrganizationCatalogFence.RequireAsync(scope, state.OrganizationId, catalogFence, cancellationToken).ConfigureAwait(false);
@@ -287,6 +290,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             OperationExpiresOn = clock.GetUtcNow().Add(OperationLifetime),
             ReprotectionCommandId = reprotection?.CommandId,
             CatalogPolicyFenceJson = OrganizationCatalogs.OrganizationCatalogFence.Serialize(catalogFence),
+            OperationIntentName = request.OperationIntent,
+            RestoredFromOperationId = request.RestoredFromOperationId,
 
             // E3-M2b-1 CARV: the rules applied above; immutable after this insert (database state guard).
             PrepareAcceptanceRuleVersion = ContentAcceptanceRules.CurrentVersion,
@@ -761,8 +766,9 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             faultInjector.CrashIfArmed(FaultNames.CrashAfterSearchIndexDerivation);
         }
         // E3-M2e DK-8 (AM-3): the complete tuples of the New groups' bindings, always present from CARV 3 (empty when there are none).
+        // Phase C16 AC-3: body version 2 carries the operation's intent and restore source (null when none was stated).
         var checkpointBody = new ContentCheckpointBody(request.FormRecordId, head.CommittedContentRevision, operationId, Convert.ToHexStringLower(head.CommittedManifestRoot), Convert.ToHexStringLower(commit.ManifestLeafIndexDigest), commit.ManifestLeafCount, operation.CandidateKeyVersion, bound.AuthorityUserId, state.AuthorizationRevision, correlationId,
-            DataKeyLedgerRules.ArchiveTuples(newBindings));
+            DataKeyLedgerRules.ArchiveTuples(newBindings), ContentCheckpointBodies.CurrentVersion, operation.OperationIntentName, operation.RestoredFromOperationId);
         var journal = JournalChain.Append(state, JournalStreamNames.Content, state.ContentIntegrityRevision, "ContentHeadCommitted", checkpointBody, null, operationId, clock);
         scope.AddJournalEntry(journal);
         scope.AddContentCheckpoint(new ContentIntegrityCheckpoint
@@ -939,9 +945,19 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                 actorKind = actorUser is null ? ContentHistoryActorKinds.Unknown : ContentHistoryActorKinds.User;
             }
 
+            // Phase C16 AC-3: the recorded intent (an application statement) and the Authority-validated restore source with its revision.
+            var intent = consistent && actorKind == ContentHistoryActorKinds.User ? operation!.OperationIntentName : null;
+            var restoredFrom = intent is not null ? operation!.RestoredFromOperationId : null;
+            long? restoredFromRevision = null;
+            if (restoredFrom is { } sourceOperation)
+            {
+                restoredFromRevision = (await scope.FindManifestCommitByOperationAsync(state.OrganizationId, formRecordId, sourceOperation, cancellationToken).ConfigureAwait(false))?.CommittedContentRevision;
+            }
+
             entries.Add(new ContentHistoryEntry(commit.CommittedContentRevision, commit.CommittedOperationId, commit.ManifestCommittedOn, actorKind, actorUser,
                 consistent ? operation!.ReprotectionCommandId : null, commit.ManifestLeafCount, commit.RowSignatureKeyVersion,
-                key is not null && commit.RowSignatureKeyVersion >= key.MinimumVerificationKeyVersion, commit.CommittedOperationId == head.CommittedOperationId));
+                key is not null && commit.RowSignatureKeyVersion >= key.MinimumVerificationKeyVersion, commit.CommittedOperationId == head.CommittedOperationId,
+                intent, restoredFrom, restoredFromRevision));
         }
 
         var after = await scope.ReadOrganizationAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
@@ -1971,8 +1987,49 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
     /// The <c>ContentHeadCommitted</c> body. E3-M2e (AM-3, DK-8): <see cref="NewDataKeyBindings"/> is present on every commit by a CARV 3 or
     /// later build; bodies written before carry no such field and hold no accepted v2 binding by construction (E3-M2d refused every v2 row).
     /// </summary>
+    /// <remarks>Phase C16 AC-3: version 2 adds <c>content_checkpoint_body_version</c> (2), <c>operation_intent</c> and
+    /// <c>restored_from_operation_id</c> (both nullable, always present); a body without the version is version 1 and carries neither
+    /// (<see cref="ContentCheckpointBodies"/> accepts both).</remarks>
     private sealed record ContentCheckpointBody(Guid FormRecordId, long CommittedContentRevision, Guid CommittedOperationId, string ManifestRootHex, string LeafIndexDigestHex, long LeafCount, int KeyVersion, Guid ActorUserId, long AuthorizationRevision, Guid CorrelationId,
-        IReadOnlyList<DataKeyLedgerRules.ArchivedBinding> NewDataKeyBindings);
+        IReadOnlyList<DataKeyLedgerRules.ArchivedBinding> NewDataKeyBindings, int ContentCheckpointBodyVersion, string? OperationIntent, Guid? RestoredFromOperationId);
+
+    /// <summary>
+    /// Phase C16 AC-3: a stated intent must be known and is for user operations only; <c>restored_from_operation_id</c> is required with
+    /// (and only with) the Restore intent and must be the committed operation of an accepted manifest commit of the same record whose
+    /// revision is below the current head. Nothing else about the intent is verifiable here: it remains the application's statement.
+    /// </summary>
+    private static async Task RequireOperationIntentAsync(IAuthorityScope scope, Guid organizationId, PrepareContentChangeRequest request, RecordContentHead head, bool reprotection, CancellationToken cancellationToken)
+    {
+        if (request.OperationIntent is null)
+        {
+            if (request.RestoredFromOperationId is not null)
+            {
+                throw AuthorityException.Invalid("restored_from_operation_id requires operation_intent Restore");
+            }
+
+            return;
+        }
+
+        if (reprotection || !ContentOperationIntents.All.Contains(request.OperationIntent))
+        {
+            throw AuthorityException.Invalid("operation_intent is not a known intent of a user operation");
+        }
+
+        var restore = string.Equals(request.OperationIntent, ContentOperationIntents.Restore, StringComparison.Ordinal);
+        if (restore != request.RestoredFromOperationId.HasValue)
+        {
+            throw AuthorityException.Invalid("operation_intent Restore requires restored_from_operation_id, and only Restore may carry one");
+        }
+
+        if (request.RestoredFromOperationId is { } source)
+        {
+            var commit = await scope.FindManifestCommitByOperationAsync(organizationId, request.FormRecordId, source, cancellationToken).ConfigureAwait(false);
+            if (commit is null || commit.CommittedOperationId != source || commit.CommittedContentRevision >= head.CommittedContentRevision)
+            {
+                throw AuthorityException.Invalid("restored_from_operation_id is not an accepted earlier version of this record");
+            }
+        }
+    }
 
     private sealed record IntegrityIncidentBody(Guid FormRecordId, long CommittedContentRevision, Guid? CommittedOperationId, string FailureReasonCode, Guid ObservedByUserId, Guid CorrelationId);
 

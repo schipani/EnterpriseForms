@@ -53,7 +53,8 @@ public static class ContentCheckpointReceipts
                 && body.GetProperty("form_record_id").GetGuid() == head.FormRecordId
                 && body.GetProperty("committed_content_revision").GetInt64() == head.CommittedContentRevision
                 && body.GetProperty("committed_operation_id").GetGuid() == operation
-                && string.Equals(body.GetProperty("manifest_root_hex").GetString(), Convert.ToHexStringLower(head.CommittedManifestRoot), StringComparison.Ordinal);
+                && string.Equals(body.GetProperty("manifest_root_hex").GetString(), Convert.ToHexStringLower(head.CommittedManifestRoot), StringComparison.Ordinal)
+                && ContentCheckpointBodies.VersionOf(body) is not null; // Phase C16 AC-3: body version 1 or a well-formed version 2
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

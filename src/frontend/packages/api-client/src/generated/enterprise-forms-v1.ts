@@ -1008,7 +1008,8 @@ export interface paths {
         /** Phase C6 M3: what restoring an earlier version would change (owner only; nothing is written). The version is verified through the Authority's history; current and restored values side by side (no-store), new entries, unchanged documents, current-form validation, values that would lose application encryption (OD-13), and whether the restore is possible now (Draft only). */
         get: operations["PreviewRecordRestore"];
         put?: never;
-        post?: never;
+        /** Phase C16 FR-C6-02/FR-C6-05: the restore preview for a selection of fields, sections, entries and documents (nothing is written; owner only, as the GET preview). Unselected and excluded items are not listed and stay as they are; the dry-run validation and canRestore apply to the selection; documents list each document of the version with whether it can be restored. 422 RESTORE_SELECTION_INVALID for keys or ids that are not part of the form and version. */
+        post: operations["PreviewPartialRecordRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1024,7 +1025,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Phase C6 M3: restores the field values and repeating-section entries of an earlier version as a NEW revision (owner, Draft, reason required, optimistic by If-Match/expected revision, idempotent). The source is verified through the Authority's history; values are validated against the record's edit layout (Phase C9: the created version for Historical forms, the current version otherwise; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it; all-or-nothing) and stored under the current protection policy; documents, related records, status, owners and shares are not restored; anything that exists only in the version gets a new identity. */
+        /** Phase C6 M3: restores the field values and repeating-section entries of an earlier version as a NEW revision (owner, Draft, reason required, optimistic by If-Match/expected revision, idempotent). The source is verified through the Authority's history; values are validated against the record's edit layout (Phase C9: the created version for Historical forms, the current version otherwise; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it; all-or-nothing) and stored under the current protection policy; related records, status, owners and shares are not restored; anything that exists only in the version gets a new identity. Phase C16: selection restores only selected fields, sections, entries (exclusions allowed) and selected documents (each as a new current version, or as a new document when it was removed since; scanned clean, accepted by the field's current upload policy); the Authority records the intent Restore and validates the source version (AC-3). */
         post: operations["RestoreRecordVersion"];
         delete?: never;
         options?: never;
@@ -5807,6 +5808,7 @@ export interface components {
             acknowledgePlaintext: boolean;
             /** Format: uuid */
             expectedLayoutVersionId?: null | string;
+            selection?: null | components["schemas"]["RestoreSelectionRequest"];
         };
         RecordRestoreResponse: {
             /** Format: uuid */
@@ -5820,6 +5822,7 @@ export interface components {
             eTag: string;
             changedFieldKeys: string[];
             clearedFieldKeys: string[];
+            restoredDocumentIds?: null | string[];
         };
         RecordSecurityChangeResponse: {
             changeKind: string;
@@ -6009,6 +6012,26 @@ export interface components {
         ResolveImportDuplicatesRequest: {
             choices: components["schemas"]["ImportDuplicateChoice"][];
         };
+        RestoreDocumentChangeResponse: {
+            /** Format: uuid */
+            fileAttachmentId: string;
+            fieldKey: string;
+            fileName: string;
+            /** Format: int32 */
+            currentVersionNumber: null | number | string;
+            /** Format: int32 */
+            restoredVersionNumber: number | string;
+            change: string;
+            restorable: boolean;
+            blockedCode: null | string;
+        };
+        RestoreEntryChangeResponse: {
+            /** Format: uuid */
+            formRecordGroupId: string;
+            /** Format: int32 */
+            position: number | string;
+            change: string;
+        };
         RestoreFieldChangeResponse: {
             fieldKey: string;
             label: string;
@@ -6019,6 +6042,9 @@ export interface components {
             inCurrentForm: boolean;
             storedEncrypted: boolean;
             plaintextAcknowledgementRequired: boolean;
+        };
+        RestorePreviewRequest: {
+            selection?: null | components["schemas"]["RestoreSelectionRequest"];
         };
         RestorePreviewResponse: {
             /** Format: uuid */
@@ -6046,6 +6072,7 @@ export interface components {
             /** Format: int32 */
             layoutVersionNumber?: null | number | string;
             blockedSubReason?: null | components["schemas"]["ErrorReasonResponse"];
+            documents?: null | components["schemas"]["RestoreDocumentChangeResponse"][];
         };
         RestoreSectionChangeResponse: {
             groupKey: string;
@@ -6059,6 +6086,14 @@ export interface components {
             /** Format: int32 */
             removedEntryCount: number | string;
             inCurrentForm: boolean;
+            entries?: null | components["schemas"]["RestoreEntryChangeResponse"][];
+        };
+        RestoreSelectionRequest: {
+            fieldKeys?: null | string[];
+            groupKeys?: null | string[];
+            groupEntryIds?: null | string[];
+            excludedFieldKeys?: null | string[];
+            documentIds?: null | string[];
         };
         RestoreValidationResponse: {
             code: string;
@@ -8793,6 +8828,33 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestorePreviewResponse"];
+                };
+            };
+        };
+    };
+    PreviewPartialRecordRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                formRecordId: string;
+                contentRevision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestorePreviewRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

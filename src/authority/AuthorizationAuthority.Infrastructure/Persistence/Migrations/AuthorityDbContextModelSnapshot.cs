@@ -548,6 +548,11 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("operation_idempotency_key");
 
+                    b.Property<string>("OperationIntentName")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("operation_intent_name");
+
                     b.Property<string>("OperationQuarantineReasonCode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -576,6 +581,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("reprotection_command_id");
 
+                    b.Property<Guid?>("RestoredFromOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("restored_from_operation_id");
+
                     b.HasKey("ContentChangeOperationId");
 
                     b.HasIndex("ActorIdentityBindingId");
@@ -590,6 +599,10 @@ namespace AuthorizationAuthority.Infrastructure.Persistence.Migrations
                     b.ToTable("content_change_operations", "authority", t =>
                         {
                             t.HasCheckConstraint("ck_content_operation_commit_rule_version", "(operation_state_name = 'Committed'\n                AND ((prepare_acceptance_rule_version IS NULL AND commit_acceptance_rule_version IS NULL)\n                  OR (prepare_acceptance_rule_version IS NOT NULL AND commit_acceptance_rule_version IS NOT NULL\n                      AND commit_acceptance_rule_version = prepare_acceptance_rule_version)))\n            OR (operation_state_name <> 'Committed' AND commit_acceptance_rule_version IS NULL)");
+
+                            t.HasCheckConstraint("ck_content_operation_intent", "operation_intent_name IS NULL OR operation_intent_name IN ('Edit','Submit','Reopen','Archive','Unarchive','Restore')");
+
+                            t.HasCheckConstraint("ck_content_operation_restore_source", "(operation_intent_name IS NOT DISTINCT FROM 'Restore') = (restored_from_operation_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_content_operation_rule_versions_positive", "(prepare_acceptance_rule_version IS NULL OR prepare_acceptance_rule_version >= 1)\n           AND (commit_acceptance_rule_version IS NULL OR commit_acceptance_rule_version >= 1)");
 

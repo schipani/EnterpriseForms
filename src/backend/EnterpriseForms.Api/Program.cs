@@ -105,6 +105,7 @@ public sealed class Program
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Audit.Explorer.SecurityCommandTimelineHandler>(); // C8 M4-3 (AC-8.2)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.Audit.Overview.SecurityOverviewHandler>(); // C8 M4-4 (AC-8.4/8.5)
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.History.RecordHistoryHandler>();
+        builder.Services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.History.RestoredDocumentWriter>(); // Phase C16 FR-C6-05
         builder.Services.AddSingleton<EnterpriseForms.Application.Features.FormRecords.History.RecordRestoreHandler>();
         // Phase C7 D4: provisional field-search limits (configuration FieldSearch); a bad value fails at startup.
         var fieldSearchLimits = builder.Configuration.GetSection(EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchLimits.SectionName).Get<EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchLimits>() ?? new EnterpriseForms.Application.Features.Search.FieldSearch.FieldSearchLimits();

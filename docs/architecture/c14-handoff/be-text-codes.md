@@ -529,7 +529,9 @@ meanings are the web app's current English titles where it has one, else the ser
 | `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` | `FORM_NOT_READABLE` | — | A required field of a form you cannot read would be left without any available option | WP-A1 (C14b Organizations) |
 | `REQUIRED_FIELD_WOULD_HAVE_NO_OPTION` | `REQUIRED_FIELD_NAMED` | formDefinitionId:id, fieldKey:key | The required field {fieldKey} would be left without any available option | WP-A1 (C14b Organizations) |
 | `RESOURCE_NOT_REGISTERED` | — | — | Resource not registered | Authority pass-through (AuthorityErrorCodes) |
+| `RESTORE_DOCUMENT_NOT_RESTORABLE` | — | — | A selected document of this version cannot be restored (not scanned clean, no longer accepted by the form, or too many documents) | C16 L-REC (FormRecords) |
 | `RESTORE_NO_CHANGES` | — | — | This version has the same values as the current record | L-BE-TEXT (FormRecords) |
+| `RESTORE_SELECTION_INVALID` | — | — | The selection names fields, sections, entries or documents that are not part of this form and version | C16 L-REC (FormRecords) |
 | `RESTORE_UNSUPPORTED` | — | — | This version cannot be restored exactly | L-BE-TEXT (FormRecords) |
 | `RESTORE_UNSUPPORTED` | `SECTION_REMOVED_AND_CHANGED` | groupKey:key | The repeating section {groupKey} is no longer in the form and differs from this version, so the version cannot be restored exactly | L-BE-TEXT (FormRecords) |
 | `RESTORE_VALIDATION_FAILED` | — | — | The restored values would not pass the current form's rules (the rule's own reason is carried along) | L-BE-TEXT (FormRecords) |
@@ -921,6 +923,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `fieldKeys` | — | Withheld RECORD_SCOPE | Shared fields | L-BE-TEXT (Audit) |
 | `fieldValueItemId` | — | Identifier | Field value item | L-BE-TEXT (Audit) |
 | `fields` | — | Count | Fields | L-BE-TEXT (Audit) |
+| `excludedFieldKeys` | — | Withheld DESIGN_LABEL | Fields left out | C16 L-REC (Audit) |
 | `fileAttachmentId` | — | Identifier | Document | L-BE-TEXT (Audit) |
 | `filterDigest` | — | Identifier | Filter digest | L-BE-TEXT (Audit) |
 | `formDefinitionName` | — | DirectoryName | New name | L-BE-TEXT (Audit) |
@@ -979,6 +982,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `partCount` | — | Count | Parts | L-BE-TEXT (Audit) |
 | `partsDigest` | — | Identifier | Parts digest | L-BE-TEXT (Audit) |
 | `pendingCreationRecordCount` | — | Count | Records pending creation | L-BE-TEXT (Audit) |
+| `partialRestore` | — | Status | Part of the version restored | C16 L-REC (Audit) |
 | `plaintextAcknowledged` | — | Status | Plaintext acknowledged | L-BE-TEXT (Audit) |
 | `plaintextDowngradePermitted` | — | Status | Encryption release | L-BE-TEXT (Audit) |
 | `plaintextInternalFieldsPermitted` | — | Status | Plaintext Internal fields | L-BE-TEXT (Audit) |
@@ -1018,6 +1022,7 @@ as a list), DirectoryName, or Withheld with its policy code. A key whose English
 | `quarantinedRecordCount` | — | Count | Quarantined records | L-BE-TEXT (Audit) |
 | `reactivated` | — | Count | Options reactivated | L-BE-TEXT (Audit) |
 | `reason` | — | Withheld FREE_TEXT | Reason | L-BE-TEXT (Audit) |
+| `restoredDocumentCount` | — | Count | Documents restored | C16 L-REC (Audit) |
 | `reasonCode` | — | Code | Reason code | L-BE-TEXT (Audit) |
 | `receivedBytes` | — | Count | Bytes received | L-BE-TEXT (Audit) |
 | `recipientTeamId` | — | Identifier | Recipient team | L-BE-TEXT (Audit) |

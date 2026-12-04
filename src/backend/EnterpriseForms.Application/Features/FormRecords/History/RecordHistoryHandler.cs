@@ -22,7 +22,9 @@ namespace EnterpriseForms.Application.Features.FormRecords.History;
 /// as today (AC-4), the Authority quarantines the record.</item>
 /// <item><b>Action labels</b> are established by the Authority only for the first revision (created) and protection migrations;
 /// otherwise they come from the local activity log (an unverified projection) and are marked as such, and only when the logged
-/// actor matches the Authority's actor. AC-3 (Authority-recorded intent) is deferred.</item>
+/// actor matches the Authority's actor. Phase C16 AC-3: when the Authority recorded the operation's intent, the label comes from it
+/// (source <c>RecordedIntent</c>: an application statement kept in the Authority's journal; a restore's source version is
+/// Authority-validated) and the local activity log is no longer needed for that version.</item>
 /// </list>
 /// Field-share readers, contributors, revoked users and former owners get the same 404 as for a missing record (V1: history
 /// needs full read now, so a value someone may no longer read never reaches them through history).
@@ -40,6 +42,9 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
     {
         public const string Authority = "Authority";
         public const string ActivityLog = "ActivityLog";
+
+        /// <summary>Phase C16 AC-3: the intent the application stated at Prepare, recorded in the Authority's journal (restore source Authority-validated).</summary>
+        public const string RecordedIntent = "RecordedIntent";
         public const string None = "None";
     }
 
@@ -205,6 +210,28 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
         return (names, labels, restoredFrom, sharedEdits);
     }
 
+    /// <summary>Phase C16 AC-3: the change kind of each Authority-recorded operation intent.</summary>
+    public static readonly IReadOnlyDictionary<string, string> IntentChangeKinds = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Edit"] = ChangeKinds.Edited,
+        ["Submit"] = ChangeKinds.Submitted,
+        ["Reopen"] = ChangeKinds.Reopened,
+        ["Archive"] = ChangeKinds.Archived,
+        ["Unarchive"] = ChangeKinds.Unarchived,
+        ["Restore"] = ChangeKinds.Restored,
+    };
+
+    /// <summary>Phase C16 AC-3: deprecated English labels of the recorded intents (the client renders <c>changeKind</c>).</summary>
+    private static readonly Dictionary<string, string> IntentLabels = new(StringComparer.Ordinal)
+    {
+        ["Edit"] = "Edited",
+        ["Submit"] = "Submitted",
+        ["Reopen"] = "Reopened",
+        ["Archive"] = "Archived",
+        ["Unarchive"] = "Unarchived",
+        ["Restore"] = "Restored an earlier version",
+    };
+
     /// <summary>Local activity actions that change content, with the label shown (marked as coming from the activity log).</summary>
     public static readonly IReadOnlyDictionary<string, string> LocalLabels = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -239,6 +266,18 @@ public sealed class RecordHistoryHandler(VerifiedRecordReader reader, IBusinessS
         else if (entry.ContentRevision == 1)
         {
             (label, changeKind, source) = ("Created", ChangeKinds.Created, ActionSources.Authority);
+        }
+        else if (entry.ActorKind == "User" && entry.OperationIntent is { } intent && IntentChangeKinds.TryGetValue(intent, out var intentKind))
+        {
+            // Phase C16 AC-3: the Authority-recorded intent. A shared edit is still told apart by the local flag (same actor only).
+            var sharedEdit = intentKind == ChangeKinds.Edited && sharedEdits is not null && sharedEdits.Contains(entry.ContentRevision)
+                && labels.TryGetValue(entry.ContentRevision, out var flagged) && flagged.Actor == entry.ActorAuthorityUserId;
+            changeKind = sharedEdit ? ChangeKinds.SharedEdited : intentKind;
+            restoredFromVersion = intentKind == ChangeKinds.Restored ? entry.RestoredFromContentRevision : null;
+            label = changeKind == ChangeKinds.Restored && restoredFromVersion is { } from
+                ? "Restored version " + from.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : sharedEdit ? "Shared fields edited" : IntentLabels[intent];
+            source = ActionSources.RecordedIntent;
         }
         else if (entry.ActorKind == "User" && labels.TryGetValue(entry.ContentRevision, out var local) && local.Actor == entry.ActorAuthorityUserId)
         {

@@ -84,6 +84,15 @@ public static class FormRecordEndpoints
             .WithName("PreviewRecordRestore")
             .WithSummary("Phase C6 M3: what restoring an earlier version would change (owner only; nothing is written). The version is verified through the Authority's history; current and restored values side by side (no-store), new entries, unchanged documents, current-form validation, values that would lose application encryption (OD-13), and whether the restore is possible now (Draft only).");
 
+        records.MapPost("/{formRecordId:guid}/versions/{contentRevision:long}/restore-preview", static async Task<Ok<RestorePreviewResponse>> (Guid formRecordId, long contentRevision, RestorePreviewRequest request, HttpContext http, RecordRestoreHandler handler, CancellationToken cancellationToken) =>
+            {
+                var response = await handler.PreviewAsync(BusinessAuthentication.RequireContext(http), formRecordId, contentRevision, cancellationToken, request.Selection).ConfigureAwait(false);
+                http.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(response);
+            })
+            .WithName("PreviewPartialRecordRestore")
+            .WithSummary("Phase C16 FR-C6-02/FR-C6-05: the restore preview for a selection of fields, sections, entries and documents (nothing is written; owner only, as the GET preview). Unselected and excluded items are not listed and stay as they are; the dry-run validation and canRestore apply to the selection; documents list each document of the version with whether it can be restored. 422 RESTORE_SELECTION_INVALID for keys or ids that are not part of the form and version.");
+
         records.MapPost("/{formRecordId:guid}/versions/{contentRevision:long}/restore", static async Task<Ok<RecordRestoreResponse>> (Guid formRecordId, long contentRevision, RecordRestoreRequest request, HttpContext http, RecordRestoreHandler handler, CancellationToken cancellationToken) =>
             {
                 var context = BusinessAuthentication.RequireContext(http);
@@ -105,7 +114,7 @@ public static class FormRecordEndpoints
                 return TypedResults.Ok(response);
             })
             .WithName("RestoreRecordVersion")
-            .WithSummary("Phase C6 M3: restores the field values and repeating-section entries of an earlier version as a NEW revision (owner, Draft, reason required, optimistic by If-Match/expected revision, idempotent). The source is verified through the Authority's history; values are validated against the record's edit layout (Phase C9: the created version for Historical forms, the current version otherwise; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it; all-or-nothing) and stored under the current protection policy; documents, related records, status, owners and shares are not restored; anything that exists only in the version gets a new identity.");
+            .WithSummary("Phase C6 M3: restores the field values and repeating-section entries of an earlier version as a NEW revision (owner, Draft, reason required, optimistic by If-Match/expected revision, idempotent). The source is verified through the Authority's history; values are validated against the record's edit layout (Phase C9: the created version for Historical forms, the current version otherwise; 409 EDIT_LAYOUT_CHANGED when expectedLayoutVersionId is no longer it; all-or-nothing) and stored under the current protection policy; related records, status, owners and shares are not restored; anything that exists only in the version gets a new identity. Phase C16: selection restores only selected fields, sections, entries (exclusions allowed) and selected documents (each as a new current version, or as a new document when it was removed since; scanned clean, accepted by the field's current upload policy); the Authority records the intent Restore and validates the source version (AC-3).");
 
         records.MapPatch("/{formRecordId:guid}", static async Task<Ok<FormRecordResponse>> (Guid formRecordId, UpdateFormRecordRequest request, HttpContext http, UpdateFormRecordHandler handler, CancellationToken cancellationToken) =>
             {

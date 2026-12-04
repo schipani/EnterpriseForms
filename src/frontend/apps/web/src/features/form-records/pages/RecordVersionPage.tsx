@@ -91,6 +91,11 @@ export function RecordVersionPage() {
         actions={
           <>
             {back}
+            {item.isCurrent ? null : (
+              <Link to="/app/records/$formRecordId/compare" params={{ formRecordId }} search={{ from: revision, to: currentRevision }}>
+                <Button variant="secondary">{t("formRecords.version.compareWithCurrent")}</Button>
+              </Link>
+            )}
             <Link to="/app/records/$formRecordId" params={{ formRecordId }}>
               <Button>{t("formRecords.version.openCurrent")}</Button>
             </Link>
