@@ -5899,6 +5899,28 @@
           },
           "is_current": {
             "type": "boolean"
+          },
+          "operation_intent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "restored_from_operation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "restored_from_content_revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -14084,6 +14106,19 @@
             "items": {
               "$ref": "#/components/schemas/CatalogPolicyFenceEntry"
             }
+          },
+          "operation_intent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "restored_from_operation_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
