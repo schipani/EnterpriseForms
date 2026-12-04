@@ -55,6 +55,33 @@ public sealed class ContentRevisionCoordinator(SearchIndexWriter writer, TimePro
         return revision;
     }
 
+    /// <summary>
+    /// Phase C16 (OD-AI-9): a retention purge of a record's content. The record's index entry, postings and anomalies are deleted in this
+    /// transaction (there is no content left to index), then the revision and the projection advance like a commit; a Disabled index marks
+    /// the projection ReconciliationRequired as a commit would.
+    /// </summary>
+    public async Task<long> AdvanceForRecordPurgeAsync(IAuthorityScope scope, OrganizationAuthorizationState state, Guid formRecordId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(state);
+        var projection = await scope.SearchIndex.FindProjectionStateAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
+        if (projection is null)
+        {
+            return state.AdvanceContentIntegrityRevision(ContentRevisionProjectionAction.AdvanceWithDerivation);
+        }
+
+        if (writer.Mode == SearchIndexMode.Disabled)
+        {
+            return MarkReconciliationRequired(state, projection, "INDEX_DISABLED_AT_PURGE");
+        }
+
+        await scope.SearchIndex.BindOrganizationAsync(state.OrganizationId, cancellationToken).ConfigureAwait(false);
+        await scope.SearchIndex.DeleteRecordIndexAsync(state.OrganizationId, formRecordId, cancellationToken).ConfigureAwait(false);
+        var revision = state.AdvanceContentIntegrityRevision(ContentRevisionProjectionAction.AdvanceWithDerivation);
+        Synchronize(projection, revision);
+        return revision;
+    }
+
     private long MarkReconciliationRequired(OrganizationAuthorizationState state, SearchProjectionState projection, string reason)
     {
         var previous = state.ContentIntegrityRevision;

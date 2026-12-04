@@ -136,6 +136,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
 
         var head = await scope.FindContentHeadAsync(state.OrganizationId, request.FormRecordId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
                    ?? throw AuthorityException.NotRegistered("record has no content head");
+        RequireNotPurged(head); // Phase C16: a purged record accepts no content again
         if (head.ContentHeadQuarantined)
         {
             throw AuthorityException.Quarantined("record content is quarantined");
@@ -397,6 +398,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
 
         var head = await scope.FindContentHeadAsync(state.OrganizationId, request.FormRecordId, lockForUpdate: true, cancellationToken).ConfigureAwait(false)
                    ?? throw AuthorityException.NotRegistered("record has no content head");
+        RequireNotPurged(head); // Phase C16: a purged record accepts no content again
 
         if (operation.OperationStateName == ContentOperationStates.Committed)
         {
@@ -826,6 +828,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
                 throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false);
             }
 
+            RequireNotPurged(head);
             return await ToRevisionAsync(scope, state, head, correlationId, cancellationToken).ConfigureAwait(false);
         }
 
@@ -841,6 +844,7 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false); // concealment-safe
         }
 
+        RequireNotPurged(head); // Phase C16: a discoverer learns the content was disposed by retention, never an integrity failure
         return await ToRevisionAsync(scope, state, head, correlationId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -892,6 +896,8 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         {
             throw new AuthorityException(AuthorityErrorCodes.NotFound, 404, false); // concealment-safe
         }
+
+        RequireNotPurged(head); // Phase C16: a purged record has no history to open
 
         // Phase C15: history is record content; a challenged record needs the reader's own unlock in the presented session.
         await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
@@ -1192,6 +1198,11 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         }
 
         var head = await scope.FindContentHeadAsync(state.OrganizationId, formRecordId, lockForUpdate: true, cancellationToken).ConfigureAwait(false);
+        if (head?.ContentHeadPurgedOn is not null)
+        {
+            return Failed(NotInScope); // Phase C16: content disposed by retention is outside every workload population
+        }
+
         if (resource.ResourceLifecycleState == ResourceLifecycleStates.Quarantined || head?.ContentHeadQuarantined == true)
         {
             return Failed("QUARANTINED", head?.CommittedContentRevision ?? 0, head?.CommittedOperationId, at: head);
@@ -1289,6 +1300,13 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             }
         }
 
+        // Phase C16 (OD-AI-9): a record purged by an approved retention purge is reported as purged (its business rows are gone by
+        // design): nothing is verified, nothing is quarantined, nothing is released.
+        if (head.ContentHeadPurgedOn is not null)
+        {
+            return (new VerifyRecordProjectionResult(false, RetentionErrorCodes.RecordPurged, head.CommittedContentRevision, head.CommittedOperationId, state.AuthorizationRevision, [], fullRead, correlationId), false);
+        }
+
         // Phase C15: after the caller's access was established, a challenged record releases nothing (no items, no readable or
         // downloadable subset) without the caller's own unlock in the presented session.
         await RecordChallenges.RecordChallengeGate.RequireUnlockedAsync(scope, state, bound, formRecordId, snapshot.DecisionInstant, cancellationToken).ConfigureAwait(false);
@@ -1351,7 +1369,26 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             throw new AuthorityException(AuthorityErrorCodes.KeyUnavailable, 503, false, "accepted key version is no longer verifiable");
         }
 
-        var failure = await VerifyStagedAgainstLeavesAsync(observedItems, expected.Select(l => (l.ManifestItemKey, l.ManifestItemKindCode, l.ManifestItemId, l.CanonicalPayloadDigest, l.RowSignature)).ToList(), state.OrganizationId, keyReference, verifiedRevision, verifiedOperationId, verifiedRoot, cancellationToken).ConfigureAwait(false);
+        // Phase C16 (DR-C7-4): in an earlier revision, value leaves of a field whose history an approved retention purge disposed may be
+        // absent; an absent disposed leaf is substituted by the Authority's own accepted leaf (digest and signature) so the root still
+        // proves every observed row. The current head is never covered. A present row is verified as before.
+        var disposedLeaves = new List<RecordManifestLeaf>();
+        if (verifiedRevision < head.CommittedContentRevision)
+        {
+            var disposedFields = await Retention.RetentionPurgeService.DisposedFieldsAtAsync(scope, state.OrganizationId, formRecordId, verifiedRevision, cancellationToken).ConfigureAwait(false);
+            if (disposedFields.Count > 0)
+            {
+                var observedKeys = observedItems.Select(i => (ToMerkleKind(i.ItemKind), i.ItemId)).ToHashSet();
+                var valueLeaves = expected.Where(l => l.ManifestItemKindCode is (byte)ManifestItemKind.FieldValue or (byte)ManifestItemKind.FieldSelection
+                    && !observedKeys.Contains(((MerkleItemKind)l.ManifestItemKindCode, l.ManifestItemId))).ToList();
+                var identities = (await scope.FindItemIdentitiesAsync(valueLeaves.Select(l => l.ManifestItemId).ToList(), cancellationToken).ConfigureAwait(false))
+                    .Where(i => i.OrganizationId == state.OrganizationId && i.FormRecordId == formRecordId).ToDictionary(i => i.ManifestItemId);
+                disposedLeaves.AddRange(valueLeaves.Where(l => identities.TryGetValue(l.ManifestItemId, out var identity)
+                    && identity.BoundFieldDefinitionId is { } field && disposedFields.Contains(field)));
+            }
+        }
+
+        var failure = await VerifyStagedAgainstLeavesAsync(observedItems, expected.Select(l => (l.ManifestItemKey, l.ManifestItemKindCode, l.ManifestItemId, l.CanonicalPayloadDigest, l.RowSignature)).ToList(), state.OrganizationId, keyReference, verifiedRevision, verifiedOperationId, verifiedRoot, cancellationToken, disposedLeaves).ConfigureAwait(false);
         if (failure is not null)
         {
             // Tamper evidence: quarantine the record head and journal a minimal incident; never auto-repair or re-sign.
@@ -1395,7 +1432,22 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             authorized = requestedAction == RequestedAction.Edit ? editable : readable;
         }
 
-        return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems), false);
+        var retentionDisposed = disposedLeaves.Count == 0 ? null : disposedLeaves.Select(l => new VerifiedProjectionItem((ManifestItemKind)l.ManifestItemKindCode, l.ManifestItemId)).ToList();
+        if (retentionDisposed is not null)
+        {
+            authorized = authorized.Where(a => !retentionDisposed.Contains(a)).ToList();
+        }
+
+        return (new VerifyRecordProjectionResult(true, null, verifiedRevision, verifiedOperationId, state.AuthorizationRevision, authorized, fullRead, correlationId, readable, editable, contributorWrites.Enabled, downloadable, replaceableItems, retentionDisposed), false);
+    }
+
+    /// <summary>Phase C16 (OD-AI-9): a purged record answers 410 <c>RECORD_PURGED</c> (after the caller's access was established).</summary>
+    private static void RequireNotPurged(RecordContentHead head)
+    {
+        if (head.ContentHeadPurgedOn is not null)
+        {
+            throw new AuthorityException(RetentionErrorCodes.RecordPurged, 410, false, "the record's content was disposed by retention");
+        }
     }
 
     private async Task<List<VerifiedProjectionItem>> CheckFieldLeavesAsync(VerifiedProjectionSnapshot snapshot, List<RecordManifestLeaf> fieldLeaves, string permission, string subject, CancellationToken cancellationToken)
@@ -1419,11 +1471,13 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
         long revision,
         Guid operationId,
         byte[] expectedRoot,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        List<RecordManifestLeaf>? disposedLeaves = null)
     {
-        if (observed.Count != expected.Count)
+        disposedLeaves ??= [];
+        if (observed.Count + disposedLeaves.Count != expected.Count)
         {
-            return observed.Count < expected.Count ? "MISSING_ITEM" : "EXTRA_ITEM";
+            return observed.Count + disposedLeaves.Count < expected.Count ? "MISSING_ITEM" : "EXTRA_ITEM";
         }
 
         var expectedByKey = expected.ToDictionary(e => Convert.ToHexStringLower(e.Key), StringComparer.Ordinal);
@@ -1491,6 +1545,18 @@ public sealed class ContentService(IAuthorityStore store, IIntegrityMacProvider 
             }
 
             leaves.Add(new MerkleLeafInput(kind, item.ItemId, signature, digest, (ulong)revision, operationId));
+        }
+
+        foreach (var disposed in disposedLeaves)
+        {
+            // Phase C16: the accepted leaf stands in for a row disposed by retention (its key must not also have been observed).
+            var keyHex = Convert.ToHexStringLower(disposed.ManifestItemKey);
+            if (!seen.Add(keyHex))
+            {
+                return "DUPLICATE_ITEM";
+            }
+
+            leaves.Add(new MerkleLeafInput((MerkleItemKind)disposed.ManifestItemKindCode, disposed.ManifestItemId, disposed.RowSignature, disposed.CanonicalPayloadDigest, (ulong)revision, operationId));
         }
 
         var rebuilt = MerkleManifestV1.Build(leaves);
